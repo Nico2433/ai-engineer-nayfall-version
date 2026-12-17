@@ -410,6 +410,8 @@ function M.set_place(rec, name, position, surface)
   return p
 end
 
+local HOME_NAMES = {home = true, base = true, ["my base"] = true, ["main base"] = true, casa = true, inicio = true, base_principal = true}
+
 -- A remembered place by name (any case, "the" aside), on the engineer's surface.
 function M.resolve_place(rec, name)
   local m = peek(rec)
@@ -418,6 +420,11 @@ function M.resolve_place(rec, name)
   for _, p in ipairs(m and m.places or {}) do
     local n = p.name:lower():gsub("^the%s+", "")
     if n == key then found = p end
+  end
+  -- The engineer's home is a place without being remembered: "home", "base" and the owner's language for them.
+  if not found and HOME_NAMES[key] then
+    local home = (rec.auto and rec.auto.home) or rec.entity.force.get_spawn_position(rec.entity.surface)
+    return {x = home.x, y = home.y}
   end
   if not found then
     local names = {}

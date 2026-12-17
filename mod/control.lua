@@ -354,9 +354,23 @@ script.on_event(defines.events.on_entity_died, function(event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.entity == entity then
+      local dropped = rec.job
       rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
       local cause = event.cause and event.cause.valid and event.cause.name or nil
       corpse.died(rec, entity, cause)
+      -- The job it was on ended with it, unfinished: said as a failure, so nobody takes it for done (a model told its owner "the nests
+      -- are cleared" the moment after the engineer died on the way to them).
+      if dropped and dropped.describe and not dropped.auto and not dropped.quiet then
+        local left
+        if dropped.kind == "clear" and dropped.all then
+          local alive = 0
+          for _, t in ipairs(dropped.all) do if t.valid then alive = alive + 1 end end
+          left = alive .. " of " .. #dropped.all .. " nests and worms still stand"
+        end
+        util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer died" .. (cause and (" (killed by " .. cause .. ")") or "") ..
+          " at " .. serpent.line(util.pos(entity.position)) .. " and the job ended with it, unfinished: nothing it was doing is done" ..
+          (left and (" (" .. left .. ")") or "") .. ". Do not report it as done."})
+      end
       util.emit(rec.id, "engineer_died", {position = util.pos(entity.position), cause = cause,
         note = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
           "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."})

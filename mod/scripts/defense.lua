@@ -287,6 +287,9 @@ local function facts(eq, robots)
       -- (No draw of its own said: what it can take.)
       if f.use <= 0 then f.use = flow end
     end
+    -- What a weapon is for is the damage it does (raw: before any resistance), not the power it draws: a shot's damage over its cooldown.
+    local info = threat.attack(eq)
+    f.dps = threat.per_shot(info, {}) * 60 / math.max(attack and attack.cooldown or 1, 1) + threat.over_time(info, {})
   end
   local worth = 0
   if kind == "power" then worth = f.gen
@@ -490,6 +493,16 @@ local function plan_grid(width, height, categories, fixed, pool, robots, fuel, r
       table.insert(by_kind[p.kind], p)
     end
   end
+  -- A weapon is ranked by its damage a second per cell it takes, counting the power it draws as cells of the best generator there is
+  -- to carry it (a laser that draws ten times the power for three times the damage needs a reactor more, and can lose to a plain one).
+  local gen_cell = 0
+  for _, p in ipairs(by_kind.power or {}) do gen_cell = math.max(gen_cell, p.gen / (p.w * p.h)) end
+  for _, p in ipairs(by_kind.weapon or {}) do
+    if p.dps and p.dps > 0 then
+      p.cells_with_power = p.w * p.h + (gen_cell > 0 and p.use / gen_cell or 0)
+      p.worth = p.dps / p.cells_with_power
+    end
+  end
   for _, list in pairs(by_kind) do
     table.sort(list, function(a, b)
       if a.worth ~= b.worth then return a.worth > b.worth end
@@ -508,7 +521,45 @@ local function plan_grid(width, height, categories, fixed, pool, robots, fuel, r
       best, score = plan, s
     end
   end
+  if best then best.by_kind = by_kind end
   return best
+end
+
+-- One short line per kind of equipment chosen, saying what was chosen and, where another kind of the same job was passed over, why.
+local function grid_why(plan)
+  local lines = {}
+  if not (plan and plan.by_kind) then return lines end
+  local count, first = {}, {}
+  for _, p in ipairs(plan) do
+    local k = p.c.kind
+    count[k] = count[k] or {}
+    count[k][p.c.item] = (count[k][p.c.item] or 0) + 1
+    first[k] = first[k] or p.c
+  end
+  local order = {}
+  for k in pairs(count) do order[#order + 1] = k end
+  table.sort(order)
+  for _, k in ipairs(order) do
+    if k ~= "power" and k ~= "battery" then
+      local c = first[k]
+      local n = 0
+      for _, v in pairs(count[k]) do n = n + v end
+      local line = k .. ": " .. c.item .. " x" .. n
+      if c.dps and c.dps > 0 then line = line .. ", " .. math.floor(c.dps + 0.5) .. " damage a second and " .. math.floor(c.use / 1000 + 0.5) .. " kW while firing each" end
+      for _, alt in ipairs(plan.by_kind[k] or {}) do
+        if alt.item ~= c.item then
+          if c.dps and alt.dps and alt.dps > 0 and alt.use > 0 and c.use > 0 then
+            line = line .. "; over " .. alt.item .. " (" .. string.format("%.1f", alt.dps / c.dps) .. "x its damage for " .. string.format("%.1f", alt.use / c.use) .. "x its power)"
+          else
+            line = line .. "; over " .. alt.item
+          end
+          break
+        end
+      end
+      lines[#lines + 1] = line
+    end
+  end
+  return lines
 end
 
 -- Adds `count` of an equipment item to a pool (merged by name and quality); items that are no equipment are passed over.
@@ -627,7 +678,7 @@ local function grid_fill(grid, inv, keep)
   table.sort(fitted); table.sort(removed); table.sort(nofit)
   local fuelled = refuel(grid, inv)
   if #fuelled > 0 then fitted[#fitted + 1] = "fuel " .. table.concat(fuelled, ", ") end
-  return fitted, nofit, removed
+  return fitted, nofit, removed, plan
 end
 
 -- The power note for a grid: what it makes against what it draws all the time and in bursts, and what covers those.
@@ -974,8 +1025,9 @@ function M.arm(rec, args)
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
   local notes = {}
   if worn.valid_for_read and worn.grid then
-    local fitted, nofit, removed = grid_fill(worn.grid, main)
-    grids[#grids + 1] = {of = worn.name, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil,
+    local fitted, nofit, removed, plan = grid_fill(worn.grid, main)
+    local why = grid_why(plan)
+    grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil,
       taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
     local gen = power_of(worn.grid.equipment)
     if gen <= 0 and #nofit > 0 then
@@ -2343,6 +2395,8 @@ function M.arm_up(rec, args)
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
   started.note = "I'm taking these from your chests and equipping them myself; job_done says what's equipped. Don't move items by hand."
+  local remembered = M.kit.remember_kit_chest(rec, wants)
+  if remembered then started.kit_chest = remembered end
   started.put_away = #swap > 0 and #swap .. " kinds of building items into the build chest" or nil
   return started
 end
@@ -2393,7 +2447,8 @@ function M.run(rec, args)
   if action == "status" then return M.status(rec) end
   if action == "arm" then return M.arm_up(rec, args) end
   if action == "artillery" then return M.artillery(rec, args) end
-  util.fail("action is status, arm or artillery (fortify is its own tool)")
+  if action == "stow" then return M.kit.stow(rec, args) end
+  util.fail("action is status, arm, stow or artillery (fortify is its own tool)")
 end
 
 -- The `fortify` tool (a job): a ring of turrets and walls round x, y; `urgent` arms first and keeps it small and quick (the
@@ -2424,7 +2479,7 @@ function M.fortify_tool(rec, args)
 end
 
 -- What kit.lua (the standing kit) reuses from here.
-M.h = {remote_for = remote_for, refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
+M.h = {grid_why = grid_why, remote_for = remote_for, refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
   ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,

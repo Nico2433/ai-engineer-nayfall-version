@@ -1329,11 +1329,12 @@ function M.tool(rec, args)
   if named and (type(args.x) ~= "number" or type(args.y) ~= "number") then util.fail("x and y must both be numbers") end
   local center = named and {x = args.x, y = args.y} or home(rec)
   local radius = args.radius or (args.polluted and SCAN) or (named and POINT_RADIUS) or BASE_RADIUS
-  local list = targets(e, center, math.min(radius, SCAN), not named, args.polluted)
+  -- No point: the nearest group to the engineer, wherever it is (a radius alone doesn't centre the search on the base).
+  local list = (named or args.polluted) and targets(e, center, math.min(radius, SCAN), not named, args.polluted) or {}
   -- "The nearest nest": with no point, no radius and nothing near the base, the nearest group of nests on charted ground at any
   -- distance (it was 451 tiles away and clear said there was nothing).
   local far
-  if #list == 0 and not named and not args.polluted and not args.radius then
+  if #list == 0 and not named and not args.polluted then
     local best, best_d
     for _, t in ipairs(e.surface.find_entities_filtered{type = {"unit-spawner", "turret"}}) do
       local p = t.position
@@ -1351,8 +1352,11 @@ function M.tool(rec, args)
   if #list == 0 then
     local units = args.polluted and {} or loose(e, center, math.min(radius, SCAN))
     if #units == 0 then
+      if not named and not args.polluted then
+        util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base")
+      end
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
-        serpent.line(util.pos(center)) .. (named and "" or " (charted ground)"))
+        serpent.line(util.pos(center)))
     end
     defense.arm_up(rec, {})
     local job = {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,

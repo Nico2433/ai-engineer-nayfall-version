@@ -4472,6 +4472,39 @@ async fn mixed(server: &Server) -> R<()> {
         "no turret stands in a death cloud ({turrets} placed)"
     );
     tool(&feed, "stop", json!({})).await?;
+    // The owner's question: Crucible's personal laser mk2 against the vanilla one. Damage a second against a medium biter and the power
+    // each takes while firing, from the prototypes; and the plan, which weighs damage per cell with the power it needs.
+    let lasers = modl(
+        server,
+        "local T=mod('threat') local out={} local resist=T.resistances(prototypes.entity['medium-biter']) \
+         for _,n in ipairs({'personal-laser-defense-equipment','planet-crucible-personal-laser-mk2'}) do local eq=prototypes.equipment[n] if eq then local ap=eq.attack_parameters local info=T.attack(eq) \
+           local per=T.per_shot(info,resist) local dps=per*60/math.max(ap.cooldown,1) local shot=ap.ammo_type.energy_consumption out[#out+1]=helpers.table_to_json({name=n,per_shot=per,cooldown=ap.cooldown,dps=dps,energy_per_shot_kj=shot/1000,kw_firing=shot*60/ap.cooldown/1000,range=ap.range}) end end \
+         rcon.print('['..table.concat(out,',')..']')",
+    )
+    .await?;
+    println!("lasers: {}", lasers.trim());
+    let plan = modj(
+        server,
+        "local H=mod('defense').h local pool={} H.pool_add(pool,'personal-laser-defense-equipment','normal',6) H.pool_add(pool,'planet-crucible-personal-laser-mk2','normal',6) H.pool_add(pool,'energy-shield-mk2-equipment','normal',5) H.pool_add(pool,'fusion-reactor-equipment','normal',3) H.pool_add(pool,'battery-mk3-equipment','normal',1) \
+         local plan=H.plan_grid(10,12,{'armor'},{},pool,0,function() return true end) local c={} for _,p in ipairs(plan) do c[p.c.item]=(c[p.c.item] or 0)+1 end rcon.print(helpers.table_to_json({fitted=c,why=H.grid_why(plan)}))",
+    )
+    .await?;
+    println!("lasers plan: {plan}");
+    let list: Value = serde_json::from_str(lasers.trim()).unwrap_or_default();
+    let (vanilla, crucible) = (
+        list[0]["dps"].as_f64().unwrap_or(0.0),
+        list[1]["dps"].as_f64().unwrap_or(0.0),
+    );
+    check!(
+        "defense/mixed",
+        vanilla > 0.0 && crucible > 0.0,
+        "both lasers' damage is read: {lasers}"
+    );
+    check!(
+        "defense/mixed",
+        !plan["why"].is_null(),
+        "the grid says why per kind: {plan}"
+    );
     Ok(())
 }
 
@@ -4920,7 +4953,7 @@ async fn roamers(server: &Server) -> R<()> {
         .lua(&stage("for _,n in ipairs({{'biter-spawner',320,-6},{'biter-spawner',320,6}}) do s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end for _,x in pairs(s.find_entities_filtered{position={90,0},radius=20,force='enemy'}) do x.destroy() end"))
         .await?;
     server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] e.teleport({250,0}) rcon.print(1)").await?;
-    let near = feed.game.tool("clear", json!({})).await?;
+    let near = feed.game.tool("clear", json!({"radius": 100})).await?;
     println!("roamers nearest: {} {}", near.result, near.error);
     check!(
         "defense/roamers",
@@ -4930,6 +4963,16 @@ async fn roamers(server: &Server) -> R<()> {
         "clear with no point finds the nest 320 tiles from the base (the engineer 70 tiles off it): {} {}",
         near.result,
         near.error
+    );
+    tool(&feed, "stop", json!({})).await.ok();
+    // "home" and "base" are places without being remembered.
+    let base = feed.game.tool("clear", json!({"place": "base"})).await?;
+    check!(
+        "defense/roamers",
+        !base.error.contains("No place called"),
+        "base is a place: {} {}",
+        base.result,
+        base.error
     );
     tool(&feed, "stop", json!({})).await.ok();
     // 1. A behemoth biter standing on the way: refused, naming it.
@@ -5231,6 +5274,27 @@ async fn outmatched(server: &Server) -> R<()> {
         "outmatched it falls back and says what is needed: {}",
         ev["data"]
     );
+    // The engineer dying on a job: the job ends as a failure that says so (a model told its owner "cleared" right after the death).
+    let failed = feed.count("job_failed");
+    tool(&feed, "walk_to", json!({"x": 80, "y": 0})).await?;
+    server
+        .lua(&format!("local e={E} e.die() rcon.print(1)"))
+        .await?;
+    feed.until(server, "the death's job_failed", 30.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .get(failed)
+        .map(|e| e["data"].to_string())
+        .unwrap_or_default();
+    println!("outmatched death: {why}");
+    check!(
+        "defense/outmatched",
+        why.contains("The engineer died") && why.contains("Do not report it as done"),
+        "the job ends saying the engineer died: {why}"
+    );
     Ok(())
 }
 
@@ -5375,6 +5439,52 @@ async fn target(server: &Server) -> R<()> {
         "clear with a vehicle that is gone says so before fetching: {} {}",
         gone.result,
         gone.error
+    );
+    // The chest the gear came from is remembered as the kit chest (told to the owner): after a respawn with no ping at all, arm still has it.
+    check!(
+        "defense/target",
+        started["kit_chest"]
+            .as_str()
+            .is_some_and(|t| t.contains("kit chest")),
+        "arm says it remembered the kit chest: {started}"
+    );
+    let kit = modl(server, "local m=mod('memory') local r=storage.engineers[0] local c=m.chest(r,'kit') rcon.print(tostring(c and c.valid))").await?;
+    check!(
+        "defense/target",
+        kit.trim() == "true",
+        "the kit chest is in memory: {kit}"
+    );
+    // "Store what you don't need": the spares go into a chest in one job, the equipped gear and the kit stay.
+    server
+        .lua(&format!(
+            "local e={E} e.clear_items_inside() e.insert{{name='submachine-gun',count=1}} e.insert{{name='piercing-rounds-magazine',count=50}} e.insert{{name='shotgun',count=2}} e.insert{{name='pistol',count=1}} \
+             e.insert{{name='battery-equipment',count=3}} e.insert{{name='solar-panel-equipment',count=4}} e.insert{{name='cannon-shell',count=20}} e.insert{{name='light-armor',count=1}} e.insert{{name='gun-turret',count=3}} e.insert{{name='iron-plate',count=100}} rcon.print(1)"
+        ))
+        .await?;
+    let done = feed.count("job_done");
+    let stow = tool(&feed, "defense", json!({"action": "stow"})).await?;
+    println!("target stow: {stow}");
+    feed.until(server, "the stowing", 120.0, |f| f.count("job_done") > done)
+        .await?;
+    let held = modj(server, &format!("local e={E} local o={{}} for _,n in ipairs({{'submachine-gun','shotgun','pistol','battery-equipment','solar-panel-equipment','cannon-shell','light-armor','gun-turret','iron-plate','piercing-rounds-magazine'}}) do o[n]=e.get_item_count(n) end rcon.print(helpers.table_to_json(o))")).await.unwrap_or_default();
+    let held = if held.is_null() { json!({}) } else { held };
+    println!("target held after stow: {held}");
+    let gone = |n: &str| held[n].as_f64().unwrap_or(-1.0) == 0.0;
+    check!(
+        "defense/target",
+        gone("shotgun")
+            && gone("battery-equipment")
+            && gone("solar-panel-equipment")
+            && gone("cannon-shell")
+            && gone("light-armor"),
+        "the spare gear is stowed: {held}"
+    );
+    check!(
+        "defense/target",
+        held["gun-turret"].as_f64().unwrap_or(0.0) == 3.0
+            && held["iron-plate"].as_f64().unwrap_or(0.0) == 100.0
+            && held["piercing-rounds-magazine"].as_f64().unwrap_or(0.0) > 0.0,
+        "turrets, materials and the ammo its gun fires stay: {held}"
     );
     Ok(())
 }

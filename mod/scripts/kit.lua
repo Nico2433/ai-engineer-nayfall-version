@@ -617,6 +617,93 @@ local function is_kit(name)
 end
 M.is_kit = is_kit
 
+-- A chest the owner pinged and arm took its gear from, when no kit chest is remembered: it becomes the kit chest (the gear is kept there),
+-- so after a respawn, with no ping this request, arm still finds it. Returns a sentence for the owner, or nil.
+function M.remember_kit_chest(rec, wants)
+  if memory.chest(rec, "kit") then return nil end
+  local by, at, best, best_n = {}, {}, nil, 0
+  for _, w in ipairs(wants) do by[w.unit] = (by[w.unit] or 0) + 1; at[w.unit] = {x = w.x, y = w.y} end
+  for unit, n in pairs(by) do if n > best_n then best, best_n = unit, n end end
+  local chest
+  if best then
+    for _, c in ipairs(rec.entity.surface.find_entities_filtered{position = at[best], radius = 0.6, type = {"container", "logistic-container"}}) do
+      if c.unit_number == best then chest = c end
+    end
+  end
+  if not (chest and chest.valid) then return nil end
+  memory.designate(rec, chest, "kit")
+  return "I took the gear from the chest at " .. serpent.line(util.pos(chest.position)) .. " and remembered it as my kit chest (tell me if it isn't)"
+end
+
+-- "Store what you don't need": everything in the pack that is combat gear it doesn't use now - spare guns, armor and grid equipment,
+-- ammo no gun or turret it holds fires, capsules but the best kind, a remote with no equipment for it - goes into a chest in one job:
+-- the owner's storage chest, else the chests at a ping (nearest), else the nearest container of its own. What is equipped, the kit's
+-- stock (turrets, repair packs, healing, robots, walls, the best capsule, ammo its guns and turrets fire) and every item that is no
+-- combat gear (materials goals and building need) stay. Said: what went where.
+function M.stow(rec, args)
+  local e = rec.entity
+  local main = e.get_main_inventory()
+  local chest, why
+  local stor = memory.chest(rec, "storage")
+  if stor and stor.valid then chest, why = stor, "your storage chest" end
+  if not chest then
+    local allowed = jobs.allowed_chests(rec)
+    if allowed[1] then chest, why = allowed[1], "the chest you pointed at" end
+  end
+  if not chest then
+    local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = {"container", "logistic-container"}}
+    table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
+    if near[1] then chest, why = near[1], "the nearest chest of yours" end
+  end
+  if not chest then util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
+  -- The ammo categories something it holds fires.
+  local fired = {}
+  local guns = e.get_inventory(defines.inventory.character_guns)
+  for i = 1, #guns do
+    if guns[i].valid_for_read then for c in pairs(H.categories_of(guns[i].prototype.attack_parameters)) do fired[c] = true end end
+  end
+  for _, s in ipairs(main.get_contents()) do
+    local placed = prototypes.item[s.name].place_result
+    local okp, ap = pcall(function() return placed and placed.attack_parameters end)
+    if placed and okp and ap and ap.ammo_categories then for c in pairs(H.categories_of(ap)) do fired[c] = true end end
+  end
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  local grid = armor.valid_for_read and armor.grid
+  local best_capsule, best_score = nil, -1
+  for _, n in ipairs(usable_capsules(e)) do
+    if e.get_item_count(n) > 0 and thrown_score(n) > best_score then best_capsule, best_score = n, thrown_score(n) end
+  end
+  local steps = {}
+  for _, s in ipairs(main.get_contents()) do
+    local it = prototypes.item[s.name]
+    local drop = false
+    if it.type == "gun" or it.type == "armor" then drop = true
+    elseif it.place_as_equipment_result then drop = true
+    elseif it.type == "ammo" then
+      local okc, cat = pcall(function() return it.ammo_category and it.ammo_category.name end)
+      drop = not (okc and cat and fired[cat])
+    elseif it.type == "capsule" then
+      local okc, ca = pcall(function() return it.capsule_action end)
+      if okc and ca and ca.type == "equipment-remote" then
+        local has = false
+        for _, q in ipairs(grid and grid.equipment or {}) do if q.name == ca.equipment then has = true end end
+        drop = not has
+      else
+        drop = s.name ~= best_capsule
+      end
+    end
+    if drop and #steps < 20 then
+      steps[#steps + 1] = {action = "insert", item = s.name, count = s.count, x = chest.position.x, y = chest.position.y, tag = "stow", group = #steps + 1}
+    end
+  end
+  if #steps == 0 then return {stowed = {}, note = "Nothing in the pack is gear I don't need: what is equipped, the kit's stock and the materials stay."} end
+  local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, describe = "storing what I don't need in " .. why .. " at " .. serpent.line(util.pos(chest.position))})
+  started.into = why
+  started.items = #steps
+  started.note = "job_done says what went in. What is equipped, the kit's stock and materials stay on me."
+  return started
+end
+
 local function memory_of() return memory end
 function M.kit_chest(rec) return memory.chest(rec, "kit") end
 
