@@ -1027,14 +1027,27 @@ async fn one_transaction_holds_an_os_lock_for_its_whole_life_and_there_is_nothin
     drop(TxLock::take(&l.work).unwrap());
     assert!(l.work.join("lock").exists());
     // Text left in the file by a process that is gone (or by anyone) means nothing: only the OS's lock counts.
+    #[cfg(unix)]
     let mut child = std::process::Command::new("true").spawn().unwrap();
+    #[cfg(windows)]
+    let mut child = std::process::Command::new("cmd")
+        .args(["/C", "exit", "0"])
+        .spawn()
+        .unwrap();
     let dead = child.id();
     child.wait().unwrap();
     std::fs::write(l.work.join("lock"), dead.to_string()).unwrap();
     assert!(apply(&l, &k, None).is_ok(), "no stale lock to guess about");
     // A live process's pid written in the file doesn't block either: no heuristics.
+    #[cfg(unix)]
     let mut sleeper = std::process::Command::new("sleep")
         .arg("30")
+        .spawn()
+        .unwrap();
+    #[cfg(windows)]
+    let mut sleeper = std::process::Command::new("ping")
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
     std::fs::write(l.work.join("lock"), sleeper.id().to_string()).unwrap();

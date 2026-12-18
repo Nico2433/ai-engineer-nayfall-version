@@ -203,10 +203,13 @@ $env:AIE_UI_PORT = '28999'
 # The PE header says which subsystem: 2 = Windows GUI (no console window), 3 = console.
 $bytes = [IO.File]::ReadAllBytes($exe); $pe = [BitConverter]::ToInt32($bytes, 0x3c)
 "subsystem: $([BitConverter]::ToUInt16($bytes, $pe + 24 + 68))  (2 = GUI, 3 = console)"
-$p = Start-Process $exe -PassThru
+$p = Start-Process $exe -PassThru -RedirectStandardError 'C:\aie-test\window.err' -RedirectStandardOutput 'C:\aie-test\window.out'
+$null = $p.Handle
 Start-Sleep -Seconds 10
 $p.Refresh()
 "running after 10 s: $(-not $p.HasExited)   main window handle: $($p.MainWindowHandle)   title: '$($p.MainWindowTitle)'"
+if ($p.HasExited) { "exit code: $($p.ExitCode)" }
+foreach ($f in 'window.err', 'window.out') { $t = Get-Content "C:\aie-test\$f" -Raw -ErrorAction SilentlyContinue; if ($t) { "[$f] $t" } }
 $kids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | ForEach-Object { $_.Name })
 "child processes: $($kids -join ', ')   (conhost among them: $($kids -contains 'conhost.exe'))"
 if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; "stopped" }

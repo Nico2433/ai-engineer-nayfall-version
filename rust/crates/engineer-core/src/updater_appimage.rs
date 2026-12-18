@@ -481,7 +481,7 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("ai-ai-{tag}-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
-        let dir = dir.canonicalize().unwrap();
+        let dir = crate::updater_fs::canonical_dir(&dir).unwrap();
         let file = dir.join("AI-Engineer-0.2.38-x86_64.AppImage");
         std::fs::write(&file, b"old").unwrap();
         (dir, file)

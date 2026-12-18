@@ -461,6 +461,13 @@ fn main() -> eframe::Result {
         }
         *slot.borrow_mut() = Some(p);
     }
+    // A window program has no console to print to: a window that can't be opened (no OpenGL 2 driver, say) is told in a box.
+    #[cfg(windows)]
+    if live && let Err(e) = &result {
+        console_mode::error_box(&format!(
+            "AI Engineer couldn't open its window.\n\n{e}\n\nThe console still works: start this program as `cli --help`."
+        ));
+    }
     // An update (or rollback) waiting is put in place by the staged copy once this process has ended.
     if live {
         engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());

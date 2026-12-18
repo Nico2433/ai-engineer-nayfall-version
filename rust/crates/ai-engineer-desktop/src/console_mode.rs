@@ -66,6 +66,22 @@ fn attach_console() {
     }
 }
 
+/// A message box (Windows): the only place a window program can say something went wrong before it has a window.
+#[cfg(windows)]
+pub fn error_box(text: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows::core::{HSTRING, w};
+    // SAFETY: both strings outlive the call; there is no owner window.
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(text),
+            w!("AI Engineer can't start"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::wanted;
