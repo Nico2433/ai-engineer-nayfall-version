@@ -422,7 +422,7 @@ fn check_facts(name: &str, f: &Value) -> R<()> {
     Ok(())
 }
 
-// The game's tips each start gets (mod/scripts/tips.lua's rule), from docs/research/planet-starts.md section 2.
+// The game's tips each start gets (mod/scripts/ui/tips.lua's rule), from docs/research/planet-starts.md section 2.
 fn expected_tips(name: &str) -> &'static [&'static str] {
     match name {
         "nauvis" => &[],

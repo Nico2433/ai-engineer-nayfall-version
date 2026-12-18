@@ -146,7 +146,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         "game/catalog",
         mod_tools,
         fixture,
-        "the revised parity catalog matches mod/scripts/catalog.lua"
+        "the revised parity catalog matches mod/scripts/net/catalog.lua"
     );
     let (a, b) = (list(&mod_tools), list(&fixture));
     check_eq!(

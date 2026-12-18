@@ -10,7 +10,7 @@ Implements the Factorio side of AI Engineer: second characters (several per owne
 - `control.lua`: runtime entry point; requires `util`, `engineer`, `jobs`, `gui`, `bridge`, `autopilot`, `goals`, `director`, `corpse`, `tasks`, `tools`, `world`, the compat loader (`scripts/compat/loader.lua`), `marks`, `roster`, `base_supply`, `farm`, `outpost`, `defense`, `chart`, `storm`, `memory` and `replace` from `scripts/`. Registers commands and events and delegates their logic to those modules.
 - `settings.lua`: the map settings (below).
 - `data.lua`: the shortcut-bar button and the `ai-engineer-toggle` key (Ctrl+Shift+E, rebindable) that open and close the chat window, and the window's own sprites (`graphics/`: `size.png`, `log-lines.png`, `tasks.png`, `shortcut-x24/x56.png`).
-- `data-final-fixes.lua`: copies the game's Tips and Tricks into a `mod-data` prototype (`ai-engineer-tips`) for `scripts/tips.lua`; final fixes so tips other mods add are included.
+- `data-final-fixes.lua`: copies the game's Tips and Tricks into a `mod-data` prototype (`ai-engineer-tips`) for `scripts/ui/tips.lua`; final fixes so tips other mods add are included.
 - `thumbnail.png`: mod image.
 - `locale/en/locale.cfg`: localized text, currently only English.
 - `changelog.txt`: release history (latest entry 0.2.75, 17. 12. 2026).
@@ -85,13 +85,13 @@ Autopilot is considered disabled if `storage.keep_busy[engineer id]` is not exac
 
 ## GUI and runtime modules
 
-`scripts/gui.lua` builds the private, movable `aie_panel` on `player.gui.screen` (`LAYOUT = 16`: older saved panels are rebuilt). It includes the engineer picker, a status indicator, estimated cost when present in the app's status, an Autopilot checkbox, the model lists, size (Small 520/220, Medium 640/340 default, Large 820/520, shrunk to the screen), log-lines and follow switches, new chat (two clicks), close, history, input, Send and Stop; guests get a read-only window of the shared chat.
+`scripts/ui/gui.lua` builds the private, movable `aie_panel` on `player.gui.screen` (`LAYOUT = 16`: older saved panels are rebuilt). It includes the engineer picker, a status indicator, estimated cost when present in the app's status, an Autopilot checkbox, the model lists, size (Small 520/220, Medium 640/340 default, Large 820/520, shrunk to the screen), log-lines and follow switches, new chat (two clicks), close, history, input, Send and Stop; guests get a read-only window of the shared chat.
 
 - Keeps at most 100 entries and truncates log notes to 300 characters.
 - Checks indicators every 15 ticks: red for attack/combat/death, yellow when thinking, green when working, and blue when idle.
 - Delays scrolling until the engine lays out the lines; hovering over the log holds it for up to 600 ticks.
 
-`engineer` manages identity, the character and its equipment; `jobs` executes tasks and resolves paths; `autopilot` maintains autonomous activity between requests; `director` manages the camera and captures. `bridge` connects those capabilities and the tools in `scripts/tools.lua` to RCON requests. `util.emit` is the shared entry point for message and game-event notifications. Every module, one line each, is in [scripts/codemap.md](scripts/codemap.md).
+`engineer` manages identity, the character and its equipment; `jobs` executes tasks and resolves paths; `autopilot` maintains autonomous activity between requests; `director` manages the camera and captures. `bridge` connects those capabilities and the tools in `scripts/tool/tools.lua` to RCON requests. `util.emit` is the shared entry point for message and game-event notifications. Every module, one line each, is in [scripts/codemap.md](scripts/codemap.md).
 
 ## Locale and history
 

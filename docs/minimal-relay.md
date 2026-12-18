@@ -36,7 +36,7 @@ Mods cannot reach the network. The Lua sandbox has no HTTP, sockets or file read
 Each step ships on its own, keeps `cargo xtask check` and `cargo xtask test game` green, and leaves the game playable.
 
 1. **Protocol version.** Add `protocol` to `hello`; relay checks it.
-2. **Tool catalog to Lua.** Done (protocol 2): schemas in `mod/scripts/catalog.lua`, returned by `tools`; the relay's `Catalog` builds each model's tools from that. The old lists live on in the frozen `engineer-core/tests/fixtures/tools.json`.
+2. **Tool catalog to Lua.** Done (protocol 2): schemas in `mod/scripts/net/catalog.lua`, returned by `tools`; the relay's `Catalog` builds each model's tools from that. The old lists live on in the frozen `engineer-core/tests/fixtures/tools.json`.
 3. **Validation to Lua.** Not started. Port `validate` and the `steps` sub-schema checks.
 4. **Event text and turn policy to Lua.** Not started. Move `describeEvent`, `ROUTINE`, `AUTO_TURNS`, idle nudge timing. Relay keeps the loop but follows `wake`.
 5. **Prompt to Lua.** Not started. Move `SYSTEM_PROMPT`, `tips.md`, `personality`. Update `promptFingerprint` to hash what `hello` returns.

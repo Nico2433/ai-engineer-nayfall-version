@@ -10,7 +10,7 @@ Status: implemented in 0.2.42, steps 1-6 (2026-12-05); what is left is the visua
 
 One app per owner, one persistent identity and conversation per engineer, one selected engineer per viewer. Assignment grants use of an engineer; it does not transfer ownership, change the paying app, or consume the guest's cap. A player can use an assigned engineer and host their own at the same time. Ship one active model per app; per-engineer model choice is a separate follow-up.
 
-Already done in 0.2.40: `mod/scripts/gui.lua:522-564` stores one conversation and fans it out to viewers with speaker names; `gui.lua:720-725` discards the old private guest logs. Re-key this shared chat; no second chat system.
+Already done in 0.2.40: `mod/scripts/ui/gui.lua:522-564` stores one conversation and fans it out to viewers with speaker names; `gui.lua:720-725` discards the old private guest logs. Re-key this shared chat; no second chat system.
 
 ## 1. Identity, ownership and selection
 
@@ -39,7 +39,7 @@ One job and task queue per engineer (`jobs.lua:2805-2854`, `tasks.lua:133`), pri
 
 ## 4. Protocol 7 and the Rust app
 
-Bump `mod/scripts/bridge.lua:25-26` and `rust/crates/engineer-core/src/game.rs:10-11,142-153` (the frozen Bun app keeps 6 and is refused). Refuse mismatches both ways via `hello`; require protocol/pairing generation on later calls. App scope: hello, pair, owned roster/revision, model catalog/request/ack, options. Engineer scope: `poll`, `tool`, `world`, `tips`, `say`, `status`, `log` and test ops carry an explicit id. One bridge resolver: owner from the app, generation check, `rec.owner == owner`, then dispatch; fail before side effects. Per-engineer bounded event streams (migrated cursors kept; overflow signalled).
+Bump `mod/scripts/net/bridge.lua:25-26` and `rust/crates/engineer-core/src/game.rs:10-11,142-153` (the frozen Bun app keeps 6 and is refused). Refuse mismatches both ways via `hello`; require protocol/pairing generation on later calls. App scope: hello, pair, owned roster/revision, model catalog/request/ack, options. Engineer scope: `poll`, `tool`, `world`, `tips`, `say`, `status`, `log` and test ops carry an explicit id. One bridge resolver: owner from the app, generation check, `rec.owner == owner`, then dispatch; fail before side effects. Per-engineer bounded event streams (migrated cursors kept; overflow signalled).
 
 Rust host: one RCON connection, pairing loop, profile selector and roster supervisor; per id a scoped game client, agent, runner, cursors, limits, world prompt, history and CLI session (`ai-engineer/src/session.rs:210-308`, `engineer-core/src/runner.rs:483-511,1493`). Persisted state under `(save session, owner, engineer id)`; migrated #1 adopts the old history once when provenance is known. Abort and reject stale results on re-pair, removal, clear or save rewind. **One fair cancellable inference queue per local endpoint, one in-flight llama-server request by default**, FIFO, slot released per model request; hosted APIs keep rate limits and spend limits. A model switch drains, hands off each history, commits once. Desktop/console: engineer id/name in activity, errors and logs; per-engineer busy/waiting (`host.rs`, `events.rs`, desktop `worker.rs`, `model.rs`, `ui.rs`).
 

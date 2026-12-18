@@ -54,7 +54,7 @@ fn f64_of(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
 
-// The world op (mod/scripts/world.lua) against the facts read above: tile fluids, nature, spoils, fuels, imports, research by doing;
+// The world op (mod/scripts/knowledge/world.lua) against the facts read above: tile fluids, nature, spoils, fuels, imports, research by doing;
 // brief and status within their budgets and the same when asked twice; the brief (static, map generation only) the same after
 // mining near home and with home moved. Prints both, and the profile's time.
 pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(String, String)> {

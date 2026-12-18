@@ -1,4 +1,4 @@
-//! Real-game test of the engineer's memory (mod/scripts/memory.lua, replace.lua): designated chests, named places, orders and notes,
+//! Real-game test of the engineer's memory (mod/scripts/crew/memory.lua, replace.lua): designated chests, named places, orders and notes,
 //! its vehicles, the upkeep that drops or flags what's gone, and all of it through a save and a load.
 use crate::R;
 use crate::game::Game;

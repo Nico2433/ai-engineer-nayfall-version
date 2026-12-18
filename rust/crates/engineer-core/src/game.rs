@@ -9,7 +9,7 @@ use crate::tips::{Tip, parse_tips};
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-/// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua.
+/// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/net/bridge.lua.
 pub const PROTOCOL: i64 = 8;
 
 /// What the mod says when a call names a pairing generation that isn't the app's current one (the app was paired again).

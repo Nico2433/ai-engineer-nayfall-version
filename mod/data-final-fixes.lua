@@ -1,4 +1,4 @@
--- Tips and Tricks have no runtime prototype class: copy what scripts/tips.lua needs into a mod-data prototype
+-- Tips and Tricks have no runtime prototype class: copy what scripts/ui/tips.lua needs into a mod-data prototype
 -- (prototypes.mod_data["ai-engineer-tips"].data). Final fixes, so tips other mods add in data/updates are in.
 -- Plain values only: no simulations (their scripts and saves stay out).
 
@@ -49,14 +49,14 @@ end
 
 data:extend({{type = "mod-data", name = "ai-engineer-tips", data_type = "ai-engineer.tips", data = tips}})
 
--- Planets with lightning (no runtime field says so): scripts/storm.lua keeps the engineer out from under it.
+-- Planets with lightning (no runtime field says so): scripts/combat/storm.lua keeps the engineer out from under it.
 local storms = {}
 for name, planet in pairs(data.raw["planet"] or {}) do
   if planet.lightning_properties then storms[name] = {search_radius = planet.lightning_properties.search_radius or 10} end
 end
 data:extend({{type = "mod-data", name = "ai-engineer-storms", data_type = "ai-engineer.storms", data = storms}})
 
--- A chain attack's action (tesla and the like) has no runtime field either: scripts/threat.lua reads it from here.
+-- A chain attack's action (tesla and the like) has no runtime field either: scripts/combat/threat.lua reads it from here.
 local chains = {}
 for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
   chains[name] = {action = table.deepcopy(chain.action), max_jumps = chain.max_jumps, max_range_per_jump = chain.max_range_per_jump,
@@ -64,9 +64,9 @@ for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
 end
 data:extend({{type = "mod-data", name = "ai-engineer-chains", data_type = "ai-engineer.chains", data = chains}})
 
--- A cloud's lifetime and how often its action repeats have no runtime field: scripts/threat.lua reads them from here.
+-- A cloud's lifetime and how often its action repeats have no runtime field: scripts/combat/threat.lua reads them from here.
 local clouds = {}
--- (Whether what the cloud does is damage, and how far: a cloud a dying unit leaves is something to stand out of, and scripts/defense.lua
+-- (Whether what the cloud does is damage, and how far: a cloud a dying unit leaves is something to stand out of, and scripts/combat/defense.lua
 -- keeps off it. Visual-only smoke does no damage and isn't.)
 local function scan_cloud(t, acc, depth)
   if type(t) ~= "table" or depth > 14 then return end
