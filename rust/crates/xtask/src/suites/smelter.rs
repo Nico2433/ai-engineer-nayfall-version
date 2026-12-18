@@ -5,12 +5,13 @@
 use super::util::num;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::Value;
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("smelter", StartOptions::port(34434), body).await
+    with_server("smelter", StartOptions::port(ports::SMELTER), body).await
 }
 
 const MODS: &str = "local ap, bus, frame = mod('autopilot'), mod('bus'), mod('frame') ";

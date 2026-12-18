@@ -4,16 +4,12 @@ use super::{parse, re, strs, tool};
 use crate::case::falsy;
 use crate::game::Game;
 use crate::planets::World;
-use crate::suites::util::{list, und};
+use crate::suites::util::{list, num, und};
 use crate::{R, check, check_eq, check_match};
 use engineer_core::js;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::time::sleep;
-
-fn num(v: &Value) -> f64 {
-    v.as_f64().unwrap_or(f64::NAN)
-}
 
 /// `r.ok ? JSON.stringify(r.result) : String(r.error)`.
 pub(super) fn txt(r: &Value) -> String {

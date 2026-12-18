@@ -10,6 +10,8 @@ use crate::case::{ensure, falsy, number};
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World};
 use crate::server::Server;
+use crate::suites::ports;
+use crate::suites::util::{cut, env_num};
 use crate::{R, planets::start_planet};
 use cases::{Got, Run};
 use engineer_core::js;
@@ -18,7 +20,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 const SUITE: &str = "planet-goals";
-const PORT: u16 = 34500;
+const PORT: u16 = ports::PLANET_GOALS;
 /// How a run whose expectation isn't met ends its server (so the harness keeps the world).
 const VERDICT: &str = "expectation not met: ";
 
@@ -45,11 +47,6 @@ fn truthy(v: &Value) -> bool {
     !falsy(v)
 }
 
-/// `text.slice(0, n)`.
-fn cut(text: &str, n: usize) -> String {
-    text.chars().take(n).collect()
-}
-
 fn is_match(re: &str, text: &str) -> bool {
     Regex::new(re).is_ok_and(|r| r.is_match(text))
 }
@@ -61,10 +58,6 @@ async fn sleep_ms(ms: u64) {
 async fn lua_json(world: &World<'_>, code: &str) -> R<Value> {
     let text = world.lua(code).await?;
     serde_json::from_str(&text).map_err(|e| format!("not JSON ({e}): {}", cut(&text, 300)))
-}
-
-fn env_num(name: &str, default: f64) -> f64 {
-    std::env::var(name).map_or(default, |v| number(&v))
 }
 
 fn env_list(name: &str) -> Option<Vec<String>> {

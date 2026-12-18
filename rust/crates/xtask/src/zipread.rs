@@ -65,6 +65,9 @@ pub fn entries<R: Read + Seek>(r: &mut R) -> Result<Vec<Entry>, String> {
         );
         let name =
             String::from_utf8_lossy(dir.get(at + 46..at + 46 + n).ok_or("bad name")?).into_owned();
+        if let Some(why) = unsafe_name(&name) {
+            return Err(format!("unsafe entry name {name:?}: {why}"));
+        }
         out.push(Entry {
             name,
             method: u16_at(&dir, at + 10),
@@ -75,6 +78,25 @@ pub fn entries<R: Read + Seek>(r: &mut R) -> Result<Vec<Entry>, String> {
         at += 46 + n + m + c;
     }
     Ok(out)
+}
+
+/// Why an entry name must never be used as a path (zip-slip): absolute, a drive, or a `..` component, with `/` or `\\` as separators.
+/// The reader itself never writes to disk; the names are refused at the directory so that nothing built on them can.
+fn unsafe_name(name: &str) -> Option<&'static str> {
+    if name.contains('\0') {
+        return Some("a NUL");
+    }
+    if name.starts_with('/') || name.starts_with('\\') {
+        return Some("absolute");
+    }
+    let b = name.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        return Some("a drive");
+    }
+    if name.split(['/', '\\']).any(|c| c == "..") {
+        return Some("a `..` component");
+    }
+    None
 }
 
 /// The bytes of one entry, at most `max` of them: the compressed length must lie inside the file, the inflated one is cut off at
@@ -166,6 +188,27 @@ mod tests {
         assert_eq!(info_json(&mut c).unwrap()["version"], "1.0.0");
     }
 
+    /// Zip-slip: a name that climbs out of its folder or is absolute is refused when the directory is read, so no caller can write it.
+    #[test]
+    fn entry_names_that_escape_are_refused() {
+        for bad in [
+            "../evil.lua",
+            "m_1.0.0/../../evil.lua",
+            "/etc/passwd",
+            "C:/Windows/x",
+            "..\\evil.lua",
+            "\\abs.lua",
+            "m/..",
+        ] {
+            let zip = engineer_core::zipwrite::zip_stored(&[(bad.to_string(), b"x".to_vec())]);
+            let err = entries(&mut Cursor::new(zip)).unwrap_err();
+            assert!(err.contains("unsafe entry name"), "{bad}: {err}");
+        }
+        let ok =
+            engineer_core::zipwrite::zip_stored(&[("m_1.0.0/a..b.lua".to_string(), b"x".to_vec())]);
+        assert!(entries(&mut Cursor::new(ok)).is_ok());
+    }
+
     /// A zip whose directory lies about a member's sizes, or about where the directory is.
     fn tampered(change: impl Fn(&mut Vec<u8>)) -> Vec<u8> {
         let mut z = engineer_core::zipwrite::zip_stored(&[(
@@ -247,7 +290,7 @@ mod tests {
         z.extend_from_slice(&(packed.len() as u32).to_le_bytes());
         z.extend_from_slice(&(big.len() as u32).to_le_bytes());
         z.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        z.extend_from_slice(&[0u8; 16]);
+        z.extend_from_slice(&[0u8; 12]);
         z.extend_from_slice(&0u32.to_le_bytes());
         z.extend_from_slice(name);
         let size = z.len() as u32 - cd;

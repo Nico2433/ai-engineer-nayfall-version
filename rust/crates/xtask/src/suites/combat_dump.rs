@@ -4,6 +4,7 @@
 use crate::harness::with_server;
 use crate::planets;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::suites::util::modj;
 use crate::{R, check};
 use serde_json::Value;
@@ -41,7 +42,7 @@ const MOD_READS: &str = "local T = mod('threat') local o = {attack = {}, ammo = 
 pub async fn run() -> R<()> {
     with_server(
         "combat-dump",
-        combat_options("nauvis", 34448)?,
+        combat_options("nauvis", ports::COMBAT_DUMP)?,
         async |server: &Server| {
             server.lua("rcon.print(1)").await?;
             let mods: Vec<String> = COMBAT_MODS

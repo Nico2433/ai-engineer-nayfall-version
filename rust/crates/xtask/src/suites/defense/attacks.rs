@@ -1,0 +1,355 @@
+use super::*;
+
+/// A hostile hits the engineer: the app is told, the job waits and goes on, observe says it is under attack.
+pub(super) async fn attacked(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{-150,120}}) \
+             e.insert{{name=\"submachine-gun\",count=1}} e.insert{{name=\"firearm-magazine\",count=100}} e.insert{{name=\"light-armor\"}} rcon.print(1)"
+        ))
+        .await?;
+    let first = feed.count("engineer_attacked");
+    let jobs_before = feed.count("job_done");
+    tool(feed, "walk_to", json!({"x": -150, "y": 190})).await?;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for i=1,3 do local u=s.create_entity{{name=\"small-biter\",position={{e.position.x+1.5+i*0.3,e.position.y+i*0.4}},force=\"enemy\"}} \
+             u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} if i==1 then e.damage(4,game.forces.enemy,\"physical\",u) end end rcon.print(1)"
+        ))
+        .await?;
+    feed.until(server, "engineer_attacked", 60.0, |f| {
+        f.count("engineer_attacked") > first
+    })
+    .await?;
+    let ev = feed
+        .of("engineer_attacked")
+        .last()
+        .cloned()
+        .cloned()
+        .unwrap_or_default();
+    println!("engineer_attacked: {}", ev["data"]);
+    check_eq!(
+        "defense/attacked",
+        ev["data"]["attacker"],
+        json!("small-biter"),
+        "it names the attacker"
+    );
+    check!(
+        "defense/attacked",
+        ev["data"]["health"].is_number() && ev["data"]["reaction"].is_string(),
+        "health and reaction: {}",
+        ev["data"]
+    );
+    let o = tool(feed, "observe", json!({"radius": 8})).await?;
+    check!(
+        "defense/attacked",
+        o["engineer"]["under_attack"].is_string() || feed.count("job_done") > jobs_before,
+        "observe says it is under attack while it lasts: {}",
+        o["engineer"]
+    );
+    // It fights (armed, healthy) and the walk then goes on to its end.
+    feed.until(server, "the walk resuming to its end", 120.0, |f| {
+        f.count("job_done") > jobs_before
+    })
+    .await?;
+    let at = server
+        .lua_json(&format!(
+            "local e={E} rcon.print(helpers.table_to_json(e.position))"
+        ))
+        .await?;
+    check!(
+        "defense/attacked",
+        (at["y"].as_f64().unwrap_or(0.0) - 190.0).abs() < 3.0,
+        "the walk went on to its target after the fight: {at}"
+    );
+    let left = num(
+        server,
+        "rcon.print(game.surfaces[1].count_entities_filtered{name=\"small-biter\",position={-150,190},radius=40})",
+    )
+    .await?;
+    check_eq!("defense/attacked", left, 0.0, "the biters are dead");
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// What `threat` reads of real weapons: beams (laser and tesla turrets, tesla ammo) do damage, a shotgun's pellets are all
+/// counted, a flat resistance bites every hit, and the laser turret's computed rate is what it does to a target.
+pub(super) async fn damage_reading(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(60, true)).await?;
+    const T: &str = "local T = mod('threat') ";
+    println!("tesla ammo: {}", modl(server, "local T=mod('threat') local a=T.ammo('tesla-ammo') rcon.print('own='..tostring(a.own)..' radius='..tostring(a.radius)..' spreads='..tostring(a.spreads)..' chain='..tostring(a.chain)..' line='..tostring(a.line)..' hits='..#(a.hits or {})..' dmg='..serpent.line(a.damage)..' forces='..serpent.line(a.forces))").await?);
+    let read = server
+        .mod_lua(&format!(
+            "{T}local function sum(i) local n=0 for _,v in pairs(i.damage) do n=n+v end return n end \
+             local o={{laser=sum(T.attack(prototypes.entity['laser-turret'])),tesla=sum(T.attack(prototypes.entity['tesla-turret'])),tesla_ammo=sum(T.ammo('tesla-ammo')),\
+             pellets=sum(T.ammo('piercing-shotgun-shell')),light=T.per_shot(T.ammo('firearm-magazine'),{{physical={{decrease=20,percent=0}}}}),\
+             heavy=T.per_shot(T.ammo('cannon-shell'),{{physical={{decrease=20,percent=0}}}}),shells=T.ammo('piercing-shotgun-shell').hits,th=T.attack(prototypes.entity['tesla-turret']).hits,ta=T.ammo('tesla-ammo').hits}} rcon.print(helpers.table_to_json(o))"
+        ))
+        .await?;
+    println!("threat read: {read}");
+    let r: Value = serde_json::from_str(read.trim()).map_err(|e| format!("{e}: {read}"))?;
+    let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
+    check!(
+        "defense/threat",
+        n("laser") > 0.0 && n("tesla") > 0.0 && n("tesla_ammo") > 0.0,
+        "beams and chains are read: {r}"
+    );
+    // (A piercing shell is 16 pellets of 8; one pellet alone would be 8.)
+    check!("defense/threat", n("pellets") >= 80.0, "pellets: {r}");
+    check!(
+        "defense/threat",
+        n("light") < 1.0 && n("heavy") > 500.0,
+        "a flat 20 stops bullets, not a shell: {r}"
+    );
+    for turret in ["laser-turret", "tesla-turret"] {
+        server
+            .lua(&format!("local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{{area={{{{-30,-30}},{{30,30}}}}}}) do if x.valid and x.type~='character' then x.destroy() end end s.create_entity{{name='electric-energy-interface',position={{0,6}},force='player'}} s.create_entity{{name='substation',position={{3,3}},force='player'}} \
+                 s.create_entity{{name='{turret}',position={{0,0}},force='player'}} local t=s.create_entity{{name='behemoth-biter',position={{10,0}},force='enemy'}} t.disabled_by_script=true storage.dummy=t rcon.print(1)"))
+            .await?;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        const AT: &str =
+            "local d=storage.dummy rcon.print(game.tick..' '..(d.valid and d.health or 0))";
+        server
+            .lua("storage.dummy.health=storage.dummy.max_health rcon.print(1)")
+            .await?;
+        let first = server.lua(AT).await?;
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        let last = server.lua(AT).await?;
+        let two = |t: &str| -> (f64, f64) {
+            let mut v = t.split_whitespace().filter_map(|x| x.parse().ok());
+            (v.next().unwrap_or(0.0), v.next().unwrap_or(0.0))
+        };
+        let ((t0, h0), (t1, h1)) = (two(&first), two(&last));
+        // (A behemoth heals 6 a second.)
+        let measured = (h0 - h1) / ((t1 - t0) / 60.0) + 6.0;
+        let computed = num_mod(
+            server,
+            &format!("{T}local p=prototypes.entity['{turret}'] local ap=p.attack_parameters rcon.print(T.per_shot(T.attack(p),T.resistances(prototypes.entity['behemoth-biter']),ap.damage_modifier)*60/ap.cooldown)"),
+        )
+        .await?;
+        println!("threat {turret}: measured {measured:.1} a second, computed {computed:.1}");
+        check!(
+            "defense/threat",
+            (computed - measured).abs() <= 0.25 * measured,
+            "{turret}'s rate: measured {measured:.1}, computed {computed:.1}"
+        );
+    }
+    Ok(())
+}
+
+/// The owner's examples, decided by the resistance numbers: against an Explosive_biters nest the laser tank is taken over the
+/// flame tank (fire and explosion do nothing to them), against a Cold_biters nest the flame tank over the laser tank.
+pub(super) async fn families(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-combat"));
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    for (family, wanted) in [
+        ("explosive", "vehicle-laser-tank"),
+        ("cold", "vehicle-flame-tank"),
+    ] {
+        let nest = server
+            .lua(&format!(
+                "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do if x.valid then x.destroy() end end \
+                 for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+                 game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+                 for _,i in ipairs({{{{'laser-cannon-battery-piercing',200}},{{'flamejet-ammo',200}},{{'coal',50}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+                 s.create_entity{{name='vehicle-laser-tank',position={{6,6}},force='player'}} s.create_entity{{name='vehicle-flame-tank',position={{-6,6}},force='player'}} \
+                 local names={{}} for n,p in pairs(prototypes.get_entity_filtered{{{{filter='type',type='unit-spawner'}}}}) do if n:find('{family}') then names[#names+1]=n end end table.sort(names) \
+                 if names[1] then s.create_entity{{name=names[1],position={{60,0}},force='enemy'}} end rcon.print(tostring(names[1]))"
+            ))
+            .await?;
+        println!("combat {family}: nest {nest}");
+        let r = feed
+            .game
+            .tool("clear", json!({"x": 60, "y": 0, "radius": 16}))
+            .await?;
+        println!("combat {family}: {} {}", r.result, r.error);
+        check_eq!(
+            "defense/combat",
+            r.result["first"]["vehicle"],
+            json!(wanted),
+            "against {family} biters: {} {}",
+            r.result,
+            r.error
+        );
+        tool(&feed, "stop", json!({})).await?;
+        server
+            .lua(&format!("local e={E} if e then local v=e.vehicle if v then v.set_driver(nil) end end rcon.print(1)"))
+            .await?;
+    }
+
+    // Crucible's lens laser turret needs power and lenses: fortify puts it only where a pole supplies it, loaded with lenses.
+    server
+        .lua(&format!("local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do if x.valid then x.destroy() end end for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='planet-crucible-laser-turret',count=2}} e.insert{{name='planet-crucible-lens-0',count=40}} \
+             s.create_entity{{name='electric-energy-interface',position={{30,10}},force='player'}} s.create_entity{{name='substation',position={{30,6}},force='player'}} rcon.print(1)"))
+        .await?;
+    let started = tool(
+        &feed,
+        "fortify",
+        json!({"x": 30, "y": 0, "radius": 5, "turrets": 2, "walls": false}),
+    )
+    .await?;
+    println!("combat crucible: {}", started["turrets"]);
+    check!(
+        "defense/combat",
+        started["turrets"]["item"] == json!("planet-crucible-laser-turret")
+            && started["turrets"]["ammo"] == json!("planet-crucible-lens-0"),
+        "the lens laser turret is placed on power and loaded with lenses: {started}"
+    );
+    tool(&feed, "stop", json!({})).await?;
+    let dark = feed
+        .game
+        .tool(
+            "fortify",
+            json!({"x": -80, "y": 0, "radius": 5, "turrets": 2, "walls": false}),
+        )
+        .await?;
+    check!(
+        "defense/combat",
+        !dark.ok && dark.error.contains("no turret"),
+        "where no pole supplies power it is not placed: {} {}",
+        dark.result,
+        dark.error
+    );
+    Ok(())
+}
+
+/// Damage made with an enemy force by a script (a mod's crash-ship explosion) and no attacker, with no enemy near, is no attack: no
+/// base_attacked, no engineer_attacked, no evade. With an enemy military entity near, or a biter as the cause, it is one.
+pub(super) async fn scripted_damage(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{150,-150}}) e.health=e.max_health \
+             s.create_entity{{name='steel-chest',position={{154.5,-150.5}},force='player'}} \
+             game.forces.player.set_friend('enemy',false) game.forces.enemy.set_friend('player',false) rcon.print(1)"
+        ))
+        .await?;
+    feed.poll().await?;
+    let (base0, hit0) = (feed.count("base_attacked"), feed.count("engineer_attacked"));
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local c=s.find_entities_filtered{{name='steel-chest',position={{154.5,-150.5}},radius=1}}[1] \
+             c.damage(20,game.forces.enemy,'explosion') e.damage(5,game.forces.enemy,'explosion') rcon.print(1)"
+        ))
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    feed.poll().await?;
+    check!(
+        "defense/scripted",
+        feed.count("base_attacked") == base0 && feed.count("engineer_attacked") == hit0,
+        "a scripted enemy-force explosion with no enemy near tells nobody ({} base_attacked, {} engineer_attacked new)",
+        feed.count("base_attacked") - base0,
+        feed.count("engineer_attacked") - hit0
+    );
+    let job = server
+        .mod_lua(
+            "rcon.print((storage.engineers[0].job and storage.engineers[0].job.kind) or 'none')",
+        )
+        .await?;
+    check!(
+        "defense/scripted",
+        job.trim() != "evade",
+        "no evade job from it: {job}"
+    );
+    // The same with a biter (disabled) within 40 tiles and no cause, then the engineer hit with the biter as the cause.
+    server
+        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.told=nil r.defense.hit_told=nil rcon.print(1)")
+        .await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local u=s.create_entity{{name='small-biter',position={{165,-150}},force='enemy'}} u.disabled_by_script=true \
+             local c=s.find_entities_filtered{{name='steel-chest',position={{154.5,-150.5}},radius=1}}[1] c.damage(20,game.forces.enemy,'physical') rcon.print(1)"
+        ))
+        .await?;
+    feed.until(server, "base_attacked with a biter near", 30.0, |f| {
+        f.count("base_attacked") > base0
+    })
+    .await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local u=s.find_entities_filtered{{name='small-biter'}}[1] e.damage(4,game.forces.enemy,'physical',u) rcon.print(1)"
+        ))
+        .await?;
+    feed.until(
+        server,
+        "engineer_attacked with a biter as the cause",
+        30.0,
+        |f| f.count("engineer_attacked") > hit0,
+    )
+    .await?;
+    server
+        .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end for _,c in pairs(game.surfaces[1].find_entities_filtered{name='steel-chest',position={154.5,-150.5},radius=2}) do c.destroy() end rcon.print(1)")
+        .await?;
+    Ok(())
+}
+
+/// `on_entity_damaged` leaves at once for a thing of a force no engineer belongs to (a tree a car runs over, a biter under fire): no
+/// `defense.vehicle_hit`, `real_attack` or `note_attack` call for it; hits on our own things still reach them: a vehicle the engineer
+/// drives hitting a wall remembers it for repair, and a biter biting a wall is noted (`CASE=damagescope`).
+pub(super) async fn damage_scope(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    let mut feed = Feed::new(server.game("defense-damagescope"));
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    server
+        .mod_lua(
+            "local D = mod('defense') storage.dscope = {vehicle_hit = 0, real_attack = 0, note_attack = 0} \
+             for name in pairs(storage.dscope) do local f = D[name] D[name] = function(...) storage.dscope[name] = storage.dscope[name] + 1 return f(...) end end rcon.print(1)",
+        )
+        .await?;
+    let read = || async {
+        server
+            .mod_lua_json("rcon.print(helpers.table_to_json(storage.dscope))")
+            .await
+    };
+    let setup = "local s = game.surfaces[1] local e = storage.engineers[0].entity e.teleport({0, 0}) \
+                 for _, u in pairs(s.find_entities_filtered{area = {{10, 10}, {60, 60}}}) do u.destroy() end \
+                 local car = s.create_entity{name = 'car', position = {30, 20}, force = 'player'} ";
+    // A tree hit by a car nobody drives, a biter hit by the same car, and a neutral thing hit by the engineer's car: no defense work.
+    server
+        .mod_lua(&format!(
+            "{setup} local tree = s.create_entity{{name = 'tree-01', position = {{34, 20}}}} tree.damage(5, 'neutral', 'impact', car) \
+             local biter = s.create_entity{{name = 'small-biter', position = {{36, 24}}, force = 'enemy'}} biter.damage(1, 'neutral', 'impact', car) \
+             car.set_driver(e) tree.damage(5, 'neutral', 'impact', car) rcon.print(1)"
+        ))
+        .await?;
+    let none = read().await?;
+    println!("damagescope: neutral and enemy impacts: {none}");
+    check!(
+        "defense/damagescope",
+        none == json!({"vehicle_hit": 0, "real_attack": 0, "note_attack": 0}),
+        "{none}"
+    );
+    // The engineer's car hits a wall of its force: remembered for repair. A biter biting the wall: noted.
+    let hit = server
+        .mod_lua_json(
+            "local s = game.surfaces[1] local rec = storage.engineers[0] local e = rec.entity \
+             local car = s.find_entities_filtered{name = 'car', position = {30, 20}, radius = 3}[1] \
+             local wall = s.create_entity{name = 'stone-wall', position = {26, 20}, force = 'player'} \
+             wall.damage(5, 'neutral', 'impact', car) local d = rec.defense or {} \
+             local biter = s.create_entity{name = 'small-biter', position = {27, 20}, force = 'enemy'} wall.damage(5, 'enemy', 'physical', biter) \
+             rcon.print(helpers.table_to_json({repair = d.repairs and d.repairs[wall.unit_number] ~= nil, counts = storage.dscope}))",
+        )
+        .await?;
+    println!("damagescope: own things: {hit}");
+    check!("defense/damagescope", hit["repair"] == true, "{hit}");
+    check!(
+        "defense/damagescope",
+        hit["counts"]["vehicle_hit"].as_i64().unwrap_or(0) >= 1
+            && hit["counts"]["real_attack"].as_i64().unwrap_or(0) >= 1
+            && hit["counts"]["note_attack"].as_i64().unwrap_or(0) >= 1,
+        "{hit}"
+    );
+    Ok(())
+}

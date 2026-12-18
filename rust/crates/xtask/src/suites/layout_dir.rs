@@ -5,11 +5,12 @@
 use super::util::num;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
 pub async fn run() -> R<()> {
-    with_server("layout-dir", StartOptions::port(34436), body).await
+    with_server("layout-dir", StartOptions::port(ports::LAYOUT_DIR), body).await
 }
 
 const MODS: &str = "local ap, bus, frame = mod('autopilot'), mod('bus'), mod('frame') ";

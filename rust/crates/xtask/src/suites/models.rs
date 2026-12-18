@@ -6,11 +6,12 @@ use super::util::{und, undefined};
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
 pub async fn run() -> R<()> {
-    with_server("models", StartOptions::port(34510), body).await
+    with_server("models", StartOptions::port(ports::MODELS), body).await
 }
 
 /// A call that must be accepted (`ok: true`): the response.

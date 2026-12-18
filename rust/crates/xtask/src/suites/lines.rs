@@ -2,12 +2,13 @@
 //! dropping straight into furnaces, inserters taking the plates into chests, and nobody carries ore. `SPEED` (default 20).
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::json;
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("lines", StartOptions::port(34490), body).await
+    with_server("lines", StartOptions::port(ports::LINES), body).await
 }
 
 async fn body(server: &Server) -> R<()> {

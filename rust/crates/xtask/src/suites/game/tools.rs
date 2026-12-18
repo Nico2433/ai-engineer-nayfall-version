@@ -1,7 +1,7 @@
 //! The game suite's tools, exercised in order on the shared world.
 use super::Ctx;
 use crate::case::falsy;
-use crate::suites::util::{num, with};
+use crate::suites::util::{num, text, with};
 use crate::{R, check, check_eq, check_match};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -16,10 +16,6 @@ const MODULES: &str = r###"local J, T = mod('jobs'), mod('tools') "###;
 
 fn find<'a>(list: &'a Value, key: &str, value: &str) -> Option<&'a Value> {
     list.as_array()?.iter().find(|v| v[key] == value)
-}
-
-fn text(v: &Value) -> &str {
-    v.as_str().unwrap_or("")
 }
 
 fn parsed(s: &str) -> R<Value> {

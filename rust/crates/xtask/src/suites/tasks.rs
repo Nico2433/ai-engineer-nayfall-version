@@ -4,12 +4,13 @@
 use super::util::{Feed, flat, int};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("tasks", StartOptions::port(34460), body).await
+    with_server("tasks", StartOptions::port(ports::TASKS), body).await
 }
 
 async fn queue(feed: &Feed, args: Value) -> R<Value> {

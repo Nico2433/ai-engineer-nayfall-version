@@ -23,6 +23,7 @@ use crate::cleanup::remove_scratch;
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, exclusive_dir, private_dir, root};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -91,7 +92,7 @@ pub async fn run() -> R<()> {
             save2,
         };
         // 1. Build the 0.2.40 save.
-        let mut o = StartOptions::port(34480);
+        let mut o = StartOptions::port(ports::MIGRATION);
         o.mod_dir = Some(ctx.old_mod.clone());
         s.server(o, async |server: &Server| {
             *built.borrow_mut() = Some(build(server, &ctx).await?);
@@ -99,7 +100,7 @@ pub async fn run() -> R<()> {
         })
         .await?;
         // 2. Load it and check what an owner sees.
-        let mut o = StartOptions::port(34482);
+        let mut o = StartOptions::port(ports::MIGRATION_2);
         o.save = Some(ctx.save1.clone());
         if ctx.load_old {
             o.mod_dir = Some(ctx.old_mod.clone());
@@ -112,7 +113,7 @@ pub async fn run() -> R<()> {
         })
         .await?;
         // 3. Loading the result again under another version changes nothing.
-        let mut o = StartOptions::port(34484);
+        let mut o = StartOptions::port(ports::MIGRATION_3);
         o.save = Some(ctx.save2.clone());
         if ctx.load_old {
             o.mod_dir = Some(ctx.old_mod.clone());

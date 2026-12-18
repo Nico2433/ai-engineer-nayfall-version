@@ -1,6 +1,7 @@
 //! The stepper, ports, pairs, save/load determinism and the whole-tick cases.
 use super::*;
 use crate::check_match;
+use crate::suites::ports;
 use crate::timing;
 
 /// What the game loaded from the kept save is compared with.
@@ -176,7 +177,7 @@ pub(super) async fn saveload(cx: &Cx<'_>) -> R<Done> {
     cx.w.server.keep_save(&dir.save()).await?;
     Ok(Done::Reload {
         dir,
-        port: 34660,
+        port: ports::PLANNER,
         then: Reload::SaveLoad { reference },
     })
 }
@@ -199,7 +200,7 @@ pub(super) async fn desync(cx: &Cx<'_>) -> R<Done> {
         .await?;
     Ok(Done::Reload {
         dir,
-        port: 34670,
+        port: ports::PLANNER_2,
         then: Reload::Desync { straight },
     })
 }
@@ -241,7 +242,7 @@ pub(super) async fn offsets_desync(cx: &Cx<'_>) -> R<Done> {
     let straight = cx.json(&offsets_trace()).await?;
     Ok(Done::Reload {
         dir,
-        port: 34671,
+        port: ports::PLANNER_3,
         then: Reload::Offsets { straight, mid },
     })
 }

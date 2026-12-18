@@ -6,12 +6,13 @@
 use super::util::list;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("grow", StartOptions::port(34438), body).await
+    with_server("grow", StartOptions::port(ports::GROW), body).await
 }
 
 const MODS: &str = concat!(

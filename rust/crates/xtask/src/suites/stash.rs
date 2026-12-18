@@ -4,11 +4,12 @@ use crate::R;
 use crate::case::ensure;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use serde_json::Value;
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("stash", StartOptions::port(34450), body).await
+    with_server("stash", StartOptions::port(ports::STASH), body).await
 }
 
 async fn inventory(server: &Server) -> R<(f64, f64)> {

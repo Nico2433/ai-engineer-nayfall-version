@@ -7,13 +7,14 @@ use crate::case::{falsy, number};
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 pub async fn run() -> R<()> {
-    with_server("pollution", StartOptions::port(34430), body).await
+    with_server("pollution", StartOptions::port(ports::POLLUTION), body).await
 }
 
 #[derive(Clone, Copy)]

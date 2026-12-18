@@ -3,12 +3,13 @@
 use super::util::{Feed, flat, und, undefined};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("corpse", StartOptions::port(34440), body).await
+    with_server("corpse", StartOptions::port(ports::CORPSE), body).await
 }
 
 const ENGINEER: &str = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";

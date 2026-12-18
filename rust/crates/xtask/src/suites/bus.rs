@@ -3,16 +3,17 @@
 //! belt ends cleared, the belts turned in and carried on as the bus, splitters and an underground belt bringing both plates onto one
 //! feeder belt, and inserters from it into the assemblers. Done once the goal's output is measured, with plates having come by belt.
 //! Then red and green science to the labs, and the mall. `SPEED` (10), `MAX_MINUTES` (25). About ten minutes.
-use super::util::num;
+use super::util::{env_num, num, tool};
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("bus", StartOptions::port(34430), body).await
+    with_server("bus", StartOptions::port(ports::BUS), body).await
 }
 
 // The smelting area's top left tile, and its rows' furnace counts (copper on top, iron below).
@@ -20,21 +21,6 @@ const X0: i64 = -40;
 const Y0: i64 = -20;
 const TOP: i64 = 3;
 const BOTTOM: i64 = 6;
-
-async fn tool(game: &Game, name: &str, args: Value) -> R<Value> {
-    let r = game.tool(name, args).await?;
-    if !r.ok {
-        return Err(format!("{name} failed: {}", r.error));
-    }
-    Ok(r.result)
-}
-
-fn env_num(name: &str, default: f64) -> f64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
 
 struct Run<'a> {
     server: &'a Server,

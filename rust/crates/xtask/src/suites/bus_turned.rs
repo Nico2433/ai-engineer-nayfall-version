@@ -3,35 +3,20 @@
 //! science built beside it, packs reaching the labs by belt. Checked by counts, not map positions, so it holds for any frame.
 //! `BUS_DIR` 0-3 (the way the bus runs, default 2), `BUS_MIRROR=1` puts the sub-factories on its other side, `SPEED` (10),
 //! `MAX_MINUTES` (25).
-use super::util::num;
-use crate::game::Game;
+use super::util::{env_num, num, tool};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("bus-turned", StartOptions::port(34432), body).await
+    with_server("bus-turned", StartOptions::port(ports::BUS_TURNED), body).await
 }
 
 /// The mod's frame and bus modules, inside a mod-side command.
 const MODS: &str = "local bus, frame = mod('bus'), mod('frame') ";
-
-async fn tool(game: &Game, name: &str, args: Value) -> R<Value> {
-    let r = game.tool(name, args).await?;
-    if !r.ok {
-        return Err(format!("{name} failed: {}", r.error));
-    }
-    Ok(r.result)
-}
-
-fn env_num(name: &str, default: f64) -> f64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
 
 async fn body(server: &Server) -> R<()> {
     let (speed, max_minutes) = (env_num("SPEED", 10.0), env_num("MAX_MINUTES", 25.0));

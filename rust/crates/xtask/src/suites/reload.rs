@@ -15,6 +15,7 @@
 use super::util::PRELUDE;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir, root};
+use crate::suites::ports;
 use crate::{R, check};
 use serde_json::json;
 use std::cell::RefCell;
@@ -225,7 +226,7 @@ pub async fn run() -> R<()> {
         let old_mod =
             super::migration::old_mod_dir(&top, &private_dir(&[".local", "old-mod"])?, &reference)?;
         let save = private_dir(&[".local"])?.join("reload-save.zip");
-        let mut o = StartOptions::port(34492);
+        let mut o = StartOptions::port(ports::RELOAD);
         o.mod_dir = Some(old_mod);
         s.server(o, async |server: &Server| {
             *built.borrow_mut() = Some(build(server, &save).await?);
@@ -233,7 +234,7 @@ pub async fn run() -> R<()> {
         })
         .await?;
         let saved = built.borrow().clone().expect("built");
-        let mut o = StartOptions::port(34494);
+        let mut o = StartOptions::port(ports::RELOAD_2);
         o.save = Some(save.clone());
         let result = s
             .server(o, async |server: &Server| {

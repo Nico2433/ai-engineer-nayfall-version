@@ -239,3 +239,35 @@ pub fn parity_catalog() -> R<Value> {
     }
     Ok(fixture)
 }
+
+/// The number in the environment variable `name` (JavaScript's `Number`), `default` when it isn't set or isn't a number.
+pub fn env_num(name: &str, default: f64) -> f64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+/// A tool call whose result is wanted: the result, or an error naming the tool when it failed.
+pub async fn tool(game: &Game, name: &str, args: Value) -> R<Value> {
+    let r = game.tool(name, args).await?;
+    if !r.ok {
+        return Err(format!("{name} failed: {}", r.error));
+    }
+    Ok(r.result)
+}
+
+/// What a Lua snippet prints, as a number (`case::number`).
+pub async fn lua_num(server: &Server, code: &str) -> R<f64> {
+    Ok(crate::case::number(&server.lua(code).await?))
+}
+
+/// The first `n` characters of `s`.
+pub fn cut(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// A string field's text, empty when it isn't one.
+pub fn text(v: &Value) -> &str {
+    v.as_str().unwrap_or("")
+}
