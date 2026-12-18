@@ -12,6 +12,7 @@ local plan = require("scripts.knowledge.plan")
 local power = require("scripts.knowledge.power")
 local bus = require("scripts.production.bus")
 local frame = require("scripts.core.frame")
+local layout = require("scripts.core.layout")
 local lines = require("scripts.production.lines")
 local belt_line = require("scripts.production.belt_line")
 local reach = require("scripts.knowledge.reach")
@@ -79,15 +80,7 @@ local function network_poles(e, near)
 end
 
 -- The direction (0-3) whose inserter drops toward (vx, vy): east is (1, 0), south (0, 1).
-local function inserter_toward(vx, vy)
-  local drop = prototypes.entity[INSERTER].inserter_drop_position
-  local x, y = drop.x or drop[1], drop.y or drop[2]
-  for d = 0, 3 do
-    if x * vx + y * vy > 0.5 then return d end
-    x, y = -y, x
-  end
-  return 0
-end
+local function inserter_toward(vx, vy) return layout.inserter_toward(INSERTER, vx, vy) end
 -- A column can face any way (frame.lua: b.m; nil grows south with its outputs east, as the comments
 -- here say): the point (dx, dy) from p in its terms, and the inserter direction dropping toward (vx, vy).
 local function off(b, p, dx, dy) return frame.at(b.m, p, dx, dy) end

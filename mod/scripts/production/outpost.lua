@@ -15,6 +15,7 @@
 -- peer chooses alike.
 local util = require("scripts.core.util")
 local frame = require("scripts.core.frame")
+local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local lines = require("scripts.production.lines")
@@ -51,15 +52,8 @@ local ANCHORS = 6 -- network poles kept as places a power line may start from
 local OX, OY = 0, 0
 local function key(x, y) return (x - OX + 1024) * 4096 + (y - OY + 1024) end
 local function unkey(k) return math.floor(k / 4096) - 1024 + OX, k % 4096 - 1024 + OY end
-local function entity_of(item)
-  local p = prototypes.item[item]
-  return p and p.place_result and p.place_result.name or item
-end
-local function item_for(entity)
-  local proto = prototypes.entity[entity]
-  local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
-  return item and item.name or entity
-end
+local entity_of = layout.entity_of
+local item_for = layout.item_for
 local function present(surface, name, p)
   return surface.find_entities_filtered{name = name, position = p, radius = 0.6}[1]
 end
@@ -67,15 +61,7 @@ local function rot(x, y, d)
   for _ = 1, d do x, y = -y, x end
   return x, y
 end
-local function inserter_toward(name, vx, vy)
-  local drop = prototypes.entity[name].inserter_drop_position
-  local x, y = drop.x or drop[1], drop.y or drop[2]
-  for d = 0, 3 do
-    if x * vx + y * vy > 0.5 then return d end
-    x, y = -y, x
-  end
-  return 0
-end
+local inserter_toward = layout.inserter_toward
 local function overlaps(a, b)
   return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
     and b.left_top.y < a.right_bottom.y

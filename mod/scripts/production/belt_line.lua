@@ -7,6 +7,7 @@
 -- nearest home first, by a bounded search; kept in goal.block.belt. Requires nothing that requires it.
 local util = require("scripts.core.util")
 local frame = require("scripts.core.frame")
+local layout = require("scripts.core.layout")
 local fluid_line = require("scripts.production.fluid_line")
 local M = {}
 
@@ -16,26 +17,11 @@ local CORNERS = 800 -- resource tiles tried as the row's corner, nearest home fi
 local TRIES = 50
 M.TRIES = TRIES
 
-local function entity_of(item)
-  local p = prototypes.item[item]
-  return p and p.place_result and p.place_result.name or item
-end
-local function item_for(entity)
-  local proto = prototypes.entity[entity]
-  local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
-  return item and item.name or entity
-end
+local entity_of = layout.entity_of
+local item_for = layout.item_for
 
 -- The direction (0-3) an inserter `name` faces to drop toward (vx, vy) (east is (1, 0), south (0, 1)).
-local function inserter_toward(name, vx, vy)
-  local drop = prototypes.entity[name].inserter_drop_position
-  local x, y = drop.x or drop[1], drop.y or drop[2]
-  for d = 0, 3 do
-    if x * vx + y * vy > 0.5 then return d end
-    x, y = -y, x
-  end
-  return 0
-end
+local inserter_toward = layout.inserter_toward
 
 local function key(x, y) return math.floor(x) .. "," .. math.floor(y) end
 local function overlaps(a, b)

@@ -26,6 +26,7 @@
 --
 -- Prototypes and the map only; it requires nothing that requires it (goals.lua and cells.lua use it).
 local util = require("scripts.core.util")
+local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
 local site = require("scripts.production.site")
 local compat = require("scripts.compat.loader")
@@ -485,20 +486,9 @@ function M.ground_reach(name)
 end
 
 -- The direction (0-3) inserter `name` faces to drop toward (vx, vy).
-local function inserter_toward(name, vx, vy)
-  local drop = prototypes.entity[name].inserter_drop_position
-  local x, y = drop.x or drop[1], drop.y or drop[2]
-  for d = 0, 3 do
-    if x * vx + y * vy > 0.5 then return d end
-    x, y = -y, x
-  end
-  return 0
-end
+local inserter_toward = layout.inserter_toward
 
-local function entity_of(item)
-  local it = prototypes.item[item]
-  return it and it.place_result and it.place_result.name or item
-end
+local entity_of = layout.entity_of
 
 -- Offshore pump spots for `fluid` near `home`: a land tile beside a tile of the fluid, the pump facing it (its
 -- rotated fluid_source_offset on that tile), placeable, out of `avoid`, warm. Nearest home first (x, y, direction

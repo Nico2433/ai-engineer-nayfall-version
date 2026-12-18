@@ -18,6 +18,7 @@
 -- The frame can face any way (frame.lua: `g.m`, nil for east with the sub-factories south): every position
 -- and direction here is in its terms.
 local frame = require("scripts.core.frame")
+local layout = require("scripts.core.layout")
 local M = {}
 
 local BELT, SPLITTER, UNDERGROUND = "transport-belt", "splitter", "underground-belt"
@@ -37,15 +38,7 @@ M.PLATES = {["iron-plate"] = true, ["copper-plate"] = true}
 local DEPTH = 28
 
 -- The inserter direction (0-3) that drops toward (vx, vy).
-local function inserter_toward(vx, vy)
-  local drop = prototypes.entity[INSERTER].inserter_drop_position
-  local x, y = drop.x or drop[1], drop.y or drop[2]
-  for d = 0, 3 do
-    if x * vx + y * vy > 0.5 then return d end
-    x, y = -y, x
-  end
-  return 0
-end
+local function inserter_toward(vx, vy) return layout.inserter_toward(INSERTER, vx, vy) end
 -- The same for a vector in g's terms.
 local function toward(g, vx, vy) return inserter_toward(frame.vec(g.m, vx, vy)) end
 

@@ -8,6 +8,7 @@
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
 local util = require("scripts.core.util")
+local layout = require("scripts.core.layout")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
 local M = {}
@@ -345,15 +346,7 @@ M.SCRAP_BATCH = 100
 local function cell_pos(o, key) return {x = o.x + CELL[key][1], y = o.y + CELL[key][2]} end
 
 -- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
-local function toward(inserter, vx, vy)
-  local drop = prototypes.entity[inserter].inserter_drop_position
-  local x, y = drop.x or drop[1], drop.y or drop[2]
-  for d = 0, 3 do
-    if x * vx + y * vy > 0.5 then return d end
-    x, y = -y, x
-  end
-  return 0
-end
+local toward = layout.inserter_toward
 
 -- Whether `route` (a recycle_for step) is one the sorting cell serves: copper plates off low-density structure.
 function M.sort_route(route, loose)

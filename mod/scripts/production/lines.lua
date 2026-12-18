@@ -8,6 +8,7 @@
 -- The block it makes is shaped like a cell column's (cells, machines, recipes), so goals.cells_of, the
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
 local util = require("scripts.core.util")
+local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -21,15 +22,7 @@ local function obtainable(force, item)
 end
 
 -- The direction (0-3) an inserter `name` faces to drop toward (vx, vy) (east is (1, 0), south (0, 1)).
-local function inserter_toward(name, vx, vy)
-  local drop = prototypes.entity[name].inserter_drop_position
-  local x, y = drop.x or drop[1], drop.y or drop[2]
-  for d = 0, 3 do
-    if x * vx + y * vy > 0.5 then return d end
-    x, y = -y, x
-  end
-  return 0
-end
+local inserter_toward = layout.inserter_toward
 
 -- A burner drill the force can build that mines `category`, 2x2 like the layout expects (vanilla's first).
 local function burner_drill(ctx, force, category)
@@ -368,11 +361,7 @@ end
 function M.places(b)
   local out = {}
   local d = b.direct
-  local function item_for(entity)
-    local proto = prototypes.entity[entity]
-    local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
-    return item and item.name or entity
-  end
+  local item_for = layout.item_for
   for _, u in ipairs(d.units) do out[#out + 1] = {item_for(d.drill), {position = u.drill, direction = 2}} end
   for i, u in ipairs(d.units) do out[#out + 1] = {item_for(b.machines[i]), {position = u.furnace}} end
   for _, u in ipairs(d.units) do out[#out + 1] = {b.kit.chest, {position = u.chest}} end

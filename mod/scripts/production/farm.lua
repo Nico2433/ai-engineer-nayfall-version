@@ -10,6 +10,7 @@
 --
 -- Prototypes and the map only; every list is sorted or scanned in a fixed order, so every peer chooses alike.
 local util = require("scripts.core.util")
+local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
@@ -89,15 +90,7 @@ function M.placed(rec, entity)
 end
 
 -- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
-local function inserter_dir(name, vx, vy)
-  local drop = prototypes.entity[name].inserter_drop_position
-  local x, y = drop.x or drop[1], drop.y or drop[2]
-  for d = 0, 3 do
-    if x * vx + y * vy > 0.5 then return d end
-    x, y = -y, x
-  end
-  return 0
-end
+local inserter_dir = layout.inserter_toward
 
 -- Whether `name` at p stays warm: no freezing here, a heat source reaches it, or a compat pack heats it.
 local function warm(surface, name, p, dir)
