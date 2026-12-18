@@ -13,7 +13,9 @@ use serde_json::{Value, json};
 
 pub async fn run() -> R<()> {
     with_session("defense", async |session: &Session| {
-        session.server(StartOptions::port(34442), body).await?;
+        if std::env::var("CASE").map_or(true, |v| v.trim() != "perf") {
+            session.server(StartOptions::port(34442), body).await?;
+        }
         if wanted("loadout") {
             let mut o = StartOptions::port(34446);
             o.space_age = true;
@@ -38,6 +40,15 @@ pub async fn run() -> R<()> {
         }
         if wanted("clear") {
             session.server(StartOptions::port(34448), clear).await?;
+        }
+        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "perf")) {
+            // (Not part of the default run: a measurement. FACTORIO_MODS makes it the owner's modpack.)
+            let o = if std::env::var_os("FACTORIO_MODS").is_some() {
+                super::combat_dump::combat_options("nauvis", 34475)?
+            } else {
+                StartOptions::port(34475)
+            };
+            session.server(o, perf).await?;
         }
         if wanted("mixed") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
@@ -6871,5 +6882,146 @@ async fn scripted_damage(server: &Server, feed: &mut Feed) -> R<()> {
     server
         .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end rcon.print(1)")
         .await?;
+    Ok(())
+}
+
+const PERF_WRAP: &str = include_str!("perf_wrap.lua");
+
+/// The mod's own cost while the engineer clears a group of nests: every function of its modules in a LuaProfiler (`perf_wrap.lua`),
+/// then the top costs per tick. `CASE=perf`; `PERF_SPEED` (5), `PERF_NESTS` (5).
+async fn perf(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-perf"));
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(260, true)).await?;
+    server
+        .lua("local f=game.forces.player for _,n in ipairs({'gun-turret','military','military-2'}) do local t=f.technologies[n] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=true end rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    let nests: i32 = std::env::var("PERF_NESTS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5);
+    let speed = std::env::var("PERF_SPEED").unwrap_or_else(|_| "5".into());
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+             for _,i in ipairs({{{{'gun-turret',16}},{{'piercing-rounds-magazine',500}},{{'submachine-gun',1}},{{'firearm-magazine',100}},{{'coal',20}}}}) do e.insert{{name=i[1],count=i[2]}} end s.create_entity{{name='tank',position={{4,6}},force='player'}} \
+             storage.nest={{}} for i=1,{nests} do local y=(i-1)*14-({nests}-1)*7 storage.nest[#storage.nest+1]=s.create_entity{{name='biter-spawner',position={{60+(i%2)*6,y}},force='enemy'}} \
+             storage.nest[#storage.nest+1]=s.create_entity{{name='small-worm-turret',position={{52+(i%3)*4,y+5}},force='enemy'}} end \
+             for i=1,24 do s.create_entity{{name=(i%3==0) and 'medium-biter' or 'small-biter',position={{56+(i%5)*3,(i%7)*6-18}},force='enemy'}} end rcon.print(#storage.nest)"
+        ))
+        .await?;
+    let code: String = PERF_WRAP
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with("--"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    println!("wrapped {} functions", server.mod_lua(&code).await?);
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 60, "y": 0, "radius": 45})).await?;
+    println!("clear: {started}");
+    server
+        .lua(&format!("game.speed={speed} rcon.print(1)"))
+        .await?;
+    let wall = std::time::Instant::now();
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let wall = wall.elapsed().as_secs_f64();
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    println!(
+        "clear ended: {}",
+        feed.of("job_done")
+            .last()
+            .map(|e| e["data"].to_string())
+            .unwrap_or_default()
+    );
+    let ticks = number(
+        &server
+            .mod_lua("rcon.print(package.loaded.__perf.ticks)")
+            .await?,
+    );
+    println!("perf: {ticks} ticks in {wall:.1} s wall");
+    // Per function: key|line|calls|total.
+    let totals = server
+        .mod_lua("local P=package.loaded.__perf for i,r in ipairs(P.keys) do if r.calls>0 then rcon.print({'','K|',i,'|',r.key,'|',r.line or '?','|',r.calls,'|',r.acc}) end end")
+        .await?;
+    let ms = |t: &str| -> f64 {
+        let t = t.trim();
+        let n: String = t
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let v = n.parse::<f64>().unwrap_or(0.0);
+        if t.ends_with("ms") {
+            v
+        } else if t.ends_with('s') {
+            match t.trim_end_matches('s').chars().last() {
+                Some(c) if c.is_ascii_digit() => v * 1000.0,
+                Some('n') => v / 1e6,
+                _ => v / 1000.0,
+            }
+        } else {
+            v
+        }
+    };
+    let mut rows: Vec<(usize, String, String, f64, f64)> = vec![];
+    for l in totals.lines().filter(|l| l.starts_with("K|")) {
+        let f: Vec<&str> = l.split('|').collect();
+        if f.len() < 6 {
+            continue;
+        }
+        rows.push((
+            f[1].parse().unwrap_or(0),
+            f[2].to_string(),
+            f[3].to_string(),
+            number(f[4]),
+            ms(f[5].split(':').next_back().unwrap_or(f[5])),
+        ));
+    }
+    if rows.is_empty() {
+        println!("raw totals: {}", &totals[..totals.len().min(600)]);
+    }
+    rows.sort_by(|a, b| b.4.total_cmp(&a.4));
+    println!(
+        "perf: top inclusive costs (ms per tick avg over {ticks} ticks, calls per tick, peak single call ms)"
+    );
+    for (i, key, line, calls, total) in rows.iter().take(25) {
+        let mut peak = 0.0f64;
+        let mut from = 1;
+        loop {
+            let out = server
+                .mod_lua(&format!("local r=package.loaded.__perf.keys[{i}] local j={from} local hi=math.min(#r.list,{from}+299) while j<=hi do local t={{''}} for k=j,math.min(j+17,hi) do t[#t+1]='|' t[#t+1]=r.list[k] end rcon.print(t) j=j+18 end rcon.print('N'..#r.list)"))
+                .await?;
+            let mut len = 0;
+            for l in out.lines() {
+                if let Some(n) = l.strip_prefix('N') {
+                    len = number(n) as usize;
+                } else {
+                    for v in l.split('|').skip(1) {
+                        peak = peak.max(ms(v.split(':').next_back().unwrap_or(v)));
+                    }
+                }
+            }
+            from += 300;
+            if from > len {
+                break;
+            }
+        }
+        println!(
+            "  {:7.4} ms/tick  {:7.3} calls/tick  total {:9.1} ms  peak {:7.3} ms  {} ({})",
+            total / ticks.max(1.0),
+            calls / ticks.max(1.0),
+            total,
+            peak,
+            key,
+            line
+        );
+    }
     Ok(())
 }

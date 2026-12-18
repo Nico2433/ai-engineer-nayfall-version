@@ -1442,9 +1442,24 @@ function stages.board(rec, job)
 end
 
 -- What to shoot at: the nearest biter in range, else the nearest of the group.
+-- The hostile things within `range` of the engineer, scanned at most every SCAN_EVERY ticks (aim runs every tick; they move a few
+-- tenths of a tile in that time, and what it picks from them is measured from their live positions).
+local SCAN_EVERY = 4
+local function nearby(e, job, range)
+  local c = job.scan
+  if c and c.range == range and game.tick >= c.tick and game.tick - c.tick < SCAN_EVERY then
+    local out = {}
+    for _, u in ipairs(c.list) do if u.valid then out[#out + 1] = u end end
+    return out
+  end
+  local list = defense.hostile_near(e, range)
+  job.scan = {tick = game.tick, range = range, list = list}
+  return list
+end
+
 local function aim(e, job, from, range)
   local unit, ud
-  for _, u in ipairs(defense.hostile_near(e, range)) do
+  for _, u in ipairs(nearby(e, job, range)) do
     local d = util.distance(from, u.position)
     if u.type ~= "turret" and u.type ~= "unit-spawner" and (not ud or d < ud) then unit, ud = u, d end
   end

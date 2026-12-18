@@ -271,15 +271,24 @@ function M.orbit(rec, m, v, center, radius, away)
     local ahead = math.max(4, math.abs(v.speed) * 45)
     local fires = defense.h.hazards(e)
     local best, best_score
-    for _, off in ipairs(OFFSETS) do
+    local cands = {}
+    for i, off in ipairs(OFFSETS) do
       local a = (want + off) * 2 * math.pi
       local ax, ay = math.sin(a), -math.cos(a)
-      local near = {x = p.x + ax * ahead / 2, y = p.y + ay * ahead / 2}
-      local far = {x = p.x + ax * ahead, y = p.y + ay * ahead}
+      cands[i] = {off = off, i = i, ax = ax, ay = ay, score = math.cos(off * 2 * math.pi) + 0.3 * (ax * hx + ay * hy)}
+    end
+    -- (With nothing burning the score is what ranks them: the best one that isn't blocked is the first of them in that order, so
+    -- the others' boxes aren't searched. Fires only ever take from a score, so then every one is judged.)
+    local lazy = #fires == 0
+    if lazy then table.sort(cands, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.i < b.i end) end
+    for _, c in ipairs(cands) do
+      local near = {x = p.x + c.ax * ahead / 2, y = p.y + c.ay * ahead / 2}
+      local far = {x = p.x + c.ax * ahead, y = p.y + c.ay * ahead}
       if not blocked(v, near) and not blocked(v, far) then
-        local score = math.cos(off * 2 * math.pi) + 0.3 * (ax * hx + ay * hy)
+        local score = c.score
           - 0.8 * math.min(defense.h.burning(fires, near, 2.5) + defense.h.burning(fires, far, 2.5), 3)
-        if not best_score or score > best_score then best, best_score = want + off, score end
+        if not best_score or score > best_score then best, best_score = want + c.off, score end
+        if lazy then break end
       end
     end
     m.want = best
