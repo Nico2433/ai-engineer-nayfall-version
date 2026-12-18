@@ -8,6 +8,7 @@
 -- Who a goal is for decides when it runs: the owner's goals (PLAYER) run whether keep-busy is on or off;
 -- keep-busy's own (AUTONOMOUS) only while it's on, and pause when it's turned off.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
@@ -1590,7 +1591,7 @@ function M.areas_near(surface, area)
         local a = e.box
         if not seen[a] then
           seen[a] = true
-          if a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then
+          if geometry.overlaps(a, area) then
             out[#out + 1] = a
           end
         end

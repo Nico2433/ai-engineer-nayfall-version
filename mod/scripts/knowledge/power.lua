@@ -1,5 +1,6 @@
 -- Finding water and laying out steam power by it (find water and the build order both use this).
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local M = {}
 
 -- Water-like tiles (colliding as water_tile, so they make shores) by what they hold: the tile's fluid
@@ -249,8 +250,7 @@ function M.plant(surface, force, water, from, can_pipe, avoid)
         local room, lane = box(-1 - FUEL_LANE, 1 + ROOM_LENGTH), box(-1 - FUEL_LANE, -1)
         local clear = roomy(surface, force, room)
         for _, a in ipairs(avoid or {}) do
-          if clear and room.left_top.x < a.right_bottom.x and a.left_top.x < room.right_bottom.x
-              and room.left_top.y < a.right_bottom.y and a.left_top.y < room.right_bottom.y then clear = false end
+          if clear and geometry.overlaps(room, a) then clear = false end
         end
         if clear then
           local copy = {}

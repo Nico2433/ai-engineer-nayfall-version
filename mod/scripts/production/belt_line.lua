@@ -6,6 +6,7 @@
 -- output inserters are fuelled by the engineer's maintenance. Laid out in one of four orientations (frame.lua),
 -- nearest home first, by a bounded search; kept in goal.block.belt. Requires nothing that requires it.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local fluid_line = require("scripts.production.fluid_line")
@@ -24,10 +25,7 @@ local item_for = layout.item_for
 local inserter_toward = layout.inserter_toward
 
 local function key(x, y) return math.floor(x) .. "," .. math.floor(y) end
-local function overlaps(a, b)
-  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
-    and b.left_top.y < a.right_bottom.y
-end
+local overlaps = geometry.overlaps
 
 -- The row with its corner at map point o (a tile corner) in frame m, in the frame's terms (x along the belt,
 -- which flows +x; y across, the drills at y 0-1, the belt on row 2, the furnaces' inserters on 3, the furnaces

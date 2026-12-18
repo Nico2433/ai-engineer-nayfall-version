@@ -57,4 +57,20 @@ end
 M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "corpse", "fire", "projectile",
   "explosion", "sticker"}
 
+-- The box from (l, t) to (r, b).
+function M.box(l, t, r, b)
+  return {left_top = {x = l, y = t}, right_bottom = {x = r, y = b}}
+end
+
+-- The box `half` tiles each way around p.
+function M.box_around(p, half)
+  return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+end
+
+-- Whether two boxes overlap (touching edges do not).
+function M.overlaps(a, b)
+  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
+    and b.left_top.y < a.right_bottom.y
+end
+
 return M

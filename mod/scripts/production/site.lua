@@ -1,6 +1,7 @@
 -- Where a building may go beyond its collision box: agricultural towers' planting areas, and warmth on
 -- planets whose machines freeze (`entities_require_heating`). Prototypes and the map only, no state.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local M = {}
 
@@ -26,10 +27,7 @@ function M.footprint(proto, p, dir)
   return {left_top = {x = p.x - hx, y = p.y - hy}, right_bottom = {x = p.x + hx, y = p.y + hy}}
 end
 
-local function overlaps(a, b)
-  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x
-    and a.left_top.y < b.right_bottom.y and b.left_top.y < a.right_bottom.y
-end
+local overlaps = geometry.overlaps
 M.overlaps = overlaps
 
 -- Every tower (any force) on the surface whose planting area overlaps `area`, with that area: {entity, box}.
@@ -319,7 +317,7 @@ local function sources_over(surface, area)
     if radius > 0 and (s.temperature or 0) > freezing then
       local half = math.max(proto.tile_width or 1, 1) / 2 + radius
       local p = s.position
-      local box = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+      local box = geometry.box_around(p, half)
       if overlaps(box, area) then out[#out + 1] = {entity = s, box = box} end
     end
   end

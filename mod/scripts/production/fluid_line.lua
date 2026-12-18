@@ -26,6 +26,7 @@
 --
 -- Prototypes and the map only; it requires nothing that requires it (goals.lua and cells.lua use it).
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
 local site = require("scripts.production.site")
@@ -70,7 +71,7 @@ local function key(x, y) return math.floor(x) .. "," .. math.floor(y) end
 M.dir = util.direction_arg -- (0-3 to a defines.direction, for tests building a layout by script)
 local function center(x, y) return {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5} end
 
-local function box(l, t, r, b) return {left_top = {x = l, y = t}, right_bottom = {x = r, y = b}} end
+local box = geometry.box
 local function inside_any(p, list)
   for _, a in ipairs(list) do
     if p.x > a.left_top.x and p.x < a.right_bottom.x and p.y > a.left_top.y and p.y < a.right_bottom.y then return true end

@@ -4,6 +4,7 @@
 -- furnaces past a few once the ore lines run, and more stone, wood or coal than it needs. Building and
 -- crafting take from them first (autopilot's `get_items`), so nothing put away is lost.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local M = {}
 
@@ -14,13 +15,8 @@ local MIN_FREE = 6
 local KEEP = {["iron-ore"] = 0, ["copper-ore"] = 0, ["stone"] = 100, ["wood"] = 100, ["coal"] = 200}
 local MAX_STEPS = 20
 
-local function box(p, half)
-  return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
-end
-local function overlaps(a, b)
-  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
-    and b.left_top.y < a.right_bottom.y
-end
+local box = geometry.box_around
+local overlaps = geometry.overlaps
 
 -- The storage chests still standing.
 function M.chests(rec, s)

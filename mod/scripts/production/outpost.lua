@@ -14,6 +14,7 @@
 -- no call over about 15 ms (test:outposts times each). Prototypes and the map only; every list is sorted, so every
 -- peer chooses alike.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
@@ -63,10 +64,7 @@ local function rot(x, y, d)
   return x, y
 end
 local inserter_toward = layout.inserter_toward
-local function overlaps(a, b)
-  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
-    and b.left_top.y < a.right_bottom.y
-end
+local overlaps = geometry.overlaps
 
 local frames
 local function frame_list()

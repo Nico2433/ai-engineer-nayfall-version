@@ -7,6 +7,7 @@
 --
 -- Keep-busy's helpers (gathering, crafting, routes, steam power, the lab) come from autopilot.lua as `h`.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local plan = require("scripts.knowledge.plan")
@@ -53,11 +54,8 @@ local function wire_reach()
   return (ok and v) or p.max_wire_distance or 7.5
 end
 
-local function box(l, t, r, b) return {left_top = {x = l, y = t}, right_bottom = {x = r, y = b}} end
-local function overlaps(a, b)
-  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
-    and b.left_top.y < a.right_bottom.y
-end
+local box = geometry.box
+local overlaps = geometry.overlaps
 
 -- Poles on a network that has a power source, near `near`.
 local function network_poles(e, near)

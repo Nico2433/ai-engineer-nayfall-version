@@ -8,6 +8,7 @@
 -- The block it makes is shaped like a cell column's (cells, machines, recipes), so goals.cells_of, the
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
@@ -291,11 +292,8 @@ function M.plan(force, surface, center, entry, rate, fuel, inserter)
   return belt_plan(force, ctx, line, spec, rate, fuel, inserter)
 end
 
-local function box(l, t, r, b) return {left_top = {x = l, y = t}, right_bottom = {x = r, y = b}} end
-local function overlaps(a, b)
-  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
-    and b.left_top.y < a.right_bottom.y
-end
+local box = geometry.box
+local overlaps = geometry.overlaps
 
 -- The unit positions with their drills' top-left tile at (x, y) and the next units 2 tiles east each.
 local function layout(line, kit, x, y)

@@ -10,6 +10,7 @@
 --
 -- Prototypes and the map only; every list is sorted or scanned in a fixed order, so every peer chooses alike.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
@@ -227,7 +228,7 @@ local function seed_loop(rec, goal, tower, reused)
     local parts, boxes, ok = {}, {}, true
     local function add(role, item, name, p, dir, more)
       local half = prototypes.entity[name].tile_width / 2
-      local box = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+      local box = geometry.box_around(p, half)
       if overlaps_any(box, boxes) or not util.can_build(surface, force, name, p, dir, nil, site.FARM_ADJACENT, tower.unit_number)
           or not warm(surface, name, p, dir) then
         ok = false

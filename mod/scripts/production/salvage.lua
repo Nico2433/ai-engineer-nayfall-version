@@ -8,6 +8,7 @@
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local layout = require("scripts.core.layout")
@@ -173,8 +174,7 @@ local function find_site(c, parts)
     if s.skip[t.x .. "," .. t.y] then return false end
     local area = {left_top = {x = t.x - 2, y = t.y - 4}, right_bottom = {x = t.x + 3, y = t.y + 4}}
     for _, a in ipairs(avoid) do
-      if a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
-          and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then return false end
+      if geometry.overlaps(a, area) then return false end
     end
     if e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
     for _, key in ipairs({"pole", "machine", "power", "accumulator", "lab", "chest"}) do
@@ -456,8 +456,7 @@ local function find_cell(c, parts)
     if s.skip[o.x .. "," .. o.y] then return false end
     local area = {left_top = {x = o.x - 7, y = o.y - 7}, right_bottom = {x = o.x + 3, y = o.y + 5}}
     for _, a in ipairs(avoid) do
-      if a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
-          and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then return false end
+      if geometry.overlaps(a, area) then return false end
     end
     -- (The caller of a patch site checked the resources itself: the drill's ground south of the chest has scrap.)
     if not (opts and opts.patch) and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
