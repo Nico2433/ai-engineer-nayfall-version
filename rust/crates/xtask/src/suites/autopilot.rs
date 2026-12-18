@@ -166,9 +166,10 @@ async fn body(server: &Server) -> R<()> {
             build_after = build_after.max(l["n"].as_i64().unwrap_or(0));
             if order_done_at.is_none() && text.contains("The starting base is up") {
                 order_done_at = Some(game_minutes(server).await? - started);
-                // Biters destroy one of our drills: turrets should go up there.
+                // Biters destroy one of our drills: turrets should go up there. (A real attack has an enemy attacker as its
+                // cause, defense.real_attack: a biter made for it and removed after.)
                 server
-                    .lua("for _,d in pairs(game.surfaces[1].find_entities_filtered{name=\"burner-mining-drill\"}) do if d.drop_target and d.drop_target.type==\"furnace\" then d.die(game.forces.enemy) break end end")
+                    .lua("local s=game.surfaces[1] for _,d in pairs(s.find_entities_filtered{name=\"burner-mining-drill\"}) do if d.drop_target and d.drop_target.type==\"furnace\" then local b=s.create_entity{name=\"small-biter\",position=s.find_non_colliding_position(\"small-biter\",d.position,10,0.5) or d.position,force=\"enemy\"} d.die(game.forces.enemy,b) if b and b.valid then b.destroy() end break end end")
                     .await?;
             }
         }
