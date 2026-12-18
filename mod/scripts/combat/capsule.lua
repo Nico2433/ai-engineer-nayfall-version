@@ -8,6 +8,7 @@ local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local H = defense.h
+local arms = require("scripts.combat.arms")
 local kit = require("scripts.combat.kit")
 local M = {}
 
@@ -49,7 +50,7 @@ local function guard(rec, cap, point, from)
   widest = math.max(widest, cap.cloud and cap.cloud.radius or 0)
   local hits, r = reaches(cap, "buildings")
   if hits then
-    local own = H.own_near(e, point, math.max(r, widest) + H.BLAST_MARGIN)
+    local own = arms.own_near(e, point, math.max(r, widest) + arms.BLAST_MARGIN)
     if own then return false, "it would reach my " .. own.name end
   end
   local me, mr = reaches(cap, "character")

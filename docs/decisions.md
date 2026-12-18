@@ -4,6 +4,14 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 
 **The app today:** a Rust helper (`rust/`: a console program and an eframe/egui desktop window sharing `engineer-core`) that relays between Factorio's RCON and the model; the mod (`mod/`) holds the game logic and the tool catalog. Tests run with `cargo xtask` against a real headless Factorio. Bun and TypeScript are gone.
 
+## 2026-12-18: One owner for combat choices (`combat/arms.lua`)
+
+**Decision.** Which ammo a gun, a turret or a vehicle's gun takes, and which turret or wall is placed, are decided in `combat/arms.lua` and nowhere else. A caller states a context (the enemies, where it fires from, what it holds, what is loaded, the weapon) and reads the answer: `arms.pick` (ammo: valued by `threat.value_vs` when the weapon is named, by the hit against the enemies otherwise; area ammo is never chosen nor kept while something of ours is in its blast; what is loaded stays unless another is worth 15% more), `arms.supply` (held, hand-craftable, researched), `arms.in_chests`, `arms.item_for` (the turret to place). Arm, the kit's `fill_guns`, the kit's role pick, the turret upkeep, fortify, clear's plans and the vehicles all go through it.
+
+**Where the old copies differed, the player-right one won.** The vehicle's ammo was valued against no enemies (`drive` passed none) and its chest fetch took the first ammo that fitted: both now value against the enemies near the vehicle, like arm. The kit's fill chose with no enemies when the slot already held the ammo no-enemy damage liked, so arm and the fill could disagree: both read the same enemies. Loaded area ammo that would hit own buildings was kept by the keep-what-is-loaded rule in arm; it is no longer kept. Craftable ammo was ranked by raw damage, held ammo by the enemies: both by the enemies. An area gun's `dps` used the plain best ammo's damage with the area ammo's multiplier: it uses the ammo it will fire.
+
+**Revisit if** a caller needs a valuation `pick` can't express (it takes `score`, `filter` and `tier` for the ones so far).
+
 ## 2026-12-18: The game's own actions first; one owner for every helper
 
 **Decision (owner).** The engineer does what a player's character does through the same API actions (walking state and the pathfinder, mining state, `begin_crafting`, build checks, shooting state, `use_capsule`, native stack transfers). A scripted shortcut is kept only where no API action exists for a script character or where it is measurably better, with a comment saying which and a result that says it was done by script. Code is reused, not copied: one module owns each helper, type list and selection rule (`mod/scripts/core/` for the shared ones), and two differing copies are resolved to one behaviour. The restructure that applies this is docs/plans/mod-structure.md.

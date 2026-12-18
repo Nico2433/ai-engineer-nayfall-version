@@ -8,17 +8,15 @@ local gui = require("scripts.ui.gui")
 local threat = require("scripts.combat.threat")
 local marks = require("scripts.crew.marks")
 local M = require("scripts.combat.defense_shared")
+local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local ammo_names = defense_ammo.ammo_names
-local ammo_rank = defense_ammo.ammo_rank
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
-local craftable_ammo = defense_ammo.craftable_ammo
 local gun_rank = defense_ammo.gun_rank
 local items_of_type = defense_ammo.items_of_type
-local makeable_ammo = defense_ammo.makeable_ammo
 local surplus_ok = defense_ammo.surplus_ok
 local why_not = defense_ammo.why_not
 local grid_fill = defense_equipment.grid_fill
@@ -29,55 +27,11 @@ local power_of = defense_equipment.power_of
 local robots_in = defense_equipment.robots_in
 local vehicles_with_grid = defense_equipment.vehicles_with_grid
 
--- How far past a blast's edge own things must be before it is let off.
-local BLAST_MARGIN = 2
--- The nearest thing of the force's (anything with health but the engineer and ghosts) within `radius` of `position`: it and how far.
-local function own_near(e, position, radius, ignore)
-  local best, best_d
-  for _, ent in ipairs(e.surface.find_entities_filtered{position = position, radius = radius, force = e.force}) do
-    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
-      local d = util.distance(position, ent.position)
-      if not best_d or d < best_d or (d == best_d and ent.unit_number and best.unit_number and ent.unit_number < best.unit_number) then best, best_d = ent, d end
-    end
-  end
-  return best, best_d
-end
--- Damage per hit of an ammo item against the enemies (a plain sum of its damage with none known).
-local function ammo_value(name, enemies)
-  local info = threat.ammo(name)
-  if #enemies > 0 then return threat.effective(info, enemies) end
-  local sum = 0
-  for _, amount in pairs(info.damage) do sum = sum + amount end
-  return sum
-end
--- The ammo of `cats` held by `holder` that does the most damage to `enemies`, never an area one while own things stand within its
--- blast (+margin) of `at`; the ammo, its value, and the area ammo that was kept off (name, what it would hit).
-local function choose_ammo(e, holder, cats, enemies, at, ignore)
-  local best, best_v, off
-  for _, a in ipairs(ammo_names()) do
-    if cats[a.category] and holder.get_item_count(a.name) > 0 then
-      local radius = threat.blast(a.name)
-      local hit = radius > 0 and own_near(e, at, radius + BLAST_MARGIN, ignore) or nil
-      if hit then
-        off = off or {ammo = a.name, hits = hit.name}
-      else
-        local v = ammo_value(a.name, enemies)
-        if not best or v > best_v or (v == best_v and ammo_rank(a.name) > ammo_rank(best)) then best, best_v = a.name, v end
-      end
-    end
-  end
-  return best, best_v, off
-end
--- The one rule for swapping the ammo in a gun's slot, so every writer (arm, the kit's fill) agrees: what is loaded stays unless the ammo
--- `name` (worth `v` against `enemies`, as choose_ammo says) is clearly better, 15% more; with no enemies the plain damage decides alike.
-local KEEP_LOADED = 1.15
-local function keep_loaded(slot, cats, name, v, enemies)
-  if not (name and v and slot.valid_for_read and slot.name ~= name) then return name end
-  local ok, cat = pcall(function() return prototypes.item[slot.name].ammo_category.name end)
-  if not (ok and cats[cat]) then return name end
-  if v <= ammo_value(slot.name, enemies) * KEEP_LOADED then return slot.name end
-  return name
-end
+-- (The blast guard and the ammo choice are combat/arms.lua's.)
+local BLAST_MARGIN = arms.BLAST_MARGIN
+local own_near = arms.own_near
+-- Damage per hit of an ammo item against the enemies (the same valuation the choice uses), for the runner-up of the one-line reason.
+local function ammo_value(name, enemies) return arms.value(name, {enemies = enemies}) end
 local function armor_value(name, incoming)
   if next(incoming) == nil then
     local score = 0
@@ -145,7 +99,7 @@ engineer.wear_best = M.wear_best
 -- would reach them, loaded once away), or none at all.
 local function unloaded_text(e, gun)
   local cats = categories_of(prototypes.item[gun].attack_parameters)
-  local name, _, off = choose_ammo(e, e.get_main_inventory(), cats, {}, e.position)
+  local name, _, _, off = arms.pick{holder = e.get_main_inventory(), cats = cats, enemies = {}, e = e, at = e.position}
   if off then
     return "no ammo loaded: " .. off.ammo .. " x" .. e.get_item_count(off.ammo) .. " held, kept out because your " .. off.hits ..
       " stands inside its blast; it is loaded once away from your buildings"
@@ -240,7 +194,7 @@ function M.arm(rec, args)
   for _, g in ipairs(items_of_type("gun")) do
     if g == current or main.get_item_count(g) > 0 then
       local ap = prototypes.item[g].attack_parameters
-      local name, v = choose_ammo(e, e, categories_of(ap), enemies, e.position)
+      local name, v = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
       local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
       value = value + gun_rank(g) * 1e-6
       if not best_value or value > best_value then held_gun, best_value = g, value end
@@ -275,25 +229,17 @@ function M.arm(rec, args)
   local chosen, chosen_v, alt, alt_v, kept_off
   if gun then
     local cats = categories_of(prototypes.item[gun].attack_parameters)
-    local name, v, off = choose_ammo(e, main, cats, enemies, e.position)
-    name = keep_loaded(ammo[1], cats, name, v, enemies)
-    chosen, chosen_v, kept_off = name, v, off
+    -- (Area ammo already loaded comes out when its blast would reach own buildings around it; what is loaded stays unless another does
+    -- 15% more, the rule every writer of a gun's slot shares: arms.pick.)
+    local slot = ammo[1]
+    kept_off = arms.unload_unsafe(e, slot, main, e.position)
+    local name, v, _, off = arms.pick{holder = main, cats = cats, enemies = enemies, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil}
+    chosen, chosen_v, kept_off = name, v, off or kept_off
     -- (The runner-up, for the one-line reason.)
     for _, a in ipairs(ammo_names()) do
       if cats[a.category] and a.name ~= name and main.get_item_count(a.name) > 0 then
         local av = ammo_value(a.name, enemies)
         if not alt_v or av > alt_v then alt, alt_v = a.name, av end
-      end
-    end
-    local slot = ammo[1]
-    -- Area ammo already loaded comes out when its blast would reach own buildings around it (inserting rockets into a character
-    -- loads them straight into the gun's slot).
-    if slot.valid_for_read and slot.name ~= name then
-      local radius = threat.blast(slot.name)
-      local hit = radius > 0 and own_near(e, e.position, radius + BLAST_MARGIN) or nil
-      if hit then
-        kept_off = kept_off or {ammo = slot.name, hits = hit.name}
-        util.move_stack(slot, main)
       end
     end
     if name and (not slot.valid_for_read or slot.name ~= name) then
@@ -308,11 +254,11 @@ function M.arm(rec, args)
     end
     local have = (slot.valid_for_read and slot.count or 0)
     if have < 20 then
-      local make = craftable_ammo(e, cats)
+      local make = arms.craftable(e, {cats = cats, enemies = enemies})
       if make then
         if make_ammo(make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
       elseif have == 0 then
-        local named = makeable_ammo(e.force, cats)
+        local named = arms.makeable(e.force, {cats = cats, enemies = enemies})
         missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made")
       end
     end
@@ -383,4 +329,4 @@ end
 ---------------------------------------------------------------------------
 -- Threats, attacks and the base_attacked event
 
-return {BLAST_MARGIN = BLAST_MARGIN, armor_value = armor_value, choose_ammo = choose_ammo, keep_loaded = keep_loaded, own_near = own_near, unloaded_text = unloaded_text, weapons_text = weapons_text}
+return {BLAST_MARGIN = BLAST_MARGIN, armor_value = armor_value, own_near = own_near, unloaded_text = unloaded_text, weapons_text = weapons_text}

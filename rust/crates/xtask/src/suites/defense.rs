@@ -138,6 +138,9 @@ pub async fn run() -> R<()> {
             o.fixture_mods = vec![narrow_turret_mod()];
             session.server(o, combatfix).await?;
         }
+        if wanted("arms") {
+            session.server(StartOptions::port(34477), arms).await?;
+        }
         if wanted("armchests") {
             session.server(StartOptions::port(34458), armchests).await?;
         }
@@ -4973,6 +4976,119 @@ async fn discharge(server: &Server) -> R<()> {
 /// What the owner's live test showed: three chests side by side, `arm` takes what its plan uses from all of them; no atomic bomb as the
 /// rocket launcher's ammo, the area ammo that hits an area best (explosive over plain), the robots that do the most (destroyer over
 /// defender), lasers before an on-demand weapon without its remote, and the remote with it.
+/// One owner for combat choices (combat/arms.lua): arm, the kit's fill (`fill_guns`) and the turret upkeep (`reload_ammo`) pick the same
+/// ammo for the same enemies, keep what is loaded unless another does 15% more, and the vehicle's guns get the ammo that does most
+/// against the enemies near it; ammo in chests is chosen by the same valuation.
+async fn arms(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-arms"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let stage = r#"local s=game.surfaces[1] local e=@E local r=storage.engineers[0] r.defense=r.defense or {} e.clear_items_inside() e.teleport({0,0})
+        for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end for _,x in pairs(s.find_entities_filtered{force='player',type='ammo-turret'}) do x.destroy() end
+        for i=1,2 do local u=s.create_entity{name='medium-biter',position={60+i,0},force='enemy'} u.disabled_by_script=true end
+        local t=s.create_entity{name='gun-turret',position={8,8},force='player'}
+        local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) local m=e.get_main_inventory()
+        local D=mod('defense') local T=mod('threat') local K=mod('kit')
+        -- The same situation put to the three writers: what is loaded, what is held.
+        local function reset(loaded, held)
+          e.clear_items_inside() g[1].set_stack{name='submachine-gun'} m.clear() a[1].clear()
+          if loaded then a[1].set_stack{name=loaded,count=40} end
+          for _,n in ipairs(held) do m.insert{name=n,count=50} end
+          local ti=t.get_inventory(defines.inventory.turret_ammo) ti.clear() if loaded then ti.insert{name=loaded,count=5} end
+        end
+        local function run(loaded, held)
+          reset(loaded, held) D.arm(r,{x=0,y=0,surplus=true,quiet=true}) local viaarm=a[1].valid_for_read and a[1].name or '-'
+          reset(loaded, held) K.fill_guns(r,e,{ammo=40}) local viafill=a[1].valid_for_read and a[1].name or '-'
+          reset(loaded, held) local viaturret=D.h.reload_ammo(e,t,1)
+          return viaarm..' '..viafill..' '..tostring(viaturret)
+        end"#.replace("@E", E);
+    // 1. Three ammos held, nothing loaded: all three writers take the one that does most against the medium biters.
+    let plain = modl(
+        server,
+        &format!("{stage} rcon.print(run(nil,{{'firearm-magazine','piercing-rounds-magazine','uranium-rounds-magazine'}}))"),
+    )
+    .await?;
+    println!("arms same ammo: {plain}");
+    check_eq!(
+        "defense/arms",
+        plain.trim(),
+        "uranium-rounds-magazine uranium-rounds-magazine uranium-rounds-magazine",
+        "arm, the kit's fill and the turret upkeep pick the same ammo: {plain}"
+    );
+    // 2. What is loaded stays against ammo 10% better, and changes for ammo 30% better: the same in all three.
+    let hold = |better: u32| {
+        format!(
+            "{stage} local real_e,real_v=T.effective,T.value_vs local pa=T.ammo('piercing-rounds-magazine') \
+             T.effective=function(info,en) if info==pa then return {better} end return 100 end \
+             T.value_vs=function(f,ap,a) return a=='piercing-rounds-magazine' and {better} or 100 end \
+             local out=run('firearm-magazine',{{'firearm-magazine','piercing-rounds-magazine'}}) T.effective,T.value_vs=real_e,real_v rcon.print(out)"
+        )
+    };
+    let keeps = modl(server, &hold(110)).await?;
+    let changes = modl(server, &hold(130)).await?;
+    println!("arms keep (10% better) / change (30% better): {keeps} / {changes}");
+    check_eq!(
+        "defense/arms",
+        keeps.trim(),
+        "firearm-magazine firearm-magazine firearm-magazine",
+        "ammo 10% better doesn't replace what is loaded, in all three: {keeps}"
+    );
+    check_eq!(
+        "defense/arms",
+        changes.trim(),
+        "piercing-rounds-magazine piercing-rounds-magazine piercing-rounds-magazine",
+        "ammo 30% better replaces it, in all three: {changes}"
+    );
+    // 3. A tank's guns by the enemies near it: the cannon gets the shell that does less by raw damage when the enemies near resist the other
+    // (the old fill read no enemies at all from drive). Chests: the same valuation picks the ammo and the chest holding most of it.
+    let vehicle = modj(
+        server,
+        &format!(
+            "{stage} local A=mod('arms') local tank=s.create_entity{{name='tank',position={{60,-60}},force='player'}} e.clear_items_inside() \
+             for _,n in ipairs({{'cannon-shell','explosive-cannon-shell','firearm-magazine','piercing-rounds-magazine'}}) do m.insert{{name=n,count=40}} end \
+             local lo=A.rank('cannon-shell')<A.rank('explosive-cannon-shell') and 'cannon-shell' or 'explosive-cannon-shell' local lo_info=T.ammo(lo) \
+             local real=T.effective T.effective=function(info,en) if info==lo_info then return 1000 end return real(info,en) end \
+             local f=D.fill_vehicle(r,tank) T.effective=real \
+             local c1=s.create_entity{{name='steel-chest',position={{20.5,40.5}},force='player'}} c1.insert{{name='firearm-magazine',count=60}} c1.insert{{name='piercing-rounds-magazine',count=30}} \
+             local c2=s.create_entity{{name='steel-chest',position={{21.5,40.5}}, force='player'}} c2.insert{{name='piercing-rounds-magazine',count=5}} \
+             local name,chest,n=A.in_chests({{c1,c2}},{{cats=A.categories(prototypes.entity['gun-turret'].attack_parameters)}}) \
+             rcon.print(helpers.table_to_json({{guns=f.guns,lo=lo,chest_name=name,chest_x=chest and chest.position.x,chest_n=n}}))"
+        ),
+    )
+    .await?;
+    println!("arms vehicle and chests: {vehicle}");
+    let lo = vehicle["lo"].as_str().unwrap_or("");
+    let guns: Vec<String> = vehicle["guns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect();
+    check!(
+        "defense/arms",
+        guns.iter()
+            .any(|l| l.starts_with(&format!("tank-cannon: {lo}")))
+            && guns
+                .iter()
+                .any(|l| l.starts_with("tank-machine-gun: piercing-rounds-magazine")),
+        "the tank's cannon has the shell that does most against the enemies near it ({lo}) and its machine gun the stronger magazines: {guns:?}"
+    );
+    check!(
+        "defense/arms",
+        vehicle["chest_name"] == json!("piercing-rounds-magazine")
+            && vehicle["chest_x"].as_f64() == Some(20.5)
+            && vehicle["chest_n"].as_f64() == Some(30.0),
+        "the best ammo in chests is the stronger one, taken from the chest holding most of it: {vehicle}"
+    );
+    Ok(())
+}
+
 async fn armchests(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-armchests"));
     server.lua("rcon.print(1)").await?;

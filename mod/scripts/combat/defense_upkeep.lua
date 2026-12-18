@@ -6,6 +6,7 @@ local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
+local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_vehicle = require("scripts.combat.defense_vehicle")
@@ -18,35 +19,27 @@ local SHORT_TOLD = defense_ammo.SHORT_TOLD
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local UPKEEP_TICKS = defense_ammo.UPKEEP_TICKS
 local ammo_count = defense_ammo.ammo_count
-local ammo_names = defense_ammo.ammo_names
-local ammo_rank = defense_ammo.ammo_rank
-local best_ammo = defense_ammo.best_ammo
 local craft = defense_ammo.craft
-local craftable_ammo = defense_ammo.craftable_ammo
-local makeable_ammo = defense_ammo.makeable_ammo
 local owned = defense_ammo.owned
-local turret_categories = defense_ammo.turret_categories
 local why_not = defense_ammo.why_not
 local hostile_near = defense_reaction.hostile_near
 local repairs = defense_vehicle.repairs
 
--- The ammo a turret is reloaded with: by what it does against the enemies near it (threat.value_vs, their resistances per family), with
--- hysteresis - the kind already in it stays unless another does 15% more - from what `holder` carries (`need`: how many it must have).
-local RELOAD_BETTER = 1.15
-local function reload_ammo(holder, t, need)
-  local cats = turret_categories(t)
+-- The context for choosing a turret's ammo: by what it does against the enemies near it (threat.value_vs, their resistances per family),
+-- from what `holder` carries (`need`: how many it must have), the kind already in the turret kept unless another does 15% more
+-- (arms.pick: the one rule every writer of ammo shares). nil when the turret has no attack parameters to weigh.
+local function turret_ctx(holder, t, need)
   local ok, ap = pcall(function() return t.prototype.attack_parameters end)
-  local enemies = threat.enemies(t.surface, t.force, t.position, 60)
-  local vs = ok and ap and {force = t.force, ap = ap, enemies = enemies, turret = t.name} or nil
-  local name, have = best_ammo(holder, cats, need, vs)
+  if not (ok and ap) then return nil end
   local inv = t.get_inventory(defines.inventory.turret_ammo)
-  local current = inv and inv[1] and inv[1].valid_for_read and inv[1].name or nil
-  if vs and current and name and current ~= name and holder.get_item_count(current) >= (need or 1) then
-    if threat.value_vs(vs.force, ap, name, enemies, t.name) < threat.value_vs(vs.force, ap, current, enemies, t.name) * RELOAD_BETTER then
-      name, have = current, holder.get_item_count(current)
-    end
-  end
-  return name, have, vs
+  local slot = inv and inv[1]
+  return {cats = arms.categories(ap), holder = holder, least = need, force = t.force, ap = ap, turret = t.name,
+    enemies = threat.enemies(t.surface, t.force, t.position, 60), loaded = slot and slot.valid_for_read and slot.name or nil, keep_held = true}
+end
+local function reload_ammo(holder, t, need)
+  local ctx = turret_ctx(holder, t, need) or {cats = arms.turret_categories(t), holder = holder, least = need, keep_held = true}
+  local name, _, have = arms.pick(ctx)
+  return name, have, ctx.ap and ctx or nil
 end
 local function upkeep(rec, e)
   local turrets = owned(rec, TURRET_TYPES)
@@ -71,7 +64,6 @@ local function upkeep(rec, e)
   if job and not (job.kind == "evade" or job.kind == "clear" or job.defense == "upkeep" or job.defense == "arm" or job.aside_upkeep) then
     for _, l in ipairs(low) do
       if l.n < AMMO_LOW / 2 and #hostile_near(l.t, 35) > 0 and game.tick >= (d.next_upkeep or 0) then
-        local cats = turret_categories(l.t)
         local name, have = reload_ammo(e, l.t, 1)
         if name and have > 0 then
           local give = math.min(l.fill - l.n, have)
@@ -98,34 +90,25 @@ local function upkeep(rec, e)
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind
   for _, l in ipairs(low) do
-    local cats = turret_categories(l.t)
-    local name, have, vs = reload_ammo(e, l.t, 1)
+    local ctx = turret_ctx(e, l.t, 1) or {cats = arms.turret_categories(l.t), holder = e, keep_held = true}
+    local name, _, have = arms.pick(ctx)
     have = name and (have - (reserved[name] or 0)) or 0
     local give = math.min(l.fill - l.n, have)
     if give > 0 then
       reserve(name, give)
       steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps + 1}
     else
-      -- A chest of ours with some.
-      local found
-      for _, a in ipairs(ammo_names()) do
-        if cats[a.category] then
-          for _, c in ipairs(chests) do
-            local n = c.get_item_count(a.name)
-            local v = n > 0 and (vs and threat.value_vs(vs.force, vs.ap, a.name, vs.enemies, vs.turret) or ammo_rank(a.name))
-            if n > 0 and (not found or v > found.v) then found = {name = a.name, chest = c, n = n, v = v} end
-          end
-        end
-      end
+      -- A chest of ours with some (the same choice: by what it does against the enemies near the turret, what is loaded kept).
+      local found, chest, n = arms.in_chests(chests, ctx)
       if found then
-        local take = math.min(l.fill - l.n, found.n)
-        steps[#steps + 1] = {action = "take", item = found.name, count = take, x = found.chest.position.x, y = found.chest.position.y, tag = "ammo", group = #steps + 1}
-        steps[#steps + 1] = {action = "insert", item = found.name, count = take, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps}
+        local take = math.min(l.fill - l.n, n)
+        steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", group = #steps + 1}
+        steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps}
       else
-        local make = craftable_ammo(e, cats)
+        local make = arms.craftable(e, ctx)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
         else
-          local named = makeable_ammo(e.force, cats)
+          local named = arms.makeable(e.force, ctx)
           missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
         end
       end

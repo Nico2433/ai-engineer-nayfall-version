@@ -4,9 +4,9 @@ local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
-local defense_arm = require("scripts.combat.defense_arm")
-local BLAST_MARGIN = defense_arm.BLAST_MARGIN
-local own_near = defense_arm.own_near
+local arms = require("scripts.combat.arms")
+local BLAST_MARGIN = arms.BLAST_MARGIN
+local own_near = arms.own_near
 
 -- The engineer's own gun holds fire when its ammo's blast would reach something of ours around the target.
 -- Whether something of ours stands in the way of pellets fired from the engineer at `position` (`spread`: how wide they scatter

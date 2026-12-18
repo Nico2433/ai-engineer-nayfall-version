@@ -5,8 +5,8 @@ local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
+local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
-local defense_arm = require("scripts.combat.defense_arm")
 local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local can_craft = defense_ammo.can_craft
@@ -14,9 +14,7 @@ local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
 local items_of_type = defense_ammo.items_of_type
 local why_not = defense_ammo.why_not
-local BLAST_MARGIN = defense_arm.BLAST_MARGIN
-local choose_ammo = defense_arm.choose_ammo
-local own_near = defense_arm.own_near
+local BLAST_MARGIN = arms.BLAST_MARGIN
 local ATTACK_NEAR = defense_attack.ATTACK_NEAR
 local HIT_TOLD = defense_reaction.HIT_TOLD
 local armed = defense_reaction.armed
@@ -239,15 +237,23 @@ end
 -- Vehicle weapons: every gun of a car, tank or spidertron gets the best matching ammo the engineer carries (the same damage logic as
 -- arm), by the prototype's own gun list, so a modded vehicle of those types works too.
 local VEHICLE_FILL = 20
--- Fills each gun's ammo slot (slot i belongs to gun i), unloads area ammo that would reach own buildings around the vehicle, and
--- turns a spidertron's own targeting on only when none of what it fires can reach them. Returns one line per gun, nil with no guns.
+-- Fills each gun's ammo slot (slot i belongs to gun i) with the best ammo the engineer carries against `enemies` (given, else the ones
+-- near the vehicle, read only when two ammos are to be weighed; arms.pick, the choice arm and the kit make, what is loaded kept unless
+-- another does 15% more), unloads area ammo that would reach own buildings around the vehicle, and turns a spidertron's own targeting
+-- on only when none of what it fires can reach them. Returns one line per gun, nil with no guns.
 function M.fill_vehicle(rec, v, enemies)
   local e = rec.entity
   local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
   local ok, guns = pcall(function() return v.prototype.indexed_guns end)
   if not (inv and ok and guns) then return nil end
   local main = e.get_main_inventory()
-  enemies = enemies or {}
+  if not enemies then
+    local near
+    enemies = function()
+      near = near or threat.enemies(e.surface, e.force, v.position, 150)
+      return near
+    end
+  end
   local lines, area_loaded = {}, 0
   for i = 1, #inv do
     local gun = guns[i]
@@ -255,11 +261,9 @@ function M.fill_vehicle(rec, v, enemies)
       local slot = inv[i]
       local cats = categories_of(gun.attack_parameters)
       -- (Area ammo already in the slot goes back to the pack when its blast would reach something of ours near the vehicle.)
-      if slot.valid_for_read then
-        local radius = threat.blast(slot.name)
-        if radius > 0 and own_near(e, v.position, radius + BLAST_MARGIN, v) then util.move_stack(slot, main) end
-      end
-      local name = choose_ammo(e, main, cats, enemies, v.position, v)
+      arms.unload_unsafe(e, slot, main, v.position, v)
+      local name = arms.pick{holder = main, cats = cats, enemies = enemies, e = e, at = v.position, ignore = v,
+        loaded = slot.valid_for_read and slot.name or nil}
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
       if name and not slot.valid_for_read then
         local stack = main.find_item_stack(name)
@@ -279,7 +283,7 @@ function M.fill_vehicle(rec, v, enemies)
   end
   local note
   if v.type == "spider-vehicle" then
-    local unsafe = area_loaded > 0 and own_near(e, v.position, area_loaded + BLAST_MARGIN + 6, v) ~= nil
+    local unsafe = area_loaded > 0 and arms.own_near(e, v.position, area_loaded + BLAST_MARGIN + 6, v) ~= nil
     local set = pcall(function()
       v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = not unsafe, auto_target_without_gunner = not unsafe}
     end)

@@ -6,6 +6,7 @@ local containers = require("scripts.core.containers")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
+local arms = require("scripts.combat.arms")
 local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local H = defense.h
@@ -77,12 +78,12 @@ function M.surplus(rec)
   local fired = {}
   local guns = e.get_inventory(defines.inventory.character_guns)
   for i = 1, #guns do
-    if guns[i].valid_for_read then for c in pairs(H.categories_of(guns[i].prototype.attack_parameters)) do fired[c] = true end end
+    if guns[i].valid_for_read then for c in pairs(arms.categories(guns[i].prototype.attack_parameters)) do fired[c] = true end end
   end
   for _, s in ipairs(main.get_contents()) do
     local placed = prototypes.item[s.name].place_result
     local okp, ap = pcall(function() return placed and placed.attack_parameters end)
-    if placed and okp and ap and ap.ammo_categories then for c in pairs(H.categories_of(ap)) do fired[c] = true end end
+    if placed and okp and ap and ap.ammo_categories then for c in pairs(arms.categories(ap)) do fired[c] = true end end
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local grid = armor.valid_for_read and armor.grid
@@ -273,7 +274,7 @@ function M.fetch_plan(rec, more)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   local armor = worn.valid_for_read and worn.name or nil
   local best = armor and H.armor_value(armor, incoming) or -1
-  for _, a in ipairs(H.items_of_type("armor")) do
+  for _, a in ipairs(arms.items_of_type("armor")) do
     if has(a) and H.armor_value(a, incoming) > best then armor, best = a, H.armor_value(a, incoming) end
   end
   if armor and e.get_item_count(armor) == 0 then need(armor, 1) end
@@ -342,12 +343,14 @@ function M.fetch_plan(rec, more)
   end
   -- The turrets first: a job's size is theirs (how many, the rounds each takes, the damage they will take: what repair packs are for).
   -- (Weighed against the enemies of the job when there is one - the nests' worms and units - not against what is near the engineer.)
-  local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end, e, sizer and at or nil, sizer and sizer.expect or nil)
+  local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end, e, sizer and at or nil, sizer and sizer.expect or nil)
   local turret_ammo
   local size
   if turret and has(turret) then
-    local cats = H.categories_of(prototypes.item[turret].place_result.attack_parameters)
-    turret_ammo = H.choose_ammo(e, {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats, {}, e.position)
+    local tproto = prototypes.item[turret].place_result
+    -- (Ammo for the turret by what it does against the enemies the job expects, else by its damage.)
+    turret_ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(tproto.attack_parameters),
+      force = e.force, ap = tproto.attack_parameters, turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
     size = sizer and turret_ammo and sizer.turrets(prototypes.item[turret].place_result, turret_ammo) or nil
     if size then
       t.turrets, t.turret_ammo = size.turrets, size.each
@@ -357,7 +360,7 @@ function M.fetch_plan(rec, more)
     need(turret, t.turrets - e.get_item_count(turret))
     if turret_ammo and (more or not want[turret_ammo]) then need(turret_ammo, t.turrets * t.turret_ammo - e.get_item_count(turret_ammo)) end
   end
-  local pack = top(H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
+  local pack = top(arms.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
   if sizer and pack then
     local packs = sizer.packs(pack, size and size.turrets or t.turrets, size and size.damage or 0)
     if packs > t.packs then
@@ -421,10 +424,10 @@ local function inventory(rec, e)
   local main = e.get_main_inventory()
   local k = {t = t}
   local function entry(name, want) return {item = name, have = name and e.get_item_count(name) or 0, want = want} end
-  k.packs = entry(pick(e, H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end), t.packs)
+  k.packs = entry(pick(e, arms.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end), t.packs)
   k.heals = entry(pick(e, heal_names(), function(n) return threat.heal(n) end), t.heals)
   k.capsules = entry(pick(e, usable_capsules(e), function(n) return thrown_score(n, e) end), t.capsules)
-  k.turret = entry(H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
+  k.turret = entry(arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
   k.roboport = entry(pick(e, roboport_items()), 1)
   -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).
   k.rods = entry(storm.stormy(e.surface) and pick(e, storm.rod_items()) or nil, 2)
@@ -440,14 +443,8 @@ local function inventory(rec, e)
   if not worn_port and k.roboport.have == 0 then k.robots.want = 0 end
   -- Ammo for the turrets it carries: the best ammo of the turret's category.
   local turret_proto = k.turret.item and prototypes.item[k.turret.item].place_result
-  local cats = turret_proto and H.categories_of(turret_proto.attack_parameters) or {}
-  local ammo_name = H.choose_ammo(e, main, cats, {}, e.position) or H.craftable_ammo(e, cats) -- (held, else what can be made now)
-  if not ammo_name then
-    for _, a in ipairs(H.ammo_names()) do
-      local recipe = e.force.recipes[a.name]
-      if cats[a.category] and recipe and recipe.enabled and (not ammo_name or H.ammo_rank(a.name) > H.ammo_rank(ammo_name)) then ammo_name = a.name end
-    end
-  end
+  local ammo_name = turret_proto and arms.supply{e = e, holder = main, cats = arms.categories(turret_proto.attack_parameters), force = e.force,
+    ap = turret_proto.attack_parameters, turret = turret_proto.name, enemies = {}, at = e.position, recipe = true} or nil -- (held, else what can be made now, else what has a recipe)
   k.turret_ammo = entry(ammo_name, (k.turret.item and t.turrets or 0) * t.turret_ammo)
   -- Everything held beyond what the gun itself is to carry: crafted magazines go straight into a character's ammo slot, so
   -- counting the pack alone saw none and crafted until the plates were gone.
@@ -459,7 +456,7 @@ local function inventory(rec, e)
     end
     k.turret_ammo.have = math.max(have, 0)
   end
-  local wall = H.item_for(e.force, "wall", function(n) return e.get_item_count(n) end, e)
+  local wall = arms.item_for(e.force, "wall", function(n) return e.get_item_count(n) end, e)
   local kit_items = {}
   for _, n in ipairs({k.turret.item, ammo_name, k.packs.item, wall}) do if n then kit_items[#kit_items + 1] = n end end
   k.leaves = {}
@@ -541,7 +538,7 @@ function M.tick(rec, e)
   -- On once there is something to defend with (a turret item held or its recipe enabled), or once the engineer was told to defend or
   -- was attacked (defense.lua turns it on); before that the early game is left alone.
   if d.kit_on == nil then
-    local has = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
+    local has = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
     if not has then return end
   end
   if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then return end

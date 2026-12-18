@@ -4,8 +4,8 @@ local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
+local arms = require("scripts.combat.arms")
 local memory = require("scripts.crew.memory")
-local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local LINK = clear_scan.LINK
@@ -43,12 +43,7 @@ end
 -- turret is out-ranged, since they need a power supply at the nest and the engineer carries none that far ("nothing portable").
 local function electric_note(rec, reach)
   local e = rec.entity
-  local names = {}
-  for name, item in pairs(prototypes.item) do
-    local placed = item.place_result
-    if placed and placed.type == "electric-turret" and not item.hidden then names[#names + 1] = name end
-  end
-  table.sort(names)
+  local names = arms.electric_turret_items()
   local have = {}
   for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do
     for _, st in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do have[st.name] = true end
@@ -68,12 +63,13 @@ local function turret_plan(rec, group)
   local e = rec.entity
   local held = function(n) return e.get_item_count(n) end
   local expect = expect_of(e, group, true)
-  local turret, turret_why = H.item_for(e.force, "ammo-turret", held, e, nil, expect)
+  local turret, turret_why = arms.item_for(e.force, "ammo-turret", held, e, nil, expect)
   if not turret then return nil, "no gun turret can be made yet" end
   local proto = prototypes.item[turret].place_result
-  local cats = H.categories_of(proto.attack_parameters)
-  local vs = {force = e.force, ap = proto.attack_parameters, enemies = expect.enemies, turret = proto.name}
-  local ammo = H.best_ammo(e, cats, 10, vs) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats, nil, vs) or H.makeable_ammo(e.force, cats)
+  local cats = arms.categories(proto.attack_parameters)
+  -- (Ammo by what it does against the enemies expected, as the turret was chosen: ten held, else hand-craftable, else any held, else researched.)
+  local ammo = arms.supply{e = e, cats = cats, force = e.force, ap = proto.attack_parameters, enemies = expect.enemies, turret = proto.name,
+    full = 10, recipe = true}
   if not ammo then return nil, "no ammo for " .. turret .. " can be made yet" end
   local ap = proto.attack_parameters
   -- Out-ranged by a worm, trade damage for reach when an ammo held reaches past it: the range an ammo gives is the turret's times its
@@ -84,11 +80,10 @@ local function turret_plan(rec, group)
   local function range_of(a) return ap.range * (threat.ammo(a).range_mod or 1) end
   if worm_reach > range_of(ammo) then
     local far, far_r
-    for _, a in ipairs(H.ammo_names()) do
-      if cats[a.category] and e.get_item_count(a.name) >= 10 and threat.blast(a.name) == 0 and range_of(a.name) > (far_r or range_of(ammo)) then
-        far, far_r = a.name, range_of(a.name)
-      end
-    end
+    -- (The held ammo, ten or more, with the longest reach that is no area ammo.)
+    far = arms.pick{holder = e, cats = cats, least = 10, filter = function(n) return threat.blast(n) == 0 end, score = range_of}
+    far_r = far and range_of(far)
+    if far and far_r <= range_of(ammo) then far, far_r = nil, nil end
     if far then
       reach_note = ammo .. " reaches " .. math.floor(range_of(ammo)) .. ", " .. far .. " " .. math.floor(far_r) .. " (past the " .. math.floor(worm_reach) .. " of the worms)"
       ammo = far
@@ -414,7 +409,7 @@ local function long_gun(e)
     local gun = guns[i]
     if gun.valid_for_read then
       local ap = gun.prototype.attack_parameters
-      local ammo = slots[i].valid_for_read and slots[i].name or H.best_ammo(e, H.categories_of(ap), 10)
+      local ammo = slots[i].valid_for_read and slots[i].name or arms.pick{holder = e, cats = arms.categories(ap), least = 10}
       if ammo and threat.blast(ammo) == 0 then
         local range = (ap.range or 0) * (threat.ammo(ammo).range_mod or 1)
         local stats = threat.shot_stats(e.force, ap, ammo)
@@ -432,7 +427,7 @@ local function support_plan(e, reach, front)
     local ok, placed = pcall(function() return prototypes.item[st.name].place_result end)
     if ok and placed and placed.type == "ammo-turret" and placed.name ~= front then
       local ap = placed.attack_parameters
-      local ammo = H.best_ammo(e, H.categories_of(ap), 4)
+      local ammo = arms.pick{holder = e, cats = arms.categories(ap), least = 4}
       if ap and ammo and (ap.range or 0) * (threat.ammo(ammo).range_mod or 1) >= reach * 0.8 and (not best or ap.range > best.range) then
         best = {item = st.name, proto = placed.name, ammo = ammo, range = ap.range, n = math.min(st.count, 3),
           each = math.max(math.min(math.floor(e.get_item_count(ammo) / math.min(st.count, 3)), 20), 1)}
@@ -468,13 +463,12 @@ local function siege_plan(rec, group)
   -- each by its damage and health), the same arithmetic as the assault's.
   local held = function(n) return e.get_item_count(n) end
   local expect = expect_of(e, group)
-  local turret, turret_why = H.item_for(e.force, "ammo-turret", held, e, nil, expect)
+  local turret, turret_why = arms.item_for(e.force, "ammo-turret", held, e, nil, expect)
   local front
   if turret then
     local proto = prototypes.item[turret].place_result
-    local cats = H.categories_of(proto.attack_parameters)
-    local vs = {force = e.force, ap = proto.attack_parameters, enemies = expect.enemies, turret = proto.name}
-    local ammo = H.best_ammo(e, cats, 10, vs) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats, nil, vs)
+    local ammo = arms.supply{e = e, cats = arms.categories(proto.attack_parameters), force = e.force, ap = proto.attack_parameters,
+      enemies = expect.enemies, turret = proto.name, full = 10}
     if ammo then
       local ap = proto.attack_parameters
       local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
@@ -534,15 +528,8 @@ local function atomic_plan(rec, group)
     local item = prototypes.item[st.name]
     local own = item.type == "ammo" and threat.blast(st.name) or 0
     if own and own > BIG_BLAST and not (ammo and own >= radius) then
-      local cat = item.ammo_category and item.ammo_category.name
       -- (Of the launchers that take it, the one that reaches farthest; the first on a tie. Not the last one found.)
-      local pick, pick_range
-      for i = 1, #guns do
-        if guns[i].valid_for_read and H.categories_of(guns[i].prototype.attack_parameters)[cat] then
-          local r = (guns[i].prototype.attack_parameters.range or 0) * (threat.ammo(st.name).range_mod or 1)
-          if not pick_range or r > pick_range then pick, pick_range = i, r end
-        end
-      end
+      local pick, pick_range = arms.launcher(guns, st.name)
       if pick then gun, ammo, radius, from_chest, range = pick, st.name, own, st.chest, pick_range end
     end
   end

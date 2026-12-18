@@ -4,14 +4,12 @@ local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
+local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
-local defense_arm = require("scripts.combat.defense_arm")
 local ammo_count = defense_ammo.ammo_count
 local ammo_inventory = defense_ammo.ammo_inventory
-local best_ammo = defense_ammo.best_ammo
-local proto_categories = defense_ammo.proto_categories
-local BLAST_MARGIN = defense_arm.BLAST_MARGIN
-local own_near = defense_arm.own_near
+local BLAST_MARGIN = arms.BLAST_MARGIN
+local own_near = arms.own_near
 
 local function artillery_of(e)
   local out = e.surface.find_entities_filtered{force = e.force, type = {"artillery-turret", "artillery-wagon"}}
@@ -51,7 +49,7 @@ local function load_artillery(rec, list, target, args)
     for _, c in ipairs(chests) do n = n + c.get_item_count(name) end
     return n
   end
-  local item = best_ammo({get_item_count = total}, proto_categories(want[1].prototype))
+  local item = arms.pick{count = total, cats = arms.turret_categories(want[1])}
   if not item then return nil, "no artillery shells in the pack or in the chests you gave me" end
   local steps, need = {}, math.min(#want * SHELLS_EACH, total(item))
   local from_pack = math.min(e.get_item_count(item), need)

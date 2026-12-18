@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
+local arms = require("scripts.combat.arms")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
@@ -40,7 +41,7 @@ end
 local function thrown_items()
   if not cache.thrown then
     cache.thrown = {}
-    for _, n in ipairs(H.items_of_type("capsule")) do if threat.capsule(n) then cache.thrown[#cache.thrown + 1] = n end end
+    for _, n in ipairs(arms.items_of_type("capsule")) do if threat.capsule(n) then cache.thrown[#cache.thrown + 1] = n end end
   end
   return cache.thrown
 end
@@ -61,7 +62,7 @@ function M.better_area(e)
     return n
   end)() > 0) then return false end
   local best = 0
-  for _, name in ipairs(H.items_of_type("capsule")) do
+  for _, name in ipairs(arms.items_of_type("capsule")) do
     local cap = threat.capsule(name)
     local recipe = e.force.recipes[name]
     -- (Only what it has or could make now: a better grenade it can't get doesn't keep it from the launcher.)
@@ -100,18 +101,24 @@ end
 local ENOUGH_ROUNDS = 30
 local function gun_info(e, g, has, count)
   local ap = prototypes.item[g].attack_parameters
-  local cats = H.categories_of(ap)
-  local best, best_sum, best_rounds
-  local function pick(name, sum, rounds, enough)
-    -- (Ammo that has the rounds beats ammo that has not; then the damage.)
-    local cur = best and best_rounds >= ENOUGH_ROUNDS
-    if best and cur and not enough then return end
-    if not best or (enough and not cur) or sum > best_sum or (sum == best_sum and H.ammo_rank(name) > H.ammo_rank(best)) then
-      best, best_sum, best_rounds = name, sum, rounds
-    end
+  local cats = arms.categories(ap)
+  -- (Whether an ammo can be had at all, and how many rounds there are of it.)
+  local function can_have(name)
+    if has then return has(name) end
+    local recipe = e.force.recipes[name]
+    return e.get_item_count(name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(name) > 0)
   end
-  -- The ammo the gun has loaded now: kept unless another is clearly better (15% more damage) - the loadout doesn't flip between two
-  -- near ammos as stock counts change.
+  local function rounds_of(name)
+    local recipe = e.force.recipes[name]
+    local n = count and count(name) or math.max(e.get_item_count(name), recipe and recipe.enabled and e.get_craftable_count(name) or 0)
+    local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
+    return n * (okm and mag or 1)
+  end
+  local avail = function(name) return can_have(name) and 1 or 0 end
+  -- (Ammo that has the rounds beats ammo that has not; then the damage.)
+  local tier = function(name) return rounds_of(name) >= ENOUGH_ROUNDS and 1 or 0 end
+  -- The ammo the gun has loaded now: kept unless another is clearly better (15% more damage: arms.pick's rule, the one arm and the fill
+  -- use too) - the loadout doesn't flip between two near ammos as stock counts change.
   local loaded
   do
     local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
@@ -119,53 +126,25 @@ local function gun_info(e, g, has, count)
       if guns[i].valid_for_read and guns[i].name == g and ammo[i].valid_for_read then loaded = ammo[i].name end
     end
   end
-  local cands = {}
-  for _, a in ipairs(H.ammo_names()) do
-    local recipe = e.force.recipes[a.name]
-    local ok
-    if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(a.name) > 0) end
-    if cats[a.category] and ok then
-      local sum = 0
-      for _, amount in pairs(threat.ammo(a.name).damage) do sum = sum + amount end
-      local n = count and count(a.name) or math.max(e.get_item_count(a.name), recipe and recipe.enabled and e.get_craftable_count(a.name) or 0)
-      local okm, mag = pcall(function() return prototypes.item[a.name].magazine_size end)
-      local rounds = n * (okm and mag or 1)
-      cands[a.name] = {sum = sum, rounds = rounds}
-      pick(a.name, sum, rounds, rounds >= ENOUGH_ROUNDS)
-    end
-  end
-  local keep = loaded and cands[loaded]
-  if keep and best ~= loaded and keep.rounds >= ENOUGH_ROUNDS and best_sum < keep.sum * 1.15 then
-    best, best_sum, best_rounds = loaded, keep.sum, keep.rounds
-  end
+  local best = arms.pick{cats = cats, count = avail, tier = tier, loaded = loaded, keep_held = true}
   -- A gun that can fire ammo that hits an area is the area gun, and its ammo is picked by what the blast does to a group (damage times
   -- how many stand inside it, a unit to every ~4 square tiles), not by what one hit does to one target: an explosive rocket over a
   -- plain one that hits harder alone.
-  local area_best, area_value, area_rounds
-  for _, a in ipairs(H.ammo_names()) do
-    local recipe = e.force.recipes[a.name]
-    local ok
-    if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(a.name) > 0) end
-    local radius = ok and cats[a.category] and threat.blast(a.name) or 0
-    -- (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a few targets.)
-    if ok and cats[a.category] and radius == 0 and threat.ammo(a.name).chain ~= nil then radius = 2.5 end
-    if radius > 0 then
-      local sum = 0
-      for _, amount in pairs(threat.ammo(a.name).damage) do sum = sum + amount end
-      local value = sum * math.max(1, math.min(8, math.pi * radius * radius / 4))
-      local n = count and count(a.name) or math.max(e.get_item_count(a.name), recipe and recipe.enabled and e.get_craftable_count(a.name) or 0)
-      local okm, mag = pcall(function() return prototypes.item[a.name].magazine_size end)
-      local rounds = n * (okm and mag or 1)
-      if not area_best or (rounds >= ENOUGH_ROUNDS and area_rounds < ENOUGH_ROUNDS) or (value > area_value and not (area_rounds >= ENOUGH_ROUNDS and rounds < ENOUGH_ROUNDS)) then
-        area_best, area_value, area_rounds = a.name, value, rounds
-      end
-    end
+  -- (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a few targets.)
+  local function area_radius(name)
+    local radius = threat.blast(name)
+    if radius == 0 and threat.ammo(name).chain ~= nil then radius = 2.5 end
+    return radius
   end
-  if area_best then best, best_rounds = area_best, area_rounds end
+  local area_best = arms.pick{cats = cats, count = avail, tier = tier, filter = function(name) return area_radius(name) > 0 end,
+    score = function(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end}
+  if area_best then best = area_best end
+  local best_rounds = best and rounds_of(best) or 0
+  local best_sum = best and arms.rank(best) or 0
   local shot = best and threat.shot_stats(e.force, ap, best)
   return {name = g, range = ap.range or 0, area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
-    line = best and threat.ammo(best).line or false, enough = (best_rounds or 0) >= ENOUGH_ROUNDS,
-    dps = (best_sum or 0) * (shot and shot.mult or 1) * (shot and shot.rate or 1)}
+    line = best and threat.ammo(best).line or false, enough = best_rounds >= ENOUGH_ROUNDS,
+    dps = best_sum * (shot and shot.mult or 1) * (shot and shot.rate or 1)}
 end
 
 ---------------------------------------------------------------------------
@@ -204,7 +183,7 @@ local function roles(e, has, count)
   local function add(g) if g and not seen[g] then seen[g] = true; names[#names + 1] = g end end
   local guns = e.get_inventory(defines.inventory.character_guns)
   for i = 1, #guns do if guns[i].valid_for_read then add(guns[i].name) end end
-  for _, g in ipairs(H.items_of_type("gun")) do
+  for _, g in ipairs(arms.items_of_type("gun")) do
     local recipe = e.force.recipes[g]
     local ok
     if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled and e.get_craftable_count(g) > 0) end
@@ -261,24 +240,19 @@ local function roles(e, has, count)
     for _, g in ipairs(names) do
      if not (area and area.name == g) then -- (A gun fills one slot: the area gun is not the priority one too.)
       local ap = prototypes.item[g].attack_parameters
-      local cats = H.categories_of(ap)
-      for _, a in ipairs(H.ammo_names()) do
-        -- (Plain ammo: the area gun has its own slot.)
-        if cats[a.category] and threat.blast(a.name) == 0 and threat.ammo(a.name).chain == nil then
-          local recipe = e.force.recipes[a.name]
-          local ok
-          if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(a.name) > 0) end
-          if ok then
-            local n = count and count(a.name) or e.get_item_count(a.name)
-            local okm, mag = pcall(function() return prototypes.item[a.name].magazine_size end)
-            local rounds = n * (okm and mag or 1)
-            if rounds >= ENOUGH_ROUNDS then
-              local v = value_vs(e, g, a.name, proto)
-              if not best or v > best.value then best = {gun = g, ammo = a.name, value = v, rounds = rounds, ap = ap} end
-            end
-          end
-        end
+      -- (Plain ammo: the area gun has its own slot. At least ENOUGH_ROUNDS behind it.)
+      local function rounds(name)
+        local ok
+        if has then ok = has(name) else ok = e.get_item_count(name) > 0 or (e.force.recipes[name] and e.force.recipes[name].enabled and e.get_craftable_count(name) > 0) end
+        if not ok then return 0 end
+        local n = count and count(name) or e.get_item_count(name)
+        local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
+        return n * (okm and mag or 1)
       end
+      local name, v, r = arms.pick{cats = arms.categories(ap), count = rounds, least = ENOUGH_ROUNDS,
+        filter = function(n) return threat.blast(n) == 0 and threat.ammo(n).chain == nil end,
+        score = function(n) return value_vs(e, g, n, proto) end}
+      if name and (not best or v > best.value) then best = {gun = g, ammo = name, value = v, rounds = r, ap = ap} end
      end
     end
     local have = value_vs(e, general.name, general.ammo, proto)
@@ -412,8 +386,8 @@ function M.select(rec)
       if en.force ~= e.force and e.force.is_enemy(en.force) then near_count = near_count + 1 end
     end
     local blast = area and threat.blast(area.ammo) or 0
-    if area and near_count >= 3 and nd <= area.range and (blast == 0 or (nd > blast + H.BLAST_MARGIN and H.own_near(e, nearest.position, blast + H.BLAST_MARGIN) == nil
-      and H.own_near(e, e.position, blast + H.BLAST_MARGIN) == nil)) then
+    if area and near_count >= 3 and nd <= area.range and (blast == 0 or (nd > blast + arms.BLAST_MARGIN and arms.own_near(e, nearest.position, blast + arms.BLAST_MARGIN) == nil
+      and arms.own_near(e, e.position, blast + arms.BLAST_MARGIN) == nil)) then
       pick_slot = area
     else
       -- The priority target and the gun for it (M.engage); the old short/long rule when there is none.
@@ -436,7 +410,7 @@ function M.select(rec)
   -- No enemy near: whatever is in hand stays, unless it is an area gun with something of ours in its blast.
   if not pick_slot then
     for _, s in ipairs(list) do
-      if s.slot == current and s.area and s.ammo and H.own_near(e, e.position, threat.blast(s.ammo) + H.BLAST_MARGIN) then pick_slot = long or short end
+      if s.slot == current and s.area and s.ammo and arms.own_near(e, e.position, threat.blast(s.ammo) + arms.BLAST_MARGIN) then pick_slot = long or short end
     end
   end
   if pick_slot and pick_slot.slot ~= current then e.selected_gun_index = pick_slot.slot end
@@ -530,13 +504,6 @@ function M.engage(rec)
   return rec.engage
 end
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
-local function ammo_value(name, enemies)
-  local info = threat.ammo(name)
-  if #enemies > 0 then return threat.effective(info, enemies) end
-  local sum = 0
-  for _, amount in pairs(info.damage) do sum = sum + amount end
-  return sum
-end
 local function fill_guns(rec, e, t)
   local enemies
   t = t or {ammo = 100}
@@ -599,22 +566,18 @@ local function fill_guns(rec, e, t)
   end
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      local cats = H.categories_of(guns[i].prototype.attack_parameters)
+      local cats = arms.categories(guns[i].prototype.attack_parameters)
       local slot = ammo[i]
       -- (Area ammo comes out with something of ours in its blast.)
-      if slot.valid_for_read then
-        local radius = threat.blast(slot.name)
-        if radius > 0 and H.own_near(e, e.position, radius + H.BLAST_MARGIN) then util.move_stack(slot, main) end
-      end
-      local name = H.choose_ammo(e, main, cats, {}, e.position)
-      if name and (not slot.valid_for_read or slot.name ~= name) then
-        -- (The best held ammo by what it does to the enemies of the place armed for - the same choice arm makes, with the same keep-what-is-
-        -- loaded rule, so the two never trade a gun's ammo back and forth.)
-        enemies = enemies or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
-        local best, v = H.choose_ammo(e, main, cats, enemies, e.position)
-        name = H.keep_loaded(slot, cats, best or name, v, enemies)
-        if slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
-      end
+      arms.unload_unsafe(e, slot, main, e.position)
+      -- (The best held ammo by what it does to the enemies of the place armed for, with the keep-what-is-loaded rule: the very choice arm
+      -- makes (arms.pick), so the two never trade a gun's ammo back and forth. The enemies are read only when two ammos are weighed.)
+      local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
+        enemies = function()
+          enemies = enemies or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
+          return enemies
+        end}
+      if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
       if name and not slot.valid_for_read then
         local stack = main.find_item_stack(name)
         if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo)) end

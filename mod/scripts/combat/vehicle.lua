@@ -9,6 +9,7 @@ local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local danger = require("scripts.combat.danger")
+local arms = require("scripts.combat.arms")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local M = {}
@@ -106,17 +107,19 @@ local function wanted_from_chests(rec, v)
   local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
   local okg, guns = pcall(function() return v.prototype.indexed_guns end)
   if inv and okg and guns then
+    -- The ammo of each empty gun comes from arms.pick, as for the guns it is loaded into (defense.fill_vehicle): by what it does against
+    -- the enemies near the vehicle, never area ammo whose blast would reach something of ours there, never ammo of no damage.
+    local near
+    local function enemies()
+      near = near or threat.enemies(e.surface, e.force, v.position, 150)
+      return near
+    end
     for i = 1, #inv do
       local gun = guns[i]
       if gun and not inv[i].valid_for_read then
-        local acats = defense.h.categories_of(gun.attack_parameters)
-        local a = best_in(function(name)
-          local item = prototypes.item[name]
-          local okc, cat = pcall(function() return item.ammo_category and item.ammo_category.name end)
-          if not (okc and cat and acats[cat]) or e.get_item_count(name) > 0 or threat.too_big(name) then return nil end
-          return next(threat.ammo(name).damage) and 1 or nil -- ammo that does no damage is not taken for an empty gun
-        end)
-        if a then out[#out + 1] = {chest = a.chest, item = a.item, count = math.min(a.count, 2 * (prototypes.item[a.item].stack_size or 10))} end
+        local name, chest, n = arms.in_chests(chests, {cats = arms.categories(gun.attack_parameters), enemies = enemies, e = e, at = v.position, ignore = v,
+          filter = function(n) return e.get_item_count(n) == 0 and next(threat.ammo(n).damage) ~= nil end})
+        if name then out[#out + 1] = {chest = chest, item = name, count = math.min(n, 2 * (prototypes.item[name].stack_size or 10))} end
       end
     end
   end
@@ -133,8 +136,8 @@ local function supply(rec, e, v)
       if n > 0 then put[#put + 1] = "fuel " .. name .. " x" .. n end
     end
   end
-  -- Every gun of the vehicle gets the best ammo the engineer carries for it (defense.fill_vehicle: the same damage logic as arm).
-  local filled = defense.fill_vehicle(rec, v, {})
+  -- Every gun of the vehicle gets the best ammo the engineer carries for it (defense.fill_vehicle: the same choice as arm, against the enemies near the vehicle).
+  local filled = defense.fill_vehicle(rec, v)
   if filled then
     for _, line in ipairs(filled.guns) do put[#put + 1] = line end
     if filled.note then put[#put + 1] = filled.note end

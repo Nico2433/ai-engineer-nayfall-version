@@ -1,9 +1,10 @@
--- Defense helpers: ammo and gun prototype knowledge (ranks, categories, best ammo), owned buildings, hand-crafting.
+-- Defense helpers: the ammo/turret numbers and timings, owned buildings, hand-crafting (the choices themselves are arms.lua's).
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
 local threat = require("scripts.combat.threat")
+local arms = require("scripts.combat.arms")
 local M = require("scripts.combat.defense_shared")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
@@ -18,99 +19,14 @@ local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 24, 40
 local SPACE_FOR_SPLASH = false
 local RING_SLACK = 1.5           -- a turret stands within this many tiles of the asked radius, never further
 local WALL_GAP = 3               -- tiles from the turret ring out to the wall arc
--- How good a gun is against nothing in particular, from its prototype: what its best ammo does a second (area and pellets counted),
--- with its reach for a tie. (Used where no enemy is at hand to weigh it against; with enemies the resistance math decides.)
-local gun_ranks = {}
-local function gun_rank(name)
-  if gun_ranks[name] then return gun_ranks[name] end
-  local ap = prototypes.item[name].attack_parameters
-  local cats, best = {}, 0
-  for _, c in ipairs(ap and ap.ammo_categories or {}) do cats[c] = true end
-  if ap and ap.ammo_category then cats[ap.ammo_category] = true end
-  for _, a in ipairs(M.ammo_list_ref()) do
-    if cats[a.category] then best = math.max(best, threat.per_shot(threat.ammo(a.name), {}, ap.damage_modifier or 1)) end
-  end
-  gun_ranks[name] = best * 60 / math.max(ap and ap.cooldown or 1, 1) + (ap and ap.range or 0) * 1e-3
-  return gun_ranks[name]
-end
 local TURRET_TYPES = {["ammo-turret"] = true}
 local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true}
 
 ---------------------------------------------------------------------------
--- Prototype knowledge (prototypes only, sorted: the same on every peer)
-local ammo_list
-local function ammo_names()
-  if not ammo_list then
-    ammo_list = {}
-    for name, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "ammo"}}) do
-      -- (Not ammo whose blast no safe distance is far enough from: threat.too_big.)
-      if not threat.too_big(name) then ammo_list[#ammo_list + 1] = {name = name, category = p.ammo_category and p.ammo_category.name} end
-    end
-    table.sort(ammo_list, function(a, b) return a.name < b.name end)
-  end
-  return ammo_list
-end
+-- Prototype knowledge and ammo choices are combat/arms.lua's (the one owner); these are its names for the defense parts.
+local ammo_names, items_of_type, categories_of = arms.ammo_list, arms.items_of_type, arms.categories
+local proto_categories, turret_categories, ammo_rank, gun_rank = arms.proto_categories, arms.turret_categories, arms.rank, arms.gun_rank
 M.ammo_list_ref = function() return ammo_names() end
-local function items_of_type(kind)
-  local out = {}
-  for name in pairs(prototypes.get_item_filtered{{filter = "type", type = kind}}) do out[#out + 1] = name end
-  table.sort(out)
-  return out
-end
--- The set of ammo categories an attack takes (a gun item's or a turret's attack parameters).
-local function categories_of(ap)
-  local set = {}
-  if not ap then return set end
-  for _, c in ipairs(ap.ammo_categories or {}) do set[c] = true end
-  if ap.ammo_category then set[ap.ammo_category] = true end
-  return set
-end
-local function proto_categories(proto)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
-  return categories_of(ok and ap or nil)
-end
-local function turret_categories(entity) return proto_categories(entity.prototype) end
--- How strong an ammo is, from its prototype's damage (any mod's), for choosing among what a gun or turret takes.
-local function ammo_rank(name)
-  local sum = 0
-  for _, amount in pairs(threat.ammo(name).damage) do sum = sum + amount end
-  return sum
-end
--- The best ammo (by rank, then name) of `cats` that `holder` (anything with get_item_count) holds, and how many.
--- The strongest ammo held that fits; `least` leaves out what there is less of.
-local function best_ammo(holder, cats, least, vs)
-  local best, count, best_value
-  for _, a in ipairs(ammo_names()) do
-    if cats[a.category] then
-      local n = holder.get_item_count(a.name)
-      if n >= (least or 1) then
-        -- (`vs` = {force, ap, enemies, turret}: by the damage a second against those enemies, else by the ammo's raw damage.)
-        local value = vs and threat.value_vs(vs.force, vs.ap, a.name, vs.enemies, vs.turret) or ammo_rank(a.name)
-        if not best or value > best_value then best, count, best_value = a.name, n, value end
-      end
-    end
-  end
-  return best, count
-end
--- The best ammo of `cats` that the force can make at all (enabled recipe), whatever is held.
-local function makeable_ammo(force, cats)
-  local best
-  for _, a in ipairs(ammo_names()) do
-    local recipe = force.recipes[a.name]
-    if cats[a.category] and recipe and recipe.enabled and (not best or ammo_rank(a.name) > ammo_rank(best)) then best = a.name end
-  end
-  return best
-end
--- The best ammo of `cats` the engineer can hand-craft from what it carries right now (else nil).
-local function craftable_ammo(e, cats)
-  local best
-  for _, a in ipairs(ammo_names()) do
-    local recipe = e.force.recipes[a.name]
-    if cats[a.category] and recipe and recipe.enabled and e.get_craftable_count(a.name) > 0
-      and (not best or ammo_rank(a.name) > ammo_rank(best)) then best = a.name end
-  end
-  return best
-end
 local function ammo_inventory(entity)
   return entity.get_inventory(defines.inventory.turret_ammo) or entity.get_inventory(defines.inventory.artillery_turret_ammo)
     or entity.get_inventory(defines.inventory.artillery_wagon_ammo)
@@ -196,4 +112,4 @@ end
 ---------------------------------------------------------------------------
 -- Equipment grids (armor and vehicles)
 
-return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_MAX = TURRET_MAX, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, best_ammo = best_ammo, can_craft = can_craft, categories_of = categories_of, craft = craft, craftable_ammo = craftable_ammo, gun_rank = gun_rank, items_of_type = items_of_type, makeable_ammo = makeable_ammo, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}
+return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_MAX = TURRET_MAX, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}

@@ -4,14 +4,14 @@ local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local M = require("scripts.combat.defense_shared")
+local threat = require("scripts.combat.threat")
+local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local ammo_count = defense_ammo.ammo_count
 local ammo_for = defense_ammo.ammo_for
 local ammo_inventory = defense_ammo.ammo_inventory
-local best_ammo = defense_ammo.best_ammo
 local owned = defense_ammo.owned
-local proto_categories = defense_ammo.proto_categories
 
 local HIT_TOLD = 600       -- ticks between engineer_attacked events
 local REACT_QUIET = 180    -- no hostile within range this long: it is over
@@ -66,7 +66,7 @@ end
 local function carried_turret(e)
   for _, stack in ipairs(e.get_main_inventory().get_contents()) do
     local placed = prototypes.item[stack.name].place_result
-    if placed and placed.type == "ammo-turret" and best_ammo(e, proto_categories(placed)) then return stack.name, placed end
+    if placed and placed.type == "ammo-turret" and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
 end
 local function loaded_turret(rec, within)
@@ -225,7 +225,8 @@ local function drop_turrets(rec, toward)
   while placed < 2 do
     local item, proto = carried_turret(e)
     if not item then break end
-    local ammo = best_ammo(e, proto_categories(proto))
+    local ammo = arms.pick{holder = e, cats = arms.proto_categories(proto), force = e.force, ap = proto.attack_parameters, turret = proto.name,
+      enemies = function() return threat.enemies(e.surface, e.force, e.position, 60) end}
     local base = toward and math.atan2(toward.y - e.position.y, toward.x - e.position.x) or 0
     local spot
     for _, r in ipairs({2.5, 3.5, 4.5}) do
