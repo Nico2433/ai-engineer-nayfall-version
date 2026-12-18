@@ -1,5 +1,5 @@
 -- Fluid graphs, power sources, the cell kit, fuel and what a goal's tasks need.
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local sources = require("scripts.knowledge.sources")
@@ -8,8 +8,8 @@ local imports = require("scripts.knowledge.imports")
 
 local P = {}
 
-function P.init(M, S)
-local round = S.round
+function P.init(M, shared)
+local round = shared.round
 
 local function power_sources(surface, force, near)
   return surface.find_entities_filtered{position = near, radius = 256, force = force,
@@ -802,13 +802,13 @@ local function tasks_for(goal, p)
   return tasks, blockers
 end
 
-S.VANILLA_KIT = VANILLA_KIT
-S.electric = electric
-S.kit_items = kit_items
-S.obtainable = obtainable
-S.power_sources = power_sources
-S.tank_item = tank_item
-S.tasks_for = tasks_for
+shared.VANILLA_KIT = VANILLA_KIT
+shared.electric = electric
+shared.kit_items = kit_items
+shared.obtainable = obtainable
+shared.power_sources = power_sources
+shared.tank_item = tank_item
+shared.tasks_for = tasks_for
 end
 
 return P

@@ -1,14 +1,14 @@
 -- Blocked/waiting state, runnable goals, retries and replanning.
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 
 local P = {}
 
-function P.init(M, S)
-local LADDER = S.LADDER
-local cells_of = S.cells_of
-local finish = S.finish
-local ledger = S.ledger
+function P.init(M, shared)
+local LADDER = shared.LADDER
+local cells_of = shared.cells_of
+local finish = shared.finish
+local ledger = shared.ledger
 
 -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
 -- What an ACTIVE goal's decision waits for when it has no job (`why`, as the cells' decision words it): kept on the goal, with the tick it

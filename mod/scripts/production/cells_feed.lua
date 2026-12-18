@@ -1,23 +1,23 @@
 -- Feeding a goal's machines by hand, and what the engineer holds for them.
--- Part of cells (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 
 local P = {}
 
-function P.init(M, S)
-local FEED_CRAFTS = S.FEED_CRAFTS
-local FIRST_CRAFTS = S.FIRST_CRAFTS
-local LOW_CRAFTS = S.LOW_CRAFTS
-local MAX_STEPS = S.MAX_STEPS
-local STARVED = S.STARVED
-local input_count = S.input_count
-local input_inventory = S.input_inventory
-local kit = S.kit
-local links = S.links
-local off = S.off
-local present = S.present
+function P.init(M, shared)
+local FEED_CRAFTS = shared.FEED_CRAFTS
+local FIRST_CRAFTS = shared.FIRST_CRAFTS
+local LOW_CRAFTS = shared.LOW_CRAFTS
+local MAX_STEPS = shared.MAX_STEPS
+local STARVED = shared.STARVED
+local input_count = shared.input_count
+local input_inventory = shared.input_inventory
+local kit = shared.kit
+local links = shared.links
+local off = shared.off
+local present = shared.present
 
 local function output_count(m, item)
   local inv = m.get_output_inventory()
@@ -258,7 +258,7 @@ function M.holding(rec, item)
   return out
 end
 
-S.feed = feed
+shared.feed = feed
 end
 
 return P

@@ -1,5 +1,5 @@
 -- Building a goal's cells: belt lines, fluid lines and the column itself.
--- Part of cells (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
@@ -14,21 +14,21 @@ local fluid_line = require("scripts.production.fluid_line")
 
 local P = {}
 
-function P.init(M, S)
-local CHEST = S.CHEST
-local INSERTER = S.INSERTER
-local MALL_STACKS = S.MALL_STACKS
-local MAX_STEPS = S.MAX_STEPS
-local arrange = S.arrange
-local belt_makeable = S.belt_makeable
-local block_places = S.block_places
-local can_long_kit = S.can_long_kit
-local cell_tasks = S.cell_tasks
-local find_column = S.find_column
-local keep_out = S.keep_out
-local key = S.key
-local kit = S.kit
-local present = S.present
+function P.init(M, shared)
+local CHEST = shared.CHEST
+local INSERTER = shared.INSERTER
+local MALL_STACKS = shared.MALL_STACKS
+local MAX_STEPS = shared.MAX_STEPS
+local arrange = shared.arrange
+local belt_makeable = shared.belt_makeable
+local block_places = shared.block_places
+local can_long_kit = shared.can_long_kit
+local cell_tasks = shared.cell_tasks
+local find_column = shared.find_column
+local keep_out = shared.keep_out
+local key = shared.key
+local kit = shared.kit
+local present = shared.present
 
 -- Places the goal's column (what's missing of it).
 -- A goal with a line (lines.lua): drills feeding furnaces by themselves, placed on the resource.
@@ -698,11 +698,11 @@ local function input_count(m, item)
   return inv and inv.get_item_count(item) or 0
 end
 
-S.build = build
-S.input_count = input_count
-S.input_inventory = input_inventory
-S.keep_belt = keep_belt
-S.keep_fluid = keep_fluid
+shared.build = build
+shared.input_count = input_count
+shared.input_inventory = input_inventory
+shared.keep_belt = keep_belt
+shared.keep_fluid = keep_fluid
 end
 
 return P

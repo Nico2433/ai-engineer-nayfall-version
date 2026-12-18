@@ -1,5 +1,5 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
--- Part of cells (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
@@ -9,11 +9,11 @@ local unlock = require("scripts.auto.unlock")
 
 local P = {}
 
-function P.init(M, S)
-local LAB_LOW = S.LAB_LOW
-local PACK_BATCH = S.PACK_BATCH
-local PASSABLE = S.PASSABLE
-local inserter_toward = S.inserter_toward
+function P.init(M, shared)
+local LAB_LOW = shared.LAB_LOW
+local PACK_BATCH = shared.PACK_BATCH
+local PASSABLE = shared.PASSABLE
+local inserter_toward = shared.inserter_toward
 
 -- The goal's next research: the first unresearched technology on its list whose prerequisites are done (and not in `skip`).
 local function next_research(goal, force, skip)
@@ -512,8 +512,8 @@ function M.keep_researching(rec, w, h)
   return nil, "researching " .. tech.name .. " (" .. math.floor(force.research_progress * 100) .. "%)"
 end
 
-S.next_research = next_research
-S.research = research
+shared.next_research = next_research
+shared.research = research
 end
 
 return P

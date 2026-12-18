@@ -9,7 +9,7 @@
 -- keep-busy's own (AUTONOMOUS) only while it's on, and pause when it's turned off.
 
 local M = {}
-local S = {} -- locals shared between the parts (read once at load, never reassigned)
+local shared = {} -- locals shared between the parts (read once at load, never reassigned)
 
 -- same load order as before the split: dependencies first
 require("scripts.core.util")
@@ -28,14 +28,14 @@ require("scripts.production.site")
 require("scripts.production.salvage")
 require("scripts.auto.milestones")
 
-require("scripts.production.goals_graph").init(M, S)
-require("scripts.production.goals_fixture").init(M, S)
-require("scripts.production.goals_index").init(M, S)
-require("scripts.production.goals_capabilities").init(M, S)
-require("scripts.production.goals_farms").init(M, S)
-require("scripts.production.goals_create").init(M, S)
-require("scripts.production.goals_measure").init(M, S)
-require("scripts.production.goals_lifecycle").init(M, S)
-require("scripts.production.goals_view").init(M, S)
+require("scripts.production.goals_graph").init(M, shared)
+require("scripts.production.goals_fixture").init(M, shared)
+require("scripts.production.goals_index").init(M, shared)
+require("scripts.production.goals_capabilities").init(M, shared)
+require("scripts.production.goals_farms").init(M, shared)
+require("scripts.production.goals_create").init(M, shared)
+require("scripts.production.goals_measure").init(M, shared)
+require("scripts.production.goals_lifecycle").init(M, shared)
+require("scripts.production.goals_view").init(M, shared)
 
 return M

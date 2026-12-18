@@ -1,5 +1,5 @@
 -- Goal ledger and the spatial layout index (areas, lanes, fluid claims, reservations, part events).
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
@@ -9,7 +9,7 @@ local site = require("scripts.production.site")
 
 local P = {}
 
-function P.init(M, S)
+function P.init(M, shared)
 ---------------------------------------------------------------------------
 -- The ledger: storage.goals[engineer id] = {next = n, list = {goal, ...}}. Goal ids (g1, ...) are the engineer's own.
 
@@ -599,7 +599,7 @@ function M.get(owner, id)
   end
 end
 
-S.ledger = ledger
+shared.ledger = ledger
 end
 
 return P

@@ -1,5 +1,5 @@
 -- Column geometry: where a cell's machines, inserters and poles go (column, settle, arrange, the growth room).
--- Part of cells (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
@@ -10,7 +10,7 @@ local reach = require("scripts.knowledge.reach")
 
 local P = {}
 
-function P.init(M, S)
+function P.init(M, shared)
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"
 
 -- The parts of a goal's column (goals.cell_kit): its own when it has a kit (burner goals use this world's
@@ -332,38 +332,38 @@ end
 -- room), and the bus's area unless `without_bus` (columns on the bus go there).
 local TOWER_REACH = 256
 
-S.CELL_STEP = CELL_STEP
-S.CHEST = CHEST
-S.FEED_CRAFTS = FEED_CRAFTS
-S.FIRST_CRAFTS = FIRST_CRAFTS
-S.GROWTH_CELLS = GROWTH_CELLS
-S.INSERTER = INSERTER
-S.LAB_LOW = LAB_LOW
-S.LONG = LONG
-S.LOW_CRAFTS = LOW_CRAFTS
-S.MALL_STACKS = MALL_STACKS
-S.MAX_STEPS = MAX_STEPS
-S.PACK_BATCH = PACK_BATCH
-S.PASSABLE = PASSABLE
-S.POLE = POLE
-S.STARVED = STARVED
-S.TOWER_REACH = TOWER_REACH
-S.arrange = arrange
-S.belt_makeable = belt_makeable
-S.box = box
-S.clear = clear
-S.column = column
-S.growth = growth
-S.inserter_toward = inserter_toward
-S.kit = kit
-S.links = links
-S.network_poles = network_poles
-S.off = off
-S.overlaps = overlaps
-S.parts_places = parts_places
-S.settle = settle
-S.toward = toward
-S.wire_reach = wire_reach
+shared.CELL_STEP = CELL_STEP
+shared.CHEST = CHEST
+shared.FEED_CRAFTS = FEED_CRAFTS
+shared.FIRST_CRAFTS = FIRST_CRAFTS
+shared.GROWTH_CELLS = GROWTH_CELLS
+shared.INSERTER = INSERTER
+shared.LAB_LOW = LAB_LOW
+shared.LONG = LONG
+shared.LOW_CRAFTS = LOW_CRAFTS
+shared.MALL_STACKS = MALL_STACKS
+shared.MAX_STEPS = MAX_STEPS
+shared.PACK_BATCH = PACK_BATCH
+shared.PASSABLE = PASSABLE
+shared.POLE = POLE
+shared.STARVED = STARVED
+shared.TOWER_REACH = TOWER_REACH
+shared.arrange = arrange
+shared.belt_makeable = belt_makeable
+shared.box = box
+shared.clear = clear
+shared.column = column
+shared.growth = growth
+shared.inserter_toward = inserter_toward
+shared.kit = kit
+shared.links = links
+shared.network_poles = network_poles
+shared.off = off
+shared.overlaps = overlaps
+shared.parts_places = parts_places
+shared.settle = settle
+shared.toward = toward
+shared.wire_reach = wire_reach
 end
 
 return P

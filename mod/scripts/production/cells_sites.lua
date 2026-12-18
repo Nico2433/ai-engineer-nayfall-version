@@ -1,5 +1,5 @@
 -- Sites around the columns: keep-out areas, pole lines, anchors, the bus lane and science lanes.
--- Part of cells (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
@@ -9,20 +9,20 @@ local site = require("scripts.production.site")
 
 local P = {}
 
-function P.init(M, S)
-local CELL_STEP = S.CELL_STEP
-local LONG = S.LONG
-local POLE = S.POLE
-local TOWER_REACH = S.TOWER_REACH
-local box = S.box
-local clear = S.clear
-local column = S.column
-local network_poles = S.network_poles
-local off = S.off
-local overlaps = S.overlaps
-local settle = S.settle
-local toward = S.toward
-local wire_reach = S.wire_reach
+function P.init(M, shared)
+local CELL_STEP = shared.CELL_STEP
+local LONG = shared.LONG
+local POLE = shared.POLE
+local TOWER_REACH = shared.TOWER_REACH
+local box = shared.box
+local clear = shared.clear
+local column = shared.column
+local network_poles = shared.network_poles
+local off = shared.off
+local overlaps = shared.overlaps
+local settle = shared.settle
+local toward = shared.toward
+local wire_reach = shared.wire_reach
 
 -- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room and what keep-busy
 -- planned (`planned(state, without_bus)`: autopilot's planned_areas: science unit, ore plan, bus), in engineer id order.
@@ -342,12 +342,12 @@ local function on_bus(rec, s, recipes, product, machines, h)
   end
 end
 
-S.can_long_kit = can_long_kit
-S.keep_out = keep_out
-S.key = key
-S.on_bus = on_bus
-S.pole_line = pole_line
-S.present = present
+shared.can_long_kit = can_long_kit
+shared.keep_out = keep_out
+shared.key = key
+shared.on_bus = on_bus
+shared.pole_line = pole_line
+shared.present = present
 end
 
 return P

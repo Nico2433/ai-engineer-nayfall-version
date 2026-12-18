@@ -1,5 +1,5 @@
 -- Graph of the world as it stands (game_graph) and of a test fixture (fixture_graph).
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
@@ -8,11 +8,11 @@ local imports = require("scripts.knowledge.imports")
 
 local P = {}
 
-function P.init(M, S)
-local IMPORT_MINUTES = S.IMPORT_MINUTES
-local append_unique = S.append_unique
-local harvest_text = S.harvest_text
-local unlock_research = S.unlock_research
+function P.init(M, shared)
+local IMPORT_MINUTES = shared.IMPORT_MINUTES
+local append_unique = shared.append_unique
+local harvest_text = shared.harvest_text
+local unlock_research = shared.unlock_research
 
 -- The loaded game's recipes and technologies, for one force on one surface. Raw sources are what this
 -- surface has (placed by its map generation, or near `center`, default the spawn), and imports what it

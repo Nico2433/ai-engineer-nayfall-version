@@ -1,5 +1,5 @@
 -- Rate measurement and evaluation of a goal's machines.
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
@@ -8,13 +8,13 @@ local frame = require("scripts.core.frame")
 
 local P = {}
 
-function P.init(M, S)
-local EVAL_TICKS = S.EVAL_TICKS
-local VERIFY_SHARE = S.VERIFY_SHARE
-local VERIFY_TICKS = S.VERIFY_TICKS
-local ledger = S.ledger
-local power_sources = S.power_sources
-local round = S.round
+function P.init(M, shared)
+local EVAL_TICKS = shared.EVAL_TICKS
+local VERIFY_SHARE = shared.VERIFY_SHARE
+local VERIFY_TICKS = shared.VERIFY_TICKS
+local ledger = shared.ledger
+local power_sources = shared.power_sources
+local round = shared.round
 
 ---------------------------------------------------------------------------
 -- Status from the world
@@ -278,10 +278,10 @@ function M.evaluate(rec, goal)
   end
 end
 
-S.cells_of = cells_of
-S.finish = finish
-S.per_s = per_s
-S.verified_text = verified_text
+shared.cells_of = cells_of
+shared.finish = finish
+shared.per_s = per_s
+shared.verified_text = verified_text
 end
 
 return P

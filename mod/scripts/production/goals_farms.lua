@@ -1,5 +1,5 @@
 -- Farm, seed, recycle and sorting plans of a goal.
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
@@ -12,14 +12,14 @@ local milestones = require("scripts.auto.milestones")
 
 local P = {}
 
-function P.init(M, S)
-local DEFAULT_RATE = S.DEFAULT_RATE
-local FARM_RETRY = S.FARM_RETRY
-local FARM_RETRY_FAILED = S.FARM_RETRY_FAILED
-local VANILLA_KIT = S.VANILLA_KIT
-local ledger = S.ledger
-local obtainable = S.obtainable
-local power_sources = S.power_sources
+function P.init(M, shared)
+local DEFAULT_RATE = shared.DEFAULT_RATE
+local FARM_RETRY = shared.FARM_RETRY
+local FARM_RETRY_FAILED = shared.FARM_RETRY_FAILED
+local VANILLA_KIT = shared.VANILLA_KIT
+local ledger = shared.ledger
+local obtainable = shared.obtainable
+local power_sources = shared.power_sources
 
 ---------------------------------------------------------------------------
 -- Farms: an agricultural tower planting seeds and harvesting what grows, an inserter taking the harvest into
@@ -620,9 +620,9 @@ function M.ensure_farm(rec, item, rate, origin)
   return nil, rec.farm_why[item]
 end
 
-S.add_farm = add_farm
-S.add_recycle = add_recycle
-S.recycler_blocker = recycler_blocker
+shared.add_farm = add_farm
+shared.add_recycle = add_recycle
+shared.recycler_blocker = recycler_blocker
 end
 
 return P

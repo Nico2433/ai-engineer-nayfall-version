@@ -8,7 +8,7 @@
 -- Keep-busy's helpers (gathering, crafting, routes, steam power, the lab) come from autopilot.lua as `h`.
 
 local M = {}
-local S = {} -- locals shared between the parts (read once at load, never reassigned)
+local shared = {} -- locals shared between the parts (read once at load, never reassigned)
 
 -- same load order as before the split: dependencies first
 require("scripts.core.util")
@@ -31,12 +31,12 @@ require("scripts.production.outpost")
 require("scripts.production.fluid_line")
 require("scripts.auto.unlock")
 
-require("scripts.production.cells_geometry").init(M, S)
-require("scripts.production.cells_sites").init(M, S)
-require("scripts.production.cells_search").init(M, S)
-require("scripts.production.cells_build").init(M, S)
-require("scripts.production.cells_feed").init(M, S)
-require("scripts.production.cells_labs").init(M, S)
-require("scripts.production.cells_upkeep").init(M, S)
+require("scripts.production.cells_geometry").init(M, shared)
+require("scripts.production.cells_sites").init(M, shared)
+require("scripts.production.cells_search").init(M, shared)
+require("scripts.production.cells_build").init(M, shared)
+require("scripts.production.cells_feed").init(M, shared)
+require("scripts.production.cells_labs").init(M, shared)
+require("scripts.production.cells_upkeep").init(M, shared)
 
 return M

@@ -1,5 +1,5 @@
 -- The stepped search for a column's place (find_column) and the places a block takes.
--- Part of cells (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
@@ -10,27 +10,27 @@ local compat = require("scripts.compat.loader")
 
 local P = {}
 
-function P.init(M, S)
-local CELL_STEP = S.CELL_STEP
-local GROWTH_CELLS = S.GROWTH_CELLS
-local LONG = S.LONG
-local POLE = S.POLE
-local belt_makeable = S.belt_makeable
-local can_long_kit = S.can_long_kit
-local clear = S.clear
-local column = S.column
-local growth = S.growth
-local keep_out = S.keep_out
-local kit = S.kit
-local links = S.links
-local network_poles = S.network_poles
-local off = S.off
-local on_bus = S.on_bus
-local parts_places = S.parts_places
-local pole_line = S.pole_line
-local settle = S.settle
-local toward = S.toward
-local wire_reach = S.wire_reach
+function P.init(M, shared)
+local CELL_STEP = shared.CELL_STEP
+local GROWTH_CELLS = shared.GROWTH_CELLS
+local LONG = shared.LONG
+local POLE = shared.POLE
+local belt_makeable = shared.belt_makeable
+local can_long_kit = shared.can_long_kit
+local clear = shared.clear
+local column = shared.column
+local growth = shared.growth
+local keep_out = shared.keep_out
+local kit = shared.kit
+local links = shared.links
+local network_poles = shared.network_poles
+local off = shared.off
+local on_bus = shared.on_bus
+local parts_places = shared.parts_places
+local pole_line = shared.pole_line
+local settle = shared.settle
+local toward = shared.toward
+local wire_reach = shared.wire_reach
 
 local block_places -- (defined further down)
 
@@ -271,9 +271,9 @@ function block_places(b, list)
   return places
 end
 
-S.block_places = block_places
-S.cell_tasks = cell_tasks
-S.find_column = find_column
+shared.block_places = block_places
+shared.cell_tasks = cell_tasks
+shared.find_column = find_column
 end
 
 return P

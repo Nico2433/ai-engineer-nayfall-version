@@ -1,15 +1,15 @@
 -- Text describing a goal and a goal summary.
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 
 local P = {}
 
-function P.init(M, S)
-local ledger = S.ledger
-local per_s = S.per_s
-local verified_text = S.verified_text
+function P.init(M, shared)
+local ledger = shared.ledger
+local per_s = shared.per_s
+local verified_text = shared.verified_text
 
 ---------------------------------------------------------------------------
 -- For the AI

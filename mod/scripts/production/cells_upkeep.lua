@@ -1,5 +1,5 @@
 -- Keep-researching, moving cells to the bus, and decide: a goal's next job.
--- Part of cells (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
@@ -9,18 +9,18 @@ local outpost = require("scripts.production.outpost")
 
 local P = {}
 
-function P.init(M, S)
-local POLE = S.POLE
-local block_places = S.block_places
-local build = S.build
-local cell_tasks = S.cell_tasks
-local feed = S.feed
-local keep_belt = S.keep_belt
-local keep_fluid = S.keep_fluid
-local kit = S.kit
-local next_research = S.next_research
-local present = S.present
-local research = S.research
+function P.init(M, shared)
+local POLE = shared.POLE
+local block_places = shared.block_places
+local build = shared.build
+local cell_tasks = shared.cell_tasks
+local feed = shared.feed
+local keep_belt = shared.keep_belt
+local keep_fluid = shared.keep_fluid
+local kit = shared.kit
+local next_research = shared.next_research
+local present = shared.present
+local research = shared.research
 
 -- Machines fed by hand (built before the bus) move onto the main bus: each goal column that isn't on it,
 -- one at a time (picked up, then built again there), and with keep-busy, once the bus's red science reaches

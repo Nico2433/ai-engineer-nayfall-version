@@ -1,5 +1,5 @@
 -- Recipe graph of a goal: how an item is made or supplied (resolve, suppliers, co-product balancing).
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
@@ -10,7 +10,7 @@ local imports = require("scripts.knowledge.imports")
 
 local P = {}
 
-function P.init(M, S)
+function P.init(M, shared)
 local DEFAULT_RATE = 15 -- per minute
 
 local MAX_DEPTH = 12
@@ -781,20 +781,20 @@ function M.resolve(g, item, rate, opts)
     research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows}
 end
 
-S.DEFAULT_RATE = DEFAULT_RATE
-S.EVAL_TICKS = EVAL_TICKS
-S.FARM_HORIZON = FARM_HORIZON
-S.FARM_RETRY = FARM_RETRY
-S.FARM_RETRY_FAILED = FARM_RETRY_FAILED
-S.IMPORT_MINUTES = IMPORT_MINUTES
-S.LADDER = LADDER
-S.MALL_RATE = MALL_RATE
-S.VERIFY_SHARE = VERIFY_SHARE
-S.VERIFY_TICKS = VERIFY_TICKS
-S.append_unique = append_unique
-S.harvest_text = harvest_text
-S.round = round
-S.unlock_research = unlock_research
+shared.DEFAULT_RATE = DEFAULT_RATE
+shared.EVAL_TICKS = EVAL_TICKS
+shared.FARM_HORIZON = FARM_HORIZON
+shared.FARM_RETRY = FARM_RETRY
+shared.FARM_RETRY_FAILED = FARM_RETRY_FAILED
+shared.IMPORT_MINUTES = IMPORT_MINUTES
+shared.LADDER = LADDER
+shared.MALL_RATE = MALL_RATE
+shared.VERIFY_SHARE = VERIFY_SHARE
+shared.VERIFY_TICKS = VERIFY_TICKS
+shared.append_unique = append_unique
+shared.harvest_text = harvest_text
+shared.round = round
+shared.unlock_research = unlock_research
 end
 
 return P

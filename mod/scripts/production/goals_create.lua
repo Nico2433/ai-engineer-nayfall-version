@@ -1,5 +1,5 @@
 -- Goal creation: M.add and M.add_mall.
--- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
@@ -11,22 +11,22 @@ local salvage = require("scripts.production.salvage")
 
 local P = {}
 
-function P.init(M, S)
-local DEFAULT_RATE = S.DEFAULT_RATE
-local FARM_HORIZON = S.FARM_HORIZON
-local IMPORT_MINUTES = S.IMPORT_MINUTES
-local MALL_RATE = S.MALL_RATE
-local VANILLA_KIT = S.VANILLA_KIT
-local add_farm = S.add_farm
-local add_recycle = S.add_recycle
-local append_unique = S.append_unique
-local electric = S.electric
-local kit_items = S.kit_items
-local ledger = S.ledger
-local recycler_blocker = S.recycler_blocker
-local tank_item = S.tank_item
-local tasks_for = S.tasks_for
-local unlock_research = S.unlock_research
+function P.init(M, shared)
+local DEFAULT_RATE = shared.DEFAULT_RATE
+local FARM_HORIZON = shared.FARM_HORIZON
+local IMPORT_MINUTES = shared.IMPORT_MINUTES
+local MALL_RATE = shared.MALL_RATE
+local VANILLA_KIT = shared.VANILLA_KIT
+local add_farm = shared.add_farm
+local add_recycle = shared.add_recycle
+local append_unique = shared.append_unique
+local electric = shared.electric
+local kit_items = shared.kit_items
+local ledger = shared.ledger
+local recycler_blocker = shared.recycler_blocker
+local tank_item = shared.tank_item
+local tasks_for = shared.tasks_for
+local unlock_research = shared.unlock_research
 
 -- What the base supplies by smelting a plant's product by hand (Obsidiax's plates from rock bacteria) whose wild plants near home wouldn't
 -- cover PLANT_HORIZON of the plan's rate, as resolve checks the raws it plans itself: {{item = the product, rate = a minute}}.
