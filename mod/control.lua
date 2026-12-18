@@ -57,7 +57,7 @@ local function init_storage()
   storage.world_rev = storage.world_rev or {}         -- force index -> surface index -> revision
   storage.fuel_for = storage.fuel_for or {}           -- surface|force|machine|center -> {fuel, till}
   -- Identifies this save to the app, which keeps one conversation per save.
-  storage.session = storage.session or string.format("%x-%x", game.surfaces[1].map_gen_settings.seed, game.tick)
+  storage.session = storage.session or string.format("%x-%x", game.surfaces[1].map_gen_settings.seed or 0, game.tick)
 end
 
 script.on_init(function()

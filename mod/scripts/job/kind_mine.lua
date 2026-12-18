@@ -97,20 +97,20 @@ local kind_mine = {
     if not (target and target.valid) then
       if job.target then job.mined = job.mined + 1 end
       -- Nests, and biters out roaming now, rule out what's near them.
-      local danger = {table.unpack(job.bases)}
+      local avoid = {table.unpack(job.bases)}
       for _, unit in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 300, force = "enemy",
           type = ROAMING, limit = 50}) do
-        danger[#danger + 1] = {name = unit.name, position = unit.position}
+        avoid[#avoid + 1] = {name = unit.name, position = unit.position}
       end
       target = nil
       -- (Asked for by item with several kinds of source, rocks and patches: yield counts, not distance alone.)
       local want = job.named and not job.targets and #job.names > 1 and {item = job.item, count = job.wanted - progress} or nil
       if job.first then
-        target = M.nearest(e.surface, job.first, e.position, job.skip, nil, danger, job.home, want)
+        target = M.nearest(e.surface, job.first, e.position, job.skip, nil, avoid, job.home, want)
         -- (None within reach: by-products only from now on, without these wide searches again.)
         if not target then job.first = nil end
       end
-      target = target or M.nearest(e.surface, job.rest or job.names, e.position, job.skip, nil, danger, job.home, want)
+      target = target or M.nearest(e.surface, job.rest or job.names, e.position, job.skip, nil, avoid, job.home, want)
       job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
       -- Still "mining" the last target, the character can't select another (after a rock it never mines
       -- again): let go for a tick first.

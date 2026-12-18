@@ -114,7 +114,7 @@ local function wanted_from_chests(rec, v)
           local item = prototypes.item[name]
           local okc, cat = pcall(function() return item.ammo_category and item.ammo_category.name end)
           if not (okc and cat and acats[cat]) or e.get_item_count(name) > 0 or threat.too_big(name) then return nil end
-          return threat.ammo(name).damage and 1 or 1
+          return next(threat.ammo(name).damage) and 1 or nil -- ammo that does no damage is not taken for an empty gun
         end)
         if a then out[#out + 1] = {chest = a.chest, item = a.item, count = math.min(a.count, 2 * (prototypes.item[a.item].stack_size or 10))} end
       end

@@ -455,8 +455,8 @@ local function siege_plan(rec, group)
   end
   local list = foes(e, group)
   local mine = structures(list)
-  local seconds, _, _ = fight(mine, gun.ammo, gun.rate, gun.mult, {})
-  if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(select(2, fight(mine, gun.ammo, gun.rate, gun.mult, {}))) end
+  local seconds, why = fight(mine, gun.ammo, gun.rate, gun.mult, {})
+  if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
   seconds = seconds * 1.3
   local rounds = seconds * gun.rate * 1.5
   local have = (e.get_inventory(defines.inventory.character_ammo)[gun.gun].valid_for_read and e.get_inventory(defines.inventory.character_ammo)[gun.gun].count or 0)
@@ -535,12 +535,15 @@ local function atomic_plan(rec, group)
     local own = item.type == "ammo" and threat.blast(st.name) or 0
     if own and own > BIG_BLAST and not (ammo and own >= radius) then
       local cat = item.ammo_category and item.ammo_category.name
+      -- (Of the launchers that take it, the one that reaches farthest; the first on a tie. Not the last one found.)
+      local pick, pick_range
       for i = 1, #guns do
         if guns[i].valid_for_read and H.categories_of(guns[i].prototype.attack_parameters)[cat] then
-          gun, ammo, radius, from_chest = i, st.name, own, st.chest
-          range = (guns[i].prototype.attack_parameters.range or 0) * (threat.ammo(st.name).range_mod or 1)
+          local r = (guns[i].prototype.attack_parameters.range or 0) * (threat.ammo(st.name).range_mod or 1)
+          if not pick_range or r > pick_range then pick, pick_range = i, r end
         end
       end
+      if pick then gun, ammo, radius, from_chest, range = pick, st.name, own, st.chest, pick_range end
     end
   end
   if not ammo then return nil, "atomic rocket: none held, or no launcher for it" end

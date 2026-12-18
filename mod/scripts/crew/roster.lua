@@ -245,7 +245,7 @@ function M.remove_engineer(id, forced)
     if goal.farm and goals.farm_release then goals.farm_release(goal) end
   end
   -- The records of everything it had (its conversation, queue, goals, milestones, pings, keep-busy, turn and events).
-  for _, key in ipairs({"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status", "grants", "event_lost"}) do
+  for _, key in ipairs({"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status", "grants", "event_lost", "request_points", "request_since", "msg_tick"}) do
     if storage[key] then storage[key][id] = nil end
   end
   local events = storage.events or {}

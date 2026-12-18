@@ -100,7 +100,8 @@ function M.refusal_why(target, item)
   end
   local ammo = target.get_inventory(defines.inventory.turret_ammo) or target.get_inventory(defines.inventory.artillery_turret_ammo)
     or target.get_inventory(defines.inventory.artillery_wagon_ammo)
-  local category = prototypes.item[item].ammo_category
+  local okc, category = pcall(function() return prototypes.item[item].ammo_category end) -- (an item that isn't ammo may raise)
+  if not okc then category = nil end
   if ammo then
     local ok, ap = pcall(function() return target.prototype.attack_parameters end)
     local cats = {}

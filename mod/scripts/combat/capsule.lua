@@ -397,7 +397,8 @@ local function discharge(rec, units)
             end
           end
           if near >= 3 or big >= 1 then
-            if pcall(function() return stack.use_capsule(e, e.position) end) then
+            local used_ok, used = pcall(function() return stack.use_capsule(e, e.position) end)
+            if used_ok and used then
               rec.discharged = (rec.discharged or 0) + 1
               rec.discharge_next = game.tick + math.max(ap and ap.cooldown or 60, 60)
               return true
