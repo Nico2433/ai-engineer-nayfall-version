@@ -411,6 +411,8 @@ pub struct CliDriver {
     pub options: CliOptions,
     /// Times a lost session was started over with a summary (a healthy resume never counts).
     pub restarts: Cell<usize>,
+    /// OpenCode said the model has no such variant (the profile's effort): runs go without one from then on.
+    pub no_variant: Cell<bool>,
 }
 
 impl CliDriver {
@@ -419,6 +421,7 @@ impl CliDriver {
             kind,
             options,
             restarts: Cell::new(0),
+            no_variant: Cell::new(false),
         }
     }
 
@@ -465,7 +468,28 @@ impl CliDriver {
 
     /// Runs one turn. Resolves when the CLI is done (or was stopped); Err when it failed.
     pub async fn run(&self, run: CliRun<'_>) -> Result<CliOutcome, CliError> {
-        match self.once(&run, run.session.clone()).await {
+        let first = self.once(&run, run.session.clone()).await;
+        // OpenCode refuses a variant (`#low`) its model doesn't have: say so once, and go on without one.
+        let first = match first {
+            Err(e)
+                if self.kind == CliKind::OpenCode
+                    && !self.no_variant.get()
+                    && e.message.contains("Variant unavailable")
+                    && (self.options.effort.is_some() || run.effort.is_some())
+                    && !run.signal.aborted() =>
+            {
+                self.no_variant.set(true);
+                if self.options.root.is_none() {
+                    crate::applog::append(
+                        &crate::config::ConfigOptions::default(),
+                        "OpenCode: its model has no such effort level (variant); it runs without one from now on.",
+                    );
+                }
+                self.once(&run, run.session.clone()).await
+            }
+            other => other,
+        };
+        match first {
             Err(e) if run.session.is_some() && e.fresh && !run.signal.aborted() => {
                 // A session the CLI no longer has (cleaned up, another machine): start over once, with the summary.
                 self.restarts.set(self.restarts.get() + 1);
@@ -532,6 +556,15 @@ impl CliDriver {
                 stray.display()
             )));
         }
+        // Whatever OpenCode is given is an exact provider/model: a bare name is refused here too (catalog resolves it first).
+        if self.kind == CliKind::OpenCode
+            && let Some(m) = self.options.model.as_deref()
+            && !crate::opencode_model::is_exact(m)
+        {
+            return Err(CliError::new(format!(
+                "OpenCode wasn't started: its model \"{m}\" isn't written as provider/model (`opencode models` lists them); choose it again in setup."
+            )));
+        }
         let (_, login_db) = opencode_login(&root);
         // OpenCode's own login lives beside this database: its folder must be private to this user, or it doesn't run.
         if self.kind == CliKind::OpenCode
@@ -548,7 +581,11 @@ impl CliDriver {
         let plan = launch(&RunSpec {
             kind: self.kind,
             model: self.options.model.clone(),
-            effort: self.options.effort.clone().or_else(|| run.effort.clone()),
+            effort: if self.kind == CliKind::OpenCode && self.no_variant.get() {
+                None
+            } else {
+                self.options.effort.clone().or_else(|| run.effort.clone())
+            },
             system: run.system.clone(),
             prompt: run.prompt.clone(),
             session: session.clone(),

@@ -886,10 +886,26 @@ pub fn create_backend_in(
             if profile.backend == CliKind::OpenCode && profile.model.is_none() {
                 return Err("OpenCode needs a model, as provider/model (opencode models lists them): add \"model\" to its profile in config.json.".into());
             }
+            // A model that isn't provider/model (a display name typed in setup, an older config) is resolved against what OpenCode
+            // lists, or refused: it is never handed to OpenCode as it is.
+            let mut opencode_note = None;
+            let model = match (&profile.backend, &profile.model) {
+                (CliKind::OpenCode, Some(m)) if !crate::opencode_model::is_exact(m) => {
+                    let id = crate::opencode_model::resolve(
+                        m,
+                        &crate::cli::resolve::opencode_listed(std::path::Path::new(&found.path)),
+                    )?;
+                    opencode_note = Some(format!(
+                        "OpenCode's model \"{m}\" is now {id} (OpenCode takes provider/model); write it so in config.json or choose it again in setup."
+                    ));
+                    Some(id)
+                }
+                (_, m) => m.clone(),
+            };
             let driver = crate::cli::driver::CliDriver::new(
                 profile.backend,
                 crate::cli::driver::CliOptions {
-                    model: profile.model.clone(),
+                    model,
                     command: Some(found.path.clone()),
                     effort: profile.effort.clone(),
                     local: profile.opencode_local.as_ref().map(|l| {
@@ -916,7 +932,9 @@ pub fn create_backend_in(
             };
             let mut ready = shared(settings, Rc::new(NoApi));
             ready.cli = Some(Rc::new(driver));
-            ready.notice = (!found.warnings.is_empty()).then(|| found.warnings.join(" "));
+            let mut notes = found.warnings.clone();
+            notes.extend(opencode_note);
+            ready.notice = (!notes.is_empty()).then(|| notes.join(" "));
             Ok(ready)
         }
         Profile::Claude { model, cheats, .. } => {

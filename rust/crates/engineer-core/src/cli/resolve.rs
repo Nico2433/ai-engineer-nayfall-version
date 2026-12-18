@@ -170,6 +170,24 @@ pub fn run_quiet(
     run_inner(program, args, env, cwd, limit, true)
 }
 
+/// The models `opencode models` lists in the app's own OpenCode home (free ones and those of what it is signed in to or was lent);
+/// empty when it couldn't be asked.
+pub fn opencode_listed(path: &Path) -> Vec<String> {
+    let Ok((env, cwd)) = super::driver::opencode_isolated(&super::driver::cli_root()) else {
+        return vec![];
+    };
+    run_stdout(
+        path,
+        &["models", "--standalone"],
+        &env,
+        &cwd,
+        Duration::from_secs(60),
+    )
+    .filter(|(c, _)| *c == 0)
+    .map(|(_, t)| crate::opencode_model::parse_models(&t))
+    .unwrap_or_default()
+}
+
 /// `run_quiet`, but only what the program printed on stdout (its stderr is read and thrown away): for output that is parsed,
 /// where a message on stderr must never be taken for data.
 pub fn run_stdout(
@@ -441,15 +459,12 @@ pub fn opencode_plan(
     )
     .filter(|(c, _)| *c == 0)?
     .1;
-    let models = out
-        .lines()
-        .map(str::trim)
-        .filter(|l| crate::detect::opencode_id(l))
+    let models = crate::opencode_model::parse_models(&out)
+        .into_iter()
         .filter(|l| {
             let provider = l.split('/').next().unwrap_or("");
             signed.iter().any(|(id, _)| id == provider) && !crate::catalog::opencode_free(l)
         })
-        .map(String::from)
         .collect();
     Some(OpenCodePlan { signed, models })
 }
