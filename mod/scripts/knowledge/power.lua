@@ -1,5 +1,5 @@
 -- Finding water and laying out steam power by it (find water and the build order both use this).
-local util = require("scripts.util")
+local util = require("scripts.core.util")
 local M = {}
 
 -- Water-like tiles (colliding as water_tile, so they make shores) by what they hold: the tile's fluid

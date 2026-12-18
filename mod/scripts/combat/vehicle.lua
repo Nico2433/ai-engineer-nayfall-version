@@ -4,12 +4,12 @@
 -- a car or tank is steered by script through `riding_state` (acceleration and direction, set every tick here from a path the
 -- pathfinder gave for the vehicle's own collision box); a spidertron walks by itself with `autopilot_destination` and needs no path.
 -- Trains are not covered. Fuel and ammo are put in by hand from what the engineer carries.
-local util = require("scripts.util")
-local engineer = require("scripts.engineer")
-local jobs = require("scripts.jobs")
-local danger = require("scripts.danger")
-local threat = require("scripts.threat")
-local defense = require("scripts.defense")
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local jobs = require("scripts.job.jobs")
+local danger = require("scripts.combat.danger")
+local threat = require("scripts.combat.threat")
+local defense = require("scripts.combat.defense")
 local M = {}
 
 local SEARCH = 80            -- tiles around the engineer where it looks for a vehicle

@@ -7,17 +7,17 @@
 --
 -- Who a goal is for decides when it runs: the owner's goals (PLAYER) run whether keep-busy is on or off;
 -- keep-busy's own (AUTONOMOUS) only while it's on, and pause when it's turned off.
-local util = require("scripts.util")
-local plan = require("scripts.plan")
-local sources = require("scripts.sources")
-local lines = require("scripts.lines")
-local fluid_line = require("scripts.fluid_line")
-local reach = require("scripts.reach")
-local imports = require("scripts.imports")
-local frame = require("scripts.frame")
-local site = require("scripts.site")
-local salvage = require("scripts.salvage")
-local milestones = require("scripts.milestones")
+local util = require("scripts.core.util")
+local plan = require("scripts.knowledge.plan")
+local sources = require("scripts.knowledge.sources")
+local lines = require("scripts.production.lines")
+local fluid_line = require("scripts.production.fluid_line")
+local reach = require("scripts.knowledge.reach")
+local imports = require("scripts.knowledge.imports")
+local frame = require("scripts.core.frame")
+local site = require("scripts.production.site")
+local salvage = require("scripts.production.salvage")
+local milestones = require("scripts.auto.milestones")
 local M = {}
 
 local DEFAULT_RATE = 15 -- per minute

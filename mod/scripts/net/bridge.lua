@@ -1,21 +1,21 @@
 -- The helper app talks to the mod over RCON with `/aie <json>`; players can't use that command.
 -- Each app is paired with exactly one owner. Only that owner's messages reach it, unless the owner's
 -- setup lets every player talk to the engineer (local models only); those messages carry the sender's name.
-local util = require("scripts.util")
-local engineer = require("scripts.engineer")
-local tools = require("scripts.tools")
-local memory = require("scripts.memory")
-local catalog = require("scripts.catalog")
-local world = require("scripts.world")
-local tasks = require("scripts.tasks")
-local jobs = require("scripts.jobs")
-local gui = require("scripts.gui")
-local autopilot = require("scripts.autopilot")
-local goals = require("scripts.goals")
-local tips = require("scripts.tips")
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local tools = require("scripts.tool.tools")
+local memory = require("scripts.crew.memory")
+local catalog = require("scripts.net.catalog")
+local world = require("scripts.knowledge.world")
+local tasks = require("scripts.job.tasks")
+local jobs = require("scripts.job.jobs")
+local gui = require("scripts.ui.gui")
+local autopilot = require("scripts.auto.autopilot")
+local goals = require("scripts.production.goals")
+local tips = require("scripts.ui.tips")
 local compat = require("scripts.compat.loader")
-local marks = require("scripts.marks")
-local roster = require("scripts.roster")
+local marks = require("scripts.crew.marks")
+local roster = require("scripts.crew.roster")
 local M = {}
 
 -- The AI is (about to be) in a turn of engineer `id`: its keep-busy build order holds off meanwhile (see autopilot.lua).

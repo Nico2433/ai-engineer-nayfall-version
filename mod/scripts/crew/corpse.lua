@@ -1,10 +1,10 @@
 -- The engineer's corpse holds everything it carried. After respawning it goes back for it by itself when the
 -- way is safe (danger.lua), before the build order or anything else; when it isn't, it tells the owner once
 -- and carries on with other work. The owner decides from there (the recover_corpse tool, `force` to try anyway).
-local util = require("scripts.util")
-local jobs = require("scripts.jobs")
-local gui = require("scripts.gui")
-local danger = require("scripts.danger")
+local util = require("scripts.core.util")
+local jobs = require("scripts.job.jobs")
+local gui = require("scripts.ui.gui")
+local danger = require("scripts.combat.danger")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)

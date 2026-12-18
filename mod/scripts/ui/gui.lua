@@ -4,7 +4,7 @@
 -- with its speaker's name; nobody else ever sees it. Only the owner has its controls (autopilot, cost, stop,
 -- new chat, the tasks panel's buttons). A window shows one engineer: a guest's (storage.chat_guest[player] = its id),
 -- else the player's own first one.
-local util = require("scripts.util")
+local util = require("scripts.core.util")
 local M = {}
 local PANEL = "aie_panel"
 local LAYOUT = 16 -- bump when the element tree changes; panels from older versions are rebuilt

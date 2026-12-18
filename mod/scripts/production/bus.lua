@@ -17,7 +17,7 @@
 --
 -- The frame can face any way (frame.lua: `g.m`, nil for east with the sub-factories south): every position
 -- and direction here is in its terms.
-local frame = require("scripts.frame")
+local frame = require("scripts.core.frame")
 local M = {}
 
 local BELT, SPLITTER, UNDERGROUND = "transport-belt", "splitter", "underground-belt"

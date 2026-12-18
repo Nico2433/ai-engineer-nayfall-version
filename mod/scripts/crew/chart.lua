@@ -8,7 +8,7 @@
 -- RADIUS 64 (two chunks beyond the engineer's own): the game exposes no player charting distance, so this is the value this mod always
 -- used. Real-time visibility (the live view) has no API for a character without a player: only the charted map, radars and
 -- `reveal_map` entities (a prototype flag, not settable at run time) give it.
-local util = require("scripts.util")
+local util = require("scripts.core.util")
 local M = {}
 
 M.RADIUS = 64

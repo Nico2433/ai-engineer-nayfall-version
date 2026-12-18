@@ -20,7 +20,7 @@
 -- yet), in a fixed order; each
 -- cell's sources are kept in storage for TTL ticks. A question asked while the cache is cold answers
 -- "scanning" and asks for the scan; nothing here waits on production.
-local util = require("scripts.util")
+local util = require("scripts.core.util")
 
 local M = {}
 

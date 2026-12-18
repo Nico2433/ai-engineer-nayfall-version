@@ -11,13 +11,13 @@
 -- Targets are small and grow with the share of technologies researched. Crafting uses spare materials only (defense.surplus_ok:
 -- no goal saving plates, no turret short of ammo, and two sets held so the last stays), and a missing raw material is first taken
 -- from the engineer's own chests.
-local util = require("scripts.util")
-local jobs = require("scripts.jobs")
-local engineer = require("scripts.engineer")
-local threat = require("scripts.threat")
-local defense = require("scripts.defense")
-local storm = require("scripts.storm")
-local memory = require("scripts.memory")
+local util = require("scripts.core.util")
+local jobs = require("scripts.job.jobs")
+local engineer = require("scripts.crew.engineer")
+local threat = require("scripts.combat.threat")
+local defense = require("scripts.combat.defense")
+local storm = require("scripts.combat.storm")
+local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = {}
 

@@ -5,9 +5,9 @@
 -- the furnace, fuel into its fuel slot), and an inserter from each furnace into its own chest. The drills and the
 -- output inserters are fuelled by the engineer's maintenance. Laid out in one of four orientations (frame.lua),
 -- nearest home first, by a bounded search; kept in goal.block.belt. Requires nothing that requires it.
-local util = require("scripts.util")
-local frame = require("scripts.frame")
-local fluid_line = require("scripts.fluid_line")
+local util = require("scripts.core.util")
+local frame = require("scripts.core.frame")
+local fluid_line = require("scripts.production.fluid_line")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for the resource

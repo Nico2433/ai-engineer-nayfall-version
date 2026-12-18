@@ -7,10 +7,10 @@
 --
 -- The block it makes is shaped like a cell column's (cells, machines, recipes), so goals.cells_of, the
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
-local util = require("scripts.util")
-local plan = require("scripts.plan")
-local reach = require("scripts.reach")
-local sources = require("scripts.sources")
+local util = require("scripts.core.util")
+local plan = require("scripts.knowledge.plan")
+local reach = require("scripts.knowledge.reach")
+local sources = require("scripts.knowledge.sources")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for room on the resource

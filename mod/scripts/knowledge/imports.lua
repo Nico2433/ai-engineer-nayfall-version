@@ -4,10 +4,10 @@
 --
 -- Module state: `P`, lookup tables built once per load from prototypes only, in sorted name order (the
 -- stated exception to "no state outside storage", like reach.lua's).
-local util = require("scripts.util")
-local plan = require("scripts.plan")
-local reach = require("scripts.reach")
-local sources = require("scripts.sources")
+local util = require("scripts.core.util")
+local plan = require("scripts.knowledge.plan")
+local reach = require("scripts.knowledge.reach")
+local sources = require("scripts.knowledge.sources")
 local M = {}
 
 local NONE = {}

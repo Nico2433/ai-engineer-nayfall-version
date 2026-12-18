@@ -9,10 +9,10 @@
 -- gathering takes from it). Status is read from the world (evaluate), like goals.lua's.
 --
 -- Prototypes and the map only; every list is sorted or scanned in a fixed order, so every peer chooses alike.
-local util = require("scripts.util")
-local goals = require("scripts.goals")
-local reach = require("scripts.reach")
-local site = require("scripts.site")
+local util = require("scripts.core.util")
+local goals = require("scripts.production.goals")
+local reach = require("scripts.knowledge.reach")
+local site = require("scripts.production.site")
 local compat = require("scripts.compat.loader")
 local M = {}
 

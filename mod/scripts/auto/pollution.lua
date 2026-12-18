@@ -7,8 +7,8 @@
 -- The cloud is measured, not predicted, so trees (and grass, water) soaking up pollution count by
 -- themselves: a forest map runs more drills before it's held back. Sparse land (desert) spreads it
 -- fastest, so there the buffer is a chunk wider.
-local util = require("scripts.util")
-local jobs = require("scripts.jobs")
+local util = require("scripts.core.util")
+local jobs = require("scripts.job.jobs")
 local M = {}
 
 local CHUNK = 32

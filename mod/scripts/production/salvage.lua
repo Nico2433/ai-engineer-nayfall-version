@@ -7,9 +7,9 @@
 -- The site is rec.auto.salvage[surface] (the pole's tile); it's found again from the engineer's own recycler.
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
-local util = require("scripts.util")
-local reach = require("scripts.reach")
-local site = require("scripts.site")
+local util = require("scripts.core.util")
+local reach = require("scripts.knowledge.reach")
+local site = require("scripts.production.site")
 local M = {}
 
 M.BATCH = 50      -- hand-recycled at a time

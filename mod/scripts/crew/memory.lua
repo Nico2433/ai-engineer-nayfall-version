@@ -4,9 +4,9 @@
 -- `M.text` to the model at every turn; the `memory` tool edits it.
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
-local util = require("scripts.util")
-local gui = require("scripts.gui")
-local goals = require("scripts.goals")
+local util = require("scripts.core.util")
+local gui = require("scripts.ui.gui")
+local goals = require("scripts.production.goals")
 local M = {}
 
 M.ROLES = {kit = "combat gear", build = "building materials", storage = "general surplus", ammo = "ammunition"}

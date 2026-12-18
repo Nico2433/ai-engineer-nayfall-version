@@ -1,7 +1,7 @@
 -- The plan tool: works out from the game's own tech tree and recipes what to research next for a
 -- goal, which science packs that takes, and how many machines make them, so the progression comes from
 -- the game itself rather than a hand-written plan.
-local util = require("scripts.util")
+local util = require("scripts.core.util")
 local M = {}
 
 -- The default goals, in order: the next science pack the force can't make yet, then the rocket silo.

@@ -2,14 +2,14 @@
 -- selection a viewer addresses. The /ai commands, the chat window's picker and its buttons are all this module's `command` and
 -- `gui_action`, so they behave alike (and the game test can exercise them without a window). Everything it tells a player is a
 -- locale key under [ai-engineer-roster].
-local util = require("scripts.util")
-local engineer = require("scripts.engineer")
-local gui = require("scripts.gui")
-local jobs = require("scripts.jobs")
-local pollution = require("scripts.pollution")
-local autopilot = require("scripts.autopilot")
-local goals = require("scripts.goals")
-local director = require("scripts.director")
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local gui = require("scripts.ui.gui")
+local jobs = require("scripts.job.jobs")
+local pollution = require("scripts.auto.pollution")
+local autopilot = require("scripts.auto.autopilot")
+local goals = require("scripts.production.goals")
+local director = require("scripts.ui.director")
 local M = {}
 
 local MAX_NAME = 30

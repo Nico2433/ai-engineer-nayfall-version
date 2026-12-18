@@ -3,13 +3,13 @@
 -- left to fire, picked up again, moved on), a spidertron, a car or tank, or on foot (one nest with at most the smallest worms). A group is only taken on when the estimate says it can be beaten (enemy
 -- health and damage, read from the prototypes with their resistances, against the turrets and ammo there are); else it says what
 -- is missing. Turrets are placed and loaded by the engineer's own hands.
-local util = require("scripts.util")
-local engineer = require("scripts.engineer")
-local jobs = require("scripts.jobs")
-local threat = require("scripts.threat")
-local defense = require("scripts.defense")
-local vehicle = require("scripts.vehicle")
-local memory = require("scripts.memory")
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local jobs = require("scripts.job.jobs")
+local threat = require("scripts.combat.threat")
+local defense = require("scripts.combat.defense")
+local vehicle = require("scripts.combat.vehicle")
+local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = {}
 

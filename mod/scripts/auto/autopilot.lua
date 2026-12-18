@@ -11,31 +11,31 @@
 -- It yields to the AI: it only acts while the engineer has no other job and the AI isn't in a turn, so
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
-local util = require("scripts.util")
-local jobs = require("scripts.jobs")
-local triggers = require("scripts.triggers")
-local gui = require("scripts.gui")
-local power = require("scripts.power")
-local goals = require("scripts.goals")
-local cells = require("scripts.cells")
-local pollution = require("scripts.pollution")
-local bus = require("scripts.bus")
+local util = require("scripts.core.util")
+local jobs = require("scripts.job.jobs")
+local triggers = require("scripts.job.triggers")
+local gui = require("scripts.ui.gui")
+local power = require("scripts.knowledge.power")
+local goals = require("scripts.production.goals")
+local cells = require("scripts.production.cells")
+local pollution = require("scripts.auto.pollution")
+local bus = require("scripts.production.bus")
 local M = {}
-M.sources = require("scripts.sources") -- (on M: this file is at Lua's limit of 200 locals)
-M.reach = require("scripts.reach")
-M.site = require("scripts.site")
-M.milestones = require("scripts.milestones")
-M.unlock = require("scripts.unlock")
-M.salvage = require("scripts.salvage")
-M.base = require("scripts.base_supply")
+M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
+M.reach = require("scripts.knowledge.reach")
+M.site = require("scripts.production.site")
+M.milestones = require("scripts.auto.milestones")
+M.unlock = require("scripts.auto.unlock")
+M.salvage = require("scripts.production.salvage")
+M.base = require("scripts.production.base_supply")
 
 -- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
 local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
 local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
 local NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3 -- tool direction arguments
 
-local stash = require("scripts.stash")
-M.memory = require("scripts.memory")
+local stash = require("scripts.auto.stash")
+M.memory = require("scripts.crew.memory")
 -- The AI counts as busy for this long after the app last said it was in a turn (it polls twice a second).
 M.AI_QUIET_TICKS = 3 * 60
 -- A goal that failed this many times is skipped until keep-busy is turned on again.

@@ -1,20 +1,20 @@
 -- Long-running engineer work (walking, mining, building, transfers), advanced every tick.
 -- Each engineer runs at most one job; starting a new one replaces the old. When a job ends
 -- the helper app is told through an event, so the AI never has to poll.
-local util = require("scripts.util")
-local engineer = require("scripts.engineer")
-local triggers = require("scripts.triggers")
-local gui = require("scripts.gui")
-local danger = require("scripts.danger")
-local sources = require("scripts.sources")
-local goals = require("scripts.goals") -- (for the world's fuel; goals doesn't require jobs)
-local reach = require("scripts.reach")
-local site = require("scripts.site")
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local triggers = require("scripts.job.triggers")
+local gui = require("scripts.ui.gui")
+local danger = require("scripts.combat.danger")
+local sources = require("scripts.knowledge.sources")
+local goals = require("scripts.production.goals") -- (for the world's fuel; goals doesn't require jobs)
+local reach = require("scripts.knowledge.reach")
+local site = require("scripts.production.site")
 local compat = require("scripts.compat.loader")
-local imports = require("scripts.imports") -- (imports doesn't require jobs)
-local base_supply = require("scripts.base_supply")
-local memory = require("scripts.memory")
-local marks = require("scripts.marks")
+local imports = require("scripts.knowledge.imports") -- (imports doesn't require jobs)
+local base_supply = require("scripts.production.base_supply")
+local memory = require("scripts.crew.memory")
+local marks = require("scripts.crew.marks")
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck

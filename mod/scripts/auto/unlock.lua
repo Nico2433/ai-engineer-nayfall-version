@@ -8,14 +8,14 @@
 -- What it doesn't: hand-crafting (triggers.update credits completed crafts) and buildings placed by script
 -- (triggers.built, from jobs' place). So each kind is credited once. Codes add NO_INGREDIENT (an ingredient this
 -- surface can't give now).
-local util = require("scripts.util")
-local plan = require("scripts.plan")
-local goals = require("scripts.goals")
-local sources = require("scripts.sources")
-local triggers = require("scripts.triggers")
-local jobs = require("scripts.jobs")
-local reach = require("scripts.reach")
-local fluid_line = require("scripts.fluid_line")
+local util = require("scripts.core.util")
+local plan = require("scripts.knowledge.plan")
+local goals = require("scripts.production.goals")
+local sources = require("scripts.knowledge.sources")
+local triggers = require("scripts.job.triggers")
+local jobs = require("scripts.job.jobs")
+local reach = require("scripts.knowledge.reach")
+local fluid_line = require("scripts.production.fluid_line")
 local M = {}
 
 local function names_of(x)

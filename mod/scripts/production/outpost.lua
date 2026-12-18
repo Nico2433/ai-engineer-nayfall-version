@@ -13,16 +13,16 @@
 -- The site search is stepped like belt_line.lua's (goal.outpost.search, in storage): a bounded share a call,
 -- no call over about 15 ms (test:outposts times each). Prototypes and the map only; every list is sorted, so every
 -- peer chooses alike.
-local util = require("scripts.util")
-local frame = require("scripts.frame")
-local goals = require("scripts.goals")
-local reach = require("scripts.reach")
-local lines = require("scripts.lines")
-local sources = require("scripts.sources")
-local plan = require("scripts.plan")
-local fluid_line = require("scripts.fluid_line")
-local imports = require("scripts.imports")
-local jobs = require("scripts.jobs")
+local util = require("scripts.core.util")
+local frame = require("scripts.core.frame")
+local goals = require("scripts.production.goals")
+local reach = require("scripts.knowledge.reach")
+local lines = require("scripts.production.lines")
+local sources = require("scripts.knowledge.sources")
+local plan = require("scripts.knowledge.plan")
+local fluid_line = require("scripts.production.fluid_line")
+local imports = require("scripts.knowledge.imports")
+local jobs = require("scripts.job.jobs")
 local M = {}
 
 -- The patch is read in a window this far (tiles) round its seed, in boxes of BOX tiles a call.

@@ -3,12 +3,12 @@
 -- or the engineer: a poison cloud hits what breathes, a slowdown sticker only enemies, a grenade everything), how long it lasts.
 -- A character can't use a capsule from a cursor, so the projectile the capsule's action would create is made by script and the
 -- item used up, as the game's own throw does.
-local util = require("scripts.util")
-local engineer = require("scripts.engineer")
-local threat = require("scripts.threat")
-local defense = require("scripts.defense")
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local threat = require("scripts.combat.threat")
+local defense = require("scripts.combat.defense")
 local H = defense.h
-local kit = require("scripts.kit")
+local kit = require("scripts.combat.kit")
 local M = {}
 
 local OWN_SAFE = {enemy = true, ["not-same"] = true, ["not-friend"] = true}

@@ -6,22 +6,22 @@
 -- recipe without fluids, and the output is real machine output, which is what a goal is checked against.
 --
 -- Keep-busy's helpers (gathering, crafting, routes, steam power, the lab) come from autopilot.lua as `h`.
-local util = require("scripts.util")
-local goals = require("scripts.goals")
-local plan = require("scripts.plan")
-local power = require("scripts.power")
-local bus = require("scripts.bus")
-local frame = require("scripts.frame")
-local lines = require("scripts.lines")
-local belt_line = require("scripts.belt_line")
-local reach = require("scripts.reach")
-local site = require("scripts.site")
+local util = require("scripts.core.util")
+local goals = require("scripts.production.goals")
+local plan = require("scripts.knowledge.plan")
+local power = require("scripts.knowledge.power")
+local bus = require("scripts.production.bus")
+local frame = require("scripts.core.frame")
+local lines = require("scripts.production.lines")
+local belt_line = require("scripts.production.belt_line")
+local reach = require("scripts.knowledge.reach")
+local site = require("scripts.production.site")
 local compat = require("scripts.compat.loader")
-local farm = require("scripts.farm")
-local salvage = require("scripts.salvage")
-local outpost = require("scripts.outpost")
-local fluid_line = require("scripts.fluid_line")
-local unlock = require("scripts.unlock")
+local farm = require("scripts.production.farm")
+local salvage = require("scripts.production.salvage")
+local outpost = require("scripts.production.outpost")
+local fluid_line = require("scripts.production.fluid_line")
+local unlock = require("scripts.auto.unlock")
 local M = {}
 
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"

@@ -25,9 +25,9 @@
 -- pump and never touches another goal's pipes (claims keep them apart, as for any line).
 --
 -- Prototypes and the map only; it requires nothing that requires it (goals.lua and cells.lua use it).
-local util = require("scripts.util")
-local plan = require("scripts.plan")
-local site = require("scripts.site")
+local util = require("scripts.core.util")
+local plan = require("scripts.knowledge.plan")
+local site = require("scripts.production.site")
 local compat = require("scripts.compat.loader")
 local M = {}
 

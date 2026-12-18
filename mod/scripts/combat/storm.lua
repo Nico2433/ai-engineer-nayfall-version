@@ -3,10 +3,10 @@
 --   * working in the open at night, it puts a lightning rod beside itself (one it carries, or one it can craft from what it has);
 --   * struck with no rod to be had, it sets its job aside, walks under the nearest lightning attractor, heals and goes on.
 -- Coverage is the attractor's own range (prototype); which planets have lightning is copied from the data stage.
-local util = require("scripts.util")
-local engineer = require("scripts.engineer")
-local jobs = require("scripts.jobs")
-local triggers = require("scripts.triggers")
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local jobs = require("scripts.job.jobs")
+local triggers = require("scripts.job.triggers")
 local M = {}
 
 local LOOK = 64          -- attractors looked for around a spot (no attractor reaches farther)

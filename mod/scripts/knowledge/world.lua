@@ -12,12 +12,12 @@
 --   nature near home with counts, what's makeable now (machines, materials, fuels, which fluids a pump
 --   gives), imports, research by doing. `status` is made from these.
 -- Every list is sorted and capped by count (no time cut-offs), so the same game gives the same text.
-local util = require("scripts.util")
-local plan = require("scripts.plan")
-local reach = require("scripts.reach")
-local sources = require("scripts.sources")
-local imports = require("scripts.imports")
-local site = require("scripts.site")
+local util = require("scripts.core.util")
+local plan = require("scripts.knowledge.plan")
+local reach = require("scripts.knowledge.reach")
+local sources = require("scripts.knowledge.sources")
+local imports = require("scripts.knowledge.imports")
+local site = require("scripts.production.site")
 local M = {}
 
 M.BRIEF_MAX = 900

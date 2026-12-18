@@ -2,9 +2,9 @@
 -- run one after another by the mod, ahead of keep-busy's build order. Finished tasks ride along with the AI's
 -- next turn; a failed task pauses the queue and wakes the AI, and so does the queue running out.
 -- A direct job (the owner's or the AI's) puts the running task back at the front; stop pauses the queue.
-local util = require("scripts.util")
-local jobs = require("scripts.jobs")
-local catalog = require("scripts.catalog")
+local util = require("scripts.core.util")
+local jobs = require("scripts.job.jobs")
+local catalog = require("scripts.net.catalog")
 local M = {}
 
 local KEEP_FINISHED = 10 -- finished, failed and cancelled tasks kept for the list

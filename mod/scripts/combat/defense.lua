@@ -4,14 +4,14 @@
 -- What is automated and what isn't (said the same way in every result): turrets and walls are placed by the engineer's hands
 -- (a job), ammo is carried into turrets by it (from its inventory, its own chests, or magazines it crafts) while it is idle;
 -- nothing feeds a turret by belt or inserter, so a turret the engineer can't reach or has no ammo for runs dry.
-local util = require("scripts.util")
-local engineer = require("scripts.engineer")
-local gui = require("scripts.gui")
-local jobs = require("scripts.jobs")
-local triggers = require("scripts.triggers")
-local autopilot = require("scripts.autopilot")
-local threat = require("scripts.threat")
-local marks = require("scripts.marks")
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local gui = require("scripts.ui.gui")
+local jobs = require("scripts.job.jobs")
+local triggers = require("scripts.job.triggers")
+local autopilot = require("scripts.auto.autopilot")
+local threat = require("scripts.combat.threat")
+local marks = require("scripts.crew.marks")
 local M = {}
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.

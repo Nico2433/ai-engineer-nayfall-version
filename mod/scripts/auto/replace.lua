@@ -1,10 +1,10 @@
 -- An owner's standing order to make a new vehicle when theirs is destroyed (memory.lua's order with `replace`):
 -- while the engineer is free it gets one (held, crafted or gathered), places it, and fills it with fuel, ammo and
 -- equipment from what it carries. What it can't get is said once and the order stays pending.
-local util = require("scripts.util")
-local jobs = require("scripts.jobs")
-local memory = require("scripts.memory")
-local defense = require("scripts.defense")
+local util = require("scripts.core.util")
+local jobs = require("scripts.job.jobs")
+local memory = require("scripts.crew.memory")
+local defense = require("scripts.combat.defense")
 local M = {}
 
 local FUELS = {"nuclear-fuel", "rocket-fuel", "solid-fuel", "coal", "wood"}

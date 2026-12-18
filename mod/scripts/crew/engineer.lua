@@ -1,12 +1,12 @@
 -- The engineer is a normal character entity (not a player) owned by one player.
-local util = require("scripts.util")
-local threat = require("scripts.threat")
-local triggers = require("scripts.triggers")
-local gui = require("scripts.gui")
-local plan = require("scripts.plan")
-local reach = require("scripts.reach")
-local imports = require("scripts.imports")
-local world = require("scripts.world")
+local util = require("scripts.core.util")
+local threat = require("scripts.combat.threat")
+local triggers = require("scripts.job.triggers")
+local gui = require("scripts.ui.gui")
+local plan = require("scripts.knowledge.plan")
+local reach = require("scripts.knowledge.reach")
+local imports = require("scripts.knowledge.imports")
+local world = require("scripts.knowledge.world")
 local M = {}
 
 -- Identity (docs/plans/multi-engineer.md): `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never

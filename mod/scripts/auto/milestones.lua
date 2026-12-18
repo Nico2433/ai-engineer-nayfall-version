@@ -12,7 +12,7 @@
 --   by salvage.lua; what it can't do is asked of the owner (M.recycle_step).
 -- - import: `tech` waits for `needs` from elsewhere.
 -- - idle: nothing left here.
-local world = require("scripts.world")
+local world = require("scripts.knowledge.world")
 local M = {}
 
 -- How long a choice stands without anything changing (research, home, goals bump it sooner).

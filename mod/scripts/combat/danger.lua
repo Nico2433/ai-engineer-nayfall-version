@@ -1,7 +1,7 @@
 -- How dangerous a spot is for the engineer: enemy nests and worms (by their real attack range, so modded
 -- enemies count too), roaming enemies, and where the engineer died recently. Jobs refuse "deadly" spots,
 -- and the corpse is only fetched from a "safe" one unless the owner insists.
-local util = require("scripts.util")
+local util = require("scripts.core.util")
 local M = {}
 
 local SEARCH = 160              -- tiles around a spot searched for nests and worms

@@ -1,6 +1,6 @@
 -- Where a building may go beyond its collision box: agricultural towers' planting areas, and warmth on
 -- planets whose machines freeze (`entities_require_heating`). Prototypes and the map only, no state.
-local util = require("scripts.util")
+local util = require("scripts.core.util")
 local M = {}
 
 local NONE = {}

@@ -3,8 +3,8 @@
 -- mined for one fed by hand), burner drills once the coal belt runs (electric drills from then on), stone
 -- furnaces past a few once the ore lines run, and more stone, wood or coal than it needs. Building and
 -- crafting take from them first (autopilot's `get_items`), so nothing put away is lost.
-local util = require("scripts.util")
-local memory = require("scripts.memory")
+local util = require("scripts.core.util")
+local memory = require("scripts.crew.memory")
 local M = {}
 
 M.CHEST = "iron-chest"

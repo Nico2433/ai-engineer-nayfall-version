@@ -6,9 +6,9 @@
 -- list here is built in sorted name order, so every peer builds the same tables and makes the same
 -- choices. Presence on the map goes through sources.present (storage). No time-based cut-offs: only the
 -- depth and memo guards.
-local util = require("scripts.util")
-local plan = require("scripts.plan")
-local sources = require("scripts.sources")
+local util = require("scripts.core.util")
+local plan = require("scripts.knowledge.plan")
+local sources = require("scripts.knowledge.sources")
 local M = {}
 
 M.MAX_DEPTH = 6

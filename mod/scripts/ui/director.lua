@@ -2,8 +2,8 @@
 -- The camera puts the owner in spectator mode (no body, so nothing to get stuck) and moves the view to the
 -- engineer every tick; the owner's character is parked, unkillable, until they come back to it.
 -- Timelapse frames are rendered off-screen with game.take_screenshot, so they don't need the camera.
-local engineer = require("scripts.engineer")
-local util = require("scripts.util")
+local engineer = require("scripts.crew.engineer")
+local util = require("scripts.core.util")
 local M = {}
 
 local EASE = 0.12            -- share of the way to the engineer the camera moves each tick

@@ -7,7 +7,7 @@
 -- when read (same force, still allowed), so a force or permission change drops old pings.
 -- A message reaching the engineer gets its [gps] links as plain (x,y) ("(x,y on gleba)" for another surface)
 -- and its speaker's recent pings appended; the `marks` tool lists the pings and the force's chart tags.
-local util = require("scripts.util")
+local util = require("scripts.core.util")
 local M = {}
 
 local KEEP = 5
