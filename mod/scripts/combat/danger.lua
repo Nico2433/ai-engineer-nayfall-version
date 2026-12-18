@@ -44,20 +44,34 @@ local function recent_deaths(surface, position)
   return n
 end
 
--- {level = "safe" | "risky" | "deadly", reasons = {...}} for the engineer standing at `position`.
-function M.assess(surface, position)
+-- The forces `force` is at war with (the test clear and the reflexes use: `is_enemy`), so a mod's hostile natives count as
+-- vanilla's "enemy" does. Nil `force` (nobody to ask) is the vanilla enemy force. Sorted by name: one answer in every game.
+local function enemy_forces(force)
+  if not force then return {"enemy"} end
+  local out = {}
+  for name, other in pairs(game.forces) do
+    if other ~= force and force.is_enemy(other) then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
+-- {level = "safe" | "risky" | "deadly", reasons = {...}} for the engineer of `force` standing at `position`.
+function M.assess(surface, position, force)
+  local hostile = enemy_forces(force)
+  if #hostile == 0 then return {level = "safe"} end
   local level, reasons = 0, {}
   local function worse(to, why)
     level = math.max(level, LEVELS[to])
     reasons[#reasons + 1] = why
   end
-  for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = "enemy",
+  for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = hostile,
     type = enemies.BASE_TYPES}) do
     local d, r = util.distance(enemy.position, position), reach(enemy)
     if enemy.type == "unit-spawner" then
       -- A spawner doesn't shoot: it is its defenders that kill. Units out round it (awake, or still coming) make its whole clearance
       -- deadly; a quiet one only the ground next to it (where they come out the moment someone is there).
-      local awake = surface.count_entities_filtered{position = enemy.position, radius = SPAWNER_UNITS, force = "enemy", type = ROAMING, limit = 1} > 0
+      local awake = surface.count_entities_filtered{position = enemy.position, radius = SPAWNER_UNITS, force = hostile, type = ROAMING, limit = 1} > 0
       if d < SPAWNER_QUIET or (awake and d < r) then
         worse("deadly", "within reach of an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away" .. (awake and ", its units are out" or "") .. ")")
       elseif d < r then
@@ -70,7 +84,7 @@ function M.assess(surface, position)
     end
   end
   local roaming, kinds = 0, {}
-  for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = ROAMING_RADIUS, force = "enemy", type = ROAMING}) do
+  for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = ROAMING_RADIUS, force = hostile, type = ROAMING}) do
     roaming = roaming + 1
     kinds[enemy.name] = (kinds[enemy.name] or 0) + 1
   end
@@ -91,14 +105,14 @@ function M.assess(surface, position)
 end
 
 -- The worst spot on the straight line from `from` to `to` (the path walked can differ, but it goes the same way).
-function M.assess_route(surface, from, to)
+function M.assess_route(surface, from, to, force)
   local d = util.distance(from, to)
   local steps = math.max(1, math.ceil(d / ROUTE_STEP))
   local worst = {level = "safe"}
   for i = 1, steps do
     local t = i / steps
     local at = {x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t}
-    local a = M.assess(surface, at)
+    local a = M.assess(surface, at, force)
     if LEVELS[a.level] > LEVELS[worst.level] then
       worst = a
       worst.at = util.pos(at)

@@ -48,7 +48,7 @@ tools.drive = function(rec, args)
   -- A spidertron walks there by itself (its autopilot needs no driver), unless the engineer rides it.
   if v.type == "spider-vehicle" and e.vehicle ~= v and args.leave ~= false then
     local at = {x = args.x, y = args.y}
-    local a = danger.assess(v.surface, at)
+    local a = danger.assess(v.surface, at, e.force)
     if a.level == "deadly" then util.fail("That spot is too dangerous (" .. danger.describe(a) .. "); pick another") end
     v.autopilot_destination = at
     memory.drove(rec, v)

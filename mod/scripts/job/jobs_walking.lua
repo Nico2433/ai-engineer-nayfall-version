@@ -152,7 +152,7 @@ local CORPSE_NEAR = 8
 local function check_safe(rec, position)
   -- Worms by their real range, spawners with their units out, roaming enemies (danger.lua); nests and worms by a flat distance blocked
   -- a corpse 38 tiles from a quiet spawner that the owner called safe.
-  local a = danger.assess(rec.entity.surface, position)
+  local a = danger.assess(rec.entity.surface, position, rec.entity.force)
   if a.level == "deadly" then
     local c = rec.corpse
     local near = c and c.entity and c.entity.valid and c.entity.surface == rec.entity.surface and util.distance(c.entity.position, position) <= CORPSE_NEAR
