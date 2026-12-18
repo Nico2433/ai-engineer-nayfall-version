@@ -147,31 +147,6 @@ M.lines_plan = P_ore_lines.lines_plan
 M.smelter_layout = P_ore_lines.smelter_layout
 M.survey = P_ore_lines.survey
 M.ore_lines = ore_lines -- (for test:lines-race)
--- chest for stone) next to the goal's others, on a pole line from the network.
-P_build.build_electric = function(rec, w, goal)
-  local s, e = state(rec), rec.entity
-  local load = power_load(e, s.home or e.position)
-  if not load then return nil, "electric drills: waiting for power" end
-  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (engines at " .. math.floor(load * 100) .. "%)" end
-  local anchor = w.first[key(goal)]
-  if not anchor then
-    local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)
-    anchor = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
-    if not anchor then return nil, "there's no " .. goal.ore .. " within 256 tiles that's safe from enemy nests", true end
-  end
-  local plan = epair_spot(rec, w, {drill = anchor, ore = goal.ore, kind = goal.kind})
-  if not plan then return nil, "there's no room for an electric drill on " .. goal.ore .. " near the others", true end
-  local places = {}
-  for _, p in ipairs(plan.line) do places[#places + 1] = {POLE, {position = p}} end
-  places[#places + 1] = {POLE, {position = plan.pole}}
-  places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
-  if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
-  else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
-  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, goal.label)
-  if not steps then return action, waiting end
-  if plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
-  return {kind = "steps", args = {steps = steps}, describe = "building an electric " .. goal.label, goal = goal, spot = plan.drill}
-end
 
 ---------------------------------------------------------------------------
 -- More power: the plant grows into the room planned for it (power.plant). First a second engine on the

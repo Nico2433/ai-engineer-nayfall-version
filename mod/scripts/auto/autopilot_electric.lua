@@ -1,4 +1,9 @@
 -- Electric drills replacing burner pairs: where an electric pair goes (epair_spot) and how loaded the power plant is (power_load).
+--
+-- Electric drills: once they're researched and there's power, each burner drill and furnace pair on iron
+-- or copper is replaced by an electric drill feeding a stone furnace, with a pole on the power network:
+-- the new pair is built first and the old one picked up after, so the base never has fewer pairs (and
+-- the growth goals don't build burner ones again). Electric drills need no coal, so most refueling ends.
 
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
@@ -8,6 +13,10 @@ local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_claims = require("scripts.auto.autopilot_claims")
+local ap_place = require("scripts.auto.autopilot_place")
+local ap_build = require("scripts.auto.autopilot_build")
+local place_all = ap_place.place_all
+local key = ap_core.key
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local POLE = ap_core.POLE
@@ -86,6 +95,33 @@ end
 local MAX_LOAD = 0.6
 -- The power plant grows once its engines run above this.
 local GROW_LOAD = 0.75
+
+-- chest for stone) next to the goal's others, on a pole line from the network.
+-- The build order's electric pair step (build's late hook: `build` calls it once the coal belt runs).
+ap_build.build_electric = function(rec, w, goal)
+  local s, e = state(rec), rec.entity
+  local load = power_load(e, s.home or e.position)
+  if not load then return nil, "electric drills: waiting for power" end
+  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (engines at " .. math.floor(load * 100) .. "%)" end
+  local anchor = w.first[key(goal)]
+  if not anchor then
+    local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)
+    anchor = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
+    if not anchor then return nil, "there's no " .. goal.ore .. " within 256 tiles that's safe from enemy nests", true end
+  end
+  local plan = epair_spot(rec, w, {drill = anchor, ore = goal.ore, kind = goal.kind})
+  if not plan then return nil, "there's no room for an electric drill on " .. goal.ore .. " near the others", true end
+  local places = {}
+  for _, p in ipairs(plan.line) do places[#places + 1] = {POLE, {position = p}} end
+  places[#places + 1] = {POLE, {position = plan.pole}}
+  places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
+  if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
+  else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
+  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, goal.label)
+  if not steps then return action, waiting end
+  if plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
+  return {kind = "steps", args = {steps = steps}, describe = "building an electric " .. goal.label, goal = goal, spot = plan.drill}
+end
 
 function P.init(facade) M = facade end
 P.epair_spot = epair_spot

@@ -1,4 +1,9 @@
 -- Coal by belt: the belt and pole route from electric drills on the coal to the boiler (coal_line_plan, coal_line_poles) and coal_belt, the step that builds it.
+--
+-- Coal by belt: two electric drills on the coal, a belt from them to the boiler and an inserter into it,
+-- with poles along the belt. The belt ends beside the boiler on the side away from the engine, a tile out
+-- (belt, inserter, boiler in a line), and in the fuel lane it runs straight along the line more boilers go
+-- in, so each later boiler gets an inserter off it.
 
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")

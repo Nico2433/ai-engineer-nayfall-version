@@ -1,4 +1,17 @@
 -- The power plant and coal supply: the steam plant (steam), its growth by rows and engines (more_power, upgrade, boiler_feed), coal to every boiler (feed_boilers, belt_drill_spot) and the coal mine.
+--
+-- More power: the plant grows into the room planned for it (power.plant). First a second engine on the
+-- first boiler (a boiler makes steam for two), then rows further back, each a boiler (piped on from the
+-- one before) and two engines, with a row of poles in the gap between rows powering the engines on both
+-- sides. The new boilers are fueled by hand like the rest.
+--
+-- Every boiler on the coal belt: rows built before the belt get their inserter (boiler_feed), and the belt
+-- gets an electric drill per boiler it feeds (a boiler burns about 0.45 coal a second at full load, an
+-- electric drill mines 0.5), each beside the belt where it runs over coal, facing it, with a pole.
+--
+-- The coal mine: electric drills on the coal, each filling a chest, on a pole line from the network. The
+-- engineer carries coal from the chests to the boilers (get_coal takes from them first). Built when the
+-- coal belt can't reach the boiler, and for the boilers the belt doesn't feed: two drills per boiler.
 
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")

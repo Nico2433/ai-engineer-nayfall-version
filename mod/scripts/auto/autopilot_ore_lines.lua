@@ -1,4 +1,12 @@
 -- Ore lines: once electric drills are researched, iron and copper come from electric drills in the ore field, belted to furnace rows (belt_world/belt_route, field_plan, smelter_layout, ore_lines).
+--
+-- Ore lines: once electric drills are researched, iron and copper come from electric drills in the ore
+-- fields, a gap between them for poles, putting ore on a belt out of the field (never two ores on one belt),
+-- to a smelting area: a row of stone furnaces per ore, inserters putting that ore in from its belt and
+-- coal from a coal belt between the two rows (fed by a coal drill of its own), long-handed inserters taking
+-- the plates out across the ore belt onto a plate belt, which ends in a chest. Built while the burner pairs
+-- keep making plates; they're picked up once the lines run. The smelting area goes on the side with the
+-- fewest obstacles, away from nests. Four iron drills, two copper, one coal (the stone drill is upgrade's).
 
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")

@@ -1,4 +1,15 @@
 -- Defense, radar and scouting: gun turrets where biters destroyed something, the radar, and scouting toward the pollution cloud's edge.
+--
+-- Defense: where biters destroy something of ours near the base (or kill the engineer), two gun turrets
+-- go up, and every turret of ours is kept loaded. Before that, while pollution spreads toward a nest
+-- (pollution.lua), turrets go up on that side and ammo is kept on hand.
+--
+-- A radar once one can be made: in the middle of the base, by the power pole nearest the middle (outside
+-- the power plant's growth and the goals' columns), so the map around the base keeps being revealed.
+--
+-- Scouting: with no nest known and the pollution cloud nearing the edge of the revealed map, walk to that
+-- edge (the engineer reveals the map around it as it goes, `run`), so the cloud can grow once there's
+-- nothing there, or the nest that is gets watched.
 
 local util = require("scripts.core.util")
 local power = require("scripts.knowledge.power")
