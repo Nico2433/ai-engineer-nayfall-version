@@ -918,7 +918,10 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     println!("build_site: {built}");
     check!(
         "game/items-state",
-        built["placed"] == built["q"] && built["left"] == 1 && built["built"] == true && built["hook"] == 1,
+        built["placed"] == built["q"]
+            && built["left"] == 1
+            && built["built"] == true
+            && built["hook"] == 1,
         "{}",
         "a placement keeps the held quality, uses one of it up, and runs the build hooks"
     );

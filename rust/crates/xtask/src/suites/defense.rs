@@ -52,7 +52,9 @@ pub async fn run() -> R<()> {
         }
         // (events_combat's damage scope: an impact on something that is no engineer's force's does no defense work.)
         if wanted("damagescope") {
-            session.server(StartOptions::port(34478), damage_scope).await?;
+            session
+                .server(StartOptions::port(34478), damage_scope)
+                .await?;
         }
         // (events_ticks' slots: cheap, a few hundred ticks of game time.)
         if wanted("slots") {
@@ -297,8 +299,12 @@ rcon.print(helpers.table_to_json(r))"#)).await?;
     let r: Value = serde_json::from_str(&out).map_err(|e| format!("not JSON: {out}: {e}"))?;
     check!(
         "defense/capsule-use",
-        r["grenade"]["ok"] == true && r["grenade"]["proj"] == 1 && r["grenade"]["after"] == 2 && r["fish"]["ok"] == true
-            && r["fish"]["after"] == 2 && number(&r["fish"]["health"].to_string()) > 120.0,
+        r["grenade"]["ok"] == true
+            && r["grenade"]["proj"] == 1
+            && r["grenade"]["after"] == 2
+            && r["fish"]["ok"] == true
+            && r["fish"]["after"] == 2
+            && number(&r["fish"]["health"].to_string()) > 120.0,
         "use_capsule on a player-less character throws (one projectile, one item used) and heals: {r}"
     );
     Ok(())
