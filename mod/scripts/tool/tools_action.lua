@@ -7,6 +7,7 @@ local triggers = require("scripts.job.triggers")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
 local common = require("scripts.tool.tools_common")
+local catalog = require("scripts.net.catalog")
 local tools = common.tools
 local number_arg = common.number_arg
 local waiting_output = common.waiting_output
@@ -234,7 +235,7 @@ tools.steps = function(rec, args)
   local checked = {}
   for i, step in ipairs(steps) do
     if type(step) ~= "table" or not jobs.STEP_ACTIONS[step.action] then
-      util.fail("Step " .. i .. ": action must be one of walk_to, mine, place, pick_up, insert, take, give")
+      util.fail("Step " .. i .. ": action must be one of " .. table.concat(catalog.STEP_ACTIONS, ", "))
     end
     step = step.action == "walk_to" and at_place(rec, step) or step
     if POSITIONED[step.action] then number_arg(step, "x"); number_arg(step, "y") end

@@ -6,10 +6,14 @@ local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
+local catalog = require("scripts.net.catalog")
 
 local P = {}
 
-local STEP_KINDS = {walk_to = "walk", mine = "mine", place = "place", pick_up = "pickup", insert = "insert", take = "take", give = "give"}
+-- The tool names a step may use are catalog.STEP_ACTIONS (the one list); a job kind keeps its stored name where it differs.
+local KIND_NAMES = {walk_to = "walk", pick_up = "pickup"}
+local STEP_KINDS = {}
+for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
 
 local STEP_TICKS = 3 * 60 * 60 -- a step still going after this long is stuck somewhere: end it, saying where

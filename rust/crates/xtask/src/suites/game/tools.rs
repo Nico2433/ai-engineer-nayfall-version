@@ -997,6 +997,8 @@ async fn reserved_ghosts(c: &Ctx<'_>) -> R<()> {
 
 async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
     let case = "game/steam";
+    // The steps tool's action list is catalog.STEP_ACTIONS (the refusal names it in the catalog's order).
+    refused(c, case, "steps", json!({"steps":[{"action":"fly"}]}), "Step 1: action must be one of walk_to, mine, place, pick_up, insert, take, give$").await?;
     // walk_to onto a building's center ends beside it (no free spot is within a tile of it).
     let before = c.lua(POSITION).await?;
     let center = parsed(&c.lua(r###"local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] local p=s.find_non_colliding_position("assembling-machine-1",{e.position.x+8,e.position.y},16,1,true) local m=s.create_entity{name="assembling-machine-1",position=p,force="player"} rcon.print(helpers.table_to_json(m.position))"###).await?)?;
