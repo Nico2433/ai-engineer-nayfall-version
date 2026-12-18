@@ -31,8 +31,150 @@ pub fn version() -> R<()> {
     run_step("check-version", Ok(c))
 }
 
+/// Lua modules Factorio itself provides (a `require` of these is not a mod script).
+const CORE_MODULES: &[&str] = &["util", "mod-gui", "silo-script"];
+
+/// Rust files that may say how modules are found: the finder itself, the snapshot that lists them, and this check.
+const FINDER_FILES: &[&str] = &[
+    "xtask/src/server.rs",
+    "xtask/src/modapi.rs",
+    "xtask/src/check.rs",
+];
+
+fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        if p.is_dir() {
+            if p.file_name().is_some_and(|n| n == "target") {
+                continue;
+            }
+            files_under(&p, ext, out);
+        } else if p.extension().is_some_and(|e| e == ext) {
+            out.push(p);
+        }
+    }
+}
+
+/// Rules the mod's layout and the harness rely on (no Factorio): no hand-written module lookups in the harness, unique file
+/// basenames under mod/scripts (the harness finds a module by its basename), none named like a folder there, and one `require` form.
+pub fn mod_rules() -> R<()> {
+    println!("==> mod layout rules");
+    let repo = root();
+    let mut bad: Vec<String> = vec![];
+
+    // (a) the harness finds modules with `mod("name")` only.
+    let loaded = concat!("package", ".loaded");
+    let finds = [
+        concat!("k:find(\"scripts", "."),
+        concat!("k:find('scripts", "."),
+        concat!("k:match(\"scripts", "["),
+    ];
+    let mut rs = vec![];
+    files_under(&repo.join("rust/crates"), "rs", &mut rs);
+    for f in rs {
+        let shown = f
+            .strip_prefix(repo.join("rust/crates"))
+            .unwrap_or(&f)
+            .display()
+            .to_string();
+        if FINDER_FILES.contains(&shown.as_str()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        for (i, line) in text.lines().enumerate() {
+            if line.contains(loaded) || finds.iter().any(|n| line.contains(n)) {
+                bad.push(format!(
+                    "{shown}:{}: a hand-written module lookup (use mod(\"name\"))",
+                    i + 1
+                ));
+            }
+        }
+    }
+
+    // (b) basenames.
+    let scripts = repo.join("mod/scripts");
+    let mut lua = vec![];
+    files_under(&scripts, "lua", &mut lua);
+    let mut seen: std::collections::BTreeMap<String, String> = Default::default();
+    let mut folders: std::collections::BTreeSet<String> = Default::default();
+    for f in &lua {
+        let rel = f.strip_prefix(&scripts).unwrap_or(f);
+        let stem = f
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if let Some(prev) = seen.insert(stem.clone(), rel.display().to_string()) {
+            bad.push(format!(
+                "mod/scripts: two files named {stem}.lua: {prev} and {}",
+                rel.display()
+            ));
+        }
+        for d in rel.parent().into_iter().flat_map(|p| p.components()) {
+            folders.insert(d.as_os_str().to_string_lossy().to_string());
+        }
+    }
+    for stem in seen.keys().filter(|s| folders.contains(*s)) {
+        bad.push(format!("mod/scripts: {stem}.lua has the name of a folder"));
+    }
+
+    // (c) requires.
+    let re = crate::js_regex!(r#"\brequire\s*(\(?)\s*(["'])([^"']+)["']"#);
+    let mut all = lua.clone();
+    files_under(&repo.join("mod"), "lua", &mut all);
+    all.sort();
+    all.dedup();
+    for f in all {
+        let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        for (i, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("--") {
+                continue;
+            }
+            for c in re.captures_iter(line) {
+                let name = &c[3];
+                let at = format!("{shown}:{}", i + 1);
+                if &c[1] != "(" {
+                    bad.push(format!("{at}: require without parentheses"));
+                } else if CORE_MODULES.contains(&name) {
+                } else if let Some(path) = name.strip_prefix("scripts.") {
+                    let ok = !path.is_empty()
+                        && path.split('.').all(|s| {
+                            !s.is_empty()
+                                && s.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                        });
+                    if !ok {
+                        bad.push(format!(
+                            "{at}: require(\"{name}\") is not scripts.<dotted.path>"
+                        ));
+                    } else if !scripts.join(path.replace('.', "/") + ".lua").is_file() {
+                        bad.push(format!(
+                            "{at}: require(\"{name}\"): no such file under mod/scripts"
+                        ));
+                    }
+                } else {
+                    bad.push(format!("{at}: require(\"{name}\") is neither scripts.<path> nor a core module ({})", CORE_MODULES.join(", ")));
+                }
+            }
+        }
+    }
+    if !bad.is_empty() {
+        return Err(format!(
+            "mod layout rules: {} problem(s)\n  {}",
+            bad.len(),
+            bad.join("\n  ")
+        ));
+    }
+    println!("    mod layout rules: ok");
+    Ok(())
+}
+
 pub fn all() -> R<()> {
     version()?;
+    mod_rules()?;
     run_step(
         "cargo fmt --all -- --check",
         cargo(&["fmt", "--all", "--", "--check"]),
