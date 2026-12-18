@@ -1,0 +1,249 @@
+-- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
+-- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local defense = require("scripts.combat.defense")
+local H = defense.h
+local M = require("scripts.combat.clear_shared")
+local clear_estimate = require("scripts.combat.clear_estimate")
+local clear_scan = require("scripts.combat.clear_scan")
+local clear_stages = require("scripts.combat.clear_stages")
+local clear_walk = require("scripts.combat.clear_walk")
+local run_speed = clear_estimate.run_speed
+local siege_positions = clear_estimate.siege_positions
+local GROUP_TICKS = clear_scan.GROUP_TICKS
+local alive = clear_scan.alive
+local cease = clear_stages.cease
+local hurt = clear_stages.hurt
+local finish = clear_walk.finish
+local ground = clear_walk.ground
+local next_stage = clear_walk.next_stage
+local place = clear_walk.place
+local stages = clear_walk.stages
+local standing = clear_walk.standing
+local walk = clear_walk.walk
+
+local function siege_names(job, first)
+  local out, seen = {}, {}
+  local function add(t) if t.valid and not seen[t.name] then seen[t.name] = true; out[#out + 1] = t.name end end
+  if first then add(first) end
+  for _, t in ipairs(alive(job.group)) do if t.type == "turret" then add(t) end end
+  for _, t in ipairs(alive(job.group)) do add(t) end
+  return out
+end
+local function siege_unfilter(job)
+  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
+end
+function stages.siege_prepare(rec, job)
+  local e, plan = rec.entity, job.plan
+  if e.crafting_queue_size > 0 then return end
+  for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}}) do
+    local short = want[2] - e.get_item_count(want[1])
+    if short > 0 and H.craft(rec, want[1], short, true) > 0 then return end
+  end
+  local pos = siege_positions(e, job.group)
+  job.siege = job.siege or {moves = 0}
+  job.siege.placed = false
+  job.siege.at, job.siege.first = pos.at, {x = pos.first.position.x, y = pos.first.position.y}
+  job.stand, job.safe, job.first, job.at = ground(e, pos.stand), ground(e, pos.safe), job.siege.first, pos.at
+  job.siege.far = e.surface.find_non_colliding_position("character", pos.safe, 12, 0.5) and true
+  next_stage(job, "siege_muster")
+end
+function stages.siege_muster(rec, job)
+  local there, why = walk(rec, job, job.safe, true)
+  if why then return finish(job, why, rec) end
+  if there then next_stage(job, "siege_approach") end
+end
+-- Walls an arc in front of the turrets (as many as the pack has), then the front turrets and the support ones behind the engineer.
+local function fortify_siege(rec, job)
+  local e, plan = rec.entity, job.plan
+  local at, first = job.at, job.siege.first
+  local ux, uy = first.x - at.x, first.y - at.y
+  local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
+  ux, uy = ux / len, uy / len
+  local made = place(rec, job, {n = plan.n, turret = plan.turret, proto = plan.proto, ammo = plan.tammo, each = plan.each, gap = plan.gap})
+  if made == 0 then return false end
+  local walls = 0
+  if prototypes.entity["stone-wall"] then
+    for k = -4, 4 do
+      if e.get_item_count("stone-wall") == 0 then break end
+      local p = {x = at.x + ux * 4.5 - uy * k * 1.0, y = at.y + uy * 4.5 + ux * k * 1.0}
+      if util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
+        local w = e.surface.create_entity{name = "stone-wall", position = p, force = e.force, raise_built = true}
+        if w then e.remove_item{name = "stone-wall", count = 1} walls = walls + 1 end
+      end
+    end
+  end
+  job.siege.walls = walls
+  job.siege.support = {}
+  local sup = plan.support
+  if sup then
+    for i = 1, sup.n do
+      if e.get_item_count(sup.item) == 0 then break end
+      local want = {x = job.stand.x - ux * 3 - uy * (i - 2) * 3, y = job.stand.y - uy * 3 + ux * (i - 2) * 3}
+      local spot = e.surface.find_non_colliding_position(sup.proto, want, 5, 0.5, true)
+      if spot then
+        local t = e.surface.create_entity{name = sup.proto, position = spot, force = e.force, raise_built = true,
+          direction = util.facing(prototypes.entity[sup.proto], ux, uy)}
+        t = util.settled(t, e.surface, e.force, sup.proto, spot)
+        if t then
+          e.remove_item{name = sup.item, count = 1}
+          job.placed = job.placed + 1
+          job.turrets[#job.turrets + 1] = t
+          job.siege.support[#job.siege.support + 1] = t
+          util.move_from(e, t.get_inventory(defines.inventory.turret_ammo), sup.ammo, nil, sup.each)
+        end
+      end
+    end
+  end
+  job.siege.placed = true
+  return true
+end
+function stages.siege_approach(rec, job)
+  if hurt(rec, job) then return end
+  local there, why = walk(rec, job, job.stand, true)
+  if why then return finish(job, why, rec) end
+  if not there then return end
+  if not fortify_siege(rec, job) then return finish(job, "no turret could be placed at the siege's position", rec) end
+  job.since, job.progress = game.tick, game.tick
+  job.siege.target = nil
+  next_stage(job, "siege_fire")
+end
+-- The target now: a worm in the gun's reach first (they decide where the position can be), else the nest feeding the waves; the nearest.
+local function siege_target(job, from, range)
+  local best, bd, worm
+  for _, t in ipairs(alive(job.group)) do
+    local d = util.distance(from, t.position)
+    if d <= range - 1 then
+      local is_worm = t.type == "turret"
+      if not best or (is_worm and not worm) or (is_worm == worm and d < bd) then best, bd, worm = t, d, is_worm end
+    end
+  end
+  return best
+end
+local function siege_end(rec, job)
+  siege_unfilter(job)
+  engineer.halt(rec)
+  rec.entity.shooting_state = {state = defines.shooting.not_shooting}
+end
+function stages.siege_fire(rec, job)
+  local e, plan = rec.entity, job.plan
+  if hurt(rec, job) then siege_end(rec, job) return end
+  if game.tick - job.since > GROUP_TICKS then siege_end(rec, job) return finish(job, "the siege didn't finish the nest in time with " .. plan.gun_name, rec) end
+  local left = alive(job.group)
+  if #left == 0 then
+    siege_end(rec, job)
+    job.stand = job.stand or e.position
+    next_stage(job, "recover")
+    return
+  end
+  if #standing(job) == 0 then siege_end(rec, job) return finish(job, "the waves took every turret of the siege", rec) end
+  local ammo_slot = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
+  if not ammo_slot.valid_for_read then
+    util.move_items(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), plan.ammo, nil, 20)
+    job.siege.reloads = (job.siege.reloads or 0) + 1
+    if not ammo_slot.valid_for_read then siege_end(rec, job) return finish(job, "I ran out of " .. plan.ammo, rec) end
+  end
+  local target = siege_target(job, e.position, plan.range)
+  if not target then
+    -- None in reach from here: the position moves up, outside the reaches of what is left.
+    local pos = siege_positions(e, left)
+    if pos.depth + 1 > plan.range then siege_end(rec, job) return finish(job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name, rec) end
+    siege_unfilter(job)
+    job.siege.moves = job.siege.moves + 1
+    job.siege.target = nil
+    next_stage(job, "recover")
+    job.after_recover = "siege_prepare"
+    return
+  end
+  if job.siege.target ~= target.unit_number then
+    job.siege.target = target.unit_number
+    siege_unfilter(job)
+    if #job.siege.support > 0 then
+      local names = siege_names(job, target)
+      if defense.set_target_filter(job.siege.support, names) > 0 then job.siege.filtered = job.siege.support end
+      job.siege.filter_names = names
+    end
+    job.siege.order = job.siege.order or {}
+    job.siege.order[#job.siege.order + 1] = target.name
+  end
+  e.selected_gun_index = plan.gun
+  if game.tick % 5 == 0 then
+    local near = {}
+    for _, u in ipairs(defense.hostile_near(e, 12)) do if u.type ~= "unit-spawner" and u.type ~= "turret" then near[#near + 1] = u end end
+    rec.defense = rec.defense or {}
+    -- (Kiting toward the turrets - back from the nest, never nearer to it.)
+    job.move = #near > 0 and defense.kite(rec, near) or nil
+    job.siege.near = (job.siege.near or 0) + #near
+  end
+  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
+end
+
+---------------------------------------------------------------------------
+-- The atomic rocket: to the firing place, load it, fire, run, wait for it to land.
+function stages.atomic_go(rec, job)
+  local e, plan = rec.entity, job.plan
+  if hurt(rec, job) then return end
+  -- The rocket is in a chest: fetched now, since this is the plan chosen.
+  if plan.from_chest and e.get_item_count(plan.ammo) == 0 then
+    local c = plan.from_chest
+    if not c.valid or c.get_item_count(plan.ammo) == 0 then return finish(job, "the atomic rocket is no longer in the chest", rec) end
+    local near = walk(rec, job, c.position, false, false, 3)
+    if not near then return end
+    util.move_items(c.get_inventory(defines.inventory.chest), e.get_main_inventory(), plan.ammo, nil, 1)
+    job.atomic_fetched = {from = util.pos(c.position), item = plan.ammo}
+    job.current = nil
+  end
+  local there, why = walk(rec, job, ground(e, plan.fire), true)
+  if why then return finish(job, why, rec) end
+  if not there then return end
+  local slots = e.get_inventory(defines.inventory.character_ammo)
+  local slot = slots[plan.gun]
+  if slot.valid_for_read and slot.name ~= plan.ammo then util.move_stack(slot, e.get_main_inventory()) end
+  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, nil, 1) end
+  if not (slot.valid_for_read and slot.name == plan.ammo) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
+  job.atomic_count, job.since = slot.count, game.tick
+  next_stage(job, "atomic_fire")
+end
+function stages.atomic_fire(rec, job)
+  local e, plan = rec.entity, job.plan
+  local slot = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
+  if game.tick - job.since > 900 then cease(e) return finish(job, "the atomic rocket wasn't fired", rec) end
+  local fired = not (slot.valid_for_read and slot.name == plan.ammo) or slot.count < job.atomic_count
+  if fired then
+    -- (Running this very tick.)
+    job.fired_tick = game.tick
+    job.fired_from = util.pos(e.position)
+    job.atomic = {used = true, impact = util.pos(plan.impact), blast_radius = plan.radius, fired_from_tiles = math.floor(util.distance(e.position, plan.impact)),
+      flight_seconds = plan.flight_ticks / 60, run_speed = (run_speed(e)) * 60, spawners_in_blast = plan.spawners, worms_in_blast = plan.worms,
+      why = "no other way beat this group: " .. (plan.others or ""),
+      health_before = e.health, fetched = job.atomic_fetched}
+    e.shooting_state = {state = defines.shooting.not_shooting}
+    e.walking_state = {walking = true, direction = H.step_toward(e, plan.escape.x - e.position.x, plan.escape.y - e.position.y)}
+    next_stage(job, "atomic_flee")
+    return
+  end
+  e.selected_gun_index = plan.gun
+  e.walking_state = {walking = false}
+  e.shooting_state = {state = defines.shooting.shooting_enemies, position = plan.impact}
+end
+function stages.atomic_flee(rec, job)
+  local e, plan = rec.entity, job.plan
+  local since = game.tick - job.fired_tick
+  if game.tick % 3 == 0 and since < plan.flight_ticks + 30 then
+    e.walking_state = {walking = true, direction = H.step_toward(e, e.position.x - plan.impact.x, e.position.y - plan.impact.y)}
+  end
+  if since == plan.flight_ticks then
+    job.atomic.distance_at_landing = util.distance(e.position, plan.impact)
+    job.atomic.margin_tiles = job.atomic.distance_at_landing - plan.radius
+  end
+  if since < plan.flight_ticks + 120 then return end
+  e.walking_state = {walking = false}
+  job.atomic.health_after = e.health
+  job.atomic.hurt = math.max(job.atomic.health_before - e.health, 0)
+  job.since = game.tick
+  next_stage(job, "pick")
+end
+
+return M

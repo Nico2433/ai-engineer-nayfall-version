@@ -1,0 +1,292 @@
+-- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
+-- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local jobs = require("scripts.job.jobs")
+local threat = require("scripts.combat.threat")
+local M = require("scripts.combat.defense_shared")
+local defense_ammo = require("scripts.combat.defense_ammo")
+local defense_arm = require("scripts.combat.defense_arm")
+local defense_attack = require("scripts.combat.defense_attack")
+local defense_reaction = require("scripts.combat.defense_reaction")
+local can_craft = defense_ammo.can_craft
+local categories_of = defense_ammo.categories_of
+local craft = defense_ammo.craft
+local items_of_type = defense_ammo.items_of_type
+local why_not = defense_ammo.why_not
+local BLAST_MARGIN = defense_arm.BLAST_MARGIN
+local choose_ammo = defense_arm.choose_ammo
+local own_near = defense_arm.own_near
+local ATTACK_NEAR = defense_attack.ATTACK_NEAR
+local HIT_TOLD = defense_reaction.HIT_TOLD
+local armed = defense_reaction.armed
+local carried_turret = defense_reaction.carried_turret
+local hostile_near = defense_reaction.hostile_near
+local loaded_turret = defense_reaction.loaded_turret
+local stance = defense_reaction.stance
+
+-- A hostile hit the vehicle it sits in: unless it is already driving or fighting from it, it drives off.
+function M.ride_hit(vehicle, event)
+  local driver = vehicle.get_driver()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    local kind = rec.job and rec.job.kind
+    if e and e.valid and driver == e and not (kind == "evade" or kind == "drive" or kind == "clear") then
+      local aside = rec.job
+      jobs.log(rec, "evade-vehicle", aside)
+      rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside,
+        describe = "the " .. vehicle.name .. " is under attack: driving off"}
+      util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
+        health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
+        note = "The " .. vehicle.name .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+    end
+  end
+end
+function M.real_attack(entity, event)
+  if not (entity and entity.valid and entity.force) then return false end
+  local cause = event.cause
+  if cause and cause.valid then
+    local force = cause.force
+    if not (force and entity.force.is_enemy(force)) then return false end
+    local ok, ap = pcall(function() return cause.prototype.attack_parameters end)
+    local t = cause.type
+    return (ok and ap ~= nil) or t == "unit-spawner" or t == "character" or t == "car" or t == "spider-vehicle" or t == "unit"
+      or t == "spider-unit" or t == "segmented-unit" or t == "turret"
+  end
+  local attacker = event.force
+  if not (attacker and entity.force.is_enemy(attacker)) then return false end
+  return entity.surface.find_nearest_enemy{position = entity.position, max_distance = ATTACK_NEAR, force = entity.force} ~= nil
+end
+-- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the enemy test `is_enemy`).
+function M.engineer_hit(character, event)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    if e and e.valid and e == character then
+      local d = rec.defense or {}
+      rec.defense = d
+      if d.kit_on == nil then d.kit_on = true end
+      local source = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
+      d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
+        position = source and util.pos(source.position) or nil}
+      local hostile = hostile_near(e, 32)
+      local now = stance(rec, hostile)
+      -- (Driving, it keeps driving: the vehicle is its way out.)
+      if rec.job and rec.job.kind == "clear" then return end
+      if not (rec.job and rec.job.kind == "evade") and not e.vehicle then
+        local aside = rec.job
+        jobs.log(rec, "evade", aside)
+        rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now,
+          describe = "under attack by " .. d.hit.attacker .. ": " .. now}
+        engineer.halt(rec)
+      end
+      if game.tick - (d.hit_told or -HIT_TOLD) >= HIT_TOLD then
+        d.hit_told = game.tick
+        -- Outmatched and falling back: what would make the base hold (the owner or the AI can act on it).
+        local needs
+        if now == "retreating" then
+          local want = {}
+          if not armed(e) then want[#want + 1] = "arm (defense arm: a gun with ammo and armor)" end
+          if not loaded_turret(rec, 60) then
+            want[#want + 1] = "fortify the base (loaded turrets: " .. (carried_turret(e) and "I carry some" or "turrets and their ammo in the pack or in a chest I may take from") .. ")"
+          end
+          needs = #want > 0 and ("To hold here I need: " .. table.concat(want, "; ")) or "Turrets are loaded nearby: it is more than they and I hold; more turrets or better ammo."
+        end
+        util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = d.hit.position, health = math.floor(e.health),
+          max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
+          note = ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
+            ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",
+            retreating = "Too weak or outnumbered: falling back."})[now] .. " The current job waits and goes on afterwards. Call defense arm if unarmed."})
+      end
+    end
+  end
+end
+-- Target filters for support turrets (a siege: long-range turrets that wear the worms and nests down while the front ones take the waves):
+-- the turret shoots only the prototypes named - the first name first - and ignores the rest (LuaEntity.priority_targets and
+-- ignore_unprioritised_targets). `names`: enemy prototype names, in the order to be shot. Returns how many turrets were set.
+function M.set_target_filter(turrets, names)
+  local n = 0
+  for _, t in ipairs(turrets) do
+    if t.valid and (t.type == "ammo-turret" or t.type == "electric-turret" or t.type == "fluid-turret" or t.type == "artillery-turret") then
+      local ok = pcall(function()
+        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
+        for i, name in ipairs(names) do t.set_priority_target(i, name) end
+        t.ignore_unprioritised_targets = #names > 0
+      end)
+      if ok then n = n + 1 end
+    end
+  end
+  return n
+end
+-- Back to default targeting.
+function M.clear_target_filter(turrets)
+  for _, t in ipairs(turrets) do
+    if t.valid then
+      pcall(function()
+        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
+        t.ignore_unprioritised_targets = false
+      end)
+    end
+  end
+end
+-- A job ended because something it can't meet is coming (clear's roaming-enemy alarm): the engineer falls back from it at once.
+jobs.on_fall_back = function(rec)
+  local why = rec.fall_back and rec.fall_back.why
+  rec.fall_back = nil
+  if rec.job or rec.entity.vehicle then return end
+  rec.defense = rec.defense or {}
+  rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating", keep = "retreating",
+    describe = "falling back: " .. tostring(why)}
+  engineer.halt(rec)
+end
+-- What observe says while it lasts.
+function M.attack_state(rec)
+  local job = rec.job
+  if job and job.kind == "evade" then return job.stance .. (job.to and (" toward " .. job.to) or "") end
+end
+
+---------------------------------------------------------------------------
+-- Collisions of its vehicle with its own buildings, and the repairs afterwards
+local REPAIR_RANGE = 2.5
+-- An impact hurt something of ours: when a vehicle the engineer drives did it, the building is remembered for repair.
+function M.vehicle_hit(entity, event)
+  local cause = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
+  if not (cause and (cause.type == "car" or cause.type == "spider-vehicle")) or cause == entity then return end
+  local driver = cause.get_driver()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.entity and rec.entity.valid and driver == rec.entity and entity.force == rec.entity.force and entity.unit_number then
+      local d = rec.defense or {}
+      rec.defense = d
+      d.repairs = d.repairs or {}
+      d.repairs[entity.unit_number] = entity
+      d.hit_by_vehicle = (d.hit_by_vehicle or 0) + 1
+    end
+  end
+end
+local function repair_pack(e)
+  for _, name in ipairs(items_of_type("repair-tool")) do
+    local stack = e.get_main_inventory().find_item_stack(name)
+    if stack then return stack, name end
+  end
+end
+-- Walks to each damaged building, one at a time, and restores its health from a repair pack's durability. The game's own
+-- repair (a player's mouse with the pack in hand) isn't driven by a script character, so this is done by script: health up and
+-- the pack's durability drained for it, one for one; packs are crafted when none is held and the recipe allows.
+jobs.kinds.repair = {
+  start = function(rec, args)
+    local d = rec.defense or {}
+    local queue = {}
+    for unit, ent in pairs(d.repairs or {}) do
+      if ent.valid and ent.health < ent.max_health then queue[#queue + 1] = ent end
+    end
+    table.sort(queue, function(a, b) return a.unit_number < b.unit_number end)
+    d.repairs = nil
+    if #queue == 0 then util.fail("Nothing of yours is damaged that I know of") end
+    return {queue = queue, restored = 0, used = 0, packs = 0, defense = "repair", describe = "repairing " .. #queue .. " damaged building(s)"}
+  end,
+  tick = function(rec, job)
+    local e = rec.entity
+    local target = job.queue[1]
+    if not target then
+      return {repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10,
+        by = "script: health restored and pack durability drained one for one"}
+    end
+    if not target.valid or target.health >= target.max_health then
+      table.remove(job.queue, 1)
+      job.current, job.fixed = nil, (job.fixed or 0) + (target.valid and 1 or 0)
+      return nil
+    end
+    local pack, name = repair_pack(e)
+    if not pack then
+      local make
+      for _, n in ipairs(items_of_type("repair-tool")) do if can_craft(e, n) then make = n break end end
+      if make and not job.crafting then
+        job.crafting = craft(rec, make, 2, true) > 0
+        return nil
+      end
+      if e.crafting_queue_size > 0 then return nil end
+      util.fail("No repair pack to repair with and none can be crafted (" .. why_not(e, items_of_type("repair-tool")[1] or "repair-pack") .. ")")
+    end
+    job.crafting = nil
+    if util.distance(e.position, target.position) > REPAIR_RANGE + 2 then
+      job.current = job.current or jobs.kinds.walk.start(rec, {x = target.position.x, y = target.position.y})
+      if not jobs.kinds.walk.tick(rec, job.current) then return nil end
+      job.current = nil
+    end
+    local speed = prototypes.item[name].speed or 0.3
+    local amount = math.min(target.max_health - target.health, math.max(speed * 3, 0.5))
+    target.health = target.health + amount
+    pack.drain_durability(amount)
+    job.restored, job.used = job.restored + amount, job.used + amount
+    return nil
+  end,
+}
+-- Idle with damaged buildings of ours remembered: repairs them (ammo first: the upkeep goes before).
+local function repairs(rec, e)
+  local d = rec.defense
+  if not (d and d.repairs and next(d.repairs)) then return end
+  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then return end
+  if d.low or game.tick < (d.next_repair or 0) then return end
+  local ok = pcall(jobs.start, rec, "repair", {})
+  if not ok then d.next_repair = game.tick + 1800 end
+end
+
+---------------------------------------------------------------------------
+-- Vehicle weapons: every gun of a car, tank or spidertron gets the best matching ammo the engineer carries (the same damage logic as
+-- arm), by the prototype's own gun list, so a modded vehicle of those types works too.
+local VEHICLE_FILL = 20
+-- Fills each gun's ammo slot (slot i belongs to gun i), unloads area ammo that would reach own buildings around the vehicle, and
+-- turns a spidertron's own targeting on only when none of what it fires can reach them. Returns one line per gun, nil with no guns.
+function M.fill_vehicle(rec, v, enemies)
+  local e = rec.entity
+  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  if not (inv and ok and guns) then return nil end
+  local main = e.get_main_inventory()
+  enemies = enemies or {}
+  local lines, area_loaded = {}, 0
+  for i = 1, #inv do
+    local gun = guns[i]
+    if gun then
+      local slot = inv[i]
+      local cats = categories_of(gun.attack_parameters)
+      -- (Area ammo already in the slot goes back to the pack when its blast would reach something of ours near the vehicle.)
+      if slot.valid_for_read then
+        local radius = threat.blast(slot.name)
+        if radius > 0 and own_near(e, v.position, radius + BLAST_MARGIN, v) then util.move_stack(slot, main) end
+      end
+      local name = choose_ammo(e, main, cats, enemies, v.position, v)
+      if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
+      if name and not slot.valid_for_read then
+        local stack = main.find_item_stack(name)
+        if stack then slot.transfer_stack(stack, math.min(stack.count, VEHICLE_FILL)) end
+      elseif name and slot.name == name and slot.count < VEHICLE_FILL then
+        local stack = main.find_item_stack(name)
+        if stack then slot.transfer_stack(stack, math.min(stack.count, VEHICLE_FILL - slot.count)) end
+      end
+      if slot.valid_for_read then
+        lines[#lines + 1] = gun.name .. ": " .. slot.name .. " x" .. slot.count
+        local r = threat.blast(slot.name)
+        if r > 0 then area_loaded = math.max(area_loaded, r) end
+      else
+        lines[#lines + 1] = gun.name .. ": no ammo"
+      end
+    end
+  end
+  local note
+  if v.type == "spider-vehicle" then
+    local unsafe = area_loaded > 0 and own_near(e, v.position, area_loaded + BLAST_MARGIN + 6, v) ~= nil
+    local set = pcall(function()
+      v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = not unsafe, auto_target_without_gunner = not unsafe}
+    end)
+    note = set and (unsafe and "its own targeting is off: its rockets would reach buildings of yours" or "its own targeting is on (the game aims and fires)") or nil
+  end
+  return {guns = lines, note = note}
+end
+
+---------------------------------------------------------------------------
+-- fortify
+
+return {repairs = repairs}

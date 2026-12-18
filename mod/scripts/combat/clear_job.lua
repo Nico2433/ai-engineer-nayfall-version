@@ -1,0 +1,412 @@
+-- Clear job: the last stages (drive, combat, leave, hunt), the `clear` job kind, the sizer and the tool.
+-- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
+local jobs = require("scripts.job.jobs")
+local threat = require("scripts.combat.threat")
+local defense = require("scripts.combat.defense")
+local vehicle = require("scripts.combat.vehicle")
+local memory = require("scripts.crew.memory")
+local H = defense.h
+local M = require("scripts.combat.clear_shared")
+local clear_estimate = require("scripts.combat.clear_estimate")
+local clear_scan = require("scripts.combat.clear_scan")
+local clear_stages = require("scripts.combat.clear_stages")
+local clear_walk = require("scripts.combat.clear_walk")
+local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
+local choose = clear_estimate.choose
+local describe_units = clear_estimate.describe_units
+local outmatched = clear_estimate.outmatched
+local roamers = clear_estimate.roamers
+local standoff = clear_estimate.standoff
+local BASE_RADIUS = clear_scan.BASE_RADIUS
+local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
+local GROUP_TICKS = clear_scan.GROUP_TICKS
+local MARGIN = clear_scan.MARGIN
+local POINT_RADIUS = clear_scan.POINT_RADIUS
+local SCAN = clear_scan.SCAN
+local SIGHT = clear_scan.SIGHT
+local TURRET_CAP = clear_scan.TURRET_CAP
+local alive = clear_scan.alive
+local counts = clear_scan.counts
+local fight = clear_scan.fight
+local foes = clear_scan.foes
+local groups = clear_scan.groups
+local home = clear_scan.home
+local hostile = clear_scan.hostile
+local keeping_up = clear_scan.keeping_up
+local targets = clear_scan.targets
+local worm_range = clear_scan.worm_range
+local aim = clear_stages.aim
+local cease = clear_stages.cease
+local hurt = clear_stages.hurt
+local shoot = clear_stages.shoot
+local HUNT_RADIUS = clear_walk.HUNT_RADIUS
+local HUNT_TICKS = clear_walk.HUNT_TICKS
+local away = clear_walk.away
+local finish = clear_walk.finish
+local loose = clear_walk.loose
+local next_stage = clear_walk.next_stage
+local stages = clear_walk.stages
+
+-- In a car or tank: driven (the drive job's own steering) until it is nearly in range, then it fights without stopping.
+function stages.drive(rec, job)
+  local e, v = rec.entity, job.plan.vehicle
+  if not v.valid then return finish(job, "the vehicle is gone", rec) end
+  job.full = job.full or v.health
+  local _, target, td = aim(e, job, v.position, job.plan.range)
+  if not target then
+    if e.vehicle == v then v.set_driver(nil) end
+    cease(e)
+    next_stage(job, "pick")
+    return
+  end
+  if e.vehicle == v and td <= job.plan.range + 12 then
+    job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
+    next_stage(job, "combat")
+    return
+  end
+  if not job.current then
+    job.current = {vehicle = v, target = away(target.position, v.position, job.plan.range * 0.8), leave = false,
+      stage = e.vehicle == v and "drive" or "approach"}
+  end
+  if jobs.kinds.drive.tick(rec, job.current) then job.current = nil end
+end
+local function circle(plan, target)
+  return standoff(plan.range, target and worm_range(target) or 0, plan.min)
+end
+-- From a vehicle, always on the move (vehicle.orbit): round one nest or worm after another, firing; what is left of the biters
+-- after the last one too. Then (or to get out of it) off to a distance before stopping.
+function stages.combat(rec, job)
+  local e, v, plan = rec.entity, job.plan.vehicle, job.plan
+  if not (v.valid and e.vehicle == v) then return finish(job, "the " .. (plan.method == "vehicle" and "vehicle" or "spidertron") .. " is gone", rec) end
+  local function leave(why)
+    job.leave_why, job.since = why, game.tick
+    next_stage(job, "leave")
+  end
+  local engaged = job.engaged
+  if not (engaged and engaged.valid) then
+    engaged = nil
+    for _, t in ipairs(alive(job.group)) do
+      if not engaged or util.distance(v.position, t.position) < util.distance(v.position, engaged.position) then engaged = t end
+    end
+    job.engaged = engaged
+  end
+  if engaged then job.center = {x = engaged.position.x, y = engaged.position.y} end
+  local shot = aim(e, job, v.position, plan.range)
+  if not engaged then
+    -- (Nothing left but biters: seen off from the seat, not stepped out among.)
+    job.clearing = job.clearing or game.tick
+    if not shot or util.distance(v.position, shot.position) > plan.range + 10 or game.tick - job.clearing > 20 * 60 then return leave() end
+  end
+  if v.health < job.full * 0.4 then return leave("the " .. v.name .. " was getting wrecked") end
+  if game.tick - job.since > GROUP_TICKS then return leave("the " .. v.name .. " didn't finish them") end
+  if plan.gun then
+    v.selected_gun_index = plan.gun
+    local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+    if not inv[plan.gun].valid_for_read then
+      defense.fill_vehicle(rec, v, {})
+      if not inv[plan.gun].valid_for_read then return leave("the " .. v.name .. " ran out of " .. plan.ammo) end
+    end
+  end
+  vehicle.orbit(rec, job.orbit, v, job.center or e.position, circle(plan, engaged))
+  -- (Never its own blast on itself: nothing explosive at what is right by it, a spidertron's own aim off with it.)
+  local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
+  if v.type == "spider-vehicle" and (plan.blast or 0) > 0 and game.tick % 15 == 0 then
+    local near = false
+    for _, u in ipairs(defense.hostile_near(e, plan.blast + 3)) do near = near or u.valid end
+    pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = not near, auto_target_without_gunner = not near} end)
+  end
+  if close then e.shooting_state = {state = defines.shooting.not_shooting} else shoot(e, shot, v.position, plan.range) end
+end
+function stages.leave(rec, job)
+  local e, v, plan = rec.entity, job.plan.vehicle, job.plan
+  if not (v.valid and e.vehicle == v) then return finish(job, job.leave_why or "the vehicle is gone", rec) end
+  local center = job.center or e.position
+  local shot = aim(e, job, v.position, plan.range)
+  local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
+  if (not clear_of or #defense.hostile_near(e, 20) > 0) and game.tick - job.since < 15 * 60 then
+    vehicle.orbit(rec, job.orbit, v, center, math.max(plan.range, 30) + 10, true)
+    shoot(e, shot, v.position, plan.range)
+    return
+  end
+  cease(e)
+  if v.type == "spider-vehicle" then v.autopilot_destination = nil
+  elseif math.abs(v.speed) > 0.01 then
+    v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
+    return
+  end
+  v.set_driver(nil)
+  if job.leave_why then return finish(job, job.leave_why, rec) end
+  next_stage(job, "pick")
+end
+-- After the last nest: what is left of it runs loose and would found a new one, so the job isn't done until the units are dead. A
+-- survivor that runs into another nest is followed there only when the same estimate says that nest can be beaten.
+function stages.hunt(rec, job)
+  local e = rec.entity
+  local from = job.hunt_from
+  local units = loose(e, from, HUNT_RADIUS)
+  job.units_left = #units
+  job.units_start = math.max(job.units_start or 0, #units)
+  job.killed = job.units_start - #units
+  if #units == 0 then
+    cease(e)
+    return finish(job, nil, rec)
+  end
+  -- A survivor beside a nest we haven't taken on: evaluate it.
+  if game.tick % 60 == 0 then
+    for _, u in ipairs(units) do
+      local near = targets(e, u.position, 40, false)
+      local fresh = {}
+      for _, t in ipairs(near) do
+        local known = false
+        for _, g in ipairs(job.groups) do for _, m in ipairs(g) do if m == t then known = true end end end
+        if not known then fresh[#fresh + 1] = t end
+      end
+      if #fresh > 0 then
+        local group = groups(fresh, u.position)[1]
+        local plan, why = choose(rec, job, group)
+        if plan then
+          job.groups[#job.groups + 1] = group
+          for _, t in ipairs(group) do job.all[#job.all + 1] = t end
+          job.total = job.total + #group
+          job.followed = (job.followed or 0) + 1
+          next_stage(job, "pick")
+          return
+        end
+        job.fled_to = {at = util.pos(group[1].position), nests = #group, why = why}
+        cease(e)
+        return finish(job, "a survivor ran to the nest at " .. serpent.line(util.pos(group[1].position)) .. " that I can't take on: " .. why, rec)
+      end
+    end
+  end
+  if game.tick - job.since > HUNT_TICKS then cease(e) return finish(job, "units of that nest are still loose", rec) end
+  local ammo = e.get_inventory(defines.inventory.character_ammo)
+  local armed = false
+  for i = 1, #ammo do armed = armed or ammo[i].valid_for_read end
+  if not armed then cease(e) return finish(job, "no loaded gun to hunt the " .. #units .. " units left", rec) end
+  if hurt(rec, job) then return end
+  local gun = e.selected_gun_index or 1
+  local ap = e.get_inventory(defines.inventory.character_guns)[gun]
+  local range = ap.valid_for_read and ap.prototype.attack_parameters.range or 15
+  local nearest, nd
+  for _, u in ipairs(units) do
+    local d = util.distance(e.position, u.position)
+    if not nd or d < nd then nearest, nd = u, d end
+  end
+  if game.tick % 5 == 0 then
+    local close = defense.hostile_near(e, 14)
+    local list = {}
+    for _, u in ipairs(close) do if u.type ~= "unit-spawner" and u.type ~= "turret" then list[#list + 1] = u end end
+    rec.defense = rec.defense or {}
+    if #list > 0 then job.move = defense.kite(rec, list)
+    elseif nd > range - 2 then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
+    else job.move = nil end
+  end
+  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  shoot(e, nearest, e.position, range)
+end
+-- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
+-- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it.
+local function roamer_alarm(rec, job)
+  local e = rec.entity
+  if e.vehicle then return nil end
+  local near = {}
+  for _, u in ipairs(roamers(e, e.position, ROAMER_SEEN)) do
+    local theirs = job.first ~= nil and util.distance(job.first, u.position) < 60
+    for _, t in ipairs(job.all or {}) do
+      if t.valid and util.distance(t.position, u.position) < 40 then theirs = true break end
+    end
+    if not theirs then near[#near + 1] = u end
+  end
+  local why = outmatched(rec, near)
+  if why then return describe_units(near) .. " coming at " .. serpent.line(util.pos(near[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
+end
+jobs.kinds.clear = {
+  start = function(_, args) return args end,
+  tick = function(rec, job)
+    if game.tick % 20 == 0 and job.stage ~= "hunt" then
+      local why = roamer_alarm(rec, job)
+      if why then
+        rec.fall_back = {tick = game.tick, why = why}
+        return finish(job, "falling back: " .. why, rec)
+      end
+    end
+    return stages[job.stage](rec, job)
+  end,
+}
+
+---------------------------------------------------------------------------
+-- What the job needs fetched
+local GUN_MARGIN = 1.75    -- on the rounds the engineer's own gun needs for all the enemies' health, after their resistances
+local AMMO_MARGIN = 1.5    -- on the turrets' rounds
+local PACK_MARGIN = 1.5    -- on the damage the turrets are expected to take, in repair durability
+local PACKS_CAP, CAPSULES_CAP, ROBOTS_CAP = 30, 40, 20
+-- The sizes of the supplies an extermination of `list` (spawners and worms) takes, from what the enemies are (their health, what they
+-- resist, what the nests send) and what fires at them: `sizer.gun(gun, ammo)` the items of ammo for the engineer's own gun,
+-- `sizer.turrets(turret_proto, ammo)` {turrets, each (items per turret), damage}, `sizer.packs(item, turrets, damage)`, `.capsules`, `.robots`.
+-- Used by kit.fetch_plan (clear's arming, and arm when a nest is near the place it arms for). Transient: never stored.
+function M.sizer(rec, list)
+  local e = rec.entity
+  local found = groups(list, e.position)
+  local all, by = {}, {}
+  local hp, units = 0, 0
+  for _, g in ipairs(found) do
+    for _, f in ipairs(foes(e, g)) do
+      if not by[f.proto.name] then by[f.proto.name] = {proto = f.proto, n = 0}; all[#all + 1] = by[f.proto.name] end
+      by[f.proto.name].n = by[f.proto.name].n + f.n
+      hp = hp + f.n * f.proto.get_max_health()
+      if f.proto.type ~= "unit-spawner" then units = units + f.n end
+    end
+  end
+  local entries = {}
+  for _, f in ipairs(all) do entries[#entries + 1] = threat.entry(f.proto, f.n) end
+  local sizer = {foes = all, health = hp, units = units, groups = #found, expect = {enemies = entries, bearing = true, reach_first = true}}
+  local function mag(ammo) return math.max(prototypes.item[ammo].magazine_size or 1, 1) end
+  -- The engineer's own gun: the rounds for every enemy's health, as `fight` counts them (the nests' units included).
+  function sizer.gun(gun, ammo)
+    local ap = prototypes.item[gun].attack_parameters
+    local st = threat.shot_stats(e.force, ap, ammo)
+    local seconds = fight(all, ammo, st.rate, st.mult, {})
+    if not seconds then return nil end
+    return math.ceil(seconds * st.rate * GUN_MARGIN / mag(ammo)), seconds
+  end
+  -- Turrets: as turret_plan counts them, group by group (the most turrets any group takes, the rounds of all of them), so the ammo
+  -- is the job's, not a fixed floor.
+  function sizer.turrets(proto, ammo)
+    local stats = threat.shot_stats(e.force, proto.attack_parameters, ammo, proto.name)
+    local n, rounds, damage = 2, 0, 0
+    for _, g in ipairs(found) do
+      local seconds, incoming = fight(foes(e, g), ammo, stats.rate, stats.mult, threat.resistances(proto))
+      if not seconds then return nil end
+      local busy = keeping_up(e, g, ammo, stats.rate, stats.mult)
+      local k = math.max(math.ceil(math.sqrt(incoming * seconds / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 2)
+      k = math.min(k, TURRET_CAP)
+      seconds = seconds * k / math.max(k - busy, 0.5)
+      n = math.max(n, k)
+      rounds = rounds + seconds * stats.rate * AMMO_MARGIN
+      damage = damage + incoming * seconds / 2
+    end
+    return {turrets = n, each = math.max(math.ceil(rounds / mag(ammo) / n), H.AMMO_START), damage = damage}
+  end
+  function sizer.packs(item, turrets, damage)
+    -- (The documented accessor, LuaItemPrototype.get_durability; with none readable the damage doesn't count, only the turrets: never a
+    -- guessed durability that would inflate the count.)
+    local ok, durability = pcall(function() return prototypes.item[item].get_durability() end)
+    if not (ok and type(durability) == "number" and durability > 0) then
+      sizer.durability_unknown = true
+      return math.min(math.ceil(turrets / 2), PACKS_CAP)
+    end
+    return math.min(math.max(math.ceil(turrets / 2), math.ceil(damage * PACK_MARGIN / durability)), PACKS_CAP)
+  end
+  sizer.capsules = math.min(math.ceil(units / 3), CAPSULES_CAP)
+  sizer.robots = math.min(math.ceil(hp / 2000), ROBOTS_CAP)
+  return sizer
+end
+-- (arm, for a nest near the place it arms for: kit.fetch_plan.)
+defense.job_sizer = function(rec, at)
+  local list = targets(rec.entity, at, 60)
+  return #list > 0 and M.sizer(rec, list) or nil
+end
+-- The `clear` tool.
+function M.tool(rec, args)
+  local e = rec.entity
+  -- A vehicle named that is not there (destroyed, mined: the owner's tank was) is said before anything is fetched or started.
+  if type(args.vehicle) == "string" then
+    local key = args.vehicle:lower()
+    local known = memory.vehicle(rec, args.vehicle)
+    local have, names = false, {}
+    for _, v in ipairs(e.surface.find_entities_filtered{force = e.force, type = {"car", "spider-vehicle"}}) do
+      names[#names + 1] = v.name .. " at " .. serpent.line(util.pos(v.position))
+      if (known and known.entity == v) or v.name:lower():find(key, 1, true) then have = true end
+    end
+    if not have then
+      util.fail("No vehicle of yours called " .. args.vehicle .. " exists on this surface (it was destroyed or mined) - nothing was fetched or started. " ..
+        (#names > 0 and ("Vehicles you have: " .. table.concat(names, "; ") .. ".") or "You have no car, tank or spidertron here."))
+    end
+  end
+  local named = args.x ~= nil or args.y ~= nil
+  if named and (type(args.x) ~= "number" or type(args.y) ~= "number") then util.fail("x and y must both be numbers") end
+  local center = named and {x = args.x, y = args.y} or home(rec)
+  local radius = args.radius or (args.polluted and SCAN) or (named and POINT_RADIUS) or BASE_RADIUS
+  -- No point: the nearest group to the engineer, wherever it is (a radius alone doesn't centre the search on the base).
+  local list = (named or args.polluted) and targets(e, center, math.min(radius, SCAN), not named, args.polluted) or {}
+  -- "The nearest nest": with no point, no radius and nothing near the base, the nearest group of nests on charted ground at any
+  -- distance (it was 451 tiles away and clear said there was nothing).
+  local far
+  if #list == 0 and not named and not args.polluted then
+    local best, best_d
+    for _, t in ipairs(e.surface.find_entities_filtered{type = enemies.BASE_TYPES}) do
+      local p = t.position
+      if hostile(e.force, t) and (util.distance(p, e.position) <= SIGHT
+          or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)})) then
+        local d = util.distance(p, e.position)
+        if not best_d or d < best_d then best, best_d = t, d end
+      end
+    end
+    if best then
+      center, far = best.position, math.floor(best_d)
+      list = targets(e, center, 60)
+    end
+  end
+  if #list == 0 then
+    local units = args.polluted and {} or loose(e, center, math.min(radius, SCAN))
+    if #units == 0 then
+      if not named and not args.polluted then
+        util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base")
+      end
+      util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
+        serpent.line(util.pos(center)))
+    end
+    defense.arm_up(rec, {})
+    local job = {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,
+      lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
+      describe = "hunting " .. #units .. " enemy units near " .. serpent.line(util.pos(center))}
+    local started = jobs.start(rec, "clear", job)
+    started.units = #units
+    started.automation = "I hunt them with my own gun, kiting; job_done says how many are left."
+    return started
+  end
+  local found = groups(list, e.position)
+  -- (Where arm gets its threat from when it is asked for next: the nest this was sent to.)
+  rec.defense = rec.defense or {}
+  rec.defense.clear_target = {x = found[1][1].position.x, y = found[1][1].position.y, tick = game.tick}
+  local spawners, worms = counts(list)
+  local job = {groups = found, all = list, total = #list, spawners = spawners, stage = "pick", methods = {}, placed = 0, recovered = 0, lost = 0,
+    ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil}
+  job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
+  -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
+  -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
+  local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP), sizer = M.sizer(rec, list)}}
+  local fetch = not (rec.starter or rec.held_order) and (#defense.kit.fetch_plan(rec, arm_args.more) > 0 or #defense.kit.swap_steps(rec) > 0)
+  if fetch then
+    local arming = defense.arm_up(rec, arm_args)
+    job.kind = "clear"
+    rec.job.then_job = job
+    return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
+      fetching = arming.fetching, from_chests = arming.from_chests, fetched_for_the_job = arming.fetched_for_the_job, nearest_nest_tiles = far,
+      note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}
+  end
+  defense.arm_up(rec, arm_args)
+  local plan, why = choose(rec, job, found[1])
+  if not plan then
+    util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
+      " nests and worms) can't be beaten with what I have: " .. why)
+  end
+  local started = jobs.start(rec, "clear", job)
+  started.spawners, started.worms, started.groups = spawners, worms, #found
+  if far then started.nearest_nest_tiles = far end
+  -- (Everything the group has to be beaten with one loadout: a nest of one family and a nest of another side by side are both named.)
+  local against = {}
+  for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
+  started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
+    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice,
+    spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}
+  started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand", siege = "a fortified position outside every reach; I snipe with my long gun",
+    atomic = "I fire an atomic rocket from the launcher's reach and run from the blast",
+    artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..
+    "; job_done says what was cleared and what it cost."
+  return started
+end
+
+return M

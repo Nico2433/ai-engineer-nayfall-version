@@ -1,0 +1,175 @@
+-- Defense tool entry points: status, arm_up, run, fortify_tool.
+-- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local util = require("scripts.core.util")
+local copies = require("scripts.core.copy")
+local jobs = require("scripts.job.jobs")
+local marks = require("scripts.crew.marks")
+local M = require("scripts.combat.defense_shared")
+local defense_ammo = require("scripts.combat.defense_ammo")
+local defense_arm = require("scripts.combat.defense_arm")
+local defense_artillery = require("scripts.combat.defense_artillery")
+local AMMO_LOW = defense_ammo.AMMO_LOW
+local TURRET_TYPES = defense_ammo.TURRET_TYPES
+local ammo_count = defense_ammo.ammo_count
+local owned = defense_ammo.owned
+local unloaded_text = defense_arm.unloaded_text
+local weapons_text = defense_arm.weapons_text
+local artillery_of = defense_artillery.artillery_of
+
+function M.status(rec)
+  local e = rec.entity
+  local turrets = owned(rec, TURRET_TYPES)
+  local loaded, low, total = 0, 0, 0
+  for _, t in ipairs(turrets) do
+    local n = ammo_count(t)
+    total = total + n
+    if n > 0 then loaded = loaded + 1 end
+    if n < AMMO_LOW then low = low + 1 end
+  end
+  local d = rec.defense or {}
+  local arty = artillery_of(e)
+  local arty_auto = 0
+  for _, a in ipairs(arty) do if a.artillery_auto_targeting then arty_auto = arty_auto + 1 end end
+  return {
+    weapons = weapons_text(e), worn = M.equipment(rec),
+    nests = M.nests and M.nests(rec) or nil,
+    turrets = {mine = #turrets, loaded = loaded, low = low, ammo_in_turrets = total},
+    artillery = #arty > 0 and {count = #arty, auto_targeting = arty_auto, shells = (function() local n = 0 for _, a in ipairs(arty) do n = n + ammo_count(a) end return n end)()} or nil,
+    last_attack = d.last and {position = d.last.position, seconds_ago = math.floor((game.tick - d.last.tick) / 60), what = d.last.what} or nil,
+    under_attack = M.attack_state(rec),
+    kit = M.kit and M.kit.summary(rec) or nil,
+    repairs = (d.repairs and next(d.repairs)) and "buildings of yours are damaged and waiting for repair" or (d.last_repair and d.last_repair.ok and d.last_repair.result) or nil,
+    ammo_shortage = d.short and {turrets_low = d.short.turrets_low, why = d.short.why} or nil,
+    automation = "Turret ammo is carried by hand by me while idle; walls and turrets are hand-placed.",
+  }
+end
+-- arm with everything in hand: the best armor, its grid, and a gun of each role with ammo (kit.lua's roles).
+local function equip_all(rec, args)
+  local result = M.arm(rec, args)
+  local e = rec.entity
+  M.kit.fill_guns(rec, e)
+  local roles = {}
+  for _, s in ipairs(M.kit.slot_roles(e)) do
+    roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or unloaded_text(e, s.gun)}
+    if not s.ammo and s.area then
+      result.note = result.note .. " " .. s.gun .. ": its ammo stays in the pack next to your buildings (the blast); it's loaded once away."
+    end
+  end
+  result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
+  return result
+end
+-- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
+-- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
+function M.arm_up(rec, args)
+  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
+  local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
+  if #wants == 0 and #swap == 0 then
+    local result = equip_all(rec, args)
+    -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
+    local looked = {}
+    local spots = marks.current(rec.id)
+    for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end
+    local chests = jobs.allowed_chests(rec)
+    for _, c in ipairs(chests) do looked[#looked + 1] = c.name .. " at " .. serpent.line(util.pos(c.position)) .. ": nothing the loadout needs" end
+    if #chests == 0 then
+      for _, p in ipairs(spots) do looked[#looked + 1] = "(" .. util.pos(p).x .. ", " .. util.pos(p).y .. "): no chest of yours within 8 tiles" end
+    end
+    if #looked > 0 then result.chests_looked_at = looked end
+    return result
+  end
+  local main = rec.entity.get_main_inventory()
+  local steps, before, listed = {}, {}, {}
+  -- (The building items go into their chest first, so the pack has room for the kit.)
+  if #swap > 0 then
+    rec.defense = rec.defense or {}
+    local items = {}
+    for _, st in ipairs(swap) do steps[#steps + 1] = st; items[st.item] = st.count end
+    rec.defense.swapped = {items = items, tick = game.tick}
+  end
+  for _, w in ipairs(wants) do
+    steps[#steps + 1] = {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
+    before[w.item] = main.get_item_count(w.item)
+    listed[#listed + 1] = w.item .. " x" .. w.count
+  end
+  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before}
+  local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
+  started.fetching = listed
+  -- Which chests it draws from (the whole group at a ping or of the kit chest counts), by where it walks.
+  local used, seen = {}, {}
+  for _, w in ipairs(wants) do
+    local key = w.x .. "," .. w.y
+    if not seen[key] then seen[key] = true; used[#used + 1] = "(" .. w.x .. ", " .. w.y .. ")" end
+  end
+  started.from_chests = #used > 0 and used or nil
+  started.fetched_for_the_job = wants.sized
+  started.note = "I'm taking these from your chests and equipping them myself; job_done says what's equipped. Don't move items by hand."
+  local remembered = M.kit.remember_kit_chest(rec, wants)
+  if remembered then started.kit_chest = remembered end
+  started.put_away = #swap > 0 and #swap .. " kinds of building items into the build chest" or nil
+  return started
+end
+jobs.kinds.equip = {
+  start = function(_, step) return {step = step, describe = "equipping"} end,
+  tick = function(rec, sub)
+    local step, job = sub.step, rec.job
+    local report = equip_all(rec, step.args)
+    job.arm_report = report
+    -- What the plan doesn't keep (fetched and unused, and what the new loadout replaced: old armor, guns, ammo, grid equipment) goes
+    -- back: to the chest it was fetched from, else the kit chest, else the first chest the owner pointed at.
+    local main = rec.entity.get_main_inventory()
+    local back = {}
+    local origin = {}
+    for _, w in ipairs(step.wants) do origin[w.item] = origin[w.item] or {x = w.x, y = w.y} end
+    local kit_chest = M.kit.kit_chest(rec)
+    local allowed = jobs.allowed_chests(rec)
+    for _, s in ipairs(M.kit.surplus(rec)) do
+      local at = origin[s.item] or (kit_chest and kit_chest.position) or (allowed[1] and allowed[1].position)
+      if at and #back < 20 then
+        job.steps[#job.steps + 1] = {action = "insert", item = s.item, count = s.count, x = at.x, y = at.y, tag = "return"}
+        back[#back + 1] = s.item .. " x" .. s.count
+      end
+    end
+    if rec.defense then rec.defense.displaced = nil end
+    report.returned_unused = #back > 0 and back or nil
+    report.put_back = report.returned_unused
+    return {equipped = true}
+  end,
+}
+-- The `defense` tool: status, arm and artillery (answers at once, unless arm has to fetch). `fortify` below is the job.
+function M.run(rec, args)
+  local action = args.action or "status"
+  rec.defense = rec.defense or {}
+  if rec.defense.kit_on == nil then rec.defense.kit_on = true end
+  if action == "status" then return M.status(rec) end
+  if action == "arm" then return M.arm_up(rec, args) end
+  if action == "artillery" then return M.artillery(rec, args) end
+  if action == "stow" then return M.kit.stow(rec, args) end
+  util.fail("action is status, arm, stow or artillery (fortify is its own tool)")
+end
+-- The `fortify` tool (a job): a ring of turrets and walls round x, y; `urgent` arms first and keeps it small and quick (the
+-- reaction to an attack). With no x, y: where the base was last attacked, else where the engineer stands.
+function M.fortify_tool(rec, args)
+  rec.defense = rec.defense or {}
+  if rec.defense.kit_on == nil then rec.defense.kit_on = true end
+  local x, y = args.x, args.y
+  if x == nil and y == nil then
+    local d = rec.defense
+    local at = (d and d.last and d.last.position) or rec.entity.position
+    x, y = at.x, at.y
+  end
+  if type(x) ~= "number" or type(y) ~= "number" then util.fail("x and y must be numbers: the center to protect") end
+  local copy = copies.shallow(args)
+  copy.x, copy.y = x, y
+  if args.urgent then
+    copy.default_radius, copy.walls = 6, args.walls == true
+    local armed = M.arm(rec)
+    local result = M.fortify(rec, copy)
+    result.armed = armed.equipped
+    result.arm_missing = armed.missing
+    result.arm_note = armed.note ~= "" and armed.note or nil
+    return result
+  end
+  return M.fortify(rec, copy)
+end
+
+return M
