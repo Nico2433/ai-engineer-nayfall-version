@@ -48,6 +48,7 @@ time, with `PORTAL.md` as its description). It stops before building if the vers
 
 ```sh
 rust/tools/release.sh --dry-run                                        # build and check, publish nothing
+rust/tools/release.sh --reuse-build                                    # publish what the dry run built (same commit)
 MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/release.sh  # sign (asks for the key's password) and publish
 rust/tools/release.sh --no-portal                                      # GitHub only (or --no-github: the portal only)
 ```

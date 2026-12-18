@@ -9,19 +9,21 @@
 #   rust/tools/release.sh --dry-run       builds and checks, publishes nothing
 #   rust/tools/release.sh --no-portal     GitHub only
 #   rust/tools/release.sh --no-github     the mod portal only (the build is still done)
+#   rust/tools/release.sh --reuse-build   publish what an earlier run (a --dry-run) built for this version and commit
 #
 # env:  MINISIGN_KEY=~/.minisign/ai-engineer-update.key   sign the update manifests (minisign asks for its password)
 #       PORTAL_KEY_FILE=~/.config/factorio-mod-portal.key  the mod portal API key (never printed, never on a command line)
 #       REPO=Nico2433/ai-engineer-nayfall-version
 set -euo pipefail
 
-DRY=0 GITHUB=1 PORTAL=1
+DRY=0 GITHUB=1 PORTAL=1 REUSE=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY=1 ;;
     --no-portal) PORTAL=0 ;;
     --no-github) GITHUB=0 ;;
-    -h|--help) sed -n 2,15p "${BASH_SOURCE[0]}"; exit 0 ;;
+    --reuse-build) REUSE=1 ;;
+    -h|--help) sed -n 2,16p "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -54,12 +56,17 @@ if (( PORTAL )); then
 fi
 
 # --- build -----------------------------------------------------------------------------------------------------------
-rm -rf rust/dist dist
-rust/tools/xtask.sh mod package
 MODZIP="dist/${MOD}_${VERSION}.zip"
-[[ -f "$MODZIP" ]] || { echo "$MODZIP wasn't written" >&2; exit 1; }
-nice -n 19 rust/tools/package.sh
-nice -n 19 rust/tools/appimage.sh
+if (( REUSE )); then
+  [[ "$(cat rust/dist/.built-from 2>/dev/null)" == "$(git rev-parse HEAD)" ]] || { echo "nothing built from HEAD to reuse: run without --reuse-build" >&2; exit 1; }
+else
+  rm -rf rust/dist dist
+  rust/tools/xtask.sh mod package
+  [[ -f "$MODZIP" ]] || { echo "$MODZIP wasn't written" >&2; exit 1; }
+  nice -n 19 rust/tools/package.sh
+  nice -n 19 rust/tools/appimage.sh
+  git rev-parse HEAD > rust/dist/.built-from
+fi
 
 python3 -I - "$MODZIP" <<'EOF'
 import glob, sys
