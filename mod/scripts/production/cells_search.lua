@@ -1,0 +1,279 @@
+-- The stepped search for a column's place (find_column) and the places a block takes.
+-- Part of cells (facade): this file's functions are installed on the facade table by init(M, S).
+
+local util = require("scripts.core.util")
+local goals = require("scripts.production.goals")
+local power = require("scripts.knowledge.power")
+local frame = require("scripts.core.frame")
+local site = require("scripts.production.site")
+local compat = require("scripts.compat.loader")
+
+local P = {}
+
+function P.init(M, S)
+local CELL_STEP = S.CELL_STEP
+local GROWTH_CELLS = S.GROWTH_CELLS
+local LONG = S.LONG
+local POLE = S.POLE
+local belt_makeable = S.belt_makeable
+local can_long_kit = S.can_long_kit
+local clear = S.clear
+local column = S.column
+local growth = S.growth
+local keep_out = S.keep_out
+local kit = S.kit
+local links = S.links
+local network_poles = S.network_poles
+local off = S.off
+local on_bus = S.on_bus
+local parts_places = S.parts_places
+local pole_line = S.pole_line
+local settle = S.settle
+local toward = S.toward
+local wire_reach = S.wire_reach
+
+local block_places -- (defined further down)
+
+-- Whether `name` at p works there: it doesn't freeze, or a heat source or a compat pack warms it.
+local function stays_warm(surface, name, p, dir)
+  return not site.needs_heat(surface, prototypes.entity[name]) or site.warm(surface, name, p, dir or 0)
+    or compat.heats(surface, name, p)
+end
+
+M.stays_warm = stays_warm -- (autopilot's hand-fed machines)
+
+-- Where a first pole could go beside a generator no pole reaches yet: free tiles just outside its box (within a small pole's supply
+-- area of it, which then joins the generator to the network), outside the keep-out areas, as {position, new = true} in place of the
+-- poles of a network (the nearest to `near` first, a few per generator).
+local function generator_poles(e, near, avoid)
+  local out = {}
+  for _, g in ipairs(goals.power_sources(e.surface, e.force, near)) do
+    local b = g.bounding_box
+    local found = {}
+    for pass = 1, 2 do
+      for gap = 0.5, 1.5 do
+        local x0, y0, x1, y1 = b.left_top.x - gap, b.left_top.y - gap, b.right_bottom.x + gap, b.right_bottom.y + gap
+        for x = math.floor(x0) + 0.5, x1, 1 do
+          for y = math.floor(y0) + 0.5, y1, 1 do
+            local ring = x < b.left_top.x or x > b.right_bottom.x or y < b.left_top.y or y > b.right_bottom.y
+            if ring then
+              local p = {x = x, y = y}
+              local free = util.can_build(e.surface, e.force, POLE, p, 0)
+              for _, k in ipairs(pass == 1 and avoid or {}) do
+                if x - 0.5 < k.right_bottom.x and k.left_top.x < x + 0.5 and y - 0.5 < k.right_bottom.y and k.left_top.y < y + 0.5 then free = false end
+              end
+              if free then found[#found + 1] = {position = p, new = true} end
+            end
+          end
+        end
+      end
+      if #found > 0 then break end
+    end
+    table.sort(found, function(a, b2)
+      local da, db = util.distance(a.position, near), util.distance(b2.position, near)
+      if da ~= db then return da < db end
+      if a.position.x ~= b2.position.x then return a.position.x < b2.position.x end
+      return a.position.y < b2.position.y
+    end)
+    for i = 1, math.min(#found, 4) do out[#out + 1] = found[i] end
+  end
+  return out
+end
+
+-- A cold site's search for a column (find_column) looks at thousands of spots, turned every way: COLUMN_WORK units of it a decision (a spot 1,
+-- its warmth and room 4, each way it can be turned 10), resumed at the next from goal.column_search. All in one tick hung the game.
+local COLUMN_WORK = 1500
+
+-- Where a goal's column goes: on the main bus when there is one, else as near home as possible with its
+-- first pole in wire reach of a powered pole, else further out with a line of poles to it.
+local function find_column(rec, s, recipes, product, machines, h, cells_kit, goal)
+  local e = rec.entity
+  local n = #recipes
+  -- Burner cells (no poles) need no network: as near home as a clear area allows.
+  if cells_kit and not cells_kit.pole then
+    local home = s.home or e.position
+    local avoid = keep_out(rec, s, h)
+    -- Where machines freeze (Obsidiax), the column goes where every part of it stays warm: also searched
+    -- around the nearest liquid of each kind (lava shores) and heat source, turned or mirrored to follow them.
+    local cold = false
+    for _, name in ipairs(machines) do cold = cold or site.needs_heat(e.surface, prototypes.entity[name]) end
+    local anchors, frames = {home}, {false}
+    if cold then
+      local near = power.nearest_fluids(e.surface, home, 256)
+      local labels = {}
+      for label in pairs(near) do labels[#labels + 1] = label end
+      table.sort(labels)
+      for _, label in ipairs(labels) do anchors[#anchors + 1] = near[label].position end
+      local heat = site.nearest_heat(e.surface, home, 64)
+      if heat then anchors[#anchors + 1] = heat.position end
+      for dir = 0, 3 do
+        frames[#frames + 1] = frame.make(dir, false)
+        frames[#frames + 1] = frame.make(dir, true)
+      end
+    end
+    local belt_ok = belt_makeable(e.force, e.surface, home, true)
+    -- (More anchors where it's cold: sampled tiles of each liquid kind round home, not only the nearest tile, whose shore may be too short
+    -- or too blocked for a 7-wide column.)
+    local near_lava
+    if cold then
+      for _, label in ipairs(power.labels()) do
+        local samples = power.shore_samples(e.surface, home, label, 96, 12)
+        for _, p in ipairs(samples) do anchors[#anchors + 1] = p end
+        if label == "lava" and samples[1] then near_lava = util.distance(home, samples[1]) end
+      end
+    end
+    -- The first try keeps the two growth cells clear; a cold site that has none for it takes the column without that room.
+    local want = table.concat(recipes, ",")
+    local S = goal.column_search
+    if not (S and S.recipes == want) then S = {recipes = want, pass = 1, a = 1, d = 1, seen = {}} end
+    local work, offs = COLUMN_WORK, h.offsets()
+    local first = prototypes.entity[machines[1]]
+    for pass = S.pass, cold and 2 or 1 do
+      growth.now = pass == 1 and GROWTH_CELLS or 0
+      for ai = S.a, #anchors do
+        local hx, hy = math.floor(anchors[ai].x), math.floor(anchors[ai].y)
+        for di = S.d, #offs do
+          if work <= 0 then
+            growth.now = GROWTH_CELLS
+            S.pass, S.a, S.d = pass, ai, di
+            goal.column_search = S
+            return nil, "looking for a clear spot for the " .. goal.item .. " machines" .. (cold and " that stays warm" or ""), true
+          end
+          local d = offs[di]
+          local o = d[1] % 2 == 0 and d[2] % 2 == 0 and {x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}
+          local k = o and (o.x .. "," .. o.y)
+          if o and not S.seen[k] then
+            S.seen[k] = true
+            work = work - 1
+            -- (The first machine stands on the origin whichever way the column turns: its warmth and room rule most spots out.)
+            local ok = true
+            if cold then
+              work = work - 4
+              ok = stays_warm(e.surface, machines[1], o) and clear(e, site.footprint(first, o, 0), avoid)
+            end
+            for _, m in ipairs(ok and frames or {}) do
+              work = work - 10
+              local c = column(o, recipes, product, machines, m or nil)
+              settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
+              c.kit = cells_kit
+              if clear(e, c.area, avoid) then
+                local fits = true
+                for _, pl in ipairs(cold and block_places(c, {}) or {}) do
+                  if not stays_warm(e.surface, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then
+                    fits = false
+                    break
+                  end
+                end
+                if fits then
+                  growth.now = GROWTH_CELLS
+                  goal.column_search = nil
+                  c.line = {}
+                  return c
+                end
+              end
+            end
+          end
+        end
+        S.d = 1
+      end
+      S.a, S.seen = 1, {}
+    end
+    growth.now = GROWTH_CELLS
+    goal.column_search = nil
+    return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near home" ..
+      (cold and (" that stays warm (machines freeze here away from heat; " ..
+        (near_lava and ("the nearest lava is " .. math.floor(near_lava) .. " tiles from home") or "no lava within 96 tiles of home") ..
+        ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
+        "clear the rock plants and buildings along that shore, or heat a clear spot near home:" .. site.heat_help(e.surface, home) .. ")") or "")
+  end
+  local c = on_bus(rec, s, recipes, product, machines, h)
+  if c then return c end
+  local home = s.home or e.position
+  local poles = network_poles(e, home)
+  local wire = wire_reach() - 0.5
+  local avoid = keep_out(rec, s, h)
+  -- A generator with no pole yet (a plant just built by the goal's power task): the line starts with a pole of its own beside it.
+  local virtual = #poles == 0
+  if virtual then poles = generator_poles(e, home, avoid) end
+  if #poles == 0 then return nil, "there's no powered pole to connect to" end
+  -- First right by a pole (any of the 25 nearest home), then up to 20 tiles from one of the 5 nearest,
+  -- every third tile (each try searches an area, so this is kept to about a thousand).
+  for pass, reach in ipairs({wire, 40}) do
+    for i = 1, math.min(#poles, pass == 1 and 25 or 5) do
+      local anchor = poles[i].position
+      local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
+      for _, off in ipairs(h.offsets()) do
+        local o = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
+        local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
+        local c = try and column(o, recipes, product, machines)
+        if c then
+          local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position, cells_kit and not cells_kit.pole)
+          settle(c, false, can_long_kit(e.force, cells_kit), belt_ok, belt_ok)
+        end
+        if c and clear(e, c.area, avoid) then
+          local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
+          if line then
+            if virtual then table.insert(line, 1, anchor) end
+            c.line = line
+            return c
+          end
+        end
+      end
+    end
+  end
+  return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near the power network"
+end
+
+-- The goal's cells, upstream first, from its BUILD tasks.
+local function cell_tasks(goal)
+  local out = {}
+  for _, t in ipairs(goal.tasks) do
+    if t.kind == "BUILD" then
+      for _ = 1, t.count or 1 do out[#out + 1] = t end
+    end
+  end
+  return out
+end
+
+-- Everything in a goal's column ({item, {position, direction, recipe}}), in the order it goes up.
+function block_places(b, list)
+  local places = {}
+  local K = kit(b)
+  if K.pole then
+    for _, p in ipairs(b.line or {}) do places[#places + 1] = {K.pole, {position = p}} end
+  end
+  for _, pl in ipairs(b.bus and b.bus.places or {}) do places[#places + 1] = pl end
+  if K.pole then
+    for _, p in ipairs(b.west or {}) do places[#places + 1] = {K.pole, {position = p}} end
+  end
+  for i, recipe in ipairs(b.recipes) do
+    if K.pole then places[#places + 1] = {K.pole, {position = b.poles[i]}} end
+    -- The machine each task was planned with (the best unlocked assembler or furnace). A furnace takes no
+    -- recipe: it smelts whatever it's fed.
+    local machine = b.machines and b.machines[i] or (list[i] and list[i].machine)
+    local proto = machine and prototypes.entity[machine]
+    local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
+    local furnace = proto and proto.type == "furnace"
+    places[#places + 1] = {item and item.name or "assembling-machine-1",
+      {position = goals.machine_pos(b, i), recipe = not furnace and recipe or nil}}
+  end
+  -- Inserters into machines only once the machines (with their recipes) are there: one placed before would
+  -- pick up whatever passes and hold it, waiting for a machine that doesn't take it.
+  for _, f in ipairs(b.feeds or {}) do places[#places + 1] = {K.inserter, f} end
+  for _, out in ipairs(b.outputs) do
+    places[#places + 1] = {out.long and (K.long or LONG) or K.inserter, {position = out.inserter, direction = toward(b, out.west and -1 or 1, 0)}}
+    if out.chest then places[#places + 1] = {K.chest, {position = out.chest}} end
+    -- (A west output's electric inserter is out of the east pole's reach: a pole beside it.)
+    if out.west and K.pole then places[#places + 1] = {K.pole, {position = off(b, b.cells[out.cell], -2, 1)}} end
+  end
+  for _, link in ipairs(links(b)) do places[#places + 1] = {K.inserter, link} end
+  for _, pl in ipairs(parts_places(b)) do places[#places + 1] = pl end
+  return places
+end
+
+S.block_places = block_places
+S.cell_tasks = cell_tasks
+S.find_column = find_column
+end
+
+return P
