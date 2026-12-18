@@ -1,0 +1,74 @@
+-- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local util = require("scripts.core.util")
+local jobs = require("scripts.job.jobs")
+local autopilot = require("scripts.auto.autopilot")
+local corpse = require("scripts.crew.corpse")
+local compat = require("scripts.compat.loader")
+local defense = require("scripts.combat.defense")
+local storm = require("scripts.combat.storm")
+
+-- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
+local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
+  "offshore-pump", "lab", "inserter", "container", "transport-belt", "pipe", "ammo-turret"}
+local died_filters = {}
+for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
+
+script.on_event(defines.events.on_entity_died, function(event)
+  local entity = event.entity
+  if defense.real_attack(entity, event) then autopilot.attacked(entity); defense.note_attack(entity) end
+  compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
+  if entity.type ~= "character" then return end
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.entity == entity then
+      local dropped = rec.job
+      jobs.release(dropped)
+      rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
+      local cause = event.cause and event.cause.valid and event.cause.name or nil
+      corpse.died(rec, entity, cause)
+      -- The job it was on ended with it, unfinished: said as a failure, so nobody takes it for done (a model told its owner "the nests
+      -- are cleared" the moment after the engineer died on the way to them).
+      if dropped and dropped.describe and not dropped.auto and not dropped.quiet then
+        local left
+        if dropped.kind == "clear" and dropped.all then
+          local alive = 0
+          for _, t in ipairs(dropped.all) do if t.valid then alive = alive + 1 end end
+          left = alive .. " of " .. #dropped.all .. " nests and worms still stand"
+        end
+        util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer died" .. (cause and (" (killed by " .. cause .. ")") or "") ..
+          " at " .. serpent.line(util.pos(entity.position)) .. " and the job ended with it, unfinished: nothing it was doing is done" ..
+          (left and (" (" .. left .. ")") or "") .. ". Do not report it as done."})
+      end
+      util.emit(rec.id, "engineer_died", {position = util.pos(entity.position), cause = cause,
+        note = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
+          "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."})
+    end
+  end
+end, died_filters)
+-- Biters hitting something of ours (the engineer, turrets, walls, buildings): defense.note_attack tells the app (at most every 30 s) and
+-- remembers where. Filtered by the damaged entity's type, so only fights over our things reach the handler.
+local damaged_filters = {{filter = "type", type = "wall"}, {filter = "damage-type", type = "impact"}}
+for _, t in ipairs(ATTACKED_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
+for _, t in ipairs({"car", "spider-vehicle"}) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
+script.on_event(defines.events.on_entity_damaged, function(event)
+  local entity = event.entity
+  if not (entity and entity.valid) then return end
+  -- A vehicle the engineer drives hit one of its own things: remembered for repair (defense.lua).
+  if event.damage_type and event.damage_type.name == "impact" then defense.vehicle_hit(entity, event) end
+  -- Hostile: any force that is an enemy of the damaged thing's (the biters, a mod's natives), not just the one named `enemy`.
+  if defense.real_attack(entity, event) then
+    if entity.type == "character" then
+      -- A corpse of its own within reach is taken before anything else (the evade reaction replaces the job that was walking to it).
+      for _, id in ipairs(util.engineer_order()) do
+        local rec = storage.engineers[id]
+        if rec.entity == entity and rec.corpse then jobs.grab_corpse(rec) end
+      end
+      defense.engineer_hit(entity, event)
+    elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event)
+    else defense.note_attack(entity) end
+  elseif entity.type == "character" and storm.stormy(entity.surface) then
+    local source = (event.source and event.source.valid and event.source) or (event.cause and event.cause.valid and event.cause) or nil
+    if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end
+  end
+end, damaged_filters)
+script.on_event(defines.events.on_post_entity_died, corpse.post_died, {{filter = "type", type = "character"}})

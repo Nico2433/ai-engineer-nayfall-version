@@ -7,7 +7,8 @@ Implements the Factorio side of AI Engineer: second characters (several per owne
 ## Entry points and manifest
 
 - `info.json`: identifier `ai-engineer-nayfall`, title `AI Engineer (Nayfall version)`, author `Nayfall, based on AI Engineer by Xvv`, incompatible with the original (`! ai-engineer`), `factorio_version: "2.1"`, dependencies `base >= 2.0.0` plus the optional `? obsidiax` and `? lignumis` (mods with compat support: they load before ours when present and change nothing when absent). The version (`0.2.76` at this commit) is the project's only version source; `rust/tools/sync-version.sh` copies it into the Rust workspace.
-- `control.lua`: runtime entry point; requires `util`, `engineer`, `jobs`, `gui`, `bridge`, `autopilot`, `goals`, `director`, `corpse`, `tasks`, `tools`, `world`, the compat loader (`scripts/compat/loader.lua`), `marks`, `roster`, `base_supply`, `farm`, `outpost`, `defense`, `chart`, `storm`, `memory` and `replace` from `scripts/`. Registers commands and events and delegates their logic to those modules.
+- `control.lua`: runtime entry point (thin): sets the generational collector, requires `util`, `engineer`, `jobs`, `gui`, `bridge`, `autopilot`, `goals`, `director`, `corpse`, `tasks`, `tools`, `world`, the compat loader, `marks`, `roster`, `base_supply`, `farm`, `outpost`, `defense`, `chart`, `storm`, `memory` and `replace` in that order (the load order), then the `scripts/events/` parts. Each event is registered in exactly one part (a later `script.on_event` for the same event replaces the earlier).
+- `scripts/events/`: `events_boot` (storage set-up, `on_init`, `on_configuration_changed`), `events_commands` (`/aie`, `/ai`, `/ai-pair`, `/ai-cam`, `/ai-timelapse`, the toggle key and shortcut), `events_ticks` (`on_tick` and every `on_nth_tick`), `events_wiring` (jobs' hook fields, `on_object_destroyed`, the tower events, path results), `events_gui` (window events, joining and leaving players), `events_combat` (`on_entity_died`, `on_entity_damaged`, `on_post_entity_died`), `events_build` (build, mine, rotate and destroy events that feed goals), `events_world` (setting changes, research, surfaces, forces, the owner dying).
 - `settings.lua`: the map settings (below).
 - `data.lua`: the shortcut-bar button and the `ai-engineer-toggle` key (Ctrl+Shift+E, rebindable) that open and close the chat window, and the window's own sprites (`graphics/`: `size.png`, `log-lines.png`, `tasks.png`, `shortcut-x24/x56.png`).
 - `data-final-fixes.lua`: copies the game's Tips and Tricks into a `mod-data` prototype (`ai-engineer-tips`) for `scripts/ui/tips.lua`; final fixes so tips other mods add are included.
@@ -23,7 +24,7 @@ Implements the Factorio side of AI Engineer: second characters (several per owne
 
 During pairing, `bridge.pair` consumes a pending code, removes the owner's previous associations, registers the app, creates the first engineer if missing, and opens the chat. Codes expire after 36,000 ticks. When an engineer dies, its job/crafting references are canceled, the surface where it died is saved, and an event is emitted; its inventory remains in the corpse (`corpse.lua`). Every 120 ticks a respawn is attempted if the owner is connected, in any controller.
 
-## Event registration in `control.lua`
+## Event registration (`scripts/events/`)
 
 | Registration | Delegation or effect |
 | --- | --- |
