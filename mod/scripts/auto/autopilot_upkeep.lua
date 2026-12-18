@@ -1,0 +1,229 @@
+-- Keeping machines running: refuel and collect plates (maintenance), the boilers' fuel, stuck drills.
+
+local util = require("scripts.core.util")
+local goals = require("scripts.production.goals")
+local core = require("scripts.auto.autopilot_core")
+local survey = require("scripts.auto.autopilot_survey")
+local actions = require("scripts.auto.autopilot_actions")
+local REFUEL = core.REFUEL
+local LOW = core.LOW
+local FILL = core.FILL
+local COLLECT_AT = core.COLLECT_AT
+local CARRY_MAX = core.CARRY_MAX
+local COAL_RESERVE = core.COAL_RESERVE
+local state = core.state
+local tell = core.tell
+local fuel = survey.fuel
+local ore_under = survey.ore_under
+local insert = actions.insert
+local take = actions.take
+local route = actions.route
+local mine = actions.mine
+local get_coal = actions.get_coal
+local P = {}
+local M = P -- (replaced by the facade in init: its hooks are read at call time)
+
+-- Refueling and collecting
+
+-- Boilers burn coal far faster than drills and furnaces (one at full load takes about 27 a minute), so
+-- they're topped up sooner and fuller, or the power goes out between trips.
+local BOILER_LOW, BOILER_REFUEL, BOILER_FILL = 15, 30, 50
+local function low_at(b) return b.type == "boiler" and BOILER_LOW or LOW end
+local function refuel_at(b) return b.type == "boiler" and BOILER_REFUEL or REFUEL end
+local function fill_to(b) return b.type == "boiler" and BOILER_FILL or FILL end
+
+-- A job taking `fuel` off the backed-up feeder of one of the engineer's belt lines with fuel drills (belt_line.lua),
+-- off those feeder tiles alone (`belt_only`: never the line's own belt, the coal belt or anyone else's), at most
+-- `want` and what the line's own hand-fuelled burners (its ore drills, fuel drills and output inserters) lack of FILL,
+-- or nil. Asked only where the fuel would otherwise be mined by hand (get_coal's last branch, maintenance's mine).
+function P.feeder_fuel(rec, fuel, want)
+  local e = rec.entity
+  local s = e.surface
+  for _, goal in ipairs(goals.list(rec.id)) do
+    local B = goal.status ~= "CANCELLED" and goal.surface == s.name and goal.line and goal.line.fuel == fuel
+      and goal.block and goal.block.belt
+    local F = B and B.feeder
+    if F then
+      local short = 0
+      local function lack(p, type)
+        local x = s.find_entities_filtered{type = type, position = p, radius = 0.5, force = e.force}[1]
+        local fi = x and x.get_fuel_inventory()
+        if fi then short = short + math.max(0, FILL - fi.get_item_count(fuel)) end
+      end
+      for _, p in ipairs(B.drills) do lack(p, "mining-drill") end
+      for _, d in ipairs(F.drills) do lack(d.position, "mining-drill") end
+      for _, p in ipairs(B.outs) do lack(p, "inserter") end
+      local cap = math.min(want, short)
+      -- (Backed up: a tile with 3 or more on it, its lane all but full.)
+      local tiles = {}
+      for _, b in ipairs(cap > 0 and F.belts or {}) do
+        local belt = s.find_entities_filtered{type = "transport-belt", position = b.position, radius = 0.3, force = e.force}[1]
+        local n = belt and (belt.get_transport_line(1).get_item_count(fuel) + belt.get_transport_line(2).get_item_count(fuel)) or 0
+        if n >= 3 then tiles[#tiles + 1] = {belt = belt, n = n} end
+      end
+      local steps, got = {}, 0
+      for _, t in ipairs(tiles) do
+        if got < cap then
+          local n = math.min(t.n, cap - got)
+          steps[#steps + 1] = {action = "take", item = fuel, count = n, belt_only = true, x = t.belt.position.x, y = t.belt.position.y}
+          got = got + n
+        end
+      end
+      if #steps > 0 then
+        return {kind = "steps", args = {steps = steps}, describe = "taking " .. fuel .. " off the " .. goal.item .. " line's fuel feeder"}
+      end
+    end
+  end
+end
+
+-- A drill of the engineer's stopped because its output is full (status waiting_for_space_in_destination) and nothing takes it away: told once
+-- each, with what to do. One into a chest is emptied when its item is needed (from_drills, acquire); one dropping on the ground (nothing under its
+-- drop position) needs a chest there.
+function P.report_stuck_drills(rec)
+  local s = state(rec)
+  s.told_drills = s.told_drills or {}
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and entity.type == "mining-drill" and entity.status == defines.entity_status.waiting_for_space_in_destination
+        and not s.told_drills[entity.unit_number] then
+      local target = util.drill_target(entity)
+      local ore = ore_under(entity)
+      local at = serpent.line(util.pos(entity.position))
+      s.told_drills[entity.unit_number] = true
+      if target and target.type == "container" then
+        tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
+      elseif not target then
+        local d = entity.drop_position
+        tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: it drops " .. tostring(ore) .. " on the ground at " ..
+          serpent.line({x = math.floor(d.x * 10) / 10, y = math.floor(d.y * 10) / 10}) .. " with nowhere to go. Put a chest (or a furnace) there to keep it running.")
+      end
+    end
+  end
+end
+
+-- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
+local function maintenance(rec, w, refuel_only)
+  local e = rec.entity
+  if not refuel_only then M.report_stuck_drills(rec) end
+  -- This world's fuel: coal where the map makes it, else its own (Lignumis: peat).
+  local fuel_item = goals.fuel_item(e.surface, e.force)
+  local coal = e.get_item_count(fuel_item)
+  local todo = {}
+  local urgent = false
+  for _, b in ipairs(w.burners) do
+    if fuel(b) < low_at(b) then urgent = true; break end
+  end
+  -- A loop that went out (all its drills empty) restarts with one coal.
+  local dead, seen = {}, {}
+  for _, drill in ipairs(w.loop_drills) do
+    local partner = util.drill_target(drill)
+    if not seen[drill.unit_number] and partner and fuel(drill) == 0 and fuel(partner) == 0 then
+      dead[#dead + 1] = drill
+      seen[partner.unit_number] = true
+      urgent = true
+    end
+  end
+  if not urgent then rec.fuel_wait = nil end
+  if urgent then
+    -- Each machine burns what fits its burner: the world's fuel where it does, else reach.fuel_for (a
+    -- biolab: nutrients; Obsidiax's foundry: obsidian cubes), from what the engineer holds of it.
+    local spare = {[fuel_item] = coal}
+    local function fuel_of(b)
+      local burner = M.reach.burner(b.prototype)
+      if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then return fuel_item end
+      local f = M.reach.fuel_for(b.prototype, e.surface, e.force, M.search_center(rec))
+      if f and spare[f] == nil then spare[f] = e.get_item_count(f) end
+      return f
+    end
+    local world_dead = false
+    for _, drill in ipairs(dead) do
+      local f = fuel_of(drill)
+      if f == fuel_item then world_dead = true end
+      if f and spare[f] > 0 then todo[#todo + 1] = insert(drill, f, 1); spare[f] = spare[f] - 1 end
+    end
+    local low = {}
+    for _, b in ipairs(w.burners) do
+      local f = fuel(b)
+      if f < refuel_at(b) then low[#low + 1] = {entity = b, fuel = f, fill = fill_to(b)} end
+    end
+    -- Boilers first (everything electric stops without them), then the emptiest.
+    table.sort(low, function(a, b)
+      local ab, bb = a.entity.type == "boiler", b.entity.type == "boiler"
+      if ab ~= bb then return ab end
+      return a.fuel < b.fuel
+    end)
+    local need = 0
+    for _, l in ipairs(low) do
+      local f = fuel_of(l.entity)
+      -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
+      -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
+      local fi = f and l.entity.get_fuel_inventory()
+      if fi and not fi.can_insert({name = f, count = 1}) then f = nil end
+      -- (A fuel of another kind, Obsidiax's cubes of 50 MJ, is only topped up to a few.)
+      local fill = f and f ~= fuel_item and math.min(l.fill, M.OTHER_FILL) or l.fill
+      -- (A fuel only a hand machine of ours makes (Obsidiax's cubes): FUEL_RESERVE of it stays for that machine, which makes more;
+      -- another burner is given the rest, and one empty burner one even from the reserve.)
+      local available = f and spare[f] or 0
+      if f and f ~= fuel_item and not M.is_hand_machine(rec, l.entity) and M.hand_made(rec, f) then
+        available = math.max(spare[f] - M.FUEL_RESERVE, l.fuel < 1 and math.min(spare[f], 1) or 0)
+      end
+      local n = f and math.min(fill - l.fuel, available) or 0
+      if n > 0 then todo[#todo + 1] = insert(l.entity, f, n); spare[f] = spare[f] - n end
+      if f == fuel_item then need = need + l.fill - l.fuel end
+      l.other = f and f ~= fuel_item and spare[f] <= 0 and fill - l.fuel > 0 and f or nil
+    end
+    -- A machine low on a fuel the engineer holds none of and the world doesn't give (Obsidiax's cubes, which a foundry smelting
+    -- the bacteria makes beside the plates): got like any item, smelted by hand when that's the way (hand_smelt).
+    if #todo == 0 then
+      for _, l in ipairs(low) do
+        if l.other then
+          local action, why = M.nested(rec, function()
+            return M.get_items(rec, w, {{l.other, M.OTHER_FILL - l.fuel}}, "fuel for the " .. l.entity.name)
+          end, "fuel:" .. l.other)
+          if action then return action end
+          -- (Nothing to be had: said on the goals whose machines wait for it, goals.note_waiting.)
+          rec.fuel_wait = {text = "no " .. l.other .. " for the " .. l.entity.name .. (why and (": " .. why) or ""), tick = game.tick}
+        end
+      end
+    end
+    -- (Only the world's fuel is gathered here, as before; when every machine short of fuel burns something
+    -- else, that fuel is inserted when held.)
+    local only_other = #low + #dead > 0 and need == 0 and not world_dead
+    if #todo == 0 and not only_other then
+      -- (Not coal: a belt line's fuel feeder before mining by hand, as get_coal's last branch does.)
+      -- Mined only where something gives it: where the last of it is gone (Obsidiax's coal comes off wood-rock-trees, which don't grow
+      -- back), the mine job failed at once, again after each pause, and the refuelling went first every time: the goals starved for good.
+      local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
+        or M.outlet_productive(rec, fuel_item)
+      local action = reachable and (fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE)) or nil)
+        or M.feeder_fuel(rec, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
+        or M.from_chests(rec, w, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
+        or (reachable and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
+      if action then return action end
+      if not reachable and not state(rec).no_fuel_said then
+        state(rec).no_fuel_said = true
+        tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
+      end
+    end
+  end
+  -- Plates the engineer already holds plenty of stay in the furnaces (taken when something needs them):
+  -- a full inventory can't take coal, and then nothing gets refueled.
+  if not refuel_only and e.get_main_inventory().count_empty_stacks() >= 3 then
+    for _, furnace in ipairs(w.furnaces) do
+      local output = furnace.get_output_inventory()
+      local item = output and not output.is_empty() and output[1].valid_for_read and output[1].name
+      if item and output.get_item_count() >= COLLECT_AT and e.get_item_count(item) < CARRY_MAX then todo[#todo + 1] = take(furnace) end
+    end
+    for _, chest in ipairs(w.plate_chests) do
+      for _, plate in ipairs({"iron-plate", "copper-plate"}) do
+        local n = chest.get_item_count(plate)
+        if n >= COLLECT_AT and e.get_item_count(plate) < CARRY_MAX then todo[#todo + 1] = take(chest, plate, math.min(n, CARRY_MAX)) end
+      end
+    end
+  end
+  if #todo == 0 then return nil end
+  return route(rec, todo, urgent and "refueling machines" or "collecting plates")
+end
+
+function P.init(facade) M = facade end
+P.maintenance = maintenance
+return P
