@@ -1001,9 +1001,97 @@ local function path_threat(rec, job, path, dashing)
   end
 end
 
--- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when the path the
--- pathfinder gave isn't safe (`check`).
+-- Distance from `p` to the segment a-b.
+local function seg_dist(p, a, b)
+  local dx, dy = b.x - a.x, b.y - a.y
+  local len2 = dx * dx + dy * dy
+  local t = len2 > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) or 0
+  return util.distance(p, {x = a.x + dx * t, y = a.y + dy * t})
+end
+
+-- A waypoint that takes the way to `to` round the nests' and worms' reaches (each reach + 2 tiles + a margin) instead of through them:
+-- the nearest of the points abreast of a blocking one, on either side, whose two legs (here to it, it to `to`) keep clear of every reach
+-- the engineer isn't already inside; nil when no such point exists (then the way is refused as before). The pathfinder only avoids
+-- terrain, so this is what routes it round a worm's circle.
+-- (How far out, in reaches: abreast of the nest at once is no way round - the legs cut the circle - so farther out until both legs clear.)
+local DETOUR_MARGINS = {1.0, 1.3, 1.7, 2.2, 3.0}
+local DETOUR_PAD = 6
+local function detour_via(rec, job, to, dashing)
+  local e = rec.entity
+  local mine = {}
+  for _, t in ipairs(dashing and job.group or {}) do if t.valid then mine[t.unit_number] = true end end
+  local from = e.position
+  local circles = {}
+  for _, t in ipairs(targets(e, from, util.distance(from, to) + 60)) do
+    if not mine[t.unit_number] then
+      local c = {x = t.position.x, y = t.position.y, r = reach_of(t) + 2}
+      if util.distance(from, c) > c.r then circles[#circles + 1] = c end
+    end
+  end
+  local function clear_of(a, b, margin)
+    for _, c in ipairs(circles) do if seg_dist(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
+    return true
+  end
+  local dx, dy = to.x - from.x, to.y - from.y
+  local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+  local px, py = -dy / len, dx / len
+  local best, best_len
+  for _, margin in ipairs(DETOUR_MARGINS) do
+    for _, c in ipairs(circles) do
+      if seg_dist(c, from, to) < c.r then
+        for _, side in ipairs({1, -1}) do
+          local off = c.r * margin + DETOUR_PAD
+          local v = {x = c.x + px * side * off, y = c.y + py * side * off}
+          local inside = false
+          for _, o in ipairs(circles) do if util.distance(v, o) < o.r then inside = true end end
+          if not inside and clear_of(from, v, margin) and clear_of(v, to, margin) then
+            local total = util.distance(from, v) + util.distance(v, to)
+            if not best_len or total < best_len then best, best_len = v, total end
+          end
+        end
+      end
+    end
+    if best then return best end
+  end
+end
+M.detour_via = detour_via
+
+local DETOURS = 6
+
+local walk_raw
+-- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
+-- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
+-- when there is no way round.
 local function walk(rec, job, to, check, dashing, radius, loose)
+  local d = job.detour
+  if d and util.distance(d.to, to) > 2 then d, job.detour = nil, nil end
+  if d then
+    if util.distance(rec.entity.position, d.via) < 4 then
+      job.detour, job.current = nil, nil
+      engineer.halt(rec)
+      return false
+    end
+    local ok, why = walk_raw(rec, job, d.via, check, dashing, 3, loose)
+    if ok then job.detour = nil; return false end
+    if not why then return false end
+    job.detour = nil
+    return false, why
+  end
+  local ok, why = walk_raw(rec, job, to, check, dashing, radius, loose)
+  if why and (job.detours or 0) < DETOURS then
+    local via = detour_via(rec, job, to, dashing)
+    if via then
+      job.detours = (job.detours or 0) + 1
+      job.detour = {via = via, to = {x = to.x, y = to.y}}
+      job.current = nil
+      return false
+    end
+  end
+  return ok, why
+end
+
+-- (The plain walk under it.)
+function walk_raw(rec, job, to, check, dashing, radius, loose)
   local sub = job.current
   if not sub or util.distance(sub.target, to) > 2 then sub = {target = {x = to.x, y = to.y}, radius = radius or 2, loose = loose}; job.current = sub end
   if jobs.kinds.walk.tick(rec, sub) then job.current = nil; engineer.halt(rec); return true end

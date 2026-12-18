@@ -6737,6 +6737,20 @@ async fn combatfix(server: &Server) -> R<()> {
     server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
     server.lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end rcon.print(1)").await?;
 
+    // 3c. A way past a worm: the walk is taken round its reach by a waypoint, not refused.
+    let via = modl(server, "local r=storage.engineers[0] local e=r.entity e.teleport({0,0}) local s=game.surfaces[1] local w=s.create_entity{name='big-worm-turret',position={50,3},force='enemy'} local v=mod('clear').detour_via(r, {}, {x=100,y=0}, false) local reach=math.max(w.prototype.attack_parameters.range,16)+2 if not v then rcon.print('none') else rcon.print(string.format('%.0f %.0f %.0f', v.x, v.y, (math.sqrt((v.x-50)^2+(v.y-3)^2)-reach))) end w.destroy()").await?;
+    println!("combatfix detour round a worm: {via}");
+    check!(
+        "defense/combatfix",
+        via.trim() != "none"
+            && via
+                .split_whitespace()
+                .nth(2)
+                .and_then(|x| x.parse::<f64>().ok())
+                .is_some_and(|m| m >= 5.0),
+        "a waypoint outside the worm's reach (plus a margin) takes the way round it: {via}"
+    );
+
     // 4. A narrow-arc turret with diagonal directions faces a diagonal threat: the nearest of its 16 directions, not of the 4.
     let facing = modl(server, "local U=mod('util') local p=prototypes.entity['narrow-gun-turret'] rcon.print(U.direction_count(p)..' '..U.facing(p,10,-10)..' '..U.facing(p,10,-4)..' '..U.facing(prototypes.entity['gun-turret'],10,-8))").await?;
     println!("combatfix facing (count, NE, ENE-ish, a 4-way turret): {facing}");
