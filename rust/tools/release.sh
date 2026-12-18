@@ -78,9 +78,9 @@ if not bins or bad:
 print(f"{len(bins)} binaries embed {sys.argv[1]}")
 EOF
 
-# What people download: the AppImage, the Linux and Windows bundles, the mod zip, and their SHA-256 sums.
-ASSETS=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage rust/dist/ai-engineer-"$VERSION"-*.tar.gz
-        rust/dist/ai-engineer-"$VERSION"-*.zip "$MODZIP")
+# What people download: the AppImage (Linux; `cli` runs the console), the Windows bundle, the mod zip, and their SHA-256
+# sums. The Linux tar.gz stays a local build product.
+ASSETS=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage rust/dist/ai-engineer-"$VERSION"-*windows*.zip "$MODZIP")
 for a in "${ASSETS[@]}"; do [[ -f "$a" ]] || { echo "missing $a" >&2; exit 1; }; done
 SUMS="rust/dist/SHA256SUMS.txt"
 for a in "${ASSETS[@]}"; do (cd "$(dirname "$a")" && sha256sum "$(basename "$a")"); done > "$SUMS"

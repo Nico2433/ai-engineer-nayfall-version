@@ -57,7 +57,7 @@ The portal key is read from `~/.config/factorio-mod-portal.key` (`PORTAL_KEY_FIL
 *Upload Mods*). It is never printed or put on a command line. Without `MINISIGN_KEY` the release is unsigned: it downloads and installs
 by hand, but the app's updater refuses it.
 
-The release page carries what people download: the AppImage, the Linux tar.gz, the Windows zip, the mod zip and `SHA256SUMS.txt`. The updater's files (each target's manifest, its `.minisig` and the files it names) are added only when the release is signed, since an unsigned build's updater refuses them.
+The release page carries what people download: the AppImage (Linux), the Windows zip, the mod zip and `SHA256SUMS.txt` (the Linux tar.gz isn't published). The updater's files (each target's manifest, its `.minisig` and the files it names) are added only when the release is signed, since an unsigned build's updater refuses them.
 
 By hand, the rules are:
 Create release `v<version>` in `Nico2433/ai-engineer-nayfall-version` and attach **every file of `rust/dist/release/`**: the manifest and its

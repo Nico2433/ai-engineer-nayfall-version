@@ -6,7 +6,7 @@ Mods can't reach the internet, so a helper app on your computer connects the gam
 
 ## Install
 
-1. Download the app from [the fork's releases](https://github.com/Nico2433/ai-engineer-nayfall-version/releases) (Linux AppImage or tar.gz, Windows zip). It isn't signed.
+1. Download the app from [the fork's releases](https://github.com/Nico2433/ai-engineer-nayfall-version/releases) (Linux AppImage, Windows zip). It isn't signed.
 2. Install the mod from the app (Settings → Factorio mod, or `ai-engineer mod install`); it carries the matching version.
 3. Choose your model in the app's setup, and let it turn on RCON (close Factorio first).
 4. Host a multiplayer game (a private one is fine) and type `/ai-pair <code>` with the code the app shows.

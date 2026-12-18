@@ -28,7 +28,7 @@ The mod is called `ai-engineer-nayfall` ("AI Engineer (Nayfall version)") so it 
 ## Install
 
 1. **Download the app** for your system from this fork's [releases](https://github.com/Nico2433/ai-engineer-nayfall-version/releases):
-   - **Linux:** `AI-Engineer-<version>-x86_64.AppImage` (make it executable and run it), or the `.tar.gz` bundle.
+   - **Linux:** `AI-Engineer-<version>-x86_64.AppImage` (make it executable and run it). It holds both the window and the console (`./AI-Engineer-<version>-x86_64.AppImage cli ...`).
    - **Windows:** the `.zip` bundle; unzip it and run `ai-engineer-desktop.exe` (the window) or `ai-engineer.exe` (the console). It isn't signed, so SmartScreen may warn you: "More info" → "Run anyway". The Windows build is cross-compiled and hasn't been tried on a real Windows machine yet.
    - **macOS:** no build is published. You can build it from source (below); it hasn't been tested there.
 2. **Install the mod** from the app: Settings → Factorio mod, or `ai-engineer mod install` (with the AppImage: `./AI-Engineer-<version>-x86_64.AppImage cli mod install`). It writes the mod into Factorio's mods folder (`%APPDATA%\Factorio\mods`, `~/.factorio/mods`, or Steam's Flatpak folder), removes any other copy of `ai-engineer-nayfall`, enables it and disables the original `ai-engineer` if it was enabled (it is never deleted). Other mods are never touched. `FACTORIO_MODS` points it at another folder (a portable install, a custom `write-data`).
