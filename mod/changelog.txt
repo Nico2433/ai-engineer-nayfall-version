@@ -1,8 +1,7 @@
 ---------------------------------------------------------------------------------------------------
-Version: 0.2.77
+Version: 0.2.78
 Date: 18. 12. 2026
   Changes:
-    - Chests: the owner's own pings of the last five minutes count as sources too, not only those of the current request ("arm from that chest" said after the ping); arm says which chests/places it looked at when it takes nothing. Only arm, clear, the kit, vehicles and artillery look back, and only when the request has no ping of its own (never an insert or give); a ping names the chests within 4 tiles and the groups touching them.
     - Internal: `knowledge/world.lua` is a facade over `world_facts`, `world_profile`, `world_text` and `world_cache` (same functions, same texts and cache keys).
     - One list of a `steps` job's actions: `catalog.STEP_ACTIONS`; the job kind map and the tool's refusal text derive from it (names the model sees and stored kind names unchanged).
     - The window's captions and tooltips, the status light, the tasks panel's titles and buttons, the pairing, new-chat, autopilot and rename messages and the camera/timelapse notices are locale keys (`[ai-engineer-gui]`, `[ai-engineer-chat]`, `[ai-engineer-director]`) with the same English wording; `cargo xtask check` fails on a literal caption or tooltip in `ui/gui_*.lua` or a locale key missing from locale.cfg.
@@ -10,6 +9,11 @@ Date: 18. 12. 2026
     - The engineer acts through the game's own actions: every scripted building (place, fast replace, fortify's and clear's turrets and walls, a rod, turrets put down in a fight) goes through one helper (`job/build_site.lua`) that keeps the held stack's quality (in the entity and out of the inventory) and runs the build hooks (`rec.built`, `on_placed`, `compat.built`, research triggers) the turrets and walls skipped; capsules are thrown and healing items used with `LuaItemStack.use_capsule` (probed on a character without a player); trees and rocks in a building's way are mined by the character in real time instead of instantly plus a made-up wait; arrival checks use `can_reach_entity`; a clear's ammo split and equipment fuel move real stacks (part-used magazines and quality kept).
     - Results say what was done by script: `by_script` on `place`, `build_ghosts`, a `walk_to` that teleported when stuck (`teleported`: from, to, distance), clear's turrets, and the first observe's `start_kit`.
     - Chests: the owner's own pings of the last five minutes count as sources too, not only those of the current request ("arm from that chest" said after the ping); arm says which chests/places it looked at when it takes nothing.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.77
+Date: 18. 12. 2026
+  Changes:
+    - Chests: the owner's own pings of the last five minutes count as sources too, not only those of the current request ("arm from that chest" said after the ping); arm says which chests/places it looked at when it takes nothing. Only arm, clear, the kit, vehicles and artillery look back, and only when the request has no ping of its own (never an insert or give); a ping names the chests within 4 tiles and the groups touching them.
     - Fixed: a mod's scripted explosion made with an enemy force and no attacker (a crash-ship at the start) no longer counts as an attack (no base_attacked, no urgent fortify, no evade): damage and deaths count only with an enemy attacker as the cause (read by what it is) or an enemy military entity within 40 tiles (defense.real_attack).
     - Chests: a ping names the owner's chests within 4 tiles of it and the whole group each one touches (containers touching one another, at most 64 and 16 tiles away); a kit chest in memory brings its group too; arm and clear say which chests they draw from (`from_chests`).
     - clear's fetch is sized to the job (`fetched_for_the_job` says what and why): gun ammo for the nests', worms' and units' health after their resistances (margin 1.75), turrets and turret ammo as the creep plan counts them, repair packs for the damage the turrets are expected to take, capsules by the units, robots by the health; capped by what the chests hold and the pack's room. arm sizes the same way when nests are near where it arms for. Turrets left standing when a clear ends are said (`left_behind`).
