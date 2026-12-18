@@ -121,7 +121,7 @@ function M.direct_tick(rec, job, holder, target)
       local found, target_entity = pcall(container_at, rec, rec.starter.order.args)
       destination = found and target_entity or chest -- No destination: no withdrawal.
     end
-    if ok and arrived and util.distance(e.position, chest.position) <= e.reach_distance
+    if ok and arrived and e.can_reach_entity(chest)
         and (not destination or destination.valid) and direct_ok(rec, chest, destination)
         and (not job.making or markable(chest, d.item) >= need) then
       local taken = take_out(e, chest, d.item, math.min(need, markable(chest, d.item)), "normal")

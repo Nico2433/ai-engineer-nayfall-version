@@ -133,7 +133,7 @@ function M.give_tick(rec, job)
     local goal = job.walk and job.walk.target
     if not goal or util.distance(goal, character.position) > 3 then goal = character.position end
     if not approach(rec, job, goal, 3) then return nil end
-    if util.distance(e.position, character.position) > e.reach_distance then return nil end
+    if not e.can_reach_entity(character) then return nil end -- (the engine's own reach, not a radius)
     local have = e.get_item_count(job.item)
     local count = math.min(job.count or have, have)
     if count == 0 then util.fail("No " .. job.item .. " in inventory") end

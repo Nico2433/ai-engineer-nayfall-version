@@ -17,7 +17,7 @@ local P = {}
 function M.grab_corpse(rec)
   local c, e = rec.corpse, rec.entity
   if not (c and c.entity and c.entity.valid and e and e.valid) or c.entity.surface ~= e.surface then return nil end
-  if util.distance(e.position, c.entity.position) > e.reach_distance - 0.5 then return nil end
+  if not e.can_reach_entity(c.entity) then return nil end
   local before = e.get_main_inventory().get_item_count()
   if not e.mine_entity(c.entity, true) then return nil end
   rec.corpse = nil
