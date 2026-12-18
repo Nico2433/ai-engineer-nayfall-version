@@ -432,18 +432,11 @@ end
 -- a shot (kit roles, target priority, the nest estimate, turret ammo) uses it.
 -- (Prototype-only, rebuilt on load: an ammo item's category name, or false.)
 local ammo_category_of = {}
--- (The force's research bonuses, read once a tick per force, category and turret: the same answer all that tick, on every peer.)
-local bonus_memo = {tick = -1}
+-- (The force's research bonuses are read on every call: a script or a research can change them within a tick, and a memo would
+-- answer the old value for the rest of that tick.)
 local function bonuses(force, category, turret_name)
-  if bonus_memo.tick ~= game.tick then bonus_memo = {tick = game.tick} end
-  local key = force.index .. "|" .. (category or "") .. "|" .. (turret_name or "")
-  local b = bonus_memo[key]
-  if not b then
-    b = {damage = category and force.get_ammo_damage_modifier(category) or 0, speed = category and force.get_gun_speed_modifier(category) or 0,
-      turret = turret_name and force.get_turret_attack_modifier(turret_name) or nil}
-    bonus_memo[key] = b
-  end
-  return b
+  return {damage = category and force.get_ammo_damage_modifier(category) or 0, speed = category and force.get_gun_speed_modifier(category) or 0,
+    turret = turret_name and force.get_turret_attack_modifier(turret_name) or nil}
 end
 function M.shot_stats(force, ap, ammo_name, turret_name)
   local category
