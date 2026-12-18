@@ -94,11 +94,17 @@ end
 
 -- Fills the tasks panel: `v` from bridge.tasks_view (now, paused, tasks, goals). A guest's (`readonly`) has
 -- no buttons: the queue and goals are the owner's to change.
+-- (Per player, rebuilt on load: the pane and the view it shows. Nothing changed since: the panel isn't built again.)
+local drawn = {}
 function M.show_tasks(player, v, readonly)
   local frame = panel(player)
   if not frame then return end
   local button = readonly and function() end or button
   local pane = frame.body.side.tasks
+  local key = (readonly and "r" or "w") .. serpent.line(v, {comment = false, nocode = true})
+  local last = drawn[player.index]
+  if last and last.key == key and last.pane and last.pane.valid and last.pane == pane and #pane.children > 0 then return end
+  drawn[player.index] = {key = key, pane = pane}
   pane.clear()
 
   section(pane, "Now")

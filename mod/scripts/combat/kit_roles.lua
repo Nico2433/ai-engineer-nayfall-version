@@ -162,9 +162,10 @@ local function gun_info(e, g, has, count)
     end
   end
   if area_best then best, best_rounds = area_best, area_rounds end
+  local shot = best and threat.shot_stats(e.force, ap, best)
   return {name = g, range = ap.range or 0, area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
     line = best and threat.ammo(best).line or false, enough = (best_rounds or 0) >= ENOUGH_ROUNDS,
-    dps = (best_sum or 0) * (best and threat.shot_stats(e.force, ap, best).mult or 1) * (best and threat.shot_stats(e.force, ap, best).rate or 1)}
+    dps = (best_sum or 0) * (shot and shot.mult or 1) * (shot and shot.rate or 1)}
 end
 
 ---------------------------------------------------------------------------

@@ -107,16 +107,24 @@ end
 -- `M.cold_budget` ({left = n}, set by a caller that answers over several calls): how many wide searches this call may still make;
 -- past it a search raises M.YIELD instead (pcall it): what was found is kept, so the next call goes on from there.
 M.YIELD = {}
+-- Expired answers are dropped so the table stays small: at most once per SWEEP_EVERY ticks (the marker `.swept` sits in the table; a read
+-- checks `till` itself, so a late sweep never changes an answer).
+local SWEEP_EVERY = 300
+local function sweep(seen)
+  if seen.swept and game.tick - seen.swept < SWEEP_EVERY then return end
+  seen.swept = game.tick
+  for old, v in pairs(seen) do
+    if type(v) == "table" and game.tick >= v.till then seen[old] = nil end
+  end
+end
+
 local function seen_near(surface, key, center, count)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
   local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
   local hit = seen[k]
   if hit and game.tick < hit.till then return hit.found end
-  -- (Expired answers are dropped as new ones come in, so the table stays small.)
-  for old, v in pairs(seen) do
-    if game.tick >= v.till then seen[old] = nil end
-  end
+  sweep(seen)
   local budget = M.cold_budget
   if budget then
     if budget.left <= 0 then error(M.YIELD, 0) end
@@ -137,9 +145,7 @@ function M.count_near(surface, key, names, center, limit)
   local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
   local hit = seen[k]
   if hit and game.tick < hit.till and (hit.n < hit.limit or hit.limit >= limit) then return math.min(hit.n, limit) end
-  for old, v in pairs(seen) do
-    if game.tick >= v.till then seen[old] = nil end
-  end
+  sweep(seen)
   local budget = M.cold_budget
   if budget then
     if budget.left <= 0 then error(M.YIELD, 0) end

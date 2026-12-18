@@ -430,11 +430,31 @@ end
 -- modifier and the force's research on the ammo's category, plus the turret research when `turret_name` is a turret) and the shots a
 -- second (cooldown and the gun-speed research), the reach. The one place the research bonuses are read: everything that estimates
 -- a shot (kit roles, target priority, the nest estimate, turret ammo) uses it.
+-- (Prototype-only, rebuilt on load: an ammo item's category name, or false.)
+local ammo_category_of = {}
+-- (The force's research bonuses, read once a tick per force, category and turret: the same answer all that tick, on every peer.)
+local bonus_memo = {tick = -1}
+local function bonuses(force, category, turret_name)
+  if bonus_memo.tick ~= game.tick then bonus_memo = {tick = game.tick} end
+  local key = force.index .. "|" .. (category or "") .. "|" .. (turret_name or "")
+  local b = bonus_memo[key]
+  if not b then
+    b = {damage = category and force.get_ammo_damage_modifier(category) or 0, speed = category and force.get_gun_speed_modifier(category) or 0,
+      turret = turret_name and force.get_turret_attack_modifier(turret_name) or nil}
+    bonus_memo[key] = b
+  end
+  return b
+end
 function M.shot_stats(force, ap, ammo_name, turret_name)
   local category
   if ammo_name then
-    local ok, c = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
-    category = ok and c or nil
+    local known = ammo_category_of[ammo_name]
+    if known == nil then
+      local ok, c = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
+      known = ok and c or false
+      ammo_category_of[ammo_name] = known
+    end
+    category = known or nil
   end
   -- (An electric turret - laser, tesla - has no ammo item: its category is the one its attack names.)
   if not category and ap then
@@ -444,9 +464,10 @@ function M.shot_stats(force, ap, ammo_name, turret_name)
     end)
     category = ok and c or nil
   end
-  local mult = (ap and ap.damage_modifier or 1) * (1 + (category and force.get_ammo_damage_modifier(category) or 0))
-  if turret_name then mult = mult * (1 + force.get_turret_attack_modifier(turret_name)) end
-  local rate = 60 / math.max(ap and ap.cooldown or 60, 1) * (1 + (category and force.get_gun_speed_modifier(category) or 0))
+  local b = bonuses(force, category, turret_name)
+  local mult = (ap and ap.damage_modifier or 1) * (1 + b.damage)
+  if turret_name then mult = mult * (1 + b.turret) end
+  local rate = 60 / math.max(ap and ap.cooldown or 60, 1) * (1 + b.speed)
   return {mult = mult, rate = rate, range = ap and ap.range or 0, category = category}
 end
 

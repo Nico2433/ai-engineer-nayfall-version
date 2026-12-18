@@ -43,13 +43,15 @@ function M.ride_hit(vehicle, event)
     end
   end
 end
+-- (A named function, not a closure made per event: this runs for every hit in a base attack.)
+local function attack_params_of(cause) return cause.prototype.attack_parameters end
 function M.real_attack(entity, event)
   if not (entity and entity.valid and entity.force) then return false end
   local cause = event.cause
   if cause and cause.valid then
     local force = cause.force
     if not (force and entity.force.is_enemy(force)) then return false end
-    local ok, ap = pcall(function() return cause.prototype.attack_parameters end)
+    local ok, ap = pcall(attack_params_of, cause)
     local t = cause.type
     return (ok and ap ~= nil) or t == "unit-spawner" or t == "character" or t == "car" or t == "spider-vehicle" or t == "unit"
       or t == "spider-unit" or t == "segmented-unit" or t == "turret"
