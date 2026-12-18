@@ -328,10 +328,15 @@ fn cli_status(path: Option<&str>) -> Out {
     ok(lines.join("\n"))
 }
 
+const HELP_FLAGS: [&str; 3] = ["--help", "-h", "help"];
+const VERSION_FLAGS: [&str; 2] = ["--version", "-V"];
+
 /// `args` (after the program name) when it names a subcommand, else `None`.
 pub fn is_command(args: &[String]) -> bool {
     args.first().is_some_and(|a| {
-        COMMANDS.contains(&a.as_str())
+        HELP_FLAGS.contains(&a.as_str())
+            || VERSION_FLAGS.contains(&a.as_str())
+            || COMMANDS.contains(&a.as_str())
             || (crate::appcmd::COMMANDS.contains(&a.as_str()) && a != "run")
     })
 }
@@ -370,6 +375,8 @@ pub async fn run_with(
         ["pair", rest @ ..] => app::pair(rest, opts, hooks).await,
         ["stop"] => app::stop(opts, hooks),
         ["mod", rest @ ..] => app::mod_cmd(rest, hooks),
+        [h] if HELP_FLAGS.contains(h) => ok(usage()),
+        [v] if VERSION_FLAGS.contains(v) => ok(format!("ai-engineer {}", engineer_core::VERSION)),
         ["version"] => ok(format!("ai-engineer {}", engineer_core::VERSION)),
         _ => fail(usage()),
     }
@@ -644,5 +651,22 @@ pub(crate) mod tests {
         let out = fx.run(&["rcon", "check"], None);
         assert_eq!(out.code, 1);
         assert!(!out.text.contains("TEST-rcon"));
+    }
+
+    #[test]
+    fn help_and_version_flags_print_and_exit_zero_instead_of_starting_the_app() {
+        let fx = Fx::new("flags", None);
+        for flag in ["--help", "-h"] {
+            assert!(is_command(&[flag.to_string()]), "{flag}");
+            let out = fx.run(&[flag], None);
+            assert_eq!(out.code, 0, "{flag}");
+            assert!(out.text.starts_with("Usage:") && out.text.contains("ai-engineer update"));
+        }
+        for flag in ["--version", "-V"] {
+            assert!(is_command(&[flag.to_string()]), "{flag}");
+            let out = fx.run(&[flag], None);
+            assert_eq!(out.code, 0, "{flag}");
+            assert_eq!(out.text, format!("ai-engineer {}", engineer_core::VERSION));
+        }
     }
 }

@@ -43,6 +43,40 @@ fn current_user() -> Result<(Vec<u8>, String), String> {
     }
 }
 
+const SID_ADMINS: &str = "S-1-5-32-544";
+
+/// Whether this process runs with an elevated (administrator) token. Such a token makes new files and folders owned by
+/// BUILTIN\Administrators instead of the user.
+fn elevated() -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    // SAFETY: the token is opened for query and closed; TOKEN_ELEVATION is a plain u32 struct filled by the call.
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let mut e = TOKEN_ELEVATION::default();
+        let mut len = 0u32;
+        let got = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut e as *mut _ as *mut std::ffi::c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut len,
+        );
+        let _ = CloseHandle(token);
+        got.is_ok() && e.TokenIsElevated != 0
+    }
+}
+
+/// Who may own a private folder: the current user, or BUILTIN\Administrators when this process is elevated (an elevated
+/// admin token makes it the default owner of what it creates). The DACL is still checked to name only the user.
+pub fn owner_acceptable(owner: &str, user: &str, elevated: bool) -> bool {
+    owner == user || (elevated && owner == SID_ADMINS)
+}
+
 /// "D:P(A;OICI;FA;;;<user SID>)": a protected DACL (inheritance off) with one entry: allow the current user full access,
 /// to the folder and (inherited) to what is in it.
 fn user_sddl() -> std::io::Result<String> {
@@ -110,7 +144,7 @@ pub fn verify_owner_only(path: &Path) -> Result<(), String> {
         GetSecurityDescriptorControl, OWNER_SECURITY_INFORMATION, PSID, SE_DACL_PROTECTED,
     };
     use windows::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
-    let (user_buf, _) = current_user()?;
+    let (user_buf, user_text) = current_user()?;
     // SAFETY: user_buf holds a TOKEN_USER filled by GetTokenInformation and outlives every use of its SID.
     let user_sid = unsafe {
         (*(user_buf.as_ptr() as *const windows::Win32::Security::TOKEN_USER))
@@ -138,7 +172,9 @@ pub fn verify_owner_only(path: &Path) -> Result<(), String> {
             return Err("its owner and ACL can't be read".into());
         }
         let verdict = (|| -> Result<(), String> {
-            if EqualSid(owner, user_sid).is_err() {
+            if EqualSid(owner, user_sid).is_err()
+                && !owner_acceptable(&sid_to_string(owner)?, &user_text, elevated())
+            {
                 return Err("its owner isn't the current user".into());
             }
             let mut control = 0u16;
@@ -287,5 +323,29 @@ pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
             Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() => Ok(()),
             Err(e) => Err(io(e)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn administrators_own_it_only_for_an_elevated_process() {
+        let user = "S-1-5-21-1-2-3-1001";
+        assert!(owner_acceptable(user, user, false));
+        assert!(owner_acceptable(SID_ADMINS, user, true));
+        assert!(!owner_acceptable(SID_ADMINS, user, false));
+        assert!(!owner_acceptable("S-1-5-21-1-2-3-1002", user, true));
+        assert!(!owner_acceptable("S-1-5-18", user, true));
+    }
+
+    #[test]
+    fn a_folder_this_process_makes_passes_its_own_check_elevated_or_not() {
+        let d = std::env::temp_dir().join(format!("aie-winacl-{}", uuid::Uuid::new_v4().simple()));
+        create_private_dir(&d).unwrap();
+        let r = verify_owner_only(&d);
+        let _ = std::fs::remove_dir(&d);
+        r.unwrap();
     }
 }

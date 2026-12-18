@@ -16,6 +16,8 @@
 #       VM_QMP=<path>        QMP socket this run adds to the VM (default: a temporary folder)
 #       MEMORY_MAX=2G  JOBS=4   build limits (as package.sh)
 #       TEST_TIMEOUT=600     seconds one test exe may run in the guest
+#       TESTS=<regex>        run only the test binaries whose name matches (e.g. 'switch|runner')
+#       TEST_ARGS=<args>     extra arguments for every test exe (a test name filter, --nocapture)
 #       SKIP_BUILD=1         same as --skip-build: use what is already built
 set -euo pipefail
 
@@ -33,7 +35,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="$(mkdir -p "$2" && cd "$2" && pwd)"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
-    -h|--help) sed -n 2,19p "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n 2,21p "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -232,7 +234,7 @@ while read -r name; do
 \$d = 'C:\\aie-test'; \$name = '$name'
 \$env:RUST_BACKTRACE = '0'
 \$o = "\$d\\out\\\$name.out"; \$e = "\$d\\out\\\$name.err"
-\$p = Start-Process "\$d\\tests\\\$name.exe" -ArgumentList '--test-threads=1' -WorkingDirectory 'R:\\' -RedirectStandardOutput \$o -RedirectStandardError \$e -PassThru -WindowStyle Hidden
+\$p = Start-Process "\$d\\tests\\\$name.exe" -ArgumentList '--test-threads=1 ${TEST_ARGS:-}' -WorkingDirectory 'R:\\' -RedirectStandardOutput \$o -RedirectStandardError \$e -PassThru -WindowStyle Hidden
 \$null = \$p.Handle
 if (-not \$p.WaitForExit($TEST_TIMEOUT * 1000)) { \$p.Kill(); "TIMEOUT after $TEST_TIMEOUT s" }
 \$out = if (Test-Path \$o) { Get-Content \$o } else { @() }
@@ -242,7 +244,7 @@ if (-not \$p.WaitForExit($TEST_TIMEOUT * 1000)) { \$p.Kill(); "TIMEOUT after $TE
 if (\$i -ge 0) { \$out[\$i..([Math]::Min(\$i + 400, \$out.Count - 1))] }
 if (Test-Path \$e) { \$err = Get-Content \$e -TotalCount 20; if (\$err) { '[stderr]'; \$err } }
 PS
-done < "$WORK/tests.list"
+done < <(grep -E "${TESTS:-.}" "$WORK/tests.list")
 
 echo "== guest: collect full outputs"
 wrun 120 <<'PS' >/dev/null
