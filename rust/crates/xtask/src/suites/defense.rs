@@ -5676,6 +5676,26 @@ async fn target(server: &Server) -> R<()> {
             .is_some_and(|t| t.contains("kit chest")),
         "arm says it remembered the kit chest: {started}"
     );
+    // An owner's ping of an earlier request (the request moved on: pings after `request_since` are the new ones) still names the chests.
+    server
+        .mod_lua("storage.request_since={[0]=game.tick+600} storage.pings[0]={{x=20.6,y=40.9,surface=game.surfaces[1].name,tick=game.tick-3600,by='owner',index=0}} rcon.print(1)")
+        .await?;
+    let recalled = modl(server, "local r=storage.engineers[0] storage.pings[0][1].index=r.owner rcon.print(#mod('jobs').allowed_chests(r)..' '..#mod('marks').current(0))").await?;
+    println!("combatfix earlier ping: {recalled}");
+    check_eq!(
+        "defense/combatfix",
+        recalled.trim(),
+        "8 0",
+        "an earlier ping of the owner's names its chests (none in the current request): {recalled}"
+    );
+    let stale = modl(server, "local r=storage.engineers[0] storage.pings[0][1].tick=game.tick-20*3600 rcon.print(#mod('jobs').allowed_chests(r))").await?;
+    check_eq!(
+        "defense/combatfix",
+        stale.trim(),
+        "0",
+        "a ping older than five minutes doesn't: {stale}"
+    );
+    server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
     let kit = modl(server, "local m=mod('memory') local r=storage.engineers[0] local c=m.chest(r,'kit') rcon.print(tostring(c and c.valid))").await?;
     check!(
         "defense/target",

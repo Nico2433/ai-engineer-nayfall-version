@@ -179,6 +179,21 @@ function M.current(id)
   return out
 end
 
+-- The owner's own pings of the last RECALL ticks, newest first, whether or not they belong to the current request: "that chest" an owner
+-- names later still means the one they pointed at. Only the owner's (never another player's) and only ones still valid (M.still_ok).
+local RECALL = 5 * 60 * 60
+function M.recalled(rec)
+  local out = {}
+  local e = rec.entity
+  for _, p in ipairs((storage.pings or {})[rec.id] or {}) do
+    if p.index == rec.owner and game.tick - p.tick <= RECALL and still_ok(rec, e, p) then
+      out[#out + 1] = {x = p.x, y = p.y, surface = p.surface, tick = p.tick, by = p.by, index = p.index}
+    end
+  end
+  table.sort(out, function(a, b) return a.tick > b.tick end)
+  return out
+end
+
 -- A player forgotten: their pings go, and the pings kept for their engineers (control.lua's on_player_removed).
 function M.player_removed(index)
   for id, list in pairs(storage.pings or {}) do

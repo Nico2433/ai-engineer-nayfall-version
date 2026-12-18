@@ -2629,7 +2629,20 @@ end
 function M.arm_up(rec, args)
   local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
   local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
-  if #wants == 0 and #swap == 0 then return equip_all(rec, args) end
+  if #wants == 0 and #swap == 0 then
+    local result = equip_all(rec, args)
+    -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
+    local looked = {}
+    local spots = marks.current(rec.id)
+    for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end
+    local chests = jobs.allowed_chests(rec)
+    for _, c in ipairs(chests) do looked[#looked + 1] = c.name .. " at " .. serpent.line(util.pos(c.position)) .. ": nothing the loadout needs" end
+    if #chests == 0 then
+      for _, p in ipairs(spots) do looked[#looked + 1] = "(" .. util.pos(p).x .. ", " .. util.pos(p).y .. "): no chest of yours within 8 tiles" end
+    end
+    if #looked > 0 then result.chests_looked_at = looked end
+    return result
+  end
   local main = rec.entity.get_main_inventory()
   local steps, before, listed = {}, {}, {}
   -- (The building items go into their chest first, so the pack has room for the kit.)

@@ -12,7 +12,7 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 
 ## 2026-12-17: Chests the owner points at are always sources
 
-**Decision (owner).** The map setting *Take from the force's production* stays off by default, so the engineer doesn't empty the base's automated chests and belts. Chests the owner points at for a request are usable whatever the setting: those at a ping or a position named in the message (`[gps]`, `(x, y)`, `x,y`, within 4 tiles), and the chests in the engineer's memory by role. One rule, `jobs.allowed_chests`, serves `insert`, `give`, fuel, `arm`, `clear`, vehicles and artillery shells; a chest pinged in an earlier request no longer counts.
+**Decision (owner).** The map setting *Take from the force's production* stays off by default, so the engineer doesn't empty the base's automated chests and belts. Chests the owner points at for a request are usable whatever the setting: those at a ping or a position named in the message (`[gps]`, `(x, y)`, `x,y`, within 4 tiles), and the chests in the engineer's memory by role. One rule, `jobs.allowed_chests`, serves `insert`, `give`, fuel, `arm`, `clear`, vehicles and artillery shells; a chest pinged in an earlier request still counts for five minutes when the owner made the ping themself ("arm from that chest" said later), never another player's ping, and `arm` says which places and chests it looked at when it found nothing to take (amended 2026-12-18).
 
 **Revisit if** owners want a standing "my storage area" wider than memory's role chests.
 

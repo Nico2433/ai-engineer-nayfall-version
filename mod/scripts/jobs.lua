@@ -2051,7 +2051,7 @@ end
 -- The one source rule for what the engineer may take from containers when it needs an item (insert, give, fuel, and defense's arm fetch),
 -- besides its own buildings (which the setting's own tier already covers): the chests the owner gave a role in memory (kit,
 -- build, storage, ammo); and every container of the force within PING_CHEST_RADIUS of a spot the owner pinged in the current request
--- (marks.current), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
+-- (marks.current) or, the owner's own pings, in the last five minutes (marks.recalled), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
 -- base's production otherwise. `item`: only those holding it; `exclude`: a unit number left out. Nearest first.
 local PING_CHEST_RADIUS = 4
 -- A ping or a kit chest names the whole group of chests there: the containers touching one another (flood fill from the one nearest
@@ -2118,7 +2118,10 @@ function M.allowed_chests(rec, item, exclude)
       if role == "kit" then for _, g in ipairs(M.chest_group(c)) do add(g) end end
     end
   end
-  for _, p in ipairs(marks.current(rec.id)) do
+  -- The pings of this request and the owner's own of the last five minutes ("arm from that chest", said after the ping).
+  local spots = marks.current(rec.id)
+  for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end
+  for _, p in ipairs(spots) do
     if p.surface == surface.name then
       for _, c in ipairs(chests_at(surface, e.force, {x = p.x, y = p.y})) do add(c) end
     end
