@@ -192,8 +192,7 @@ local function vehicle_plan(rec, group, only)
         local main, own = e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo)
         for i = 1, #own do
           if own[i].valid_for_read and own[i].count > 1 and main.get_item_count(own[i].name) == 0 then
-            main.insert{name = own[i].name, count = math.floor(own[i].count / 2), quality = own[i].quality}
-            own[i].count = own[i].count - math.floor(own[i].count / 2)
+            util.move_stack(own[i], main, math.floor(own[i].count / 2)) -- (a part-used magazine, spoilage and quality go with it)
           end
         end
         defense.fill_vehicle(rec, v, enemies)

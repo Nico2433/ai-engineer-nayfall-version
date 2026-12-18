@@ -1,5 +1,6 @@
 -- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
 
@@ -392,8 +393,8 @@ local function refuel(grid, inv)
       local name = fuel_for(inv, b.fuel_categories)
       if name then
         local n = math.min(inv.get_item_count(name), 10)
-        local got = b.inventory.insert{name = name, count = n}
-        if got > 0 then inv.remove{name = name, count = got}; put[#put + 1] = name .. " x" .. got end
+        local got = util.move_items(inv, b.inventory, name, nil, n)
+        if got > 0 then put[#put + 1] = name .. " x" .. got end
       end
     end
   end
