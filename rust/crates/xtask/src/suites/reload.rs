@@ -1,0 +1,329 @@
+//! The load gate of a restructure: a save made by one git ref's mod (`RELOAD_REF`, default `main`) is loaded by the working tree's mod
+//! and run for 5,000 ticks. Nothing in the mod may raise an error, and what the owner would notice must be as the save had it.
+//!
+//! The save (made by the ref's `mod/`, taken from git as migration.rs does): an engineer in the middle of a queued walk, a goal in
+//! progress (its cells and columns still being searched for and placed), keep-busy on, a remembered chest and place, a ping, and a task
+//! queue. It is loaded with the same version number (no `on_configuration_changed`: this is the load of an unchanged release by new code).
+//!
+//! Compared (`snap` below, as serpent of each part, so a difference names its part): the engineers' identity (`id owner number name`),
+//! each one's `memory` (chests, vehicles, places, entries), `pings`, `keep_busy`, the goals' identity (`id item origin`) and the task
+//! queue's (`id title tool`). Right after the load every part must be equal. After the 5,000 ticks the parts the game legitimately
+//! advances are allowed to differ: tasks and goals may have finished (the remaining ones must be among the saved ones, with the same
+//! identity), pings may have been answered or aged (only compared right after the load); the engineers, their memory and keep-busy
+//! must still be the same. Everything else in `storage` (events, apps, caches, turn state, `rec.job`, `rec.auto`) moves with the game
+//! and is not compared.
+use super::util::PRELUDE;
+use crate::harness::{Session, with_session};
+use crate::server::{Server, StartOptions, private_dir, root};
+use crate::{R, check};
+use serde_json::json;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+const TICKS: i64 = 5000;
+const SPEED: f64 = 30.0;
+
+const FLAT: &str = concat!(
+    r#"local s=game.surfaces[1] s.peaceful_mode=true s.request_to_generate_chunks({0,0},4) s.force_generate_chunk_requests() "#,
+    r#"for _,e in pairs(s.find_entities_filtered{area={{-80,-80},{80,80}}}) do if e.type~="character" then e.destroy() end end "#,
+    r#"for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end "#,
+    r#"local t={} for x=-80,80 do for y=-80,80 do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) "#,
+    r#"local f=game.forces.player for _,n in pairs({'steam-power','electronics','automation-science-pack','automation','logistics'}) do f.technologies[n].researched=true end "#,
+    r#"f.chart(s,{{-96,-96},{96,96}}) rcon.print("ok")"#,
+);
+
+/// One line per compared part: `name<TAB>serpent`. LuaObjects become `name@x,y`; the walk is bounded and cycle-safe.
+const SNAP: &str = concat!(
+    "local seen = {} local function san(x, d) local t = type(x) ",
+    "if t == 'userdata' then local ok, s = pcall(function() return x.object_name .. ':' .. (x.valid and (x.name .. '@' .. x.position.x .. ',' .. x.position.y) or 'invalid') end) return ok and s or 'userdata' ",
+    "elseif t ~= 'table' then return x elseif d > 8 or seen[x] then return '<deep>' end ",
+    "seen[x] = true local o = {} for k, v in pairs(x) do o[type(k) == 'userdata' and 'userdata' or k] = san(v, d + 1) end seen[x] = nil return o end ",
+    "local function pick(list, fields) local o = {} for _, g in ipairs(list or {}) do local r = {} for _, f in ipairs(fields) do r[f] = g[f] end o[#o + 1] = r end return o end ",
+    "local function line(name, v) return name .. '\\t' .. serpent.line(san(v, 0), {sortkeys = true, comment = false, nocode = true}) end ",
+    "local out, eng, mem, goals, tasks = {}, {}, {}, {}, {} ",
+    "for k, r in pairs(storage.engineers) do local key = tostring(k) eng[key] = {id = r.id, owner = r.owner, number = r.number, name = r.name} mem[key] = r.memory ",
+    "local gk = r.id or k goals[key] = pick(((storage.goals or {})[gk] or {}).list, {'id', 'item', 'origin'}) ",
+    "tasks[key] = pick(((storage.tasks or {})[gk] or {}).list, {'id', 'title', 'tool'}) end ",
+    "out[#out + 1] = line('engineers', eng) out[#out + 1] = line('memory', mem) out[#out + 1] = line('pings', storage.pings or {}) ",
+    "out[#out + 1] = line('keep_busy', storage.keep_busy or {}) out[#out + 1] = line('goals', goals) out[#out + 1] = line('tasks', tasks) ",
+    "rcon.print(game.tick .. '\\n' .. table.concat(out, '\\n'))",
+);
+
+/// What a Factorio log says when a script died or a mod didn't load.
+const ERRORS: [&str; 5] = [
+    "Error while running event",
+    "stack traceback",
+    "non-recoverable error",
+    "Failed to load mod",
+    "Error when running interface function",
+];
+
+type Parts = BTreeMap<String, String>;
+
+async fn snap(server: &Server) -> R<(i64, Parts)> {
+    let text = server.mod_lua(&format!("{PRELUDE} {SNAP}")).await?;
+    let mut lines = text.lines();
+    let tick = lines
+        .next()
+        .and_then(|l| l.trim().parse::<i64>().ok())
+        .ok_or_else(|| {
+            format!(
+                "no tick in the snapshot: {}",
+                text.chars().take(300).collect::<String>()
+            )
+        })?;
+    let mut parts = Parts::new();
+    for l in lines {
+        let (k, v) = l
+            .split_once('\t')
+            .ok_or_else(|| format!("snapshot line: {l}"))?;
+        parts.insert(k.to_string(), v.to_string());
+    }
+    check!(
+        "reload/snap",
+        parts.len() == 6,
+        "six parts, got {}",
+        parts.len()
+    );
+    Ok((tick, parts))
+}
+
+async fn build(server: &Server, save: &std::path::Path) -> R<Parts> {
+    let app = server.game("reload-app");
+    server.lua("rcon.print(1)").await?;
+    server.lua(FLAT).await?;
+    app.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    server
+        .mod_lua(concat!(
+            "local rec = storage.engineers[0] local s = game.surfaces[1] ",
+            "for _, c in ipairs({{'wooden-chest', 10}, {'steel-chest', 14}}) do s.create_entity{name = c[1], position = {c[2] + 0.5, 0.5}, force = rec.entity.force} end ",
+            "for _, i in ipairs({{'iron-plate', 600}, {'copper-plate', 600}, {'wood', 40}}) do rec.entity.insert{name = i[1], count = i[2]} end rcon.print('ok')",
+        ))
+        .await?;
+    let ok = |what: &str, r: crate::game::ToolResult| -> R<()> {
+        check!("reload/build", r.ok, "{what}: {}", r.error);
+        Ok(())
+    };
+    ok(
+        "chest",
+        app.tool(
+            "memory",
+            json!({"action": "chest", "x": 10, "y": 0, "role": "storage"}),
+        )
+        .await?,
+    )?;
+    ok(
+        "chest",
+        app.tool(
+            "memory",
+            json!({"action": "chest", "x": 14, "y": 0, "role": "build"}),
+        )
+        .await?,
+    )?;
+    ok(
+        "place",
+        app.tool(
+            "memory",
+            json!({"action": "place", "name": "main base", "x": 30, "y": 5}),
+        )
+        .await?,
+    )?;
+    server
+        .command(&format!("/aie {}", json!({"op": "test_chat", "app": "reload-app", "index": 0, "name": "Owner", "text": "look [gps=3,4]"})))
+        .await?;
+    ok(
+        "goal",
+        app.tool(
+            "goal",
+            json!({"item": "electronic-circuit", "per_minute": 15}),
+        )
+        .await?,
+    )?;
+    for (x, y, title) in [(60, 0, "east"), (60, 40, "south east"), (0, 0, "home")] {
+        ok(
+            title,
+            app.tool(
+                "queue",
+                json!({"tool": "walk_to", "args": {"x": x, "y": y}, "title": title}),
+            )
+            .await?,
+        )?;
+    }
+    app.test_keep_busy(true).await?;
+    server.lua(&format!("game.speed={SPEED}")).await?;
+    server
+        .until("a task running and a goal in progress", 120.0, async || {
+            let r = server
+                .mod_lua("local r = storage.engineers[0] local g = ((storage.goals or {})[0] or {}).list or {} rcon.print(tostring(r.job ~= nil) .. ' ' .. #g)")
+                .await?;
+            Ok((r.trim().starts_with("true 1")).then_some(()))
+        })
+        .await?;
+    // Let the goal's search get going, then stop the clock so what is compared is what is saved.
+    server
+        .until("a few seconds of work", 60.0, async || {
+            let t = server.lua("rcon.print(game.tick)").await?;
+            Ok((crate::case::number(&t) > 900.0).then_some(()))
+        })
+        .await?;
+    server.lua("game.tick_paused = true rcon.print(1)").await?;
+    let (tick, parts) = snap(server).await?;
+    println!("reload: saved at tick {tick}");
+    for (k, v) in &parts {
+        println!("  {k}: {}", v.chars().take(160).collect::<String>());
+    }
+    check!(
+        "reload/build",
+        parts["tasks"].contains("walk_to"),
+        "the queue is in the save: {}",
+        parts["tasks"]
+    );
+    server.keep_save(save).await?;
+    Ok(parts)
+}
+
+fn differences(label: &str, before: &Parts, after: &Parts, only: &[&str]) -> Vec<String> {
+    only.iter()
+        .filter(|k| before.get(**k) != after.get(**k))
+        .map(|k| {
+            format!(
+                "{label}: {k} differs\n    saved:  {}\n    loaded: {}",
+                before[*k], after[*k]
+            )
+        })
+        .collect()
+}
+
+/// Every id in `now`'s `part` is one of `before`'s (a task or goal that finished is gone; none appears from nowhere).
+fn subset(before: &Parts, now: &Parts, part: &str) -> Option<String> {
+    let ids = |s: &str| -> Vec<String> {
+        s.split("id = ")
+            .skip(1)
+            .map(|r| r.split([',', '}']).next().unwrap_or("").to_string())
+            .collect()
+    };
+    let saved = ids(&before[part]);
+    ids(&now[part])
+        .into_iter()
+        .find(|i| !saved.contains(i))
+        .map(|i| {
+            format!(
+                "{part}: id {i} wasn't in the save\n    saved: {}\n    now:   {}",
+                before[part], now[part]
+            )
+        })
+}
+
+pub async fn run() -> R<()> {
+    let reference = std::env::var("RELOAD_REF")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "main".into());
+    let built: RefCell<Option<Parts>> = RefCell::new(None);
+    with_session("reload", async |s: &Session| {
+        let top = root();
+        let old_mod =
+            super::migration::old_mod_dir(&top, &private_dir(&[".local", "old-mod"])?, &reference)?;
+        let save = private_dir(&[".local"])?.join("reload-save.zip");
+        let mut o = StartOptions::port(34492);
+        o.mod_dir = Some(old_mod);
+        s.server(o, async |server: &Server| {
+            *built.borrow_mut() = Some(build(server, &save).await?);
+            Ok(())
+        })
+        .await?;
+        let saved = built.borrow().clone().expect("built");
+        let mut o = StartOptions::port(34494);
+        o.save = Some(save.clone());
+        let result = s
+            .server(o, async |server: &Server| {
+                check_load(server, &reference, &saved).await
+            })
+            .await;
+        let _ = std::fs::remove_file(&save);
+        result?;
+        println!(
+            "RELOAD TEST PASSED (save by {reference}, loaded by the working tree, {TICKS} ticks)"
+        );
+        Ok(())
+    })
+    .await
+}
+
+async fn check_load(server: &Server, reference: &str, saved: &Parts) -> R<()> {
+    let errors_in = |log: String| -> Vec<String> {
+        log.lines()
+            .filter(|l| ERRORS.iter().any(|e| l.contains(e)))
+            .map(str::to_string)
+            .collect()
+    };
+    server.lua("game.tick_paused = true rcon.print(1)").await?;
+    let (t0, loaded) = snap(server).await?;
+    println!("reload: loaded {reference}'s save at tick {t0}");
+    let all = [
+        "engineers",
+        "memory",
+        "pings",
+        "keep_busy",
+        "goals",
+        "tasks",
+    ];
+    let mut bad = differences("right after the load", saved, &loaded, &all);
+    // The engineer must be in the save and the mod must be the working tree's (its modules answer).
+    let live = server
+        .mod_lua(&format!(
+            "{PRELUDE} rcon.print(type(mod('jobs').tick) .. ' ' .. type(mod('tools').run))"
+        ))
+        .await?;
+    check!(
+        "reload/load",
+        live.trim() == "function function",
+        "the mod's modules answer: {live}"
+    );
+    server
+        .lua(&format!(
+            "game.speed={SPEED} game.tick_paused = false rcon.print(1)"
+        ))
+        .await?;
+    server
+        .until(&format!("{TICKS} ticks"), 240.0, async || {
+            let t = crate::case::number(&server.lua("rcon.print(game.tick)").await?) as i64;
+            Ok((t >= t0 + TICKS).then_some(()))
+        })
+        .await?;
+    server.lua("game.tick_paused = true rcon.print(1)").await?;
+    let (t1, after) = snap(server).await?;
+    println!("reload: ran to tick {t1}");
+    bad.extend(differences(
+        "after the run",
+        saved,
+        &after,
+        &["engineers", "memory", "keep_busy"],
+    ));
+    bad.extend(
+        ["tasks", "goals"]
+            .iter()
+            .filter_map(|p| subset(saved, &after, p)),
+    );
+    let errors = errors_in(server.log());
+    if !errors.is_empty() {
+        bad.push(format!(
+            "the game's log has {} error line(s):\n    {}",
+            errors.len(),
+            errors
+                .iter()
+                .take(8)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n    ")
+        ));
+    }
+    check!(
+        "reload",
+        bad.is_empty(),
+        "{} problem(s):\n  {}",
+        bad.len(),
+        bad.join("\n  ")
+    );
+    Ok(())
+}

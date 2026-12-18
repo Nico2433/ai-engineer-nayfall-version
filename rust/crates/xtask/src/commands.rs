@@ -33,6 +33,10 @@ pub const SUITES: &[Suite] = &[
     s("stash", ""),
     s("memory", ""),
     s("order", ""),
+    s(
+        "reload",
+        "git (RELOAD_REF, default main: its mod/ makes the save the working tree loads and runs 5,000 ticks)",
+    ),
     s("corpse", ""),
     s(
         "defense",
@@ -99,7 +103,7 @@ mod tests {
 
     #[test]
     fn every_listed_suite_runs_and_names_are_unique() {
-        assert_eq!(SUITES.len(), 31);
+        assert_eq!(SUITES.len(), 32);
         for s in SUITES {
             assert!(crate::suites::ported(s.name).is_some(), "{}", s.name);
         }

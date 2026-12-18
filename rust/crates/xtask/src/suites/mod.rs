@@ -27,6 +27,7 @@ pub mod outposts;
 pub mod planet_goals;
 pub mod planets;
 pub mod pollution;
+pub mod reload;
 pub mod roster;
 pub mod route;
 pub mod smelter;
@@ -70,6 +71,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "roster" => || Box::pin(roster::run()),
         "route" => || Box::pin(route::run()),
         "stash" => || Box::pin(stash::run()),
+        "reload" => || Box::pin(reload::run()),
         "memory" => || Box::pin(memory::run()),
         "tasks" => || Box::pin(tasks::run()),
         _ => return None,
