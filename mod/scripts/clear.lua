@@ -290,7 +290,7 @@ local function electric_note(rec, reach)
   end
   table.sort(names)
   local have = {}
-  for _, c in ipairs(jobs.allowed_chests(rec)) do
+  for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do
     for _, st in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do have[st.name] = true end
   end
   local out = {}
@@ -786,7 +786,7 @@ local function atomic_plan(rec, group)
   for i = 1, #slots do if slots[i].valid_for_read then held[#held + 1] = {name = slots[i].name, count = slots[i].count} end end
   -- Not in the pack: the chests it may take from (jobs.allowed_chests) - fetched only if this plan is the one chosen.
   local from_chest
-  for _, c in ipairs(jobs.allowed_chests(rec)) do
+  for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do
     for _, st in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
       local it = prototypes.item[st.name]
       if it.type == "ammo" and (threat.blast(st.name) or 0) > BIG_BLAST then

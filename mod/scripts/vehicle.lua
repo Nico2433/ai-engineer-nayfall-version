@@ -73,7 +73,7 @@ end
 -- fuel's categories and the guns' ammo categories, read from the prototypes.
 local function wanted_from_chests(rec, v)
   local e = rec.entity
-  local chests = jobs.allowed_chests(rec)
+  local chests = jobs.allowed_chests(rec, nil, nil, true)
   local out = {}
   if #chests == 0 then return out end
   local function best_in(accepts)
