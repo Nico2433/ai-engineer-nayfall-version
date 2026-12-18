@@ -2059,3 +2059,88 @@ async fn each_goal_just_added_is_refused_its_own_first_cancel() {
     t.run("[Your owner says] get plates going").await;
     assert_eq!(t.hooks.tool_names(), vec!["goal", "goal"]);
 }
+
+fn counted_tool(runs: &Rc<std::cell::Cell<usize>>) -> Box<dyn Fn(&str, &Value) -> ToolOutcome> {
+    let runs = runs.clone();
+    Box::new(move |_, _| {
+        runs.set(runs.get() + 1);
+        Ok(ToolResult::Ok(json!({})))
+    })
+}
+
+fn tool_ids(history: &[Value], role: &str, kind: &str, key: &str) -> Vec<Value> {
+    history
+        .iter()
+        .filter(|m| m["role"] == role)
+        .flat_map(|m| m["content"].as_array().cloned().unwrap_or_default())
+        .filter(|b| b["type"] == kind)
+        .map(|b| b[key].clone())
+        .collect()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn three_hundred_identical_calls_in_a_cut_off_reply_run_once_and_leave_a_short_history() {
+    let calls: Vec<Value> = (0..300)
+        .map(|i| call(&format!("t{i}"), "mine", json!({"name": "coal"})))
+        .collect();
+    let t = local(
+        vec![
+            reply("max_tokens", calls),
+            reply("end_turn", vec![text("Done.")]),
+        ],
+        "qwen3.5:9b",
+    );
+    let runs = Rc::new(std::cell::Cell::new(0));
+    *t.hooks.handler.borrow_mut() = counted_tool(&runs);
+    t.run("[Your owner says] get coal").await;
+    assert_eq!(runs.get(), 1);
+    let h = t.agent.history();
+    let uses = tool_ids(&h, "assistant", "tool_use", "id");
+    assert_eq!(uses, vec![json!("t0")]);
+    assert_eq!(tool_ids(&h, "user", "tool_result", "tool_use_id"), uses);
+    assert!(
+        h.iter()
+            .any(|m| m["content"].to_string().contains("were ignored"))
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn only_the_last_block_of_a_cut_off_reply_is_cut_off() {
+    let t = local(
+        vec![
+            reply(
+                "max_tokens",
+                vec![
+                    call("a", "find", json!({"name": "coal"})),
+                    call("b", "find", json!({"name": "iron-ore"})),
+                    call("c", "find", json!({"name": "stone"})),
+                ],
+            ),
+            reply("end_turn", vec![text("Done.")]),
+        ],
+        "qwen3.5:9b",
+    );
+    let runs = Rc::new(std::cell::Cell::new(0));
+    *t.hooks.handler.borrow_mut() = counted_tool(&runs);
+    t.run("[Your owner says] get coal").await;
+    assert_eq!(runs.get(), 2);
+    let h = t.agent.history();
+    let results: Vec<&Value> = h
+        .iter()
+        .flat_map(|m| m["content"].as_array().into_iter().flatten())
+        .filter(|b| b["type"] == "tool_result")
+        .collect();
+    assert_eq!(results.len(), 3);
+    assert!(results[0]["is_error"].is_null() && results[1]["is_error"].is_null());
+    assert!(results[2]["content"].as_str().unwrap().contains("cut off"));
+}
+
+#[test]
+fn limit_tool_calls_keeps_distinct_calls_up_to_the_cap() {
+    let c: Vec<Value> = (0..12)
+        .map(|i| call(&format!("t{i}"), "mine", json!({"n": i % 10})))
+        .collect();
+    let (kept, dropped) = limit_tool_calls(&c, Some(8));
+    assert_eq!((kept.len(), dropped), (8, 4));
+    assert_eq!(limit_tool_calls(&c, None).1, 2);
+}

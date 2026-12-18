@@ -194,6 +194,8 @@ pub struct TurnRecord {
 pub const MIN_ROOM: i64 = 4000;
 /// Conversation size (input tokens) at which the API summarizes it.
 pub const COMPACT_AT: i64 = 80_000;
+/// Tool calls kept from one reply of a local model.
+const MAX_TOOL_CALLS: usize = 8;
 const MAX_SAME_CALLS: usize = 2;
 pub const MAX_SAME_FAILURES: usize = 3;
 const MAX_NUDGES: usize = 3;
@@ -314,6 +316,31 @@ pub fn without_reasoning(content: &[Value]) -> Vec<Value> {
             }
         })
         .collect()
+}
+
+/// The reply's content without its repeated tool calls (same name and input) and, with a cap, those past the first `cap`
+/// distinct ones; how many were dropped. A dropped call is never stored, so every kept tool_use still gets its result.
+pub fn limit_tool_calls(content: &[Value], cap: Option<usize>) -> (Vec<Value>, usize) {
+    let mut seen = HashSet::new();
+    let mut dropped = 0;
+    let kept = content
+        .iter()
+        .filter(|b| {
+            if b["type"] != "tool_use" {
+                return true;
+            }
+            let key = format!("{} {}", b["name"], b["input"]);
+            let keep = !seen.contains(&key) && cap.is_none_or(|c| seen.len() < c);
+            if keep {
+                seen.insert(key);
+            } else {
+                dropped += 1;
+            }
+            keep
+        })
+        .cloned()
+        .collect();
+    (kept, dropped)
 }
 
 /// Small local models can loop, repeating the same lines. Keep each paragraph once.
@@ -2099,6 +2126,20 @@ impl Agent {
                 return Ok(());
             }
             let content: Vec<Value> = message["content"].as_array().cloned().unwrap_or_default();
+            // Qwen3.5-9B sent ~290 identical calls in one reply: keep each distinct call once, and a few at most.
+            let cut_id = (message["stop_reason"] == "max_tokens")
+                .then(|| content.last().filter(|b| b["type"] == "tool_use"))
+                .flatten()
+                .map(|b| b["id"].clone());
+            let (content, ignored) = limit_tool_calls(&content, is_local.then_some(MAX_TOOL_CALLS));
+            let cut_id = cut_id.filter(|id| {
+                content
+                    .iter()
+                    .any(|b| b["type"] == "tool_use" && &b["id"] == id)
+            });
+            if ignored > 0 {
+                repeats += 1;
+            }
             // Appended whole and never edited: thinking, compaction and fallback blocks included.
             self.append(json!({"role": "assistant", "content": content}))
                 .map_err(other)?;
@@ -2432,7 +2473,7 @@ impl Agent {
                         continue;
                     }
                 }
-                let mut result = self.run_tool(block, &message, hooks, signal).await;
+                let mut result = self.run_tool(block, cut_id.as_ref(), hooks, signal).await;
                 // "Bring me 20 iron ore": small models mine it, get told to call give over 10, and go off adding goals
                 // instead. With the owner waiting for items, the give runs in its place.
                 let is_error = result
@@ -2453,7 +2494,9 @@ impl Agent {
                     let mut give_block = block.clone();
                     give_block["name"] = json!("give");
                     give_block["input"] = Value::Object(give_input);
-                    let give = self.run_tool(&give_block, &message, hooks, signal).await;
+                    let give = self
+                        .run_tool(&give_block, cut_id.as_ref(), hooks, signal)
+                        .await;
                     let give_text = match &give["content"] {
                         Value::String(s) => s.clone(),
                         other => js::stringify(other),
@@ -2626,6 +2669,9 @@ impl Agent {
                 };
                 results.push(json!({"type": "text", "text": format!("{label} {text}")}));
             }
+            if ignored > 0 {
+                results.push(json!({"type": "text", "text": format!("[App] {ignored} of your tool calls in that reply were ignored (repeats, or more than {MAX_TOOL_CALLS}): one job at a time, one call per step.")}));
+            }
             self.append(json!({"role": "user", "content": results}))
                 .map_err(other)?;
             // A started job ends the turn: the job's event wakes the AI.
@@ -2768,7 +2814,7 @@ impl Agent {
     async fn run_tool(
         &self,
         block: &Value,
-        message: &Value,
+        cut: Option<&Value>,
         hooks: &dyn Hooks,
         signal: &Signal,
     ) -> Value {
@@ -2778,7 +2824,7 @@ impl Agent {
         if signal.aborted() {
             return error("Stopped by your owner before this ran.".into());
         }
-        if message["stop_reason"] == "max_tokens" {
+        if cut == Some(id) {
             return error("Your tool call was cut off; try again with less text.".into());
         }
         if self.catalog.cheat_names.contains(name) && !self.cheats() {
