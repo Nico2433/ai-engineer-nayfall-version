@@ -909,7 +909,7 @@ do
   end
 
   -- One step of the ore lines' planning (s.lines_work), if it's under way.
-  function M.lines_step(rec)
+  function P.lines_step(rec)
     local work = state(rec).lines_work
     if not work or work.done then return end
     local stage = work.stage
@@ -925,7 +925,7 @@ do
   -- keeps out of it (planned_areas), so a goal's column may have taken its place meanwhile, or something
   -- got built on it. (Every stage keeps out of the goals' areas known when it started, so any overlap is
   -- one taken since.) Why not, or nil.
-  function M.lines_clash(rec, work)
+  function P.lines_clash(rec, work)
     local e, plan = rec.entity, work.plan
     local prof = helpers.create_profiler()
     local why
@@ -1097,7 +1097,7 @@ do
     return new, n_iron, n_copper
   end
 
-  function M.smelting_sample(rec)
+  function P.smelting_sample(rec)
     local s = state(rec)
     local plan = s.ore_plan
     if not (plan and plan.done and plan.layout) or s.growing or game.tick < (s.grow_sample_at or 0) then return end
@@ -1171,7 +1171,7 @@ do
   end
 
   -- The next job growing the smelting area, or nil (and why it waits).
-  function M.grow_smelting(rec, w, limited)
+  function P.grow_smelting(rec, w, limited)
     local s, e = state(rec), rec.entity
     local plan = s.ore_plan
     if not (plan and plan.done and plan.layout and plan.fields) then return nil end
