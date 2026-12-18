@@ -220,7 +220,9 @@ pub fn opencode(args: &[&str], opts: &ConfigOptions) -> Out {
     match args {
         [] | ["status"] => ok(status(&home)),
         [verb @ ("login" | "logout")] => {
-            println!("(This is OpenCode's own sign-in, kept apart from your own OpenCode.)");
+            println!(
+                "(This is the app's own OpenCode sign-in; your own OpenCode is not changed. API keys you saved in your OpenCode are used without it.)"
+            );
             let done = oc::run_inline(&path, &home, &["auth", verb]);
             // (A running app's model lists look again.)
             let recorded = oc::touch_signin(root.as_deref());

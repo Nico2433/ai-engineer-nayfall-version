@@ -2,5 +2,6 @@
 pub mod backends;
 pub mod driver;
 pub mod mcp;
+pub mod owner_keys;
 pub mod proc;
 pub mod resolve;

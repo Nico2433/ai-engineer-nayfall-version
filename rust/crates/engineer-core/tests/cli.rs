@@ -464,7 +464,7 @@ fn opencode_gets_a_static_config_nothing_from_the_game_an_agent_file_read_as_tex
     );
     assert_eq!(
         config["permissions"],
-        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}])
+        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}, {"action": "read", "resource": "/aie-no-such-folder/*", "effect": "allow"}])
     );
     assert_eq!(
         config["agents"]["engineer"]["permissions"],
@@ -492,6 +492,45 @@ fn opencode_gets_a_static_config_nothing_from_the_game_an_agent_file_read_as_tex
     assert!(!plan.args.join(" ").contains("PROMPT"));
     // No local provider unless setup chose one.
     assert!(config.get("providers").is_none());
+}
+
+#[test]
+fn opencode_signed_in_or_keyed_runs_keep_the_private_database_home_and_no_credential_in_the_launch()
+{
+    // A provider sign-in or API key lives in the app-owned database (and the server's request body), never in the
+    // launch: the read sentinel changes neither the database, the home nor the variables the launch sets.
+    let plan = launch(&RunSpec {
+        model: Some("opencode-go/glm-5".into()),
+        opencode_db: Some("/tmp/login/opencode.db".into()),
+        ..spec(CliKind::OpenCode)
+    });
+    assert_eq!(plan.env["OPENCODE_DB"], "/tmp/login/opencode.db");
+    let mut keys: Vec<&str> = plan.env.keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "OPENCODE_CONFIG_CONTENT",
+            "OPENCODE_CONFIG_DIR",
+            "OPENCODE_DB",
+            "OPENCODE_DISABLE_AUTOUPDATE",
+            "OPENCODE_DISABLE_CLAUDE_CODE",
+            "OPENCODE_DISABLE_PROJECT_CONFIG"
+        ]
+    );
+    assert!(plan.args.contains(&"opencode-go/glm-5".to_string()));
+    let child = child_env(
+        &[
+            ("PATH".into(), "/bin".into()),
+            ("OPENAI_API_KEY".into(), "owners".into()),
+        ],
+        "/tmp/h",
+        false,
+        &plan.env,
+    );
+    assert_eq!(child["HOME"], "/tmp/h");
+    assert_eq!(child["XDG_DATA_HOME"], "/tmp/h/.local/share");
+    assert!(!child.contains_key("OPENAI_API_KEY"));
 }
 
 #[test]
@@ -531,7 +570,7 @@ fn opencode_with_a_local_server_the_config_holds_only_the_address_and_model_id_t
     // The permissions still allow only the game server.
     assert_eq!(
         config["permissions"],
-        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}])
+        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}, {"action": "read", "resource": "/aie-no-such-folder/*", "effect": "allow"}])
     );
     // The key reaches the child, and only through its environment.
     let env = child_env(
@@ -1000,6 +1039,22 @@ fn stream_parsing_opencode() {
         b(json!({"type": "tool_use", "part": {"tool": "bash"}}))[1],
         CliEvent::Violation(_)
     ));
+    // `read` is offered only on a path that doesn't exist (the free gateway wants one of OpenCode's tools): a refused
+    // call is harmless, one that worked (or any other own tool, failed or not) is an alarm.
+    assert_eq!(
+        b(json!({"type": "tool_use", "part": {"tool": "read", "state": {"status": "error"}}})),
+        vec![s.clone()]
+    );
+    for part in [
+        json!({"tool": "read", "state": {"status": "completed"}}),
+        json!({"tool": "read"}),
+        json!({"tool": "bash", "state": {"status": "error"}}),
+    ] {
+        assert!(matches!(
+            b(json!({"type": "tool_use", "part": part}))[1],
+            CliEvent::Violation(_)
+        ));
+    }
     assert_eq!(
         b(json!({"type": "text", "part": {"text": "hi"}}))[1],
         CliEvent::Text("hi".into())

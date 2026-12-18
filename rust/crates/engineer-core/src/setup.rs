@@ -577,7 +577,7 @@ fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Config>) -> Cli
         host.say("\nWhich model should OpenCode use?");
         host.say("  1. One of OpenCode's free models (no account or login)");
         host.say("  2. A model on a local OpenAI-compatible server (llama-server, Ollama, LM Studio, vLLM)");
-        host.say("  3. A provider you sign in to (opencode auth login)");
+        host.say("  3. A provider you sign in to (opencode auth login). The API keys you saved in your own OpenCode are used as they are; a sign-in account (OAuth) needs one sign-in for the app.");
         let cur_model = current.as_ref().and_then(|c| c.model.clone());
         let start = if current.as_ref().is_some_and(|c| c.opencode_local.is_some()) {
             "2"
@@ -646,6 +646,7 @@ fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Config>) -> Cli
                 .as_ref()
                 .map(|p| host.opencode_models(p))
                 .unwrap_or_default();
+            let everything = models.clone();
             let free: Vec<String> = if choice == "3" {
                 models
             } else {
@@ -678,6 +679,19 @@ fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Config>) -> Cli
                     &fallback,
                 );
                 let chosen = pick(&free, number(&answer), 1).unwrap_or(answer);
+                // What OpenCode is given is the exact provider/model: a name without a provider is looked up in its list.
+                let chosen = match crate::opencode_model::resolve(&chosen, &everything) {
+                    Ok(id) => {
+                        if id != chosen.trim() {
+                            host.say(&format!("(OpenCode's model {chosen} is {id}.)"));
+                        }
+                        id
+                    }
+                    Err(why) => {
+                        host.say(&why);
+                        continue;
+                    }
+                };
                 if !chosen.is_empty() && cli_check(Some(&chosen), None) {
                     model = Some(chosen);
                     break;

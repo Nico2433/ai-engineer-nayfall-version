@@ -688,7 +688,22 @@ pub fn wizard_finish(
         Brain::Cli { kind, model } => {
             let mut v = serde_json::json!({"name": kind.as_str(), "backend": kind.as_str()});
             if let Some(m) = model.as_deref().filter(|m| !m.trim().is_empty()) {
-                v["model"] = serde_json::json!(m.trim());
+                let mut m = m.trim().to_string();
+                // OpenCode takes an exact provider/model: a name without a provider is looked up in its list, or refused.
+                if *kind == engineer_core::config::CliKind::OpenCode
+                    && !engineer_core::opencode_model::is_exact(&m)
+                {
+                    let listed = engineer_core::cli::resolve::resolve_cli(
+                        *kind,
+                        &engineer_core::cli::resolve::ResolveOptions::default(),
+                    )
+                    .map(|f| {
+                        engineer_core::cli::resolve::opencode_listed(std::path::Path::new(&f.path))
+                    })
+                    .unwrap_or_default();
+                    m = engineer_core::opencode_model::resolve(&m, &listed)?;
+                }
+                v["model"] = serde_json::json!(m);
             }
             let profile = check_cli_profile(&v)?;
             // (The same profile again: reused, as setup does.)

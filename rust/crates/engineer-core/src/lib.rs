@@ -17,6 +17,7 @@ pub mod js;
 pub mod modinstall;
 pub mod modsettings;
 pub mod openai;
+pub mod opencode_model;
 pub mod profiles;
 pub mod prompt;
 pub mod rcon;

@@ -345,11 +345,7 @@ impl Host for ConsoleHost {
             Duration::from_secs(60),
         );
         match ran {
-            Some((0, text)) => text
-                .lines()
-                .map(|l| l.trim().to_string())
-                .filter(|l| engineer_core::detect::opencode_id(l))
-                .collect(),
+            Some((0, text)) => engineer_core::opencode_model::parse_models(&text),
             _ => vec![],
         }
     }
