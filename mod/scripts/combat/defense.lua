@@ -5,6 +5,7 @@
 -- (a job), ammo is carried into turrets by it (from its inventory, its own chests, or magazines it crafts) while it is idle;
 -- nothing feeds a turret by belt or inserter, so a turret the engineer can't reach or has no ammo for runs dry.
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
@@ -947,7 +948,7 @@ end
 -- Where the engineer is arming for: the point named; else the enemy-side ping of this request (the newest ping with hostile things
 -- near it); else the point `clear` was last sent to; else the enemies near it; else the nearest hostile group on the surface, or where it
 -- was last attacked. Returns the point and a few words on why that one.
-local ARM_ENEMY_TYPES = {"unit", "spider-unit", "segmented-unit", "unit-spawner", "turret"}
+local ARM_ENEMY_TYPES = enemies.HOSTILE_TYPES
 function M.arm_target(rec, args)
   local e = rec.entity
   args = args or {}
@@ -1171,7 +1172,7 @@ end
 local HIT_TOLD = 600       -- ticks between engineer_attacked events
 local REACT_QUIET = 180    -- no hostile within range this long: it is over
 local REACT_LIMIT = 3600   -- and never longer than a minute
-local HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
+local HOSTILE_TYPES = enemies.HOSTILE_TYPES
 
 -- Hostile things within `radius` of the engineer: any force that is an enemy of its own (the `enemy` force, a mod's natives, a
 -- player's), by type, never by name.

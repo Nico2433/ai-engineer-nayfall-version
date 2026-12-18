@@ -2,6 +2,8 @@
 -- turret's or a unit's attack, whether an attack hits an area (and how far), what an enemy resists, and what armor resists.
 -- Nothing is named here: an attack's effects are walked as plain data (`damage` effects, `area` triggers, `nested-result`,
 -- the projectiles and explosions it creates), so a modded weapon or a Lignumis native is read the same way as vanilla's.
+local enemies = require("scripts.core.enemies")
+
 local M = {}
 
 -- A trigger whose `force` is one of these never reaches the shooter's own force.
@@ -287,7 +289,7 @@ function M.toughness(max_health, resist, enemies)
 end
 
 -- The enemies near `center`: {name, resist, attack, weight}, units, worms and spawners (any prototype of an enemy force), by name.
-local ENEMY_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
+local ENEMY_TYPES = enemies.HOSTILE_TYPES
 function M.enemies(surface, force, center, radius)
   local by = {}
   local list = {}

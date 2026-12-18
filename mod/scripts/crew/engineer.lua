@@ -1,5 +1,6 @@
 -- The engineer is a normal character entity (not a player) owned by one player.
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local threat = require("scripts.combat.threat")
 local triggers = require("scripts.job.triggers")
 local gui = require("scripts.ui.gui")
@@ -455,7 +456,7 @@ end
 -- base and killed it again at once), a safer spot: beside the force's own turrets farthest from them, else the point of a ring round the
 -- spawn farthest from them. Returns the spot and, when it isn't the spawn, why.
 local RESPAWN_DANGER = 35
-local ENEMY_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
+local ENEMY_TYPES = enemies.HOSTILE_TYPES
 function M.safe_respawn_spot(surface, force, spawn)
   local hostile = {}
   for _, en in ipairs(surface.find_entities_filtered{position = spawn, radius = 120, type = ENEMY_TYPES}) do

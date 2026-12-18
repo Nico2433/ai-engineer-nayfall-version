@@ -2,11 +2,12 @@
 -- enemies count too), roaming enemies, and where the engineer died recently. Jobs refuse "deadly" spots,
 -- and the corpse is only fetched from a "safe" one unless the owner insists.
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local M = {}
 
 local SEARCH = 160              -- tiles around a spot searched for nests and worms
 local WORM_MARGIN = 8           -- tiles kept beyond a worm's range
-local ROAMING = {"unit", "spider-unit", "segmented-unit"}
+local ROAMING = enemies.ROAMING_TYPES
 local ROAMING_RADIUS = 30
 local SPAWNER_QUIET = 12        -- tiles from a spawner with no units out where its defenders still come at once
 local SPAWNER_UNITS = 30        -- units this near a spawner count as its defenders being out
@@ -51,7 +52,7 @@ function M.assess(surface, position)
     reasons[#reasons + 1] = why
   end
   for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = "enemy",
-    type = {"unit-spawner", "turret"}}) do
+    type = enemies.BASE_TYPES}) do
     local d, r = util.distance(enemy.position, position), reach(enemy)
     if enemy.type == "unit-spawner" then
       -- A spawner doesn't shoot: it is its defenders that kill. Units out round it (awake, or still coming) make its whole clearance

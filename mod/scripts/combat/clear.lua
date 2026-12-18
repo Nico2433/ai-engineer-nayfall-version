@@ -4,6 +4,7 @@
 -- health and damage, read from the prototypes with their resistances, against the turrets and ammo there are); else it says what
 -- is missing. Turrets are placed and loaded by the engineer's own hands.
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
@@ -32,7 +33,7 @@ local function hostile(force, entity) return entity.force ~= force and force.is_
 -- Spawners and worms (any mod's: enemy `unit-spawner` and `turret` entities) round `center`.
 local function targets(e, center, radius, charted, polluted)
   local out = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{position = center, radius = radius, type = {"unit-spawner", "turret"}}) do
+  for _, t in ipairs(e.surface.find_entities_filtered{position = center, radius = radius, type = enemies.BASE_TYPES}) do
     local p = t.position
     if hostile(e.force, t) and (not charted or util.distance(p, e.position) <= SIGHT
       or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)}))
@@ -2065,7 +2066,7 @@ function M.tool(rec, args)
   local far
   if #list == 0 and not named and not args.polluted then
     local best, best_d
-    for _, t in ipairs(e.surface.find_entities_filtered{type = {"unit-spawner", "turret"}}) do
+    for _, t in ipairs(e.surface.find_entities_filtered{type = enemies.BASE_TYPES}) do
       local p = t.position
       if hostile(e.force, t) and (util.distance(p, e.position) <= SIGHT
           or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)})) then

@@ -12,6 +12,7 @@
 -- no goal saving plates, no turret short of ammo, and two sets held so the last stays), and a missing raw material is first taken
 -- from the engineer's own chests.
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
@@ -907,7 +908,7 @@ function M.fetch_plan(rec, more)
   local seen = threat.enemies(e.surface, e.force, at, 150)
   M.note_priority(e, seen)
   -- (A nest there: turrets and their ammo come along, what the clear that will follow needs.)
-  if not more and #e.surface.find_entities_filtered{position = at, radius = 60, type = {"unit-spawner", "turret"}, force = "enemy", limit = 1} > 0 then
+  if not more and #e.surface.find_entities_filtered{position = at, radius = 60, type = enemies.BASE_TYPES, force = "enemy", limit = 1} > 0 then
     more = {turrets = 12, turret_ammo = 10, sizer = defense.job_sizer and defense.job_sizer(rec, at) or nil}
   end
   local sizer = more and more.sizer

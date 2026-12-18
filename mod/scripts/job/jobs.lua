@@ -2,6 +2,7 @@
 -- Each engineer runs at most one job; starting a new one replaces the old. When a job ends
 -- the helper app is told through an event, so the AI never has to poll.
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local engineer = require("scripts.crew.engineer")
 local triggers = require("scripts.job.triggers")
@@ -403,7 +404,7 @@ local function smelts_into(force, item)
 end
 
 local BITER_RADIUS = 24 -- biters this close stop a mine job
-local ROAMING = {"unit", "spider-unit", "segmented-unit"}
+local ROAMING = enemies.ROAMING_TYPES
 
 -- A finished hand-mine: counted per item in the autopilot's record (`rec.auto.hand_mined`, what a recurring raw demand is made of), from the job's
 -- own result, not from what the inventory held before and after.
