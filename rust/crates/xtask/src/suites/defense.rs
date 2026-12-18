@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 pub async fn run() -> R<()> {
     with_session("defense", async |session: &Session| {
-        if std::env::var("CASE").map_or(true, |v| v.trim() != "perf") {
+        if std::env::var("CASE").map_or(true, |v| !matches!(v.trim(), "perf" | "perfchart")) {
             session.server(StartOptions::port(34442), body).await?;
         }
         if wanted("loadout") {
@@ -49,6 +49,14 @@ pub async fn run() -> R<()> {
                 StartOptions::port(34475)
             };
             session.server(o, perf).await?;
+        }
+        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "perfchart")) {
+            let o = if std::env::var_os("FACTORIO_MODS").is_some() {
+                super::combat_dump::combat_options("nauvis", 34476)?
+            } else {
+                StartOptions::port(34476)
+            };
+            session.server(o, perfchart).await?;
         }
         if wanted("mixed") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
@@ -6996,7 +7004,7 @@ async fn perf(server: &Server) -> R<()> {
         let mut from = 1;
         loop {
             let out = server
-                .mod_lua(&format!("local r=package.loaded.__perf.keys[{i}] local j={from} local hi=math.min(#r.list,{from}+299) while j<=hi do local t={{''}} for k=j,math.min(j+17,hi) do t[#t+1]='|' t[#t+1]=r.list[k] end rcon.print(t) j=j+18 end rcon.print('N'..#r.list)"))
+                .mod_lua(&format!("local r=package.loaded.__perf.keys[{i}] local j={from} local hi=math.min(#r.list,{from}+299) while j<=hi do local t={{''}} for k=j,math.min(j+8,hi) do t[#t+1]='|' t[#t+1]=r.list[k] end rcon.print(t) j=j+9 end rcon.print('N'..#r.list)"))
                 .await?;
             let mut len = 0;
             for l in out.lines() {
@@ -7022,6 +7030,77 @@ async fn perf(server: &Server) -> R<()> {
             key,
             line
         );
+    }
+    Ok(())
+}
+
+/// The engine's cost of the engineer's charting: the whole server's ticks per second while the engineer is moved (teleported a step a
+/// tick, like walking or driving) in a zigzag over ungenerated land, `chart.on` true and false. `CASE=perfchart`; `PC_TICKS` (4000),
+/// `PC_SPEEDS` ("0.15,0.6": tiles a tick, walking and a car), `PC_VARIANTS` ("off;64:2:32": the chart module's RADIUS:GEN:MOVE, or off).
+async fn perfchart(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-perfchart"));
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    let ticks: f64 = std::env::var("PC_TICKS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4000.0);
+    let speeds: Vec<f64> = std::env::var("PC_SPEEDS")
+        .unwrap_or_else(|_| "0.15,0.6".into())
+        .split(',')
+        .filter_map(|v| v.trim().parse().ok())
+        .collect();
+    let variants = std::env::var("PC_VARIANTS").unwrap_or_else(|_| "off;64:2:32".into());
+    let setup = server
+        .mod_lua(
+            "local C for k,v in pairs(package.loaded) do if type(k)=='string' and k:find('scripts[/.]chart') then C=v end end \
+             C.real_on=C.real_on or C.on C.on=function() return storage.pcon end \
+             local e=storage.engineers[0].entity e.destructible=false game.surfaces[1].peaceful_mode=true \
+             script.on_nth_tick(1,function() local p=storage.pc if not p or not p.run then return end p.t=p.t+1 local d=p.s*p.t \
+             local x,y=p.x0+d*0.8,p.y0+math.abs((d*0.6)%600-300) local e=storage.engineers[0].entity if not e.teleport({x,y}) then p.fail=p.fail+1 end end) rcon.print(1)",
+        )
+        .await?;
+    println!("perfchart setup: {setup}");
+    server.lua("game.speed=100 rcon.print(1)").await?;
+    let mut n = 0.0;
+    for speed in &speeds {
+        for v in variants.split(';') {
+            // "off", or "radius:gen:move" (the chart module's RADIUS, GEN and MOVE).
+            let f: Vec<&str> = v.split(':').collect();
+            let on = f[0] != "off";
+            if on && f.len() == 3 {
+                server
+                    .mod_lua(&format!("local C for k,m in pairs(package.loaded) do if type(k)=='string' and k:find('scripts[/.]chart') then C=m end end C.RADIUS={} C.GEN={} C.MOVE={} rcon.print(1)", f[0], f[1], f[2]))
+                    .await?;
+            }
+            n += 1.0;
+            let x0 = 40000.0 * n;
+            server
+                .mod_lua(&format!(
+                    "storage.pcon={on} storage.pc={{x0={x0},y0={y0},s={speed},t=0,fail=0,run=true}} rcon.print(1)",
+                    y0 = -x0
+                ))
+                .await?;
+            let start = number(&server.lua("rcon.print(game.tick)").await?);
+            let t0 = std::time::Instant::now();
+            let mut now = start;
+            while now < start + ticks {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                now = number(&server.lua("rcon.print(game.tick)").await?);
+            }
+            let wall = t0.elapsed().as_secs_f64();
+            let r = server
+                .mod_lua("storage.pc.run=false local e=storage.engineers[0].entity rcon.print(storage.pc.fail..' '..math.floor(e.position.x)..' '..math.floor(e.position.y))")
+                .await?;
+            println!(
+                "perfchart: speed {speed} tiles/tick, chart {v:>8}: {:.0} ticks in {wall:.1} s = {:.2} ms/tick ({:.0} ticks/s); failed teleports/end: {r}",
+                now - start,
+                wall * 1000.0 / (now - start),
+                (now - start) / wall
+            );
+        }
     }
     Ok(())
 }
