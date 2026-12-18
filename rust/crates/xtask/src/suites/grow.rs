@@ -15,7 +15,7 @@ pub async fn run() -> R<()> {
 }
 
 const MODS: &str = concat!(
-    "local ap, bus for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then ap=v elseif k:find(\"scripts.bus\") then bus=v end end ",
+    "local ap, bus = mod('autopilot'), mod('bus') ",
     "local rec=storage.engineers[0] local s=rec.entity.surface local st=rec.auto ",
 );
 

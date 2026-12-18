@@ -10,6 +10,7 @@ pub mod fake;
 pub mod game;
 pub mod harness;
 pub mod limits;
+pub mod modapi;
 pub mod modzip;
 pub mod planets;
 pub mod prune;

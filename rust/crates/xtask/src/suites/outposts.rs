@@ -143,9 +143,7 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
 // Helpers.
 
 fn lua_mod(mods: &str) -> String {
-    format!(
-        "__ai-engineer-nayfall__ local M = {{}} for k, v in pairs(package.loaded) do {mods} end "
-    )
+    format!("__ai-engineer-nayfall__ local M = {{}} {mods} ")
 }
 
 /// `MOD("") + code`.
@@ -307,7 +305,7 @@ async fn time_planner(case: &str, w: &World<'_>, id: &str) -> R<()> {
         let out = w
             .lua(&format!(
                 "{}{}",
-                lua_mod(r#"if k:find("scripts.outpost") then M.O = v elseif k:find("scripts.cells") then M.C = v end"#),
+                lua_mod(r#"M.O = mod('outpost') M.C = mod('cells')"#),
                 concat!(
                     r#"local rec = storage.engineers[0] local copy = storage.test_copy local done, code, why, n = false, nil, nil, 0 "#,
                     r#"while not done and not code and n < 40 and storage.test_calls < 600 do n = n + 1 storage.test_calls = storage.test_calls + 1 local Oc = copy.outpost local st = Oc.search and (Oc.search.stage .. tostring(Oc.search.phase or "")) or (Oc.mode and "mode" or (Oc.pre and (Oc.pre.mode and (Oc.kit_belt and "kit-final" or Oc.kit_tmp and "kit-belt" or Oc.kit_ins and "kit-tmp" or Oc.kit_names and "kit-ins" or Oc.kit_b and "kit-ins0" or "kit-cell") or "drill") or (Oc.seed and "pick" or "seed"))) "#,
@@ -1270,7 +1268,7 @@ async fn output(w: &World<'_>) -> R<String> {
 }
 
 const LEAKS: &str = concat!(
-    r#"local M = {} for k, v in pairs(package.loaded) do if k:find("scripts.outpost") then M.O = v end end local parts = {} "#,
+    r#"local M = {} M.O = mod('outpost') local parts = {} "#,
     r#"for _, pl in ipairs(O.places) do local e = prototypes.item[pl[1]].place_result.name parts[#parts + 1] = {e, pl[2].position, pl[2].direction or 0} end rcon.print(tostring(M.O.leaks(s, parts, O.area)))"#,
 );
 
@@ -1527,7 +1525,7 @@ async fn budget(w: &World<'_>) -> R<String> {
     let run = Box::pin(decision_passes(w)).await;
     let reset = in_mod(
         w,
-        r#"M.dummy = 1 for k, v in pairs(package.loaded) do if k:find("scripts.outpost") then v.clock = nil end end game.tick_paused = false rcon.print(1)"#,
+        r#"M.dummy = 1 mod('outpost').clock = nil game.tick_paused = false rcon.print(1)"#,
     )
     .await;
     let (times, stages, done) = run?;
@@ -1603,7 +1601,7 @@ async fn decision_passes(w: &World<'_>) -> R<(Vec<f64>, Vec<String>, f64)> {
         let out = w
             .lua(&format!(
                 "{}{}",
-                lua_mod(r#"if k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.cells") then M.C = v elseif k:find("scripts.outpost") then M.O = v elseif k:find("scripts.goals") then M.G = v end"#),
+                lua_mod(r#"M.A = mod('autopilot') M.C = mod('cells') M.O = mod('outpost') M.G = mod('goals')"#),
                 tpl(
                     concat!(
                         r#"M.O.clock = @clock@ local rec = storage.engineers[0] local w = M.A.survey(rec) local st = {} for _, g in ipairs(storage.goals[0].list) do local O = g.outpost if O then st[#st + 1] = (O.search and O.search.stage .. (O.search.phase or "") or (O.places and "done" or (O.mode and "mode" or (O.pre and "pre" or "seed")))) end end local p = helpers.create_profiler() "#,
@@ -1659,7 +1657,7 @@ async fn turnqueue(session: &Session) -> R<String> {
             queued = w
                 .lua(&format!(
                     "{}{}",
-                    lua_mod(r#"if k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.cells") then M.C = v elseif k:find("scripts.goals") then M.G = v end"#),
+                    lua_mod(r#"M.A = mod('autopilot') M.C = mod('cells') M.G = mod('goals')"#),
                     concat!(
                         r#"storage.outpost_turn = nil local rec = storage.engineers[0] local w = M.A.survey(rec) local list = M.G.runnable(rec, false) "#,
                         r#"M.C.decide(rec, w, list[1], M.A.H) M.C.decide(rec, w, list[2], M.A.H) M.C.decide(rec, w, list[1], M.A.H) "#,
@@ -1752,7 +1750,7 @@ async fn foreignchest(w: &World<'_>) -> R<String> {
         w,
         &id,
         concat!(
-            r#"local J for k, v in pairs(package.loaded) do if k:find("scripts.jobs") then J = v end end "#,
+            r#"local J = mod('jobs') "#,
             r#"local e = rec.entity e.insert{name = "coal", count = 20} J.start(rec, "steps", {steps = {{action = "insert", item = "coal", count = 10, x = @x@, y = @y@, expect_unit = @unit@}}}) rcon.print("started")"#,
         ),
         &[
@@ -1852,7 +1850,7 @@ async fn reserve(w: &World<'_>) -> R<String> {
     let out = w
         .lua(&format!(
             "{}{}",
-            lua_mod(r#"if k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.cells") then M.C = v elseif k:find("scripts.goals") then M.G = v end"#),
+            lua_mod(r#"M.A = mod('autopilot') M.C = mod('cells') M.G = mod('goals')"#),
             concat!(
                 r#"local rec = storage.engineers[0] storage.goals = storage.goals or {} local function box(x) return {left_top = {x = x, y = 500}, right_bottom = {x = x + 3, y = 503}} end "#,
                 r#"storage.engineers[7] = {id = 7, entity = rec.entity, owner = 7, auto = {ore_plan = {box = box(900), places = {}, done = true}, plant = {room = {left_top = {x = 910, y = 500}, right_bottom = {x = 913, y = 503}}}}} "#,
@@ -1904,7 +1902,7 @@ async fn owner(w: &World<'_>) -> R<String> {
         &id,
         concat!(
             r#"local d = s.find_entities_filtered{name = O.drill.entity, position = O.drills[1], radius = 0.6}[1] local at = serpent.line({d.position.x, d.position.y}) "#,
-            r#"local M = {} for k, v in pairs(package.loaded) do if k:find("scripts.outpost") then M.O = v end end M.O.part_mined(d) d.destroy() rcon.print(at)"#,
+            r#"local M = {} M.O = mod('outpost') M.O.part_mined(d) d.destroy() rcon.print(at)"#,
         ),
         &[],
     )

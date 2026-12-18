@@ -15,7 +15,7 @@ pub async fn run() -> R<()> {
     with_server("lines-race", StartOptions::port(34446), body).await
 }
 
-const AP: &str = "local ap for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then ap=v end end local rec=storage.engineers[0] ";
+const AP: &str = "local ap = mod('autopilot') local rec=storage.engineers[0] ";
 
 async fn m(server: &Server, code: &str) -> R<String> {
     server.mod_lua(&format!("{AP}{code}")).await

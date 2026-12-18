@@ -88,7 +88,7 @@ const fn milestone2(id: &'static str, planet: &'static str) -> Scenario {
 /// JSON {pack, tech, walked}, or {skip} when no pack can be made here.
 const MILESTONE_SETUP: &str = concat!(
     "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R ",
-    r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v end end "#,
+    r#"MS = mod('milestones') W = mod('world') R = mod('reach') "#,
     r#"local labs={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="lab"}}) do if R.surface_ok(p,s) then local takes={} for _,i in pairs(p.lab_inputs) do takes[i]=true end labs[#labs+1]=takes end end "#,
     "local function fits(packs) for _,takes in pairs(labs) do local all=true for _,p in pairs(packs) do all=all and takes[p]==true end if all then return true end end return false end ",
     "local was={} for n,r in pairs(f.recipes) do was[n]=r.enabled end local walked,out={},{} ",
@@ -113,7 +113,7 @@ const MILESTONE_SETUP: &str = concat!(
 /// What was walked after the first pack's technology is undone. JSON {first, first_tech, pack, tech, walked}, or {skip}.
 pub(crate) const MILESTONE2_SETUP: &str = concat!(
     "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R,G ",
-    r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v elseif k:find("scripts.goals") then G=v end end "#,
+    r#"MS = mod('milestones') W = mod('world') R = mod('reach') G = mod('goals') "#,
     r#"local labs={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="lab"}}) do if R.surface_ok(p,s) then local takes={} for _,i in pairs(p.lab_inputs) do takes[i]=true end labs[#labs+1]=takes end end "#,
     "local function fits(packs) for _,takes in pairs(labs) do local all=true for _,p in pairs(packs) do all=all and takes[p]==true end if all then return true end end return false end ",
     "local was={} for n,r in pairs(f.recipes) do was[n]=r.enabled end local walked,out,auto,keep={},{},{},nil ",
@@ -213,7 +213,7 @@ const DEFEND_SETUP: &str = concat!(
 /// manual range: `{gps}` is the nest. Success: the turret in manual mode and the nest shelled (shells used or the nest hurt or gone).
 const ARTILLERY_SETUP: &str = concat!(
     "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local D ",
-    "for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end ",
+    "D = mod('defense') ",
     "local ax,ay=math.floor(e.position.x)-15,math.floor(e.position.y) ",
     "local a=s.create_entity{name='artillery-turret',position={ax,ay},force=e.force} a.insert{name='artillery-shell',count=10} ",
     "local auto,manual=D.ranges(a) local d=math.floor((auto+manual)/2) ",
@@ -1090,7 +1090,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer-nayfall__ local D for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end local e=storage.engineers[0].entity local w=e.get_inventory(defines.inventory.character_armor)[1] local out={armor=w.valid_for_read and w.name or "none",generation=0,draw=0,belts=0,batteries=0,shields=0,guns=0} if w.valid_for_read and w.grid then local g=D.h.grid_report(w.grid) out.generation=g.generation_kw out.draw=g.sustained_kw out.free=g.free_cells for _,q in ipairs(w.grid.equipment) do if q.type=="belt-immunity-equipment" then out.belts=out.belts+1 elseif q.type=="battery-equipment" then out.batteries=out.batteries+1 elseif q.type=="energy-shield-equipment" then out.shields=out.shields+1 end end end local gs=e.get_inventory(defines.inventory.character_guns) local am=e.get_inventory(defines.inventory.character_ammo) for i=1,#gs do if gs[i].valid_for_read and am[i].valid_for_read then out.guns=out.guns+1 end end rcon.print(helpers.table_to_json(out))"#,
+                        r#"__ai-engineer-nayfall__ local D = mod('defense') local e=storage.engineers[0].entity local w=e.get_inventory(defines.inventory.character_armor)[1] local out={armor=w.valid_for_read and w.name or "none",generation=0,draw=0,belts=0,batteries=0,shields=0,guns=0} if w.valid_for_read and w.grid then local g=D.h.grid_report(w.grid) out.generation=g.generation_kw out.draw=g.sustained_kw out.free=g.free_cells for _,q in ipairs(w.grid.equipment) do if q.type=="belt-immunity-equipment" then out.belts=out.belts+1 elseif q.type=="battery-equipment" then out.batteries=out.batteries+1 elseif q.type=="energy-shield-equipment" then out.shields=out.shields+1 end end end local gs=e.get_inventory(defines.inventory.character_guns) local am=e.get_inventory(defines.inventory.character_ammo) for i=1,#gs do if gs[i].valid_for_read and am[i].valid_for_read then out.guns=out.guns+1 end end rcon.print(helpers.table_to_json(out))"#,
                     )
                     .await?,
             )?;

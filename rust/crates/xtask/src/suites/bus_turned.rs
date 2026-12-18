@@ -16,7 +16,7 @@ pub async fn run() -> R<()> {
 }
 
 /// The mod's frame and bus modules, inside a mod-side command.
-const MODS: &str = "local bus, frame for k,v in pairs(package.loaded) do if k:find(\"scripts.bus\") then bus=v elseif k:find(\"scripts.frame\") then frame=v end end ";
+const MODS: &str = "local bus, frame = mod('bus'), mod('frame') ";
 
 async fn tool(game: &Game, name: &str, args: Value) -> R<Value> {
     let r = game.tool(name, args).await?;

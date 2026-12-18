@@ -1575,7 +1575,7 @@ async fn lignumis(server: &Server) -> R<()> {
 async fn vehicle_extras(server: &Server, feed: &mut Feed) -> R<()> {
     let derived = server
         .mod_lua(
-            "local T for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/threat',1,true) or k:find('scripts.threat',1,true)) then T=v end end \
+            "local T = mod('threat') \
              local car=prototypes.entity['car'] rcon.print(tostring(T.collides(car,prototypes.entity['transport-belt']))..' '..tostring(T.collides(car,prototypes.entity['underground-belt']))..' '..tostring(T.collides(car,prototypes.entity['stone-wall'])))",
         )
         .await?;
@@ -3650,7 +3650,7 @@ async fn damage_reading(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(60, true)).await?;
-    const T: &str = "local T for k,v in pairs(package.loaded) do if type(k)=='string' and k:find('threat',1,true) then T=v end end ";
+    const T: &str = "local T = mod('threat') ";
     println!("tesla ammo: {}", modl(server, "local T=mod('threat') local a=T.ammo('tesla-ammo') rcon.print('own='..tostring(a.own)..' radius='..tostring(a.radius)..' spreads='..tostring(a.spreads)..' chain='..tostring(a.chain)..' line='..tostring(a.line)..' hits='..#(a.hits or {})..' dmg='..serpent.line(a.damage)..' forces='..serpent.line(a.forces))").await?);
     let read = server
         .mod_lua(&format!(
@@ -3809,7 +3809,8 @@ async fn capsules(server: &Server) -> R<()> {
     set_kit(server, false).await?;
     // (The engineer's own throwing in a fight is off: these cases decide and throw by hand, and a throw of its own between two steps would race them.)
     modl(server, "mod('capsule').auto=false rcon.print(1)").await?;
-    const CAP: &str = "local C for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/capsule',1,true) or k:find('scripts.capsule',1,true)) then C=v end end local r=storage.engineers[0] local e=r.entity local s=e.surface ";
+    const CAP: &str =
+        "local C = mod('capsule') local r=storage.engineers[0] local e=r.entity local s=e.surface ";
     // The arena: the engineer at the middle with the capsules, `n` medium biters standing 3 tiles apart round (x, 0).
     let arena = |x: i32, n: i32, spread: i32| {
         format!(
@@ -4003,7 +4004,7 @@ async fn capsules(server: &Server) -> R<()> {
 
     // Area rockets are refused point-blank from a seated engineer (the blast reaches its own vehicle), allowed far off.
     let guard = server
-        .mod_lua("local E for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/engineer',1,true) or k:find('scripts.engineer',1,true)) then E=v end end \
+        .mod_lua("local E = mod('engineer') \
              local r=storage.engineers[0] local e=r.entity local s=e.surface e.clear_items_inside() e.teleport({0,0}) for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
              local v=s.create_entity{name='spidertron',position={4,4},force='player'} v.set_driver(e) \
              local near=E.shoot_guard(r,'explosive-rocket',{x=v.position.x+4,y=v.position.y}) local far=E.shoot_guard(r,'explosive-rocket',{x=v.position.x+60,y=v.position.y}) \
@@ -4069,7 +4070,7 @@ async fn capsules(server: &Server) -> R<()> {
     // Every role is upgraded from the chest: pistol and shotgun in the slots, a kit chest with an SMG, a combat shotgun and a rocket
     // launcher: arm leaves the better guns in the slots and the old ones in the chest.
     server
-        .mod_lua("local M for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/memory',1,true) or k:find('scripts.memory',1,true)) then M=v end end  local r=storage.engineers[0] local e=r.entity local s=e.surface for _,x in pairs(s.find_entities_filtered{force='player',type={'container','wall','combat-robot'}}) do x.destroy() end  for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end e.clear_items_inside() e.teleport({0,0}) r.job=nil r.memory=nil  local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo)  g[1].set_stack{name='pistol'} g[2].set_stack{name='shotgun'} a[1].set_stack{name='firearm-magazine',count=10} a[2].set_stack{name='shotgun-shell',count=10}  local k=s.create_entity{name='steel-chest',position={6.5,6.5},force='player'}  for _,i in ipairs({{'submachine-gun',1},{'combat-shotgun',1},{'rocket-launcher',1},{'firearm-magazine',100},{'piercing-shotgun-shell',50},{'explosive-rocket',20}}) do k.insert{name=i[1],count=i[2]} end  M.designate(r,k,'kit') storage.gunchest=k rcon.print(1)")
+        .mod_lua("local M = mod('memory') local r=storage.engineers[0] local e=r.entity local s=e.surface for _,x in pairs(s.find_entities_filtered{force='player',type={'container','wall','combat-robot'}}) do x.destroy() end  for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end e.clear_items_inside() e.teleport({0,0}) r.job=nil r.memory=nil  local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo)  g[1].set_stack{name='pistol'} g[2].set_stack{name='shotgun'} a[1].set_stack{name='firearm-magazine',count=10} a[2].set_stack{name='shotgun-shell',count=10}  local k=s.create_entity{name='steel-chest',position={6.5,6.5},force='player'}  for _,i in ipairs({{'submachine-gun',1},{'combat-shotgun',1},{'rocket-launcher',1},{'firearm-magazine',100},{'piercing-shotgun-shell',50},{'explosive-rocket',20}}) do k.insert{name=i[1],count=i[2]} end  M.designate(r,k,'kit') storage.gunchest=k rcon.print(1)")
         .await?;
     let done = feed.count("job_done");
     let started = tool(&feed, "defense", json!({"action": "arm"})).await?;
@@ -4118,7 +4119,7 @@ async fn capsules(server: &Server) -> R<()> {
     // The swap through remembered chests: before arming the building items go into the `build` chest and the gear comes from the
     // `kit` chest; once it is quiet the kit goes back and the building items are taken out again.
     let set = server
-        .mod_lua("local M for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/memory',1,true) or k:find('scripts.memory',1,true)) then M=v end end \
+        .mod_lua("local M = mod('memory') \
              local r=storage.engineers[0] local e=r.entity local s=e.surface for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end for _,u in pairs(s.find_entities_filtered{force='player',type={'container','logistic-container'}}) do u.destroy() end e.clear_items_inside() e.teleport({0,0}) \
              local k=s.create_entity{name='steel-chest',position={6.5,6.5},force='player'} local b=s.create_entity{name='steel-chest',position={-6.5,6.5},force='player'} \
              k.insert{name='submachine-gun'} k.insert{name='firearm-magazine',count=200} \
@@ -4862,12 +4863,9 @@ async fn grenades(server: &Server) -> R<()> {
         );
         verdict.push((item, sums, lost, full));
     }
-    modl(
-        server,
-        "package.loaded['scripts.capsule'].lead_damage=true rcon.print(1)",
-    )
-    .await
-    .ok();
+    modl(server, "mod('capsule').lead_damage=true rcon.print(1)")
+        .await
+        .ok();
     for (item, sums, _lost, full) in verdict {
         check!(
             "defense/grenades",

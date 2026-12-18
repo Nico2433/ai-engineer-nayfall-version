@@ -24,9 +24,7 @@ const VERDICT: &str = "expectation not met: ";
 
 /// The TS `MOD(mods)` prefix: Lua inside the mod, with `M` filled from its loaded modules.
 fn modlua(mods: &str) -> String {
-    format!(
-        "__ai-engineer-nayfall__ local M = {{}} for k, v in pairs(package.loaded) do {mods} end "
-    )
+    format!("__ai-engineer-nayfall__ local M = {{}} {mods} ")
 }
 
 /// JavaScript's `${value}` of a JSON value (a missing field is `undefined`).
@@ -332,7 +330,7 @@ async fn run_case(
     );
     let mk = lua_json(
         &world,
-        &(modlua(r#"if k:find("scripts.reach") then M.R = v end"#)
+        &(modlua(r#"M.R = mod('reach')"#)
             + &format!(
                 "local f, s = game.forces.player, game.surfaces[{surface}] local c = f.get_spawn_position(s) local ctx = M.R.context(f, s, c, {{fluids = true}}) \
                  local o = {{}} for _, i in ipairs(helpers.json_to_table('{}')) do o[i] = M.R.makeable(ctx, i) end \

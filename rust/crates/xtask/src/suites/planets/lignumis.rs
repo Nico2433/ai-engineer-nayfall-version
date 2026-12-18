@@ -168,7 +168,7 @@ pub(super) async fn check_outpost_blockers(w: &World<'_>) -> R<String> {
 pub(super) async fn check_stone_effort(w: &World<'_>) -> R<String> {
     let case = "planets/stone-effort";
     let out = w
-        .lua(r##"__ai-engineer-nayfall__ local J, S for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v elseif k:match("scripts[./]sources$") or k:match("scripts[./]sources%.lua$") then S = v end end local names = J.resolve("stone") local rock = "big-rock" local s = game.create_surface("aie_test_effort") s.request_to_generate_chunks({0, 0}, 1) s.force_generate_chunk_requests() for _, x in pairs(s.find_entities_filtered{}) do x.destroy() end local ok, res = pcall(function() local patch = assert(s.create_entity{name = "stone", position = {6.5, 0.5}, amount = 100}) local near = assert(s.create_entity{name = rock, position = {-10, 0}}) local far = assert(s.create_entity{name = rock, position = {0, 15}}) local o = {x = 0, y = 0} local function pick(list, count) local got = J.nearest(s, list, o, nil, nil, nil, o, count and {item = "stone", count = count}) return got == patch and "patch" or got == near and "near rock" or got == far and "far rock" or "none" end local function cost(e, n) local p = e.position return S.effort(e, "stone", n, 2 * math.sqrt(p.x^2 + p.y^2)) end local own, item = J.resolve(rock) return {rock = rock, yield = S.yield(rock, "stone"), one = pick(names, 1), ten = pick(names, 10), oneMargin = cost(near, 1) / cost(patch, 1), tenMargin = cost(patch, 10) / cost(near, 10), own = item == nil and #own == 1 and own[1] == rock, named = pick(own)} end) game.delete_surface(s) rcon.print(ok and helpers.table_to_json(res) or tostring(res))"##)
+        .lua(r##"__ai-engineer-nayfall__ local J, S = mod('jobs'), mod('sources') local names = J.resolve("stone") local rock = "big-rock" local s = game.create_surface("aie_test_effort") s.request_to_generate_chunks({0, 0}, 1) s.force_generate_chunk_requests() for _, x in pairs(s.find_entities_filtered{}) do x.destroy() end local ok, res = pcall(function() local patch = assert(s.create_entity{name = "stone", position = {6.5, 0.5}, amount = 100}) local near = assert(s.create_entity{name = rock, position = {-10, 0}}) local far = assert(s.create_entity{name = rock, position = {0, 15}}) local o = {x = 0, y = 0} local function pick(list, count) local got = J.nearest(s, list, o, nil, nil, nil, o, count and {item = "stone", count = count}) return got == patch and "patch" or got == near and "near rock" or got == far and "far rock" or "none" end local function cost(e, n) local p = e.position return S.effort(e, "stone", n, 2 * math.sqrt(p.x^2 + p.y^2)) end local own, item = J.resolve(rock) return {rock = rock, yield = S.yield(rock, "stone"), one = pick(names, 1), ten = pick(names, 10), oneMargin = cost(near, 1) / cost(patch, 1), tenMargin = cost(patch, 10) / cost(near, 10), own = item == nil and #own == 1 and own[1] == rock, named = pick(own)} end) game.delete_surface(s) rcon.print(ok and helpers.table_to_json(res) or tostring(res))"##)
         .await?;
     check!(
         case,
@@ -218,7 +218,7 @@ pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
         let r = raw("test_player", json!({"index": index, "name": name})).await?;
         check_eq!(case, r["ok"], json!(true), "test_player {name} ({r})");
     }
-    let ai = r##"__ai-engineer-nayfall__ local J for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v end end local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
+    let ai = r##"__ai-engineer-nayfall__ local J = mod('jobs') local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
     tool(w, "stop", json!({})).await?;
     let out = w
         .lua(&format!(
@@ -393,7 +393,7 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         );
         // (As a farm that had completed before the recipe came.)
         w.lua(&format!(
-            r##"{ai}{g}g.status = "COMPLETE" e.force.recipes["tree-seed"].enabled = true for k, v in pairs(package.loaded) do if k:find("scripts.farm") then v.research_changed(e.force) end end rcon.print(1)"##
+            r##"{ai}{g}g.status = "COMPLETE" e.force.recipes["tree-seed"].enabled = true mod('farm').research_changed(e.force) rcon.print(1)"##
         ))
         .await?;
     }
@@ -641,7 +641,7 @@ pub(super) async fn check_next_pack(w: &World<'_>) -> R<String> {
 pub(super) async fn check_gold_outlet(w: &World<'_>) -> R<String> {
     let case = "planets/gold-outlet";
     let out = w
-        .lua(r##"__ai-engineer-nayfall__ local A for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v end end local rec = storage.engineers[0] rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} local s = rec.auto s.hand_mined = s.hand_mined or {} local was = s.hand_mined["gold-ore"] s.hand_mined["gold-ore"] = 3 local ok, r = pcall(A.recurring_outlet, rec, {count = {}}, "gold-ore", 5) s.hand_mined["gold-ore"] = was rcon.print(helpers.table_to_json({ok = ok, r = tostring(r)}))"##)
+        .lua(r##"__ai-engineer-nayfall__ local A = mod('autopilot') local rec = storage.engineers[0] rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} local s = rec.auto s.hand_mined = s.hand_mined or {} local was = s.hand_mined["gold-ore"] s.hand_mined["gold-ore"] = 3 local ok, r = pcall(A.recurring_outlet, rec, {count = {}}, "gold-ore", 5) s.hand_mined["gold-ore"] = was rcon.print(helpers.table_to_json({ok = ok, r = tostring(r)}))"##)
         .await?;
     let got = parse(&out)?;
     check!(

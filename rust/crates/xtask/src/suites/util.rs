@@ -4,8 +4,8 @@ use crate::game::Game;
 use crate::server::{Server, root};
 use serde_json::{Value, json};
 
-/// `mod(name)`: the loaded module of the mod whose path ends with `scripts/<name>` (the suites reach the mod's own Lua with it).
-pub const PRELUDE: &str = "local function mod(n) for k, v in pairs(package.loaded) do if type(k) == 'string' and (k:find('scripts/' .. n, 1, true) or k:find('scripts.' .. n, 1, true)) then return v end end end";
+/// `mod(name)`: the loaded module of the mod whose path under `scripts` ends with `name` (see `server::MOD_PRELUDE`).
+pub const PRELUDE: &str = crate::server::MOD_PRELUDE;
 
 /// `/sc __ai-engineer-nayfall__ <prelude> <code>`: the printed text.
 pub async fn modl(server: &Server, code: &str) -> R<String> {

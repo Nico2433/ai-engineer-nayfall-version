@@ -13,7 +13,7 @@ pub async fn run() -> R<()> {
     with_server("smelter", StartOptions::port(34434), body).await
 }
 
-const MODS: &str = "local ap, bus, frame for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then ap=v elseif k:find(\"scripts.bus\") then bus=v elseif k:find(\"scripts.frame\") then frame=v end end ";
+const MODS: &str = "local ap, bus, frame = mod('autopilot'), mod('bus'), mod('frame') ";
 
 fn parse(raw: &str) -> R<Value> {
     serde_json::from_str(raw).map_err(|_| format!("not JSON: {raw}"))

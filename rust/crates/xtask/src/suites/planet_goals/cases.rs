@@ -208,7 +208,7 @@ fn farm_watch(state: &mut State, p: &mut Value, min: f64) {
 // A fluid line's state: its pump and what it pumps, its pipes, its machine (frozen?), parts that freeze and aren't kept warm
 // (site.needs_heat without a heat source or the compat pack's heating), farm goals.
 const FLUID_PROBE: &str = concat!(
-    r#"local M = {} for k, v in pairs(package.loaded) do if k:find("scripts.fluid_line") then M.FL = v end end "#,
+    r#"local M = {} M.FL = mod('fluid_line') "#,
     r#"local rec = storage.engineers[0] local s = rec.entity.surface local goal, farms = nil, 0 "#,
     r#"for _, x in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do if x.fluid then goal = x end if x.farm then farms = farms + 1 end end "#,
     r#"local o = {farms = farms, pipes = 0, cold_parts = 0} local F = goal and goal.block and goal.block.fluid "#,
@@ -629,20 +629,19 @@ fn fulgora_import(g: &Got) -> Option<String> {
 // on, no owner goal, no research or supplies granted), its first target chosen from the game's prototypes at the start and
 // printed. The probe reads the milestone record, research, job, goals and events, so a timeout dumps all of it.
 fn kb_setup(_surface: &str) -> String {
-    modlua(
-        r#"if k:find("scripts.milestones") then M.MS = v elseif k:find("scripts.world") then M.W = v end"#,
-    ) + concat!(
-        r#"local e = storage.engineers[0].entity local fx = M.W.frontier_facts(e.force, e.surface, e.position) "#,
-        r#"local i = M.MS.choose({tick = game.tick, triggers = fx.triggers, labs = fx.labs}) storage.test_first = i.tech "#,
-        r#"rcon.print("first target from the prototypes: " .. M.MS.text(i, game.tick) .. " (" .. i.kind .. ")")"#,
-    )
+    modlua(r#"M.MS = mod('milestones') M.W = mod('world')"#)
+        + concat!(
+            r#"local e = storage.engineers[0].entity local fx = M.W.frontier_facts(e.force, e.surface, e.position) "#,
+            r#"local i = M.MS.choose({tick = game.tick, triggers = fx.triggers, labs = fx.labs}) storage.test_first = i.tech "#,
+            r#"rcon.print("first target from the prototypes: " .. M.MS.text(i, game.tick) .. " (" .. i.kind .. ")")"#,
+        )
 }
 
 /// (Run after the harness's `modlua("")` prefix, which defines M.)
 pub fn kb_probe(extra: &str) -> String {
     [
         concat!(
-            r#"for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then M.MS = v end end "#,
+            r#"M.MS = mod('milestones') "#,
             r#"local rec = storage.engineers[0] local e = rec.entity local f = e.force local r = M.MS.record_of(0, e.surface) or {} "#,
             r#"local tr = {} for _, t in ipairs(r.transitions or {}) do tr[#tr + 1] = math.floor(t.tick / 60) .. "s " .. t.state .. ": " .. tostring(t.reason):sub(1, 140) end "#,
             r#"local goals = {} for _, g in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do goals[#goals + 1] = g.id .. " " .. g.item .. " " .. g.origin .. " " .. g.status .. (g.reason and (" " .. tostring(g.reason):sub(1, 100)) or "") end "#,

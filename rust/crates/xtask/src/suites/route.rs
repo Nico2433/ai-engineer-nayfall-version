@@ -17,7 +17,7 @@ async fn route(server: &Server, ug: bool) -> R<Value> {
     let out = server
         .mod_lua(&format!(
             "{}{ug}{}",
-            r#"local m for k,v in pairs(package.loaded) do if k:find("autopilot") then m=v end end local r, why = m.belt_route({surface=game.surfaces[1]}, {x=-10,y=0}, 1, {x=12,y=0}, 1, {}, {}, "#,
+            r#"local m = mod('autopilot') local r, why = m.belt_route({surface=game.surfaces[1]}, {x=-10,y=0}, 1, {x=12,y=0}, 1, {}, {}, "#,
             ") rcon.print(helpers.table_to_json({route=r, why=why}))"
         ))
         .await?;

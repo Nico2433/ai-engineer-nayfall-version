@@ -98,7 +98,7 @@ async fn base(server: &Server) -> R<()> {
             "local g=rec.auto and rec.auto.ore_plan out[#out+1]=\"ore plan site \"..serpent.line(g and g.site)..\" done \"..tostring(g and g.done) ",
             "out[#out+1]=\"research: \"..tostring(rec.entity.force.current_research and rec.entity.force.current_research.name) ",
             "out[#out+1]=\"engineer inv: \"..serpent.line(rec.entity.get_main_inventory().get_contents()) ",
-            "local plan for k,v in pairs(package.loaded) do if k:find(\"scripts.plan\") then plan=v end end ",
+            "local plan = mod('plan') ",
             "local m = plan and plan.machine_for(plan.context(rec.entity.force), \"smelting\") out[#out+1]=\"smelting machine: \"..tostring(m and m.proto.name)..\" built \"..tostring(m and m.built) ",
             "rcon.print(table.concat(out,\"\\n\"))",
         ))
@@ -107,7 +107,8 @@ async fn base(server: &Server) -> R<()> {
     Ok(())
 }
 
-const AP_REC: &str = "local ap for k,v in pairs(package.loaded) do if k:find(\"autopilot\") then ap=v end end local rec for _,r in pairs(storage.engineers) do rec=r end ";
+const AP_REC: &str =
+    "local ap = mod('autopilot') local rec for _,r in pairs(storage.engineers) do rec=r end ";
 
 async fn lines(server: &Server) -> R<()> {
     let first = server
@@ -141,7 +142,7 @@ async fn lines(server: &Server) -> R<()> {
 async fn red(server: &Server) -> R<()> {
     let out = server
         .mod_lua(concat!(
-            "local ap, goals for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then ap=v elseif k:find(\"scripts.goals\") then goals=v end end ",
+            "local ap, goals = mod('autopilot'), mod('goals') ",
             "local owner, rec for o,r in pairs(storage.engineers) do owner, rec=o, r end local s=rec.auto local out={} ",
             "out[#out+1]=\"keep_busy \"..tostring((storage.keep_busy or {})[owner])..\" science_lanes \"..serpent.line(s.science_lanes)..\" fails move:science \"..tostring(s.fails[\"move:science\"]) ",
             "for _,g in ipairs(goals.runnable(rec, true)) do out[#out+1]=g.id..\" \"..tostring(g.item)..\" \"..g.status..\" block \"..tostring(g.block~=nil)..\" bus \"..serpent.line(g.block and g.block.bus)..\" science \"..serpent.line(g.block and g.block.science)..\" slot keys \"..serpent.line(s.bus_slots) end ",
@@ -158,7 +159,7 @@ async fn red(server: &Server) -> R<()> {
 async fn spot_at(server: &Server, x: f64, y: f64, r: f64) -> R<()> {
     let out = server
         .mod_lua(&format!(
-            "local goals for k,v in pairs(package.loaded) do if k:find(\"scripts.goals\") then goals=v end end local owner, rec for o,r in pairs(storage.engineers) do owner, rec=o, r end local s=rec.auto local out={{}} local P={{x={x},y={y}}} local R={r} {}",
+            "local goals = mod('goals') local owner, rec for o,r in pairs(storage.engineers) do owner, rec=o, r end local s=rec.auto local out={{}} local P={{x={x},y={y}}} local R={r} {}",
             concat!(
                 "local near=function(p) return math.abs(p.x-P.x)<=R and math.abs(p.y-P.y)<=R end ",
                 "for _,e in pairs(rec.entity.surface.find_entities_filtered{position=P,radius=R}) do if e.type~=\"resource\" then ",

@@ -36,7 +36,7 @@ fn positive(v: &Value) -> bool {
 // the order still builds drills first, the preview still there.
 const NAUVIS_HAND_RULE: &str = "Not more than 10 stone by hand: call give or insert with the item you want and its count instead. They take it from the base's drills, furnaces and chests, and if there are none, you build drills for it first, by themselves";
 
-const AI: &str = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local J, T for k, v in pairs(package.loaded) do if k:find("scripts.jobs") then J = v elseif k:find("scripts.tools") then T = v end end "##;
+const AI: &str = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local J, T = mod('jobs'), mod('tools') "##;
 
 struct Preview {
     ran: bool,
@@ -364,7 +364,7 @@ pub(super) async fn check_advice(name: &str, w: &World<'_>) -> R<String> {
         // drill's recipe on, to be sure the fuel is what decides).
         let scrap = parse(
             &w.lua(&format!(
-                r##"{AI}local f = e.force f.recipes["burner-mining-drill"].enabled = true local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end local ctx = R.context(f, s, J.home_of(rec)) rcon.print(helpers.table_to_json({{drilled = R.drilled_here(ctx, "scrap", J.STARTER_DRILL), fuel = J.starter_fuel(rec) or false, patch = J.from_patch("scrap", rec)}}))"##
+                r##"{AI}local f = e.force f.recipes["burner-mining-drill"].enabled = true local R = mod('reach') local ctx = R.context(f, s, J.home_of(rec)) rcon.print(helpers.table_to_json({{drilled = R.drilled_here(ctx, "scrap", J.STARTER_DRILL), fuel = J.starter_fuel(rec) or false, patch = J.from_patch("scrap", rec)}}))"##
             ))
             .await?,
         )?;
@@ -426,7 +426,7 @@ pub(super) async fn check_advice(name: &str, w: &World<'_>) -> R<String> {
         // doesn't apply: 11 stone are mined, 20 stone mined by hand rather than waiting for drills.
         let electric = w
             .lua(&format!(
-                r##"{AI}local f = e.force f.recipes["burner-mining-drill"].enabled = false f.recipes["electric-mining-drill"].enabled = true local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end local ctx = R.context(f, s, J.home_of(rec)) local o = {{electric = R.makeable(ctx, "electric-mining-drill"), patch = J.from_patch("stone", rec)}} local a, why, ores = J.make_steps(rec, "stone", 20) o.steps = a and a[1].action or tostring(why) o.ores = ores ~= nil rcon.print(helpers.table_to_json(o))"##
+                r##"{AI}local f = e.force f.recipes["burner-mining-drill"].enabled = false f.recipes["electric-mining-drill"].enabled = true local R = mod('reach') local ctx = R.context(f, s, J.home_of(rec)) local o = {{electric = R.makeable(ctx, "electric-mining-drill"), patch = J.from_patch("stone", rec)}} local a, why, ores = J.make_steps(rec, "stone", 20) o.steps = a and a[1].action or tostring(why) o.ores = ores ~= nil rcon.print(helpers.table_to_json(o))"##
             ))
             .await?;
         let mined = tool(w, "mine", json!({"name": "stone", "count": 11})).await?;
@@ -601,7 +601,7 @@ pub(super) async fn check_liquids(name: &str, w: &World<'_>) -> R<String> {
     // How long find water takes in the game (one tick's work), timed in Lua around the tool's handler.
     let ms = w
         .lua(&format!(
-            r##"{ai}local T for k, v in pairs(package.loaded) do if k:find("scripts.tools") then T = v end end local p = helpers.create_profiler() pcall(T.run, 0, "find", {{name = "water"}}) p.stop() local q = helpers.create_profiler() pcall(T.run, 0, "find", {{name = "water"}}) q.stop() rcon.print({{"", "cold ", p, ", warm ", q}})"##
+            r##"{ai}local T = mod('tools') local p = helpers.create_profiler() pcall(T.run, 0, "find", {{name = "water"}}) p.stop() local q = helpers.create_profiler() pcall(T.run, 0, "find", {{name = "water"}}) q.stop() rcon.print({{"", "cold ", p, ", warm ", q}})"##
         ))
         .await?;
     out.push(format!("find water {}", ms.replace("Duration: ", "")));

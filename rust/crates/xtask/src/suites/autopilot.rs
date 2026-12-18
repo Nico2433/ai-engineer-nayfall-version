@@ -475,7 +475,7 @@ async fn body(server: &Server) -> R<()> {
     // panel's data; describe and the verified text don't call each other forever.
     let panel = server
         .mod_lua(concat!(
-            "local B for k, v in pairs(package.loaded) do if k:find(\"scripts.bridge\") then B = v end end local out = {} ",
+            "local B = mod('bridge') local out = {} ",
             "for _, g in ipairs(B.tasks_view(0).goals) do out[#out + 1] = {item = g.item, status = g.status, verified = g.verified, target = g.target_per_second, measured = g.measured_per_second, reason = g.reason} end ",
             "rcon.print(helpers.table_to_json(out))",
         ))
@@ -623,7 +623,7 @@ async fn body(server: &Server) -> R<()> {
             "for _,d in pairs(game.surfaces[1].find_entities_filtered{name=\"burner-mining-drill\"}) do local t=d.drop_target ",
             "if t and t.type==\"container\" then t.destroy() d.destroy() end end ",
             "local ch=game.surfaces[1].find_entities_filtered{type=\"character\"}[1] ch.clear_items_inside() ",
-            "local AP for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then AP=v end end ",
+            "local AP = mod('autopilot') ",
             "local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.auto.hand_mined={stone=3} rec.auto.outlet_planning=nil ",
             "local ok,res=pcall(function() return AP.recurring_outlet(rec,AP.survey(rec),\"stone\",5) end) ",
             "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(res):sub(1,200) or \"\",kind=type(res)==\"table\" and (res.describe or res.kind) or \"nil\",planning=rec.auto.outlet_planning==true}))",
@@ -648,7 +648,7 @@ async fn body(server: &Server) -> R<()> {
     // nothing, and the autonomous total of a pack with no goal is 0.
     let reconcile = server
         .mod_lua(concat!(
-            "local AP for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then AP=v end end ",
+            "local AP = mod('autopilot') ",
             "local rec=storage.engineers[0] local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),game.forces.player.technologies[\"logistic-science-pack\"]) end) ",
             "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or \"\",total=AP.autonomous_total(rec,\"no-such-pack\")}))",
         ))
@@ -672,7 +672,7 @@ async fn body(server: &Server) -> R<()> {
     // between passes so the backoff is really exercised, and a second batch of passes adds nothing once the tries are used up.
     let blocked = server
         .mod_lua(concat!(
-            "local AP for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then AP=v end end ",
+            "local AP = mod('autopilot') ",
             "local rec=storage.engineers[0] local list=storage.goals[rec.id].list local surface=rec.entity.surface.name ",
             "for _,item in pairs({\"space-science-pack\",\"utility-science-pack\"}) do list[#list+1]={id=\"fake-\"..item,item=item,surface=surface,origin=\"AUTONOMOUS\",status=\"ACTIVE\",rate=1,tasks={},key=\"fake:\"..item} end ",
             "local tech={name=\"fake-tech\",research_unit_energy=3600,research_unit_ingredients={{name=\"space-science-pack\",amount=1},{name=\"utility-science-pack\",amount=1}}} ",

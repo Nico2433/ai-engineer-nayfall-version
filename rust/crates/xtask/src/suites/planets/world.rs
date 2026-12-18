@@ -65,7 +65,7 @@ pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(Stri
     let c = &p["center"];
     let time = w
         .lua(&tpl(
-            r##"__ai-engineer-nayfall__ local W for k, v in pairs(package.loaded) do if k:find("scripts.world") then W = v end end local f, s = game.forces.player, game.surfaces["@S@"] local c = {x = @X@, y = @Y@} local pr = helpers.create_profiler() local q = W.profile(f, s, c) W.brief(q) W.status(q) pr.stop() rcon.print({"", pr})"##,
+            r##"__ai-engineer-nayfall__ local W = mod('world') local f, s = game.forces.player, game.surfaces["@S@"] local c = {x = @X@, y = @Y@} local pr = helpers.create_profiler() local q = W.profile(f, s, c) W.brief(q) W.status(q) pr.stop() rcon.print({"", pr})"##,
             &[("S", &w.surface), ("X", &c["x"]), ("Y", &c["y"])],
         ))
         .await?;

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::time::Duration;
 
-const PRELUDE: &str = "local function mod(n) for k, v in pairs(package.loaded) do if type(k) == 'string' and (k:find('scripts/' .. n .. '.lua', 1, true) or k:find('scripts.' .. n, 1, true)) then return v end end error('no module ' .. n) end local M, G = mod('memory'), mod('goals') local rec = storage.engineers[0] local s = game.surfaces[1]";
+const PRELUDE: &str = "local M, G = mod('memory'), mod('goals') local rec = storage.engineers[0] local s = game.surfaces[1]";
 
 const FLAT: &str = concat!(
     r#"local s=game.surfaces[1] s.peaceful_mode=true s.request_to_generate_chunks({0,0},4) s.force_generate_chunk_requests() "#,
@@ -18,7 +18,9 @@ const FLAT: &str = concat!(
 );
 
 async fn lua(server: &Server, code: &str) -> R<String> {
-    server.mod_lua(&format!("{PRELUDE} {code}")).await
+    server
+        .mod_lua(&format!("{} {PRELUDE} {code}", super::util::PRELUDE))
+        .await
 }
 
 async fn json_of(server: &Server, expr: &str) -> R<Value> {

@@ -2,7 +2,7 @@
 use std::process::ExitCode;
 use xtask::{R, check, commands, fake, limits, modzip, prune, suites};
 
-const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list | prune\n  test <suite>\n  diag <base|lines|red|spot|joblog> <save> …\n  smoke-app | eval planets\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
+const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list | prune\n  test <suite>\n  diag <base|lines|red|spot|joblog> <save> …\n  smoke-app | eval planets\n  mod-api [--write|--check|--keys]\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -36,6 +36,7 @@ fn main() -> ExitCode {
         {
             run_diag(which, rest)
         }
+        ["mod-api", rest @ ..] => run_mod_api(rest),
         ["smoke-app"] => run_smoke(),
         ["eval", "planets"] => run_eval(),
         ["mod", "package"] => modzip::package().map(|_| ()),
@@ -62,6 +63,15 @@ fn run_suite(name: &str) -> R<()> {
         .build()
         .map_err(|e| e.to_string())?;
     runtime.block_on(run())
+}
+
+fn run_mod_api(rest: &[&str]) -> R<()> {
+    limits::reexec_limited()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(xtask::modapi::run(rest))
 }
 
 fn run_eval() -> R<()> {

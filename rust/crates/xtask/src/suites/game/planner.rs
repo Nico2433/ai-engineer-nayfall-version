@@ -611,7 +611,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     // More stages than the bound are not linked.
     let too_deep = c
         .modlua(concat!(
-            "local G for k, v in pairs(package.loaded) do if k:find(\"scripts.goals\") then G = v end end local p = {recipes = {}} ",
+            "local G = mod('goals') local p = {recipes = {}} ",
             "for i = 1, 5 do p.recipes[i] = {recipe = \"r\" .. i, ins = {}, outs = {}} end local g, why = G.fluid_graph(p) rcon.print(helpers.table_to_json({g = g ~= nil, why = why}))",
         ))
         .await?;
@@ -937,7 +937,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     // max_row or the pump the most is the smaller of the two.
     let size = c
         .modlua(concat!(
-            "local G for k, v in pairs(package.loaded) do if k:find(\"scripts.goals\") then G = v end end ",
+            "local G = mod('goals') ",
             "local a, la = G.size_row{count = 1, crafts_s = 1, out_items = 3, max_row = 8, full = 1, ins_rate = 0.84, pump_crafts = 100} ",
             "local b = G.size_row{count = 1, crafts_s = 1, out_items = 1, max_row = 8, full = 1, ins_rate = 0.84, pump_crafts = 100} ",
             "local c, lc = G.size_row{count = 1, crafts_s = 4, out_items = 3, max_row = 8, full = 1, ins_rate = 0.84, pump_crafts = 2} ",
@@ -970,7 +970,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     // second): 8 of them carry 6.667 items a second at most, 6.7 is refused.
     let cap = c
         .modlua(concat!(
-            "local G for k, v in pairs(package.loaded) do if k:find(\"scripts.goals\") then G = v end end local r = G.inserter_rate(\"inserter\", game.forces.player) ",
+            "local G = mod('goals') local r = G.inserter_rate(\"inserter\", game.forces.player) ",
             "local ok = G.size_row{count = 1, crafts_s = 6.66, out_items = 1, max_row = 8, full = 100, ins_rate = r, pump_crafts = 1000} ",
             "local n, limit = G.size_row{count = 1, crafts_s = 6.7, out_items = 1, max_row = 8, full = 100, ins_rate = r, pump_crafts = 1000} ",
             "rcon.print(helpers.table_to_json({rate = r, ok = ok, n = n, row = limit and limit.row or false, most = limit and limit.most or 0}))",

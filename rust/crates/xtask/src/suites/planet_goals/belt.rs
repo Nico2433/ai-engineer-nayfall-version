@@ -115,7 +115,7 @@ pub async fn belt_line(
     for pass in 0..3 {
         steps = world
         .lua(
-            &(modlua(r#"if k:find("scripts.belt_line") then M.B = v end"#)
+            &(modlua(r#"M.B = mod('belt_line')"#)
                 + &tpl(
                     concat!(
                         r#"local rec = storage.engineers[0] local goal for _, x in pairs(storage.goals[0].list) do if x.id == "@id@" then goal = x end end "#,
@@ -232,7 +232,7 @@ pub async fn belt_line(
             r#"local rec = storage.engineers[0] local s = rec.entity.surface local goal for _, x in pairs(storage.goals[0].list) do if x.id == "@id@" then goal = x end end local least = 1000 for _, p in ipairs(goal.block.belt.drills) do local d = s.find_entities_filtered{type = "mining-drill", position = p, radius = 0.5}[1] local i = d.get_fuel_inventory() @do@ least = math.min(least, i.get_item_count()) end "#,
             &[("id", &id)],
         );
-        let start = modlua(r#"if k:find("scripts.jobs") then M.J = v end"#)
+        let start = modlua(r#"M.J = mod('jobs')"#)
             + &drills.replace(
                 "@do@",
                 r#"i.clear() i.insert{name = goal.line.fuel, count = 2}"#,
@@ -424,7 +424,7 @@ async fn fitted(opts: &BeltOpts, world: &World<'_>, id: &str, last: &Value) -> R
     });
     let fit = lua_json(
         world,
-        &(modlua(r#"if k:find("scripts.frame") then M.F = v end"#)
+        &(modlua(r#"M.F = mod('frame')"#)
             + &tpl(
                 concat!(
                     r#"local s = game.surfaces.nauvis local goal for _, x in pairs(storage.goals[0].list) do if x.id == "@id@" then goal = x end end "#,

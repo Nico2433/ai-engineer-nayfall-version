@@ -80,7 +80,7 @@ async fn green(server: &Server) -> R<()> {
     server
         .lua(concat!(
             "__ai-engineer-nayfall__ local f=game.forces.player for _,n in pairs({\"electronics\",\"steam-power\",\"automation-science-pack\",\"automation\"}) do f.technologies[n].researched=true end ",
-            "local G for k,v in pairs(package.loaded) do if k:find(\"scripts.goals\") then G=v end end ",
+            "local G = mod('goals') ",
             "local ok,g=pcall(G.add,storage.engineers[0],\"automation-science-pack\",nil,\"PLAYER\") ",
             "if ok and type(g)==\"table\" and g.status then g.line,g.block=nil,nil local m=g.rate*0.9 ",
             "g.status,g.finished=\"COMPLETE\",game.tick g.reason=g.item..\" is automated: \"..G.verified_text(g,m,\"by hand (the engineer carries the inputs)\") ",

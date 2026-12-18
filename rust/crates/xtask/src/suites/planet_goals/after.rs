@@ -194,7 +194,7 @@ async fn lignumis_checks(
 async fn farm_timed(world: &World<'_>) -> R<String> {
     let timed = world
         .lua(
-            &(modlua(r#"if k:find("scripts.farm") then M.F = v elseif k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.cells") then M.C = v end"#)
+            &(modlua(r#"M.F = mod('farm') M.A = mod('autopilot') M.C = mod('cells')"#)
                 + concat!(
                     r#"local rec = storage.engineers[0] local goal for _, x in pairs(storage.goals[0].list) do if x.farm then goal = x end end "#,
                     r#"local p = helpers.create_profiler() local s, why = M.F.find_site(rec, goal, M.A.H, M.C) p.stop() "#,
@@ -212,7 +212,7 @@ async fn farm_timed(world: &World<'_>) -> R<String> {
 async fn fluid_upkeep(world: &World<'_>) -> R<String> {
     const CASE: &str = "planet-goals/fluid-upkeep";
     let server = world.server;
-    let goal = modlua(r#"if k:find("scripts.fluid_line") then M.FL = v end"#)
+    let goal = modlua(r#"M.FL = mod('fluid_line')"#)
         + r#"local rec = storage.engineers[0] local s = rec.entity.surface local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local F = goal.block.fluid "#;
     let on = |code: &str| format!("{goal}{code}");
     let read = on(concat!(
@@ -352,7 +352,7 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
     let removed = world
         .lua(&on(concat!(
             r#"local p = F.pipes[#F.pipes] local x = s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1] "#,
-            r#"for k, v in pairs(package.loaded) do if k:find("scripts.goals") then v.part_removed(x) end end x.destroy() rcon.print(serpent.line(p))"#,
+            r#"mod('goals').part_removed(x) x.destroy() rcon.print(serpent.line(p))"#,
         )))
         .await?;
     let owner = Regex::new("^OWNER_REMOVED: the owner removed the pipe at .*; the line is down until it's back or the goal is cancelled")
@@ -508,7 +508,7 @@ async fn owner_goal(world: &World<'_>) -> R<String> {
 async fn idle_decision(world: &World<'_>, log: &[String]) -> R<String> {
     let prof = world
         .lua(
-            &(modlua(r#"if k:find("scripts.milestones") then M.MS = v elseif k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.goals") then M.G = v end"#)
+            &(modlua(r#"M.MS = mod('milestones') M.A = mod('autopilot') M.G = mod('goals')"#)
                 + concat!(
                     r#"local rec = storage.engineers[0] local c = M.A.search_center(rec) M.MS.current(rec, c, M.G.list(0)) "#,
                     r#"local p = helpers.create_profiler() local _, read = M.MS.current(rec, c, M.G.list(0)) p.stop() rcon.print({"", read and "read " or "cached ", p})"#,

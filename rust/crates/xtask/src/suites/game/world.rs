@@ -647,7 +647,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     // public chat reaches both. A force change drops the kept pings from marks.
     let leak = server
         .mod_lua(concat!(
-            "local K for k, v in pairs(package.loaded) do if k:find(\"scripts.marks\") then K = v end end ",
+            "local K = mod('marks') ",
             "local s = game.surfaces[1] settings.global[\"ai-engineer-access\"] = {value = \"everyone\"} ",
             "local c = s.create_entity{name = \"character\", position = {5, 5}, force = \"player\"} storage.engineers[7] = {id = 7, entity = c, owner = 7} ",
             "local who = {index = 0, name = \"Owner\", force = game.forces.player, surface = s} ",

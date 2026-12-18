@@ -12,7 +12,7 @@ pub async fn run() -> R<()> {
     with_server("layout-dir", StartOptions::port(34436), body).await
 }
 
-const MODS: &str = "local ap, bus, frame for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then ap=v elseif k:find(\"scripts.bus\") then bus=v elseif k:find(\"scripts.frame\") then frame=v end end ";
+const MODS: &str = "local ap, bus, frame = mod('autopilot'), mod('bus'), mod('frame') ";
 
 /// Plans the ore lines a step at a time and returns where the bus went and what's under it.
 async fn plan_lines(server: &Server, nest: Option<(f64, f64)>) -> R<Value> {

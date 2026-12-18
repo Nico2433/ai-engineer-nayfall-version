@@ -219,6 +219,23 @@ impl StartOptions {
     }
 }
 
+/// `mod(n)`, the one finder of the mod's modules: the `package.loaded` key (`<mod>/scripts/<path>.lua` today; a dotted
+/// `scripts.<path>` too) whose path under `scripts` ends with `/n` (`n` may be a path suffix, `combat.defense` or
+/// `combat/defense`), exactly one, else a Lua error naming `n`. Never picks by `pairs` order.
+pub const MOD_PRELUDE: &str = "local function mod(n) n = n:gsub('%.', '/') local hit, c for k, v in pairs(package.loaded) do if type(k) == 'string' then local p = k:gsub('%.lua$', ''):gsub('%.', '/') if p:find('scripts/', 1, true) and p:sub(-#n - 1) == '/' .. n then c = (c or 0) + 1 hit = v end end end if c ~= 1 then error('mod(' .. n .. '): ' .. (c or 0) .. ' modules match') end return hit end";
+
+const MOD_MARK: &str = "/sc __ai-engineer-nayfall__ ";
+
+/// A `/sc __ai-engineer-nayfall__ ...` command with `mod` defined in front of its code (unless the code defines its own).
+fn with_mod_prelude(text: &str) -> String {
+    match text.strip_prefix(MOD_MARK) {
+        Some(code) if !code.contains("local function mod(") => {
+            format!("{MOD_MARK}{MOD_PRELUDE} {code}")
+        }
+        _ => text.to_string(),
+    }
+}
+
 /// The last `max` bytes (on a character boundary).
 fn tail_of(s: &str, max: usize) -> &str {
     if s.len() <= max {
@@ -824,6 +841,8 @@ impl Server {
 
     /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed.
     pub async fn command(&self, text: &str) -> R<String> {
+        let text = with_mod_prelude(text);
+        let text = text.as_str();
         self.rcon.lock().await.command(text).await.map_err(|e| e.0)
     }
 
