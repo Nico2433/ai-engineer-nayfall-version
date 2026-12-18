@@ -130,7 +130,6 @@ M.belt_drill_spot = P_steam.belt_drill_spot
 
 local P_claims = require("scripts.auto.autopilot_claims")
 P_claims.init(M)
-local planned_areas = P_claims.planned_areas
 M.claims = P_claims.claims
 M.footprint_clash = P_claims.footprint_clash
 M.place_box = P_claims.place_box
@@ -438,11 +437,10 @@ M.planned_tiles = P_defend.planned_tiles
 -- nothing there, or the nest that is gets watched.
 
 
--- What cells.lua uses to work on goals.
-local H = {hand_made_static = function(item) return M.hand_made_static(item) end, state = state, tell = tell, offsets = offsets, get_items = get_items, route = route, insert = insert, take = take,
-  place_all = place_all, craft = craft, steam = steam, powered_lab = powered_lab, feed_science = feed_science,
-  planned_areas = planned_areas}
-M.H = H -- (tests)
+local P_helpers = require("scripts.auto.autopilot_helpers")
+P_helpers.init(M)
+local H = P_helpers.H
+M.H = P_helpers.H
 
 ---------------------------------------------------------------------------
 -- Getting anything else (acquire's last resort), from the game's prototypes rather than names: mined by
