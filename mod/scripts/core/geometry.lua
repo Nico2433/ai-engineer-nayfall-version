@@ -11,6 +11,12 @@ function M.pos(p)
   return {x = math.floor(p.x * 10 + 0.5) / 10, y = math.floor(p.y * 10 + 0.5) / 10}
 end
 
+-- Coordinates in the texts the model reads, three formats (each is what its readers already expected):
+-- `{x = 1.5, y = 2}` (the form used across jobs and tools), `(1.5,2)` (memory and pings), `{x = 1, y = 2}` (tile numbers).
+function M.text(p) return serpent.line(M.pos(p)) end
+function M.short_text(p) return "(" .. string.format("%g", M.pos(p).x) .. "," .. string.format("%g", M.pos(p).y) .. ")" end
+function M.tile_text(p) return string.format("{x = %d, y = %d}", math.floor(p.x + 0.5), math.floor(p.y + 0.5)) end
+
 -- walking_state takes one of 8 directions; y grows southward.
 local DIRECTIONS = {"east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast"}
 function M.direction_to(from, to)

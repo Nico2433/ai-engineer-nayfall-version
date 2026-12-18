@@ -8,6 +8,7 @@
 -- A message reaching the engineer gets its [gps] links as plain (x,y) ("(x,y on gleba)" for another surface)
 -- and its speaker's recent pings appended; the `marks` tool lists the pings and the force's chart tags.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local M = {}
 
 local KEEP = 5
@@ -29,10 +30,7 @@ local function parse(inner)
 end
 M.parse = parse
 
-local function num(v)
-  return string.format("%g", math.floor(v * 10 + 0.5) / 10)
-end
-local function at(x, y) return "(" .. num(x) .. "," .. num(y) .. ")" end
+local function at(x, y) return geometry.short_text({x = x, y = y}) end
 
 -- The well-formed [gps] links in `text`: {x, y, surface} (no surface named: `default`).
 local function links(text, default)
@@ -97,7 +95,7 @@ function M.annotate(id, index, text, default)
     local x, y, s = parse(inner)
     if not x then return nil end
     s = s or default
-    if s and s ~= here then return "(" .. num(x) .. "," .. num(y) .. " on " .. s .. ")" end
+    if s and s ~= here then return at(x, y):sub(1, -2) .. " on " .. s .. ")" end
     return at(x, y)
   end)
   -- Places the owner names in the message itself ([gps] links, "(x, y)", "x,y") are the request's points too: the chests there are theirs

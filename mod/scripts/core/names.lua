@@ -105,4 +105,12 @@ function M.names_of(x)
   return out
 end
 
+-- A name or text from a player or the app, safe to show: no rich-text brackets or control characters, trimmed (nil reads as "").
+-- `tags` also drops whole `[tag=...]` rich-text tags first (so "[item=iron-plate]" leaves nothing instead of "item=iron-plate").
+function M.clean(text, tags)
+  text = tostring(text or "")
+  if tags then text = text:gsub("%[[^%[%]]*%]", "") end
+  return (text:gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$"))
+end
+
 return M

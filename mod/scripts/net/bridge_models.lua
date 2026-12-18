@@ -1,5 +1,6 @@
 -- The app's models: the list the owner's window shows, choosing and switching (/ai model, the window's picker), the models and model ops.
 local util = require("scripts.core.util")
+local naming = require("scripts.core.names")
 local catalog = require("scripts.net.catalog")
 local gui = require("scripts.ui.gui")
 local roster = require("scripts.crew.roster")
@@ -52,7 +53,7 @@ gui.models_of = models_view
 
 -- A string from the app or a player, safe to show: no rich text brackets or control characters, cut to `max`.
 local function plain(text, max)
-  text = tostring(text or ""):gsub("%[[^%[%]]*%]", ""):gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
+  text = naming.clean(text, true)
   return #text > max and text:sub(1, max) or text
 end
 

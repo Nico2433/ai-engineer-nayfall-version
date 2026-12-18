@@ -2,6 +2,7 @@
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local site = require("scripts.production.site")
 
 local P = {}
@@ -24,7 +25,7 @@ local ug_proto = shared.ug_proto
 local function verdict(rec, goal, F, b, D)
   local e = rec.entity
   local surface = e.surface
-  local function at(p) return serpent.line(util.pos(p)) end
+  local at = geometry.text
   if D.owners then
     return "OWNER_REMOVED", "the owner removed the " .. D.owners[1] .. " at " .. at(D.owners[2]) ..
       "; the line is down until it's back or the goal is cancelled", true

@@ -1,5 +1,6 @@
 -- What players say and see: /ai text, help, new chat, rename, the tasks view and keep-busy.
 local util = require("scripts.core.util")
+local names = require("scripts.core.names")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local world = require("scripts.knowledge.world")
@@ -211,7 +212,7 @@ local MAX_NAME = 30
 function M.rename(player, name)
   local rec = engineer.get(util.owned_selected(player.index))
   if not rec then return {"ai-engineer-chat.rename-none"} end
-  name = name:gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
+  name = names.clean(name)
   if name == "" then return {"ai-engineer-chat.rename-empty"} end
   if #name > MAX_NAME then return {"ai-engineer-chat.rename-long", tostring(MAX_NAME)} end
   rec.name = name
