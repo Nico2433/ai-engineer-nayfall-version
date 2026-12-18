@@ -79,11 +79,11 @@ impl Game {
             .await
             .command(&format!(
                 "/aie {}",
-                engineer_core::js::stringify(&Value::Object(body))
+                engineer_core::wire::stringify(&Value::Object(body))
             ))
             .await
             .map_err(|e| e.0)?;
-        engineer_core::js::parse(&text).map_err(|_| {
+        engineer_core::wire::parse(&text).map_err(|_| {
             if text.contains("Unknown command") {
                 "The AI Engineer mod isn't enabled in this game".to_string()
             } else {
@@ -265,7 +265,7 @@ impl Game {
             .await
             .command(&format!(
                 "/aie {}",
-                engineer_core::js::stringify(&Value::Object(m))
+                engineer_core::wire::stringify(&Value::Object(m))
             ))
             .await
             .map_err(|e| e.0)?;

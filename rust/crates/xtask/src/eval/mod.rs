@@ -19,7 +19,7 @@ use crate::suites::util::tpl;
 use crate::{R, js_regex};
 use engineer_core::config::{ConfigError, ConfigOptions, LocalApi, load_config, redact_url};
 use engineer_core::credentials::Slot;
-use engineer_core::js;
+use engineer_core::wire;
 use serde_json::{Map, Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -68,7 +68,7 @@ pub fn load_local() -> R<Local> {
             context: l.context.unwrap_or_default(),
             think: l.think.unwrap_or_default(),
             chat_completions: l.local_api == LocalApi::ChatCompletions,
-            api_key: l.api_key.filter(|k| !k.is_empty()),
+            api_key: l.api_key.filter(|k| !k.is_empty()).map(|k| k.expose().to_string()),
         })
         .ok_or_else(|| {
             "eval:planets needs ~/.config/ai-engineer/config.json with provider \"local\" (run the app's setup first).".to_string()
@@ -195,7 +195,7 @@ pub async fn run(local: Local) -> R<()> {
         app_port_free().await?;
         for &scenario in &chosen {
             let result = one(session, scenario, &local, &caps, &binary, &run_dir).await?;
-            append(&results_file, &js::stringify(&result))?;
+            append(&results_file, &wire::stringify(&result))?;
             println!(
                 "  -> {} ({}; stopped: {}) [rust app]",
                 if result["success"] == true {
@@ -220,8 +220,8 @@ pub async fn run(local: Local) -> R<()> {
         redact_url(&local.url),
         local.context,
         if local.think { "on" } else { "off" },
-        js::num(caps.minutes),
-        js::num(caps.turns),
+        wire::num(caps.minutes),
+        wire::num(caps.turns),
         table(&results)
     );
     for r in &results {
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn gps_is_filled_with_numbers_as_javascript_prints_them() {
-        let setup = js::parse(r#"{"x":2.5,"y":40.0}"#).unwrap();
+        let setup = wire::parse(r#"{"x":2.5,"y":40.0}"#).unwrap();
         assert_eq!(
             fill_gps("tower at {gps}", &setup, "lignumis"),
             "tower at [gps=2.5,40,lignumis]"
@@ -379,7 +379,7 @@ mod tests {
             output: format!("{LOG}  turn took 3s, 2s of it waiting for the model\n"),
             ticks: 7200.0,
         };
-        let line = js::stringify(&result_line(
+        let line = wire::stringify(&result_line(
             iso(1_700_000_000_123),
             "lignumis-wood-farm",
             "lignumis",

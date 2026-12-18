@@ -1,8 +1,9 @@
-//! Minimal Source RCON client (what Factorio speaks); port of app/src/rcon.ts. One command at a time, in order.
+//! Minimal Source RCON client (what Factorio speaks). One command at a time, in order.
 //! Packet: int32 size (= 10 + body), int32 id, int32 type, body (UTF-8), two NULs. Ids start at 1 and rise per packet;
 //! the auth id is the first. Type 3 authenticates, 2 runs a command; the server answers an auth with an empty type-0
 //! packet first (skipped) then a type-2 one carrying the same id, or id -1 for a rejected password. A reply is matched
 //! by id (anything else, like the late answer of a command that timed out, is dropped); TCP fragments accumulate.
+use crate::secret::Secret;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -18,11 +19,14 @@ impl std::fmt::Display for RconError {
 
 impl std::error::Error for RconError {}
 
+/// The largest packet body-plus-header read from the server (Factorio answers far below this).
+pub const MAX_FRAME: usize = 16 * 1024 * 1024;
+
 #[derive(Clone, Debug)]
 pub struct RconOptions {
     pub host: String,
     pub port: u16,
-    pub password: String,
+    pub password: Secret,
     /// Per answer (default ten seconds).
     pub timeout: Duration,
 }
@@ -32,7 +36,7 @@ impl RconOptions {
         RconOptions {
             host: host.into(),
             port,
-            password: password.into(),
+            password: Secret::new(password),
             timeout: Duration::from_secs(10),
         }
     }
@@ -90,7 +94,7 @@ impl Rcon {
         self.buffer.clear();
         self.auth_id = self.next_id;
         let password = self.options.password.clone();
-        match self.send(3, &password).await {
+        match self.send(3, password.expose()).await {
             Ok(_) => Ok(()),
             Err(e) => {
                 self.close();
@@ -135,7 +139,7 @@ impl Rcon {
 
     async fn wait_for(&mut self, id: i32) -> Result<String, RconError> {
         loop {
-            while let Some(p) = self.take_packet() {
+            while let Some(p) = self.take_packet()? {
                 if p.id == -1 {
                     self.close();
                     return Err(RconError("Factorio rejected the RCON password".into()));
@@ -164,24 +168,28 @@ impl Rcon {
         }
     }
 
-    fn take_packet(&mut self) -> Option<Packet> {
+    /// The next whole packet in the buffer. A size that no RCON server sends (under the 10 bytes of id, type and the two
+    /// NULs, or over `MAX_FRAME`: the size comes from whatever listens on the port) can't be framed: the connection is
+    /// closed, not trusted, and never buffered up to the announced size.
+    fn take_packet(&mut self) -> Result<Option<Packet>, RconError> {
         if self.buffer.len() < 4 {
-            return None;
+            return Ok(None);
         }
         let size = i32::from_le_bytes(self.buffer[0..4].try_into().unwrap());
-        if size < 10 {
-            // A malformed packet can't be framed: drop the connection's buffer rather than spin.
-            self.buffer.clear();
-            return None;
+        if size < 10 || size as usize > MAX_FRAME {
+            self.close();
+            return Err(RconError(
+                "The RCON server sent a packet that isn't valid; it was disconnected".into(),
+            ));
         }
         let total = size as usize + 4;
         if self.buffer.len() < total {
-            return None;
+            return Ok(None);
         }
         let id = i32::from_le_bytes(self.buffer[4..8].try_into().unwrap());
         let kind = i32::from_le_bytes(self.buffer[8..12].try_into().unwrap());
         let body = String::from_utf8_lossy(&self.buffer[12..size as usize + 2]).into_owned();
         self.buffer.drain(..total);
-        Some(Packet { id, kind, body })
+        Ok(Some(Packet { id, kind, body }))
     }
 }

@@ -1,13 +1,13 @@
-//! Connects one paired game to the agent: polls for messages and events, runs turns (port of app/src/runner.ts).
-//! Single-threaded: the turn is a local task sharing the runner through `Rc`, so the same interleavings as the TS
-//! event loop (a tick while a turn waits on a tool) happen here. Run it inside a `tokio::task::LocalSet`.
+//! Connects one paired game to the agent: polls for messages and events, runs turns.
+//! Single-threaded: the turn is a local task sharing the runner through `Rc`, so a tick can run while a turn waits on a
+//! tool. Run it inside a `tokio::task::LocalSet`.
 use crate::agent::*;
 use crate::api::{ApiError, MessagesApi, Signal};
 use crate::config::redact_url;
 use crate::game::{Game, Poll, PollItem, PollOptions};
-use crate::js;
 use crate::prompt::{WorldFacts, by_priority, world_facts, world_key};
 use crate::tips::{TIP_MAX, TIPS_MAX, fit_tips};
+use crate::wire;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
@@ -126,7 +126,7 @@ pub fn bound_catalog(list: &[CatalogEntry], keep: &[Option<String>]) -> Vec<Cata
                 .unwrap_or(0);
             match (&e.provider_label, more) {
                 (Some(l), m) if m > 0 => CatalogEntry {
-                    provider_label: Some(format!("{} (+{m} more)", js::slice(l, 0, Some(40)))),
+                    provider_label: Some(format!("{} (+{m} more)", wire::slice(l, 0, Some(40)))),
                     ..e.clone()
                 },
                 _ => e.clone(),
@@ -235,12 +235,12 @@ pub fn models_payload_with(
                 .map(|p| {
                     let mut e = Map::new();
                     e.insert("name".into(), json!(p.name));
-                    e.insert("label".into(), json!(js::slice(&p.label, 0, Some(120))));
+                    e.insert("label".into(), json!(wire::slice(&p.label, 0, Some(120))));
                     if let Some(provider) = &p.provider {
                         e.insert("provider".into(), json!(provider));
                         e.insert(
                             "provider_label".into(),
-                            json!(js::slice(
+                            json!(wire::slice(
                                 p.provider_label.as_deref().unwrap_or(provider),
                                 0,
                                 Some(60)
@@ -248,7 +248,7 @@ pub fn models_payload_with(
                         );
                         e.insert(
                             "model".into(),
-                            json!(js::slice(
+                            json!(wire::slice(
                                 p.model.as_deref().unwrap_or(&p.name),
                                 0,
                                 Some(80)
@@ -256,7 +256,7 @@ pub fn models_payload_with(
                         );
                         e.insert(
                             "model_label".into(),
-                            json!(js::slice(
+                            json!(wire::slice(
                                 p.model_label.as_deref().unwrap_or(&p.label),
                                 0,
                                 Some(80)
@@ -286,13 +286,15 @@ pub struct FileStore(pub std::path::PathBuf);
 
 impl StateStore for FileStore {
     fn load(&self) -> Option<Value> {
-        let state = js::parse(&std::fs::read_to_string(&self.0).ok()?).ok()?;
+        let state = wire::parse(&std::fs::read_to_string(&self.0).ok()?).ok()?;
         (state["after"].is_number() && state["autoTurns"].is_number()).then_some(state)
     }
     fn save(&self, state: &Value) -> Result<(), String> {
-        let tmp = format!("{}.tmp", self.0.display());
-        std::fs::write(&tmp, js::stringify(state)).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.0).map_err(|e| e.to_string())
+        crate::fsx::write_atomic(
+            &self.0,
+            wire::stringify(state).as_bytes(),
+            crate::fsx::Mode::Private,
+        )
     }
 }
 
@@ -302,7 +304,7 @@ fn describe_event(item: &PollItem) -> String {
     } else {
         item.data.clone()
     };
-    let d = |k: &str| js::display(data.get(k));
+    let d = |k: &str| wire::display(data.get(k));
     let truthy = |k: &str| {
         data.get(k).is_some_and(|v| {
             !v.is_null() && v != &json!(false) && v != &json!("") && v != &json!(0)
@@ -316,17 +318,17 @@ fn describe_event(item: &PollItem) -> String {
         "job_done" => format!(
             "job_done: {} -> {}",
             d("job"),
-            js::stringify(&or("result", json!({})))
+            wire::stringify(&or("result", json!({})))
         ),
         "job_failed" => format!("job_failed: {} -> {}", d("job"), d("reason")),
         "crafting_done" => format!(
             "crafting_done: inventory now {}{}",
-            js::stringify(&or("inventory", json!([]))),
+            wire::stringify(&or("inventory", json!([]))),
             match data.get("unlocked").and_then(Value::as_array) {
                 Some(a) => format!(
                     ". Research unlocked: {}",
                     a.iter()
-                        .map(|e| js::display(Some(e)))
+                        .map(|e| wire::display(Some(e)))
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
@@ -335,14 +337,14 @@ fn describe_event(item: &PollItem) -> String {
         ),
         "engineer_died" => format!(
             "engineer_died at {}{}. {}",
-            js::stringify_opt(data.get("position")),
+            wire::stringify_opt(data.get("position")),
             if truthy("cause") {
                 format!(" (killed by {})", d("cause"))
             } else {
                 String::new()
             },
             match data.get("note") {
-                Some(v) if !v.is_null() => js::display(Some(v)),
+                Some(v) if !v.is_null() => wire::display(Some(v)),
                 _ => String::new(),
             }
         ),
@@ -356,7 +358,7 @@ fn describe_event(item: &PollItem) -> String {
         ),
         "engineer_respawned" => format!(
             "engineer_respawned at {} with an empty inventory",
-            js::stringify_opt(data.get("position"))
+            wire::stringify_opt(data.get("position"))
         ),
         "research_finished" => format!(
             "research_finished: {}. A step closer to getting off this planet: mention it in a few words next time you speak. Say only that it's researched (its recipes are unlocked); nothing is built or running because of it.",
@@ -384,7 +386,7 @@ fn describe_event(item: &PollItem) -> String {
         ),
         "base_attacked" => format!(
             "base_attacked at {}: {} attacker(s) near, {} was hit. You have {} turret(s) ({} loaded), {}. {}",
-            js::stringify_opt(data.get("position")),
+            wire::stringify_opt(data.get("position")),
             d("attackers"),
             d("what"),
             d("turrets"),
@@ -395,20 +397,20 @@ fn describe_event(item: &PollItem) -> String {
                 "you are unarmed"
             },
             match data.get("note") {
-                Some(v) if !v.is_null() => js::display(Some(v)),
+                Some(v) if !v.is_null() => wire::display(Some(v)),
                 _ => String::new(),
             }
         ),
         "engineer_attacked" => format!(
             "engineer_attacked: {} hit you at {} (health {}/{}, {} hostile near, you are {}). {}",
             d("attacker"),
-            js::stringify_opt(data.get("position")),
+            wire::stringify_opt(data.get("position")),
             d("health"),
             d("max_health"),
             d("attackers"),
             if truthy("armed") { "armed" } else { "unarmed" },
             match data.get("note") {
-                Some(v) if !v.is_null() => js::display(Some(v)),
+                Some(v) if !v.is_null() => wire::display(Some(v)),
                 _ => String::new(),
             }
         ),
@@ -434,7 +436,7 @@ fn describe_event(item: &PollItem) -> String {
             "keep_busy_done: autopilot has nothing left it can do on this planet by itself: {}. Tell your owner in a sentence. Don't start other work unless they ask.",
             d("reason")
         ),
-        kind => format!("{kind}: {}", js::stringify(&data)),
+        kind => format!("{kind}: {}", wire::stringify(&data)),
     }
 }
 
@@ -670,7 +672,10 @@ impl Hooks for RunnerHooks {
 
     async fn tool(&self, name: &str, input: &Value) -> ToolOutcome {
         let r = &self.runner;
-        r.note(&format!("  tool {name} {}", js::stringify_opt(Some(input))));
+        r.note(&format!(
+            "  tool {name} {}",
+            wire::stringify_opt(Some(input))
+        ));
         let catalog = &r.agent.catalog;
         if self.turn.greeted_only.get()
             && (catalog.job_names.contains(name)
@@ -1086,7 +1091,7 @@ impl Runner {
                     && mtick >= recent
                     && mtick <= poll.tick.unwrap_or(i64::MAX)
                     && self.agent.history_len() - 1 == at
-                    && js::digest16(&[&input]) == hash
+                    && wire::digest16(&[&input]) == hash
                 {
                     let mut i = self.inner.borrow_mut();
                     i.awaiting = Some(Awaiting {
@@ -1145,7 +1150,7 @@ impl Runner {
                     let from = item.data.get("from").and_then(Value::as_str);
                     let text = match item.data.get("text") {
                         None | Some(Value::Null) => String::new(),
-                        Some(v) => js::display(Some(v)),
+                        Some(v) => wire::display(Some(v)),
                     };
                     let mut i = self.inner.borrow_mut();
                     i.messages.push(format!(
@@ -1478,7 +1483,7 @@ impl Runner {
         }
         let pending = self.inner.borrow().pending_profile.clone();
         let payload = models_payload(&catalog, &active, pending.as_deref());
-        let key = js::stringify(&Value::Object(payload.clone()));
+        let key = wire::stringify(&Value::Object(payload.clone()));
         if key == self.inner.borrow().published_models && poll.models_known && ack.is_none() {
             return;
         }
@@ -1521,7 +1526,7 @@ impl Runner {
         let mut m = Map::new();
         m.insert("after".into(), json!(i.after));
         m.insert("autoTurns".into(), json!(i.auto_turns));
-        m.insert("spent".into(), js::num(i.spent));
+        m.insert("spent".into(), wire::num(i.spent));
         m.insert("keepBusy".into(), json!(i.keep_busy));
         if let Some(g) = i.clear_gen {
             m.insert("clearGen".into(), json!(g));
@@ -1546,7 +1551,7 @@ impl Runner {
 
     fn save_state(&self) -> Result<(), String> {
         let state = self.state_value();
-        let text = js::stringify(&state);
+        let text = wire::stringify(&state);
         if text == self.inner.borrow().saved_state {
             return Ok(());
         }
@@ -1779,7 +1784,7 @@ impl Runner {
             && let Ok(ToolResult::Ok(seen)) =
                 self.game.tool("observe", &json!({"radius": 16})).await
         {
-            parts.push(format!("[What you see now]\n{}", js::stringify(&seen)));
+            parts.push(format!("[What you see now]\n{}", wire::stringify(&seen)));
         }
         // The players' messages last, the latest marked as the request to act on now.
         if !messages.is_empty() {
@@ -1808,7 +1813,7 @@ impl Runner {
         // Why a job failed or a goal blocked, so a log the owner sends shows it.
         for e in &events {
             if e.text.starts_with("job_failed") || e.text.starts_with("goal_blocked") {
-                self.note(&format!("  {}", js::slice(&e.text, 0, Some(300))));
+                self.note(&format!("  {}", wire::slice(&e.text, 0, Some(300))));
             }
         }
         let turn_started = std::time::Instant::now();
@@ -1868,7 +1873,7 @@ impl Runner {
             if !resume {
                 i.awaiting = Some(Awaiting {
                     at: before,
-                    hash: js::digest16(&[&input]),
+                    hash: wire::digest16(&[&input]),
                     tick: i.last_tick,
                     resumed: false,
                 });

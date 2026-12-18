@@ -1,12 +1,12 @@
 //! Credentials (API keys and the RCON password) kept out of config.json: in the OS credential store, else an
-//! environment variable, else a private credentials.json (owner-only on Unix, not encrypted). Port of
-//! app/src/credentials.ts. Nothing here ever logs or returns a value in an error.
+//! environment variable, else a private credentials.json (owner-only, not encrypted). Nothing here ever logs or returns a
+//! value in an error.
+use crate::secret::Secret;
 use crate::store::SecretStore;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -57,8 +57,17 @@ pub const SERVICE: &str = "ai-engineer";
 pub const STORE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The environment the credentials module reads (the real one, or a test's own).
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default)]
 pub struct Env(pub HashMap<String, String>);
+
+/// The names only: the environment holds every secret variable.
+impl std::fmt::Debug for Env {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut names: Vec<&String> = self.0.keys().collect();
+        names.sort();
+        f.debug_struct("Env").field("names", &names).finish()
+    }
+}
 
 impl Env {
     pub fn process() -> Env {
@@ -87,19 +96,7 @@ pub fn new_generation() -> String {
 }
 
 /// A private file write that failed. `renamed`: the new file is in place, only its durability is uncertain.
-#[derive(Debug, Clone)]
-pub struct WriteError {
-    pub message: String,
-    pub renamed: bool,
-}
-
-impl std::fmt::Display for WriteError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for WriteError {}
+pub type WriteError = crate::fsx::AtomicError;
 
 #[derive(Clone, Default)]
 pub struct WriteOptions {
@@ -116,64 +113,20 @@ impl WriteOptions {
     }
 }
 
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        fs::File::open(dir)?.sync_all()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = dir;
-        Ok(())
-    }
-}
-
-/// Writes a file only its owner can read (Unix): an exclusive 0600 temp file, flushed, renamed over the target, then
-/// the folder flushed. Before the rename nothing changed (the temp file is removed).
+/// Writes a file only its owner can read: an exclusive owner-only temp file, flushed, renamed over the target, then the
+/// folder flushed. Before the rename nothing changed (the temp file is removed).
 pub fn write_private(path: &Path, text: &str, options: &WriteOptions) -> Result<(), WriteError> {
-    let tmp = PathBuf::from(format!(
-        "{}.{}.{}.tmp",
-        path.display(),
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    let result = (|| -> std::io::Result<()> {
-        let mut open = fs::OpenOptions::new();
-        open.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-        let mut file = open.open(&tmp)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        match options.rename {
-            Some(rename) => rename(&tmp, path),
-            None => fs::rename(&tmp, path),
-        }
-    })();
-    if let Err(e) = result {
-        let _ = fs::remove_file(&tmp);
-        return Err(WriteError {
-            message: e.to_string(),
-            renamed: false,
-        });
-    }
-    if options.is_windows() {
-        return Ok(());
-    }
-    let dir = path.parent().unwrap_or(Path::new("."));
-    if let Err(e) = options.sync_dir.unwrap_or(sync_dir)(dir) {
-        return Err(WriteError {
-            message: format!("{e} (after the file was replaced)"),
-            renamed: true,
-        });
-    }
-    Ok(())
+    let hooks = crate::fsx::Hooks {
+        rename: options.rename,
+        sync_dir: options.sync_dir,
+        skip_sync: options.is_windows(),
+    };
+    crate::fsx::write_atomic_with(path, text.as_bytes(), crate::fsx::Mode::Private, &hooks)
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Resolved {
-    pub value: Option<String>,
+    pub value: Option<Secret>,
     pub from: Option<From>,
     /// Why the OS store couldn't be read.
     pub store_error: Option<String>,
@@ -294,7 +247,7 @@ impl Credentials {
                 };
             }
             return Resolved {
-                value: Some(stored),
+                value: Some(Secret::new(stored)),
                 from: Some(From::Store),
                 file_error,
                 ..Default::default()
@@ -311,7 +264,7 @@ impl Credentials {
         }
         if let Some(f) = file.filter(|f| !f.is_empty()) {
             return Resolved {
-                value: Some(f),
+                value: Some(Secret::new(f)),
                 from: Some(From::File),
                 store_error,
                 ..Default::default()
@@ -324,11 +277,11 @@ impl Credentials {
         }
     }
 
-    pub fn from_env(&self, slot: Slot) -> Option<String> {
+    pub fn from_env(&self, slot: Slot) -> Option<Secret> {
         self.env
             .get(slot.env_var())
             .filter(|v| !v.is_empty())
-            .map(String::from)
+            .map(Secret::from)
     }
 
     /// Stores a value under a name (a fresh generation, or the same value again) and reads it back.

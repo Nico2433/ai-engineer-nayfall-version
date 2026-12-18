@@ -33,7 +33,7 @@ pub(super) async fn concrete(cx: &Cx<'_>) -> R<String> {
         &cx.id,
         r["fed"].as_str().unwrap_or("").contains("pump"),
         "fed by its own pump: {}",
-        js::display(r.get("fed"))
+        wire::display(r.get("fed"))
     );
     let g = cx
         .until_or(&r["id"], "at the failure", l::CONCRETE_3)
@@ -405,7 +405,7 @@ pub(super) async fn fulgora(cx: &Cx<'_>) -> R<String> {
 pub(super) async fn row_fulgora(cx: &Cx<'_>) -> R<String> {
     fulgora_setup(cx).await?;
     cx.lua(l::ROW_FULGORA_1).await?;
-    let ask = |rate: f64| json!({"item": "solid-fuel", "recipe": "solid-fuel-from-heavy-oil", "per_second": js::num(rate)});
+    let ask = |rate: f64| json!({"item": "solid-fuel", "recipe": "solid-fuel-from-heavy-oil", "per_second": wire::num(rate)});
     let big = cx.tool(ask(10.0)).await?;
     let reason = big.result["reason"].as_str().unwrap_or("");
     check!(
@@ -806,7 +806,7 @@ pub(super) async fn inserter_rate(cx: &Cx<'_>) -> R<String> {
     let seconds = (num(&got["tick"]) - t0) / 60.0;
     println!(
         "  rates: {rates} moved: {} in {seconds:.1} s",
-        json!({"basic": js::num(moved_basic), "fast": js::num(moved_fast), "tick": got["tick"]})
+        json!({"basic": wire::num(moved_basic), "fast": wire::num(moved_fast), "tick": got["tick"]})
     );
     let (rb, rf) = (num(&rates["basic"]), num(&rates["fast"]));
     check!(

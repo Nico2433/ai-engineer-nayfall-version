@@ -187,32 +187,23 @@ pub struct AppSettings {
     pub start_with_os: bool,
 }
 
-pub fn app_settings_path(options: &ConfigOptions) -> PathBuf {
-    options.dir(false).join("app-settings.json")
+pub fn app_settings_path(options: &ConfigOptions) -> Result<PathBuf, String> {
+    Ok(options.dir(false)?.join("app-settings.json"))
 }
 
 /// The app's settings (the defaults when there's no file or it can't be read).
 pub fn load_app_settings(options: &ConfigOptions) -> AppSettings {
-    std::fs::read_to_string(app_settings_path(options))
+    std::fs::read_to_string(app_settings_path(options).unwrap_or_default())
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()
 }
 
 pub fn save_app_settings(options: &ConfigOptions, settings: &AppSettings) -> Result<(), String> {
-    let path = app_settings_path(options);
-    let dir = options.dir(true);
-    let _ = std::fs::create_dir_all(&dir);
-    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    std::fs::write(
-        &tmp,
-        serde_json::to_string_pretty(settings).map_err(|e| e.to_string())? + "\n",
-    )
-    .map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
+    let path = app_settings_path(options)?;
+    options.dir(true)?;
+    let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())? + "\n";
+    crate::fsx::write_atomic(&path, text.as_bytes(), crate::fsx::Mode::Private)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -289,9 +280,14 @@ pub fn linux_autostart_set(config_home: &Path, exe: &Path, on: bool) -> Result<A
     if !exe.is_absolute() {
         return Err("The app's own path isn't known; can't add it to the login start.".into());
     }
-    std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-    let entry = desktop_entry(exe);
-    std::fs::write(&file, entry).map_err(|e| format!("Couldn't write {}: {e}", file.display()))?;
+    let folder = file.parent().ok_or("The autostart file has no folder.")?;
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    crate::fsx::write_atomic(
+        &file,
+        desktop_entry(exe).as_bytes(),
+        crate::fsx::Mode::Public,
+    )
+    .map_err(|e| format!("Couldn't write {}: {e}", file.display()))?;
     Ok(Autostart::Enabled)
 }
 
@@ -309,13 +305,13 @@ pub fn linux_autostart_state(config_home: &Path) -> Autostart {
 
 /// This user's configuration folder: under `options.os_home` when a test names one, else the real one.
 #[cfg(target_os = "linux")]
-fn os_config_home(options: &ConfigOptions) -> PathBuf {
+fn os_config_home(options: &ConfigOptions) -> Result<PathBuf, String> {
     match &options.os_home {
-        Some(h) => h.join(".config"),
-        None => xdg_config_home(
-            &crate::config::home_dir(),
+        Some(h) => Ok(h.join(".config")),
+        None => Ok(xdg_config_home(
+            &crate::paths::home_dir()?,
             std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
-        ),
+        )),
     }
 }
 
@@ -326,7 +322,7 @@ pub fn set_start_with_os(options: &ConfigOptions, on: bool) -> Result<Autostart,
     {
         // (Inside an AppImage the program's own path is a temporary mount: start the AppImage file.)
         let exe = crate::integration::launch_path(&exe, std::env::var("APPIMAGE").ok().as_deref());
-        let r = linux_autostart_set(&os_config_home(options), &exe, on);
+        let r = linux_autostart_set(&os_config_home(options)?, &exe, on);
         // The launcher and icons the taskbar needs, unless the owner removed them (best effort).
         if on
             && r.is_ok()
@@ -351,7 +347,10 @@ pub fn set_start_with_os(options: &ConfigOptions, on: bool) -> Result<Autostart,
 pub fn start_with_os_state(options: &ConfigOptions) -> Autostart {
     #[cfg(target_os = "linux")]
     {
-        linux_autostart_state(&os_config_home(options))
+        match os_config_home(options) {
+            Ok(home) => linux_autostart_state(&home),
+            Err(_) => Autostart::Disabled,
+        }
     }
     #[cfg(windows)]
     {
@@ -447,8 +446,8 @@ mod windows_run_key {
 // ---------------------------------------------------------------------------------------------------------------------
 // `stop`: the token a second copy of the app needs to ask the running one to stop (a file only this user can read)
 
-pub fn stop_token_path(options: &ConfigOptions) -> PathBuf {
-    options.dir(false).join("stop-token")
+pub fn stop_token_path(options: &ConfigOptions) -> Result<PathBuf, String> {
+    Ok(options.dir(false)?.join("stop-token"))
 }
 
 /// Makes a new token for this run and keeps it where only this user can read it.
@@ -458,15 +457,14 @@ pub fn make_stop_token(options: &ConfigOptions) -> Result<String, String> {
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
-    let dir = options.dir(true);
-    crate::cli::proc::make_private(&dir).map_err(|e| e.to_string())?;
-    crate::cli::proc::write_private(&stop_token_path(options), &token)
-        .map_err(|e| e.to_string())?;
+    let dir = options.dir(true)?;
+    crate::fsx::create_private_dir(&dir).map_err(|e| e.to_string())?;
+    crate::fsx::write_private(&stop_token_path(options)?, &token).map_err(|e| e.to_string())?;
     Ok(token)
 }
 
 pub fn read_stop_token(options: &ConfigOptions) -> Option<String> {
-    std::fs::read_to_string(stop_token_path(options))
+    std::fs::read_to_string(stop_token_path(options).ok()?)
         .ok()
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())

@@ -4,7 +4,7 @@ use super::*;
 pub(super) fn text(v: &Value) -> String {
     v.as_str()
         .map(String::from)
-        .unwrap_or_else(|| js::stringify(v))
+        .unwrap_or_else(|| wire::stringify(v))
 }
 
 pub(super) fn append(path: &Path, line: &str) -> R<()> {
@@ -115,16 +115,16 @@ pub(super) fn fill_gps(message: &str, setup: &Value, surface: &str) -> String {
         "{chest}",
         &format!(
             "[gps={},{},{surface}]",
-            js::stringify(&setup["cx"]),
-            js::stringify(&setup["cy"])
+            wire::stringify(&setup["cx"]),
+            wire::stringify(&setup["cy"])
         ),
     );
     message.replace(
         "{gps}",
         &format!(
             "[gps={},{},{surface}]",
-            js::stringify(&setup["x"]),
-            js::stringify(&setup["y"])
+            wire::stringify(&setup["x"]),
+            wire::stringify(&setup["y"])
         ),
     )
 }
@@ -209,7 +209,7 @@ pub(super) fn result_line(
         format!(
             "{}: {}",
             c.name,
-            js::slice(c.error.as_deref().unwrap_or(""), 0, Some(160))
+            wire::slice(c.error.as_deref().unwrap_or(""), 0, Some(160))
         )
     };
     let failed: Vec<&Call> = calls
@@ -242,7 +242,7 @@ pub(super) fn result_line(
         "tool_bytes_per_request": [],
         "prompt_tokens_per_request": [],
         "real_seconds": seconds.round() as i64,
-        "game_minutes": js::num((p.ticks / 3600.0 * 10.0).round() / 10.0),
+        "game_minutes": wire::num((p.ticks / 3600.0 * 10.0).round() / 10.0),
     })
 }
 
@@ -268,7 +268,7 @@ pub(super) fn from_app_log(output: &str) -> (Vec<String>, Vec<Call>) {
         } else if let Some(m) = tool.captures(&body) {
             calls.push(Call {
                 name: m[1].to_string(),
-                input: js::parse(&m[2]).unwrap_or_else(|_| json!(&m[2])),
+                input: wire::parse(&m[2]).unwrap_or_else(|_| json!(&m[2])),
                 error: None,
             });
         } else if let (Some(m), Some(last)) = (failed.captures(&body), calls.last_mut()) {
@@ -279,5 +279,5 @@ pub(super) fn from_app_log(output: &str) -> (Vec<String>, Vec<Call>) {
 }
 
 pub(super) fn parse(text: &str) -> R<Value> {
-    js::parse(text).map_err(|e| format!("not JSON ({e}): {text}"))
+    wire::parse(text).map_err(|e| format!("not JSON ({e}): {text}"))
 }

@@ -1,4 +1,4 @@
-//! What the owner can choose from without running --setup (port of app/src/detect.ts): the installed coding CLIs
+//! What the owner can choose from without running --setup : the installed coding CLIs
 //! (version-gated as cli/resolve does), the configured servers' models, and OpenCode's. The slow part (programs, HTTP)
 //! runs in the background into a cache (`ModelCatalog`), never in the runner's tick; `catalog::choices_found` is the
 //! pure part that merges config and cache.

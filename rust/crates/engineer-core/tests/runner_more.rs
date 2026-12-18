@@ -190,6 +190,7 @@ async fn finished_jobs_reach_the_summary_from_the_games_event_data_not_from_the_
 }
 
 #[test]
+#[cfg(unix)]
 fn a_switch_writes_the_conversation_once_a_failed_write_leaves_the_file_as_it_was() {
     let dir = TempDir::new("state");
     let signed = json!([
@@ -213,11 +214,12 @@ fn a_switch_writes_the_conversation_once_a_failed_write_leaves_the_file_as_it_wa
     )
     .unwrap();
     let before = std::fs::read_to_string(dir.join("s.json")).unwrap();
-    std::fs::create_dir(dir.join("s.json.tmp")).unwrap(); // the conversation can't be written; its old copy can
-    assert!(
-        a.switch_backend(FakeApi::new(vec![]), local_cfg(false), None)
-            .is_err()
-    );
+    // The conversation can't be written (no new file can be made in its folder); its old copy can be read.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+    let switched = a.switch_backend(FakeApi::new(vec![]), local_cfg(false), None);
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(switched.is_err());
     assert_eq!(std::fs::read_to_string(dir.join("s.json")).unwrap(), before);
     assert!(a.local().is_none());
     assert_eq!(Value::Array(a.history()), signed);

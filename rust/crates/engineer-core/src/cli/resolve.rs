@@ -173,7 +173,10 @@ pub fn run_quiet(
 /// The models `opencode models` lists in the app's own OpenCode home (free ones and those of what it is signed in to or was lent);
 /// empty when it couldn't be asked.
 pub fn opencode_listed(path: &Path) -> Vec<String> {
-    let Ok((env, cwd)) = super::driver::opencode_isolated(&super::driver::cli_root()) else {
+    let Ok(root) = super::driver::cli_root() else {
+        return vec![];
+    };
+    let Ok((env, cwd)) = super::driver::opencode_isolated(&root) else {
         return vec![];
     };
     run_stdout(
@@ -389,7 +392,9 @@ pub fn project_config_above(
 
 /// `project_config_above` on the real file system, with the owner's real home.
 pub fn project_config_here(dir: &Path) -> Option<PathBuf> {
-    project_config_above(dir, &home_dir(), &|p: &Path| p.exists())
+    // Without a known home no folder is "the home": every folder above is searched.
+    let home = home_dir().unwrap_or_default();
+    project_config_above(dir, &home, &|p: &Path| p.exists())
 }
 
 /// Whether the app-owned OpenCode login has a provider (`opencode auth list --format json`, run with its own home and

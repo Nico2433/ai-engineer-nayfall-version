@@ -12,7 +12,7 @@ use crate::server::{Server, StartOptions, exclusive_dir};
 use crate::suites::ports;
 use crate::timing;
 use crate::{R, check, check_eq, check_match};
-use engineer_core::js::stringify;
+use engineer_core::wire::stringify;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::HashSet;

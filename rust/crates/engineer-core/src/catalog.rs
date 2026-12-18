@@ -1,6 +1,5 @@
-//! The models the owner can choose from and switching between them (port of the parts of app/src/profiles.ts and
-//! app/src/detect.ts that work on the saved settings: provider discovery on the machine and the coding CLIs arrive with
-//! the CLI milestone). `Profiles` builds the runner's `ProfileSwitcher`.
+//! The models the owner can choose from and switching between them, from the saved settings (what is installed on the
+//! machine is `detect`'s). `Profiles` builds the runner's `ProfileSwitcher`.
 use crate::agent::{AgentConfig, format_of};
 use crate::anthropic::AnthropicApi;
 use crate::api::MessagesApi;
@@ -13,6 +12,7 @@ use crate::profiles::{
     materialize, model_alias, safe_model, slug, token_like, unique_name,
 };
 use crate::runner::{Backend as Ready, CatalogEntry, ProfileSwitcher};
+use crate::secret::Secret;
 use async_trait::async_trait;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -753,7 +753,7 @@ fn as_active(config: &Config, p: &StoredProfile, api_key: Option<&str>) -> Confi
         think: Some(p.think),
         cheats: p.cheats,
         effort: p.effort.clone(),
-        api_key: api_key.map(String::from),
+        api_key: api_key.map(Secret::from),
         ..Default::default()
     };
     let mut next = config.clone();
@@ -799,12 +799,12 @@ pub fn profile_key(
                 _ => return Ok(None),
             }
             if let Some(k) = secret_of(config, Slot::Local) {
-                return Ok(Some(k));
+                return Ok(Some(k.expose().to_string()));
             }
             let found = resolve_credential(config, Slot::Local, options);
             match found.missing {
                 Some(m) => Err(ConfigError::credential(Slot::Local, &m)),
-                None => Ok(found.value),
+                None => Ok(found.value.map(|v| v.expose().to_string())),
             }
         }
         Profile::Claude { .. } => {
@@ -812,7 +812,7 @@ pub fn profile_key(
                 Some(k) => Some(k),
                 None => resolve_credential(config, Slot::Anthropic, options).value,
             };
-            key.map(Some)
+            key.map(|k| Some(k.expose().to_string()))
                 .ok_or_else(|| ConfigError::credential(Slot::Anthropic, "none was given"))
         }
         Profile::Stored { profile, .. } => {
@@ -820,12 +820,12 @@ pub fn profile_key(
             if endpoint_of(config, slot).as_deref() == Some(trim_url(&profile.url).as_str())
                 && let Some(k) = secret_of(config, slot)
             {
-                return Ok(Some(k));
+                return Ok(Some(k.expose().to_string()));
             }
             let found = resolve_credential(&as_active(config, profile, None), slot, options);
             match found.missing {
                 Some(m) => Err(ConfigError::credential(slot, &m)),
-                None => Ok(found.value),
+                None => Ok(found.value.map(|v| v.expose().to_string())),
             }
         }
     }
@@ -911,7 +911,7 @@ pub fn create_backend_in(
                     local: profile.opencode_local.as_ref().map(|l| {
                         crate::cli::backends::LocalServer {
                             url: l.url.clone(),
-                            key: key.map(String::from),
+                            key: key.map(Secret::from),
                         }
                     }),
                     // The owner's saved OpenCode API keys are lent to the app's own OpenCode (a local server needs none).
@@ -965,7 +965,7 @@ pub fn create_backend_in(
                 think: Some(profile.think),
                 cheats: profile.cheats,
                 effort: profile.effort.clone(),
-                api_key: key.map(String::from),
+                api_key: key.map(Secret::from),
                 ..Default::default()
             };
             let url = block.url.clone().unwrap();

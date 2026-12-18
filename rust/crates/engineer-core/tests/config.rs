@@ -537,7 +537,7 @@ fn after_a_lenient_setup_an_unreadable_active_key_or_rcon_password_stops_the_sta
 
     let mut claude = lenient.clone();
     claude.provider = Some("anthropic".into());
-    claude.api_key = String::new();
+    claude.api_key = Default::default();
     claude.credentials = Some(Default::default());
     claude.rcon.as_mut().unwrap().password = "p".into();
     match ensure_usable(&mut claude, &fx.opts()) {

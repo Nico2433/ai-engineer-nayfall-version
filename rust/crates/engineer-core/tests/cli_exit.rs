@@ -10,6 +10,7 @@ use engineer_core::cli::driver::*;
 use engineer_core::cli::mcp::{McpResult, Tools};
 use engineer_core::cli::proc::*;
 use engineer_core::config::CliKind;
+use engineer_core::fsx::pid_alive as alive;
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;

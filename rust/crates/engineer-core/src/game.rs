@@ -3,9 +3,9 @@
 //! engineer's (`ScopedGame`: poll, tool, world, tips, say, status, log, each naming the engineer and the pairing generation
 //! the app holds, so the mod refuses a stale or foreign call before it does anything).
 use crate::agent::ToolResult;
-use crate::js;
 use crate::rcon::Rcon;
 use crate::tips::{Tip, parse_tips};
+use crate::wire;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
@@ -326,7 +326,7 @@ impl RconGame {
         for (k, v) in payload {
             body.insert((*k).into(), v.clone());
         }
-        let text = format!("/aie {}", js::stringify(&Value::Object(body)));
+        let text = format!("/aie {}", wire::stringify(&Value::Object(body)));
         let mut rcon = self.rcon.lock().await;
         if scope.is_some_and(|s| s.get()) {
             return Err(NOT_SENT.into());
@@ -345,13 +345,13 @@ impl RconGame {
         scope: Option<&std::cell::Cell<bool>>,
     ) -> Result<Value, String> {
         let text = self.raw(op, payload, scope).await?;
-        js::parse(&text).map_err(|_| {
+        wire::parse(&text).map_err(|_| {
             if text.contains("Unknown command") {
                 "The AI Engineer mod isn't enabled in this game".to_string()
             } else {
                 format!(
                     "Unexpected reply from Factorio: {}",
-                    js::slice(&text, 0, Some(200))
+                    wire::slice(&text, 0, Some(200))
                 )
             }
         })

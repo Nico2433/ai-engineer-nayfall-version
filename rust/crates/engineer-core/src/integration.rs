@@ -155,18 +155,18 @@ pub fn refresh_caches(data_home: &Path) {
 }
 
 /// The user's data folder: under `options.os_home` when a test names one, else the real one.
-pub fn data_home(options: &ConfigOptions) -> PathBuf {
+pub fn data_home(options: &ConfigOptions) -> Result<PathBuf, String> {
     match &options.os_home {
-        Some(h) => h.join(".local").join("share"),
-        None => xdg_data_home(
-            &crate::config::home_dir(),
+        Some(h) => Ok(h.join(".local").join("share")),
+        None => Ok(xdg_data_home(
+            &crate::paths::home_dir()?,
             std::env::var("XDG_DATA_HOME").ok().as_deref(),
-        ),
+        )),
     }
 }
 
-fn opt_out_marker(options: &ConfigOptions) -> PathBuf {
-    options.dir(false).join("no-desktop-integration")
+fn opt_out_marker(options: &ConfigOptions) -> Result<PathBuf, String> {
+    Ok(options.dir(false)?.join("no-desktop-integration"))
 }
 
 /// The path the launcher should run: the AppImage file when running inside one, else `exe`.
@@ -199,10 +199,12 @@ pub fn desktop_program() -> Result<PathBuf, String> {
 /// On a start of the desktop app: put the launcher and icons in place unless the owner removed them on purpose.
 /// Never an error to the caller. Ok(true) when something was written.
 pub fn ensure(options: &ConfigOptions, exe: &Path) -> bool {
-    if opt_out_marker(options).exists() {
+    let (Ok(marker), Ok(dh)) = (opt_out_marker(options), data_home(options)) else {
+        return false;
+    };
+    if marker.exists() {
         return false;
     }
-    let dh = data_home(options);
     if is_current(&dh, exe) {
         return false;
     }
@@ -222,10 +224,10 @@ pub fn ensure(options: &ConfigOptions, exe: &Path) -> bool {
 
 /// `ai-engineer integrate [--remove]`: the text to print.
 pub fn integrate(options: &ConfigOptions, on: bool) -> Result<String, String> {
-    let dh = data_home(options);
+    let dh = data_home(options)?;
     if on {
         let exe = desktop_program()?;
-        let _ = std::fs::remove_file(opt_out_marker(options));
+        let _ = std::fs::remove_file(opt_out_marker(options)?);
         let changed = install(&dh, &exe)?;
         if options.os_home.is_none() {
             refresh_caches(&dh);
@@ -238,7 +240,7 @@ pub fn integrate(options: &ConfigOptions, on: bool) -> Result<String, String> {
         ))
     } else {
         let had = remove(&dh)?;
-        let dir = options.dir(true);
+        let dir = options.dir(true)?;
         let _ = std::fs::write(dir.join("no-desktop-integration"), "");
         if options.os_home.is_none() {
             refresh_caches(&dh);
@@ -335,11 +337,11 @@ mod tests {
         let exe = Path::new("/opt/aie/ai-engineer-desktop");
         assert!(ensure(&opts, exe));
         assert!(!ensure(&opts, exe));
-        assert!(desktop_path(&data_home(&opts)).exists());
+        assert!(desktop_path(&data_home(&opts).unwrap()).exists());
         integrate_off(&opts);
-        assert!(!desktop_path(&data_home(&opts)).exists());
+        assert!(!desktop_path(&data_home(&opts).unwrap()).exists());
         assert!(!ensure(&opts, exe), "removed on purpose: not written again");
-        assert!(!desktop_path(&data_home(&opts)).exists());
+        assert!(!desktop_path(&data_home(&opts).unwrap()).exists());
     }
 
     fn integrate_off(opts: &ConfigOptions) {

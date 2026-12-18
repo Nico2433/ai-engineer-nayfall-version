@@ -7,8 +7,9 @@
 //! must equal the release tag's version (a replayed old signed file can't pass as a new one). A pre-release is signed with
 //! `... min=<x.y.z> pre` and is never accepted as a stable update. Downloads use the same fetcher as bundles: GitHub's release host first, redirects only to its
 //! release-asset hosts. The running AppImage is not touched when the new file has another name (it stays as the way back).
+use crate::fsx::{self, Mode, is_link};
 use crate::updater::{Fetcher, MAX_FILE, MAX_SIGNATURE, asset_url, strict_version};
-use crate::updater_fs::{is_link, trusted_chain, write_atomic};
+use crate::updater_fs::trusted_chain;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -162,7 +163,7 @@ pub async fn install_appimage<F: Fetcher>(
     }
     // The rename replaces `target` whole. If that is the running file itself (same version name) the running process keeps
     // its open, unlinked inode, so replacing it is safe on Linux; a different name leaves the running file untouched.
-    write_atomic(&target, &bytes, true)?;
+    fsx::write_atomic(&target, &bytes, Mode::PrivateExec)?;
     Ok((version, target))
 }
 

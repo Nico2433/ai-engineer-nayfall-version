@@ -16,6 +16,7 @@
 //! the *work* folder (`<config folder>/updates`, private to the user) holds `staging/<version>`, `previous` (a verified backup),
 //! `helper`, `pending.json`, `journal.json` and the transaction `lock`. See updater_fs.rs for what is trusted on disk.
 use crate::config::ConfigOptions;
+use crate::fsx::{self, Mode};
 use crate::updater_fs::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -347,13 +348,14 @@ impl InstallLayout {
         }
         trusted_install_dir(&bundle).map_err(|e| format!("Not updating: {e}"))?;
         let probe = bundle.join(format!(".write-test-{}", uuid::Uuid::new_v4().simple()));
-        create_new(&probe, false).map_err(|_| {
+        create_new(&probe, Mode::Private).map_err(|_| {
             "The folder the app is in can't be written by you: update it by hand.".to_string()
         })?;
         let _ = std::fs::remove_file(&probe);
         // The settings folder as an absolute, canonical path (AI_ENGINEER_HOME may be relative); when it can't be resolved,
         // updating is refused rather than guessed.
-        let config = canonical_dir(&options.dir(true)).map_err(|e| format!("Not updating: {e}"))?;
+        let config =
+            canonical_dir(&options.dir(true)?).map_err(|e| format!("Not updating: {e}"))?;
         Ok(InstallLayout::new(bundle, config.join("updates")))
     }
 
@@ -448,20 +450,20 @@ pub fn read_marker(dir: &Path) -> Option<Marker> {
 }
 
 pub fn write_marker(dir: &Path, m: &Marker) -> Result<(), String> {
-    write_atomic(
+    fsx::write_atomic(
         &dir.join(MARKER),
         serde_json::to_string_pretty(m)
             .unwrap_or_default()
             .as_bytes(),
-        false,
+        Mode::Private,
     )
 }
 
 fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<(), String> {
-    write_atomic(
+    fsx::write_atomic(
         path,
         serde_json::to_string(v).unwrap_or_default().as_bytes(),
-        false,
+        Mode::Private,
     )
 }
 
@@ -544,10 +546,14 @@ pub async fn stage<F: Fetcher>(
                 .get(&asset_url(release, &f.asset, repo)?, f.size)
                 .await?;
             check_file(f, &bytes)?;
-            write_atomic(&partial.join(&f.name), &bytes, is_exe(&f.name))?;
+            fsx::write_atomic(
+                &partial.join(&f.name),
+                &bytes,
+                Mode::private(is_exe(&f.name)),
+            )?;
         }
-        write_atomic(&partial.join("manifest.json"), &manifest, false)?;
-        write_atomic(&partial.join("manifest.json.minisig"), &sig, false)?;
+        fsx::write_atomic(&partial.join("manifest.json"), &manifest, Mode::Private)?;
+        fsx::write_atomic(&partial.join("manifest.json.minisig"), &sig, Mode::Private)?;
         std::fs::rename(&partial, &dir).map_err(|e| e.to_string())?;
         sync_dir(&staging);
         Ok::<(), String>(())
@@ -848,7 +854,11 @@ fn make_backup(layout: &InstallLayout, installed: &Marker) -> Result<(), String>
         }
     }
     write_marker(&partial, installed)?;
-    write_atomic(&partial.join("identity"), layout.id.as_bytes(), false)?;
+    fsx::write_atomic(
+        &partial.join("identity"),
+        layout.id.as_bytes(),
+        Mode::Private,
+    )?;
     sync_dir(&partial);
     let _ = std::fs::remove_dir_all(layout.previous());
     std::fs::rename(&partial, layout.previous()).map_err(|e| e.to_string())?;
@@ -988,7 +998,11 @@ pub fn run_switch(
             Ok(t) => t.clone(),
             Err(e) => format!("The update did not install: {e}"),
         };
-        let _ = write_atomic(&layout.work.join("last-result.txt"), line.as_bytes(), false);
+        let _ = fsx::write_atomic(
+            &layout.work.join("last-result.txt"),
+            line.as_bytes(),
+            Mode::Private,
+        );
         r
     };
     // Fail closed: nothing is replaced unless the app has really exited.
@@ -1176,5 +1190,4 @@ impl Fetcher for HttpFetcher {
 }
 
 #[cfg(test)]
-#[path = "updater_tests.rs"]
 mod tests;

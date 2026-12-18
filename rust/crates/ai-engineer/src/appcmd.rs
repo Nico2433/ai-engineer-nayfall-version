@@ -386,7 +386,10 @@ pub async fn update(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> O
 
 pub fn logs(args: &[&str], opts: &ConfigOptions) -> Out {
     match args {
-        ["path"] => ok(applog::log_path(opts).display().to_string()),
+        ["path"] => match applog::log_path(opts) {
+            Some(p) => ok(p.display().to_string()),
+            None => fail("The log folder can't be worked out (no home folder)."),
+        },
         [] | ["tail"] | ["tail", ..] => match count(args.get(1), 50) {
             Ok(n) => ok(applog::tail(opts, n).join("\n")),
             Err(e) => e,
@@ -504,7 +507,7 @@ pub async fn pair(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> Out
         ..opts.clone()
     }) {
         Ok(Some(c)) => c,
-        Ok(None) => return fail(format!("No settings in {}.", config_path(opts).display())),
+        Ok(None) => return fail(format!("No settings in {}.", config_path_text(opts))),
         Err(e) => return fail(e.to_string()),
     };
     if let Err(e) = ensure_usable(
@@ -519,7 +522,11 @@ pub async fn pair(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> Out
     let Some(r) = &config.rcon else {
         return fail("No RCON settings. Run --setup.");
     };
-    let mut rcon = Rcon::new(RconOptions::new(&r.host, r.port as u16, &r.password));
+    let mut rcon = Rcon::new(RconOptions::new(
+        &r.host,
+        r.port as u16,
+        r.password.expose(),
+    ));
     if let Err(e) = rcon.connect().await {
         return fail(format!("RCON: {e}"));
     }
@@ -594,7 +601,13 @@ async fn apply_update(opts: &ConfigOptions, hooks: &Hooks<'_>, policy: UpdatePol
 /// `mod [status|install|zip <path>]`: the Factorio mod this app version embeds.
 pub fn mod_cmd(rest: &[&str], hooks: &Hooks<'_>) -> Out {
     use engineer_core::modinstall as m;
-    let dir = hooks.mods.clone().unwrap_or_else(m::mods_dir);
+    let dir = match hooks.mods.clone() {
+        Some(d) => d,
+        None => match m::mods_dir() {
+            Ok(d) => d,
+            Err(e) => return fail(e),
+        },
+    };
     match rest {
         [] | ["status"] => ok(m::status_text(&m::status(&dir))),
         ["install"] => match m::install(&dir) {

@@ -1,12 +1,12 @@
-//! The agent: prompts, persistent history, model requests and tool rounds (port of app/src/agent.ts). Messages stay
-//! `serde_json::Value`s in Anthropic's format, exactly as the TS app holds them, so the requests and the conversation
-//! file come out byte for byte. Lengths use UTF-16 units where the TS uses `.length`.
+//! The agent: prompts, persistent history, model requests and tool rounds. Messages stay `serde_json::Value`s in
+//! Anthropic's format, so the requests and the conversation file keep the bytes earlier versions wrote. Lengths use
+//! UTF-16 units (`wire::len`), as those files do.
 use crate::api::{ApiError, MessagesApi, Signal};
 use crate::config::*;
-use crate::js;
 use crate::prompt::*;
 use crate::tips::Tip;
 use crate::tools::Catalog;
+use crate::wire;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use regex::Regex;
@@ -41,7 +41,7 @@ macro_rules! rx {
     }};
 }
 
-/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (profiles.ts; never in config.json).
+/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (never in config.json).
 #[derive(Clone, Debug, Default)]
 pub struct AgentConfig {
     pub provider: Option<String>,
@@ -237,13 +237,13 @@ pub const YOURS_NUDGE: &str = "[App] Your owner gave you something to keep, but 
 pub fn give_count_nudge(given: f64, item: &str) -> String {
     format!(
         "[App] Your give handed over only {} {item}, not what you said. Tell your owner the real number in one short sentence (and, if you can, get the rest and give it).",
-        js::show(Some(&json!(given)))
+        wire::show(Some(&json!(given)))
     )
 }
 
 /// A rough token count for local context budgeting (JSON-heavy text runs about 3 characters a token).
 pub fn tokens(text: &str) -> i64 {
-    (js::len(text) as f64 / 3.0).ceil() as i64
+    (wire::len(text) as f64 / 3.0).ceil() as i64
 }
 
 /// `JSON.stringify(message, replacer)` where the replacer drops thinking blocks (an array element becomes `null`).
@@ -277,7 +277,7 @@ fn without_thinking(v: &Value) -> Value {
 }
 
 fn message_tokens(message: &Value) -> i64 {
-    tokens(&js::stringify(&without_thinking(message)))
+    tokens(&wire::stringify(&without_thinking(message)))
 }
 
 pub fn blocks_of(message: &Value) -> Vec<Value> {
@@ -411,7 +411,7 @@ pub fn error_class(text: &str) -> String {
     let a = rx!(r"\{[^}]*\}").replace_all(text, "{}").into_owned();
     let b = rx!(r"-?\d+(\.\d+)?").replace_all(&a, "#").into_owned();
     let c = rx!(r"\s+").replace_all(&b, " ").into_owned();
-    js::slice(&c, 0, Some(120))
+    wire::slice(&c, 0, Some(120))
 }
 
 /// Counts a failure of `name`; the guidance to add to its result once it has failed MAX_SAME_FAILURES times the same way.
@@ -846,8 +846,11 @@ fn last_reply_excerpt(messages: &[Value]) -> Option<String> {
             .join(" ");
         let said = said.trim();
         if !said.is_empty() {
-            return Some(if js::len(said) > REPLY_EXCERPT {
-                format!("{}…", js::slice(said, 0, Some(REPLY_EXCERPT as isize - 1)))
+            return Some(if wire::len(said) > REPLY_EXCERPT {
+                format!(
+                    "{}…",
+                    wire::slice(said, 0, Some(REPLY_EXCERPT as isize - 1))
+                )
             } else {
                 said.to_string()
             });
@@ -979,7 +982,7 @@ fn supported(to: Format, from: Option<Format>, block: &Value) -> bool {
     let claude_id = |v: &Value| {
         v.as_str()
             .is_some_and(|s| rx!(r"^[a-zA-Z0-9_-]+$").is_match(s))
-            || (!v.is_string() && rx!(r"^[a-zA-Z0-9_-]+$").is_match(&js::show(Some(v))))
+            || (!v.is_string() && rx!(r"^[a-zA-Z0-9_-]+$").is_match(&wire::show(Some(v))))
     };
     let signed = block["signature"].as_str().is_some_and(|s| !s.is_empty());
     match block["type"].as_str().unwrap_or("") {
@@ -1022,8 +1025,8 @@ pub fn accepts(to: Format, from: Option<Format>, messages: &[Value]) -> bool {
 
 fn clip(text: &str) -> String {
     let one = rx!(r"\s+").replace_all(text, " ").trim().to_string();
-    if js::len(&one) > ENTRY_CHARS {
-        format!("{}…", js::slice(&one, 0, Some(ENTRY_CHARS as isize - 1)))
+    if wire::len(&one) > ENTRY_CHARS {
+        format!("{}…", wire::slice(&one, 0, Some(ENTRY_CHARS as isize - 1)))
     } else {
         one
     }
@@ -1202,7 +1205,7 @@ pub fn handoff_text(entries: &[HandoffEntry], chars: i64) -> String {
     let mut list: Vec<HandoffEntry> =
         entries[entries.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
     let mut text = render(&list);
-    while !list.is_empty() && js::len(&text) as i64 > chars {
+    while !list.is_empty() && wire::len(&text) as i64 > chars {
         // Older replies go before any request; then the oldest line.
         let reply = list.iter().position(|e| e.kind == "reply");
         let drop = match reply {
@@ -1293,7 +1296,7 @@ impl JobMemory {
             self.failed.remove(0);
         }
         self.failed
-            .push((key, js::slice(reason, 0, Some(REASON_CHARS))));
+            .push((key, wire::slice(reason, 0, Some(REASON_CHARS))));
     }
 
     fn changed(&mut self) {
@@ -1415,9 +1418,9 @@ fn local_prefix(
 /// and tools they were made with.
 pub fn prompt_fingerprint(humor: Option<i64>, catalog: &Catalog, world: &str) -> String {
     let head = format!("{}{world}{}", SYSTEM_PROMPT.as_str(), personality(humor));
-    js::digest16(&[
+    wire::digest16(&[
         &head,
-        &js::stringify(&Value::Array(catalog.claude_tools(false))),
+        &wire::stringify(&Value::Array(catalog.claude_tools(false))),
     ])
 }
 
@@ -1476,7 +1479,7 @@ impl Agent {
         if agent.file.exists()
             && let Some(saved) = std::fs::read_to_string(&agent.file)
                 .ok()
-                .and_then(|t| js::parse(&t).ok())
+                .and_then(|t| wire::parse(&t).ok())
         {
             agent.load(saved, &config)?;
         }
@@ -1550,7 +1553,7 @@ impl Agent {
                         .filter_map(|x| {
                             Some(Spoken {
                                 at: usize::try_from(
-                                    x.get("at").filter(|a| js::is_integer(a))?.as_f64()? as i64,
+                                    x.get("at").filter(|a| wire::is_integer(a))?.as_f64()? as i64,
                                 )
                                 .ok()?,
                                 text: x.get("text")?.as_str()?.into(),
@@ -1568,7 +1571,7 @@ impl Agent {
                 s.spoken = spoken_of(sp);
                 s.spoken_from = object
                     .and_then(|o| o.get("spokenFrom"))
-                    .filter(|v| js::is_integer(v))
+                    .filter(|v| wire::is_integer(v))
                     .and_then(Value::as_f64)
                     .map(|f| f as usize)
                     .unwrap_or(0);
@@ -1616,7 +1619,7 @@ impl Agent {
 
     /// The catalog as offered to the model here: without the tools this world has no use for.
     /// Only a small local model gets the filtered offer; Claude, the coding CLIs and OpenAI-compatible models always get it whole, so
-    /// their prompt prefix never moves with the planet or a corpse (as the TS app does).
+    /// their prompt prefix never moves with the planet or a corpse.
     fn offered(&self) -> Catalog {
         if self.provider().as_deref() == Some("local") {
             self.catalog.hiding(&hidden_tools_now(
@@ -1708,10 +1711,11 @@ impl Agent {
             // The CLIs' own sessions, with their private homes, go with the conversation.
             match &s.cli {
                 Some(cli) => cli.forget(&self.key),
-                None if !s.cli_sessions.is_empty() => crate::cli::driver::forget_conversation(
-                    &self.key,
-                    &crate::cli::driver::cli_root(),
-                ),
+                None if !s.cli_sessions.is_empty() => {
+                    if let Ok(root) = crate::cli::driver::cli_root() {
+                        crate::cli::driver::forget_conversation(&self.key, &root);
+                    }
+                }
                 None => {}
             }
             s.cli_sessions.clear();
@@ -1844,8 +1848,11 @@ impl Agent {
     fn write_hand_off(&self, old: &[Value]) -> Result<(), String> {
         let name = self.file.display().to_string();
         let prev = format!("{}.prev.json", name.strip_suffix(".json").unwrap_or(&name));
-        std::fs::write(&prev, js::stringify(&Value::Array(old.to_vec())))
-            .map_err(|e| e.to_string())?;
+        crate::fsx::write_atomic(
+            std::path::Path::new(&prev),
+            wire::stringify(&Value::Array(old.to_vec())).as_bytes(),
+            crate::fsx::Mode::Private,
+        )?;
         self.save()
     }
 
@@ -2499,7 +2506,7 @@ impl Agent {
                         .await;
                     let give_text = match &give["content"] {
                         Value::String(s) => s.clone(),
-                        other => js::stringify(other),
+                        other => wire::stringify(other),
                     };
                     let mut merged = give.clone();
                     merged["content"] = json!(format!(
@@ -2632,7 +2639,7 @@ impl Agent {
                 let active = rx!(r#""status":"ACTIVE""#).is_match(&match &result["content"] {
                     Value::String(s) => s.clone(),
                     Value::Null => "undefined".into(),
-                    other => js::stringify(other),
+                    other => wire::stringify(other),
                 });
                 if ((name == "goal" && starts_goal(&tool_input)) || name == "mine_patch")
                     && !is_error
@@ -2837,7 +2844,7 @@ impl Agent {
         match hooks.tool(name, &input).await {
             Ok(ToolResult::Ok(result)) => {
                 let r = if result.is_null() { json!({}) } else { result };
-                json!({"type": "tool_result", "tool_use_id": id, "content": js::stringify(&r)})
+                json!({"type": "tool_result", "tool_use_id": id, "content": wire::stringify(&r)})
             }
             Ok(ToolResult::Err(e)) => error(e),
             Err(caught) => error(format!("The game didn't respond: {caught}")),
@@ -3042,7 +3049,7 @@ impl Agent {
         local.context.unwrap_or(LOCAL_CONTEXT)
             - p.max_tokens
             - tokens(&p.system)
-            - tokens(&js::stringify(&Value::Array(p.tools)))
+            - tokens(&wire::stringify(&Value::Array(p.tools)))
     }
 
     fn append(&self, message: Value) -> Result<(), String> {
@@ -3102,11 +3109,9 @@ impl Agent {
                 ),
             );
         }
-        let text = js::stringify(&Value::Object(saved));
+        let text = wire::stringify(&Value::Object(saved));
         drop(s);
-        let tmp = PathBuf::from(format!("{}.tmp", self.file.display()));
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.file).map_err(|e| e.to_string())
+        crate::fsx::write_atomic(&self.file, text.as_bytes(), crate::fsx::Mode::Private)
     }
 
     fn offered_for(&self, s: &State) -> Catalog {
@@ -3158,7 +3163,7 @@ fn stringify_input(v: &Value) -> String {
     if v.is_null() {
         "undefined".into()
     } else {
-        js::stringify(v)
+        wire::stringify(v)
     }
 }
 
@@ -3231,7 +3236,7 @@ impl CliTurn<'_> {
         }
         let mut text = match self.hooks.tool(name, args).await {
             Ok(ToolResult::Ok(result)) => {
-                js::stringify(&if result.is_null() { json!({}) } else { result })
+                wire::stringify(&if result.is_null() { json!({}) } else { result })
             }
             Ok(ToolResult::Err(e)) => {
                 let mut st = self.state.borrow_mut();

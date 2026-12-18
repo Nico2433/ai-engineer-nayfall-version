@@ -35,9 +35,13 @@ secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
 flate2 = "1"
 serde_json = "1"
 
+[features]
+# MemStore, the in-memory credential store, for tests.
+testing = []
+
 [dev-dependencies]
+engineer-core = { path = ".", features = ["testing"] }
 flate2 = "1"
-auto-launch = "0.5"
 minisign = "0.10"
 
 [[bin]]

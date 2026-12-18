@@ -21,9 +21,10 @@ pub struct Home {
 /// engineer's own runs: no project config, no Claude config discovery, no self-update, and an absolute app-private folder as
 /// its working directory (never a shared temp folder, where another process could have put a config for it to find).
 pub fn home(root: Option<&Path>) -> Result<Home, String> {
-    let root = root
-        .map(Path::to_path_buf)
-        .unwrap_or_else(engineer_core::cli::driver::cli_root);
+    let root = match root {
+        Some(r) => r.to_path_buf(),
+        None => engineer_core::cli::driver::cli_root()?,
+    };
     let (env, home) = engineer_core::cli::driver::opencode_isolated(&root)?;
     Ok(Home {
         env,
@@ -116,26 +117,24 @@ pub fn root_of(options: &engineer_core::config::ConfigOptions) -> Option<PathBuf
 
 /// A file that changes whenever the sign-in does (any program of the app writes it): the model lists of a running app look again
 /// when they see it change, so a sign-in made in the console or the window shows in the game's list at once.
-pub fn signin_marker(root: Option<&Path>) -> PathBuf {
-    let root = root
-        .map(Path::to_path_buf)
-        .unwrap_or_else(engineer_core::cli::driver::cli_root);
-    engineer_core::cli::driver::opencode_login(&root)
+pub fn signin_marker(root: Option<&Path>) -> Result<PathBuf, String> {
+    let root = match root {
+        Some(r) => r.to_path_buf(),
+        None => engineer_core::cli::driver::cli_root()?,
+    };
+    Ok(engineer_core::cli::driver::opencode_login(&root)
         .1
-        .with_file_name("signin-changed")
+        .with_file_name("signin-changed"))
 }
 
 /// Records that the sign-in changed: a fresh random value, written to a new file beside the marker and renamed over it (a reader
 /// never sees half of one, and two changes in one clock tick never look alike). Err: why it couldn't be written (the lists then
 /// only look again when their time is up).
 pub fn touch_signin(root: Option<&Path>) -> Result<(), String> {
-    let marker = signin_marker(root);
+    let marker = signin_marker(root)?;
     let nonce = uuid::Uuid::new_v4().simple().to_string();
-    let temp = marker.with_file_name(format!("signin-changed.{nonce}.tmp"));
-    std::fs::write(&temp, &nonce)
-        .and_then(|()| std::fs::rename(&temp, &marker))
+    engineer_core::fsx::write_atomic(&marker, nonce.as_bytes(), engineer_core::fsx::Mode::Private)
         .map_err(|e| {
-            let _ = std::fs::remove_file(&temp);
             format!("The sign-in change couldn't be recorded ({e}); a running app looks again within ten minutes.")
         })
 }
@@ -143,7 +142,7 @@ pub fn touch_signin(root: Option<&Path>) -> Result<(), String> {
 /// What `touch_signin` last wrote, as a number (0: never written, or unreadable).
 pub fn signin_stamp(root: Option<&Path>) -> u64 {
     use std::hash::{Hash, Hasher};
-    match std::fs::read_to_string(signin_marker(root)) {
+    match std::fs::read_to_string(signin_marker(root).unwrap_or_default()) {
         Ok(t) if !t.trim().is_empty() => {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             t.trim().hash(&mut h);
@@ -310,7 +309,7 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "no temp file stays behind");
         // An unreadable marker is 0, never a panic; a folder that can't be written is an error to say.
-        std::fs::write(signin_marker(Some(&root)), "").unwrap();
+        std::fs::write(signin_marker(Some(&root)).unwrap(), "").unwrap();
         assert_eq!(signin_stamp(Some(&root)), 0);
         let blocked = dir.join("blocked");
         std::fs::create_dir_all(&blocked).unwrap();

@@ -63,7 +63,7 @@ fn a_whole_stream_becomes_the_final_message() {
         json!({"type": "tool_use", "id": "toolu_1", "name": "mine", "input": {"name": "coal", "count": 5}})
     );
     assert_eq!(
-        engineer_core::js::stringify(&m["content"][2]["input"]),
+        engineer_core::wire::stringify(&m["content"][2]["input"]),
         "{\"name\":\"coal\",\"count\":5}"
     );
 }

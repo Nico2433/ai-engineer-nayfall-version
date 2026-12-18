@@ -1,8 +1,8 @@
 //! An OpenAI-compatible Chat Completions server (OpenAI, OpenRouter, llama.cpp, vLLM, LM Studio...) behind the same
-//! `MessagesApi` the agent uses for Claude and Ollama (port of app/src/openai.ts). The agent keeps the conversation in
+//! `MessagesApi` the agent uses for Claude and Ollama. The agent keeps the conversation in
 //! Anthropic's format; each request is translated to /chat/completions and the reply translated back.
 use crate::api::{ApiError, MessagesApi, Signal};
-use crate::js;
+use crate::wire;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
@@ -48,7 +48,7 @@ pub fn to_chat(request: &Value, effort: Option<&str>) -> Value {
                             .iter()
                             .map(|b| {
                                 let input = if b["input"].is_null() { json!({}) } else { b["input"].clone() };
-                                json!({"id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": js::stringify(&input)}})
+                                json!({"id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": wire::stringify(&input)}})
                             })
                             .collect(),
                     ),
@@ -110,7 +110,7 @@ pub fn from_chat(reply: &Value) -> Result<Value, ApiError> {
     if !choice["message"].is_object() {
         return Err(ApiError::Other(format!(
             "Unexpected reply from the model server: {}",
-            js::slice(&js::stringify(reply), 0, Some(200))
+            wire::slice(&wire::stringify(reply), 0, Some(200))
         )));
     }
     let message = &choice["message"];
@@ -135,10 +135,10 @@ pub fn from_chat(reply: &Value) -> Result<Value, ApiError> {
         let args = &call["function"]["arguments"];
         let input = match args {
             Value::String(s) if s.trim().is_empty() => json!({}),
-            Value::String(s) => js::parse(s).map_err(|_| {
+            Value::String(s) => wire::parse(s).map_err(|_| {
                 ApiError::Other(format!(
                     "The model's {} call wasn't valid JSON",
-                    js::display(call["function"].get("name"))
+                    wire::display(call["function"].get("name"))
                 ))
             })?,
             Value::Null => json!({}),
@@ -189,7 +189,7 @@ impl ChatStream {
             let message = e["message"]
                 .as_str()
                 .map(String::from)
-                .unwrap_or_else(|| js::stringify(e));
+                .unwrap_or_else(|| wire::stringify(e));
             return Err(ApiError::Other(format!(
                 "The model server stopped the reply: {message}"
             )));
@@ -319,7 +319,7 @@ impl OpenAiApi {
         let mut req = crate::http::client()
             .post(format!("{}/chat/completions", self.url))
             .header("content-type", "application/json")
-            .body(js::stringify(&chat));
+            .body(wire::stringify(&chat));
         if let Some(k) = &self.api_key {
             req = req.header("authorization", format!("Bearer {k}"));
         }
@@ -341,13 +341,13 @@ impl OpenAiApi {
             .text()
             .await
             .map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
-        let json: Option<Value> = js::parse(&text).ok();
+        let json: Option<Value> = wire::parse(&text).ok();
         if !status.is_success() {
             let message = json
                 .as_ref()
                 .and_then(|j| j["error"]["message"].as_str())
                 .map(String::from)
-                .unwrap_or_else(|| js::slice(&text, 0, Some(300)));
+                .unwrap_or_else(|| wire::slice(&text, 0, Some(300)));
             return Err(ApiError::from_status(status.as_u16(), &message));
         }
         from_chat(&json.unwrap_or(Value::Null))

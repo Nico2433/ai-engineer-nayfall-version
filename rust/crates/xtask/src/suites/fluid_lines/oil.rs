@@ -729,7 +729,7 @@ pub(super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
             now.map_or(0.0, num) > num(m0),
             "stage {stage} crafted in the window: {} -> {}",
             d(m0),
-            js::display(now)
+            wire::display(now)
         );
     }
     let chest = num(&bal["chest"]);

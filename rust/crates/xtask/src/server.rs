@@ -511,10 +511,8 @@ impl Server {
             )
             .map_err(|e| io(&mods, e))?;
         }
-        let mods_dir = std::env::var_os("FACTORIO_MODS")
-            .filter(|p| !p.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(engineer_core::modinstall::mods_dir);
+        // (`mods_dir` honours FACTORIO_MODS itself.)
+        let mods_dir = engineer_core::modinstall::mods_dir()?;
         let extra = if options.mods.is_empty() {
             vec![]
         } else {

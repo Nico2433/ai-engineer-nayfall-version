@@ -1,5 +1,5 @@
-//! Zips ../../../mod (plus LICENSE) into OUT_DIR/ai-engineer-nayfall.zip, laid out as the former scripts/package-mod.ts does
-//! (`ai-engineer-nayfall_<version>/...`), deflated and
+//! Zips ../../../mod (plus LICENSE) into OUT_DIR/ai-engineer-nayfall.zip, laid out as
+//! `ai-engineer-nayfall_<version>/...`, deflated and
 //! deterministically: sorted entries, fixed timestamps. The app embeds it to install the mod.
 #[path = "src/zipwrite.rs"]
 #[allow(dead_code)] // `zip_stored` is for the tests

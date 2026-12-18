@@ -153,7 +153,7 @@ fn the_apps_own_settings_default_and_round_trip() {
         }
     );
     // A damaged file is the defaults, not a crash.
-    std::fs::write(app_settings_path(&o), "{nope").unwrap();
+    std::fs::write(app_settings_path(&o).unwrap(), "{nope").unwrap();
     assert_eq!(load_app_settings(&o).updates, UpdatePolicy::Notify);
     assert_eq!(UpdatePolicy::parse("Auto"), Some(UpdatePolicy::Auto));
     assert_eq!(UpdatePolicy::parse("sometimes"), None);
@@ -278,16 +278,26 @@ fn the_log_file_rotates_tails_and_tells_the_latest_runs_activity() {
     assert_eq!(applog::activity(&o, 10), ["a line with a break", "second"]);
     assert_eq!(applog::activity(&o, 1), ["second"]);
     #[cfg(unix)]
-    assert_eq!(mode(&applog::log_path(&o)), 0o600);
+    assert_eq!(mode(&applog::log_path(&o).unwrap()), 0o600);
     // Rotation: past the limit the file moves to .1 and a new one starts; the tail reads across both.
     let big = "x".repeat(1000);
     for _ in 0..(applog::MAX_BYTES / 1000 + 5) {
         applog::append(&o, &big);
     }
     applog::append(&o, "after rotation");
-    assert!(applog::log_dir(&o).join("ai-engineer.log.1").exists());
+    assert!(
+        applog::log_dir(&o)
+            .unwrap()
+            .join("ai-engineer.log.1")
+            .exists()
+    );
     assert_eq!(applog::tail(&o, 1), ["after rotation"]);
-    assert!(std::fs::metadata(applog::log_path(&o)).unwrap().len() < applog::MAX_BYTES + 2000);
+    assert!(
+        std::fs::metadata(applog::log_path(&o).unwrap())
+            .unwrap()
+            .len()
+            < applog::MAX_BYTES + 2000
+    );
 }
 
 #[test]
@@ -297,7 +307,7 @@ fn a_second_copy_stops_the_running_one_only_with_its_token() {
     let token = make_stop_token(&o).unwrap();
     assert_eq!(read_stop_token(&o).as_deref(), Some(token.as_str()));
     #[cfg(unix)]
-    assert_eq!(mode(&stop_token_path(&o)), 0o600);
+    assert_eq!(mode(&stop_token_path(&o).unwrap()), 0o600);
     let Claim::Held(guard) = claim_instance_with(0, Some(token.clone())) else {
         panic!("no claim")
     };

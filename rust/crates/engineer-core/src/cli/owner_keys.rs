@@ -6,8 +6,11 @@
 //! for those on its own. The owner's database is opened read-only and closed at once, never written; the app's own database is
 //! only upserted. A key the app saved itself for the same provider wins over a copied one. No value is ever logged: the
 //! errors here are fixed sentences.
+use crate::paths;
+use crate::secret::Secret;
 use rusqlite::{Connection, OpenFlags, params};
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,7 +20,7 @@ pub struct KeyRow {
     pub id: String,
     pub integration_id: String,
     pub label: String,
-    pub value: String,
+    pub value: Secret,
     pub connector_id: Option<String>,
     pub method_id: Option<String>,
     pub active: Option<i64>,
@@ -56,7 +59,8 @@ fn lookup(env: &[(String, String)], key: &str) -> Option<String> {
 pub fn owner_db(env: &[(String, String)]) -> Option<PathBuf> {
     let data = match lookup(env, "XDG_DATA_HOME").map(PathBuf::from) {
         Some(p) if p.is_absolute() => p,
-        _ => PathBuf::from(lookup(env, "HOME").or_else(|| lookup(env, "USERPROFILE"))?)
+        _ => paths::home_in(&|k| lookup(env, k).map(OsString::from), cfg!(windows))
+            .ok()?
             .join(".local")
             .join("share"),
     }
@@ -120,7 +124,7 @@ pub fn read_owner_keys(path: &Path) -> Result<Vec<KeyRow>, Skip> {
                 id: r.get(0)?,
                 integration_id: r.get(1)?,
                 label: r.get(2)?,
-                value: r.get(3)?,
+                value: Secret::new(r.get::<_, String>(3)?),
                 connector_id: r.get(4)?,
                 method_id: r.get(5)?,
                 active: r.get(6)?,
@@ -212,7 +216,7 @@ pub fn sync_into(private_db: &Path, sidecar: &Path, rows: &[KeyRow]) -> Result<S
                 k.id,
                 k.integration_id,
                 k.label,
-                k.value,
+                k.value.expose(),
                 k.connector_id,
                 k.method_id,
                 k.active,
@@ -234,7 +238,7 @@ pub fn sync_into(private_db: &Path, sidecar: &Path, rows: &[KeyRow]) -> Result<S
     let mut ids: Vec<&String> = now.iter().collect();
     ids.sort();
     let text = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into());
-    super::proc::write_private(sidecar, &text)
+    crate::fsx::write_private(sidecar, &text)
         .map_err(|_| Skip::Failed("the list of copied keys couldn't be saved"))?;
     Ok(Synced {
         copied: now.len(),
@@ -335,8 +339,8 @@ mod tests {
         );
         // A relative XDG_DATA_HOME is ignored; Windows has only USERPROFILE.
         assert_eq!(
-            owner_db(&e(&[("USERPROFILE", "C:/u"), ("XDG_DATA_HOME", "rel")])),
-            Some("C:/u/.local/share/opencode/opencode.db".into())
+            owner_db(&e(&[("USERPROFILE", "/u"), ("XDG_DATA_HOME", "rel")])),
+            Some("/u/.local/share/opencode/opencode.db".into())
         );
         assert_eq!(
             owner_db(&e(&[("HOME", "/h"), ("OPENCODE_DB", "/elsewhere/o.db")])),

@@ -4,7 +4,7 @@ use crate::case::number;
 use crate::planets::World;
 use crate::suites::util::{num, tpl};
 use crate::{R, check, check_eq, check_match};
-use engineer_core::js;
+use engineer_core::wire;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -196,22 +196,22 @@ pub async fn belt_line(
     let (ore_name, fuel_name) = (s(&lanes["ore"]), s(&lanes["fuel"]));
     println!(
         "  lanes: ore lane {}, fuel lane {}",
-        js::stringify(ore),
-        js::stringify(fuel)
+        wire::stringify(ore),
+        wire::stringify(fuel)
     );
     check_eq!(
         CASE,
         num(&ore[&ore_name]),
         num(&ore["n"]),
         "only {ore_name} on the ore lane: {}",
-        js::stringify(ore)
+        wire::stringify(ore)
     );
     check_eq!(
         CASE,
         num(&fuel[&fuel_name]),
         num(&fuel["n"]),
         "only {fuel_name} on the fuel lane: {}",
-        js::stringify(fuel)
+        wire::stringify(fuel)
     );
     check_eq!(
         CASE,

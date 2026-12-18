@@ -1,5 +1,5 @@
-//! The mod's tool catalog and input validation (port of app/src/tools.ts).
-use crate::js;
+//! The mod's tool catalog and input validation.
+use crate::wire;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
@@ -26,7 +26,7 @@ fn name_of(t: &Value) -> &str {
 
 impl Catalog {
     pub fn new(defs: &[Value]) -> Catalog {
-        let all: Vec<Value> = defs.iter().map(js::canonical).collect();
+        let all: Vec<Value> = defs.iter().map(wire::canonical).collect();
         let flag = |t: &Value, k: &str| {
             t.get(k)
                 .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
@@ -137,8 +137,8 @@ impl Catalog {
                     {
                         return Some(format!(
                             "{key} must have {} to {} entries",
-                            js::show(field.get("minItems")),
-                            js::show(field.get("maxItems"))
+                            wire::show(field.get("minItems")),
+                            wire::show(field.get("maxItems"))
                         ));
                     }
                     // Each step is checked against the schema of the tool it names.
@@ -172,13 +172,13 @@ impl Catalog {
                         .get("maxLength")
                         .and_then(Value::as_f64)
                         .unwrap_or(100.0);
-                    let Some(s) = value.as_str().filter(|s| js::len(s) >= 1) else {
+                    let Some(s) = value.as_str().filter(|s| wire::len(s) >= 1) else {
                         return Some(format!("{key} must be a text"));
                     };
-                    if js::len(s) as f64 > max {
+                    if wire::len(s) as f64 > max {
                         return Some(format!(
                             "{key} must be at most {} characters",
-                            js::show(field.get("maxLength").or(Some(&json!(100))))
+                            wire::show(field.get("maxLength").or(Some(&json!(100))))
                         ));
                     }
                 }
@@ -196,7 +196,7 @@ impl Catalog {
                     let Some(n) = value.as_f64().filter(|f| f.is_finite()) else {
                         return Some(format!("{key} must be a number"));
                     };
-                    if kind == "integer" && !js::is_integer(value) {
+                    if kind == "integer" && !wire::is_integer(value) {
                         return Some(format!("{key} must be a whole number"));
                     }
                     if field

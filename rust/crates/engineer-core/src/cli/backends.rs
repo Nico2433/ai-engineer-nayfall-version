@@ -7,7 +7,8 @@
 //!   OpenCode: a private XDG_CONFIG_HOME (the user's global config, plugins and MCP servers aren't read), project config
 //!     off, one agent whose permissions deny everything but the game server's tools.
 use crate::config::{CliKind, home_dir};
-use crate::js;
+use crate::secret::Secret;
+use crate::wire;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -24,7 +25,7 @@ pub const LOCAL_KEY_ENV: &str = "FACTORIO_LOCAL_KEY";
 #[derive(Clone, Debug, Default)]
 pub struct LocalServer {
     pub url: String,
-    pub key: Option<String>,
+    pub key: Option<Secret>,
 }
 
 #[derive(Clone, Debug)]
@@ -111,7 +112,7 @@ pub fn game_tool(kind: CliKind, name: &str, server: Option<&str>) -> Option<Stri
 }
 
 fn toml(value: &str) -> String {
-    js::stringify(&json!(value))
+    wire::stringify(&json!(value))
 }
 
 fn args(items: &[&str]) -> Vec<String> {
@@ -126,7 +127,7 @@ pub fn launch(spec: &RunSpec) -> Launch {
                 .clone()
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
             let login = login_of(spec.kind, spec);
-            let mcp = js::stringify(
+            let mcp = wire::stringify(
                 &json!({"mcpServers": {SERVER: {"type": "http", "url": spec.url, "headers": {"Authorization": format!("Bearer ${{{TOKEN_ENV}}}")}}}}),
             );
             let mut a = args(&[
@@ -356,7 +357,7 @@ pub fn launch(spec: &RunSpec) -> Launch {
             let mut env = BTreeMap::new();
             env.insert(
                 "OPENCODE_CONFIG_CONTENT".to_string(),
-                js::stringify(&Value::Object(config)),
+                wire::stringify(&Value::Object(config)),
             );
             env.insert(
                 "OPENCODE_CONFIG_DIR".to_string(),
@@ -366,7 +367,7 @@ pub fn launch(spec: &RunSpec) -> Launch {
             env.insert("OPENCODE_DISABLE_CLAUDE_CODE".to_string(), "1".into());
             env.insert("OPENCODE_DISABLE_AUTOUPDATE".to_string(), "1".into());
             if let Some(key) = spec.local.as_ref().and_then(|l| l.key.clone()) {
-                env.insert(LOCAL_KEY_ENV.to_string(), key);
+                env.insert(LOCAL_KEY_ENV.to_string(), key.expose().to_string());
             }
             env.extend(login.env);
             Launch {
@@ -402,8 +403,8 @@ fn login_of(kind: CliKind, spec: &RunSpec) -> Login {
     let mut env = BTreeMap::new();
     let mut found = false;
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    let mut link = |to: &str, from: PathBuf| {
-        if from.exists() {
+    let mut link = |to: &str, from: Option<PathBuf>| {
+        if let Some(from) = from.filter(|f| f.exists()) {
             links.push((to.to_string(), from));
             found = true;
         }
@@ -413,15 +414,15 @@ fn login_of(kind: CliKind, spec: &RunSpec) -> Login {
             ".claude/.credentials.json",
             var("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| home_dir().join(".claude"))
-                .join(".credentials.json"),
+                .or_else(|| home_dir().ok().map(|h| h.join(".claude")))
+                .map(|d| d.join(".credentials.json")),
         ),
         CliKind::Codex => link(
             "codex/auth.json",
             var("CODEX_HOME")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| home_dir().join(".codex"))
-                .join("auth.json"),
+                .or_else(|| home_dir().ok().map(|h| h.join(".codex")))
+                .map(|d| d.join("auth.json")),
         ),
         CliKind::OpenCode => {
             if let Some(db) = &spec.opencode_db {
@@ -510,7 +511,7 @@ pub enum CliEvent {
 fn s(v: &Value) -> String {
     match v {
         Value::String(t) => t.clone(),
-        other => js::display(Some(other)),
+        other => wire::display(Some(other)),
     }
 }
 
@@ -520,7 +521,7 @@ fn nonblank(v: &Value) -> Option<&str> {
 
 /// Reads one CLI's output line by line. A line that isn't JSON is ignored.
 pub fn parse_line(kind: CliKind, line: &str) -> Vec<CliEvent> {
-    let Ok(e) = js::parse(line) else {
+    let Ok(e) = wire::parse(line) else {
         return vec![];
     };
     if !e.is_object() {

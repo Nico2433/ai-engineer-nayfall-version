@@ -1,10 +1,10 @@
-//! Settings and persistence: config.json (no secrets), the credentials it binds, and their migration. Port of
-//! app/src/config.ts with the same data folder, file names, appId, binding generations and variables, so the Bun
-//! app and this one read each other's files.
+//! Settings and persistence: config.json (no secrets), the credentials it binds, and their migration. The data folder,
+//! file names, appId, binding generations and variables are the format older versions of the app wrote, so their files load.
 use crate::credentials::{
     Credentials, CredentialsOptions, Env, FilePut, From as Src, NO_KEYRING, PutResult, SLOTS, Slot,
     WriteOptions, credential_name, new_generation, write_private,
 };
+use crate::secret::Secret;
 use crate::store::{NoStore, SecretStore, os_store};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -131,7 +131,7 @@ pub struct LocalModel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub think: Option<bool>,
     #[serde(default, rename = "apiKey", skip_serializing_if = "Option::is_none")]
-    pub api_key: Option<String>,
+    pub api_key: Option<Secret>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cheats: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -287,7 +287,7 @@ pub struct RconSettings {
     pub host: String,
     pub port: i64,
     #[serde(default)]
-    pub password: String,
+    pub password: Secret,
 }
 
 /// config.json in memory. Credentials (`api_key`, `local.api_key`, `openai.api_key`, `rcon.password`) are only in
@@ -321,7 +321,7 @@ pub struct Config {
     )]
     pub active_profile: Option<String>,
     #[serde(default, rename = "apiKey")]
-    pub api_key: String,
+    pub api_key: Secret,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credentials: Option<IndexMap<Slot, Binding>>,
     #[serde(default)]
@@ -341,44 +341,7 @@ pub struct Config {
 // ---------------------------------------------------------------------------------------------------------------------
 // Paths
 
-pub fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-}
-
-fn base_dir() -> PathBuf {
-    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    if let Some(home) = var("AI_ENGINEER_HOME") {
-        return home.into();
-    }
-    if cfg!(windows) {
-        var("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home_dir().join("AppData").join("Roaming"))
-            .join("ai-engineer")
-    } else if cfg!(target_os = "macos") {
-        home_dir()
-            .join("Library")
-            .join("Application Support")
-            .join("ai-engineer")
-    } else {
-        var("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home_dir().join(".config"))
-            .join("ai-engineer")
-    }
-}
-
-/// Per-user data folder: config, conversations. Created unless `create` is false.
-pub fn data_dir(create: bool) -> PathBuf {
-    let base = base_dir();
-    if create {
-        let _ = std::fs::create_dir_all(&base);
-    }
-    base
-}
+pub use crate::paths::{data_dir, home_dir};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Errors and options
@@ -446,19 +409,20 @@ pub struct ConfigOptions {
 }
 
 impl ConfigOptions {
-    pub fn dir(&self, create: bool) -> PathBuf {
+    /// The data folder (`create`: made private if missing), or why it can't be worked out.
+    pub fn dir(&self, create: bool) -> Result<PathBuf, String> {
         match &self.data_dir {
             Some(d) => {
                 if create {
                     let _ = std::fs::create_dir_all(d);
                 }
-                d.clone()
+                Ok(d.clone())
             }
             None => data_dir(create),
         }
     }
-    pub fn config_file(&self, create: bool) -> PathBuf {
-        self.dir(create).join("config.json")
+    pub fn config_file(&self, create: bool) -> Result<PathBuf, String> {
+        Ok(self.dir(create)?.join("config.json"))
     }
     pub fn env(&self) -> Env {
         self.env.clone().unwrap_or_else(Env::process)
@@ -472,25 +436,25 @@ impl ConfigOptions {
     pub fn is_windows(&self) -> bool {
         self.write.is_windows()
     }
-    pub fn credentials(&self) -> Credentials {
+    pub fn credentials(&self) -> Result<Credentials, String> {
         let env = self.env();
         let store: Arc<dyn SecretStore> = match &self.store {
             Some(s) => s.clone(),
             None if env.get(NO_KEYRING) == Some("1") => Arc::new(NoStore),
             None => Arc::from(os_store(crate::credentials::SERVICE)),
         };
-        Credentials::new(CredentialsOptions {
+        Ok(Credentials::new(CredentialsOptions {
             store,
-            dir: self.dir(!self.read_only),
+            dir: self.dir(!self.read_only)?,
             env,
             timeout: self.timeout,
             write: self.write.clone(),
-        })
+        }))
     }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Small helpers (config.ts)
+// Small helpers
 
 static URL_SCHEME: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"(?i)^[a-z][A-Za-z0-9_+.-]*://").unwrap());
@@ -551,7 +515,7 @@ pub fn url_problem(url: &str) -> Option<&'static str> {
 }
 
 /// The credential each slot holds in memory (`""`: none).
-pub fn secret_of(config: &Config, slot: Slot) -> Option<String> {
+pub fn secret_of(config: &Config, slot: Slot) -> Option<Secret> {
     let v = match slot {
         Slot::Anthropic => Some(config.api_key.clone()),
         Slot::Openai => config.openai.as_ref().and_then(|b| b.api_key.clone()),
@@ -561,7 +525,7 @@ pub fn secret_of(config: &Config, slot: Slot) -> Option<String> {
     v.filter(|v| !v.is_empty())
 }
 
-pub fn set_secret(config: &mut Config, slot: Slot, value: Option<String>) {
+pub fn set_secret(config: &mut Config, slot: Slot, value: Option<Secret>) {
     match slot {
         Slot::Anthropic => config.api_key = value.unwrap_or_default(),
         Slot::Rcon => {
@@ -649,7 +613,7 @@ fn wanted_slots(config: &Config) -> Vec<Slot> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Profile validation (config.ts checkProfile & co)
+// Profile validation
 
 pub const PROFILE_NAME_MAX: usize = 64;
 static PROFILE_NAME: LazyLock<regex::Regex> =
@@ -761,7 +725,7 @@ pub fn check_profile(value: &Value) -> Result<StoredProfile, String> {
             .filter(|e| is_effort(e))
             .map(String::from);
     }
-    // Only a missing field is "no binding": a JSON null is a declared (invalid) one, as in the TS.
+    // Only a missing field is "no binding": a JSON null is a declared (invalid) one.
     if let Some(c) = p.get("credential") {
         profile.credential = Some(check_binding(c, &url)?);
     }
@@ -1009,7 +973,7 @@ fn normalize(p: &mut Parsed, options: &ConfigOptions) {
 /// A credential's lookup result: its value, or why the settings expect one that couldn't be read.
 #[derive(Debug, Default, Clone)]
 pub struct Found {
-    pub value: Option<String>,
+    pub value: Option<Secret>,
     pub missing: Option<String>,
 }
 
@@ -1082,7 +1046,7 @@ fn resolve_slot(
         // Same name, same value: safe to write even if an earlier attempt half-landed.
         if !options.read_only
             && found.store_error.is_none()
-            && matches!(creds.put(&name, &value), PutResult::Stored { .. })
+            && matches!(creds.put(&name, value.expose()), PutResult::Stored { .. })
         {
             let _ = creds.drop_file(&name);
             return Found {
@@ -1103,13 +1067,19 @@ fn resolve_slot(
 
 /// Reads one more credential when it's needed (an inactive backend, at a switch or in setup).
 pub fn resolve_credential(config: &Config, slot: Slot, options: &ConfigOptions) -> Found {
-    resolve_slot(&options.credentials(), config, slot, options)
+    match options.credentials() {
+        Ok(creds) => resolve_slot(&creds, config, slot, options),
+        Err(e) => Found {
+            value: None,
+            missing: Some(e),
+        },
+    }
 }
 
 /// Makes sure the active backend's key and the RCON password are there before the app starts. Errors when one the
 /// settings expect can't be read, or a required one is missing.
 pub fn ensure_usable(config: &mut Config, options: &ConfigOptions) -> Result<(), ConfigError> {
-    let creds = options.credentials();
+    let creds = options.credentials().map_err(ConfigError::Invalid)?;
     for slot in wanted_slots(config) {
         if secret_of(config, slot).is_some() {
             continue;
@@ -1128,7 +1098,7 @@ pub fn ensure_usable(config: &mut Config, options: &ConfigOptions) -> Result<(),
 }
 
 /// config.json's contents: everything but the credentials, except `plain` (ones not stored anywhere else yet).
-fn sanitized(config: &Config, plain: &HashMap<Slot, String>) -> Result<Value, String> {
+fn sanitized(config: &Config, plain: &HashMap<Slot, Secret>) -> Result<Value, String> {
     let mut copy = config.clone();
     for slot in SLOTS {
         set_secret(&mut copy, slot, plain.get(&slot).cloned());
@@ -1185,6 +1155,9 @@ fn migrate(
     raw_cli: Option<&Value>,
     options: &ConfigOptions,
 ) {
+    let Ok(file) = options.config_file(true) else {
+        return;
+    };
     let legacy: Vec<Slot> = SLOTS
         .into_iter()
         .filter(|s| secret_of(config, *s).is_some())
@@ -1227,7 +1200,7 @@ fn migrate(
         let value = secret_of(config, slot).unwrap();
         let id = new_generation();
         let name = credential_name(&config.app_id, slot, &endpoint, Some(&id));
-        let put = creds.put(&name, &value);
+        let put = creds.put(&name, value.expose());
         // Never undo a name this run didn't create (a write that failed may still have landed: undone too).
         if !matches!(
             put,
@@ -1252,7 +1225,7 @@ fn migrate(
                         &written,
                     );
                 }
-                match creds.put_file(&name, &value) {
+                match creds.put_file(&name, value.expose()) {
                     Ok(FilePut::Conflict) => {
                         return keep(
                             &format!(
@@ -1287,7 +1260,7 @@ fn migrate(
         b.id = Some(id);
         bindings.insert(slot, b);
     }
-    // The problems TS raises inside `sanitized` (a coding CLI profile list that isn't valid) keep config.json as is.
+    // The problems `sanitized` raises (a coding CLI profile list that isn't valid) keep config.json as is.
     let names: Vec<String> = config
         .profiles
         .iter()
@@ -1315,7 +1288,7 @@ fn migrate(
             );
         }
     };
-    if let Err(error) = write_private(&options.config_file(true), &text, &options.write) {
+    if let Err(error) = write_private(&file, &text, &options.write) {
         if !error.renamed {
             return keep(
                 &format!("Couldn't rewrite config.json without its credentials ({error})."),
@@ -1331,7 +1304,9 @@ fn migrate(
 /// older file's plaintext credentials first. `Ok(None)` when setup is needed; an error when a credential the settings
 /// say exists can't be read (never treated as "no key").
 pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigError> {
-    let path = options.config_file(!options.read_only);
+    let path = options
+        .config_file(!options.read_only)
+        .map_err(ConfigError::Invalid)?;
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(None);
     };
@@ -1361,10 +1336,10 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
     if wanted.contains(&Slot::Rcon) && parsed.config.rcon.is_none() {
         return Ok(None);
     }
-    let creds = options.credentials();
+    let creds = options.credentials().map_err(ConfigError::Invalid)?;
 
     // Plaintext credentials an older version left: used as they are this time, moved out of the file.
-    let mut values: HashMap<Slot, Option<String>> = HashMap::new();
+    let mut values: HashMap<Slot, Option<Secret>> = HashMap::new();
     for slot in SLOTS {
         values.insert(slot, secret_of(&parsed.config, slot));
     }
@@ -1456,7 +1431,7 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
 /// What setup decided for a credential: a new value to save, the slot's variable only (never stored), or none.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
-    Value(String),
+    Value(Secret),
     Env,
     Remove,
 }
@@ -1480,7 +1455,8 @@ pub struct SaveOptions<'a> {
 /// `ConfigError::Save`: the old settings and credentials are untouched.
 pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(), ConfigError> {
     let o = &options.config;
-    let creds = o.credentials();
+    let creds = o.credentials().map_err(ConfigError::Save)?;
+    let file = o.config_file(true).map_err(ConfigError::Save)?;
     let previous = options.previous.as_ref();
     let mut bindings: IndexMap<Slot, Binding> = config.credentials.clone().unwrap_or_default();
     let mut staged: Vec<String> = vec![];
@@ -1501,9 +1477,9 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
     };
 
     // Plaintext credentials still in config.json and not changed now: not stored anywhere else, so they stay.
-    let mut plain: HashMap<Slot, String> = HashMap::new();
+    let mut plain: HashMap<Slot, Secret> = HashMap::new();
     let mut on_disk: Option<Parsed> = None;
-    match std::fs::read_to_string(o.config_file(false)) {
+    match std::fs::read_to_string(&file) {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
             Err(_) => {
                 return Err(fail(
@@ -1641,7 +1617,7 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
             .map(|g| g())
             .unwrap_or_else(new_generation);
         let name = credential_name(&config.app_id, slot, &endpoint, Some(&id));
-        let put = creds.put(&name, value);
+        let put = creds.put(&name, value.expose());
         // Removed again on failure (a write that timed out may have landed), unless the name was there before this save.
         if !matches!(
             put,
@@ -1679,7 +1655,7 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
                         &staged,
                     ));
                 }
-                match creds.put_file(&name, value) {
+                match creds.put_file(&name, value.expose()) {
                     Ok(FilePut::Conflict) => {
                         return Err(fail(
                             format!(
@@ -1740,7 +1716,7 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
             ));
         }
     };
-    if let Err(error) = write_private(&o.config_file(true), &text, &o.write) {
+    if let Err(error) = write_private(&file, &text, &o.write) {
         if !error.renamed {
             return Err(fail(
                 format!("config.json couldn't be written ({error})"),
@@ -1784,8 +1760,16 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
     Ok(())
 }
 
-pub fn config_path(options: &ConfigOptions) -> PathBuf {
+pub fn config_path(options: &ConfigOptions) -> Result<PathBuf, String> {
     options.config_file(false)
+}
+
+/// The settings file's path for a message: the path, or why it can't be worked out.
+pub fn config_path_text(options: &ConfigOptions) -> String {
+    match config_path(options) {
+        Ok(p) => p.display().to_string(),
+        Err(e) => e,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

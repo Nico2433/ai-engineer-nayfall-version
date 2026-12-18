@@ -10,7 +10,7 @@ pub(super) async fn check(
     let (replies, calls) = from_app_log(output);
     let mentions = |re: &regex::Regex| replies.iter().any(|r| re.is_match(r));
     let mined =
-        |re: &regex::Regex, c: &Call| c.name == "mine" && re.is_match(&js::stringify(&c.input));
+        |re: &regex::Regex, c: &Call| c.name == "mine" && re.is_match(&wire::stringify(&c.input));
     Ok(match id {
         "nauvis-iron" => has_items(world, "iron-plate", 10.0).await?,
         "lignumis-bricks" => has_items(world, "stone-brick", 10.0).await?,
@@ -167,7 +167,7 @@ pub(super) async fn check(
                     "{}; goals: {}, machine crafts: {}",
                     first_input(setup),
                     if status.is_empty() { "none" } else { &status },
-                    js::num(crafts)
+                    wire::num(crafts)
                 ),
             )
         }
@@ -263,7 +263,7 @@ pub(super) async fn check(
                     if r["chest"] == true { "" } else { " gone" },
                     r["peat"],
                     r["stone"],
-                    js::num(gained)
+                    wire::num(gained)
                 ),
             )
         }

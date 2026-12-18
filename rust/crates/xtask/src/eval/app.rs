@@ -82,7 +82,7 @@ pub(super) fn write_config(
     }
     options
         .open(&path)
-        .and_then(|mut f| f.write_all(js::stringify(&config).as_bytes()))
+        .and_then(|mut f| f.write_all(wire::stringify(&config).as_bytes()))
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -173,7 +173,7 @@ impl App<'_> {
                 }
                 if scenario.milestone {
                     world
-                        .lua(&format!("game.speed={}", js::num(self.caps.speed)))
+                        .lua(&format!("game.speed={}", wire::num(self.caps.speed)))
                         .await?;
                 }
                 let minutes = self.caps.minutes.max(scenario.minutes);

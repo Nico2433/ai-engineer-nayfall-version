@@ -196,3 +196,16 @@ async fn close_then_reconnect_authenticates_again() {
     r.connect().await.unwrap();
     assert_eq!(r.command("def").await.unwrap(), "DEF");
 }
+
+#[tokio::test]
+async fn a_frame_the_server_announces_over_the_cap_or_under_the_minimum_closes_the_connection() {
+    // Whatever listens on the port decides the size: a huge one is never buffered up to, a tiny one can't be framed.
+    for announced in [i32::MAX, 17 * 1024 * 1024, 9, -5] {
+        let port = server("pw", move |_, _| vec![announced.to_le_bytes().to_vec()]).await;
+        let mut r = rcon(port, "pw", 2000);
+        r.connect().await.unwrap();
+        let err = r.command("x").await.unwrap_err();
+        assert!(err.0.contains("isn't valid"), "{announced}: {}", err.0);
+        assert!(!r.connected(), "{announced}");
+    }
+}

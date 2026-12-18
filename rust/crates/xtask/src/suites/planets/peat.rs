@@ -18,7 +18,7 @@ fn q(s: &str) -> String {
 /// `JSON.stringify({x, y})`: whole numbers without a fraction.
 fn xy((x, y): (f64, f64)) -> Value {
     let mut v = json!({"x": x, "y": y});
-    engineer_core::js::normalize(&mut v);
+    engineer_core::wire::normalize(&mut v);
     v
 }
 
@@ -300,7 +300,7 @@ pub(super) async fn check_peat_chest(w: &World<'_>) -> R<String> {
             "^wooden-chest ",
             "the drill feeds its chest ({d})"
         );
-        Ok(engineer_core::js::display(d.get("outlet")))
+        Ok(engineer_core::wire::display(d.get("outlet")))
     };
     check_match!(
         case,
@@ -706,7 +706,7 @@ pub(super) async fn check_modded(name: &str, w: &World<'_>) -> R<String> {
     let short = nauvis["brief"].as_str().unwrap_or("");
     check!(
         case,
-        short.starts_with(summary("nauvis")) && engineer_core::js::len(short) <= 160,
+        short.starts_with(summary("nauvis")) && engineer_core::wire::len(short) <= 160,
         "a short brief for a vanilla start: {short}"
     );
     let moon = w.game.world(json!({"surface": w.surface})).await?;

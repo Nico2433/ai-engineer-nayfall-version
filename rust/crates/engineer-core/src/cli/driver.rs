@@ -8,7 +8,9 @@ use super::proc::*;
 use super::resolve::project_config_here;
 use crate::api::Signal;
 use crate::config::{CliKind, data_dir};
-use crate::js;
+use crate::fsx::{create_private_dir, ensure_private_dir, write_private};
+use crate::secret::Secret;
+use crate::wire;
 use async_trait::async_trait;
 use regex::Regex;
 use std::cell::Cell;
@@ -158,23 +160,20 @@ pub fn redact_with(text: &str, max: usize, secrets: &[String]) -> String {
 
 /// Text safe for the log: no long token-like strings or bearer values, the owner's home as ~, bounded.
 pub fn redact(text: &str, max: usize) -> String {
-    static BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Bearer\s+\S+").unwrap());
-    static KEYED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?-u:\b)(sk|ghp|gho|xox[a-z])[-_][A-Za-z0-9_-]{8,}").unwrap()
-    });
     static LONG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/_=-]{32,}").unwrap());
     static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
-    let home = crate::config::home_dir().to_string_lossy().into_owned();
+    let home = crate::paths::home_dir()
+        .map(|h| h.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let t = if home.is_empty() {
         text.to_string()
     } else {
         text.replace(&home, "~")
     };
-    let t = BEARER.replace_all(&t, "Bearer …");
-    let t = KEYED.replace_all(&t, "…");
+    let t = crate::secret::redact_secrets(&t);
     let t = LONG.replace_all(&t, "…");
     let t = SPACE.replace_all(&t, " ");
-    js::slice(t.trim(), 0, Some(max as isize))
+    wire::slice(t.trim(), 0, Some(max as isize))
 }
 
 /// What a run needs of the game: the tools it offers and runs, and the engineer's words.
@@ -289,16 +288,16 @@ pub async fn codex_catalog(
             None
         }
     };
-    let mut catalog: serde_json::Value = match out.find('{').and_then(|i| js::parse(&out[i..]).ok())
-    {
-        Some(c) => c,
-        None => {
-            return Err(CliError::new(format!(
-                "Codex's model list couldn't be read (exit code {}).",
-                code.map(|c| c.to_string()).unwrap_or("null".into())
-            )));
-        }
-    };
+    let mut catalog: serde_json::Value =
+        match out.find('{').and_then(|i| wire::parse(&out[i..]).ok()) {
+            Some(c) => c,
+            None => {
+                return Err(CliError::new(format!(
+                    "Codex's model list couldn't be read (exit code {}).",
+                    code.map(|c| c.to_string()).unwrap_or("null".into())
+                )));
+            }
+        };
     let Some(models) = catalog["models"].as_array_mut().filter(|m| !m.is_empty()) else {
         return Err(CliError::new("Codex's model list was empty."));
     };
@@ -307,7 +306,7 @@ pub async fn codex_catalog(
         model["experimental_supported_tools"] = serde_json::json!([]);
         model["supports_search_tool"] = serde_json::json!(false);
     }
-    let text = js::stringify(&catalog);
+    let text = wire::stringify(&catalog);
     *CATALOG.lock().unwrap() = Some(text.clone());
     Ok(text)
 }
@@ -326,8 +325,8 @@ fn login_hint(kind: CliKind) -> &'static str {
 }
 
 /// The app's folder for the coding CLIs: conversation homes (`conv/<key>/<cli>/`) and OpenCode's own login (`login/opencode/`).
-pub fn cli_root() -> PathBuf {
-    data_dir(false).join("cli")
+pub fn cli_root() -> Result<PathBuf, String> {
+    Ok(data_dir(false)?.join("cli"))
 }
 
 fn key_of(conversation: &str) -> String {
@@ -389,7 +388,7 @@ pub fn forget_conversation(conversation: &str, root: &Path) {
 
 /// Makes a folder private (0700), with the folders above it up to `root`.
 fn private_tree(root: &Path, path: &Path) -> std::io::Result<()> {
-    make_private(path)?;
+    create_private_dir(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -429,8 +428,11 @@ impl CliDriver {
         self.kind.label()
     }
 
-    pub fn root(&self) -> PathBuf {
-        self.options.root.clone().unwrap_or_else(cli_root)
+    pub fn root(&self) -> Result<PathBuf, String> {
+        match &self.options.root {
+            Some(r) => Ok(r.clone()),
+            None => cli_root(),
+        }
     }
 
     /// Lends the owner's saved API keys to the app's own OpenCode database (see `owner_keys`). Never fails the turn: a locked or
@@ -540,7 +542,9 @@ impl CliDriver {
         let io = |what: &str, e: std::io::Error| {
             CliError::new(format!("{} wasn't started: {what}: {e}", self.label()))
         };
-        let root = self.root();
+        let root = self
+            .root()
+            .map_err(|e| io("its folder", std::io::Error::other(e)))?;
         // The conversation's home and folder stay between turns (so the CLI's own session resumes); only its login is linked in.
         let base = root
             .join("conv")
@@ -625,7 +629,7 @@ impl CliDriver {
         }
         let mut extra = plan.env.clone();
         extra.extend(self.options.extra_env.clone());
-        extra.insert(TOKEN_ENV.to_string(), mcp.token.clone());
+        extra.insert(TOKEN_ENV.to_string(), mcp.token.expose().to_string());
         let base_env = self.options.env.clone().unwrap_or_else(process_env);
         let env = child_env(&base_env, &home_s, plan.keyring, &extra);
         let env_for_secrets = env.clone();
@@ -671,8 +675,11 @@ impl CliDriver {
         tokio::pin!(serving);
         let secrets = secret_values(
             &env_for_secrets,
-            &mcp.token,
-            self.options.local.as_ref().and_then(|l| l.key.as_deref()),
+            mcp.token.expose(),
+            self.options
+                .local
+                .as_ref()
+                .and_then(|l| l.key.as_ref().map(Secret::expose)),
         );
         let watching = self.watch(run, group, started, session, secrets);
         tokio::pin!(watching);
@@ -820,7 +827,7 @@ impl CliDriver {
                 let cleaned = scrub(&stderr_tail, &secrets);
                 let lines: Vec<&str> = cleaned.trim().split('\n').collect();
                 let last: String = lines[lines.len().saturating_sub(3)..].join(" ");
-                let short = js::slice(&last, 0, Some(400));
+                let short = wire::slice(&last, 0, Some(400));
                 Some(if short.is_empty() {
                     format!(
                         "exit code {}",
@@ -842,9 +849,9 @@ impl CliDriver {
                     .command
                     .clone()
                     .unwrap_or_else(|| "opencode".into());
-                let root = self.root();
+                let root = self.root().ok();
                 let plan = tokio::task::spawn_blocking(move || {
-                    let (env, cwd) = opencode_isolated(&root).ok()?;
+                    let (env, cwd) = opencode_isolated(&root?).ok()?;
                     super::resolve::opencode_plan(Path::new(&program), &env, &cwd)
                 })
                 .await
@@ -973,7 +980,9 @@ impl crate::agent::CliHandle for CliDriver {
         CliDriver::run(self, run).await
     }
     fn forget(&self, conversation: &str) {
-        forget_conversation(conversation, &self.root());
+        if let Ok(root) = self.root() {
+            forget_conversation(conversation, &root);
+        }
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self

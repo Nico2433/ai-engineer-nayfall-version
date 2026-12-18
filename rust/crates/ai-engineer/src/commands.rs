@@ -123,7 +123,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     let Some(config) = load_plain(opts)? else {
         return Ok(Overview {
             configured: false,
-            config_path: config_path(opts),
+            config_path: config_path(opts)?,
             needs_setup: true,
             active_profile: String::new(),
             active_provider_id: String::new(),
@@ -223,7 +223,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     }
     Ok(Overview {
         configured: true,
-        config_path: config_path(opts),
+        config_path: config_path(opts)?,
         needs_setup,
         active_profile: active,
         active_provider_id: current.map(|c| c.provider.clone()).unwrap_or_default(),
@@ -325,7 +325,7 @@ pub fn set_key(
                     "That doesn't look like an Anthropic API key (they start with sk-ant-).".into(),
                 );
             }
-            Change::Value(v.to_string())
+            Change::Value(v.into())
         }
         None => Change::Remove,
     };
@@ -440,7 +440,7 @@ fn apply_server(
         .map(str::trim)
         .filter(|k| !k.is_empty())
     {
-        changes.insert(slot, Change::Value(k.to_string()));
+        changes.insert(slot, Change::Value(k.into()));
     } else if old_url.as_deref() != Some(url.as_str()) {
         // A key belongs to its server: a new address never gets the old one.
         changes.insert(slot, Change::Remove);
@@ -525,7 +525,7 @@ fn model_list_key(
     .ok()
     .flatten()?;
     if endpoint_of(&saved, slot).as_deref() == Some(url) {
-        secret_of(&saved, slot)
+        secret_of(&saved, slot).map(|s| s.expose().to_string())
     } else {
         None
     }
@@ -569,7 +569,7 @@ pub fn save_game(
         .is_some_and(|r| r.host == host && r.port == port);
     match password.map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) => {
-            changes.insert(Slot::Rcon, Change::Value(p.to_string()));
+            changes.insert(Slot::Rcon, Change::Value(p.into()));
         }
         None if !same => return Err("A new game address needs its RCON password.".into()),
         None => {}
@@ -731,7 +731,7 @@ pub fn wizard_finish(
             cli_active = Some(name);
         }
     }
-    changes.insert(Slot::Rcon, Change::Value(input.password.trim().to_string()));
+    changes.insert(Slot::Rcon, Change::Value(input.password.trim().into()));
     if input.password.trim().is_empty() {
         return Err("Give the RCON password (Factorio's, from its settings).".into());
     }

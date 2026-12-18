@@ -1,4 +1,4 @@
-//! Installing the Factorio mod this app version ships with (port of the former scripts/install-mod.ts + package-mod.ts). The zip is built
+//! Installing the Factorio mod this app version ships with . The zip is built
 //! by build.rs and embedded; installing removes older copies of the mod only, writes the zip atomically and enables it in
 //! mod-list.json. Other mods are never touched.
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ pub const MOD_NAME: &str = "ai-engineer-nayfall";
 /// The original mod's name: never ours to remove, only to disable (the two can't run together: info.json says `! ai-engineer`).
 pub const ORIGINAL_NAME: &str = "ai-engineer";
 
-/// The mod zip for this app's version: top folder `ai-engineer-nayfall_<version>/`, same contents as the former scripts/package-mod.ts.
+/// The mod zip for this app's version: top folder `ai-engineer-nayfall_<version>/`.
 pub const MOD_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ai-engineer-nayfall.zip"));
 
 /// The zip's file name, `ai-engineer-nayfall_<version>.zip`.
@@ -19,37 +19,21 @@ pub fn zip_name() -> String {
 }
 
 /// The mods folder to use (`FACTORIO_MODS` wins). It may not exist: callers refuse then.
-pub fn mods_dir() -> PathBuf {
+pub fn mods_dir() -> Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("FACTORIO_MODS").filter(|p| !p.is_empty()) {
-        return PathBuf::from(p);
+        return Ok(PathBuf::from(p));
     }
-    let home = crate::config::home_dir();
-    #[cfg(windows)]
-    {
-        let base = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join("AppData").join("Roaming"));
-        base.join("Factorio").join("mods")
-    }
-    #[cfg(target_os = "macos")]
-    {
-        home.join("Library")
-            .join("Application Support")
-            .join("factorio")
-            .join("mods")
-    }
+    let normal = crate::paths::factorio_dir()?.join("mods");
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let normal = home.join(".factorio").join("mods");
-        let flatpak = home
+        let flatpak = crate::paths::home_dir()?
             .join(".var/app/com.valvesoftware.Steam/.factorio")
             .join("mods");
         if !normal.exists() && flatpak.exists() {
-            flatpak
-        } else {
-            normal
+            return Ok(flatpak);
         }
     }
+    Ok(normal)
 }
 
 /// `x.y.z` with each part one or more ASCII digits, exactly.
@@ -180,15 +164,7 @@ impl Temp {
     fn create(dir: &Path, bytes: &[u8]) -> Result<Temp, String> {
         use std::io::Write;
         let path = dir.join(format!(".aie-{}.tmp", uuid::Uuid::new_v4().simple()));
-        let mut open = std::fs::OpenOptions::new();
-        open.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            open.mode(0o644).custom_flags(libc::O_NOFOLLOW);
-        }
-        let mut file = open
-            .open(&path)
+        let mut file = crate::fsx::create_new(&path, crate::fsx::Mode::Public)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let temp = Temp { path, kept: false };
         file.write_all(bytes)
@@ -201,7 +177,7 @@ impl Temp {
     fn persist(mut self, dest: &Path) -> Result<(), String> {
         std::fs::rename(&self.path, dest).map_err(|e| format!("{}: {e}", dest.display()))?;
         self.kept = true;
-        sync_dir(dest);
+        crate::fsx::sync_dir(dest.parent().unwrap_or(dest));
         Ok(())
     }
 
@@ -287,20 +263,6 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn process_alive(pid: u32) -> Option<bool> {
-    #[cfg(unix)]
-    {
-        // SAFETY: signal 0 only checks that the process exists.
-        let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
-        Some(r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        None
-    }
-}
-
 impl Lock {
     fn take(dir: &Path) -> Result<Lock, String> {
         use std::io::Write;
@@ -317,9 +279,7 @@ impl Lock {
                     let text = std::fs::read_to_string(&path).unwrap_or_default();
                     let mut parts = text.split_whitespace().map(|p| p.parse::<u64>().ok());
                     let (pid, at) = (parts.next().flatten(), parts.next().flatten());
-                    let gone = pid
-                        .and_then(|p| process_alive(p as u32))
-                        .map(|alive| !alive);
+                    let gone = pid.map(|p| !crate::fsx::pid_alive(p as u32));
                     let old = at.is_none_or(|a| now_secs().saturating_sub(a) > STALE_AFTER_SECS);
                     if gone == Some(true) || (gone.is_none() && old) {
                         let _ = std::fs::remove_file(&path);
@@ -351,25 +311,9 @@ impl Drop for Lock {
     }
 }
 
-/// Makes a rename durable where the platform lets a folder be synced (best effort).
-fn sync_dir(path: &Path) {
-    #[cfg(unix)]
-    if let Some(dir) = path.parent()
-        && let Ok(d) = std::fs::File::open(dir)
-    {
-        let _ = d.sync_all();
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-}
-
 /// Writes `bytes` to `path` through an exclusive temporary file in the same folder, so a reader sees the old or the new file.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    Temp::create(dir, bytes)?.persist(path)
+    crate::fsx::write_atomic(path, bytes, crate::fsx::Mode::Public)
 }
 
 /// Removes an entry without following it: a link goes, its target stays.
@@ -565,7 +509,7 @@ pub fn write_zip(path: &Path) -> Result<PathBuf, String> {
                 }
                 match temp.as_ref().expect("just made").persist_new(&candidate) {
                     Ok(()) => {
-                        sync_dir(&candidate);
+                        crate::fsx::sync_dir(path);
                         return Ok(candidate);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -579,10 +523,10 @@ pub fn write_zip(path: &Path) -> Result<PathBuf, String> {
 }
 
 /// Where "save the zip for friends" goes when no file dialog is available: the Downloads folder, else home.
-pub fn downloads_dir() -> PathBuf {
-    let home = crate::config::home_dir();
+pub fn downloads_dir() -> Result<PathBuf, String> {
+    let home = crate::paths::home_dir()?;
     let d = home.join("Downloads");
-    if d.is_dir() { d } else { home }
+    Ok(if d.is_dir() { d } else { home })
 }
 
 /// Whether a Factorio game is running here (Linux only; elsewhere unknown, so false).

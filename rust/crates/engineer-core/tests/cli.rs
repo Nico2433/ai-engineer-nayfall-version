@@ -15,6 +15,7 @@ use engineer_core::cli::mcp::{McpResult, McpServer, Tools};
 use engineer_core::cli::proc::*;
 use engineer_core::cli::resolve::*;
 use engineer_core::config::CliKind;
+use engineer_core::fsx::pid_alive as alive;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -119,7 +120,7 @@ async fn with_server<F: std::future::Future<Output = ()>>(
     f: impl FnOnce(u16, String) -> F,
 ) {
     let server = McpServer::bind().await.unwrap();
-    let (port, token) = (server.port, server.token.clone());
+    let (port, token) = (server.port, server.token.expose().to_string());
     tokio::select! {
         _ = server.serve(game) => unreachable!(),
         _ = f(port, token) => {}
@@ -260,7 +261,7 @@ impl Tools for Failing {
 async fn mcp_a_failing_tool_is_an_error_result_not_a_crashed_server() {
     local(async {
         let server = McpServer::bind().await.unwrap();
-        let (port, token) = (server.port, server.token.clone());
+        let (port, token) = (server.port, server.token.expose().to_string());
         tokio::select! {
             _ = server.serve(&Failing) => unreachable!(),
             _ = async {
@@ -782,6 +783,7 @@ async fn a_runs_home_is_private_the_clis_home_and_xdg_variables_point_into_it_wi
 #[test]
 fn redact_tokens_bearer_values_and_the_owners_home_are_removed_and_the_text_is_bounded() {
     let home = engineer_core::config::home_dir()
+        .unwrap()
         .to_string_lossy()
         .into_owned();
     let out = redact(
@@ -1952,7 +1954,7 @@ async fn mcp_host_origin_token_and_method_are_judged_before_the_body_is_read() {
     local(async {
         let game = Game::new();
         let server = McpServer::bind().await.unwrap();
-        let (port, token) = (server.port, server.token.clone());
+        let (port, token) = (server.port, server.token.expose().to_string());
         tokio::select! {
             _ = server.serve(&game) => unreachable!(),
             _ = async {
@@ -1980,7 +1982,7 @@ async fn mcp_serves_a_few_connections_at_once_and_a_request_has_one_whole_deadli
         let mut server = McpServer::bind().await.unwrap();
         server.max_connections = 2;
         server.deadline = Duration::from_millis(600);
-        let (port, token) = (server.port, server.token.clone());
+        let (port, token) = (server.port, server.token.expose().to_string());
         tokio::select! {
             _ = server.serve(&game) => unreachable!(),
             _ = async {

@@ -352,7 +352,7 @@ fn stop_asks_the_running_copy_with_its_token_and_says_so_when_nothing_runs() {
     );
     assert!(guard.stop_requested());
     // A copy that left no token for this user can't be asked: told to stop it by hand.
-    std::fs::remove_file(engineer_core::settings::stop_token_path(&fx.opts)).unwrap();
+    std::fs::remove_file(engineer_core::settings::stop_token_path(&fx.opts).unwrap()).unwrap();
     let no_token = fx.run(&["stop"], &hooks);
     assert!(
         no_token.code == 1 && no_token.text.contains("stop it yourself"),

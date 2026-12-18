@@ -741,19 +741,19 @@ fn update_secure_refuses_anything_that_is_not_a_self_managed_bundle_before_touch
 fn files_are_created_exclusively_and_never_through_a_link() {
     let d = temp("excl");
     let f = d.join("a");
-    create_new(&f, false).unwrap();
+    create_new(&f, Mode::Private).unwrap();
     assert_eq!(
-        create_new(&f, false).unwrap_err().kind(),
+        create_new(&f, Mode::Private).unwrap_err().kind(),
         std::io::ErrorKind::AlreadyExists
     );
     std::os::unix::fs::symlink(d.join("target-that-does-not-exist"), d.join("b")).unwrap();
     assert!(
-        create_new(&d.join("b"), false).is_err(),
+        create_new(&d.join("b"), Mode::Private).is_err(),
         "a dangling link is not created through"
     );
     assert!(!d.join("target-that-does-not-exist").exists());
     // write_atomic leaves no temporary file behind.
-    write_atomic(&d.join("c"), b"hi", false).unwrap();
+    crate::fsx::write_atomic(&d.join("c"), b"hi", Mode::Private).unwrap();
     assert_eq!(std::fs::read(d.join("c")).unwrap(), b"hi");
     assert!(
         std::fs::read_dir(&d)

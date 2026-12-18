@@ -8,23 +8,26 @@ pub mod cli;
 pub mod config;
 pub mod credentials;
 pub mod detect;
+pub mod fsx;
 pub mod game;
 pub mod http;
 pub mod inference;
 pub mod instance;
 pub mod integration;
-pub mod js;
+#[cfg(any(test, feature = "testing"))]
+mod memstore;
 pub mod modinstall;
 pub mod modsettings;
 pub mod openai;
 pub mod opencode_model;
+pub mod paths;
 pub mod profiles;
 pub mod prompt;
 pub mod rcon;
 pub mod runner;
+pub mod secret;
 pub mod settings;
 pub mod setup;
-pub mod spikes;
 pub mod store;
 pub mod tips;
 pub mod tools;
@@ -32,6 +35,9 @@ pub mod updater;
 pub mod updater_appimage;
 pub mod updater_fs;
 pub mod updates;
+#[cfg(windows)]
+mod winacl;
+pub mod wire;
 pub mod zipwrite;
 
 /// Crate version, shared by both front ends.
