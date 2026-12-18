@@ -273,10 +273,10 @@ function M.gap_for(expect)
   return 2.2 + 0 * splash
 end
 
-local function expect_of(e, group)
+local function expect_of(e, group, reach_first)
   local list = {}
   for _, f in ipairs(foes(e, group)) do list[#list + 1] = threat.entry(f.proto, f.n) end
-  return {enemies = list, bearing = true}
+  return {enemies = list, bearing = true, reach_first = reach_first}
 end
 
 -- Electric turrets (lasers, tesla) held, in the chests the engineer may take from, or makeable, that reach past `reach` - said when an ammo
@@ -308,7 +308,7 @@ end
 local function turret_plan(rec, group)
   local e = rec.entity
   local held = function(n) return e.get_item_count(n) end
-  local expect = expect_of(e, group)
+  local expect = expect_of(e, group, true)
   local turret, turret_why = H.item_for(e.force, "ammo-turret", held, e, nil, expect)
   if not turret then return nil, "no gun turret can be made yet" end
   local proto = prototypes.item[turret].place_result
@@ -1974,7 +1974,7 @@ function M.sizer(rec, list)
   end
   local entries = {}
   for _, f in ipairs(all) do entries[#entries + 1] = threat.entry(f.proto, f.n) end
-  local sizer = {foes = all, health = hp, units = units, groups = #found, expect = {enemies = entries, bearing = true}}
+  local sizer = {foes = all, health = hp, units = units, groups = #found, expect = {enemies = entries, bearing = true, reach_first = true}}
   local function mag(ammo) return math.max(prototypes.item[ammo].magazine_size or 1, 1) end
   -- The engineer's own gun: the rounds for every enemy's health, as `fight` counts them (the nests' units included).
   function sizer.gun(gun, ammo)
