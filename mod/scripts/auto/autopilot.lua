@@ -28,47 +28,30 @@ M.milestones = require("scripts.auto.milestones")
 M.unlock = require("scripts.auto.unlock")
 M.salvage = require("scripts.production.salvage")
 M.base = require("scripts.production.base_supply")
-
 local P_core = require("scripts.auto.autopilot_core")
 local DRILL = P_core.DRILL
-local CHEST = P_core.CHEST
 local FURNACE = P_core.FURNACE
-local POLE = P_core.POLE
-local SOUTH = P_core.SOUTH
-local MAX_FAILS = P_core.MAX_FAILS
 local id = P_core.id
 local key = P_core.key
-local state = P_core.state
+local MAX_FAILS = P_core.MAX_FAILS
 local note = P_core.note
+local state = P_core.state
 local tell = P_core.tell
 M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
-
 local stash = require("scripts.auto.stash")
 M.memory = require("scripts.crew.memory")
-
 local P_steps = require("scripts.auto.autopilot_steps")
-local EDRILL = P_steps.EDRILL
-
-
----------------------------------------------------------------------------
--- What's built
-
 local P_survey = require("scripts.auto.autopilot_survey")
 local adopt = P_survey.adopt
 local survey = P_survey.survey
-
----------------------------------------------------------------------------
 local P_actions = require("scripts.auto.autopilot_actions")
 P_actions.init(M)
----------------------------------------------------------------------------
 local P_upkeep = require("scripts.auto.autopilot_upkeep")
 P_upkeep.init(M)
 M.feeder_fuel = P_upkeep.feeder_fuel
 M.report_stuck_drills = P_upkeep.report_stuck_drills
----------------------------------------------------------------------------
----------------------------------------------------------------------------
 local P_acquire = require("scripts.auto.autopilot_acquire")
 P_acquire.init(M)
 M.from_base = P_acquire.from_base
@@ -78,19 +61,12 @@ M.lines_make = P_acquire.lines_make
 M.outlet_productive = P_acquire.outlet_productive
 M.outlets = P_acquire.outlets
 M.producing = P_acquire.producing
----------------------------------------------------------------------------
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
----------------------------------------------------------------------------
--- Steam power, the lab and research
-
 local P_place = require("scripts.auto.autopilot_place")
-local place_all = P_place.place_all
-
 local P_steam = require("scripts.auto.autopilot_steam")
 P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
-
 local P_claims = require("scripts.auto.autopilot_claims")
 P_claims.init(M)
 M.claims = P_claims.claims
@@ -98,105 +74,35 @@ M.footprint_clash = P_claims.footprint_clash
 M.place_box = P_claims.place_box
 M.plan_changed = P_claims.plan_changed
 M.planned_all = P_claims.planned_all
-
 local P_science = require("scripts.auto.autopilot_science")
 P_science.init(M)
-
----------------------------------------------------------------------------
--- Coal by belt: two electric drills on the coal, a belt from them to the boiler and an inserter into it,
--- with poles along the belt. The belt ends beside the boiler on the side away from the engine, a tile out
--- (belt, inserter, boiler in a line), and in the fuel lane it runs straight along the line more boilers go
--- in, so each later boiler gets an inserter off it.
-
 local P_coal = require("scripts.auto.autopilot_coal")
 P_coal.init(M)
-
 local P_build_order = require("scripts.auto.autopilot_build_order")
-P_build_order.init(M)
 local progress = P_build_order.progress
+P_build_order.init(M)
 M.next_goal = P_build_order.next_goal
-
----------------------------------------------------------------------------
--- Electric drills: once they're researched and there's power, each burner drill and furnace pair on iron
--- or copper is replaced by an electric drill feeding a stone furnace, with a pole on the power network:
--- the new pair is built first and the old one picked up after, so the base never has fewer pairs (and
--- the growth goals don't build burner ones again). Electric drills need no coal, so most refueling ends.
-
 local P_electric = require("scripts.auto.autopilot_electric")
 P_electric.init(M)
-local epair_spot = P_electric.epair_spot
-local power_load = P_electric.power_load
-local MAX_LOAD = P_electric.MAX_LOAD
-
----------------------------------------------------------------------------
--- Ore lines: once electric drills are researched, iron and copper come from electric drills in the ore
--- fields, a gap between them for poles, putting ore on a belt out of the field (never two ores on one belt),
--- to a smelting area: a row of stone furnaces per ore, inserters putting that ore in from its belt and
--- coal from a coal belt between the two rows (fed by a coal drill of its own), long-handed inserters taking
--- the plates out across the ore belt onto a plate belt, which ends in a chest. Built while the burner pairs
--- keep making plates; they're picked up once the lines run. The smelting area goes on the side with the
--- fewest obstacles, away from nests. Four iron drills, two copper, one coal (the stone drill is upgrade's).
-
 local P_ore_lines = require("scripts.auto.autopilot_ore_lines")
 P_ore_lines.init(M)
-local ore_lines = P_ore_lines.ore_lines
 M.GROW_ROWS = P_ore_lines.GROW_ROWS
 M.belt_route = P_ore_lines.belt_route
 M.belt_world = P_ore_lines.belt_world
 M.lines_plan = P_ore_lines.lines_plan
 M.smelter_layout = P_ore_lines.smelter_layout
 M.survey = P_ore_lines.survey
-M.ore_lines = ore_lines -- (for test:lines-race)
-
----------------------------------------------------------------------------
--- More power: the plant grows into the room planned for it (power.plant). First a second engine on the
--- first boiler (a boiler makes steam for two), then rows further back, each a boiler (piped on from the
--- one before) and two engines, with a row of poles in the gap between rows powering the engines on both
--- sides. The new boilers are fueled by hand like the rest.
-
+M.ore_lines = P_ore_lines.ore_lines -- (for test:lines-race)
 local P_footprint = require("scripts.auto.autopilot_footprint")
 M.clear_way = P_footprint.clear_way
-
-
----------------------------------------------------------------------------
--- Every boiler on the coal belt: rows built before the belt get their inserter (boiler_feed), and the belt
--- gets an electric drill per boiler it feeds (a boiler burns about 0.45 coal a second at full load, an
--- electric drill mines 0.5), each beside the belt where it runs over coal, facing it, with a pole.
-
-
----------------------------------------------------------------------------
--- The coal mine: electric drills on the coal, each filling a chest, on a pole line from the network. The
--- engineer carries coal from the chests to the boilers (get_coal takes from them first). Built when the
--- coal belt can't reach the boiler, and for the boilers the belt doesn't feed: two drills per boiler.
-
-
----------------------------------------------------------------------------
--- Defense: where biters destroy something of ours near the base (or kill the engineer), two gun turrets
--- go up, and every turret of ours is kept loaded. Before that, while pollution spreads toward a nest
--- (pollution.lua), turrets go up on that side and ammo is kept on hand.
-
 local P_defend = require("scripts.auto.autopilot_defend")
-P_defend.init(M)
 local turrets_first = P_defend.turrets_first
+P_defend.init(M)
 M.attacked = P_defend.attacked
 M.planned_tiles = P_defend.planned_tiles
-
----------------------------------------------------------------------------
--- A radar once one can be made: in the middle of the base, by the power pole nearest the middle (outside
--- the power plant's growth and the goals' columns), so the map around the base keeps being revealed.
-
-
----------------------------------------------------------------------------
--- Scouting: with no nest known and the pollution cloud nearing the edge of the revealed map, walk to that
--- edge (the engineer reveals the map around it as it goes, `run`), so the cloud can grow once there's
--- nothing there, or the nest that is gets watched.
-
-
 local P_helpers = require("scripts.auto.autopilot_helpers")
 P_helpers.init(M)
 M.H = P_helpers.H
-
----------------------------------------------------------------------------
 local P_sources = require("scripts.auto.autopilot_sources")
 P_sources.init(M)
 M.FUEL_DRILL_BURNERS = P_sources.FUEL_DRILL_BURNERS
@@ -217,7 +123,6 @@ M.recurring_outlet = P_sources.recurring_outlet
 M.search_center = P_sources.search_center
 M.seed_pending = P_sources.seed_pending
 M.vanilla_here = P_sources.vanilla_here
-
 local P_hand = require("scripts.auto.autopilot_hand")
 P_hand.init(M)
 M.FUEL_RESERVE = P_hand.FUEL_RESERVE
@@ -242,10 +147,9 @@ M.running_machine = P_hand.running_machine
 M.smelt_recipe = P_hand.smelt_recipe
 M.smelting = P_hand.smelting
 M.starter_takes = P_hand.starter_takes
-
 local P_decide = require("scripts.auto.autopilot_decide")
-P_decide.init(M)
 local decide = P_decide.decide
+P_decide.init(M)
 M.ORDER_KINDS = P_decide.ORDER_KINDS
 M.SURVEY_UNITS = P_decide.SURVEY_UNITS
 M.cut_for_fuel = P_decide.cut_for_fuel

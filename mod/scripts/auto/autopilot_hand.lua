@@ -11,6 +11,7 @@ local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
+local ap_sources = require("scripts.auto.autopilot_sources")
 local FURNACE = ap_core.FURNACE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
@@ -348,10 +349,10 @@ function P.burner_lab(rec, w, name)
 end
 H.burner_lab = M.burner_lab
 -- (salvage.lua's.)
-H.mine_near, H.minable_near = M.mine_near, M.minable_near
+H.mine_near, H.minable_near = ap_sources.mine_near, ap_sources.minable_near
 H.fuel_item = function(e) return goals.fuel_item(e.surface, e.force) end
 H.keep_out = function(rec) return cells.keep_out(rec, state(rec), H) end
-H.search_center = M.search_center
+H.search_center = ap_sources.search_center
 H.smelt_recipe = M.smelt_recipe
 H.hand_spot = M.hand_spot
 -- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
