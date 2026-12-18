@@ -1,7 +1,7 @@
 -- Placing a step's parts: what's unlocked (and the hint when it isn't), what's already there, and place_all (every missing part of one placement).
 
-local acquire = require("scripts.auto.autopilot_acquire")
-local get_items = acquire.get_items
+local ap_acquire = require("scripts.auto.autopilot_acquire")
+local get_items = ap_acquire.get_items
 local P = {}
 
 local function unlocked(force, items)

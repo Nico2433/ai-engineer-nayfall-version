@@ -1,21 +1,21 @@
 -- What a placement occupies and what in the way can be cleared: footprint, part_fits, pole_swap and clear_way (the planned parts' own entities are swapped or removed, the owner's never).
 
 local util = require("scripts.core.util")
-local core = require("scripts.auto.autopilot_core")
-local survey = require("scripts.auto.autopilot_survey")
-local layout = require("scripts.auto.autopilot_layout")
-local claims = require("scripts.auto.autopilot_claims")
-local POLE = core.POLE
-local EAST = core.EAST
-local NORTH = core.NORTH
-local WEST = core.WEST
-local key_of = survey.key_of
-local PASSABLE = layout.PASSABLE
-local can_place = layout.can_place
-local offsets = layout.offsets
-local overlaps = claims.overlaps
-local box_at = claims.box_at
-local wire_reach = claims.wire_reach
+local ap_core = require("scripts.auto.autopilot_core")
+local ap_survey = require("scripts.auto.autopilot_survey")
+local ap_layout = require("scripts.auto.autopilot_layout")
+local ap_claims = require("scripts.auto.autopilot_claims")
+local POLE = ap_core.POLE
+local EAST = ap_core.EAST
+local NORTH = ap_core.NORTH
+local WEST = ap_core.WEST
+local key_of = ap_survey.key_of
+local PASSABLE = ap_layout.PASSABLE
+local can_place = ap_layout.can_place
+local offsets = ap_layout.offsets
+local overlaps = ap_claims.overlaps
+local box_at = ap_claims.box_at
+local wire_reach = ap_claims.wire_reach
 local P = {}
 
 local UNIT = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}

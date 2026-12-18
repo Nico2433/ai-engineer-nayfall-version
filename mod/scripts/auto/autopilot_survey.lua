@@ -3,11 +3,11 @@
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
-local core = require("scripts.auto.autopilot_core")
-local DRILL = core.DRILL
-local PACK = core.PACK
-local GEAR = core.GEAR
-local state = core.state
+local ap_core = require("scripts.auto.autopilot_core")
+local DRILL = ap_core.DRILL
+local PACK = ap_core.PACK
+local GEAR = ap_core.GEAR
+local state = ap_core.state
 local P = {}
 
 local TRACKED = {"mining-drill", "furnace", "container", "boiler", "generator", "lab", "offshore-pump", "electric-pole",

@@ -1,10 +1,10 @@
 -- The jobs keep-busy starts: insert/take items, walk (route), mine and fetch coal; each says what it is for.
 
 local util = require("scripts.core.util")
-local core = require("scripts.auto.autopilot_core")
-local survey = require("scripts.auto.autopilot_survey")
-local state = core.state
-local fuel = survey.fuel
+local ap_core = require("scripts.auto.autopilot_core")
+local ap_survey = require("scripts.auto.autopilot_survey")
+local state = ap_core.state
+local fuel = ap_survey.fuel
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
