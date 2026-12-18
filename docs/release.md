@@ -88,6 +88,13 @@ user can't write.
 
 - Build, sign with a **test** key, put that test public key into a local build, serve a fake release and update from an older bundle
   (the automated tests do this in memory; do it once with real files too).
+- Windows without a Windows machine: `rust/tools/winvm.sh` cross-builds the bundle and the `engineer-core`/`ai-engineer` test binaries
+  and runs them in the local Windows 11 test VM (`/run/media/nico/KODAK/fremote-win-vm`, no internet; set `VM_DIR` for another one).
+  It serves them as `srv/files/aie-*` through that VM's job server, runs every test exe with `--test-threads=1`, the bundle's
+  `--version`/`--help`/`mod install`/`mod status`, the `%APPDATA%` settings-folder resolution and the ACL (`icacls`) of the
+  `credentials.json` the real writer creates (fake value, `AI_ENGINEER_NO_KEYRING=1`). Everything in the guest stays under
+  `C:\aie-test\`; outputs go to `rust/dist/winvm/results/`; it starts the job server and VM only if they aren't running and stops what
+  it started. Nothing else may be running the VM at the same time.
 - Windows: run `ai-engineer-desktop.exe` from a folder under your user (not `Program Files`), check `ai-engineer.exe update status`,
   update, and roll back. Windows can't be exercised from this repository's Linux machine.
 

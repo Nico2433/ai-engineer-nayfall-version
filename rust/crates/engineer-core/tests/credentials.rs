@@ -236,3 +236,16 @@ fn write_private_writes_everything_and_tells_not_replaced_from_replaced_but_mayb
     assert!(uncertain.renamed);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "three");
 }
+
+/// Not a check: rust/tools/winvm.sh runs it (`--ignored`) on Windows to see which ACL the real writer leaves on credentials.json and config.json.
+#[test]
+#[ignore = "probe for rust/tools/winvm.sh; writes credentials.json under AI_ENGINEER_HOME"]
+fn probe_writes_credentials_json_under_ai_engineer_home() {
+    let options = engineer_core::config::ConfigOptions::default();
+    let creds = options.credentials();
+    creds.put_file("probe", "aie-test-not-a-key").unwrap();
+    println!("wrote {}", creds.file.display());
+    let config = options.config_file(true);
+    write_private(&config, "{}", &WriteOptions::default()).unwrap();
+    println!("wrote {}", config.display());
+}
