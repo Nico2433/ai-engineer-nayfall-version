@@ -1534,6 +1534,26 @@ function M.ride_hit(vehicle, event)
   end
 end
 
+-- Whether damage to (or the death of) `entity` is a real attack: an enemy force's own attacker did it (`event.cause`, read by what it is: a
+-- prototype with an attack, a spawner, a driven vehicle or a character - never by name), or, with no cause, an enemy military entity is near
+-- enough to have done it. A script's explosion or projectile made with an enemy force and no attacker (a mod's crash-ship at the start) isn't.
+local ATTACK_NEAR = 40
+function M.real_attack(entity, event)
+  if not (entity and entity.valid and entity.force) then return false end
+  local cause = event.cause
+  if cause and cause.valid then
+    local force = cause.force
+    if not (force and entity.force.is_enemy(force)) then return false end
+    local ok, ap = pcall(function() return cause.prototype.attack_parameters end)
+    local t = cause.type
+    return (ok and ap ~= nil) or t == "unit-spawner" or t == "character" or t == "car" or t == "spider-vehicle" or t == "unit"
+      or t == "spider-unit" or t == "segmented-unit" or t == "turret"
+  end
+  local attacker = event.force
+  if not (attacker and entity.force.is_enemy(attacker)) then return false end
+  return entity.surface.find_nearest_enemy{position = entity.position, max_distance = ATTACK_NEAR, force = entity.force} ~= nil
+end
+
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the enemy test `is_enemy`).
 function M.engineer_hit(character, event)
   for _, id in ipairs(util.engineer_order()) do

@@ -207,6 +207,9 @@ async fn body(server: &Server) -> R<()> {
     if wanted("attacked") {
         attacked(server, &mut feed).await?;
     }
+    if wanted("scripted") {
+        scripted_damage(server, &mut feed).await?;
+    }
     if wanted("kit") {
         kit(server, &mut feed).await?;
     }
@@ -6627,5 +6630,75 @@ async fn combatfix(server: &Server) -> R<()> {
         number(&control) >= 74.0,
         "the turret facing north does not shoot the northeast threat outside its arc (health {control})"
     );
+    Ok(())
+}
+
+/// Damage made with an enemy force by a script (a mod's crash-ship explosion) and no attacker, with no enemy near, is no attack: no
+/// base_attacked, no engineer_attacked, no evade. With an enemy military entity near, or a biter as the cause, it is one.
+async fn scripted_damage(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{150,-150}}) e.health=e.max_health \
+             s.create_entity{{name='steel-chest',position={{154.5,-150.5}},force='player'}} \
+             game.forces.player.set_friend('enemy',false) game.forces.enemy.set_friend('player',false) rcon.print(1)"
+        ))
+        .await?;
+    feed.poll().await?;
+    let (base0, hit0) = (feed.count("base_attacked"), feed.count("engineer_attacked"));
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local c=s.find_entities_filtered{{name='steel-chest',position={{154.5,-150.5}},radius=1}}[1] \
+             c.damage(20,game.forces.enemy,'explosion') e.damage(5,game.forces.enemy,'explosion') rcon.print(1)"
+        ))
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    feed.poll().await?;
+    check!(
+        "defense/scripted",
+        feed.count("base_attacked") == base0 && feed.count("engineer_attacked") == hit0,
+        "a scripted enemy-force explosion with no enemy near tells nobody ({} base_attacked, {} engineer_attacked new)",
+        feed.count("base_attacked") - base0,
+        feed.count("engineer_attacked") - hit0
+    );
+    let job = server
+        .mod_lua(
+            "rcon.print((storage.engineers[0].job and storage.engineers[0].job.kind) or 'none')",
+        )
+        .await?;
+    check!(
+        "defense/scripted",
+        job.trim() != "evade",
+        "no evade job from it: {job}"
+    );
+    // The same with a biter (disabled) within 40 tiles and no cause, then the engineer hit with the biter as the cause.
+    server
+        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.told=nil r.defense.hit_told=nil rcon.print(1)")
+        .await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local u=s.create_entity{{name='small-biter',position={{165,-150}},force='enemy'}} u.disabled_by_script=true \
+             local c=s.find_entities_filtered{{name='steel-chest',position={{154.5,-150.5}},radius=1}}[1] c.damage(20,game.forces.enemy,'physical') rcon.print(1)"
+        ))
+        .await?;
+    feed.until(server, "base_attacked with a biter near", 30.0, |f| {
+        f.count("base_attacked") > base0
+    })
+    .await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local u=s.find_entities_filtered{{name='small-biter'}}[1] e.damage(4,game.forces.enemy,'physical',u) rcon.print(1)"
+        ))
+        .await?;
+    feed.until(
+        server,
+        "engineer_attacked with a biter as the cause",
+        30.0,
+        |f| f.count("engineer_attacked") > hit0,
+    )
+    .await?;
+    server
+        .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end rcon.print(1)")
+        .await?;
     Ok(())
 }

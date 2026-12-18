@@ -2,6 +2,7 @@
 Version: 0.2.77
 Date: 18. 12. 2026
   Changes:
+    - Fixed: a mod's scripted explosion made with an enemy force and no attacker (a crash-ship at the start) no longer counts as an attack (no base_attacked, no urgent fortify, no evade): damage and deaths count only with an enemy attacker as the cause (read by what it is) or an enemy military entity within 40 tiles (defense.real_attack).
     - Chests: a ping, or a kit chest in memory, names the whole group of the owner's chests there (containers touching one another, at most 64 and 16 tiles from where it starts), not one chest or a 4-tile radius; arm and clear say which chests they draw from (`from_chests`).
     - clear's fetch is sized to the job (`fetched_for_the_job` says what and why): gun ammo for the nests', worms' and units' health after their resistances (margin 1.75), turrets and turret ammo as the creep plan counts them, repair packs for the damage the turrets are expected to take, capsules by the units, robots by the health; capped by what the chests hold and the pack's room. arm sizes the same way when nests are near where it arms for. Turrets left standing when a clear ends are said (`left_behind`).
     - Turrets with 8 or 16 directions (flags `building-direction-8-way` / `-16-way`, Modular Turrets) are placed facing the nearest of them toward the threat (fortify, clear's creep and siege, a turret put down in a fight); a direction name passes through `place` steps (it read as north before).

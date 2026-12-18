@@ -353,7 +353,7 @@ for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter 
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
-  if event.force and entity.force and entity.force.is_enemy(event.force) then autopilot.attacked(entity); defense.note_attack(entity) end
+  if defense.real_attack(entity, event) then autopilot.attacked(entity); defense.note_attack(entity) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   if entity.type ~= "character" then return end
   for _, id in ipairs(util.engineer_order()) do
@@ -394,8 +394,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
   -- A vehicle the engineer drives hit one of its own things: remembered for repair (defense.lua).
   if event.damage_type and event.damage_type.name == "impact" then defense.vehicle_hit(entity, event) end
   -- Hostile: any force that is an enemy of the damaged thing's (the biters, a mod's natives), not just the one named `enemy`.
-  local attacker = event.force or (event.cause and event.cause.valid and event.cause.force) or nil
-  if attacker and entity.force and entity.force.is_enemy(attacker) then
+  if defense.real_attack(entity, event) then
     if entity.type == "character" then
       -- A corpse of its own within reach is taken before anything else (the evade reaction replaces the job that was walking to it).
       for _, id in ipairs(util.engineer_order()) do
