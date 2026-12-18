@@ -325,16 +325,14 @@ function M.choose(rec, units, resist)
   return nil, why
 end
 
--- Throws it: the projectile the capsule's action makes, the item used up.
+-- Throws it: the capsule's own action through the held stack (LuaItemStack.use_capsule(character, position), the call a player's throw ends in:
+-- probed on 2.1 for a player-less character: the projectile is made, the item used up, no cooldown of its own, so `capsule_next` keeps it).
 function M.throw(rec, choice)
   local e, cap = rec.entity, choice.cap
-  if e.get_item_count(cap.name) == 0 then return false end
-  local ok, made = pcall(function()
-    return e.surface.create_entity{name = cap.projectile, position = e.position, target = choice.point, speed = cap.speed,
-      force = e.force, source = e, max_range = cap.range}
-  end)
-  if not (ok and made) then return false end
-  e.remove_item{name = cap.name, count = 1}
+  local stack = e.get_item_count(cap.name) > 0 and e.get_main_inventory().find_item_stack(cap.name)
+  if not stack then return false end
+  local ok, made = pcall(stack.use_capsule, e, choice.point)
+  if not (ok and made and #made > 0) then return false end
   rec.capsule_next = game.tick + math.max(cap.cooldown, 30)
   rec.capsule_last = {item = cap.name, at = util.pos(choice.point), tick = game.tick}
   rec.capsule_thrown = (rec.capsule_thrown or 0) + 1

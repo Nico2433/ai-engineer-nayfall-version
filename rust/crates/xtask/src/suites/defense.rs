@@ -257,6 +257,42 @@ async fn body(server: &Server) -> R<()> {
     if wanted("carried") {
         carried(server, &mut feed).await?;
     }
+    if wanted("capprobe") {
+        capsule_probe(server).await?;
+    }
+    Ok(())
+}
+
+/// `capprobe`: what `LuaItemStack.use_capsule(character, position)` does for a player-less character: a grenade thrown at a spot and a raw
+/// fish used on itself. Prints whether each call worked, the item count and health before and after, and the cooldown on a second throw.
+async fn capsule_probe(server: &Server) -> R<()> {
+    let out = server.lua(&format!(r#"
+local e = {E} local inv = e.get_main_inventory()
+e.teleport({{0, 0}}) inv.clear()
+e.insert{{name = "grenade", count = 3}} e.insert{{name = "raw-fish", count = 3}}
+local r = {{}}
+local g = inv.find_item_stack("grenade")
+local before = e.get_item_count("grenade")
+local ok, res = pcall(function() return g.use_capsule(e, {{x = 8, y = 0}}) end)
+local n_proj = #e.surface.find_entities_filtered{{type = "projectile", position = {{4, 0}}, radius = 8}}
+r.grenade = {{ok = ok, res = serpent.line(res), proj = n_proj, before = before, after = e.get_item_count("grenade")}}
+local ok2, res2 = pcall(function() local g2 = inv.find_item_stack("grenade") return g2 and g2.use_capsule(e, {{x = 8, y = 1}}) end)
+r.grenade_again = {{ok = ok2, res = tostring(res2), after = e.get_item_count("grenade")}}
+e.health = 50
+local f = inv.find_item_stack("raw-fish")
+local fb = e.get_item_count("raw-fish")
+local ok3, res3 = pcall(function() return f.use_capsule(e, e.position) end)
+r.fish = {{ok = ok3, res = tostring(res3), before = fb, after = e.get_item_count("raw-fish"), health = e.health}}
+e.health = e.max_health
+rcon.print(helpers.table_to_json(r))"#)).await?;
+    println!("capprobe: {out}");
+    let r: Value = serde_json::from_str(&out).map_err(|e| format!("not JSON: {out}: {e}"))?;
+    check!(
+        "defense/capsule-use",
+        r["grenade"]["ok"] == true && r["grenade"]["proj"] == 1 && r["grenade"]["after"] == 2 && r["fish"]["ok"] == true
+            && r["fish"]["after"] == 2 && number(&r["fish"]["health"].to_string()) > 120.0,
+        "use_capsule on a player-less character throws (one projectile, one item used) and heals: {r}"
+    );
     Ok(())
 }
 

@@ -38,17 +38,20 @@ function M.care(rec)
     end
   end
   -- Healing: whatever the game says heals (threat.heal: a use-on-self capsule's negative damage), worn when health is low (half; sooner
-  -- in a fight). A script character can't use a capsule from a cursor (that is LuaPlayer's), so the item is consumed and the health
-  -- added by script: the same as this always did for fish.
+  -- in a fight). Used through the held stack, LuaItemStack.use_capsule(character, own position): the game's own action, its own
+  -- heal (probed on 2.1 for a player-less character: the item is used up and the health added, raw fish +80). Only the pause between
+  -- two is the mod's (FISH_COOLDOWN).
   local threshold = (rec.job and rec.job.kind == "evade") and 0.6 or 0.5
   if e.health < e.max_health * threshold and game.tick >= (rec.ate_at or 0) + FISH_COOLDOWN then
     for _, h in ipairs(threat.heal_items()) do
-      if e.get_item_count(h.name) > 0 then
-        e.remove_item{name = h.name, count = 1}
-        e.health = math.min(e.max_health, e.health + h.heal)
-        rec.ate_at = game.tick
-        rec.healed = {item = h.name, amount = h.heal, tick = game.tick}
-        break
+      local stack = e.get_item_count(h.name) > 0 and e.get_main_inventory().find_item_stack(h.name)
+      if stack then
+        local before = e.health
+        if pcall(stack.use_capsule, e, e.position) then
+          rec.ate_at = game.tick
+          rec.healed = {item = h.name, amount = math.max(0, e.health - before), tick = game.tick}
+          break
+        end
       end
     end
   end
