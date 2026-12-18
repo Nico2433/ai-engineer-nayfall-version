@@ -29,35 +29,44 @@ M.unlock = require("scripts.auto.unlock")
 M.salvage = require("scripts.production.salvage")
 M.base = require("scripts.production.base_supply")
 
--- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
-local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
-local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
-local NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3 -- tool direction arguments
+local P_core = require("scripts.auto.autopilot_core")
+local DRILL = P_core.DRILL
+local CHEST = P_core.CHEST
+local FURNACE = P_core.FURNACE
+local PACK = P_core.PACK
+local POLE = P_core.POLE
+local LAB = P_core.LAB
+local EAST = P_core.EAST
+local NORTH = P_core.NORTH
+local SOUTH = P_core.SOUTH
+local WEST = P_core.WEST
+local MAX_FAILS = P_core.MAX_FAILS
+local REFUEL = P_core.REFUEL
+local LOW = P_core.LOW
+local FILL = P_core.FILL
+local COLLECT_AT = P_core.COLLECT_AT
+local CARRY_MAX = P_core.CARRY_MAX
+local COAL_RESERVE = P_core.COAL_RESERVE
+local STONE_RESERVE = P_core.STONE_RESERVE
+local WOOD_RESERVE = P_core.WOOD_RESERVE
+local PACK_BATCH = P_core.PACK_BATCH
+local LAB_LOW = P_core.LAB_LOW
+local ASSEMBLER_LOW = P_core.ASSEMBLER_LOW
+local ASSEMBLER_FILL = P_core.ASSEMBLER_FILL
+local GEAR = P_core.GEAR
+local GEAR_TARGET = P_core.GEAR_TARGET
+local GEAR_BATCH = P_core.GEAR_BATCH
+local id = P_core.id
+local key = P_core.key
+local state = P_core.state
+local note = P_core.note
+local tell = P_core.tell
+M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
+M.MAX_FAILS = P_core.MAX_FAILS
+M.OTHER_FILL = P_core.OTHER_FILL
 
 local stash = require("scripts.auto.stash")
 M.memory = require("scripts.crew.memory")
--- The AI counts as busy for this long after the app last said it was in a turn (it polls twice a second).
-M.AI_QUIET_TICKS = 3 * 60
--- A goal that failed this many times is skipped until keep-busy is turned on again.
-local MAX_FAILS = 3
-M.MAX_FAILS = MAX_FAILS -- (for test:lines-race)
--- Refuel when a machine is below LOW coal, then top up every machine below REFUEL to FILL (big top-ups
--- mean fewer trips around the base).
-local LOW, REFUEL, FILL = 3, 10, 20
-M.OTHER_FILL = 6 -- (a fuel of another kind: topped up to this)
--- Furnace outputs are collected from this many plates (a stone furnace stops at 100).
-local COLLECT_AT = 40
--- Plates collected only while holding fewer than this many of them (10 stacks).
-local CARRY_MAX = 1000
--- Kept on hand while plates smelt during the base: coal for refueling, stone for the next furnaces.
-local COAL_RESERVE, STONE_RESERVE = 30, 20
--- Wood collected while waiting, once the base is up, for power poles (one wood makes two).
-local WOOD_RESERVE = 50
--- Science packs kept in the lab, and crafted at a time; what the science assembler is topped up to.
-local LAB_LOW, PACK_BATCH = 5, 10
-local ASSEMBLER_LOW, ASSEMBLER_FILL = 5, 20
--- Iron gear wheels crafted in free time, up to this many, a batch at a time.
-local GEAR, GEAR_TARGET, GEAR_BATCH = "iron-gear-wheel", 100, 10
 
 -- The starting base, in order. Counts are drills, except rings (whole rings of four).
 local BASE = {
@@ -86,301 +95,16 @@ local EDRILL, BELT = "electric-mining-drill", "transport-belt"
 -- After the research: coal comes to the boiler by belt, so the plant needs no refueling by hand.
 local COAL_BELT = {count = "coal_belt", label = "coal belt from electric drills to the boiler"}
 
--- A goal's name in survey's counts, and for failures and skips.
-local function id(goal) return goal.count or (goal.kind .. ":" .. goal.ore) end
-local key = id
-
-local function state(rec)
-  rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}}
-  return rec.auto
-end
-
--- What the build order did, for the app's terminal (it gets the last lines with each poll) and as a log
--- line in the owner's chat window (unless `told`: tell shows it as a progress line instead).
-local LOG_KEEP = 20
-local function note(rec, text, told)
-  local s = state(rec)
-  s.log = s.log or {}
-  if #s.log > 0 and s.log[#s.log].text == text then return end
-  -- (Off Nauvis a goal's job and keep-busy's waiting line alternate while one waits on the other: a line
-  -- among the last few isn't said again.)
-  if s.route == "general" then
-    for i = math.max(1, #s.log - 3), #s.log do
-      if s.log[i].text == text then return end
-    end
-  end
-  s.log_n = (s.log_n or 0) + 1
-  s.log[#s.log + 1] = {n = s.log_n, text = text}
-  if #s.log > LOG_KEEP then table.remove(s.log, 1) end
-  local player = not told and rec.owner > 0 and game.get_player(rec.owner) or nil
-  if player then gui.note(rec.id, "build order: " .. text) end
-end
-
--- Tell the owner in the chat window (as a grey progress line), and keep it for observe.
-local function tell(rec, text)
-  local s = state(rec)
-  s.news = text
-  note(rec, text, true)
-  local player = rec.owner > 0 and game.get_player(rec.owner) or nil
-  if player then gui.log(rec.id, rec.name or "Engineer", text, true) end
-end
 
 ---------------------------------------------------------------------------
 -- What's built
 
-local TRACKED = {"mining-drill", "furnace", "container", "boiler", "generator", "lab", "offshore-pump", "electric-pole",
-  "pipe", "assembling-machine", "inserter"}
-
--- Saves from before the engineer's buildings were tracked: adopt the buildings near it that no player
--- built. Only with a single engineer, since otherwise there's no telling whose they are.
-local function adopt(rec)
-  rec.adopted = true
-  rec.built = rec.built or {}
-  if table_size(storage.engineers) > 1 then return end
-  local e = rec.entity
-  for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 128, force = e.force, type = TRACKED}) do
-    if not entity.last_user and entity.unit_number and not entity.name:find("^crash%-site") then
-      rec.built[entity.unit_number] = entity
-    end
-  end
-end
-
-local function fuel(entity)
-  local inventory = entity.get_fuel_inventory()
-  return inventory and inventory.get_item_count() or 0
-end
-
-local function ore_under(drill)
-  return next(jobs.drill_resources(drill.surface, drill.prototype, drill.position))
-end
-
-local function add(w, k, entity)
-  w.count[k] = (w.count[k] or 0) + 1
-  w.first[k] = w.first[k] or entity
-end
-
--- The engineer's buildings by role. count["pair:iron-ore"] is the number of iron drills feeding a furnace,
--- count["loop:coal"] the coal drills in loops (drills feeding each other round in a circle),
--- count["ring:coal"] the loops of four, count["chest:stone"] stone drills into a chest, count.steam the
--- steam engines, count.lab the labs with power and count.science the assemblers making science for a lab.
--- Drills feeding drills that don't come round in a circle (a ring built wrong) are `broken`.
-local function key_of(p) return math.floor(p.x) .. "," .. math.floor(p.y) end
-
-local function survey(rec)
-  local w = {count = {}, first = {}, burners = {}, loop_drills = {}, loop_pairs = {}, furnaces = {}, chests = {}, unfed = {}, orphans = {},
-    labs = {}, broken = {}, poles = {}, inserters = {}, burner_pairs = {}, turrets = {}, packs = {}, science = {},
-    electric_pairs = {}, plate_chests = {}, line_furnaces = {}}
-  local fed, links = {}, {}
-  -- The ore lines' own parts (ore_lines below): their drills, furnaces and plate chests.
-  local lines = (rec.auto and rec.auto.ore_plan) or {}
-  local line_at = lines.parts or {}
-  for id, entity in pairs(rec.built or {}) do
-    if not entity.valid then
-      rec.built[id] = nil
-    elseif entity.surface ~= rec.entity.surface then
-      -- (Built on another surface: not part of this one's survey, so no lab, chest, drill or furnace of it is chosen, fed or counted here.)
-    elseif line_at[key_of(entity.position)] == entity.name then
-      if entity.type == "furnace" then w.line_furnaces[#w.line_furnaces + 1] = entity
-      elseif entity.type == "container" then w.plate_chests[#w.plate_chests + 1] = entity
-      elseif entity.type == "electric-pole" then w.poles[#w.poles + 1] = entity
-      elseif entity.type == "inserter" then w.inserters[#w.inserters + 1] = entity end
-    elseif entity.type == "mining-drill" and entity.get_fuel_inventory()
-        and entity.surface.find_entities_filtered{position = entity.drop_position, radius = 0.3, type = "transport-belt"}[1] then
-      -- A burner drill onto a belt (a goal's belt line, belt_line.lua): only refueled, while it has ore.
-      if ore_under(entity) then w.burners[#w.burners + 1] = entity end
-    elseif entity.type == "mining-drill" and entity.name ~= DRILL then
-      -- Electric drills feed a belt (the coal line) or a furnace (a pair that replaced a burner one, which
-      -- counts toward the pairs the same way).
-      local target = util.drill_target(entity)
-      local belt = entity.surface.find_entities_filtered{position = entity.drop_position, radius = 0.3, type = "transport-belt"}[1]
-      if belt and entity.is_connected_to_electric_network() then
-        w.belt_drills = (w.belt_drills or 0) + 1
-      elseif target and target.type == "furnace" then
-        local ore = ore_under(entity)
-        fed[target.unit_number] = true
-        if ore then add(w, "pair:" .. ore, entity) end
-        w.electric_pairs[#w.electric_pairs + 1] = {drill = entity, furnace = target, ore = ore}
-      elseif target and target.type == "container" and ore_under(entity) == "coal" then
-        -- The coal mine: electric drills filling chests the engineer takes coal from.
-        w.mine_drills = (w.mine_drills or 0) + 1
-        w.mine_chests = w.mine_chests or {}
-        w.mine_chests[#w.mine_chests + 1] = target
-        -- (And its parts, which the coal belt growing over the coal may move: mine_parts' pole beside it.)
-        w.mine_parts = w.mine_parts or {}
-        w.mine_parts[#w.mine_parts + 1] = entity
-        w.mine_parts[#w.mine_parts + 1] = target
-        local pole = entity.surface.find_entities_filtered{type = "electric-pole", position = {entity.position.x + 2, entity.position.y}, radius = 0.3}[1]
-        if pole then w.mine_parts[#w.mine_parts + 1] = pole end
-      elseif target and target.type == "container" then
-        -- The stone drill's electric replacement.
-        local ore = ore_under(entity)
-        if ore then add(w, "chest:" .. ore, entity) end
-      end
-    elseif entity.type == "mining-drill" and util.drill_target(entity) and util.drill_target(entity).type == "furnace"
-        and goals.cell_recipe(rec, util.drill_target(entity)) then
-      -- A goal line's drill (lines.lua): only refueled, never counted as the build order's pairs.
-      w.burners[#w.burners + 1] = entity
-    elseif entity.type == "mining-drill" then
-      local ore = ore_under(entity)
-      local target = util.drill_target(entity)
-      local kind = target and ((target.type == "furnace" and "pair") or (target.type == "container" and "chest")) or nil
-      if target and target.unit_number then fed[target.unit_number] = true end
-      if ore and target and target.type == "mining-drill" then
-        links[entity.unit_number] = {drill = entity, target = target, ore = ore}
-      elseif ore and kind then
-        add(w, kind .. ":" .. ore, entity)
-        if kind == "pair" then w.burner_pairs[#w.burner_pairs + 1] = {drill = entity, furnace = target, ore = ore, kind = "pair"}
-        else w.burner_pairs[#w.burner_pairs + 1] = {drill = entity, chest = target, ore = ore, kind = "chest"} end
-      elseif ore then
-        w.unfed[#w.unfed + 1] = {drill = entity, ore = ore}
-      end
-      -- Loop drills fuel each other (below); a drill with its ore used up needs nothing.
-      if ore and not links[entity.unit_number] then w.burners[#w.burners + 1] = entity end
-    elseif entity.type == "electric-pole" then
-      w.poles[#w.poles + 1] = entity
-    elseif entity.type == "ammo-turret" then
-      w.turrets[#w.turrets + 1] = entity
-    elseif entity.type == "assembling-machine" then
-      local recipe = entity.get_recipe()
-      if recipe and recipe.name == PACK then w.packs[#w.packs + 1] = entity end
-      -- (A burner assembler, Lignumis's: refueled like the furnaces.)
-      if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
-      -- A machine smelting by hand (hand_smelt: Obsidiax's foundry): collected from like a furnace.
-      local at = recipe and state(rec).hand_spots and state(rec).hand_spots[recipe.name]
-      if at and key_of(at) == key_of(entity.position) then w.furnaces[#w.furnaces + 1] = entity end
-    elseif entity.type == "inserter" then
-      w.inserters[#w.inserters + 1] = entity
-      -- A burner inserter (a burner goal's cells) is refueled like the furnaces it feeds.
-      if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
-    elseif entity.type == "furnace" and goals.cell_recipe(rec, entity) then
-      -- A goal's furnace (steel, bricks): fueled here, fed and emptied by its goal, never given a drill.
-      if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
-    elseif entity.type == "furnace" and entity.prototype.crafting_categories.recycling then
-      -- (A recycler, salvage.lua's: no fuel, no ore, never given a drill.)
-    elseif entity.type == "furnace" then
-      w.burners[#w.burners + 1] = entity
-      w.furnaces[#w.furnaces + 1] = entity
-    elseif entity.type == "container" then
-      w.chests[#w.chests + 1] = entity
-    elseif entity.type == "boiler" then
-      w.burners[#w.burners + 1] = entity
-    elseif entity.type == "generator" then
-      w.engine = w.engine or entity
-      w.count.steam = (w.count.steam or 0) + 1
-    elseif entity.type == "lab" then
-      if entity.is_connected_to_electric_network() then
-        w.labs[#w.labs + 1] = entity
-        w.count.lab = (w.count.lab or 0) + 1
-      elseif entity.get_fuel_inventory() then
-        -- A burner lab (Lignumis's wood lab): goals' research uses it (cells.lab_for), maintenance fuels it;
-        -- the build order's lab steps still count only powered ones.
-        w.burner_labs = w.burner_labs or {}
-        w.burner_labs[#w.burner_labs + 1] = entity
-        w.burners[#w.burners + 1] = entity
-      end
-    end
-  end
-  for _, furnace in ipairs(w.furnaces) do
-    if not fed[furnace.unit_number] then w.orphans[#w.orphans + 1] = furnace end
-  end
-  -- Follow each drill's output round: back to itself means a loop (of that many drills).
-  for unit, link in pairs(links) do
-    local cur, len = link.target, 1
-    while cur and cur ~= link.drill and len <= 8 do
-      local nxt = cur.unit_number and links[cur.unit_number]
-      cur, len = nxt and nxt.target, len + 1
-    end
-    if cur == link.drill then
-      add(w, "loop:" .. link.ore, link.drill)
-      w.loop_drills[#w.loop_drills + 1] = link.drill
-      -- A pair facing each other side by side (the first loop), by its west drill: a ring grows from it.
-      local t = link.target
-      if len == 2 and t.position.y == link.drill.position.y and t.position.x == link.drill.position.x + 2 then
-        w.loop_pairs[#w.loop_pairs + 1] = {west = link.drill, east = t, ore = link.ore}
-      end
-      if len == 4 then
-        w.ring_drills = (w.ring_drills or 0) + 1
-        w.first["ring:" .. link.ore] = w.first["ring:" .. link.ore] or link.drill
-        w.count["ring:" .. link.ore] = math.floor(w.ring_drills / 4)
-      end
-    else
-      w.broken[#w.broken + 1] = link.drill
-    end
-  end
-  -- Red science: each science assembler an inserter takes from into a lab, all on power, is a unit
-  -- (w.science), with what feeds it: a gear assembler by inserter, and a chest of copper plates by inserter
-  -- (the gear assembler has its own chest of iron plates). count.science once there's one, count.science_gears
-  -- once the first gets gears from an assembler, and science_units how many there are.
-  local by_unit = {}
-  for _, inserter in ipairs(w.inserters) do
-    local from, drop = inserter.pickup_target, inserter.drop_target
-    if from and from.type == "assembling-machine" and drop and drop.type == "lab" and from.is_connected_to_electric_network() then
-      local recipe = from.get_recipe()
-      if recipe and recipe.name == PACK and not by_unit[from.unit_number] then
-        local unit = {asm = from}
-        by_unit[from.unit_number] = unit
-        w.science[#w.science + 1] = unit
-      end
-    end
-  end
-  local gear_chests = {}
-  for _, inserter in ipairs(w.inserters) do
-    local from, drop = inserter.pickup_target, inserter.drop_target
-    local unit = drop and drop.unit_number and by_unit[drop.unit_number]
-    if unit and from and from.type == "container" then unit.chest = from end
-    if unit and from and from.type == "assembling-machine" then
-      local recipe = from.get_recipe()
-      if recipe and recipe.name == GEAR and from.is_connected_to_electric_network() and inserter.is_connected_to_electric_network() then
-        unit.gear = from
-      end
-    end
-    if from and from.type == "container" and drop and drop.type == "assembling-machine" then
-      local recipe = drop.get_recipe()
-      if recipe and recipe.name == GEAR then gear_chests[drop.unit_number] = from end
-    end
-  end
-  for _, unit in ipairs(w.science) do
-    unit.gear_chest = unit.gear and gear_chests[unit.gear.unit_number]
-  end
-  local first = w.science[1]
-  w.assembler = first and first.asm or w.packs[1]
-  if first then w.count.science = 1 end
-  if first and first.gear then w.count.science_gears = 1 end
-  w.count.science_units = #w.science
-  -- The coal belt counts once a powered inserter takes from a belt into a boiler, with powered electric
-  -- drills feeding a belt; belt_boilers is how many boilers it feeds.
-  local belt_fed = {}
-  for _, inserter in ipairs(w.belt_drills and w.inserters or {}) do
-    local from, drop = inserter.pickup_target, inserter.drop_target
-    if from and from.type == "transport-belt" and drop and drop.type == "boiler" and inserter.is_connected_to_electric_network() then
-      w.count.coal_belt = 1
-      if not belt_fed[drop.unit_number] then
-        belt_fed[drop.unit_number] = true
-        w.belt_boilers = (w.belt_boilers or 0) + 1
-      end
-    end
-  end
-  -- An inserter keeps only a few coal in a boiler, always under BOILER_LOW, so a boiler on the belt was
-  -- topped up by hand over and over. It's refueled by hand only once it's empty (the belt ran dry).
-  -- A goal's belt line (belt_line.lua) is the same: its furnaces get fuel off the belt by burner inserters, and
-  -- burner inserters taking from or onto a belt fuel themselves from what they carry.
-  for _, inserter in ipairs(w.inserters) do
-    if inserter.get_fuel_inventory() then
-      local from, drop = inserter.pickup_target, inserter.drop_target
-      if (from and from.type == "transport-belt") or (drop and drop.type == "transport-belt") then
-        belt_fed[inserter.unit_number] = true
-        if from and from.type == "transport-belt" and drop and (drop.type == "furnace" or drop.type == "mining-drill") and drop.unit_number then belt_fed[drop.unit_number] = true end
-      end
-    end
-  end
-  -- (And a farm's seed loop, fed by its own arms: only restarted by hand once empty.)
-  local kept = {}
-  for _, b in ipairs(w.burners) do
-    if not (fuel(b) > 0 and (belt_fed[b.unit_number] or goals.loop_tower(rec, b.name, b.position))) then kept[#kept + 1] = b end
-  end
-  w.burners = kept
-  return w
-end
+local P_survey = require("scripts.auto.autopilot_survey")
+local adopt = P_survey.adopt
+local fuel = P_survey.fuel
+local ore_under = P_survey.ore_under
+local key_of = P_survey.key_of
+local survey = P_survey.survey
 
 ---------------------------------------------------------------------------
 -- Actions: a job for jobs.start, with what it's for
