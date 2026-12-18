@@ -27,6 +27,7 @@ pub mod outposts;
 pub mod planet_goals;
 pub mod planets;
 pub mod pollution;
+pub mod ports;
 pub mod reload;
 pub mod roster;
 pub mod route;

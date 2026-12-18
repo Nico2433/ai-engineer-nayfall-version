@@ -10,6 +10,7 @@
 use super::util::{PRELUDE, list, num};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -67,13 +68,16 @@ pub async fn run() -> R<()> {
         std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
         let _remove = RemoveOnDrop(save.clone());
         let carried: RefCell<(Value, Value)> = RefCell::new((Value::Null, Value::Null));
-        s.server(StartOptions::port(34490), async |server: &Server| {
-            let (pending, first) = first(server, &save).await?;
-            *carried.borrow_mut() = (pending, first);
-            Ok(())
-        })
+        s.server(
+            StartOptions::port(ports::MULTI_ENGINEER),
+            async |server: &Server| {
+                let (pending, first) = first(server, &save).await?;
+                *carried.borrow_mut() = (pending, first);
+                Ok(())
+            },
+        )
         .await?;
-        let mut again = StartOptions::port(34492);
+        let mut again = StartOptions::port(ports::MULTI_ENGINEER_2);
         again.save = Some(save.clone());
         let (pending, first) = carried.borrow().clone();
         s.server(again, async |server: &Server| {

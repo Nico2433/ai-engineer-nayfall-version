@@ -4,6 +4,7 @@
 use crate::R;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions, root};
+use crate::suites::ports;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
@@ -56,7 +57,7 @@ pub async fn run(args: &[&str]) -> R<()> {
     let path = root().join("rust").join(FIXTURE);
     with_server(
         "mod-api",
-        StartOptions::port(34490),
+        StartOptions::port(ports::MODAPI),
         async |server: &Server| {
             server.lua("rcon.print(1)").await?;
             if mode == "--keys" {

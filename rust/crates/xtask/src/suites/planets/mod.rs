@@ -8,6 +8,7 @@ use crate::game::ToolResult;
 use crate::harness::with_session;
 use crate::planets::{NAMES, RADIUS, World, options, start_planet};
 use crate::server::Server;
+use crate::suites::ports;
 use crate::suites::util::{list, tpl, und};
 use crate::{check, check_eq, check_match};
 use engineer_core::js;
@@ -1050,7 +1051,7 @@ pub async fn run() -> R<()> {
         let briefs = RefCell::new(BTreeMap::new());
         let mut failed = 0;
         for name in &names {
-            let o = options(name, 34500)?;
+            let o = options(name, ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| one(name, &briefs, server).await)
                 .await;
@@ -1061,7 +1062,7 @@ pub async fn run() -> R<()> {
         }
         let expected = briefs.borrow().get(again).cloned();
         if let Some(expected) = expected {
-            let o = options(again, 34500)?;
+            let o = options(again, ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, again, None).await?;
@@ -1082,7 +1083,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "fulgora") {
-            let o = options("fulgora", 34500)?;
+            let o = options("fulgora", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "fulgora", None).await?;
@@ -1096,7 +1097,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "fulgora") {
-            let o = options("fulgora", 34500)?;
+            let o = options("fulgora", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "fulgora", None).await?;
@@ -1111,7 +1112,7 @@ pub async fn run() -> R<()> {
         }
         if names.iter().any(|n| n == "fulgora") {
             for (science, drill) in [(false, false), (true, false), (false, true)] {
-                let o = options("fulgora", 34500)?;
+                let o = options("fulgora", ports::PLANETS)?;
                 let r = session
                     .server(o, async |server: &Server| {
                         let w = start_planet(server, "fulgora", None).await?;
@@ -1128,7 +1129,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1142,7 +1143,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1154,7 +1155,7 @@ pub async fn run() -> R<()> {
                 failed += 1;
                 eprintln!("obsidiax cube cycle: FAILED {e}");
             }
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1166,7 +1167,7 @@ pub async fn run() -> R<()> {
                 failed += 1;
                 eprintln!("obsidiax cubes in the tower: FAILED {e}");
             }
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1180,7 +1181,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1194,7 +1195,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1208,7 +1209,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1224,7 +1225,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1238,7 +1239,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1252,7 +1253,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
@@ -1266,7 +1267,7 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "obsidiax") {
-            let o = options("obsidiax", 34500)?;
+            let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;

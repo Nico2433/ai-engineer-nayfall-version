@@ -6,6 +6,7 @@ use super::util::{num, space_age, tool};
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -20,7 +21,7 @@ pub async fn run() -> R<()> {
             "goals",
             StartOptions {
                 space_age: space_age(),
-                port: Some(34420),
+                port: Some(ports::GOALS),
                 ..Default::default()
             },
             body,
@@ -32,7 +33,7 @@ pub async fn run() -> R<()> {
             "goals-fresh",
             StartOptions {
                 space_age: space_age(),
-                port: Some(34420),
+                port: Some(ports::GOALS),
                 ..Default::default()
             },
             fresh,
@@ -44,7 +45,7 @@ pub async fn run() -> R<()> {
             "goals-steamed",
             StartOptions {
                 space_age: space_age(),
-                port: Some(34420),
+                port: Some(ports::GOALS),
                 ..Default::default()
             },
             steamed,
@@ -56,7 +57,7 @@ pub async fn run() -> R<()> {
             "goals-green",
             StartOptions {
                 space_age: space_age(),
-                port: Some(34420),
+                port: Some(ports::GOALS),
                 ..Default::default()
             },
             green,

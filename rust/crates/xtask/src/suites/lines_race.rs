@@ -8,11 +8,12 @@
 //! pair). Also another engineer's published plan.
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check_eq, check_match};
 use serde_json::{Value, json};
 
 pub async fn run() -> R<()> {
-    with_server("lines-race", StartOptions::port(34446), body).await
+    with_server("lines-race", StartOptions::port(ports::LINES_RACE), body).await
 }
 
 const AP: &str = "local ap = mod('autopilot') local rec=storage.engineers[0] ";

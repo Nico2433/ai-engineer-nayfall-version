@@ -7,12 +7,13 @@ use super::util::{env_num, num, tool};
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("bus", StartOptions::port(34430), body).await
+    with_server("bus", StartOptions::port(ports::BUS), body).await
 }
 
 // The smelting area's top left tile, and its rows' furnace counts (copper on top, iron below).

@@ -9,6 +9,7 @@ use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World, start_planet};
 use crate::server::{Server, StartOptions, exclusive_dir};
+use crate::suites::ports;
 use crate::timing;
 use crate::{R, check, check_eq, check_match};
 use engineer_core::js::stringify;
@@ -38,9 +39,9 @@ const CASES: [(&str, &str); 17] = [
     ("scrap", "fulgora"),
 ];
 
-const PORT: u16 = 34600;
+const PORT: u16 = ports::OUTPOSTS;
 /// The second server of `turnqueue`, which loads the first one's save.
-const RELOAD_PORT: u16 = 34620;
+const RELOAD_PORT: u16 = ports::OUTPOSTS_2;
 
 fn speed() -> f64 {
     env_num("SPEED", 20.0)

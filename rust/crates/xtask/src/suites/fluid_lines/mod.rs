@@ -8,6 +8,7 @@ use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World, start_planet};
 use crate::server::{Server, StartOptions, exclusive_dir};
+use crate::suites::ports;
 use crate::suites::util::{cut, env_num, num, tpl};
 use crate::timing;
 use crate::{R, check, check_eq};
@@ -26,7 +27,7 @@ mod rows;
 use lua as l;
 
 const WORST_MS: f64 = 3.0;
-const PORT: u16 = 34640;
+const PORT: u16 = ports::FLUID_LINES;
 const HOLDER: &str = "storage.test_goals[1]";
 
 /// (name, planet, optional), in the TS order.

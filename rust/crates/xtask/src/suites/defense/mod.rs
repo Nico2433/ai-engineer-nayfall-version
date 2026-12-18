@@ -8,6 +8,7 @@ use crate::case::number;
 use crate::harness::{Session, with_session};
 use crate::planets;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
@@ -48,102 +49,122 @@ use vehicle::*;
 pub async fn run() -> R<()> {
     with_session("defense", async |session: &Session| {
         if std::env::var("CASE").map_or(true, |v| !matches!(v.trim(), "perf" | "perfchart")) {
-            session.server(StartOptions::port(34442), body).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_BODY), body)
+                .await?;
         }
         if wanted("loadout") {
-            let mut o = StartOptions::port(34446);
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
             session.server(o, loadout).await?;
         }
         if wanted("threat") {
-            let mut o = StartOptions::port(34450);
+            let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;
             session.server(o, damage_reading).await?;
         }
         // (The owner's combat mods, read-only from FACTORIO_MODS; skipped without it.)
         if wanted("combat") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
-                let o = super::combat_dump::combat_options("nauvis", 34451)?;
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_COMBAT)?;
                 session.server(o, families).await?;
             } else {
                 println!("defense/combat skipped: set FACTORIO_MODS to run it");
             }
         }
         if wanted("capsules") {
-            session.server(StartOptions::port(34452), capsules).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_CAPSULES), capsules)
+                .await?;
         }
         if wanted("clear") {
-            session.server(StartOptions::port(34448), clear).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_CLEAR), clear)
+                .await?;
         }
         if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "perf")) {
             // (Not part of the default run: a measurement. FACTORIO_MODS makes it the owner's modpack.)
             let o = if std::env::var_os("FACTORIO_MODS").is_some() {
-                super::combat_dump::combat_options("nauvis", 34475)?
+                super::combat_dump::combat_options("nauvis", ports::DEFENSE_PERF)?
             } else {
-                StartOptions::port(34475)
+                StartOptions::port(ports::DEFENSE_PERF)
             };
             session.server(o, perf).await?;
         }
         // (events_combat's damage scope: an impact on something that is no engineer's force's does no defense work.)
         if wanted("damagescope") {
             session
-                .server(StartOptions::port(34478), damage_scope)
+                .server(StartOptions::port(ports::DEFENSE_DAMAGESCOPE), damage_scope)
                 .await?;
         }
         // (events_ticks' slots: cheap, a few hundred ticks of game time.)
         if wanted("slots") {
-            session.server(StartOptions::port(34477), slots).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_SLOTS), slots)
+                .await?;
         }
         if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "perfchart")) {
             let o = if std::env::var_os("FACTORIO_MODS").is_some() {
-                super::combat_dump::combat_options("nauvis", 34476)?
+                super::combat_dump::combat_options("nauvis", ports::DEFENSE_PERFCHART)?
             } else {
-                StartOptions::port(34476)
+                StartOptions::port(ports::DEFENSE_PERFCHART)
             };
             session.server(o, perfchart).await?;
         }
         if wanted("mixed") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
-                let o = super::combat_dump::combat_options("nauvis", 34454)?;
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_MIXED)?;
                 session.server(o, mixed).await?;
             } else {
                 println!("defense/mixed skipped: set FACTORIO_MODS to run it");
             }
         }
         if wanted("aim") {
-            session.server(StartOptions::port(34455), aim).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_AIM), aim)
+                .await?;
         }
         if wanted("grenades") {
-            session.server(StartOptions::port(34456), grenades).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_GRENADES), grenades)
+                .await?;
         }
         if wanted("spacing") {
-            session.server(StartOptions::port(34472), spacing).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_SPACING), spacing)
+                .await?;
         }
         if wanted("layers-gun") {
             session
-                .server(StartOptions::port(34471), layers_gun)
+                .server(StartOptions::port(ports::DEFENSE_LAYERS_GUN), layers_gun)
                 .await?;
         }
         if wanted("reload") {
-            session.server(StartOptions::port(34470), reload).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_RELOAD), reload)
+                .await?;
         }
         if wanted("gridkeep") {
-            session.server(StartOptions::port(34469), gridkeep).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_GRIDKEEP), gridkeep)
+                .await?;
         }
         if wanted("choice") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
-                let o = super::combat_dump::combat_options("nauvis", 34467)?;
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_CHOICE)?;
                 session.server(o, choice).await?;
             } else {
                 println!("defense/choice skipped: set FACTORIO_MODS to run it");
             }
         }
         if wanted("atomic") {
-            session.server(StartOptions::port(34468), atomic).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_ATOMIC), atomic)
+                .await?;
         }
         if wanted("siege") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
-                let o = super::combat_dump::combat_options("nauvis", 34466)?;
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, siege).await?;
             } else {
                 println!("defense/siege skipped: set FACTORIO_MODS to run it");
@@ -151,62 +172,83 @@ pub async fn run() -> R<()> {
         }
         if wanted("layers") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
-                let o = super::combat_dump::combat_options("nauvis", 34465)?;
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_LAYERS)?;
                 session.server(o, layers).await?;
             } else {
                 println!("defense/layers skipped: set FACTORIO_MODS to run it");
             }
         }
         if wanted("target") {
-            session.server(StartOptions::port(34464), target).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_TARGET), target)
+                .await?;
         }
         if wanted("basedrive") {
-            session.server(StartOptions::port(34463), basedrive).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_BASEDRIVE), basedrive)
+                .await?;
         }
         if wanted("outmatched") {
             session
-                .server(StartOptions::port(34462), outmatched)
+                .server(StartOptions::port(ports::DEFENSE_OUTMATCHED), outmatched)
                 .await?;
         }
         if wanted("research") {
-            session.server(StartOptions::port(34461), research).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_RESEARCH), research)
+                .await?;
         }
         if wanted("priority") {
-            session.server(StartOptions::port(34460), priority).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_PRIORITY), priority)
+                .await?;
         }
         if wanted("roamers") {
-            session.server(StartOptions::port(34459), roamers).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_ROAMERS), roamers)
+                .await?;
         }
         if wanted("combatfix") {
-            let mut o = StartOptions::port(34473);
+            let mut o = StartOptions::port(ports::DEFENSE_COMBATFIX);
             o.fixture_mods = vec![narrow_turret_mod()];
             session.server(o, combatfix).await?;
         }
         if wanted("arms") {
-            session.server(StartOptions::port(34477), arms).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_SLOTS), arms)
+                .await?;
         }
         if wanted("armchests") {
-            session.server(StartOptions::port(34458), armchests).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_ARMCHESTS), armchests)
+                .await?;
         }
         if wanted("discharge") {
-            session.server(StartOptions::port(34457), discharge).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_DISCHARGE), discharge)
+                .await?;
         }
         if wanted("fights") {
-            session.server(StartOptions::port(34453), fights).await?;
+            session
+                .server(StartOptions::port(ports::DEFENSE_FIGHTS), fights)
+                .await?;
         }
         if wanted("gleba") {
             session
-                .server(planets::options("gleba", 34449)?, gleba_nest)
+                .server(planets::options("gleba", ports::DEFENSE_GLEBA)?, gleba_nest)
                 .await?;
         }
         if wanted("storm") {
             session
-                .server(planets::options("fulgora", 34446)?, storm)
+                .server(planets::options("fulgora", ports::DEFENSE_LOADOUT)?, storm)
                 .await?;
         }
         if wanted("lignumis") {
             session
-                .server(planets::options("lignumis", 34444)?, lignumis)
+                .server(
+                    planets::options("lignumis", ports::DEFENSE_LIGNUMIS)?,
+                    lignumis,
+                )
                 .await?;
         }
         Ok(())

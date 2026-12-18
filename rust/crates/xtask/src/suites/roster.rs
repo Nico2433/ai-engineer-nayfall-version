@@ -6,13 +6,14 @@
 use super::util::{PRELUDE, listy, modj, modl, num, tpl, und, undefined};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
 const APP: &str = "ro-app";
 
 pub async fn run() -> R<()> {
-    with_server("roster", StartOptions::port(34500), body).await
+    with_server("roster", StartOptions::port(ports::ROSTER), body).await
 }
 
 /// The mod's Lua whose output is JSON (an empty table, written `{}`, reads as a list).

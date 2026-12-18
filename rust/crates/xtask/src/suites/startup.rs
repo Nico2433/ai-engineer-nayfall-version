@@ -4,11 +4,12 @@
 use crate::case::ensure_eq;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, case::ensure};
 use engineer_core::modsettings::StartupValue;
 
 pub async fn run() -> R<()> {
-    let mut options = StartOptions::port(34490);
+    let mut options = StartOptions::port(ports::STARTUP);
     options.mods = vec!["any-planet-start".into(), "fulgora-extended-1".into()];
     options
         .startup

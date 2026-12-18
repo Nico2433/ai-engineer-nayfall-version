@@ -6,12 +6,13 @@
 use super::util::{env_num, num, tool};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("bus-turned", StartOptions::port(34432), body).await
+    with_server("bus-turned", StartOptions::port(ports::BUS_TURNED), body).await
 }
 
 /// The mod's frame and bus modules, inside a mod-side command.

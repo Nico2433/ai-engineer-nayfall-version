@@ -4,6 +4,7 @@ use crate::R;
 use crate::game::Game;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
+use crate::suites::ports;
 use crate::{check, check_eq};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -68,12 +69,15 @@ pub async fn run() -> R<()> {
         let save = root().join(".local").join("memory-save.zip");
         std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
         let saved: RefCell<String> = RefCell::new(String::new());
-        s.server(StartOptions::port(34470), async |server: &Server| {
-            *saved.borrow_mut() = first(server).await?;
-            server.keep_save(&save).await
-        })
+        s.server(
+            StartOptions::port(ports::MEMORY),
+            async |server: &Server| {
+                *saved.borrow_mut() = first(server).await?;
+                server.keep_save(&save).await
+            },
+        )
         .await?;
-        let mut again = StartOptions::port(34472);
+        let mut again = StartOptions::port(ports::MEMORY_2);
         again.save = Some(save.clone());
         let text = saved.borrow().clone();
         let result = s

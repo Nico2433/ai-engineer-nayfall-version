@@ -6,6 +6,7 @@ use super::util::{Feed, modj, modl, num, und, undefined};
 use crate::game::Game;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
+use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
@@ -15,14 +16,17 @@ pub async fn run() -> R<()> {
         std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
         let _remove = RemoveOnDrop(save.clone());
         let shape = std::cell::RefCell::new(Value::Null);
-        s.server(StartOptions::port(34486), async |server: &Server| {
-            let v = first(server, &save).await?;
-            *shape.borrow_mut() = v;
-            Ok(())
-        })
+        s.server(
+            StartOptions::port(ports::ENGINEER_IDS),
+            async |server: &Server| {
+                let v = first(server, &save).await?;
+                *shape.borrow_mut() = v;
+                Ok(())
+            },
+        )
         .await?;
         // A configuration change on this save: the same records, keys, ledgers and queues.
-        let mut again = StartOptions::port(34488);
+        let mut again = StartOptions::port(ports::ENGINEER_IDS_2);
         again.save = Some(save.clone());
         again.mod_version = Some("0.2.43".into());
         let before = shape.borrow().clone();

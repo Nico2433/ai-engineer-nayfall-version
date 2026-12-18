@@ -4,6 +4,7 @@
 use crate::R;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use std::path::PathBuf;
 
 /// The save to look into: an existing file (it is only ever copied).
@@ -21,11 +22,11 @@ fn save_path(arg: Option<&&str>) -> R<PathBuf> {
 pub async fn run(which: &str, args: &[&str]) -> R<()> {
     let save = save_path(args.first())?;
     let port = match which {
-        "base" => 34456,
-        "lines" => 34450,
-        "red" => 34458,
-        "spot" => 34460,
-        "joblog" => 34462,
+        "base" => ports::DIAG,
+        "lines" => ports::DIAG_2,
+        "red" => ports::DIAG_3,
+        "spot" => ports::DIAG_4,
+        "joblog" => ports::DIAG_5,
         other => return Err(format!("unknown diagnostic {other:?}")),
     };
     let spot = if which == "spot" {

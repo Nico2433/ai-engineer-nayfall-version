@@ -14,6 +14,7 @@ use crate::cleanup::Cleanup;
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World};
 use crate::server::{exclusive_dir, root};
+use crate::suites::ports;
 use crate::suites::util::tpl;
 use crate::{R, js_regex};
 use engineer_core::config::{ConfigError, ConfigOptions, LocalApi, load_config, redact_url};
@@ -848,7 +849,7 @@ async fn one(
     let closed = session
         .server(
             {
-                let mut o = planets::options(scenario.planet, 34500)?;
+                let mut o = planets::options(scenario.planet, ports::EVAL)?;
                 o.space_age |= scenario.space_age;
                 o
             },

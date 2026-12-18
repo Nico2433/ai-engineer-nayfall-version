@@ -5,11 +5,12 @@ use crate::R;
 use crate::case::{ensure, ensure_eq, falsy, number};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use serde_json::Value;
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("route", StartOptions::port(34440), body).await
+    with_server("route", StartOptions::port(ports::ROUTE), body).await
 }
 
 /// belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug): directions 0-3 are N, E, S, W.

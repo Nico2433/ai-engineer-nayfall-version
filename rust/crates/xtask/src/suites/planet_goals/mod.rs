@@ -10,6 +10,7 @@ use crate::case::{ensure, falsy, number};
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World};
 use crate::server::Server;
+use crate::suites::ports;
 use crate::suites::util::{cut, env_num};
 use crate::{R, planets::start_planet};
 use cases::{Got, Run};
@@ -19,7 +20,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 const SUITE: &str = "planet-goals";
-const PORT: u16 = 34500;
+const PORT: u16 = ports::PLANET_GOALS;
 /// How a run whose expectation isn't met ends its server (so the harness keeps the world).
 const VERDICT: &str = "expectation not met: ";
 
