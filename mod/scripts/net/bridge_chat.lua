@@ -43,6 +43,18 @@ local function engineer_name(id)
   return (storage.engineers[id] or {}).name or "Engineer"
 end
 
+-- What a player says to engineer `id`, also in the game chat (like its replies, ops.say): the speaker and every
+-- connected player allowed to use it see "speaker → engineer: text" in the speaker's chat color.
+local function echo(player, id, text)
+  local c = player.chat_color or player.color or {r = 1, g = 1, b = 1}
+  local line = {"ai-engineer-chat.said", string.format("%.2f,%.2f,%.2f", c.r or c[1] or 1, c.g or c[2] or 1, c.b or c[3] or 1),
+    player.name, engineer_name(id), text}
+  player.print(line)
+  for _, p in pairs(game.connected_players) do
+    if p.index ~= player.index and util.may_use(storage.engineers[id], p) then p.print(line) end
+  end
+end
+
 -- Why a player without an engineer can't talk to one: another player's engineer on their surface that
 -- only takes its owner's requests (the nearest, by its owner's name), else the pairing hint.
 function M.not_paired(player)
@@ -137,6 +149,7 @@ function M.player_says(player, text, target)
     -- replies too, see ops.say); in game chat when this player's window is closed.
     gui.retarget(player, id)
     gui.said(id, player, text)
+    echo(player, id, text)
     if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", {"ai-engineer-chat.got-it", text}}) end
     util.emit(id, "message", {text = marks.annotate(id, player.index, text, player.surface.name), from = player.name})
     marks.record(player, text, id)
@@ -181,6 +194,7 @@ function M.player_says(player, text, target)
   if rec and rec.job and rec.job.kind == "follow" and stops_following(text:lower()) then jobs.cancel(rec) end
   ai_turn(mine)
   gui.said(mine, player, text)
+  echo(player, mine, text)
   M.push_message(mine, text, player)
   return nil
 end

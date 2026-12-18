@@ -204,7 +204,7 @@ Pairing maintains a single application per owner and creates the engineer if mis
 
 Local actions:
 
-* `/ai <message>` goes through `bridge.player_says` (the reply comes in the game chat); `/ai` alone only says how to talk and where the window is (the shortcut-bar button or Ctrl+Shift+E, `bridge.toggle_window`). Messages are limited to 2000 characters. `/ai supply [gps=x,y,surface]` directs one pickup from a plain chest for the current give/insert/gathering job (owner only).
+* `/ai <message>` goes through `bridge.player_says` (the message is echoed in the game chat as "you → engineer: text" to those who see its replies; the reply comes in the game chat); `/ai` alone only says how to talk and where the window is (the shortcut-bar button or Ctrl+Shift+E, `bridge.toggle_window`). Messages are limited to 2000 characters. `/ai supply [gps=x,y,surface]` directs one pickup from a plain chest for the current give/insert/gathering job (owner only).
 * `/ai-pair <code>` confirms pairing.
 * `stop` and recognized variants for stopping following are processed locally; `stop` also pauses goals. Do not confuse this flow with the `stop` tool, which cancels a job/order but does not cancel all goals.
 * `clear` starts a new conversation and stops the engineer; it does not reset the game or delete the factory.

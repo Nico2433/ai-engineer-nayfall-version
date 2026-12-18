@@ -335,7 +335,20 @@ async fn body(server: &Server) -> R<()> {
     // ---- Two viewers of one engineer: Cy and Dee both see it and speak to it; Anna reads both in its shared chat.
     say(server, 3, &format!("assign {one} Dee")).await?;
     say(server, 11, &format!("select {one}")).await?;
-    say(server, 11, "I am here too").await?;
+    let echoed = say(server, 11, "I am here too").await?;
+    let echo_lines: Vec<&str> = echoed["lines"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    check!(
+        "roster/viewers",
+        echo_lines
+            .iter()
+            .any(|l| l.starts_with("said|") && l.ends_with("|I am here too")),
+        "the speaker's own message is echoed in the game chat: {echo_lines:?}"
+    );
     let log = j(
         server,
         &tpl(

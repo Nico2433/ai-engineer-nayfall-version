@@ -41,7 +41,7 @@ The mod is called `ai-engineer-nayfall` ("AI Engineer (Nayfall version)") so it 
 
 ## Talking to it
 
-- `/ai <message>` sends a quick message; the reply comes back in game chat when the chat window is closed. `/ai` on its own just says how to use it. The **AI Engineer** button on the shortcut bar (or Ctrl+Shift+E) opens the chat window, with the log, the task and goal list, the model picker and the Stop button.
+- `/ai <message>` sends a quick message (it also shows in game chat as "you → engineer: message"); the reply comes back in game chat when the chat window is closed. `/ai` on its own just says how to use it. The **AI Engineer** button on the shortcut bar (or Ctrl+Shift+E) opens the chat window, with the log, the task and goal list, the model picker and the Stop button.
 - `/ai stop` stops what it's doing, its build order and its goals.
 - `/ai clear` starts a new conversation (the engineer forgets the chat; nothing in your game changes, and its memory stays).
 - `/ai autopilot` turns the autopilot on or off.
