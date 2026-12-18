@@ -3,6 +3,7 @@
 -- next turn; a failed task pauses the queue and wakes the AI, and so does the queue running out.
 -- A direct job (the owner's or the AI's) puts the running task back at the front; stop pauses the queue.
 local util = require("scripts.core.util")
+local names = require("scripts.core.names")
 local jobs = require("scripts.job.jobs")
 local catalog = require("scripts.net.catalog")
 local M = {}
@@ -68,7 +69,7 @@ function M.add(id, tool, args, title, by)
   for _, t in ipairs(q.list) do if open(t) then queued = queued + 1 end end
   if queued >= MAX_QUEUED then util.fail("The queue is full (" .. MAX_QUEUED .. " tasks)") end
   -- Shown in the owner's window: no brackets, so it can't carry rich text.
-  title = tostring(title or ""):gsub("[%[%]%c]", ""):sub(1, TITLE_MAX)
+  title = names.clean(title):sub(1, TITLE_MAX)
   if title == "" then title = tool end
   local t = {id = q.next_id, tool = tool, args = type(args) == "table" and args or {}, title = title, by = by or "ai",
     status = "queued", created = game.tick}

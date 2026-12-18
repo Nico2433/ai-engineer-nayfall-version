@@ -5,6 +5,8 @@
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local gui = require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
@@ -33,7 +35,7 @@ local function new_id(m)
   m.next = id + 1
   return id
 end
-local function at(p) return "(" .. math.floor(p.x * 10 + 0.5) / 10 .. "," .. math.floor(p.y * 10 + 0.5) / 10 .. ")" end
+local at = geometry.short_text
 local function clip(text, max)
   text = tostring(text or ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
   if #text <= max then return text end
@@ -424,7 +426,7 @@ function M.resolve_place(rec, name)
   end
   -- The engineer's home is a place without being remembered: "home", "base" and the owner's language for them.
   if not found and HOME_NAMES[key] then
-    local home = (rec.auto and rec.auto.home) or rec.entity.force.get_spawn_position(rec.entity.surface)
+    local home = locate.home_or_spawn(rec)
     return {x = home.x, y = home.y}
   end
   if not found then

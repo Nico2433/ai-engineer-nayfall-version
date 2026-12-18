@@ -127,11 +127,9 @@ end
 -- half side) stays out of every box of `avoid` (nil: no boxes): the steam plant keeps out of fluid lines' blocks
 -- (grown a tile, so its pipes never stand beside theirs and join them).
 local function outside(p, avoid, half)
-  half = (half or 0.5) - 0.05
+  local mine = geometry.box_around(p, half or 0.5)
   for _, a in ipairs(avoid or {}) do
-    if p.x - half < a.right_bottom.x and a.left_top.x < p.x + half and p.y - half < a.right_bottom.y and a.left_top.y < p.y + half then
-      return false
-    end
+    if geometry.overlaps(mine, a, 0.05) then return false end
   end
   return true
 end

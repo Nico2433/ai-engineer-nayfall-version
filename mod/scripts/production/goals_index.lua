@@ -563,8 +563,7 @@ function P.init(M, shared)
           if not seen[e] then
             seen[e] = true
             for _, box in ipairs(e.boxes) do
-              if bb.left_top.x < box.right_bottom.x - 0.05 and box.left_top.x < bb.right_bottom.x - 0.05
-                  and bb.left_top.y < box.right_bottom.y - 0.05 and box.left_top.y < bb.right_bottom.y - 0.05 then
+              if geometry.overlaps(bb, box, 0.05) then
                 local owner, id = e.g:match("^(%-?%d+):(.+)$")
                 local goal = owner and M.get(tonumber(owner), id)
                 local F = goal and goal.block and goal.block.fluid and fluid_line.fluids(goal.block)[e.slot]

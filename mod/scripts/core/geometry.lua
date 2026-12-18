@@ -11,6 +11,12 @@ function M.pos(p)
   return {x = math.floor(p.x * 10 + 0.5) / 10, y = math.floor(p.y * 10 + 0.5) / 10}
 end
 
+-- Coordinates in the texts the model reads, three formats (each is what its readers already expected):
+-- `{x = 1.5, y = 2}` (the form used across jobs and tools), `(1.5,2)` (memory and pings), `{x = 1, y = 2}` (tile numbers).
+function M.text(p) return serpent.line(M.pos(p)) end
+function M.short_text(p) return "(" .. string.format("%g", M.pos(p).x) .. "," .. string.format("%g", M.pos(p).y) .. ")" end
+function M.tile_text(p) return string.format("{x = %d, y = %d}", math.floor(p.x + 0.5), math.floor(p.y + 0.5)) end
+
 -- walking_state takes one of 8 directions; y grows southward.
 local DIRECTIONS = {"east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast"}
 function M.direction_to(from, to)
@@ -67,10 +73,20 @@ function M.box_around(p, half)
   return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
 end
 
--- Whether two boxes overlap (touching edges do not).
-function M.overlaps(a, b)
-  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
-    and b.left_top.y < a.right_bottom.y
+-- Whether two boxes overlap (touching edges do not: buildings may stand side by side). `margin` (default 0): they must
+-- overlap by more than that on both axes, for boxes built from floats that should not clash on rounding (0.05).
+function M.overlaps(a, b, margin)
+  local m = margin or 0
+  return a.left_top.x < b.right_bottom.x - m and b.left_top.x < a.right_bottom.x - m
+    and a.left_top.y < b.right_bottom.y - m and b.left_top.y < a.right_bottom.y - m
+end
+
+-- What a building of `proto` takes at p facing dir (0-3, as util.can_build), shrunk 0.05 so neighbours that touch do not count.
+function M.footprint(proto, p, dir)
+  local box = proto.collision_box
+  local hx, hy = box.right_bottom.x - 0.05, box.right_bottom.y - 0.05
+  if dir == 1 or dir == 3 then hx, hy = hy, hx end
+  return M.box(p.x - hx, p.y - hy, p.x + hx, p.y + hy)
 end
 
 return M

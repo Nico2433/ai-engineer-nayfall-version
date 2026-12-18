@@ -6,6 +6,7 @@ local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.combat.threat")
+local locate = require("scripts.core.where")
 local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
@@ -44,7 +45,7 @@ local function refuge(rec)
     end
   end
   if best then return best, "its loaded turrets" end
-  return (rec.auto and rec.auto.home) or e.force.get_spawn_position(e.surface), "home"
+  return locate.home_or_spawn(rec), "home"
 end
 -- An enemy that shoots from afar or doesn't move: keeping the distance works against it however fast it is.
 local RANGED = 4

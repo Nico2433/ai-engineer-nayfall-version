@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local sources = require("scripts.knowledge.sources")
@@ -86,7 +87,7 @@ local kind_mine = {
       if job.fleeing then
         if not approach(rec, job, job.home, 3) then return nil end
         engineer.halt(rec)
-        local function at(p) return string.format("{x = %d, y = %d}", math.floor(p.x + 0.5), math.floor(p.y + 0.5)) end
+        local at = geometry.tile_text
         local why = "biters came within " .. BITER_RADIUS .. " tiles at " .. at(job.fleeing) ..
           ", so the engineer went back to " .. at(job.home)
         if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "Stopped early: " .. why}) end

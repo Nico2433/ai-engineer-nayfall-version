@@ -98,10 +98,8 @@ function M.can_build(surface, force, name, p, dir, removable, adjacent, own_towe
   if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} then return true end
-  local box = prototypes.entity[name].collision_box
-  local hx, hy = box.right_bottom.x - 0.05, box.right_bottom.y - 0.05
-  if dir == 1 or dir == 3 then hx, hy = hy, hx end
-  local area = {{p.x - hx, p.y - hy}, {p.x + hx, p.y + hy}}
+  local foot = geometry.footprint(prototypes.entity[name], p, dir)
+  local area = {{foot.left_top.x, foot.left_top.y}, {foot.right_bottom.x, foot.right_bottom.y}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end
   local passable = M.PASSABLE
   if own_tower then

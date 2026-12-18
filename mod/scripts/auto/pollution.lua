@@ -8,6 +8,7 @@
 -- themselves: a forest map runs more drills before it's held back. Sparse land (desert) spreads it
 -- fastest, so there the buffer is a chunk wider.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local M = {}
 
@@ -252,7 +253,7 @@ local function candidates(rec, toward)
   return out
 end
 
-local function where(p) return serpent.line(util.pos(p)) end
+local where = geometry.text
 
 -- Each keep-busy decision: pause or restart drills by how close the cloud is. `tell` reports to the owner.
 function M.manage(rec, home, tell)

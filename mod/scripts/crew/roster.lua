@@ -3,6 +3,7 @@
 -- `gui_action`, so they behave alike (and the game test can exercise them without a window). Everything it tells a player is a
 -- locale key under [ai-engineer-roster].
 local util = require("scripts.core.util")
+local names = require("scripts.core.names")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
@@ -109,7 +110,7 @@ function M.create(player, name)
   if not util.owns_app(player.index) then return false, L("no-app") end
   local owned = util.engineer_ids(player.index)
   if #owned >= M.cap() then return false, L("cap", #owned, M.cap()) end
-  name = (name or ""):gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
+  name = names.clean(name)
   if #name > MAX_NAME then return false, L("name-long", MAX_NAME) end
   local n = #owned + 1
   if name == "" then name = player.name .. "'s engineer" .. (n > 1 and (" " .. n) or "") end

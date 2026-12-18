@@ -21,7 +21,9 @@ local P = {}
 -- With base_supply's setting on, only the engineer's own (`rec.built`; a machine in a goal's area isn't),
 -- the "own" tier: the rest of the force's are taken from by errands, never waited on. `exclude`: a unit
 -- number left out (an insert's destination).
-local OWN_TYPES = {furnace = true, ["assembling-machine"] = true, container = true, ["logistic-container"] = true}
+local OWN_TYPE_LIST = {"furnace", "assembling-machine", "container", "logistic-container"}
+local OWN_TYPES = {}
+for _, t in ipairs(OWN_TYPE_LIST) do OWN_TYPES[t] = true end
 
 -- (base_supply on) Whether `m` is still one of the engineer's own sources: its own building, valid, of its
 -- force and surface, not a belt line's fuel chest, and (but for chests: goals' output chests are the
@@ -114,7 +116,7 @@ local function machines_with(rec, item, radius, exclude)
     return out
   end
   for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, force = e.force,
-      type = {"furnace", "assembling-machine", "container", "logistic-container"}}) do
+      type = OWN_TYPE_LIST}) do
     -- (Never a belt line's fuel chest: it's the line's.)
     if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not goals.fuel_chest(m)
       and not siblings(rec, m) and not (exclude and m.unit_number == exclude) and memory.role_of(rec, m) ~= "kit" then
