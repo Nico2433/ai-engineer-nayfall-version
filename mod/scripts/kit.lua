@@ -597,7 +597,11 @@ local function fill_guns(rec, e, t)
   local r = roles(e)
   local want = {}
   local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
-  add(r.general); add(r.area); add(r.priority); add(r.backup)
+  -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)
+  for _, info in ipairs({r.general or false, r.area or false, r.priority or false, r.backup or false}) do
+    local recipe = info and e.force.recipes[info.ammo]
+    if info and (e.get_item_count(info.ammo) > 0 or (recipe and recipe.enabled and e.get_craftable_count(info.ammo) > 0)) then add(info) end
+  end
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
   -- (remembered in `displaced`: the arm job puts them in the kit chest).
   for i = 1, #guns do
@@ -881,6 +885,28 @@ function M.fetch_plan(rec, more)
   end
   local sizer = more and more.sizer
   local sized = {}   -- what was fetched for the job, and why (reported)
+  -- (The guns' ammo first: it gets the room in the pack before the grid's equipment and the supplies do.)
+  -- A gun of each role and its ammo.
+  local r = roles(e, has, function(n) return e.get_item_count(n) + stock(n) end)
+  for _, info in ipairs({r.general or false, r.area or false, r.priority or false, r.backup or false}) do
+    if info then
+      if e.get_item_count(info.name) == 0 then need(info.name, 1) end
+      need(info.ammo, 2 * prototypes.item[info.ammo].stack_size - e.get_item_count(info.ammo))
+      -- A job's gun ammo covers the enemies' health (after what they resist) with a margin, not two stacks: said below.
+      if sizer and not info.area and (info == r.general or info == r.priority) then
+        local items, seconds = sizer.gun(info.name, info.ammo)
+        if items and items > e.get_item_count(info.ammo) then
+          local before = want[info.ammo] or 0
+          need(info.ammo, items - e.get_item_count(info.ammo))
+          if (want[info.ammo] or 0) > before then
+            sized[#sized + 1] = info.ammo .. " x" .. want[info.ammo] .. " for the " .. info.name .. ": " .. math.floor(sizer.health) ..
+              " health of nests, worms and what they send takes about " .. math.floor(seconds) .. " s of fire, " .. items .. " magazines with margin"
+          end
+        end
+      end
+    end
+  end
+
   local incoming = threat.incoming(seen)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   local armor = worn.valid_for_read and worn.name or nil
@@ -938,27 +964,6 @@ function M.fetch_plan(rec, more)
     for name in pairs(used) do names[#names + 1] = name end
     table.sort(names)
     for _, name in ipairs(names) do need(name, used[name] - (within[name] or 0) - main.get_item_count(name)) end
-  end
-
-  -- A gun of each role and its ammo.
-  local r = roles(e, has, function(n) return e.get_item_count(n) + stock(n) end)
-  for _, info in ipairs({r.general or false, r.area or false, r.priority or false, r.backup or false}) do
-    if info then
-      if e.get_item_count(info.name) == 0 then need(info.name, 1) end
-      need(info.ammo, 2 * prototypes.item[info.ammo].stack_size - e.get_item_count(info.ammo))
-      -- A job's gun ammo covers the enemies' health (after what they resist) with a margin, not two stacks: said below.
-      if sizer and not info.area and (info == r.general or info == r.priority) then
-        local items, seconds = sizer.gun(info.name, info.ammo)
-        if items and items > e.get_item_count(info.ammo) then
-          local before = want[info.ammo] or 0
-          need(info.ammo, items - e.get_item_count(info.ammo))
-          if (want[info.ammo] or 0) > before then
-            sized[#sized + 1] = info.ammo .. " x" .. want[info.ammo] .. " for the " .. info.name .. ": " .. math.floor(sizer.health) ..
-              " health of nests, worms and what they send takes about " .. math.floor(seconds) .. " s of fire, " .. items .. " magazines with margin"
-          end
-        end
-      end
-    end
   end
 
   -- The kit's stock.

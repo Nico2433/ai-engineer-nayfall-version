@@ -6572,6 +6572,26 @@ async fn combatfix(server: &Server) -> R<()> {
         "items move into a character-less player's inventory: {given}"
     );
 
+    // 2b. A gun is equipped in a role only with its ammo in hand: a rocket launcher whose rockets stayed in a chest stays in the pack.
+    let guns = |ammo: u32| {
+        format!(
+            "local e={E} e.clear_items_inside() local m=e.get_main_inventory() m.insert{{name='rocket-launcher',count=1}} m.insert{{name='submachine-gun',count=1}} m.insert{{name='piercing-rounds-magazine',count=50}} {} \
+             mod('kit').fill_guns(storage.engineers[0], e, {{ammo=50}}) local g=e.get_inventory(defines.inventory.character_guns) local o={{}} for i=1,#g do if g[i].valid_for_read then o[#o+1]=g[i].name end end table.sort(o) rcon.print(table.concat(o,','))",
+            if ammo > 0 {
+                format!("m.insert{{name='rocket',count={ammo}}}")
+            } else {
+                String::new()
+            }
+        )
+    };
+    let without = modl(server, &guns(0)).await?;
+    let with = modl(server, &guns(20)).await?;
+    println!("combatfix guns without/with rockets: {without} / {with}");
+    check!(
+        "defense/combatfix",
+        !without.contains("rocket-launcher") && with.contains("rocket-launcher"),
+        "the rocket launcher is equipped only with rockets in hand: {without} / {with}"
+    );
     // 3. The fetch is sized to the job: six nests and four worms of a late evolution, a pack of everything in the chests.
     server
         .lua(&format!(
