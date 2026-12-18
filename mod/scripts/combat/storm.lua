@@ -99,7 +99,7 @@ local function nearest_attractor(e)
   local best, best_d
   for _, a in ipairs(e.surface.find_entities_filtered{type = "lightning-attractor"}) do
     local d = util.distance(a.position, e.position)
-    if not best_d or d < best_d then best, best_d = a, d end
+    if not best_d or d < best_d or (d == best_d and (a.unit_number or 0) < (best.unit_number or 0)) then best, best_d = a, d end
   end
   return best, best_d
 end

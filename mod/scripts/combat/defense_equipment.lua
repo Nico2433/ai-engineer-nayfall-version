@@ -245,9 +245,12 @@ local remote_cache
 local function remote_for(equipment_name)
   if not remote_cache then
     remote_cache = {}
-    for name, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "capsule"}}) do
-      local ok, ca = pcall(function() return p.capsule_action end)
-      if ok and ca and ca.type == "equipment-remote" and ca.equipment then remote_cache[ca.equipment] = name end
+    local protos, names = prototypes.get_item_filtered{{filter = "type", type = "capsule"}}, {}
+    for name in pairs(protos) do names[#names + 1] = name end
+    table.sort(names) -- two remotes for one equipment: the first by name, not by pairs order
+    for _, name in ipairs(names) do
+      local ok, ca = pcall(function() return protos[name].capsule_action end)
+      if ok and ca and ca.type == "equipment-remote" and ca.equipment and not remote_cache[ca.equipment] then remote_cache[ca.equipment] = name end
     end
   end
   return remote_cache[equipment_name]

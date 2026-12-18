@@ -31,7 +31,11 @@ end
 local function credit(rec, item, amount)
   local force = rec.entity.force
   storage.trigger_progress = storage.trigger_progress or {}
-  for name, tech in pairs(force.technologies) do
+  local names = {}
+  for name in pairs(force.technologies) do names[#names + 1] = name end
+  table.sort(names) -- several technologies may name one item: the order must not come from pairs
+  for _, name in ipairs(names) do
+    local tech = force.technologies[name]
     local trigger = tech.prototype.research_trigger
     if trigger and trigger.type == "craft-item" and tech.enabled and not tech.researched then
       local wanted = type(trigger.item) == "table" and trigger.item.name or trigger.item
@@ -55,7 +59,11 @@ end
 -- Credits crafts finished since the last call. Call before and after changing the queue by script.
 function M.update(rec)
   local now = queued(rec.entity)
-  for recipe, count in pairs(rec.queued or {}) do
+  local recipes = {}
+  for recipe in pairs(rec.queued or {}) do recipes[#recipes + 1] = recipe end
+  table.sort(recipes)
+  for _, recipe in ipairs(recipes) do
+    local count = rec.queued[recipe]
     local done = count - (now[recipe] or 0)
     local proto = done > 0 and prototypes.recipe[recipe]
     if proto then

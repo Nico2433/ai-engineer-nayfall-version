@@ -255,6 +255,7 @@ function M.holding(rec, item)
   for _, entity in pairs(rec.built or {}) do
     if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
   end
+  table.sort(out, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end) -- not pairs order: it decides what is fed first
   return out
 end
 

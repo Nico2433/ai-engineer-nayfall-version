@@ -138,8 +138,11 @@ local function upkeep(rec, e)
     d.short = nil
     return
   end
-  for make, n in pairs(need_craft) do
-    if craft(rec, make, math.min(n, 20), true) > 0 then d.short = nil; return end
+  local makes = {}
+  for make in pairs(need_craft) do makes[#makes + 1] = make end
+  table.sort(makes)
+  for _, make in ipairs(makes) do
+    if craft(rec, make, math.min(need_craft[make], 20), true) > 0 then d.short = nil; return end
   end
   -- Nothing to load and nothing to make.
   d.short = {turrets_low = #low, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}

@@ -51,7 +51,8 @@ function M.remember_kit_chest(rec, wants)
   if memory.chest(rec, "kit") then return nil end
   local by, at, best, best_n = {}, {}, nil, 0
   for _, w in ipairs(wants) do by[w.unit] = (by[w.unit] or 0) + 1; at[w.unit] = {x = w.x, y = w.y} end
-  for unit, n in pairs(by) do if n > best_n then best, best_n = unit, n end end
+  -- Most wants, then the lowest unit number (pairs order must not decide it).
+  for unit, n in pairs(by) do if n > best_n or (n == best_n and best and unit < best) then best, best_n = unit, n end end
   local chest
   if best then
     for _, c in ipairs(rec.entity.surface.find_entities_filtered{position = at[best], radius = 0.6, type = containers.CHEST_TYPES}) do

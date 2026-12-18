@@ -447,9 +447,22 @@ function M.reservations(surface, fresh)
     end
   end
   -- (A number that changes with them: views made under other reservations are made again.)
-  local stamp = #areas * 1000003 + #spots * 1009
-  for _, a in ipairs(areas) do stamp = stamp + a[1] + 3 * a[2] + 7 * a[3] + 13 * a[4] end
-  for _, sp in ipairs(spots) do stamp = stamp + 17 * sp[1] + 19 * sp[2] end
+  -- A revision counter that moves only when the reservations' text does (a sum of coordinates could collide).
+  local stamp = 0
+  if d then
+    local parts = {}
+    for _, a in ipairs(areas) do parts[#parts + 1] = "a" .. a[1] .. "," .. a[2] .. "," .. a[3] .. "," .. a[4] end
+    for _, sp in ipairs(spots) do parts[#parts + 1] = "s" .. sp[1] .. "," .. sp[2] end
+    local sig = table.concat(parts, ";")
+    d.res_sigs = d.res_sigs or {}
+    local last = d.res_sigs[surface.index]
+    if not (last and last.sig == sig) then
+      d.res_rev = (d.res_rev or 0) + 1
+      last = {sig = sig, rev = d.res_rev}
+      d.res_sigs[surface.index] = last
+    end
+    stamp = last.rev
+  end
   local value = {areas = areas, spots = spots, none = #areas == 0 and #spots == 0, stamp = stamp}
   if d then d.res = {tick = game.tick, surface = surface.index, value = value} end
   return value

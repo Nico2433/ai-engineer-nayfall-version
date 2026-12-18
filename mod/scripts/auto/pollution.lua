@@ -51,7 +51,7 @@ local function nearest_built(rec, to)
   for _, entity in pairs(rec.built or {}) do
     if entity.valid and entity.type ~= "electric-pole" then
       local d = util.distance(entity.position, to)
-      if not best_d or d < best_d then best, best_d = entity, d end
+      if not best_d or d < best_d or (d == best_d and (entity.unit_number or 0) < (best.unit_number or 0)) then best, best_d = entity, d end
     end
   end
   return best, best_d
@@ -93,8 +93,12 @@ local function measure(rec, home, last)
   for _, nest in ipairs(surface.find_entities_filtered{type = "unit-spawner", force = "enemy", position = home, radius = NEST_RADIUS}) do
     local cx, cy = chunk_of(nest.position)
     local k = cx .. "," .. cy
-    if revealed(cx, cy) then nests[k] = nests[k] or {cx = cx, cy = cy, position = nest.position} end
+    if revealed(cx, cy) then nests[k] = nests[k] or {cx = cx, cy = cy, position = nest.position, key = k} end
   end
+  -- In chunk-key order: ties (nearest nest, equal gaps) must not depend on pairs order.
+  local ordered = {}
+  for _, nest in pairs(nests) do ordered[#ordered + 1] = nest end
+  table.sort(ordered, function(a, b) if a.cx ~= b.cx then return a.cx < b.cx end return a.cy < b.cy end)
   local seen = {}
   local function amount(cx, cy)
     local k = cx .. "," .. cy
@@ -102,7 +106,7 @@ local function measure(rec, home, last)
     return seen[k]
   end
   p.threats = {}
-  for _, nest in pairs(nests) do
+  for _, nest in ipairs(ordered) do
     p.nests = (p.nests or 0) + 1
     local d_home = util.distance(nest.position, home)
     if not p.nearest_d or d_home < p.nearest_d then p.nearest, p.nearest_d = nest.position, d_home end
@@ -117,13 +121,17 @@ local function measure(rec, home, last)
         end
       end
       if hit then
-        p.threats[#p.threats + 1] = {position = nest.position, gap = d}
+        p.threats[#p.threats + 1] = {position = nest.position, gap = d, cx = nest.cx, cy = nest.cy}
         if not p.gap or d < p.gap then p.gap, p.nest = d, nest.position end
         break
       end
     end
   end
-  table.sort(p.threats, function(a, b) return a.gap < b.gap end)
+  table.sort(p.threats, function(a, b)
+    if a.gap ~= b.gap then return a.gap < b.gap end
+    if a.cx ~= b.cx then return a.cx < b.cx end
+    return a.cy < b.cy
+  end)
   -- No nest on the revealed map: unrevealed land may hide one, so the cloud stays inside what's revealed,
   -- EDGE_BUFFER chunks from its edge. Before that (prepare_at chunks), the engineer scouts the edge nearest
   -- the cloud (p.scout), revealing more and looking for nests again.
@@ -297,7 +305,7 @@ function M.manage(rec, home, tell)
     local best, best_d
     for unit, entity in pairs(c.paused) do
       local d = p.nearest and util.distance(entity.position, p.nearest) or 0
-      if not best_d or d > best_d then best, best_d = unit, d end
+      if not best_d or d > best_d or (d == best_d and unit < best) then best, best_d = unit, d end
     end
     unpause(c.paused[best])
     c.paused[best] = nil
