@@ -157,6 +157,12 @@ local function ghost_summary(rec, found)
     not_yours = others > 0 and others or nil, hint = total > held_back and "build_ghosts builds them" or nil}
 end
 
+-- Said once, in the first observe: the starting items came from the script at creation (as freeplay's do), not from the world.
+local function start_kit_note(rec)
+  if not rec.kit_given or rec.kit_told then return nil end
+  rec.kit_told = true
+  return util.by_script({}, "the starting items were given at creation, not found or crafted")
+end
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = math.min(math.max(args.radius or 24, 8), 64)
@@ -164,6 +170,7 @@ tools.observe = function(rec, args)
     engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
       weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
       driving = e.vehicle and e.vehicle.valid and e.vehicle.name or nil,
+      start_kit = start_kit_note(rec),
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
       job = jobs.describe(rec),
       crafting_queue = e.crafting_queue_size > 0 and e.crafting_queue_size or nil,

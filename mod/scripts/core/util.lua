@@ -115,6 +115,14 @@ function M.can_build(surface, force, name, p, dir, removable, adjacent, own_towe
   return true
 end
 
+-- The one marker for a result of what the engineer's script did that a player's character can't do by an action (the API has no build
+-- action for a character, no way to repair, a teleport out of a trap, the starting items): `result.by_script = what`, a short phrase the
+-- model reads as "this was not done the game's way". Adds the field only; returns the result.
+function M.by_script(result, what)
+  result.by_script = what
+  return result
+end
+
 function M.fail(message)
   error({expected = true, message = message}, 0)
 end

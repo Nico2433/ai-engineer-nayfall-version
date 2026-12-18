@@ -17,7 +17,16 @@ local kind_walk = {
   end,
   tick = function(rec, job)
     -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)
-    if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then return {position = util.pos(rec.entity.position)} end
+    if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then
+      local result = {position = util.pos(rec.entity.position)}
+      -- (Stuck on the way and the setting on: it was carried over, not walked: not "arrived" by walking.)
+      local jumped = job.walk and job.walk.teleported
+      if jumped then
+        result.teleported = jumped
+        util.by_script(result, "teleported " .. jumped.distance .. " tiles when stuck (setting ai-engineer-teleport-when-stuck), not walked all the way")
+      end
+      return result
+    end
   end,
 }
 

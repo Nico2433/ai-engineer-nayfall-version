@@ -174,3 +174,7 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 ## 2026-11-28: Documentation lives in this repository
 
 Project docs go in `docs/` and the codemaps, in English. No external vault.
+
+## 2026-12-18: Scripted shortcuts share one builder and one honesty marker
+
+Building has no character action in the API, so `create_entity` stays, but in one place (`job/build_site.lua`): the held stack's quality goes in and out, and the hooks a player's build triggers (`rec.built`, `jobs.on_placed`, `compat.built`, research triggers) always run. `use_capsule(character, position)` was probed on a player-less character: it throws and heals, uses the item up, has no cooldown of its own, so throws and healing use it and keep only the mod's own pause. Nature in a building's way is mined by the character in real time. `power_load` keeps its generator scan: the network's `flow_last_tick` counts solar and accumulators and gives no key to the plant's network. Every result of a script-only shortcut carries `by_script` (`util.by_script`).

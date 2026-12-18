@@ -72,7 +72,8 @@ local function ghost_result(job, left)
     note = (#waiting > 0 and "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" or nil),
     left = left, stopped = left and ("Stopped after " .. math.floor(GHOST_JOB_TICKS / 3600) .. " minutes; " .. left .. " ghosts left: call build_ghosts again for them") or nil,
     mined_by_hand = next(job.mined) and job.mined or nil,
-    nothing_built = #built == 0 or nil}
+    nothing_built = #built == 0 or nil,
+    by_script = #built > 0 and "built at once by script (revive: no build time)" or nil}
 end
 
 -- The owner's HAND_MAX rule for a ghost job: more than that of ore, coal or stone isn't hand-mined. When the

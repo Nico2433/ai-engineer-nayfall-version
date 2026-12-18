@@ -52,7 +52,8 @@ Files sit in folders under `mod/scripts/` and are required as `scripts.<folder>.
 | `job/jobs_machines.lua` | Machine probes: `making`, `short_input`, `output_blocked`, `keep_waiting`, `take_out`. |
 | `job/jobs_supply.lua` | `supply_errand`, `supply_done`, `supply_report`, kind `supply`. |
 | `job/jobs_own_stock.lua` | Own stock: `own_sources` (cache), `machines_with`, `own_ready`, `stocked`, `base_ready`, kind `collect`. |
-| `job/jobs_place_spot.lua` | Place spots: `clear_nature`, `clear_spot`, drill spot checks, drill outlet/furnace notes, `max_drill_reach` (cache), `container_at_drill`, `chest_item`. |
+| `job/build_site.lua` | The one place for every scripted building: `held_stack`, `create` (quality and stored values from the held stack, fast replace), `finish` (item used at its quality, `rec.built`, `jobs.on_placed`, `compat.built`, `triggers.built`), `place` (build check, create, settle, finish); used by kind place, clear's turrets and walls, fortify's drop, the storm's rod. |
+| `job/jobs_place_spot.lua` | Place spots: `clear_nature` (one tick of the character really mining what's in the way, `mining_state`; `next_in_the_way`), `clear_spot`, drill spot checks, drill outlet/furnace notes, `max_drill_reach` (cache), `container_at_drill`, `chest_item`. |
 | `job/jobs_ghost_rules.lua` | Ghost rules: `ghost_allowed`, `ghost_item`, `ghost_reserved`, refusals, ghost job limits. |
 | `job/jobs_chests.lua` | Direct supply, chest groups, `allowed_chests`, `stock_stage`/`stock_done`, kind `order_supply`. |
 | `job/jobs_making.lua` | The make-steps planner: `raw_for`, `supplied`, `drill_fed`, `make_steps`, `wait_for_drills`, `start_making`. |

@@ -299,7 +299,8 @@ local kind_place = {
         site.heat_help(e.surface, placed.position) .. ". An ordinary furnace or boiler doesn't heat nearby buildings" ..
         (#site.heaters() == 0 and "; build a heat source such as a heating tower" or "")
     end
-    return {placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil, note = note}
+    return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil, note = note},
+      "built at once by script (a character has no build action: no build time)")
   end,
 }
 

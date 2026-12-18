@@ -69,6 +69,7 @@ local function unstick(rec, walk)
   if settings.global["ai-engineer-teleport-when-stuck"].value then
     local spot = e.surface.find_non_colliding_position("character", walk.target, walk.radius + 4, 0.5)
     if spot then
+      walk.teleported = {from = util.pos(e.position), to = util.pos(spot), distance = math.floor(util.distance(e.position, spot))}
       e.teleport(spot)
       e.walking_state = {walking = false}
       return "arrived"
