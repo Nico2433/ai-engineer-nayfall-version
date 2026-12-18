@@ -12,6 +12,9 @@
 //!    regressions (death and respawn, research, tasks).
 //! 3. The result is saved and loaded under yet another version: nothing changes (the migration is idempotent).
 //!
+//! An `OLD_REF` from before the mod's rename is made loadable as the current mod (`adopt_current_name`): info.json name and title,
+//! and `__ai-engineer__` paths in its Lua, are rewritten to the current ones, so the save loads under the same mod name.
+//!
 //! `UPDATE_FIXTURES=1` rewrites the fixture: an explicit act, never a parity step. `KEEP_SAVES=1` keeps the two saves under `.local/`.
 //! The state is read through `snap()` below, which understands both storage shapes (an engineer's key is its `id` when it has one,
 //! else its owner), so the same assertions hold before and after the migration.
@@ -244,6 +247,7 @@ fn extract_mod(top: &Path, id: &str, into: &Path) -> R<()> {
 
 fn finish_old_mod(published: &Path, reference: &str, id: &str) -> R<PathBuf> {
     let mod_dir = published.join("mod");
+    adopt_current_name(&mod_dir)?;
     let info: Value = serde_json::from_str(
         &std::fs::read_to_string(mod_dir.join("info.json")).map_err(|e| e.to_string())?,
     )
@@ -254,6 +258,46 @@ fn finish_old_mod(published: &Path, reference: &str, id: &str) -> R<PathBuf> {
         info["version"]
     );
     Ok(mod_dir)
+}
+
+/// An old ref from before the rename (info.json name `ai-engineer`) is made loadable as the current mod: its info.json `name` and
+/// `title` become the current ones and every `__ai-engineer__` path in its Lua files becomes `__ai-engineer-nayfall__`, so the save
+/// it makes loads under the same mod name and exercises the migration. Idempotent (a ref already named so is left alone).
+fn adopt_current_name(mod_dir: &Path) -> R<()> {
+    let current: Value = serde_json::from_str(
+        &std::fs::read_to_string(root().join("mod/info.json")).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let info_path = mod_dir.join("info.json");
+    let mut info: Value =
+        serde_json::from_str(&std::fs::read_to_string(&info_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    if info["name"] == current["name"] {
+        return Ok(());
+    }
+    info["name"] = current["name"].clone();
+    info["title"] = current["title"].clone();
+    std::fs::write(
+        &info_path,
+        serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let (from, to) = ("__ai-engineer__", "__ai-engineer-nayfall__");
+    let mut stack = vec![mod_dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "lua") {
+                let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+                if text.contains(from) {
+                    std::fs::write(&p, text.replace(from, to)).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn modl(server: &Server, code: &str) -> R<String> {
@@ -876,7 +920,7 @@ async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value, Value)> {
         of_kind(&poll_a, "message")[1]["data"]["text"]
             .as_str()
             .unwrap_or(""),
-        "^second \\(5,5\\) message \\[(NEW|earlier) ping[^\\]]* from Owner at \\(3,4\\)",
+        "^second \\(5,5\\) message \\[((NEW|earlier) ping[^\\]]* from Owner at \\(3,4\\)|Owner pinged \\(3,4\\) \\d+s ago)",
         "A's message carries its own ping, not B's"
     );
     check_eq!(
