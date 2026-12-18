@@ -506,7 +506,7 @@ local function coal_mine(rec, w)
         tell(rec, "No coal within 256 tiles that's safe from nests: the boilers get coal from the loops only.")
         return nil
       end
-      anchor = ap_coal.position
+      anchor = coal.position
     end
     local network = cells.network_poles(e, anchor)
     local wire = cells.wire_reach() - 0.5
