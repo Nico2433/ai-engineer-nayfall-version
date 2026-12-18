@@ -6,7 +6,8 @@
 # 1. cross-builds (x86_64-pc-windows-gnu, memory-capped, -j JOBS) the bundle (package.sh) and the test binaries of
 #    engineer-core and ai-engineer (`cargo test --no-run`; the .exe paths come from cargo's JSON output);
 # 2. serves them to the guest through the VM's job server as srv/files/aie-* (removed again at the end);
-# 3. in the guest (C:\aie-test\ only): runs every test exe with --test-threads=1, the bundle's --version / --help, a `mod install`
+# 3. in the guest (C:\aie-test\ only; the committed tree is mapped to R:
+#    so the tests find their fixtures): runs every test exe with --test-threads=1, the bundle's --version / --help, a `mod install`
 #    into a temporary FACTORIO_MODS and `mod status`, resolves the settings folder from %APPDATA% and shows the ACL (icacls) of
 #    the credentials.json that the real writer creates (AI_ENGINEER_NO_KEYRING=1, a fake value) and of config.json;
 # 4. leaves the full outputs in DIR/results (default: rust/dist/winvm) and stops the job server and the VM only if it started them.
@@ -109,7 +110,10 @@ PY
   rm -rf "$OUT/last"; mkdir -p "$OUT/last"
   cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$WORK/tests.list" "$OUT/last/"
 fi
-cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$SRV/files/"
+# The tests find their fixtures through the build-time CARGO_MANIFEST_DIR (the host's absolute path): the committed tree is sent
+# under that same path, and the guest maps it to a drive letter (subst) so "/home/nico/..." resolves there.
+git -C "$ROOT" archive --format=zip --prefix="${ROOT#/}/" -o "$WORK/aie-tree.zip" HEAD
+cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$WORK/aie-tree.zip" "$SRV/files/"
 
 # --- 2. job server and VM -----------------------------------------------------------------------------------------------------
 if ! (exec 3<>/dev/tcp/127.0.0.1/28500) 2>/dev/null; then
@@ -147,10 +151,11 @@ $ProgressPreference = 'SilentlyContinue'
 $d = 'C:\aie-test'
 if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 New-Item -ItemType Directory -Force "$d\out" | Out-Null
-foreach ($n in 'bundle', 'tests') {
+foreach ($n in 'bundle', 'tests', 'tree') {
   Invoke-WebRequest -UseBasicParsing "http://10.0.2.100/files/aie-$n.zip" -OutFile "$d\$n.zip"
   Expand-Archive -Force "$d\$n.zip" "$d\$n"
 }
+subst R: /d 2>$null; subst R: "$d\tree"; "R: -> $((subst | Select-String '^R:') )"
 Get-ChildItem "$d\tests" | Measure-Object | ForEach-Object { "tests: $($_.Count) exe" }
 Get-ChildItem "$d\bundle" -Recurse -File | ForEach-Object { $_.FullName }
 PS
@@ -227,7 +232,7 @@ while read -r name; do
 \$d = 'C:\\aie-test'; \$name = '$name'
 \$env:RUST_BACKTRACE = '0'
 \$o = "\$d\\out\\\$name.out"; \$e = "\$d\\out\\\$name.err"
-\$p = Start-Process "\$d\\tests\\\$name.exe" -ArgumentList '--test-threads=1' -WorkingDirectory \$d -RedirectStandardOutput \$o -RedirectStandardError \$e -PassThru -WindowStyle Hidden
+\$p = Start-Process "\$d\\tests\\\$name.exe" -ArgumentList '--test-threads=1' -WorkingDirectory 'R:\\' -RedirectStandardOutput \$o -RedirectStandardError \$e -PassThru -WindowStyle Hidden
 \$null = \$p.Handle
 if (-not \$p.WaitForExit($TEST_TIMEOUT * 1000)) { \$p.Kill(); "TIMEOUT after $TEST_TIMEOUT s" }
 \$out = if (Test-Path \$o) { Get-Content \$o } else { @() }
@@ -242,6 +247,7 @@ done < "$WORK/tests.list"
 echo "== guest: collect full outputs"
 wrun 120 <<'PS' >/dev/null
 $ProgressPreference = 'SilentlyContinue'
+subst R: /d
 Compress-Archive -Force 'C:\aie-test\out\*' 'C:\aie-test\out.zip'
 Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'http://10.0.2.100/upload?name=aie-out.zip' -InFile 'C:\aie-test\out.zip' | Out-Null
 PS
