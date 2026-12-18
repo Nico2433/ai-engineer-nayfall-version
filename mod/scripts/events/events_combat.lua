@@ -50,9 +50,19 @@ end, died_filters)
 local damaged_filters = {{filter = "type", type = "wall"}, {filter = "damage-type", type = "impact"}}
 for _, t in ipairs(ATTACKED_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
 for _, t in ipairs({"car", "spider-vehicle"}) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
+-- Only a thing of a force one of our engineers belongs to can be a fight over ours (everything below, `defense.note_attack`,
+-- `defense.vehicle_hit` and the engineer's own checks, compares with an engineer's force): a tree or rock a car runs over (neutral), a nest
+-- or a biter under fire (enemy), another force's building leave here with one pass over the engineers.
+local function engineer_force(force)
+  for _, id in ipairs(util.engineer_order()) do
+    local e = storage.engineers[id].entity
+    if e and e.valid and e.force == force then return true end
+  end
+  return false
+end
 script.on_event(defines.events.on_entity_damaged, function(event)
   local entity = event.entity
-  if not (entity and entity.valid) then return end
+  if not (entity and entity.valid and engineer_force(entity.force)) then return end
   -- A vehicle the engineer drives hit one of its own things: remembered for repair (defense.lua).
   if event.damage_type and event.damage_type.name == "impact" then defense.vehicle_hit(entity, event) end
   -- Hostile: any force that is an enemy of the damaged thing's (the biters, a mod's natives), not just the one named `enemy`.

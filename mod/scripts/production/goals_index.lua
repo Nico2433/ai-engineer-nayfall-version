@@ -531,9 +531,22 @@ end
 -- chunks it covers are looked at, from the layout index (`idx.outlets`). While the index is being made (a save from before it, or one with
 -- another version) each event moves it on a few goals and drops every baseline on the surface instead (the epoch), so nothing counts
 -- on a stale one.
+-- True when a goal on the surface has a fluid line (the only layouts with outlets to watch).
+local function has_fluid_goal(surface)
+  for _, book in pairs(storage.goals or {}) do
+    for _, goal in ipairs(book.list) do
+      if goal.surface == surface and goal.block and goal.block.fluid then return true end
+    end
+  end
+  return false
+end
+
 function M.outlet_event(entity)
   if not (entity and entity.valid) then return end
   local surface = entity.surface.name
+  -- (No fluid line on the surface: no tank to rebaseline and no epoch that anything reads; the planners make the index when they ask.
+  -- Not filtered by the entity's type: anything can stand where a layout needs room.)
+  if not has_fluid_goal(surface) then return end
   local idx = storage.layout_index and storage.layout_index[surface]
   if not (current(idx) and not idx.owners) then
     storage.outlet_epoch = storage.outlet_epoch or {}
