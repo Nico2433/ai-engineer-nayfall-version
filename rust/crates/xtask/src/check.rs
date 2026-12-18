@@ -95,6 +95,15 @@ pub fn mod_rules() -> R<()> {
                     i + 1
                 ));
             }
+            // (Lua sent to a running game can't `require`: Factorio allows it only while control.lua loads.)
+            if line.contains(concat!("require(\"scripts", "."))
+                || line.contains(concat!("require('scripts", "."))
+            {
+                bad.push(format!(
+                    "{shown}:{}: require in Lua run in a running game (use mod(\"name\"))",
+                    i + 1
+                ));
+            }
         }
     }
 
