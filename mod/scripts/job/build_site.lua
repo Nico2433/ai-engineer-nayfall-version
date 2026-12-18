@@ -50,15 +50,14 @@ function M.finish(rec, placed, item, quality)
   triggers.built(rec, placed)
 end
 
--- The whole thing for a plain building: checked like a player's placement (the manual build check), created at quality, settled
+-- The whole thing for a plain building: created at quality, settled
 -- (util.settled: the entity the game really made), finished. Returns the entity or nil. `opts.item`: the item when it differs from the
 -- entity's name; `opts.no_raise`: no build event (the caller publishes it).
 function M.place(rec, spec, opts)
   opts = opts or {}
   local e = rec.entity
-  local check = {name = spec.name, position = spec.position, direction = spec.direction, force = spec.force or e.force,
-    build_check_type = defines.build_check_type.manual}
-  if not e.surface.can_place_entity(check) then return nil end
+  -- (The caller has checked the spot the way it needs: util.can_build lets a thing the game clears or steps over count as free, which
+  -- can_place_entity alone, with the character standing there, refuses; create_entity is the final word.)
   if opts.no_raise then spec.raise_built = nil else spec.raise_built = true end
   local item = opts.item or spec.name
   local placed, quality = M.create(e, spec, item, opts)
