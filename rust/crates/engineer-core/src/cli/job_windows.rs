@@ -1,5 +1,5 @@
-//! Windows Job Object spike: a kill-on-close job a child can be assigned to before it runs (CREATE_SUSPENDED).
-//! Compile-checked only from Linux; run on native Windows in milestone 5.
+//! A Windows Job Object that kills what is in it when its last handle closes (the app crashing included); a child is
+//! assigned to it while still suspended (CREATE_SUSPENDED), so it cannot start anything outside the job.
 use std::ffi::c_void;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::JobObjects::{

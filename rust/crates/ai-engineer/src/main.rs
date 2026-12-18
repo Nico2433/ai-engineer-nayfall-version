@@ -127,7 +127,7 @@ async fn main() {
     if saved.is_none() && !tty {
         log(&format!(
             "No valid settings in {}. Run the app once in a terminal to set it up.",
-            config_path(&opts).display()
+            engineer_core::config::config_path_text(&opts)
         ));
         std::process::exit(1);
     }
@@ -181,7 +181,7 @@ async fn main() {
     log(&format!(
         "AI Engineer {} (Rust) · {model_label} · humor: {humor} · settings in {} (edit it, or start with --setup)",
         engineer_core::VERSION,
-        config_path(&opts).display()
+        engineer_core::config::config_path_text(&opts)
     ));
     if check_rcon {
         let Some(r) = &config.rcon else { return };

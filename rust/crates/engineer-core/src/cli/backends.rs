@@ -398,8 +398,8 @@ fn login_of(kind: CliKind, spec: &RunSpec) -> Login {
     let mut env = BTreeMap::new();
     let mut found = false;
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    let mut link = |to: &str, from: PathBuf| {
-        if from.exists() {
+    let mut link = |to: &str, from: Option<PathBuf>| {
+        if let Some(from) = from.filter(|f| f.exists()) {
             links.push((to.to_string(), from));
             found = true;
         }
@@ -409,15 +409,15 @@ fn login_of(kind: CliKind, spec: &RunSpec) -> Login {
             ".claude/.credentials.json",
             var("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| home_dir().join(".claude"))
-                .join(".credentials.json"),
+                .or_else(|| home_dir().ok().map(|h| h.join(".claude")))
+                .map(|d| d.join(".credentials.json")),
         ),
         CliKind::Codex => link(
             "codex/auth.json",
             var("CODEX_HOME")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| home_dir().join(".codex"))
-                .join("auth.json"),
+                .or_else(|| home_dir().ok().map(|h| h.join(".codex")))
+                .map(|d| d.join("auth.json")),
         ),
         CliKind::OpenCode => {
             if let Some(db) = &spec.opencode_db {

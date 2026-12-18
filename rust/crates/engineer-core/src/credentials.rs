@@ -6,7 +6,6 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -87,19 +86,7 @@ pub fn new_generation() -> String {
 }
 
 /// A private file write that failed. `renamed`: the new file is in place, only its durability is uncertain.
-#[derive(Debug, Clone)]
-pub struct WriteError {
-    pub message: String,
-    pub renamed: bool,
-}
-
-impl std::fmt::Display for WriteError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for WriteError {}
+pub type WriteError = crate::fsx::AtomicError;
 
 #[derive(Clone, Default)]
 pub struct WriteOptions {
@@ -116,59 +103,15 @@ impl WriteOptions {
     }
 }
 
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        fs::File::open(dir)?.sync_all()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = dir;
-        Ok(())
-    }
-}
-
-/// Writes a file only its owner can read (Unix): an exclusive 0600 temp file, flushed, renamed over the target, then
-/// the folder flushed. Before the rename nothing changed (the temp file is removed).
+/// Writes a file only its owner can read: an exclusive owner-only temp file, flushed, renamed over the target, then the
+/// folder flushed. Before the rename nothing changed (the temp file is removed).
 pub fn write_private(path: &Path, text: &str, options: &WriteOptions) -> Result<(), WriteError> {
-    let tmp = PathBuf::from(format!(
-        "{}.{}.{}.tmp",
-        path.display(),
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    let result = (|| -> std::io::Result<()> {
-        let mut open = fs::OpenOptions::new();
-        open.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-        let mut file = open.open(&tmp)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        match options.rename {
-            Some(rename) => rename(&tmp, path),
-            None => fs::rename(&tmp, path),
-        }
-    })();
-    if let Err(e) = result {
-        let _ = fs::remove_file(&tmp);
-        return Err(WriteError {
-            message: e.to_string(),
-            renamed: false,
-        });
-    }
-    if options.is_windows() {
-        return Ok(());
-    }
-    let dir = path.parent().unwrap_or(Path::new("."));
-    if let Err(e) = options.sync_dir.unwrap_or(sync_dir)(dir) {
-        return Err(WriteError {
-            message: format!("{e} (after the file was replaced)"),
-            renamed: true,
-        });
-    }
-    Ok(())
+    let hooks = crate::fsx::Hooks {
+        rename: options.rename,
+        sync_dir: options.sync_dir,
+        skip_sync: options.is_windows(),
+    };
+    crate::fsx::write_atomic_with(path, text.as_bytes(), crate::fsx::Mode::Private, &hooks)
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]

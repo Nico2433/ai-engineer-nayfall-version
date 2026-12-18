@@ -1131,24 +1131,10 @@ fn ask_humor(host: &mut dyn Host, previous: Option<i64>) -> i64 {
 
 /// Factorio's config.ini for this user, if it exists.
 pub fn factorio_config_path_default() -> Option<PathBuf> {
-    let candidate = if cfg!(windows) {
-        let appdata = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home_dir().join("AppData").join("Roaming"));
-        appdata.join("Factorio").join("config").join("config.ini")
-    } else if cfg!(target_os = "macos") {
-        home_dir()
-            .join("Library")
-            .join("Application Support")
-            .join("factorio")
-            .join("config")
-            .join("config.ini")
-    } else {
-        home_dir()
-            .join(".factorio")
-            .join("config")
-            .join("config.ini")
-    };
+    let candidate = crate::paths::factorio_dir()
+        .ok()?
+        .join("config")
+        .join("config.ini");
     candidate.exists().then_some(candidate)
 }
 

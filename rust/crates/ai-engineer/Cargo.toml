@@ -22,3 +22,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rpassword = "7"
 async-trait = "0.1"
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+engineer-core = { path = "../engineer-core", features = ["testing"] }

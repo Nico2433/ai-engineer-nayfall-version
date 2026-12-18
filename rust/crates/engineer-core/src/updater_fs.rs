@@ -2,64 +2,15 @@
 //! the install folder must be the user's and not writable by others; links (symlinks, Windows reparse points) are refused;
 //! temporary files are created exclusively (O_EXCL / CREATE_NEW) and renamed; what is copied is hashed *while* it is copied;
 //! files and folders are flushed before they are relied on; and one transaction at a time holds a lock.
-use crate::cli::proc;
+use crate::fsx::{self, Mode};
+pub use crate::fsx::{create_new, is_link, pid_alive, plain_dir, plain_file, sync_dir, tmp_in};
 use sha2::{Digest, Sha256};
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// A symlink, or (Windows) any reparse point: a junction, a mount point, a cloud placeholder.
-pub fn is_link(meta: &Metadata) -> bool {
-    #[cfg(windows)]
-    let reparse = {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_attributes() & 0x400 != 0
-    };
-    #[cfg(not(windows))]
-    let reparse = false;
-    meta.file_type().is_symlink() || reparse
-}
-
-/// A real file (not a link, not a folder).
-pub fn plain_file(path: &Path) -> Result<Metadata, String> {
-    let m = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if is_link(&m) || !m.is_file() {
-        return Err(format!(
-            "{} isn't a regular file (links are refused).",
-            path.display()
-        ));
-    }
-    Ok(m)
-}
-
-/// A real folder (not a link).
-pub fn plain_dir(path: &Path) -> Result<Metadata, String> {
-    let m = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if is_link(&m) || !m.is_dir() {
-        return Err(format!(
-            "{} isn't a real folder (links are refused).",
-            path.display()
-        ));
-    }
-    Ok(m)
-}
-
-/// A new file that must not exist yet, not followed through a link, private (and executable when asked).
-pub fn create_new(path: &Path, exec: bool) -> std::io::Result<File> {
-    let mut o = OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(if exec { 0o700 } else { 0o600 })
-            .custom_flags(libc::O_NOFOLLOW);
-    }
-    let _ = exec;
-    o.open(path)
 }
 
 fn open_read(path: &Path) -> Result<File, String> {
@@ -87,43 +38,11 @@ pub fn read_small(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     Ok(v)
 }
 
-/// Makes the folder reach the disk (a rename or a new file in it): not possible on Windows, where the files are flushed.
-pub fn sync_dir(path: &Path) {
-    #[cfg(unix)]
-    if let Ok(d) = File::open(path) {
-        let _ = d.sync_all();
-    }
-    let _ = path;
-}
-
-fn tmp_in(dir: &Path, name: &str) -> PathBuf {
-    dir.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()))
-}
-
-/// Writes a file whole: exclusive temporary name, flush, rename over `path`, flush the folder.
-pub fn write_atomic(path: &Path, bytes: &[u8], exec: bool) -> Result<(), String> {
-    let dir = path.parent().ok_or("no folder")?;
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let tmp = tmp_in(dir, name);
-    let mut f = create_new(&tmp, exec).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    let r = f.write_all(bytes).and_then(|_| f.sync_all());
-    drop(f);
-    if let Err(e) = r {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e.to_string());
-    }
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })?;
-    sync_dir(dir);
-    Ok(())
-}
-
 /// Copies `src` to the new file `dst`, hashing what is read as it is written; flushed. Returns (sha256, size).
 pub fn copy_hashed(src: &Path, dst: &Path, exec: bool) -> Result<(String, u64), String> {
     let mut input = open_read(src)?;
-    let mut out = create_new(dst, exec).map_err(|e| format!("{}: {e}", dst.display()))?;
+    let mut out =
+        create_new(dst, Mode::private(exec)).map_err(|e| format!("{}: {e}", dst.display()))?;
     let mut hasher = Sha256::new();
     let mut size = 0u64;
     let mut buf = vec![0u8; 256 * 1024];
@@ -195,7 +114,7 @@ pub fn private_dir(path: &Path, root: &Path) -> Result<(), String> {
     {
         return Err(format!("{} is a link: refused.", path.display()));
     }
-    proc::ensure_private_dir(path, root)
+    fsx::ensure_private_dir(path, root)
         .map_err(|e| format!("The update folder can't be made private: {e}"))
 }
 
@@ -343,7 +262,7 @@ pub fn trusted_chain(dir: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         for p in dir.ancestors() {
-            let snapshot = proc::acl_snapshot(p).map_err(|e| {
+            let snapshot = fsx::acl_snapshot(p).map_err(|e| {
                 format!(
                     "Who can change {} can't be established ({e}), so self-update is off here.",
                     p.display()
@@ -375,7 +294,7 @@ pub fn trusted_install_dir(dir: &Path) -> Result<(), String> {
     })?;
     #[cfg(windows)]
     {
-        proc::verify_private_dir(dir)
+        fsx::verify_private_dir(dir)
             .map_err(|e| format!("{e} (run `ai-engineer update secure`)"))?;
     }
     Ok(())
@@ -384,38 +303,7 @@ pub fn trusted_install_dir(dir: &Path) -> Result<(), String> {
 /// What `ai-engineer update secure` does: the install folder becomes the user's alone to change.
 pub fn secure_install_dir(dir: &Path) -> Result<(), String> {
     plain_dir(dir)?;
-    proc::make_dir_private(dir).map_err(|e| e.to_string())
-}
-
-/// Whether process `pid` still exists (unknown counts as existing: the caller then fails closed).
-pub fn pid_alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        // SAFETY: signal 0 only asks whether the process exists.
-        let r = unsafe { libc::kill(pid as i32, 0) };
-        r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-    }
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
-        use windows::Win32::System::Threading::{
-            OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-        };
-        // SAFETY: the handle is opened for a zero-length wait and closed.
-        unsafe {
-            match OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-                Ok(h) => {
-                    let alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
-                    let _ = CloseHandle(h);
-                    alive
-                }
-                // No such process: gone. Anything else (access denied...): can't tell, so "alive".
-                Err(e) => {
-                    e.code() != windows::Win32::Foundation::ERROR_INVALID_PARAMETER.to_hresult()
-                }
-            }
-        }
-    }
+    fsx::make_dir_private(dir).map_err(|e| e.to_string())
 }
 
 /// Waits for `pid` to be gone: true when it is, false when `seconds` pass first (the caller must then not touch anything).

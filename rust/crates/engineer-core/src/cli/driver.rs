@@ -8,6 +8,7 @@ use super::proc::*;
 use super::resolve::project_config_here;
 use crate::api::Signal;
 use crate::config::{CliKind, data_dir};
+use crate::fsx::{create_private_dir, ensure_private_dir, write_private};
 use crate::js;
 use async_trait::async_trait;
 use regex::Regex;
@@ -158,20 +159,17 @@ pub fn redact_with(text: &str, max: usize, secrets: &[String]) -> String {
 
 /// Text safe for the log: no long token-like strings or bearer values, the owner's home as ~, bounded.
 pub fn redact(text: &str, max: usize) -> String {
-    static BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Bearer\s+\S+").unwrap());
-    static KEYED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?-u:\b)(sk|ghp|gho|xox[a-z])[-_][A-Za-z0-9_-]{8,}").unwrap()
-    });
     static LONG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/_=-]{32,}").unwrap());
     static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
-    let home = crate::config::home_dir().to_string_lossy().into_owned();
+    let home = crate::paths::home_dir()
+        .map(|h| h.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let t = if home.is_empty() {
         text.to_string()
     } else {
         text.replace(&home, "~")
     };
-    let t = BEARER.replace_all(&t, "Bearer …");
-    let t = KEYED.replace_all(&t, "…");
+    let t = crate::secret::redact_secrets(&t);
     let t = LONG.replace_all(&t, "…");
     let t = SPACE.replace_all(&t, " ");
     js::slice(t.trim(), 0, Some(max as isize))
@@ -323,8 +321,8 @@ fn login_hint(kind: CliKind) -> &'static str {
 }
 
 /// The app's folder for the coding CLIs: conversation homes (`conv/<key>/<cli>/`) and OpenCode's own login (`login/opencode/`).
-pub fn cli_root() -> PathBuf {
-    data_dir(false).join("cli")
+pub fn cli_root() -> Result<PathBuf, String> {
+    Ok(data_dir(false)?.join("cli"))
 }
 
 fn key_of(conversation: &str) -> String {
@@ -386,7 +384,7 @@ pub fn forget_conversation(conversation: &str, root: &Path) {
 
 /// Makes a folder private (0700), with the folders above it up to `root`.
 fn private_tree(root: &Path, path: &Path) -> std::io::Result<()> {
-    make_private(path)?;
+    create_private_dir(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -423,8 +421,11 @@ impl CliDriver {
         self.kind.label()
     }
 
-    pub fn root(&self) -> PathBuf {
-        self.options.root.clone().unwrap_or_else(cli_root)
+    pub fn root(&self) -> Result<PathBuf, String> {
+        match &self.options.root {
+            Some(r) => Ok(r.clone()),
+            None => cli_root(),
+        }
     }
 
     /// Runs one turn. Resolves when the CLI is done (or was stopped); Err when it failed.
@@ -480,7 +481,9 @@ impl CliDriver {
         let io = |what: &str, e: std::io::Error| {
             CliError::new(format!("{} wasn't started: {what}: {e}", self.label()))
         };
-        let root = self.root();
+        let root = self
+            .root()
+            .map_err(|e| io("its folder", std::io::Error::other(e)))?;
         // The conversation's home and folder stay between turns (so the CLI's own session resumes); only its login is linked in.
         let base = root
             .join("conv")
@@ -764,9 +767,9 @@ impl CliDriver {
                     .command
                     .clone()
                     .unwrap_or_else(|| "opencode".into());
-                let root = self.root();
+                let root = self.root().ok();
                 let plan = tokio::task::spawn_blocking(move || {
-                    let (env, cwd) = opencode_isolated(&root).ok()?;
+                    let (env, cwd) = opencode_isolated(&root?).ok()?;
                     super::resolve::opencode_plan(Path::new(&program), &env, &cwd)
                 })
                 .await
@@ -895,7 +898,9 @@ impl crate::agent::CliHandle for CliDriver {
         CliDriver::run(self, run).await
     }
     fn forget(&self, conversation: &str) {
-        forget_conversation(conversation, &self.root());
+        if let Ok(root) = self.root() {
+            forget_conversation(conversation, &root);
+        }
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self

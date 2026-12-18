@@ -312,9 +312,10 @@ impl Worker {
             Action::Stop => self.stop(),
             Action::DismissError | Action::Quit => {}
             Action::OpenLogFolder => {
-                let dir = applog::log_dir(&opts);
-                let _ = std::fs::create_dir_all(&dir);
-                open_folder(&dir);
+                if let Some(dir) = applog::log_dir(&opts) {
+                    let _ = std::fs::create_dir_all(&dir);
+                    open_folder(&dir);
+                }
             }
             Action::ChooseModel(name) => {
                 let src: Rc<dyn DetectionSource> = Rc::new(self.catalog.borrow().clone());
@@ -441,32 +442,36 @@ impl Worker {
                 self.push_overview();
             }
             Action::InstallMod => {
-                let dir = modinstall::mods_dir();
-                let r = modinstall::install(&dir).map(|i| {
-                    let warn = if modinstall::factorio_running() {
-                        " Factorio is running: it keeps the old mod until restarted."
-                    } else {
-                        ""
-                    };
-                    format!(
-                        "Mod {} installed ({}). Restart Factorio to load it.{warn}",
-                        engineer_core::VERSION,
-                        i.target.display()
-                    )
-                });
+                let r = modinstall::mods_dir()
+                    .and_then(|dir| modinstall::install(&dir))
+                    .map(|i| {
+                        let warn = if modinstall::factorio_running() {
+                            " Factorio is running: it keeps the old mod until restarted."
+                        } else {
+                            ""
+                        };
+                        format!(
+                            "Mod {} installed ({}). Restart Factorio to load it.{warn}",
+                            engineer_core::VERSION,
+                            i.target.display()
+                        )
+                    });
                 self.notice(r);
                 self.push_mod();
             }
             Action::SaveModZip => {
                 let dir = modinstall::downloads_dir();
-                let r = modinstall::write_zip(&dir).map(|p| {
-                    format!(
-                        "Saved {}: send it to anyone joining your game.",
-                        p.display()
-                    )
-                });
-                if r.is_ok() {
-                    open_folder(&dir);
+                let r = dir
+                    .clone()
+                    .and_then(|dir| modinstall::write_zip(&dir))
+                    .map(|p| {
+                        format!(
+                            "Saved {}: send it to anyone joining your game.",
+                            p.display()
+                        )
+                    });
+                if let (true, Ok(dir)) = (r.is_ok(), &dir) {
+                    open_folder(dir);
                 }
                 self.notice(r);
             }
@@ -645,7 +650,9 @@ impl Worker {
 
     /// The mod in the mods folder, for Settings and the Status warning.
     fn push_mod(&self) {
-        self.send(Update::Mod(modinstall::status(&modinstall::mods_dir())));
+        if let Ok(dir) = modinstall::mods_dir() {
+            self.send(Update::Mod(modinstall::status(&dir)));
+        }
     }
 
     /// What the updater knows, for Settings.

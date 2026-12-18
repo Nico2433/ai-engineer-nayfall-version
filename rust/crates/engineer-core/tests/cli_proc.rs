@@ -4,6 +4,7 @@
 mod common;
 use common::TempDir;
 use engineer_core::cli::proc::*;
+use engineer_core::fsx::{ensure_private_dir, pid_alive as alive, verify_private_dir};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};

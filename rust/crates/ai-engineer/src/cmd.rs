@@ -78,7 +78,7 @@ pub(crate) fn need_config(opts: &ConfigOptions) -> Result<Config, String> {
     load_plain(opts)?.ok_or_else(|| {
         format!(
             "No settings in {}. Run ai-engineer once in a terminal (or with --setup) first.",
-            config_path(opts).display()
+            config_path_text(opts)
         )
     })
 }
@@ -106,7 +106,7 @@ fn status(opts: &ConfigOptions, json_out: bool, port: u16) -> Out {
         Ok(c) => c,
         Err(e) => return fail(e),
     };
-    let path = config_path(opts).display().to_string();
+    let path = config_path_text(opts);
     let Some(config) = config else {
         let v = json!({"version": engineer_core::VERSION, "configured": false, "configPath": path, "running": running});
         return ok(if json_out {
@@ -265,7 +265,7 @@ async fn rcon_check(opts: &ConfigOptions) -> Out {
         ..opts.clone()
     }) {
         Ok(Some(c)) => c,
-        Ok(None) => return fail(format!("No settings in {}.", config_path(opts).display())),
+        Ok(None) => return fail(format!("No settings in {}.", config_path_text(opts))),
         Err(e) => return fail(e.to_string()),
     };
     if let Err(e) = ensure_usable_slots(&mut config, opts) {
@@ -351,7 +351,7 @@ pub async fn run_with(
     match words.as_slice() {
         ["status"] => status(opts, false, hooks.port),
         ["status", "--json"] => status(opts, true, hooks.port),
-        ["config", "path"] => ok(config_path(opts).display().to_string()),
+        ["config", "path"] => ok(config_path_text(opts)),
         ["model", rest @ ..] => model(rest, opts).await,
         ["key", rest @ ..] => key(rest, opts, read_secret),
         ["rcon", "check"] => rcon_check(opts).await,

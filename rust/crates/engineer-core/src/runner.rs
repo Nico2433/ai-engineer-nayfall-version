@@ -290,9 +290,11 @@ impl StateStore for FileStore {
         (state["after"].is_number() && state["autoTurns"].is_number()).then_some(state)
     }
     fn save(&self, state: &Value) -> Result<(), String> {
-        let tmp = format!("{}.tmp", self.0.display());
-        std::fs::write(&tmp, js::stringify(state)).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.0).map_err(|e| e.to_string())
+        crate::fsx::write_atomic(
+            &self.0,
+            js::stringify(state).as_bytes(),
+            crate::fsx::Mode::Private,
+        )
     }
 }
 

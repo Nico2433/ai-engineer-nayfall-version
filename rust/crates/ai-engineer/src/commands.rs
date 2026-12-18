@@ -123,7 +123,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     let Some(config) = load_plain(opts)? else {
         return Ok(Overview {
             configured: false,
-            config_path: config_path(opts),
+            config_path: config_path(opts)?,
             needs_setup: true,
             active_profile: String::new(),
             active_provider_id: String::new(),
@@ -223,7 +223,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     }
     Ok(Overview {
         configured: true,
-        config_path: config_path(opts),
+        config_path: config_path(opts)?,
         needs_setup,
         active_profile: active,
         active_provider_id: current.map(|c| c.provider.clone()).unwrap_or_default(),

@@ -1,6 +1,5 @@
-//! Settings and persistence: config.json (no secrets), the credentials it binds, and their migration. Port of
-//! app/src/config.ts with the same data folder, file names, appId, binding generations and variables, so the Bun
-//! app and this one read each other's files.
+//! Settings and persistence: config.json (no secrets), the credentials it binds, and their migration. The data folder,
+//! file names, appId, binding generations and variables are the format older versions of the app wrote, so their files load.
 use crate::credentials::{
     Credentials, CredentialsOptions, Env, FilePut, From as Src, NO_KEYRING, PutResult, SLOTS, Slot,
     WriteOptions, credential_name, new_generation, write_private,
@@ -341,44 +340,7 @@ pub struct Config {
 // ---------------------------------------------------------------------------------------------------------------------
 // Paths
 
-pub fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-}
-
-fn base_dir() -> PathBuf {
-    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    if let Some(home) = var("AI_ENGINEER_HOME") {
-        return home.into();
-    }
-    if cfg!(windows) {
-        var("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home_dir().join("AppData").join("Roaming"))
-            .join("ai-engineer")
-    } else if cfg!(target_os = "macos") {
-        home_dir()
-            .join("Library")
-            .join("Application Support")
-            .join("ai-engineer")
-    } else {
-        var("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home_dir().join(".config"))
-            .join("ai-engineer")
-    }
-}
-
-/// Per-user data folder: config, conversations. Created unless `create` is false.
-pub fn data_dir(create: bool) -> PathBuf {
-    let base = base_dir();
-    if create {
-        let _ = std::fs::create_dir_all(&base);
-    }
-    base
-}
+pub use crate::paths::{data_dir, home_dir};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Errors and options
@@ -446,19 +408,20 @@ pub struct ConfigOptions {
 }
 
 impl ConfigOptions {
-    pub fn dir(&self, create: bool) -> PathBuf {
+    /// The data folder (`create`: made private if missing), or why it can't be worked out.
+    pub fn dir(&self, create: bool) -> Result<PathBuf, String> {
         match &self.data_dir {
             Some(d) => {
                 if create {
                     let _ = std::fs::create_dir_all(d);
                 }
-                d.clone()
+                Ok(d.clone())
             }
             None => data_dir(create),
         }
     }
-    pub fn config_file(&self, create: bool) -> PathBuf {
-        self.dir(create).join("config.json")
+    pub fn config_file(&self, create: bool) -> Result<PathBuf, String> {
+        Ok(self.dir(create)?.join("config.json"))
     }
     pub fn env(&self) -> Env {
         self.env.clone().unwrap_or_else(Env::process)
@@ -472,20 +435,20 @@ impl ConfigOptions {
     pub fn is_windows(&self) -> bool {
         self.write.is_windows()
     }
-    pub fn credentials(&self) -> Credentials {
+    pub fn credentials(&self) -> Result<Credentials, String> {
         let env = self.env();
         let store: Arc<dyn SecretStore> = match &self.store {
             Some(s) => s.clone(),
             None if env.get(NO_KEYRING) == Some("1") => Arc::new(NoStore),
             None => Arc::from(os_store(crate::credentials::SERVICE)),
         };
-        Credentials::new(CredentialsOptions {
+        Ok(Credentials::new(CredentialsOptions {
             store,
-            dir: self.dir(!self.read_only),
+            dir: self.dir(!self.read_only)?,
             env,
             timeout: self.timeout,
             write: self.write.clone(),
-        })
+        }))
     }
 }
 
@@ -1103,13 +1066,19 @@ fn resolve_slot(
 
 /// Reads one more credential when it's needed (an inactive backend, at a switch or in setup).
 pub fn resolve_credential(config: &Config, slot: Slot, options: &ConfigOptions) -> Found {
-    resolve_slot(&options.credentials(), config, slot, options)
+    match options.credentials() {
+        Ok(creds) => resolve_slot(&creds, config, slot, options),
+        Err(e) => Found {
+            value: None,
+            missing: Some(e),
+        },
+    }
 }
 
 /// Makes sure the active backend's key and the RCON password are there before the app starts. Errors when one the
 /// settings expect can't be read, or a required one is missing.
 pub fn ensure_usable(config: &mut Config, options: &ConfigOptions) -> Result<(), ConfigError> {
-    let creds = options.credentials();
+    let creds = options.credentials().map_err(ConfigError::Invalid)?;
     for slot in wanted_slots(config) {
         if secret_of(config, slot).is_some() {
             continue;
@@ -1185,6 +1154,9 @@ fn migrate(
     raw_cli: Option<&Value>,
     options: &ConfigOptions,
 ) {
+    let Ok(file) = options.config_file(true) else {
+        return;
+    };
     let legacy: Vec<Slot> = SLOTS
         .into_iter()
         .filter(|s| secret_of(config, *s).is_some())
@@ -1315,7 +1287,7 @@ fn migrate(
             );
         }
     };
-    if let Err(error) = write_private(&options.config_file(true), &text, &options.write) {
+    if let Err(error) = write_private(&file, &text, &options.write) {
         if !error.renamed {
             return keep(
                 &format!("Couldn't rewrite config.json without its credentials ({error})."),
@@ -1331,7 +1303,9 @@ fn migrate(
 /// older file's plaintext credentials first. `Ok(None)` when setup is needed; an error when a credential the settings
 /// say exists can't be read (never treated as "no key").
 pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigError> {
-    let path = options.config_file(!options.read_only);
+    let path = options
+        .config_file(!options.read_only)
+        .map_err(ConfigError::Invalid)?;
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(None);
     };
@@ -1361,7 +1335,7 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
     if wanted.contains(&Slot::Rcon) && parsed.config.rcon.is_none() {
         return Ok(None);
     }
-    let creds = options.credentials();
+    let creds = options.credentials().map_err(ConfigError::Invalid)?;
 
     // Plaintext credentials an older version left: used as they are this time, moved out of the file.
     let mut values: HashMap<Slot, Option<String>> = HashMap::new();
@@ -1480,7 +1454,8 @@ pub struct SaveOptions<'a> {
 /// `ConfigError::Save`: the old settings and credentials are untouched.
 pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(), ConfigError> {
     let o = &options.config;
-    let creds = o.credentials();
+    let creds = o.credentials().map_err(ConfigError::Save)?;
+    let file = o.config_file(true).map_err(ConfigError::Save)?;
     let previous = options.previous.as_ref();
     let mut bindings: IndexMap<Slot, Binding> = config.credentials.clone().unwrap_or_default();
     let mut staged: Vec<String> = vec![];
@@ -1503,7 +1478,7 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
     // Plaintext credentials still in config.json and not changed now: not stored anywhere else, so they stay.
     let mut plain: HashMap<Slot, String> = HashMap::new();
     let mut on_disk: Option<Parsed> = None;
-    match std::fs::read_to_string(o.config_file(false)) {
+    match std::fs::read_to_string(&file) {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
             Err(_) => {
                 return Err(fail(
@@ -1740,7 +1715,7 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
             ));
         }
     };
-    if let Err(error) = write_private(&o.config_file(true), &text, &o.write) {
+    if let Err(error) = write_private(&file, &text, &o.write) {
         if !error.renamed {
             return Err(fail(
                 format!("config.json couldn't be written ({error})"),
@@ -1784,8 +1759,16 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
     Ok(())
 }
 
-pub fn config_path(options: &ConfigOptions) -> PathBuf {
+pub fn config_path(options: &ConfigOptions) -> Result<PathBuf, String> {
     options.config_file(false)
+}
+
+/// The settings file's path for a message: the path, or why it can't be worked out.
+pub fn config_path_text(options: &ConfigOptions) -> String {
+    match config_path(options) {
+        Ok(p) => p.display().to_string(),
+        Err(e) => e,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

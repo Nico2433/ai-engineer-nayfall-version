@@ -9,30 +9,33 @@ pub const MAX_BYTES: u64 = 1024 * 1024;
 /// A line that starts a run: the activity of the latest run is what follows the last one.
 pub const SESSION_MARK: &str = "=== session start ===";
 
-pub fn log_dir(options: &ConfigOptions) -> PathBuf {
-    options.dir(false).join("logs")
+pub fn log_dir(options: &ConfigOptions) -> Option<PathBuf> {
+    options.dir(false).ok().map(|d| d.join("logs"))
 }
 
-pub fn log_path(options: &ConfigOptions) -> PathBuf {
-    log_dir(options).join("ai-engineer.log")
+pub fn log_path(options: &ConfigOptions) -> Option<PathBuf> {
+    log_dir(options).map(|d| d.join("ai-engineer.log"))
 }
 
-/// Appends a line (best effort: a log that can't be written never stops the app).
+/// Appends a line (best effort: a log that can't be written never stops the app). Bearer values and key shapes are
+/// scrubbed first: the log's promise that no line holds a secret doesn't rest on every caller.
 pub fn append(options: &ConfigOptions, line: &str) {
-    let dir = log_dir(options);
-    if crate::cli::proc::make_private(&dir).is_err() {
+    let Some(dir) = log_dir(options) else {
+        return;
+    };
+    if crate::fsx::create_private_dir(&dir).is_err() {
         return;
     }
-    let path = log_path(options);
+    let path = dir.join("ai-engineer.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() >= MAX_BYTES) {
         let _ = std::fs::rename(&path, dir.join("ai-engineer.log.1"));
     }
-    let mut open = std::fs::OpenOptions::new();
-    open.create(true).append(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-    if let Ok(mut f) = open.open(&path) {
-        let _ = writeln!(f, "{}", line.replace(['\r', '\n'], " "));
+    if let Ok(mut f) = crate::fsx::open_append_private(&path) {
+        let _ = writeln!(
+            f,
+            "{}",
+            crate::secret::redact_secrets(line).replace(['\r', '\n'], " ")
+        );
     }
 }
 
@@ -40,7 +43,7 @@ pub fn session_start(options: &ConfigOptions) {
     append(options, SESSION_MARK);
 }
 
-fn lines_of(path: &PathBuf) -> Vec<String> {
+fn lines_of(path: &std::path::Path) -> Vec<String> {
     std::fs::read_to_string(path)
         .map(|t| t.lines().map(String::from).collect())
         .unwrap_or_default()
@@ -48,15 +51,18 @@ fn lines_of(path: &PathBuf) -> Vec<String> {
 
 /// The last `n` lines (the rotated file fills in when the current one is short).
 pub fn tail(options: &ConfigOptions, n: usize) -> Vec<String> {
-    let mut lines = lines_of(&log_dir(options).join("ai-engineer.log.1"));
-    lines.extend(lines_of(&log_path(options)));
+    let Some(dir) = log_dir(options) else {
+        return vec![];
+    };
+    let mut lines = lines_of(&dir.join("ai-engineer.log.1"));
+    lines.extend(lines_of(&dir.join("ai-engineer.log")));
     let from = lines.len().saturating_sub(n);
     lines.split_off(from)
 }
 
 /// What happened since the latest run started, the last `n` lines of it (the marker itself isn't one).
 pub fn activity(options: &ConfigOptions, n: usize) -> Vec<String> {
-    let lines = lines_of(&log_path(options));
+    let lines = log_path(options).map(|p| lines_of(&p)).unwrap_or_default();
     let start = lines
         .iter()
         .rposition(|l| l == SESSION_MARK)

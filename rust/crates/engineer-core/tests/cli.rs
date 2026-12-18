@@ -15,6 +15,7 @@ use engineer_core::cli::mcp::{McpResult, McpServer, Tools};
 use engineer_core::cli::proc::*;
 use engineer_core::cli::resolve::*;
 use engineer_core::config::CliKind;
+use engineer_core::fsx::pid_alive as alive;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -743,6 +744,7 @@ async fn a_runs_home_is_private_the_clis_home_and_xdg_variables_point_into_it_wi
 #[test]
 fn redact_tokens_bearer_values_and_the_owners_home_are_removed_and_the_text_is_bounded() {
     let home = engineer_core::config::home_dir()
+        .unwrap()
         .to_string_lossy()
         .into_owned();
     let out = redact(

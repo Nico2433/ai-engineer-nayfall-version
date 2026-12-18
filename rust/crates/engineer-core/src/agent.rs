@@ -1708,10 +1708,11 @@ impl Agent {
             // The CLIs' own sessions, with their private homes, go with the conversation.
             match &s.cli {
                 Some(cli) => cli.forget(&self.key),
-                None if !s.cli_sessions.is_empty() => crate::cli::driver::forget_conversation(
-                    &self.key,
-                    &crate::cli::driver::cli_root(),
-                ),
+                None if !s.cli_sessions.is_empty() => {
+                    if let Ok(root) = crate::cli::driver::cli_root() {
+                        crate::cli::driver::forget_conversation(&self.key, &root);
+                    }
+                }
                 None => {}
             }
             s.cli_sessions.clear();
@@ -1844,8 +1845,11 @@ impl Agent {
     fn write_hand_off(&self, old: &[Value]) -> Result<(), String> {
         let name = self.file.display().to_string();
         let prev = format!("{}.prev.json", name.strip_suffix(".json").unwrap_or(&name));
-        std::fs::write(&prev, js::stringify(&Value::Array(old.to_vec())))
-            .map_err(|e| e.to_string())?;
+        crate::fsx::write_atomic(
+            std::path::Path::new(&prev),
+            js::stringify(&Value::Array(old.to_vec())).as_bytes(),
+            crate::fsx::Mode::Private,
+        )?;
         self.save()
     }
 
@@ -3104,9 +3108,7 @@ impl Agent {
         }
         let text = js::stringify(&Value::Object(saved));
         drop(s);
-        let tmp = PathBuf::from(format!("{}.tmp", self.file.display()));
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.file).map_err(|e| e.to_string())
+        crate::fsx::write_atomic(&self.file, text.as_bytes(), crate::fsx::Mode::Private)
     }
 
     fn offered_for(&self, s: &State) -> Catalog {

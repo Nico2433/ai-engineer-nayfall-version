@@ -5,7 +5,7 @@
 use crate::supervisor::{Env, SharedSwitcher, Supervisor, Who};
 use engineer_core::agent::Agent;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
-use engineer_core::config::{Config, ConfigOptions, config_path, data_dir};
+use engineer_core::config::{Config, ConfigOptions, config_path_text, data_dir};
 use engineer_core::detect::{DetectionSource, ModelCatalog};
 use engineer_core::game::{Bridge, RconGame, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
@@ -315,12 +315,12 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     });
     // The tools come from the mod, so the model sees exactly what this mod version can do.
     let catalog = engineer_core::tools::Catalog::new(&game.tools().await?);
-    let conversations = data_dir(true).join("conversations");
+    let conversations = data_dir(true)?.join("conversations");
     let backend = shell.backend.borrow().clone();
     let me = shell.clone();
     let inner: Rc<dyn ProfileSwitcher> = Rc::new(ProfileSwitch {
         profiles: shell.profiles.clone(),
-        settings_path: config_path(options).display().to_string(),
+        settings_path: config_path_text(options),
         // (Warming is the supervisor's: each host owns its warm-up.)
         after: Box::new(|_, _| {}),
         committed: Box::new(move |b| *me.backend.borrow_mut() = b.clone()), // a reconnect keeps it
@@ -336,7 +336,7 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
         on_status: Some(Rc::new(|s: &str| emit(Event::Doing(s.to_string())))),
         on_engineers: Some(Rc::new(|rows| emit(Event::Engineers(rows)))),
         warm: Some(Rc::new(|agent: &Rc<Agent>| Shell::warm(agent))),
-        settings_path: config_path(options).display().to_string(),
+        settings_path: config_path_text(options),
     };
     let bridge: Rc<dyn Bridge> = Rc::new(game.clone());
     let supervisor = Supervisor::new(bridge, env, switcher);
