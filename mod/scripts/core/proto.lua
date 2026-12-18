@@ -1,4 +1,6 @@
 -- Prototype and entity reads: recipe categories, entity status names, drill targets (split from util.lua).
+local sorted = require("scripts.core.sorted")
+
 local M = {}
 
 -- A recipe's crafting category (a recipe or its prototype). Factorio 2.1 gives recipes a list of them
@@ -60,6 +62,20 @@ function M.settled(entity, surface, force, proto_name, position)
   local ok, kind = pcall(function() return prototypes.entity[proto_name].type end)
   if not ok then return nil end
   return surface.find_entities_filtered{position = position, radius = 2, force = force, type = kind}[1]
+end
+
+-- The tiles holding each fluid (tile.fluid.name -> {tile names}), tile names sorted.
+function M.fluid_tiles()
+  local out = {}
+  for _, name in ipairs(sorted.keys(prototypes.tile)) do
+    local f = prototypes.tile[name].fluid
+    if f then
+      local list = out[f.name] or {}
+      list[#list + 1] = name
+      out[f.name] = list
+    end
+  end
+  return out
 end
 
 return M

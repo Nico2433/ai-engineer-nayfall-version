@@ -5,6 +5,8 @@
 -- Module state: `P`, lookup tables built once per load from prototypes only, in sorted name order (the
 -- stated exception to "no state outside storage", like reach.lua's).
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
+local core_proto = require("scripts.core.proto")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -20,12 +22,7 @@ local function get(object, key)
 end
 M.get = get
 
-local function sorted_keys(t)
-  local out = {}
-  for k in pairs(t) do out[#out + 1] = k end
-  table.sort(out)
-  return out
-end
+local sorted_keys = sorted.keys
 
 -- natural: minable entities with map generation, {name, type, gives ("f:" fluids), items, category,
 -- needs_fluid, hand}; minable: the same for every minable natural entity, with map generation or not
@@ -58,14 +55,7 @@ function M.protos()
       if get(proto, "autoplace_specification") then P.natural[#P.natural + 1] = entry end
     end
   end
-  for _, name in ipairs(sorted_keys(prototypes.tile)) do
-    local f = prototypes.tile[name].fluid
-    if f then
-      local list = P.fluid_tiles[f.name] or {}
-      list[#list + 1] = name
-      P.fluid_tiles[f.name] = list
-    end
-  end
+  P.fluid_tiles = core_proto.fluid_tiles()
   return P
 end
 

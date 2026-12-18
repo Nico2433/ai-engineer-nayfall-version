@@ -5,6 +5,7 @@
 -- pathfinder gave for the vehicle's own collision box); a spidertron walks by itself with `autopilot_destination` and needs no path.
 -- Trains are not covered. Fuel and ammo are put in by hand from what the engineer carries.
 local util = require("scripts.core.util")
+local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local danger = require("scripts.combat.danger")
@@ -478,8 +479,7 @@ function M.drive(rec, args)
   if args.leave and args.x == nil and args.y == nil then return M.leave_now(rec) end
   -- A vehicle named and no place: get in.
   if args.x == nil and args.y == nil and not args.leave then
-    local copy = {}
-    for k, x in pairs(args) do copy[k] = x end
+    local copy = copies.shallow(args)
     copy.enter = true
     return jobs.start(rec, "drive", copy)
   end

@@ -8,6 +8,7 @@
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
 local util = require("scripts.core.util")
+local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local layout = require("scripts.core.layout")
 local reach = require("scripts.knowledge.reach")
@@ -774,8 +775,7 @@ function M.goal_step(rec, w, goal, h, goals)
     goals.block(rec, goal, "NEEDS_RECYCLER", want .. " no longer comes out of a recycler I can run here" .. (route and route.blocker and (": " .. route.blocker) or ""))
     return nil
   end
-  local step = {}
-  for k, v in pairs(route) do step[k] = v end
+  local step = copies.shallow(route)
   step.chest = R.chest
   if R.sort then
     local acc = e.force.recipes.accumulator

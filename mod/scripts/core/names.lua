@@ -95,4 +95,14 @@ function M.per_s_down(per_minute)
 end
 function M.rate_text_down(per_minute) return M.per_s_down(per_minute) .. "/s" end
 
+-- The names in an item/fluid/tech list entry: a name, a prototype or {name = ...}, or a list of those (or of {name, amount}).
+function M.names_of(x)
+  if type(x) == "string" then return {x} end
+  if type(x) ~= "table" then return {} end
+  if x.name then return {x.name} end
+  local out = {}
+  for _, v in ipairs(x) do out[#out + 1] = type(v) == "table" and (v.name or v[1]) or v end
+  return out
+end
+
 return M

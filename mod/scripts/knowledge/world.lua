@@ -13,6 +13,9 @@
 --   gives), imports, research by doing. `status` is made from these.
 -- Every list is sorted and capped by count (no time cut-offs), so the same game gives the same text.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
+local core_names = require("scripts.core.names")
+local core_proto = require("scripts.core.proto")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -40,12 +43,7 @@ local function get(object, key)
   if ok then return value end
 end
 
-local function sorted_keys(t)
-  local out = {}
-  for k in pairs(t) do out[#out + 1] = k end
-  table.sort(out)
-  return out
-end
+local sorted_keys = sorted.keys
 
 local function cap(list, n)
   local out = {}
@@ -55,14 +53,7 @@ end
 
 local function plain(key) return key:sub(1, 2) == "f:" and key:sub(3) or key end
 
-local function names_of(x)
-  if type(x) == "string" then return {x} end
-  if type(x) ~= "table" then return {} end
-  if x.name then return {x.name} end
-  local out = {}
-  for _, v in ipairs(x) do out[#out + 1] = type(v) == "table" and (v.name or v[1]) or v end
-  return out
-end
+local names_of = core_names.names_of
 
 -- Prototype-only lookups, built once per load in sorted order (the stated exception to "no state outside
 -- storage", like reach.lua's): machine items by kind, fluid tiles by fluid, natural entities
@@ -81,14 +72,7 @@ local function protos()
       end
     end
   end
-  for _, name in ipairs(sorted_keys(prototypes.tile)) do
-    local f = prototypes.tile[name].fluid
-    if f then
-      local list = P.fluid_tiles[f.name] or {}
-      list[#list + 1] = name
-      P.fluid_tiles[f.name] = list
-    end
-  end
+  P.fluid_tiles = core_proto.fluid_tiles()
   P.natural = imports.protos().natural
   -- For the source summary: made[item] (a usable recipe that isn't recycling makes it), recycles[item] (a
   -- visible recycling recipe takes it), plants (plant entities grown from a seed item), linked[location] (the

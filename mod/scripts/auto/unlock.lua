@@ -9,6 +9,7 @@
 -- (triggers.built, from jobs' place). So each kind is credited once. Codes add NO_INGREDIENT (an ingredient this
 -- surface can't give now).
 local util = require("scripts.core.util")
+local core_names = require("scripts.core.names")
 local plan = require("scripts.knowledge.plan")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
@@ -18,14 +19,7 @@ local reach = require("scripts.knowledge.reach")
 local fluid_line = require("scripts.production.fluid_line")
 local M = {}
 
-local function names_of(x)
-  if type(x) == "string" then return {x} end
-  if type(x) ~= "table" then return {} end
-  if x.name then return {x.name} end
-  local out = {}
-  for _, v in ipairs(x) do out[#out + 1] = type(v) == "table" and (v.name or v[1]) or v end
-  return out
-end
+local names_of = core_names.names_of
 
 -- Whether the character mines `proto` by hand (sources.lua's rule): minable, no fluid, a resource only of
 -- its own categories.

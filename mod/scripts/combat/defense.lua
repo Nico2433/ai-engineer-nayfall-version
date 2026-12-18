@@ -5,6 +5,7 @@
 -- (a job), ammo is carried into turrets by it (from its inventory, its own chests, or magazines it crafts) while it is idle;
 -- nothing feeds a turret by belt or inserter, so a turret the engineer can't reach or has no ammo for runs dry.
 local util = require("scripts.core.util")
+local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
@@ -2756,8 +2757,7 @@ function M.fortify_tool(rec, args)
     x, y = at.x, at.y
   end
   if type(x) ~= "number" or type(y) ~= "number" then util.fail("x and y must be numbers: the center to protect") end
-  local copy = {}
-  for k, v in pairs(args) do copy[k] = v end
+  local copy = copies.shallow(args)
   copy.x, copy.y = x, y
   if args.urgent then
     copy.default_radius, copy.walls = 6, args.walls == true

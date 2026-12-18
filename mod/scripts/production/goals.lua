@@ -8,6 +8,7 @@
 -- Who a goal is for decides when it runs: the owner's goals (PLAYER) run whether keep-busy is on or off;
 -- keep-busy's own (AUTONOMOUS) only while it's on, and pause when it's turned off.
 local util = require("scripts.core.util")
+local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local plan = require("scripts.knowledge.plan")
@@ -186,8 +187,7 @@ local function imported(ctx, item, depth, best)
       blockers = {{code = "NEEDS_IMPORT", what = item, item = item, planets = planets, text = "needs " .. item}}}
   end
   if imports_below and g.native(item) then
-    local o = {}
-    for k, v in pairs(best) do o[k] = v end
+    local o = copies.shallow(best)
     o.blockers = {}
     for _, b in ipairs(best.blockers) do
       o.blockers[#o.blockers + 1] = (b.code ~= "NEEDS_IMPORT" or b.fuel) and b or {code = "NO_SOURCE", what = b.what,

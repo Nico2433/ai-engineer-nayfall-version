@@ -3,6 +3,7 @@
 local catalog = require("scripts.net.catalog")
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
+local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local danger = require("scripts.combat.danger")
@@ -1372,8 +1373,7 @@ end
 tools.place = function(rec, args)
   number_arg(args, "x"); number_arg(args, "y")
   -- (A chest near the engineer's own drill snaps onto its output only when asked for through this tool, never for a planner's own placements.)
-  local copy = {}
-  for k, v in pairs(args) do copy[k] = v end
+  local copy = copies.shallow(args)
   copy.snap = true
   return jobs.start(rec, "place", copy)
 end
@@ -1438,8 +1438,7 @@ end
 -- (A copy marked `external`: kinds.take asks a count for a chest once it knows the target.)
 local function external_take(args, where)
   check_take(args, where)
-  local copy = {}
-  for k, v in pairs(args) do copy[k] = v end
+  local copy = copies.shallow(args)
   copy.external = true
   return copy
 end
@@ -1516,8 +1515,7 @@ tools.drive = function(rec, args)
   if not known or (not going and args.leave) then return vehicle.drive(rec, args) end
   if not going then
     -- A vehicle of the owner's named and no place: get into it (walking there first when it stands away).
-    local copy = {}
-    for k, x in pairs(args) do copy[k] = x end
+    local copy = copies.shallow(args)
     copy.vehicle, copy.remembered = known.entity_name, known.id
     return vehicle.drive(rec, copy)
   end
@@ -1540,8 +1538,7 @@ tools.drive = function(rec, args)
     util.fail("Your " .. known.entity_name .. " is at " .. serpent.line(util.pos(v.position)) .. ", " .. far .. " tiles away: walk_to it first")
   end
   if e.vehicle and e.vehicle ~= v then vehicle.leave_now(rec) end
-  local copy = {}
-  for k, x in pairs(args) do copy[k] = x end
+  local copy = copies.shallow(args)
   copy.vehicle, copy.remembered = known.entity_name, known.id
   return vehicle.drive(rec, copy)
 end
@@ -1599,8 +1596,7 @@ end
 local PLACED = {walk_to = true, drive = true, fortify = true, clear = true}
 local function at_place(rec, args)
   if type(args.place) ~= "string" or args.x ~= nil or args.y ~= nil then return args end
-  local c = {}
-  for k, v in pairs(args) do c[k] = v end
+  local c = copies.shallow(args)
   local p = memory.resolve_place(rec, args.place)
   c.x, c.y, c.place = p.x, p.y, nil
   return c
@@ -1679,8 +1675,7 @@ local function dispatch(id, name, args)
   -- (The caller's tables are copied when changed, never changed.)
   local read = {}
   local function copy_of(t)
-    local c = {}
-    for k, v in pairs(t) do c[k] = v end
+    local c = copies.shallow(t)
     return c
   end
   local function natural(t, tool)

@@ -9,6 +9,7 @@
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
+local sorted = require("scripts.core.sorted")
 local M = {}
 
 M.MAX_DEPTH = 6
@@ -23,12 +24,7 @@ local function add(t, k, v)
   list[#list + 1] = v
 end
 
-local function sorted_keys(t)
-  local out = {}
-  for k in pairs(t) do out[#out + 1] = k end
-  table.sort(out)
-  return out
-end
+local sorted_keys = sorted.keys
 
 -- drills[resource category], machines[crafting category], pumps, towers: {item, entity} placed by an item
 -- (pumps also with the fluid their fluidbox is filtered to, if any; drills with `fluid_input` when they
