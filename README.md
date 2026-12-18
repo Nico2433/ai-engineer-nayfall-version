@@ -10,7 +10,7 @@ This is a fork of [jhacc/ai-engineer](https://github.com/jhacc/ai-engineer), cre
 
 This fork keeps that idea and the license, and changes most of the rest:
 
-- **The helper app is rewritten in Rust**, as a desktop window and a console program that share one core, built for Linux (AppImage and tar.gz) and Windows. The Bun/TypeScript app is gone. The mod ships inside the app, so the app installs the matching mod for you.
+- **The helper app is rewritten in Rust**, as a desktop window and a console program that share one core, built for Linux (an AppImage) and Windows. The Bun/TypeScript app is gone. The mod ships inside the app, so the app installs the matching mod for you.
 - **The logic moved into the mod.** Goals, build orders, defense and memory run in Lua from the loaded game's prototypes, recipes and tech tree. Nothing is hard-coded to vanilla Nauvis, so the engineer works on modded planets and with modded items.
 - **Planets and mod packs:** starts on Lignumis, Obsidiax, Fulgora (and Fulgora Extended), Gleba (and Gleba Reborn) are handled: farms that replant themselves, cold buildings kept warm, recyclers and sorting cells, fuel that can't be mined, items to import from other planets.
 - **Production goals with belts and fluids:** drill lines on belts, pumpjacks and fluid chains (plastic, sulfuric acid), goals that shrink to fit the space they have and say the rate they really reach.
