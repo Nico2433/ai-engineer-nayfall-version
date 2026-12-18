@@ -214,7 +214,7 @@ $real = Join-Path 'C:\Users\tester\AppData\Roaming' 'aie-test-probe\ai-engineer'
 $env:AI_ENGINEER_HOME = $real
 "=== AI_ENGINEER_HOME=$real"
 Run '--ignored --exact probe_writes_credentials_json_under_ai_engineer_home --nocapture' $probe 'engineer-core-credentials.exe'
-Run 'logs tail'
+Run '--version'
 Acls $real
 Remove-Item -Recurse -Force (Split-Path $real)
 PS
