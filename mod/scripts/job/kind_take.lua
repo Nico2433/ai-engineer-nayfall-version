@@ -1,0 +1,123 @@
+-- Job part, job kind take (items out of a machine or chest).
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local jobs_walking = require("scripts.job.jobs_walking")
+local approach = jobs_walking.approach
+local jobs_policy = require("scripts.job.jobs_policy")
+local short_note = jobs_policy.short_note
+local jobs_machines = require("scripts.job.jobs_machines")
+local keep_waiting, making, output_blocked, short_input, take_out = jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.output_blocked, jobs_machines.short_input, jobs_machines.take_out
+local jobs_chests = require("scripts.job.jobs_chests")
+local container_at = jobs_chests.container_at
+
+local P = {}
+
+-- Up to `count` of `item` off the belts in reach (a belt tile holds 8), as much as fits; with `only`, off that
+-- belt alone (a step's `belt_only`: a belt line's fuel feeder, never the belts around it).
+local function take_off_belts(e, item, count, only)
+  local inv = e.get_main_inventory()
+  local got = 0
+  for _, belt in ipairs(only and {only} or e.surface.find_entities_filtered{type = "transport-belt", position = e.position, radius = e.reach_distance - 0.5, force = e.force}) do
+    for l = 1, belt.get_max_transport_line_index() do
+      local line = belt.get_transport_line(l)
+      local n = math.min(line.get_item_count(item), count - got)
+      if n > 0 and inv.can_insert{name = item, count = n} then
+        -- (The belt's own stacks, each item's state kept; what doesn't fit stays on the belt.)
+        got = got + util.move_off_line(line, inv, item, nil, n)
+      end
+    end
+    if got >= count then break end
+  end
+  return got
+end
+
+local CHESTS = {container = true, ["logistic-container"] = true, ["linked-container"] = true, ["infinity-container"] = true,
+  ["temporary-container"] = true, ["proxy-container"] = true}
+
+local kind_take = {
+  start = function(rec, args)
+    local belt = args.item and rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, type = "transport-belt"}[1]
+    local target = belt or container_at(rec, args, true)
+    -- (A planned source by unit number: another entity put there since isn't taken from.)
+    if args.expect_unit and target.unit_number ~= args.expect_unit then
+      util.fail("The " .. target.name .. " at " .. serpent.line({args.x, args.y}) .. " isn't the one planned to take from")
+    end
+    -- (A call from outside, tools.lua: a chest is only emptied of an item when asked with all=true.)
+    if args.external and args.item and not args.count and CHESTS[target.type] then
+      -- (With the corrected call: small models resent theirs unchanged.)
+      local example = args.action and '{"action":"take","item":"%s","count":1,"x":%s,"y":%s}' or 'take{item="%s", count=1, x=%s, y=%s}'
+      util.fail("take from a chest needs count: how many " .. args.item .. " (observe shows what it holds), e.g. " ..
+        string.format(example, args.item, tostring(args.x), tostring(args.y)))
+    end
+    return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name}
+  end,
+  tick = function(rec, job)
+    local e = rec.entity
+    if not job.target.valid then util.fail("The building is gone") end
+    if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
+    if job.target.type == "transport-belt" then
+      local got = take_off_belts(e, job.item, job.count or 50, job.only and job.target)
+      -- (A feeder tile that moved on meanwhile: nothing taken, the steps go on.)
+      if got == 0 and not job.only then util.fail("No " .. job.item .. " on the belts here") end
+      return {taken = {{name = job.item, count = got}}, from = "belts"}
+    end
+    -- Asked for more than is ready: wait while the machine is still making them.
+    if job.item and job.count then
+      if keep_waiting(job, job.target, job.item, job.count) then
+        job.describe = "waiting for " .. job.item .. " from the " .. job.target.name
+        return nil
+      end
+    end
+    local wanted = {}
+    if job.item then
+      wanted[1] = {name = job.item, count = math.min(job.count or math.huge, job.target.get_item_count(job.item))}
+    else
+      local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
+      for _, stack in ipairs(output and output.get_contents() or {}) do wanted[#wanted + 1] = {name = stack.name, count = stack.count, quality = stack.quality} end
+    end
+    local taken = {}
+    for _, stack in ipairs(wanted) do
+      local kept = take_out(e, job.target, stack.name, stack.count, stack.quality)
+      if kept > 0 then taken[#taken + 1] = {name = stack.name, count = kept} end
+    end
+    if #taken == 0 then
+      local blocked = job.item and output_blocked(job.target, job.item)
+      -- (A container says what it does hold: the model looked chest after chest for an item none had.)
+      local holds = ""
+      local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
+      if output and CHESTS[job.target.type] then
+        local list = {}
+        for _, st in ipairs(output.get_contents()) do list[#list + 1] = st.name .. " x" .. st.count end
+        table.sort(list)
+        holds = #list == 0 and " (it is empty)" or (" (it holds: " .. table.concat(list, ", ", 1, math.min(#list, 12)) .. (#list > 12 and ", ..." or "") .. ")")
+      end
+      util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name .. holds ..
+        (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
+          "(take with that item's name), then it goes on")
+        or (job.item and making(job.target, job.item) and (" yet: it's still making the first one; take with a count (item " ..
+          job.item .. ", count N) waits for N"))
+        or (job.item and short_input(job.target, job.item) and ": " .. short_input(job.target, job.item) .. ", nothing is being made")
+        or ". take moves items out of a building; to put items in, use insert"))
+    end
+    local you_have = job.item and e.get_item_count(job.item) or nil
+    local blocked = job.item and output_blocked(job.target, job.item)
+    local note = job.item and short_note(taken[1].count, job.count, job.item,
+      blocked and ("its output is blocked by " .. blocked .. ": take that out too and it goes on") or
+      making(job.target, job.item) and "the rest are still being made there, but too slowly to wait for (check its fuel); take them later" or
+      job.item and short_input(job.target, job.item) or "that's all it had")
+    -- Combat gear: better armor goes on at once (not inside a steps job, which may be fetching it to give away), and `arm` is named.
+    local gear
+    for _, t in ipairs(taken) do
+      local proto = prototypes.item[t.name]
+      gear = gear or proto.type == "armor" or proto.type == "gun" or proto.place_as_equipment_result ~= nil
+    end
+    local wearing = gear and rec.job == job and engineer.wear_best and engineer.wear_best(rec) or nil
+    -- How many it holds now: a model that took 5 bricks twice told its owner it only had 5.
+    return {taken = taken, from = job.target.name, you_now_have = you_have, note = note, wearing = wearing,
+      hint = gear and "To equip yourself, call defense arm: it fits the grid and loads the guns (it also fetches the rest from this chest)." or nil}
+  end,
+}
+
+P.kind_take = kind_take
+
+return P

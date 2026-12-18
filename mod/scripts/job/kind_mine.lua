@@ -1,0 +1,164 @@
+-- Job part, job kind mine (hand-mining), with its biter/stall limits.
+local shared = require("scripts.job.jobs_shared")
+local M = shared.facade
+local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
+local engineer = require("scripts.crew.engineer")
+local sources = require("scripts.knowledge.sources")
+local imports = require("scripts.knowledge.imports")
+local jobs_walking = require("scripts.job.jobs_walking")
+local approach = jobs_walking.approach
+local jobs_find = require("scripts.job.jobs_find")
+local smelts_into = jobs_find.smelts_into
+
+local P = {}
+
+local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another target
+
+local BITER_RADIUS = 24 -- biters this close stop a mine job
+
+local ROAMING = enemies.ROAMING_TYPES
+
+-- A finished hand-mine: counted per item in the autopilot's record (`rec.auto.hand_mined`, what a recurring raw demand is made of), from the job's
+-- own result, not from what the inventory held before and after.
+local function mined_result(rec, result)
+  if result.item and (result.mined or 0) > 0 and rec.auto then
+    rec.auto.hand_mined = rec.auto.hand_mined or {}
+    rec.auto.hand_mined[result.item] = (rec.auto.hand_mined[result.item] or 0) + 1
+  end
+  return result
+end
+
+local kind_mine = {
+  start = function(rec, args)
+    local names, item = M.resolve(args.name)
+    -- (Asked for by item name: only then does the result suggest smelting it. Gold stromatolites' first drop is a
+    -- remnant smelted into peat, and a model after gold was told to make peat.)
+    local named = item ~= nil
+    -- An entity name (big-rock) counts what it drops, like an item: "mine big-rock 20" for 20 stone once
+    -- walked off to mine 20 rocks (400 stone), each further away.
+    local props = not item and prototypes.entity[names[1]].mineable_properties
+    local drop = props and props.products and props.products[1]
+    if drop and drop.type == "item" then item = drop.name end
+    -- Sources near enemy nests are left alone (found once: the search covers sources.REACH tiles around
+    -- the engineer and around home, so nests are looked for around both).
+    local surface, here = rec.entity.surface, util.pos(rec.entity.position)
+    local home = args.home or here
+    local bases = util.enemy_bases(surface, here, sources.REACH + util.NEST_CLEARANCE)
+    if util.distance(home, here) > 1 then
+      for _, b in ipairs(util.enemy_bases(surface, home, sources.REACH + util.NEST_CLEARANCE)) do bases[#bases + 1] = b end
+    end
+    local job = {names = names, item = item, named = named, wanted = args.count or 10, mined = 0, skip = {},
+      bases = bases, home = home, describe = "mining " .. args.name, arg = args.name}
+    -- `targets`: done after mining that many entities, whatever they drop (a mine trigger: drops vary, and
+    -- some, like Fulgora's vault, drop many things).
+    if args.targets then job.targets, job.wanted = true, args.targets end
+    job.start_count = item and rec.entity.get_item_count(item) or 0
+    -- Sources giving the item only now and then (peat's wood) are mined only when no sure one is in reach.
+    if item and #names > 1 then job.first, job.rest = sources.by_yield(item, names) end
+    return job
+  end,
+  tick = function(rec, job)
+    local e = rec.entity
+    -- (A target counts once gone: a mined one, or one taken by something else meanwhile, which the recheck
+    -- after the job sees.)
+    if job.direct and M.direct_tick(rec, job, job, job.start_count + job.wanted) then return nil end
+    if job.targets and job.target and not job.target.valid then job.mined, job.target = job.mined + 1, nil end
+    local progress = (not job.targets and job.item) and (e.get_item_count(job.item) - job.start_count) or job.mined
+    local mined = math.max(0, progress - (job.from_mark or 0))
+    if progress >= job.wanted then
+      engineer.halt(rec)
+      -- A small model mined 250 ore and waited for a furnace to smelt it from its inventory.
+      local plate = job.named and job.item and smelts_into(e.force, job.item)
+      return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, next = plate and ("It's in your inventory, which no furnace takes from. To get " ..
+        plate .. ", insert the " .. job.item .. " into a fueled furnace, then take the " .. plate ..
+        " out; or call give or insert with " .. plate .. " and a count, which does all of that") or nil})
+    end
+    -- Biters roaming close (not just nests): stop and go back before they kill the engineer, which
+    -- once died hand-mining a rock far from base.
+    if job.fleeing or game.tick % 30 == 0 then
+      local biter = not job.fleeing and e.surface.find_entities_filtered{position = e.position, radius = BITER_RADIUS,
+        force = "enemy", type = ROAMING, limit = 1}[1]
+      if biter then
+        job.fleeing, job.walk, job.target = util.pos(biter.position), nil, nil
+        e.mining_state = {mining = false}
+      end
+      if job.fleeing then
+        if not approach(rec, job, job.home, 3) then return nil end
+        engineer.halt(rec)
+        local function at(p) return string.format("{x = %d, y = %d}", math.floor(p.x + 0.5), math.floor(p.y + 0.5)) end
+        local why = "biters came within " .. BITER_RADIUS .. " tiles at " .. at(job.fleeing) ..
+          ", so the engineer went back to " .. at(job.home)
+        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "Stopped early: " .. why}) end
+        util.fail("Stopped mining: " .. why)
+      end
+    end
+    local target = job.target
+    if not (target and target.valid) then
+      if job.target then job.mined = job.mined + 1 end
+      -- Nests, and biters out roaming now, rule out what's near them.
+      local danger = {table.unpack(job.bases)}
+      for _, unit in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 300, force = "enemy",
+          type = ROAMING, limit = 50}) do
+        danger[#danger + 1] = {name = unit.name, position = unit.position}
+      end
+      target = nil
+      -- (Asked for by item with several kinds of source, rocks and patches: yield counts, not distance alone.)
+      local want = job.named and not job.targets and #job.names > 1 and {item = job.item, count = job.wanted - progress} or nil
+      if job.first then
+        target = M.nearest(e.surface, job.first, e.position, job.skip, nil, danger, job.home, want)
+        -- (None within reach: by-products only from now on, without these wide searches again.)
+        if not target then job.first = nil end
+      end
+      target = target or M.nearest(e.surface, job.rest or job.names, e.position, job.skip, nil, danger, job.home, want)
+      job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
+      -- Still "mining" the last target, the character can't select another (after a rock it never mines
+      -- again): let go for a tick first.
+      e.mining_state = {mining = false}
+      job.released = game.tick
+      if not target then
+        engineer.halt(rec)
+        -- (Planning remembers sources as present for a while: it looks again next time.)
+        if job.item then sources.forget(e.surface, job.item) end
+        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}) end
+        -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
+        local soon, plant = sources.grown_in(e.surface, job.names, job.home)
+        if soon then
+          local s = math.ceil(soon / 60)
+          util.fail(plant .. " near home still growing, ready in " .. s .. " s; call remind_me(seconds=" .. math.min(s + 5, 600) ..
+            ") and mine it then")
+        end
+        -- An item this planet never gives (Lignumis's iron ore): who can bring it.
+        local away = job.item and imports.away_text(e.force, e.surface, job.home, job.item, nil, job.count)
+        if away then util.fail(away) end
+        util.fail("None found within " .. sources.REACH .. " tiles" ..
+          (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or ""))
+      end
+    end
+    if not approach(rec, job, target.position, e.resource_reach_distance - 0.5) then return nil end
+    if job.released == game.tick then return nil end
+    if job.item and not e.can_insert({name = job.item}) then
+      engineer.halt(rec)
+      util.fail("Inventory full after mining " .. progress)
+    end
+    -- Select the target itself: selecting by position can pick an overlapping tree instead, and then
+    -- the character doesn't mine at all.
+    e.selected = target
+    if e.selected ~= target then e.update_selected_entity(target.position) end
+    e.mining_state = {mining = true, position = target.position}
+    -- Give up on a target that isn't being mined (e.g. something in the way), and try another.
+    local mining = e.character_mining_progress
+    if not job.stalled_since or job.progress_seen ~= progress or (job.mining_seen or 0) < mining then
+      job.progress_seen, job.mining_seen, job.stalled_since = progress, mining, game.tick
+    elseif game.tick - job.stalled_since > MINE_STALL_TICKS then
+      job.skip[target.position.x .. "," .. target.position.y] = true
+      job.target, job.walk, job.stalled_since = nil, nil, nil
+      e.mining_state = {mining = false}
+    end
+    return nil
+  end,
+}
+
+P.kind_mine = kind_mine
+
+return P

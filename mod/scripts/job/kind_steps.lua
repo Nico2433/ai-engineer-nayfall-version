@@ -1,0 +1,109 @@
+-- Job part, job kind steps (a list of steps run in turn).
+local shared = require("scripts.job.jobs_shared")
+local M = shared.facade
+local kinds = shared.kinds
+local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
+local engineer = require("scripts.crew.engineer")
+local gui = require("scripts.ui.gui")
+
+local P = {}
+
+local STEP_KINDS = {walk_to = "walk", mine = "mine", place = "place", pick_up = "pickup", insert = "insert", take = "take", give = "give"}
+M.STEP_ACTIONS = STEP_KINDS
+
+local STEP_TICKS = 3 * 60 * 60 -- a step still going after this long is stuck somewhere: end it, saying where
+
+local function step_failure(job, result)
+  local message = type(result) == "table" and result.message or tostring(result)
+  local current = job.current and job.current.describe or job.steps[math.max(job.index, 1)].action
+  local done = job.index - 1
+  util.fail("Step " .. job.index .. " of " .. #job.steps .. " failed (" .. current .. "): " .. message ..
+    (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done.") or ""))
+end
+
+-- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
+-- its reason, and so is every later step of the same `group` (a turret's ammo when the turret didn't go up). The job's
+-- result then comes from `defense_result` (set by defense.lua), so a partly done batch says exactly what was done.
+local function skip_step(job, step, result)
+  local message = type(result) == "table" and result.message or tostring(result)
+  job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
+    x = step.x, y = step.y, why = message}
+  if step.group then job.dead[step.group] = true end
+  job.current = nil
+end
+
+local kind_steps = {
+  start = function(_, args)
+    return {steps = args.steps, index = 0, results = {}, describe = args.describe or (#args.steps .. " steps"),
+      tolerant = args.tolerant or nil, defense = args.defense, skipped = args.tolerant and {} or nil,
+      dead = args.tolerant and {} or nil, done_steps = args.tolerant and {} or nil}
+  end,
+  tick = function(rec, job)
+    local e = rec.entity
+    if job.watched ~= job.index then
+      job.watched, job.watched_since = job.index, game.tick
+    elseif job.current and job.current.progress_at and game.tick - job.current.progress_at < 600 then
+      -- Waiting on a machine that keeps finishing items (40 plates take a stone furnace over 2 minutes).
+      job.watched_since = game.tick
+    elseif game.tick - job.watched_since > STEP_TICKS then
+      local walk = job.current and (job.current.gather or job.current).walk
+      step_failure(job, "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
+        (walk and (", walking to " .. serpent.line(util.pos(walk.target))) or "") ..
+        (e.crafting_queue_size > 0 and (", " .. e.crafting_queue_size .. " crafts queued") or "") .. ")")
+    end
+    if not job.current then
+      local step = job.steps[job.index + 1]
+      -- (A tolerant job passes over the steps of a group that already failed.)
+      while step and job.tolerant and step.group and job.dead[step.group] do
+        job.index = job.index + 1
+        job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
+          x = step.x, y = step.y, why = "its " .. (job.steps[step.group] and job.steps[step.group].action or "first step") .. " failed"}
+        step = job.steps[job.index + 1]
+      end
+      if not step then
+        if job.tolerant and M.defense_result then return M.defense_result(rec, job) end
+        return {steps_done = #job.steps, results = job.results}
+      end
+      -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool.
+      local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip") and step.action)
+      -- An item still being hand-crafted: wait for it instead of failing.
+      if (kind == "place" or kind == "insert" or kind == "give") and type(step.item) == "string" and prototypes.item[step.item]
+        and e.get_item_count(step.item) == 0 and e.crafting_queue_size > 0 then return nil end
+      job.index = job.index + 1
+      local ok, sub = pcall(kinds[kind].start, rec, step)
+      if not ok and type(sub) == "table" and sub.pending then error(sub, 0) end
+      if not ok and job.tolerant then skip_step(job, step, sub); return nil end
+      if not ok then step_failure(job, sub) end
+      sub.kind = kind
+      job.current = sub
+      -- A long make (give's or insert's) says how it's going in the chat window, so it doesn't look stuck.
+      local player = job.label and locate.owner_player(rec)
+      if player and player.connected then
+        gui.note(rec.id, job.label .. ": step " .. job.index .. " of " .. #job.steps .. ", " .. sub.describe)
+      end
+    end
+    local ok, result = pcall(kinds[job.current.kind].tick, rec, job.current)
+    if not ok and type(result) == "table" and result.pending then error(result, 0) end
+    if not ok and job.tolerant then
+      skip_step(job, job.steps[job.index], result)
+      engineer.halt(rec)
+      return nil
+    end
+    if not ok then step_failure(job, result) end
+    if result then
+      if job.tolerant then
+        job.done_steps[#job.done_steps + 1] = {step = job.index, result = result}
+      else
+        job.results[#job.results + 1] = result
+      end
+      job.current = nil
+      engineer.halt(rec)
+    end
+    return nil
+  end,
+}
+
+P.kind_steps = kind_steps
+
+return P

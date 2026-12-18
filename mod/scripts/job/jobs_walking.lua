@@ -1,0 +1,180 @@
+-- Job part, walking: path requests, stuck handling, approach() and the safety check for walk targets.
+local shared = require("scripts.job.jobs_shared")
+local M = shared.facade
+local util = require("scripts.core.util")
+local danger = require("scripts.combat.danger")
+
+local P = {}
+
+local STUCK_TICKS = 120   -- no movement for this long counts as stuck
+
+local REPATHS = 2         -- path requests before giving up / teleporting
+
+---------------------------------------------------------------------------
+-- Walking
+
+local function request_path(rec, walk)
+  local e = rec.entity
+  local proto = prototypes.entity.character
+  walk.path, walk.index = nil, 1
+  -- Armor that gives flight (a mech armor, with charge in its grid): a script character in it walks over water, cliffs and buildings
+  -- (tested: across a lake, where it stops at the shore without), so the route is planned with the flying collision mask.
+  local mask = proto.collision_mask
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  -- (Not again once a walk got stuck on such a path: it didn't carry it over what it planned over, a cliff line, and the ground path is the
+  -- one that can be followed.)
+  if armor and armor.valid_for_read and not walk.ground_only then
+    local ok, flies = pcall(function() return armor.prototype.provides_flight end)
+    if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then mask = proto.flying_collision_mask end
+  end
+  walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = mask,
+    start = e.position, goal = walk.target, force = e.force, radius = math.max(walk.radius - 0.5, 0.5),
+    entity_to_ignore = e, can_open_gates = true, pathfind_flags = {cache = false}}
+  storage.path_requests[walk.request] = rec
+end
+
+function M.path_finished(event)
+  local rec = storage.path_requests[event.id]
+  storage.path_requests[event.id] = nil
+  -- A steps job walks inside its current step (a give making its items first runs one), and give or insert
+  -- inside the mining they do first.
+  local active = rec and rec.job
+  if not (active and active.direct and active.direct.started) then
+    if active and active.making then active = active.making end
+    active = active and (active.current or active)
+    -- (A job driving inside another, `clear` in a car or tank, holds its walk one level further down.)
+    while active and not active.walk and (active.gather or active.current) do active = active.gather or active.current end
+  end
+  local walk = active and active.walk
+  if not (walk and walk.request == event.id) then return end
+  walk.request = nil
+  if event.path then
+    walk.path, walk.index = event.path, 1
+  elseif event.try_again_later then
+    walk.retry_at = game.tick + 30
+  elseif walk.strict then
+    -- walk_to: the pathfinder's definite "no path" fails at once (a straight leg only walked into the lava
+    -- or water until stuck, then asked again). Never a teleport onto another island: teleport-when-stuck is
+    -- for getting stuck on a route that exists. (Reachable routes of 200-900 tiles on Nauvis all got paths
+    -- in 1-74 ticks, so a long trip isn't refused for its length.)
+    walk.no_path = true
+  else
+    -- No path found: head straight there; stuck handling decides what happens next.
+    walk.path, walk.index = {{position = walk.target}}, 1
+  end
+end
+
+local function unstick(rec, walk)
+  local e = rec.entity
+  if settings.global["ai-engineer-teleport-when-stuck"].value then
+    local spot = e.surface.find_non_colliding_position("character", walk.target, walk.radius + 4, 0.5)
+    if spot then
+      e.teleport(spot)
+      e.walking_state = {walking = false}
+      return "arrived"
+    end
+  end
+  return "Stuck: couldn't walk to " .. serpent.line(util.pos(walk.target))
+end
+
+-- Advances a walk; returns "arrived", a failure reason, or nil while still walking.
+local function step_walk(rec, walk)
+  local e = rec.entity
+  if util.distance(e.position, walk.target) <= walk.radius then
+    e.walking_state = {walking = false}
+    return "arrived"
+  end
+  if walk.no_path then
+    e.walking_state = {walking = false}
+    local t = util.pos(walk.target)
+    return "No path to (" .. t.x .. "," .. t.y .. ") from here (water/lava or cliffs in the way)"
+  end
+  if not walk.path then
+    e.walking_state = {walking = false}
+    if not walk.request and game.tick >= (walk.retry_at or 0) then request_path(rec, walk) end
+    return nil
+  end
+  local waypoint = walk.path[walk.index]
+  while waypoint and util.distance(e.position, waypoint.position) < 0.6 do
+    walk.index = walk.index + 1
+    waypoint = walk.path[walk.index]
+  end
+  e.walking_state = {walking = true, direction = util.direction_to(e.position, waypoint and waypoint.position or walk.target)}
+  walk.checked = walk.checked or game.tick
+  if game.tick - walk.checked >= 30 then
+    walk.checked = game.tick
+    -- Stuck is no progress toward the waypoint, not only no movement: a character pressed against a wall slides along it, back and forth,
+    -- moving more than 0.15 each check and never arriving (a live-test run stood 532000 ticks beside a ruin that way).
+    local goal = waypoint and waypoint.position or walk.target
+    local d = util.distance(e.position, goal)
+    if walk.best_index ~= walk.index or not walk.best_d or d < walk.best_d - 0.3 then
+      walk.best_index, walk.best_d, walk.best_tick = walk.index, d, game.tick
+    end
+    if (walk.last and util.distance(walk.last, e.position) < 0.15) or game.tick - walk.best_tick >= STUCK_TICKS then
+      walk.stuck = (walk.stuck or 0) + 30
+    else
+      walk.stuck = 0
+    end
+    walk.last = {x = e.position.x, y = e.position.y}
+    -- Sooner with enemies about: standing against a cliff while they come is what killed it.
+    local limit = STUCK_TICKS
+    if walk.stuck > 0 and e.surface.count_entities_filtered{position = e.position, radius = 30, force = "enemy", type = {"unit", "spider-unit", "segmented-unit"}, limit = 1} > 0 then
+      limit = STUCK_TICKS / 4
+    end
+    if walk.stuck >= limit then
+      walk.ground_only = true
+      walk.stuck, walk.repaths, walk.best_d = 0, (walk.repaths or 0) + 1, nil
+      if walk.repaths > REPATHS then return unstick(rec, walk) end
+      walk.path = nil
+    end
+  end
+  return nil
+end
+
+-- Walk until within `radius` of `position`; true once there. Failures end the job.
+-- `strict` (walk_to): fail when the pathfinder finds no path, instead of walking straight at it.
+local function approach(rec, job, position, radius, strict)
+  local walk = job.walk
+  if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
+    walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil}
+    job.walk = walk
+  end
+  local result = step_walk(rec, walk)
+  if result == "arrived" then return true end
+  if result then util.fail(result) end
+  return false
+end
+
+-- Refuse to send the engineer next to an enemy nest or worm: it would only get killed.
+local CORPSE_NEAR = 8
+
+local function check_safe(rec, position)
+  -- Worms by their real range, spawners with their units out, roaming enemies (danger.lua); nests and worms by a flat distance blocked
+  -- a corpse 38 tiles from a quiet spawner that the owner called safe.
+  local a = danger.assess(rec.entity.surface, position)
+  if a.level == "deadly" then
+    local c = rec.corpse
+    local near = c and c.entity and c.entity.valid and c.entity.surface == rec.entity.surface and util.distance(c.entity.position, position) <= CORPSE_NEAR
+    util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")" ..
+      (near and ". That's where your corpse is: recover_corpse goes in and out for it by itself (force true if the owner asked to try)" or ""))
+  end
+end
+
+-- How close walk_to has to get: 1.5, or beside whatever solid thing covers the target. (No spot within a tile of a
+-- 3x3 building's center is free, so the pathfinder said "no path" to every such building.)
+local function walk_radius(surface, target)
+  local radius = 1.5
+  for _, other in ipairs(surface.find_entities_filtered{position = target}) do
+    if other.type ~= "character" and other.type ~= "cliff" and other.prototype.collision_mask.layers.player then
+      local box = other.bounding_box
+      radius = math.max(radius, 1.5 + math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y) / 2)
+    end
+  end
+  return radius
+end
+
+P.approach = approach
+P.check_safe = check_safe
+P.walk_radius = walk_radius
+
+return P

@@ -1,0 +1,399 @@
+-- Job part, job kind ghosts (building blueprint ghosts), preflight and results.
+local shared = require("scripts.job.jobs_shared")
+local M = shared.facade
+local kinds = shared.kinds
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local triggers = require("scripts.job.triggers")
+local compat = require("scripts.compat.loader")
+local base_supply = require("scripts.production.base_supply")
+local jobs_walking = require("scripts.job.jobs_walking")
+local approach = jobs_walking.approach
+local jobs_place_spot = require("scripts.job.jobs_place_spot")
+local clear_nature, clear_spot, in_the_way = jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.in_the_way
+local jobs_policy = require("scripts.job.jobs_policy")
+local HAND_MAX, from_patch, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.from_patch, jobs_policy.too_much_by_hand
+local jobs_supply = require("scripts.job.jobs_supply")
+local SUPPLY_SCAN_TICKS = jobs_supply.SUPPLY_SCAN_TICKS
+local jobs_own_stock = require("scripts.job.jobs_own_stock")
+local stocked = jobs_own_stock.stocked
+local jobs_making = require("scripts.job.jobs_making")
+local drill_fed, raw_for, smelted_from, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.smelted_from, jobs_making.supplied, jobs_making.wait_for_drills
+local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
+local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
+
+local P = {}
+
+-- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
+-- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil}}.
+-- `stock`: jobs' `stocked` (base_supply on): what's stocked of the items and their intermediates is used
+-- first.
+local function patch_raw(rec, need, stock)
+  local e = rec.entity
+  local out = {}
+  for item, count in pairs(need) do
+    local raw = raw_for(e, item, count, stock)
+    for name, n in pairs(raw) do
+      local recipe = smelted_from(rec, name)
+      local ore, ore_n = name, n
+      if recipe then ore, ore_n = recipe.ingredients[1].name, math.ceil(n / (recipe.prototype.main_product.amount or 1)) * recipe.ingredients[1].amount end
+      if from_patch(ore, rec) then
+        local o = out[ore] or {count = 0, plate = recipe and name or nil}
+        o.count = o.count + ore_n
+        out[ore] = o
+      end
+    end
+  end
+  return out
+end
+
+-- The ghost job's result: what was built and what was skipped, by name (and why), plus anything left.
+local function ghost_result(job, left)
+  local built, skipped, waiting = {}, {}, {}
+  for name, n in pairs(job.built) do built[#built + 1] = {name = name, count = n} end
+  table.sort(built, function(a, b) return a.name < b.name end)
+  local by = {}
+  for _, s in ipairs(job.skipped) do
+    local k = s.name .. "\0" .. s.why
+    if not by[k] then
+      by[k] = {name = s.name, count = 0, why = s.why}
+      skipped[#skipped + 1] = by[k]
+    end
+    by[k].count = by[k].count + 1
+  end
+  table.sort(skipped, function(a, b)
+    if a.name ~= b.name then return a.name < b.name end
+    return a.why < b.why
+  end)
+  for name, n in pairs(job.requests) do waiting[#waiting + 1] = {name = name, count = n} end
+  table.sort(waiting, function(a, b) return a.name < b.name end)
+  return {built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
+    items_not_delivered = #waiting > 0 and waiting or nil,
+    note = (#waiting > 0 and "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" or nil),
+    left = left, stopped = left and ("Stopped after " .. math.floor(GHOST_JOB_TICKS / 3600) .. " minutes; " .. left .. " ghosts left: call build_ghosts again for them") or nil,
+    mined_by_hand = next(job.mined) and job.mined or nil,
+    nothing_built = #built == 0 or nil}
+end
+
+-- The owner's HAND_MAX rule for a ghost job: more than that of ore, coal or stone isn't hand-mined. When the
+-- items missing for all these ghosts take more and nothing in the base makes it, the drills for it come first
+-- (wait_for_drills, as give and insert do), then the job starts again by itself.
+function M.ghost_preflight(rec, list, center, radius, name)
+  local e = rec.entity
+  local need, by_player = {}, {}
+  local buildable = 0
+  for _, g in ipairs(list) do
+    -- (Ghosts known to be refused take nothing. Only the cheap checks here, over the whole list: the rest wait their turn.
+    -- An entry with no `ghost` is a plain need.)
+    local ghost = g.ghost
+    if g.item and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost))) then
+      buildable = buildable + 1
+      if g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
+    end
+  end
+  for item, n in pairs(need) do
+    need[item] = n - e.get_item_count(item)
+    if need[item] <= 0 then need[item] = nil end
+  end
+  local starter = {}
+  -- (With base_supply on, what the engineer's own buildings and the force's production hold of the ghosts'
+  -- items and their intermediates is counted first: no drills for what's stocked.)
+  for ore, o in pairs(patch_raw(rec, need, stocked(rec))) do
+    local made = o.plate or ore
+    if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made, o.count) and drill_fed(e, made, true) == 0 then
+      starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count}
+    end
+  end
+  table.sort(starter, function(a, b) return a.ore < b.ore end)
+  if #starter > 0 then
+    local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = buildable}
+    local names = {}
+    for _, s in ipairs(starter) do names[#names + 1] = s.ore end
+    wait_for_drills(rec, "the ghosts take more " .. table.concat(names, " and ") .. " than is mined by hand (over " ..
+      HAND_MAX .. ")", starter, {kind = "ghosts", args = order})
+  end
+end
+
+local kind_ghosts = {
+  start = function(rec, args)
+    local e = rec.entity
+    local center = {x = tonumber(args.x) or e.position.x, y = tonumber(args.y) or e.position.y}
+    local radius = math.min(math.max(tonumber(args.radius) or 32, 1), 64)
+    local found = e.surface.find_entities_filtered{position = center, radius = radius, type = GHOST_TYPES, force = e.force}
+    local list = {}
+    for _, ghost in ipairs(found) do
+      local item, per = M.ghost_item(ghost)
+      if not args.name or ghost.ghost_name == args.name or item == args.name then
+        list[#list + 1] = {ghost = ghost, name = ghost.ghost_name, item = item, per = per or 1, quality = ghost.quality.name,
+          d = util.distance(center, ghost.position), x = ghost.position.x, y = ghost.position.y}
+      end
+    end
+    if #list == 0 then
+      util.fail("No ghosts" .. (args.name and (" of " .. args.name) or "") .. " of your force within " .. radius ..
+        " tiles of " .. serpent.line(util.pos(center)))
+    end
+    -- Nearest the start point first, then by name and position: the same order in every game.
+    table.sort(list, function(a, b)
+      if a.d ~= b.d then return a.d < b.d end
+      if a.name ~= b.name then return a.name < b.name end
+      if a.x ~= b.x then return a.x < b.x end
+      return a.y < b.y
+    end)
+    for _, g in ipairs(list) do g.d, g.x, g.y = nil, nil, nil end
+    -- The owner's HAND_MAX rule first (M.ghost_preflight).
+    local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
+      safe = {}, started = game.tick,
+      describe = "building " .. #list .. " ghost" .. (#list == 1 and "" or "s")}
+    if not args.drills_ready then
+      -- (With base_supply's setting on, the force's production is looked through before drills are
+      -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
+      if base_supply.on() and not base_supply.ready(rec) then
+        job.preflight = {x = center.x, y = center.y, radius = radius, name = args.name}
+      else
+        M.ghost_preflight(rec, list, center, radius, args.name)
+      end
+    end
+    return job
+  end,
+  tick = function(rec, job)
+    local e = rec.entity
+    if job.preflight then
+      local p = job.preflight
+      if base_supply.on() and not base_supply.ready(rec) and game.tick - job.started < SUPPLY_SCAN_TICKS then return nil end
+      job.preflight = nil
+      M.ghost_preflight(rec, job.todo, {x = p.x, y = p.y}, p.radius, p.name)
+    end
+    if game.tick - job.started > GHOST_JOB_TICKS then
+      job.making = nil
+      engineer.halt(rec)
+      return ghost_result(job, #job.todo - job.index + 1)
+    end
+    -- Getting an item (a job from get_items): run it to its end (GHOST_MAKING at most), then look again.
+    if job.making then
+      local g = job.todo[job.index]
+      local key = g and (g.item .. "/" .. g.quality)
+      local ok, done = pcall(kinds[job.making.kind].tick, rec, job.making)
+      if not ok then
+        if key then job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(done) == "table" and done.message or tostring(done)) end
+      elseif not done and game.tick - job.making_since > GHOST_MAKING then
+        if key then job.cant[key] = "getting " .. g.item .. " took over " .. math.floor(GHOST_MAKING / 3600) .. " minutes" end
+        done = true
+      end
+      if not ok or done then
+        job.making, job.walk = nil, nil
+        engineer.halt(rec)
+      end
+      return nil
+    end
+    if job.retry_at and game.tick < job.retry_at then return nil end
+    job.retry_at = nil
+    local function skip(g, why)
+      job.skipped[#job.skipped + 1] = {name = g.name, why = why}
+      job.index, job.walk, job.since, job.waiting_since, job.stepped, job.step_aside, job.cleared = job.index + 1, nil, nil, nil, nil, nil, nil
+      job.clear_until = nil
+    end
+    -- The next ghost to work on, checking (and skipping) a few a tick.
+    local g
+    local checks = 0
+    for _ = 1, GHOST_CHECKS do
+      checks = checks + 1
+      g = job.todo[job.index]
+      if not g then
+        engineer.halt(rec)
+        return ghost_result(job, nil)
+      end
+      if not g.ghost.valid then
+        -- (Built or removed by someone else meanwhile: nothing to report.)
+        job.index, job.walk, job.since = job.index + 1, nil, nil
+        g = nil
+      elseif not g.checked then
+        local why = ghost_refusal(rec, job, g.ghost)
+        if why then skip(g, why); g = nil else g.checked = true end
+      elseif job.cant[g.item .. "/" .. g.quality] then
+        skip(g, job.cant[g.item .. "/" .. g.quality]); g = nil
+      else
+        -- (Reservations are asked live: a goal may have been planned there since the check.)
+        local reserved = M.ghost_reserved(rec, g.ghost)
+        if reserved then skip(g, reserved.why); g = nil end
+      end
+      if g then break end
+    end
+    if not g then
+      engineer.halt(rec)
+      return nil
+    end
+    local key = g.item .. "/" .. g.quality
+    job.since = job.since or game.tick
+    if game.tick - job.since > GHOST_TICKS then
+      job.cant[key] = "took over " .. math.floor(GHOST_TICKS / 3600) .. " minutes (getting " .. g.item .. " or getting there)"
+      return nil
+    end
+    local ghost, per = g.ghost, g.per
+    local stack = {name = g.item, quality = g.quality}
+    if e.get_item_count(stack) < per then
+      if e.crafting_queue_size > 0 then return nil end -- (crafting it, or something it needs)
+      if g.quality ~= "normal" then
+        job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
+        return nil
+      end
+      -- Enough for the rest of this item's buildable ghosts (a stack at most), so a belt line isn't crafted one by one.
+      -- Resume at the next entry, even through long runs of unrelated items. This count is an estimate,
+      -- never permission to build: each future ghost gets its own live check when its turn comes.
+      local scan, stack_size = job.want_scan, prototypes.item[g.item].stack_size
+      if not scan or scan.index ~= job.index then
+        scan = {index = job.index, cursor = job.index + 1, want = per}
+        job.want_scan = scan
+      end
+      while scan.cursor <= #job.todo and scan.want < stack_size do
+        if checks >= GHOST_CHECKS then
+          engineer.halt(rec)
+          return nil
+        end
+        local o = job.todo[scan.cursor]
+        scan.cursor, checks = scan.cursor + 1, checks + 1
+        if o.item == g.item and o.quality == "normal" and o.ghost.valid and not ghost_refusal(rec, job, o.ghost) then
+          scan.want = scan.want + o.per
+        end
+      end
+      local want = math.max(per, math.min(scan.want, stack_size))
+      local have = e.get_item_count(stack)
+      job.ctx = job.ctx or {}
+      -- (With base_supply on, a building stocked in the engineer's own buildings or the force's production
+      -- is taken from there even when it can't be made here: an imported one in an output chest.)
+      -- (The engineer moved since the job began: the view of the force's production is made again, and until it's done "none
+      -- in the base" would be a guess, said to the model as "can't be made". The tick waits for it, as the preflight does.)
+      if base_supply.on() and not base_supply.ready(rec) then
+        job.scan_since = job.scan_since or game.tick
+        if game.tick - job.scan_since <= SUPPLY_SCAN_TICKS then return nil end
+      end
+      job.scan_since = nil
+      local refusal = ghost_refusal(rec, job, ghost)
+      if refusal then return skip(g, refusal) end
+      local stock = stocked(rec)
+      local why = not (stock and stock(g.item) >= per - have) and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
+      if why then
+        job.cant[key] = why
+        return nil
+      end
+      -- Plates aren't fetched while a goal saves them up to build with (cells' saving_plates), unless what's
+      -- stocked covers it.
+      local patch = patch_raw(rec, {[g.item] = want - have})
+      local plates = {}
+      for _, o in pairs(patch) do if o.plate then plates[o.plate] = true end end
+      if M.saving_plates and M.saving_plates(rec) then
+        for _, o in pairs(stock and patch_raw(rec, {[g.item] = want - have}, stock) or patch) do
+          if o.plate then
+            job.retry_at = game.tick + GHOST_RETRY
+            job.waiting_since = job.waiting_since or game.tick
+            if game.tick - job.waiting_since > GHOST_WAIT then job.cant[key] = "plates are being saved for a goal's machines" end
+            return nil
+          end
+        end
+      end
+      job.tries[key] = (job.tries[key] or 0) + 1
+      if job.tries[key] > GHOST_TRIES then
+        job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries"
+        return nil
+      end
+      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts")
+      if not ok then
+        job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(action) == "table" and action.message or tostring(action))
+        return nil
+      end
+      -- Hand-mining from an ore patch: HAND_MAX of each at most over the whole job; the base's drills
+      -- (built first when needed, see start) make the rest, so past that it waits for them.
+      if action and action.kind == "mine" and patch[action.args.name] then
+        local ore = action.args.name
+        local allowed = HAND_MAX - (job.mined[ore] or 0)
+        if allowed <= 0 then
+          action, waiting = nil, "waiting for drills to make " .. ore .. " (no more than " .. HAND_MAX .. " by hand)"
+        else
+          action.args.count = math.min(action.args.count or allowed, allowed)
+          job.mined[ore] = (job.mined[ore] or 0) + action.args.count
+        end
+      end
+      -- An errand to the force's production stops once the ghost is gone, and takes no plates while a goal
+      -- saves them (checked again on arrival).
+      if action and action.kind == "supply" then action.args.ghost, action.args.plates = g.ghost, plates end
+      if action then
+        local started, sub = pcall(kinds[action.kind].start, rec, action.args)
+        if not started then
+          job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(sub) == "table" and sub.message or tostring(sub))
+          return nil
+        end
+        sub.kind = action.kind
+        -- (A trip to collect from the engineer's own drills' chests is progress, not a failed try: the drills make it slowly, a trip at a time.)
+        if action.kind == "steps" and tostring(action.describe or ""):find("collecting ", 1, true) then job.tries[key] = job.tries[key] - 1 end
+        job.making, job.making_since, job.walk, job.waiting_since = sub, game.tick, nil, nil
+        return nil
+      end
+      -- Crafts queued (looked at next tick), or waiting on something (smelting, drills): looked at again later.
+      job.tries[key] = job.tries[key] - 1
+      if e.crafting_queue_size > 0 or e.get_item_count(stack) >= per then return nil end
+      job.retry_at = game.tick + GHOST_RETRY
+      job.waiting_since = job.waiting_since or game.tick
+      if game.tick - job.waiting_since > GHOST_WAIT then
+        job.cant[key] = waiting or ("couldn't get " .. g.item)
+      end
+      return nil
+    end
+    job.waiting_since = nil
+    local p = ghost.position
+    if job.step_aside then
+      local moved, aside = pcall(approach, rec, job, job.step_aside, 0.5)
+      if moved and not aside then return nil end
+      job.step_aside, job.walk = nil, nil
+    end
+    local ok, there = pcall(approach, rec, job, p, math.max(e.build_distance - 1, 2))
+    if not ok then return skip(g, type(there) == "table" and there.message or tostring(there)) end
+    if not there then return nil end
+    local tile = ghost.type == "tile-ghost"
+    local place = {entity = ghost.ghost_name, position = p, direction = ghost.direction}
+    if not tile then
+      -- Trees, rocks and items in the way first, like place; then out of the footprint if standing in it.
+      if job.clear_until then
+        if game.tick < job.clear_until then return nil end
+        job.clear_until = nil
+      end
+      if not job.cleared then
+        job.cleared = true
+        local n = clear_nature(e, place, rec)
+        if n > 0 then
+          job.clear_until = game.tick + 30 * n
+          return nil
+        end
+      end
+      if not job.stepped and in_the_way(e, place) then
+        job.stepped = true
+        local spot = clear_spot(e, place)
+        if spot then
+          job.step_aside, job.walk = spot, nil
+          return nil
+        end
+      end
+    end
+    local refusal = ghost_refusal(rec, job, ghost)
+    if refusal then return skip(g, refusal) end
+    local name = g.name
+    local collided, entity, proxy = ghost.revive{raise_revive = true, overflow = e.get_main_inventory()}
+    if collided == nil then return skip(g, "something is in the way") end
+    e.remove_item({name = g.item, count = per, quality = g.quality})
+    job.built[name] = (job.built[name] or 0) + 1
+    job.tries[key] = 0
+    if proxy and proxy.valid then job.requests[name] = (job.requests[name] or 0) + 1 end
+    if entity and entity.valid then
+      if entity.unit_number then
+        rec.built = rec.built or {}
+        rec.built[entity.unit_number] = entity
+      end
+      compat.built(entity)
+      triggers.built(rec, entity)
+    end
+    job.index, job.walk, job.since, job.stepped, job.step_aside, job.cleared = job.index + 1, nil, nil, nil, nil, nil
+    return nil
+  end,
+}
+
+P.kind_ghosts = kind_ghosts
+
+return P

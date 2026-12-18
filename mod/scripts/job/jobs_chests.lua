@@ -1,0 +1,288 @@
+-- Job part, chests: direct supply from a chest, chest groups, allowed chests, stock stages, the order_supply job kind.
+local shared = require("scripts.job.jobs_shared")
+local M = shared.facade
+local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
+local engineer = require("scripts.crew.engineer")
+local goals = require("scripts.production.goals")
+local base_supply = require("scripts.production.base_supply")
+local memory = require("scripts.crew.memory")
+local marks = require("scripts.crew.marks")
+local jobs_walking = require("scripts.job.jobs_walking")
+local approach = jobs_walking.approach
+local jobs_find = require("scripts.job.jobs_find")
+local entity_at = jobs_find.entity_at
+local jobs_machines = require("scripts.job.jobs_machines")
+local take_out = jobs_machines.take_out
+local jobs_supply = require("scripts.job.jobs_supply")
+local siblings, supply_done, supply_errand, supply_report = jobs_supply.siblings, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
+local jobs_own_stock = require("scripts.job.jobs_own_stock")
+local base_ready, collected, machines_with = jobs_own_stock.base_ready, jobs_own_stock.collected, jobs_own_stock.machines_with
+
+local P = {}
+
+-- `neutral`: also the map's own containers (neutral force: Obsidiax's failed engineer, crash-site chests), for
+-- take only. Never another player's force, and nothing is ever inserted into a neutral one.
+local function container_at(rec, args, neutral)
+  local target = entity_at(rec.entity.surface, {x = args.x, y = args.y}, function(entity)
+    if entity.force == rec.entity.force then return entity.get_max_inventory_index() > 0 end
+    return neutral and entity.force.name == "neutral" and (containers.is_chest(entity.type))
+  end)
+  if not target then util.fail("No building with an inventory at " .. serpent.line({args.x, args.y})) end
+  return target
+end
+
+-- One explicit pickup for this order only. A refuelling mine measures progress from
+-- its starting inventory, so a partial pickup naturally leaves only the rest to mine.
+local function direct_ok(rec, chest, destination)
+  local e = rec.entity
+  return chest and chest.valid and chest.type == "container" and chest ~= destination
+    and chest.force == e.force and chest.surface == e.surface and not siblings(rec, chest) and not goals.fuel_chest(chest)
+end
+
+-- What a marked chest can give: take_out moves normal quality only.
+local function markable(chest, item)
+  return chest.get_item_count{name = item, quality = "normal"}
+end
+
+function M.clear_direct(rec)
+  if rec.job then rec.job.direct = nil end
+  if rec.starter then rec.starter.direct = nil end
+  if rec.held_order then rec.held_order.direct = nil end
+end
+
+function M.direct_supply(rec, player, x, y, surface)
+  if player.index ~= rec.owner then return "Only the owner can direct a pickup." end
+  if not x then M.clear_direct(rec); return "Supply pickup off." end
+  local st = rec.starter
+  local job = rec.held_order or rec.job
+  local order = st and st.order or job
+  local mine = rec.job
+  mine = mine and mine.kind == "mine" and ((mine.auto and (mine.auto.held_order or mine.auto.starter_order))
+      or (not st and not rec.held_order and mine.named))
+    and not mine.targets and mine.item and mine or nil
+  if not order or ((order.kind ~= "insert" and order.kind ~= "give" or order.auto) and order ~= mine) then
+    return "No pending give, insert or counted gathering job."
+  end
+  local args = st and order.args or order
+  local holder = st or job
+  local e = rec.entity
+  if not (e and e.valid and player.force == e.force and surface == e.surface.name) then
+    return "Mark a chest on the engineer's surface and force."
+  end
+  local destination = order.kind == "insert" and job and not st and job.target or nil
+  if st and order.kind == "insert" then
+    local ok, target = pcall(container_at, rec, args)
+    if not ok then return "The insert destination is gone." end
+    destination = target
+  end
+  local chest = e.surface.find_entities_filtered{position = {x, y}, type = "container", force = e.force, limit = 1}[1]
+  if not direct_ok(rec, chest, destination) then return "Mark a plain chest, not the destination or a protected chest." end
+  if mine and markable(chest, mine.item) > 0 and mine.start_count + mine.wanted > e.get_item_count(mine.item) then
+    holder.direct = nil
+    holder, args = mine, mine
+  elseif not args.count or markable(chest, args.item) == 0 or args.count - (args.done or 0) <= e.get_item_count(args.item) then
+    return "The marked chest has nothing needed for this order."
+  elseif job and not st and job.making then
+    local making = job.making
+    if making.results[#making.results] and making.results[#making.results].given then return "Already delivered." end
+    if markable(chest, args.item) < args.count - e.get_item_count(args.item) then
+      return "A make plan is already running. Mark a chest covering the remaining order, or let the plan finish."
+    end
+  end
+  if mine and holder ~= mine then mine.direct = nil end
+  holder.direct = {chest = chest, item = args.item, destination = destination, owner = player.index}
+  return "One pickup of " .. args.item .. " from the marked chest for this order."
+end
+
+-- true while walking. Check the cheap conditions en route; recheck protections
+-- at the actual transfer. An inaccessible or emptied source never fails the order.
+function M.direct_tick(rec, job, holder, target)
+  local d, e = holder.direct, rec.entity
+  local chest = d.chest
+  local need = target - e.get_item_count(d.item)
+  -- The order this pickup serves: the starter's or the held one for their own mine, else the holder itself.
+  local auto = holder.auto
+  local pending = (auto and auto.starter_order and rec.starter) or (auto and auto.held_order and rec.held_order) or holder
+  if pending.task and M.task_running and not M.task_running(rec, pending.task) then need = 0 end
+  if need > 0 and d.owner == rec.owner and chest.valid and chest.surface == e.surface and chest.force == e.force
+      and markable(chest, d.item) > 0 then
+    if not d.started then
+      engineer.halt(rec)
+      local sub = job.making and job.making.current or job
+      job.walk, sub.walk = nil, nil
+      if sub.gather then sub.gather.walk = nil end
+      d.started = game.tick
+    end
+    local ok, arrived = pcall(approach, rec, job, chest.position, e.reach_distance - 0.5, true)
+    if ok and not arrived and game.tick - d.started < 3 * 60 * 60 then return true end
+    local destination = d.destination
+    if ok and arrived and rec.starter and rec.starter.order.kind == "insert" then
+      local found, target_entity = pcall(container_at, rec, rec.starter.order.args)
+      destination = found and target_entity or chest -- No destination: no withdrawal.
+    end
+    if ok and arrived and util.distance(e.position, chest.position) <= e.reach_distance
+        and (not destination or destination.valid) and direct_ok(rec, chest, destination)
+        and (not job.making or markable(chest, d.item) >= need) then
+      local taken = take_out(e, chest, d.item, math.min(need, markable(chest, d.item)), "normal")
+      local mine = job.kind == "mine" and job or job.gather
+      if mine and taken > 0 then mine.from_mark = (mine.from_mark or 0) + taken end
+    end
+  end
+  holder.direct, job.walk = nil, nil
+  engineer.halt(rec)
+  return false
+end
+
+-- Don't discard a partial nested make, or interrupt a queued craft. A full
+-- pickup can replace its remaining steps before their final handover.
+function M.order_pickup(rec, job)
+  if job.making and rec.entity.crafting_queue_size > 0 then
+    engineer.halt(rec) -- (nothing steers it this tick: it would walk on)
+    return true
+  end
+  local remaining = job.count - (job.done or 0)
+  if M.direct_tick(rec, job, job, remaining) then return true end
+  if rec.entity.get_item_count(job.item) >= remaining then
+    job.making, job.gather, job.collect, job.stock = nil, nil, nil, nil
+  end
+  return false
+end
+
+local kind_order_supply = {
+  start = function() return {describe = "collecting from the marked chest for your order"} end,
+  tick = function(rec, job)
+    local st = rec.starter
+    if st and st.direct and not M.direct_tick(rec, job, st, st.order.args.count) then
+      st.supplied = rec.entity.get_item_count(st.order.args.item) >= st.order.args.count
+    end
+    if not st or not st.direct then return {finished = true} end
+  end,
+}
+
+-- The one source rule for what the engineer may take from containers when it needs an item (insert, give, fuel, and defense's arm fetch),
+-- besides its own buildings (which the setting's own tier already covers): the chests the owner gave a role in memory (kit,
+-- build, storage, ammo); and every container of the force within PING_CHEST_RADIUS of a spot the owner pinged in the current request
+-- (marks.current) or, the owner's own pings, in the last five minutes (marks.recalled), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
+-- base's production otherwise. `item`: only those holding it; `exclude`: a unit number left out. Nearest first.
+local PING_CHEST_RADIUS = 4
+
+-- A ping or a kit chest names the whole group of chests there: the containers touching one another (flood fill from the one nearest
+-- the spot, within PING_SEED_RADIUS), at most GROUP_MAX of them and GROUP_REACH tiles from where it starts.
+local PING_SEED_RADIUS = 8
+
+M.GROUP_MAX, M.GROUP_REACH = 64, 16
+
+local CONTAINER_TYPES = containers.CHEST_TYPES
+
+-- The containers of `seed`'s force touching `seed`, and those touching them, nearest `seed` first (deterministic: by distance, then unit).
+function M.chest_group(seed)
+  if not (seed and seed.valid and seed.unit_number) then return {} end
+  local surface, force, origin = seed.surface, seed.force, seed.position
+  local out, seen = {seed}, {[seed.unit_number] = true}
+  local head = 1
+  while out[head] and #out < M.GROUP_MAX do
+    local box = out[head].bounding_box
+    head = head + 1
+    local found = surface.find_entities_filtered{force = force, type = CONTAINER_TYPES, area = {
+      left_top = {x = box.left_top.x - 0.6, y = box.left_top.y - 0.6}, right_bottom = {x = box.right_bottom.x + 0.6, y = box.right_bottom.y + 0.6}}}
+    table.sort(found, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end)
+    for _, c in ipairs(found) do
+      if c.unit_number and not seen[c.unit_number] and #out < M.GROUP_MAX and util.distance(c.position, origin) <= M.GROUP_REACH then
+        seen[c.unit_number] = true
+        out[#out + 1] = c
+      end
+    end
+  end
+  return out
+end
+
+-- The chests a spot at `pos` names: those within PING_CHEST_RADIUS and the group of the nearest one (within PING_SEED_RADIUS).
+local function chests_at(surface, force, pos)
+  local near = surface.find_entities_filtered{position = pos, radius = PING_SEED_RADIUS, force = force, type = CONTAINER_TYPES}
+  table.sort(near, function(a, b)
+    local da, db = util.distance(pos, a.position), util.distance(pos, b.position)
+    if da ~= db then return da < db end
+    return (a.unit_number or 0) < (b.unit_number or 0)
+  end)
+  local out = {}
+  if near[1] then for _, c in ipairs(M.chest_group(near[1])) do out[#out + 1] = c end end
+  for _, c in ipairs(near) do
+    if util.distance(pos, c.position) <= PING_CHEST_RADIUS then
+      for _, g in ipairs(M.chest_group(c)) do out[#out + 1] = g end
+    end
+  end
+  return out
+end
+
+function M.allowed_chests(rec, item, exclude)
+  local e = rec.entity
+  local surface = e.surface
+  local seen, out = {}, {}
+  local function add(c)
+    if c and c.valid and c.unit_number and not seen[c.unit_number] and c.unit_number ~= exclude and c.force == e.force and c.surface == surface
+        and (containers.is_chest(c.type)) and (not item or c.get_item_count(item) > 0) and not goals.fuel_chest(c) then
+      seen[c.unit_number] = true
+      out[#out + 1] = c
+    end
+  end
+  for _, role in ipairs({"kit", "build", "storage", "ammo"}) do
+    for _, c in ipairs(memory.chests(rec, role)) do
+      add(c)
+      -- (The kit chest brings its neighbours: the gear is kept in a row of chests.)
+      if role == "kit" then for _, g in ipairs(M.chest_group(c)) do add(g) end end
+    end
+  end
+  -- The pings of this request and the owner's own of the last five minutes ("arm from that chest", said after the ping).
+  local spots = marks.current(rec.id)
+  for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end
+  for _, p in ipairs(spots) do
+    if p.surface == surface.name then
+      for _, c in ipairs(chests_at(surface, e.force, {x = p.x, y = p.y})) do add(c) end
+    end
+  end
+  table.sort(out, function(a, b)
+    local da, db = util.distance(e.position, a.position), util.distance(e.position, b.position)
+    if da ~= db then return da < db end
+    return a.unit_number < b.unit_number
+  end)
+  return out
+end
+
+-- (base_supply on) An order's stock stage: what's short of `target` held is collected from the engineer's
+-- own buildings (only what's ready for a big order that drills should make), then an errand to the force's
+-- production; `exclude` (a unit number) is never taken from. Then, once the base has been looked through,
+-- the order plans only what's still short.
+function M.stock_stage(rec, job, item, target, drills_ready, exclude)
+  local have = rec.entity.get_item_count(item)
+  local list = base_supply.on() and machines_with(rec, item, nil, exclude) or {}
+  -- (The chests the owner pointed at or gave a role, whatever the setting: M.allowed_chests.)
+  local given = {}
+  for _, m in ipairs(list) do given[m.unit_number] = true end
+  job.allowed = {}
+  for _, c in ipairs(M.allowed_chests(rec, item, exclude)) do
+    job.allowed[c.unit_number] = true
+    if not given[c.unit_number] then list[#list + 1] = c end
+  end
+  job.collect = #list > 0 and list or nil
+  job.no_wait = M.big_order(rec, item, target - have, drills_ready) or nil
+  job.stock = {item = item, target = target, exclude = exclude}
+end
+
+function M.stock_done(rec, job)
+  local st = job.stock
+  if job.collect and not collected(rec, job, st.target) then return false end
+  st.supply = st.supply or supply_errand(rec, st.item, st.target, {exclude = st.exclude})
+  if not supply_done(rec, job, st.supply) then return false end
+  st.since = st.since or game.tick
+  if not base_ready(rec, st.since) then return false end
+  job.from_base = supply_report(st.supply)
+  job.stock, job.walk, job.no_wait = nil, nil, nil
+  engineer.halt(rec)
+  return true
+end
+
+P.container_at = container_at
+P.kind_order_supply = kind_order_supply
+
+return P
