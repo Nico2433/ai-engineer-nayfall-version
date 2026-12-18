@@ -53,14 +53,10 @@ end
 function M.turret_categories(entity) return M.proto_categories(entity.prototype) end
 
 -- How strong an ammo is, from its prototype's damage (any mod's), for choosing among what a gun or turret takes.
-local ranks = {}
+-- (Not cached here: threat.ammo is, and a caller that reads another damage through it must be seen.)
 function M.rank(name)
-  local r = ranks[name]
-  if not r then
-    r = 0
-    for _, amount in pairs(threat.ammo(name).damage) do r = r + amount end
-    ranks[name] = r
-  end
+  local r = 0
+  for _, amount in pairs(threat.ammo(name).damage) do r = r + amount end
   return r
 end
 
