@@ -1386,7 +1386,8 @@ local function drop_turrets(rec, toward)
       if spot then break end
     end
     if not spot then break end
-    local turret = e.surface.create_entity{name = proto.name, position = spot, force = e.force, raise_built = true}
+    local turret = e.surface.create_entity{name = proto.name, position = spot, force = e.force, raise_built = true,
+      direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}
     if not turret then break end
     e.remove_item{name = item, count = 1}
     rec.built = rec.built or {}
@@ -2051,7 +2052,8 @@ function M.fortify(rec, args)
     if ok and ap and (ap.turn_range or 1) < 1 then
       local dx, dy
       if theta then dx, dy = math.cos(theta), math.sin(theta) else dx, dy = p.x - center.x, p.y - center.y end
-      facing = math.abs(dx) > math.abs(dy) and (dx > 0 and "east" or "west") or (dy > 0 and "south" or "north")
+      -- (The nearest of the 4, 8 or 16 directions its prototype can face: a mod's diagonal turrets.)
+      facing = util.direction_name(util.facing(prototypes.entity[kind.entity], dx, dy))
     end
     steps[#steps + 1] = {action = "place", item = kind.item, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
     local kind_ammo, kind_each = ammo, each
@@ -2625,6 +2627,14 @@ function M.arm_up(rec, args)
   steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
+  -- Which chests it draws from (the whole group at a ping or of the kit chest counts), by where it walks.
+  local used, seen = {}, {}
+  for _, w in ipairs(wants) do
+    local key = w.x .. "," .. w.y
+    if not seen[key] then seen[key] = true; used[#used + 1] = "(" .. w.x .. ", " .. w.y .. ")" end
+  end
+  started.from_chests = #used > 0 and used or nil
+  started.fetched_for_the_job = wants.sized
   started.note = "I'm taking these from your chests and equipping them myself; job_done says what's equipped. Don't move items by hand."
   local remembered = M.kit.remember_kit_chest(rec, wants)
   if remembered then started.kit_chest = remembered end

@@ -114,6 +114,11 @@ pub async fn run() -> R<()> {
         if wanted("roamers") {
             session.server(StartOptions::port(34459), roamers).await?;
         }
+        if wanted("combatfix") {
+            let mut o = StartOptions::port(34473);
+            o.fixture_mods = vec![narrow_turret_mod()];
+            session.server(o, combatfix).await?;
+        }
         if wanted("armchests") {
             session.server(StartOptions::port(34458), armchests).await?;
         }
@@ -6430,5 +6435,197 @@ async fn spacing(server: &Server) -> R<()> {
     // (Measured, not asserted: six turrets in a tight ring kept all eighteen standing over three waves of behemoth spitters, the same turrets
     // on the ring fortify would space for the splash kept twelve of eighteen - the spacing the owner asked for lost turrets here, because
     // spread out they no longer cover each other, so the ring is not widened and only the splash is reported.)
+    Ok(())
+}
+
+/// A tiny mod standing in for Modular Turrets' diagonal turrets (not installed here): a gun turret with a narrow arc (a fifth of the
+/// circle, so a threat at 45 degrees is outside the arc of one facing north) and `building-direction-16-way`.
+fn narrow_turret_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"narrow-turret-fixture","version":"0.0.1","title":"narrow turret fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local t = table.deepcopy(data.raw["ammo-turret"]["gun-turret"])
+t.name = "narrow-gun-turret"
+t.minable = {mining_time = 0.5, result = "narrow-gun-turret"}
+t.flags = {"placeable-player", "player-creation", "building-direction-16-way"}
+t.attack_parameters.turn_range = 0.2
+t.circuit_connector = nil
+t.circuit_wire_max_distance = nil
+local item = table.deepcopy(data.raw["item"]["gun-turret"])
+item.name = "narrow-gun-turret"
+item.place_result = "narrow-gun-turret"
+data:extend{t, item}
+"#;
+    (
+        "narrow-turret-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+/// The owner's report of 2026-12-17: the whole group of chests at a ping (and at a kit chest) is the source, a clear's fetch is sized to the
+/// job, a player with no character can be given items, and a narrow-arc turret with diagonal directions faces a diagonal threat.
+async fn combatfix(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-combatfix"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+
+    // 1. A row of eight chests; a ping at the first names them all, a kit chest in the middle brings the row, a lone chest 12 tiles off isn't.
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{0,0}}) \
+             for i=0,7 do local c=s.create_entity{{name='steel-chest',position={{20.5+i,40.5}},force='player'}} c.insert{{name='firearm-magazine',count=10+i}} end \
+             s.create_entity{{name='steel-chest',position={{40.5,40.5}},force='player'}} \
+             s.find_entities_filtered{{position={{27.5,40.5}},radius=0.4,name='steel-chest'}}[1].insert{{name='gun-turret',count=10}} rcon.print(1)"
+        ))
+        .await?;
+    ping_at(server, 20.6, 40.9).await?;
+    let group = modl(server, "local r=storage.engineers[0] local cs=mod('jobs').allowed_chests(r) local far=false for _,c in ipairs(cs) do if c.position.x>30 then far=true end end rcon.print(#cs..' '..tostring(far))").await?;
+    println!("combatfix chest group at a ping: {group}");
+    check_eq!(
+        "defense/combatfix",
+        group.trim(),
+        "8 false",
+        "a ping names the whole row of eight touching chests and not the lone one: {group}"
+    );
+    server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
+    let none = modl(
+        server,
+        "local r=storage.engineers[0] rcon.print(#mod('jobs').allowed_chests(r))",
+    )
+    .await?;
+    check_eq!(
+        "defense/combatfix",
+        none.trim(),
+        "0",
+        "without a ping or a kit chest there are none: {none}"
+    );
+    let kit = modl(server, "local r=storage.engineers[0] local s=game.surfaces[1] mod('memory').designate(r, s.find_entities_filtered{position={23.5,40.5},radius=0.4,name='steel-chest'}[1], 'kit') rcon.print(#mod('jobs').allowed_chests(r))").await?;
+    println!("combatfix kit chest group: {kit}");
+    check_eq!(
+        "defense/combatfix",
+        kit.trim(),
+        "8",
+        "a kit chest in memory brings its adjacent group: {kit}"
+    );
+    // The arm fetch draws from the far end of the row (outside the old 4-tile ping radius) and says which chests it used.
+    let wants = modj(server, "local r=storage.engineers[0] local w=mod('kit').fetch_plan(r) local o={} for _,x in ipairs(w) do o[#o+1]={item=x.item,x=x.x} end rcon.print(helpers.table_to_json(o))").await?;
+    println!("combatfix fetch plan: {wants}");
+    check!(
+        "defense/combatfix",
+        wants.as_array().is_some_and(|a| a
+            .iter()
+            .any(|w| w["item"] == "gun-turret" && w["x"].as_f64() == Some(27.5))),
+        "the turrets in the eighth chest are fetched: {wants}"
+    );
+    let started = tool(&feed, "defense", json!({"action": "arm"})).await?;
+    println!("combatfix arm: {started}");
+    check!(
+        "defense/combatfix",
+        started["from_chests"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty()),
+        "arm says which chests it takes from: {started}"
+    );
+    let done = feed.count("job_done");
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the arm job", 240.0, |f| f.count("job_done") > done)
+        .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+
+    // 2. give: a player with no character (remote view, the map editor) is the receiver itself, and has no `type`.
+    let given = modl(server, "local U=mod('util') local e=storage.engineers[0].entity e.insert{name='iron-plate',count=50} local inv=game.create_inventory(10) local fake={object_name='LuaPlayer', get_main_inventory=function() return inv end} local n=U.move_from(e, fake, 'iron-plate', nil, 30) rcon.print(n..' '..inv.get_item_count('iron-plate')) inv.destroy()").await?;
+    println!("combatfix give to a player: {given}");
+    check_eq!(
+        "defense/combatfix",
+        given.trim(),
+        "30 30",
+        "items move into a character-less player's inventory: {given}"
+    );
+
+    // 3. The fetch is sized to the job: six nests and four worms of a late evolution, a pack of everything in the chests.
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] game.forces.enemy.set_evolution_factor(0.9, s) \
+             for i=0,5 do s.create_entity{{name='biter-spawner',position={{60+i*6,0}},force='enemy'}} end \
+             for i=0,3 do s.create_entity{{name='behemoth-worm-turret',position={{62+i*9,14}},force='enemy'}} end \
+             local c=s.find_entities_filtered{{position={{20.5,40.5}},radius=0.4,name='steel-chest'}}[1] \
+             c.insert{{name='piercing-rounds-magazine',count=2000}} c.insert{{name='firearm-magazine',count=2000}} c.insert{{name='repair-pack',count=60}} c.insert{{name='grenade',count=100}} c.insert{{name='submachine-gun',count=1}} rcon.print(1)"
+        ))
+        .await?;
+    ping_at(server, 20.6, 40.9).await?;
+    let sized = modj(server, "local r=storage.engineers[0] local K=mod('kit') local at={x=80,y=0} local sz=mod('defense').job_sizer(r, at) local base=K.fetch_plan(r, {turrets=12,turret_ammo=10}) local big=K.fetch_plan(r, {turrets=12,turret_ammo=10,sizer=sz}) local function by(w) local o={} for _,x in ipairs(w) do o[x.item]=(o[x.item] or 0)+x.count end return o end rcon.print(helpers.table_to_json({base=by(base), sized=by(big), why=big.sized or {}, health=sz and sz.health, units=sz and sz.units}))").await?;
+    println!("combatfix sized fetch: {sized}");
+    let packs = |v: &Value| v["repair-pack"].as_f64().unwrap_or(0.0);
+    let rounds = |v: &Value| {
+        ["firearm-magazine", "piercing-rounds-magazine"]
+            .iter()
+            .map(|k| v[*k].as_f64().unwrap_or(0.0))
+            .sum::<f64>()
+    };
+    check!(
+        "defense/combatfix",
+        sized["why"].as_array().is_some_and(|a| !a.is_empty())
+            && sized["health"].as_f64().unwrap_or(0.0) > 5000.0,
+        "the fetch says what it sized and why: {sized}"
+    );
+    check!(
+        "defense/combatfix",
+        packs(&sized["sized"]) > packs(&sized["base"])
+            || rounds(&sized["sized"]) > rounds(&sized["base"]),
+        "a big job fetches more than the fixed floors (repair packs {} -> {}, magazines {} -> {}): {sized}",
+        packs(&sized["base"]),
+        packs(&sized["sized"]),
+        rounds(&sized["base"]),
+        rounds(&sized["sized"])
+    );
+    server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
+
+    // 4. A narrow-arc turret with diagonal directions faces a diagonal threat: the nearest of its 16 directions, not of the 4.
+    let facing = modl(server, "local U=mod('util') local p=prototypes.entity['narrow-gun-turret'] rcon.print(U.direction_count(p)..' '..U.facing(p,10,-10)..' '..U.facing(p,10,-4)..' '..U.facing(prototypes.entity['gun-turret'],10,-8))").await?;
+    println!("combatfix facing (count, NE, ENE-ish, a 4-way turret): {facing}");
+    check_eq!(
+        "defense/combatfix",
+        facing.trim(),
+        "16 2 3 4",
+        "16 ways: northeast is 2, an east-north-east angle is 3; a 4-way turret turns to east (4): {facing}"
+    );
+    let fired = modl(server, "local s=game.surfaces[1] local U=mod('util') local P=prototypes.entity['narrow-gun-turret'] \
+        local function try(at, dir) local t=s.create_entity{name='narrow-gun-turret',position=at,force='player',direction=dir} t.insert{name='firearm-magazine',count=10} \
+          local u=s.create_entity{name='medium-biter',position={at[1]+10,at[2]-10},force='enemy'} u.disabled_by_script=true return t,u end \
+        local face=U.facing(P, 10, -10) local a,ua=try({-60,-60}, face) local b,ub=try({-60,60}, defines.direction.north) \
+        rcon.print(a.direction..' '..b.direction)").await?;
+    println!("combatfix narrow turrets placed: {fired}");
+    check_eq!(
+        "defense/combatfix",
+        fired.trim(),
+        "2 0",
+        "the narrow turret stands facing northeast, the control north: {fired}"
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    server
+        .until("the narrow turret's shots", 90.0, async || {
+            let r = server
+                .lua("local s=game.surfaces[1] local a=s.find_entities_filtered{position={-50,-70},radius=2,name='medium-biter'}[1] local b=s.find_entities_filtered{position={-50,50},radius=2,name='medium-biter'}[1] rcon.print((a and a.health or 0)..' '..(b and b.health or 0))")
+                .await?;
+            let h: Vec<f64> = r.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            Ok((h.len() == 2 && h[0] < 75.0).then_some(h))
+        })
+        .await
+        .map(|h| println!("combatfix biter health (facing the threat, control): {h:?}"))?;
+    let control = server
+        .lua("local b=game.surfaces[1].find_entities_filtered{position={-50,50},radius=2,name='medium-biter'}[1] rcon.print(b and b.health or 0)")
+        .await?;
+    check!(
+        "defense/combatfix",
+        number(&control) >= 74.0,
+        "the turret facing north does not shoot the northeast threat outside its arc (health {control})"
+    );
     Ok(())
 }

@@ -205,6 +205,9 @@ pub struct StartOptions {
     pub lock_file: Option<PathBuf>,
     /// Where a failed run's world is kept (default `.local/failed-saves`).
     pub failed_saves: Option<PathBuf>,
+    /// Small mods the test writes itself: (name, files as (path, text)), put in the scratch mods folder and enabled (a prototype
+    /// no installed mod has, like a narrow-arc turret with diagonal directions).
+    pub fixture_mods: Vec<(String, Vec<(String, String)>)>,
 }
 
 impl StartOptions {
@@ -505,6 +508,13 @@ impl Server {
             let to = mods.join(path.file_name().expect("a file name"));
             std::fs::copy(path, &to).map_err(|e| format!("copying {}: {e}", path.display()))?;
         }
+        for (name, files) in &options.fixture_mods {
+            let dir = mods.join(name);
+            std::fs::create_dir_all(&dir).map_err(|e| io(&dir, e))?;
+            for (file, text) in files {
+                std::fs::write(dir.join(file), text).map_err(|e| io(&dir.join(file), e))?;
+            }
+        }
         let dlc = options.space_age || !options.mods.is_empty();
         let data = binary
             .parent()
@@ -537,6 +547,12 @@ impl Server {
         ];
         list.extend(
             extra
+                .iter()
+                .map(|(n, _)| json!({"name": n, "enabled": true})),
+        );
+        list.extend(
+            options
+                .fixture_mods
                 .iter()
                 .map(|(n, _)| json!({"name": n, "enabled": true})),
         );

@@ -366,7 +366,7 @@ local function vehicle_gun(rec, group, v)
     -- (An area gun only when its blast stays clear of the vehicle at the distance it fights from.)
     local blast = gun and slot.valid_for_read and threat.blast(slot.name) or 0
     if gun and slot.valid_for_read and (blast == 0 or standoff(gun.attack_parameters.range, 0, gun.attack_parameters.min_range) >= blast + 2) then
-      local ap, category = gun.attack_parameters, prototypes.item[slot.name].ammo_category.name
+      local ap = gun.attack_parameters
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
@@ -460,7 +460,7 @@ local function foot_plan(rec, group)
   for i = 1, #guns do
     local gun, slot = guns[i], slots[i]
     if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
-      local ap, category = gun.prototype.attack_parameters, prototypes.item[slot.name].ammo_category.name
+      local ap = gun.prototype.attack_parameters
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming, blasts = fight(foes(e, group), slot.name, rate, mult, resist, true)
@@ -553,7 +553,7 @@ local function outmatched(rec, units)
   for i = 1, #guns do
     local gun, slot = guns[i], slots[i]
     if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
-      local ap, category = gun.prototype.attack_parameters, prototypes.item[slot.name].ammo_category.name
+      local ap = gun.prototype.attack_parameters
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming, blasts = fight(list, slot.name, rate, mult, resist, true)
@@ -932,6 +932,7 @@ local function report(job, stopped)
     ammo_used = job.ammo_used, reloaded = job.reloaded, reload_gave_up = job.reload_gave_up, reload_why = job.reload_why, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
     stopped = stopped, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
+    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them, or a new clear takes them back; their ammo is theirs") or nil,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
     note = job.flares > 0 and (job.survivors and ("Survivors came after the shelling: I " ..
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
@@ -1022,9 +1023,9 @@ local function place(rec, job, plan)
     end
     if spot then
       -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
-      local facing = math.floor(math.atan2(toward.x - spot.x, spot.y - toward.y) / (math.pi / 2) + 0.5) % 4
+      -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
       local t = e.surface.create_entity{name = plan.proto, position = spot, force = e.force, raise_built = true,
-        direction = defines.direction[({"north", "east", "south", "west"})[facing + 1]]}
+        direction = util.facing(prototypes.entity[plan.proto], toward.x - spot.x, toward.y - spot.y)}
       t = util.settled(t, e.surface, e.force, plan.proto, spot)
       if t then
         e.remove_item{name = plan.turret, count = 1}
@@ -1470,7 +1471,7 @@ local function fortify_siege(rec, job)
       local spot = e.surface.find_non_colliding_position(sup.proto, want, 5, 0.5, true)
       if spot then
         local t = e.surface.create_entity{name = sup.proto, position = spot, force = e.force, raise_built = true,
-          direction = defines.direction[({"north", "east", "south", "west"})[math.floor(math.atan2(ux, -uy) / (math.pi / 2) + 0.5) % 4 + 1]]}
+          direction = util.facing(prototypes.entity[sup.proto], ux, uy)}
         t = util.settled(t, e.surface, e.force, sup.proto, spot)
         if t then
           e.remove_item{name = sup.item, count = 1}
@@ -1832,6 +1833,77 @@ jobs.kinds.clear = {
   end,
 }
 
+---------------------------------------------------------------------------
+-- What the job needs fetched
+
+local GUN_MARGIN = 1.75    -- on the rounds the engineer's own gun needs for all the enemies' health, after their resistances
+local AMMO_MARGIN = 1.5    -- on the turrets' rounds
+local PACK_MARGIN = 1.5    -- on the damage the turrets are expected to take, in repair durability
+local PACKS_CAP, CAPSULES_CAP, ROBOTS_CAP = 30, 40, 20
+
+-- The sizes of the supplies an extermination of `list` (spawners and worms) takes, from what the enemies are (their health, what they
+-- resist, what the nests send) and what fires at them: `sizer.gun(gun, ammo)` the items of ammo for the engineer's own gun,
+-- `sizer.turrets(turret_proto, ammo)` {turrets, each (items per turret), damage}, `sizer.packs(item, turrets, damage)`, `.capsules`, `.robots`.
+-- Used by kit.fetch_plan (clear's arming, and arm when a nest is near the place it arms for). Transient: never stored.
+function M.sizer(rec, list)
+  local e = rec.entity
+  local found = groups(list, e.position)
+  local all, by = {}, {}
+  local hp, units = 0, 0
+  for _, g in ipairs(found) do
+    for _, f in ipairs(foes(e, g)) do
+      if not by[f.proto.name] then by[f.proto.name] = {proto = f.proto, n = 0}; all[#all + 1] = by[f.proto.name] end
+      by[f.proto.name].n = by[f.proto.name].n + f.n
+      hp = hp + f.n * f.proto.get_max_health()
+      if f.proto.type ~= "unit-spawner" then units = units + f.n end
+    end
+  end
+  local sizer = {foes = all, health = hp, units = units, groups = #found}
+  local function mag(ammo) return math.max(prototypes.item[ammo].magazine_size or 1, 1) end
+  -- The engineer's own gun: the rounds for every enemy's health, as `fight` counts them (the nests' units included).
+  function sizer.gun(gun, ammo)
+    local ap = prototypes.item[gun].attack_parameters
+    local st = threat.shot_stats(e.force, ap, ammo)
+    local seconds = fight(all, ammo, st.rate, st.mult, {})
+    if not seconds then return nil end
+    return math.ceil(seconds * st.rate * GUN_MARGIN / mag(ammo)), seconds
+  end
+  -- Turrets: as turret_plan counts them, group by group (the most turrets any group takes, the rounds of all of them), so the ammo
+  -- is the job's, not a fixed floor.
+  function sizer.turrets(proto, ammo)
+    local stats = threat.shot_stats(e.force, proto.attack_parameters, ammo, proto.name)
+    local n, rounds, damage = 2, 0, 0
+    for _, g in ipairs(found) do
+      local seconds, incoming = fight(foes(e, g), ammo, stats.rate, stats.mult, threat.resistances(proto))
+      if not seconds then return nil end
+      local busy = keeping_up(e, g, ammo, stats.rate, stats.mult)
+      local k = math.max(math.ceil(math.sqrt(incoming * seconds / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 2)
+      k = math.min(k, TURRET_CAP)
+      seconds = seconds * k / math.max(k - busy, 0.5)
+      n = math.max(n, k)
+      rounds = rounds + seconds * stats.rate * AMMO_MARGIN
+      damage = damage + incoming * seconds / 2
+    end
+    return {turrets = n, each = math.max(math.ceil(rounds / mag(ammo) / n), H.AMMO_START), damage = damage}
+  end
+  function sizer.packs(item, turrets, damage)
+    -- (A pack's durability isn't on the prototype in the runtime API: read off a fresh stack in a scratch inventory.)
+    local scratch = game.create_inventory(1)
+    scratch.insert{name = item, count = 1}
+    local durability = math.max(scratch[1].valid_for_read and scratch[1].durability or 1, 1)
+    scratch.destroy()
+    return math.min(math.max(math.ceil(turrets / 2), math.ceil(damage * PACK_MARGIN / durability)), PACKS_CAP)
+  end
+  sizer.capsules = math.min(math.ceil(units / 3), CAPSULES_CAP)
+  sizer.robots = math.min(math.ceil(hp / 2000), ROBOTS_CAP)
+  return sizer
+end
+-- (arm, for a nest near the place it arms for: kit.fetch_plan.)
+defense.job_sizer = function(rec, at)
+  local list = targets(rec.entity, at, 60)
+  return #list > 0 and M.sizer(rec, list) or nil
+end
+
 -- The `clear` tool.
 function M.tool(rec, args)
   local e = rec.entity
@@ -1900,14 +1972,15 @@ function M.tool(rec, args)
     ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
-  local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP)}}
+  -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
+  local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP), sizer = M.sizer(rec, list)}}
   local fetch = not (rec.starter or rec.held_order) and (#defense.kit.fetch_plan(rec, arm_args.more) > 0 or #defense.kit.swap_steps(rec) > 0)
   if fetch then
     local arming = defense.arm_up(rec, arm_args)
     job.kind = "clear"
     rec.job.then_job = job
     return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
-      fetching = arming.fetching, nearest_nest_tiles = far,
+      fetching = arming.fetching, from_chests = arming.from_chests, fetched_for_the_job = arming.fetched_for_the_job, nearest_nest_tiles = far,
       note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}
   end
   defense.arm_up(rec, arm_args)

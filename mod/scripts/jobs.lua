@@ -2054,6 +2054,52 @@ end
 -- (marks.current), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
 -- base's production otherwise. `item`: only those holding it; `exclude`: a unit number left out. Nearest first.
 local PING_CHEST_RADIUS = 4
+-- A ping or a kit chest names the whole group of chests there: the containers touching one another (flood fill from the one nearest
+-- the spot, within PING_SEED_RADIUS), at most GROUP_MAX of them and GROUP_REACH tiles from where it starts.
+local PING_SEED_RADIUS = 8
+M.GROUP_MAX, M.GROUP_REACH = 64, 16
+local CONTAINER_TYPES = {"container", "logistic-container"}
+
+-- The containers of `seed`'s force touching `seed`, and those touching them, nearest `seed` first (deterministic: by distance, then unit).
+function M.chest_group(seed)
+  if not (seed and seed.valid and seed.unit_number) then return {} end
+  local surface, force, origin = seed.surface, seed.force, seed.position
+  local out, seen = {seed}, {[seed.unit_number] = true}
+  local head = 1
+  while out[head] and #out < M.GROUP_MAX do
+    local box = out[head].bounding_box
+    head = head + 1
+    local found = surface.find_entities_filtered{force = force, type = CONTAINER_TYPES, area = {
+      left_top = {x = box.left_top.x - 0.6, y = box.left_top.y - 0.6}, right_bottom = {x = box.right_bottom.x + 0.6, y = box.right_bottom.y + 0.6}}}
+    table.sort(found, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end)
+    for _, c in ipairs(found) do
+      if c.unit_number and not seen[c.unit_number] and #out < M.GROUP_MAX and util.distance(c.position, origin) <= M.GROUP_REACH then
+        seen[c.unit_number] = true
+        out[#out + 1] = c
+      end
+    end
+  end
+  return out
+end
+
+-- The chests a spot at `pos` names: those within PING_CHEST_RADIUS and the group of the nearest one (within PING_SEED_RADIUS).
+local function chests_at(surface, force, pos)
+  local near = surface.find_entities_filtered{position = pos, radius = PING_SEED_RADIUS, force = force, type = CONTAINER_TYPES}
+  table.sort(near, function(a, b)
+    local da, db = util.distance(pos, a.position), util.distance(pos, b.position)
+    if da ~= db then return da < db end
+    return (a.unit_number or 0) < (b.unit_number or 0)
+  end)
+  local out = {}
+  if near[1] then for _, c in ipairs(M.chest_group(near[1])) do out[#out + 1] = c end end
+  for _, c in ipairs(near) do
+    if util.distance(pos, c.position) <= PING_CHEST_RADIUS then
+      for _, g in ipairs(M.chest_group(c)) do out[#out + 1] = g end
+    end
+  end
+  return out
+end
+
 function M.allowed_chests(rec, item, exclude)
   local e = rec.entity
   local surface = e.surface
@@ -2066,12 +2112,15 @@ function M.allowed_chests(rec, item, exclude)
     end
   end
   for _, role in ipairs({"kit", "build", "storage", "ammo"}) do
-    for _, c in ipairs(memory.chests(rec, role)) do add(c) end
+    for _, c in ipairs(memory.chests(rec, role)) do
+      add(c)
+      -- (The kit chest brings its neighbours: the gear is kept in a row of chests.)
+      if role == "kit" then for _, g in ipairs(M.chest_group(c)) do add(g) end end
+    end
   end
   for _, p in ipairs(marks.current(rec.id)) do
     if p.surface == surface.name then
-      for _, c in ipairs(surface.find_entities_filtered{position = {x = p.x, y = p.y}, radius = PING_CHEST_RADIUS, force = e.force,
-          type = {"container", "logistic-container"}}) do add(c) end
+      for _, c in ipairs(chests_at(surface, e.force, {x = p.x, y = p.y})) do add(c) end
     end
   end
   table.sort(out, function(a, b)

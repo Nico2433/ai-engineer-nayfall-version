@@ -347,12 +347,17 @@ local function roles(e, has, count)
     end
     if not priority and heavy and heavy ~= general and heavy.enough and heavy.range >= general.range then priority = heavy end
   end
+  -- (A gun that out-reaches the general one is its backup at range, and comes before one that out-hits it at shorter reach, up close: the
+  -- sniper rifle a siege needs is never given up for a pistol. Its ammo need not be stocked yet - arm fetches it - only available.)
+  local function is_reach(p) return p.range > general.range * 1.1 and p.dps >= general.dps * 0.2 end
+  local function is_close(p) return p.enough and p.range < general.range and p.dps >= general.dps * 1.3 end
   for _, p in ipairs(plains) do
-    if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) then
-      -- (A gun that out-reaches the general one is its backup at range; one that out-hits it at shorter reach, up close.)
-      local reach = p.enough and p.range > general.range * 1.1 and p.dps >= general.dps * 0.2
-      local close = p.enough and p.range < general.range and p.dps >= general.dps * 1.3
-      if not backup and (reach or close) then backup = p
+    if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and is_reach(p)
+        and (not backup or p.range > backup.range) then backup = p end
+  end
+  for _, p in ipairs(plains) do
+    if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and p ~= backup then
+      if not backup and is_close(p) then backup = p
       else notes[#notes + 1] = p.name .. " left out: " .. general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")" end
     end
   end
@@ -844,9 +849,23 @@ function M.fetch_plan(rec, more)
   local function stock(name) return total[name] or 0 end
   local function has(name) return e.get_item_count(name) > 0 or stock(name) > 0 end
   local want, order = {}, {}
+  -- (What fits in the pack: its empty slots, less a few kept free, each item taking the slots its count needs; the first things asked for
+  -- - armor, grid, guns - get the room, a long list of supplies for a job gets what is left.)
+  local free = 0
+  for i = 1, #main do if not main[i].valid_for_read then free = free + 1 end end
+  local slots_left, slots_of = math.max(free - 4, 0), {}
   local function need(name, count)
     count = math.min(count, stock(name))
+    local stack = math.max(prototypes.item[name].stack_size or 1, 1)
+    local slots = math.ceil(math.max(count, 0) / stack)
+    local extra = slots - (slots_of[name] or 0)
+    if extra > slots_left then
+      count = ((slots_of[name] or 0) + slots_left) * stack
+      slots = (slots_of[name] or 0) + slots_left
+      extra = slots_left
+    end
     if count <= (want[name] or 0) then return end
+    slots_left, slots_of[name] = slots_left - math.max(extra, 0), math.max(slots, slots_of[name] or 0)
     if not want[name] then order[#order + 1] = name end
     want[name] = count
   end
@@ -858,8 +877,10 @@ function M.fetch_plan(rec, more)
   M.note_priority(e, seen)
   -- (A nest there: turrets and their ammo come along, what the clear that will follow needs.)
   if not more and #e.surface.find_entities_filtered{position = at, radius = 60, type = {"unit-spawner", "turret"}, force = "enemy", limit = 1} > 0 then
-    more = {turrets = 12, turret_ammo = 10}
+    more = {turrets = 12, turret_ammo = 10, sizer = defense.job_sizer and defense.job_sizer(rec, at) or nil}
   end
+  local sizer = more and more.sizer
+  local sized = {}   -- what was fetched for the job, and why (reported)
   local incoming = threat.incoming(seen)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   local armor = worn.valid_for_read and worn.name or nil
@@ -925,6 +946,18 @@ function M.fetch_plan(rec, more)
     if info then
       if e.get_item_count(info.name) == 0 then need(info.name, 1) end
       need(info.ammo, 2 * prototypes.item[info.ammo].stack_size - e.get_item_count(info.ammo))
+      -- A job's gun ammo covers the enemies' health (after what they resist) with a margin, not two stacks: said below.
+      if sizer and not info.area and (info == r.general or info == r.priority) then
+        local items, seconds = sizer.gun(info.name, info.ammo)
+        if items and items > e.get_item_count(info.ammo) then
+          local before = want[info.ammo] or 0
+          need(info.ammo, items - e.get_item_count(info.ammo))
+          if (want[info.ammo] or 0) > before then
+            sized[#sized + 1] = info.ammo .. " x" .. want[info.ammo] .. " for the " .. info.name .. ": " .. math.floor(sizer.health) ..
+              " health of nests, worms and what they send takes about " .. math.floor(seconds) .. " s of fire, " .. items .. " magazines with margin"
+          end
+        end
+      end
     end
   end
 
@@ -940,16 +973,45 @@ function M.fetch_plan(rec, more)
     if pick_name then need(pick_name, target - e.get_item_count(pick_name)) end
     return pick_name
   end
-  top(H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
-  top(heal_names(), function(n) return threat.heal(n) end, t.heals)
-  top(usable_capsules(e), function(n) return thrown_score(n, e) end, t.capsules)
-  if roboport then top(robot_items(), nil, t.robots) end
+  -- The turrets first: a job's size is theirs (how many, the rounds each takes, the damage they will take: what repair packs are for).
   local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end, e)
+  local turret_ammo
+  local size
   if turret and has(turret) then
-    need(turret, t.turrets - e.get_item_count(turret))
     local cats = H.categories_of(prototypes.item[turret].place_result.attack_parameters)
-    local ammo = H.choose_ammo(e, {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats, {}, e.position)
-    if ammo and (more or not want[ammo]) then need(ammo, t.turrets * t.turret_ammo - e.get_item_count(ammo)) end
+    turret_ammo = H.choose_ammo(e, {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats, {}, e.position)
+    size = sizer and turret_ammo and sizer.turrets(prototypes.item[turret].place_result, turret_ammo) or nil
+    if size then
+      t.turrets, t.turret_ammo = size.turrets, size.each
+      sized[#sized + 1] = turret .. " x" .. size.turrets .. " with " .. turret_ammo .. " x" .. size.each .. " each: the waves of " .. sizer.units ..
+        " units and " .. math.floor(sizer.health) .. " health in " .. sizer.groups .. " group(s), rounds with margin"
+    end
+    need(turret, t.turrets - e.get_item_count(turret))
+    if turret_ammo and (more or not want[turret_ammo]) then need(turret_ammo, t.turrets * t.turret_ammo - e.get_item_count(turret_ammo)) end
+  end
+  local pack = top(H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
+  if sizer and pack then
+    local packs = sizer.packs(pack, size and size.turrets or t.turrets, size and size.damage or 0)
+    if packs > t.packs then
+      local before = want[pack] or 0
+      need(pack, packs - e.get_item_count(pack))
+      if (want[pack] or 0) > before then sized[#sized + 1] = pack .. " x" .. want[pack] .. ": " .. packs .. " for " .. (size and size.turrets or t.turrets) .. " turrets and the damage they are expected to take" end
+    end
+  end
+  top(heal_names(), function(n) return threat.heal(n) end, t.heals)
+  local capsule = top(usable_capsules(e), function(n) return thrown_score(n, e) end, t.capsules)
+  if sizer and capsule and sizer.capsules > t.capsules then
+    local before = want[capsule] or 0
+    need(capsule, sizer.capsules - e.get_item_count(capsule))
+    if (want[capsule] or 0) > before then sized[#sized + 1] = capsule .. " x" .. want[capsule] .. ": about one for every 3 of the " .. sizer.units .. " units" end
+  end
+  if roboport then
+    local robot = top(robot_items(), nil, t.robots)
+    if sizer and robot and sizer.robots > t.robots then
+      local before = want[robot] or 0
+      need(robot, sizer.robots - e.get_item_count(robot))
+      if (want[robot] or 0) > before then sized[#sized + 1] = robot .. " x" .. want[robot] .. ": to repair what the fight breaks" end
+    end
   end
 
   local out = {}
@@ -962,6 +1024,7 @@ function M.fetch_plan(rec, more)
       end
     end
   end
+  out.sized = #sized > 0 and sized or nil
   return out
 end
 
