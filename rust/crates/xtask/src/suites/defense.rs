@@ -56,6 +56,10 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(34478), damage_scope)
                 .await?;
         }
+        // (A measurement, not part of the default run: what a job waiting at a furnace costs a tick.)
+        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "keepwait")) {
+            session.server(StartOptions::port(34479), keepwait).await?;
+        }
         // (events_ticks' slots: cheap, a few hundred ticks of game time.)
         if wanted("slots") {
             session.server(StartOptions::port(34477), slots).await?;
@@ -7081,6 +7085,56 @@ async fn scripted_damage(server: &Server, feed: &mut Feed) -> R<()> {
     server
         .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end for _,c in pairs(game.surfaces[1].find_entities_filtered{name='steel-chest',position={154.5,-150.5},radius=2}) do c.destroy() end rcon.print(1)")
         .await?;
+    Ok(())
+}
+
+/// `take` with a count waits at a furnace smelting the ore (jobs_machines.keep_waiting): the take kind's tick timed in a LuaProfiler
+/// while it waits, and how many ticks the job lasted. `CASE=keepwait`; `KW_ORE` (30), `KW_FEED_DRILL` (1: a burner drill and a chest
+/// beside it too, so fed_by_drill's search runs).
+async fn keepwait(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-keepwait"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    let ore: i32 = std::env::var("KW_ORE").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] for dx=-3,3 do for dy=-3,3 do s.create_entity{{name='iron-ore',position={{12+dx,10+dy}},amount=500}} end end \
+             local f=s.create_entity{{name='stone-furnace',position={{10,10}},force='player'}} f.insert{{name='iron-ore',count={ore}}} f.insert{{name='coal',count=20}} \
+             local d=s.create_entity{{name='burner-mining-drill',position={{13,8}},direction=defines.direction.west,force='player'}} \
+             storage.kwf=f rcon.print(1)"
+        ))
+        .await?;
+    super::util::modl(
+        server,
+            "local K=mod('jobs').kinds.take local f=K.tick local acc=helpers.create_profiler(true) acc.reset() acc.stop() \
+             storage.kw_calls=0 K.tick=function(...) local p=helpers.create_profiler() local a,b=f(...) p.stop() acc.add(p) storage.kw_calls=storage.kw_calls+1 return a,b end \
+             package.loaded.__kw=acc rcon.print(1)",
+    )
+    .await?;
+    let done = feed.count("job_done");
+    let t0 = number(&server.lua("rcon.print(game.tick)").await?);
+    let started = tool(&feed, "take", json!({"item": "iron-plate", "count": ore, "x": 10, "y": 10})).await?;
+    println!("take: {started}");
+    server.lua("game.speed=20 rcon.print(1)").await?;
+    let wall = std::time::Instant::now();
+    loop {
+        feed.poll().await?;
+        if feed.count("job_done") > done {
+            break;
+        }
+        if feed.count("job_failed") > 0 || wall.elapsed().as_secs_f64() > 300.0 {
+            return Err(format!("the take job didn't end: {:?}", feed.of("job_failed").last()).into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let t1 = number(&server.lua("rcon.print(game.tick)").await?);
+    let calls = number(&server.mod_lua("rcon.print(storage.kw_calls)").await?);
+    println!("keepwait: job lasted {} ticks, take.tick called {calls} times", t1 - t0);
+    server.mod_lua("rcon.print(package.loaded.__kw)").await.map(|t| println!("keepwait: take.tick total {t}"))?;
+    println!("keepwait: done {}", feed.of("job_done").last().map(|e| e["data"].to_string()).unwrap_or_default());
     Ok(())
 }
 
