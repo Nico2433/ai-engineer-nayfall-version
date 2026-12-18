@@ -1263,6 +1263,7 @@ end
 -- - storage.world_rev[force index][surface index]: bumped when a stale mark is set and when a recomputed
 --   status differs from the one before; poll returns it as `world_rev` for the engineer's force and surface.
 local DYNAMIC_TICKS = 18000
+local NEAR = 16
 
 local function tile_key(center) return math.floor(center.x) .. "," .. math.floor(center.y) end
 
@@ -1345,8 +1346,15 @@ function M.get(force, surface, center, engineer)
   by_force[surface.index] = by_center
   local key = tile_key(center) .. "|" .. tostring(engineer or "-")
   local c = by_center[key]
+  -- An engineer with no home asks about wherever it stands: an answer computed for a spot within NEAR tiles of it still holds
+  -- (the profile reads ranges of hundreds of tiles), so walking or driving doesn't recompute it (6 ms) every call.
+  if not (c and not c.stale and game.tick < c.till) then
+    for _, o in pairs(by_center) do
+      if not o.stale and game.tick < o.till and o.engineer == engineer and o.center and util.distance(o.center, center) <= NEAR then c = o break end
+    end
+  end
   if c and not c.stale and game.tick < c.till then
-    return {surface = surface.name, planet = surface.planet and surface.planet.name or nil, center = center,
+    return {surface = surface.name, planet = surface.planet and surface.planet.name or nil, center = c.center or center,
       static = static, dynamic = c.dynamic}, c.status
   end
   local p = M.profile(force, surface, center, static, engineer)
@@ -1355,7 +1363,7 @@ function M.get(force, surface, center, engineer)
   for k, old in pairs(by_center) do
     if game.tick >= old.till then by_center[k] = nil end
   end
-  by_center[key] = {dynamic = p.dynamic, status = status, till = game.tick + DYNAMIC_TICKS}
+  by_center[key] = {dynamic = p.dynamic, status = status, till = game.tick + DYNAMIC_TICKS, center = center, engineer = engineer}
   return p, status
 end
 

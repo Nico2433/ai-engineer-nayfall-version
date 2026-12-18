@@ -6930,16 +6930,34 @@ async fn perf(server: &Server) -> R<()> {
         .join(" ");
     println!("wrapped {} functions", server.mod_lua(&code).await?);
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let _ = feed.game.tool("observe", json!({})).await?;
+    let _ = feed.game.tool("defense", json!({})).await?;
+    let _ = feed.game.tool("defense", json!({"action": "arm"})).await?;
+    let _ = feed.game.world(json!({})).await?;
     let started = tool(&feed, "clear", json!({"x": 60, "y": 0, "radius": 45})).await?;
     println!("clear: {started}");
     server
         .lua(&format!("game.speed={speed} rcon.print(1)"))
         .await?;
     let wall = std::time::Instant::now();
-    feed.until(server, "the clear job", 600.0, |f| {
-        f.count("job_done") > done || f.count("job_failed") > failed
-    })
-    .await?;
+    // (While it fights, what the model would call: observe, defense, world.)
+    let mut round = 0u32;
+    loop {
+        feed.poll().await?;
+        if feed.count("job_done") > done || feed.count("job_failed") > failed {
+            break;
+        }
+        if wall.elapsed().as_secs_f64() > 600.0 {
+            return Err("the clear job didn't end".into());
+        }
+        round += 1;
+        if round % 3 == 0 {
+            let _ = feed.game.tool("observe", json!({})).await?;
+            let _ = feed.game.tool("defense", json!({})).await?;
+            let _ = feed.game.world(json!({})).await?;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
     let wall = wall.elapsed().as_secs_f64();
     server.lua("game.speed=1 rcon.print(1)").await?;
     println!(
@@ -6999,7 +7017,14 @@ async fn perf(server: &Server) -> R<()> {
     println!(
         "perf: top inclusive costs (ms per tick avg over {ticks} ticks, calls per tick, peak single call ms)"
     );
-    for (i, key, line, calls, total) in rows.iter().take(25) {
+    for (i, key, line, calls, total) in rows
+        .iter()
+        .filter(|r| r.1.starts_with("handle:") || r.1.starts_with("bridge"))
+        .chain(rows.iter().take(14).chain(rows.iter().filter(|r| {
+            r.1.starts_with("world.") || r.1.starts_with("observe") || r.1.starts_with("tools.")
+        })))
+        .take(40)
+    {
         let mut peak = 0.0f64;
         let mut from = 1;
         loop {
