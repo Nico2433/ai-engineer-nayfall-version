@@ -464,7 +464,7 @@ fn opencode_gets_a_static_config_nothing_from_the_game_an_agent_file_read_as_tex
     );
     assert_eq!(
         config["permissions"],
-        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}])
+        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}, {"action": "read", "resource": "/aie-no-such-folder/*", "effect": "allow"}])
     );
     assert_eq!(
         config["agents"]["engineer"]["permissions"],
@@ -531,7 +531,7 @@ fn opencode_with_a_local_server_the_config_holds_only_the_address_and_model_id_t
     // The permissions still allow only the game server.
     assert_eq!(
         config["permissions"],
-        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}])
+        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}, {"action": "read", "resource": "/aie-no-such-folder/*", "effect": "allow"}])
     );
     // The key reaches the child, and only through its environment.
     let env = child_env(
@@ -1000,6 +1000,22 @@ fn stream_parsing_opencode() {
         b(json!({"type": "tool_use", "part": {"tool": "bash"}}))[1],
         CliEvent::Violation(_)
     ));
+    // `read` is offered only on a path that doesn't exist (the free gateway wants one of OpenCode's tools): a refused
+    // call is harmless, one that worked (or any other own tool, failed or not) is an alarm.
+    assert_eq!(
+        b(json!({"type": "tool_use", "part": {"tool": "read", "state": {"status": "error"}}})),
+        vec![s.clone()]
+    );
+    for part in [
+        json!({"tool": "read", "state": {"status": "completed"}}),
+        json!({"tool": "read"}),
+        json!({"tool": "bash", "state": {"status": "error"}}),
+    ] {
+        assert!(matches!(
+            b(json!({"type": "tool_use", "part": part}))[1],
+            CliEvent::Violation(_)
+        ));
+    }
     assert_eq!(
         b(json!({"type": "text", "part": {"text": "hi"}}))[1],
         CliEvent::Text("hi".into())

@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.78
+Date: 18. 12. 2026
+  Changes:
+    - App: OpenCode's free models work again through the app ("Free usage limit reached" on every turn): OpenCode's gateway refuses a request that offers none of its own tools, and the lock-down left only the game's; `read` is now offered but allowed only on a path that doesn't exist, so nothing can be read (a failed `read` call is ignored, a `read` that worked still stops the run).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.77
 Date: 18. 12. 2026
   Changes:

@@ -289,9 +289,13 @@ pub fn launch(spec: &RunSpec) -> Launch {
             }
         }
         CliKind::OpenCode => {
+            // `read` is offered on a path that doesn't exist, so every read is refused: OpenCode's free gateway refuses
+            // ("Free usage limit reached") a request whose tools include none of OpenCode's own, and with everything
+            // denied but the game's tools that is exactly what the model's request looks like.
             let permissions = json!([
                 {"action": "*", "resource": "*", "effect": "deny"},
                 {"action": format!("{SERVER}_*"), "resource": "*", "effect": "allow"},
+                {"action": "read", "resource": READ_SENTINEL, "effect": "allow"},
             ]);
             // Static: OPENCODE_CONFIG_CONTENT is expanded for {file:…} and {env:…} before it's read, so nothing derived from
             // the game or the conversation may go in it. The engineer's prompt is the body of an agent file, read as plain
@@ -662,6 +666,9 @@ fn codex_events(e: &Value) -> Vec<CliEvent> {
     out
 }
 
+/// The only path OpenCode's `read` is allowed on: it names nothing, so the tool is offered and never works.
+const READ_SENTINEL: &str = "/aie-no-such-folder/*";
+
 static LIMIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)limit|rate").unwrap());
 
 fn opencode_events(e: &Value) -> Vec<CliEvent> {
@@ -678,10 +685,14 @@ fn opencode_events(e: &Value) -> Vec<CliEvent> {
     }
     if kind == "tool_use" {
         let name = s(&part["tool"]);
-        out.push(match game_tool(CliKind::OpenCode, &name, None) {
-            Some(n) => CliEvent::Tool(n),
-            None => CliEvent::Violation(format!("OpenCode used its own tool {name}")),
-        });
+        match game_tool(CliKind::OpenCode, &name, None) {
+            Some(n) => out.push(CliEvent::Tool(n)),
+            // The offered-but-refused `read` (see READ_SENTINEL): only a call that failed is harmless.
+            None if name == "read" && part["state"]["status"] == "error" => {}
+            None => out.push(CliEvent::Violation(format!(
+                "OpenCode used its own tool {name}"
+            ))),
+        }
     }
     if kind == "step_finish" && part["reason"] != "tool-calls" {
         out.push(CliEvent::Done {
