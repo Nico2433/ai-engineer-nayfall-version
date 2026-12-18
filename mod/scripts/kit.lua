@@ -669,11 +669,12 @@ local function fill_guns(rec, e, t)
       end
       local name = H.choose_ammo(e, main, cats, {}, e.position)
       if name and (not slot.valid_for_read or slot.name ~= name) then
-        -- (The best held ammo by what it does to the enemies of the place armed for; a few rounds of poor ammo, or a worse kind, make way.)
+        -- (The best held ammo by what it does to the enemies of the place armed for - the same choice arm makes, with the same keep-what-is-
+        -- loaded rule, so the two never trade a gun's ammo back and forth.)
         enemies = enemies or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
-        name = H.choose_ammo(e, main, cats, enemies, e.position) or name
-        if slot.valid_for_read and slot.name ~= name
-            and (slot.count < 5 or ammo_value(name, enemies) > ammo_value(slot.name, enemies) * 1.15) then util.move_stack(slot, main) end
+        local best, v = H.choose_ammo(e, main, cats, enemies, e.position)
+        name = H.keep_loaded(slot, cats, best or name, v, enemies)
+        if slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
       end
       if name and not slot.valid_for_read then
         local stack = main.find_item_stack(name)

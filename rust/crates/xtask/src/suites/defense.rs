@@ -6628,6 +6628,23 @@ async fn combatfix(server: &Server) -> R<()> {
         ))
         .await?;
 
+    // 2d. No flip-flop: with two ammos held and nobody to shoot, arm and the kit's fill (both run while idle) change a gun's ammo at most once.
+    let flips = modl(server, "local r=storage.engineers[0] local e=r.entity e.clear_items_inside() e.teleport({0,0}) local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) g[1].set_stack{name='submachine-gun'} a[1].set_stack{name='firearm-magazine',count=40} local m=e.get_main_inventory() m.insert{name='piercing-rounds-magazine',count=100} m.insert{name='firearm-magazine',count=100} local last=a[1].name local n=0 for i=1,40 do mod('defense').arm(r,{surplus=true,quiet=true}) mod('kit').fill_guns(r,e,{ammo=40}) if a[1].valid_for_read and a[1].name~=last then n=n+1 last=a[1].name end end rcon.print(n..' '..last)").await?;
+    println!("combatfix ammo changes over 40 idle passes: {flips}");
+    let n: u32 = flips
+        .split_whitespace()
+        .next()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(99);
+    check!(
+        "defense/combatfix",
+        n <= 1,
+        "a gun's ammo changes at most once while idle: {flips}"
+    );
+    server
+        .lua(&format!("local e={E} e.clear_items_inside() rcon.print(1)"))
+        .await?;
+
     // 3. The fetch is sized to the job: six nests and four worms of a late evolution, a pack of everything in the chests.
     server
         .lua(&format!(

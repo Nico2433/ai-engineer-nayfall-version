@@ -809,6 +809,17 @@ local function choose_ammo(e, holder, cats, enemies, at, ignore)
   return best, best_v, off
 end
 
+-- The one rule for swapping the ammo in a gun's slot, so every writer (arm, the kit's fill) agrees: what is loaded stays unless the ammo
+-- `name` (worth `v` against `enemies`, as choose_ammo says) is clearly better, 15% more; with no enemies the plain damage decides alike.
+local KEEP_LOADED = 1.15
+local function keep_loaded(slot, cats, name, v, enemies)
+  if not (name and v and slot.valid_for_read and slot.name ~= name) then return name end
+  local ok, cat = pcall(function() return prototypes.item[slot.name].ammo_category.name end)
+  if not (ok and cats[cat]) then return name end
+  if v <= ammo_value(slot.name, enemies) * KEEP_LOADED then return slot.name end
+  return name
+end
+
 local function armor_value(name, incoming)
   if next(incoming) == nil then
     local score = 0
@@ -1016,6 +1027,7 @@ function M.arm(rec, args)
   if gun then
     local cats = categories_of(prototypes.item[gun].attack_parameters)
     local name, v, off = choose_ammo(e, main, cats, enemies, e.position)
+    name = keep_loaded(ammo[1], cats, name, v, enemies)
     chosen, chosen_v, kept_off = name, v, off
     -- (The runner-up, for the one-line reason.)
     for _, a in ipairs(ammo_names()) do
@@ -2768,7 +2780,7 @@ function M.fortify_tool(rec, args)
 end
 
 -- What kit.lua (the standing kit) reuses from here.
-M.h = {grid_why = grid_why, remote_for = remote_for, refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
+M.h = {grid_why = grid_why, remote_for = remote_for, refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, keep_loaded = keep_loaded, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
   ammo_count = ammo_count, reload_ammo = reload_ammo, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,
