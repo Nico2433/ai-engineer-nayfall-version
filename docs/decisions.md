@@ -4,6 +4,12 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 
 **The app today:** a Rust helper (`rust/`: a console program and an eframe/egui desktop window sharing `engineer-core`) that relays between Factorio's RCON and the model; the mod (`mod/`) holds the game logic and the tool catalog. Tests run with `cargo xtask` against a real headless Factorio. Bun and TypeScript are gone.
 
+## 2026-12-18: The game's own actions first; one owner for every helper
+
+**Decision (owner).** The engineer does what a player's character does through the same API actions (walking state and the pathfinder, mining state, `begin_crafting`, build checks, shooting state, `use_capsule`, native stack transfers). A scripted shortcut is kept only where no API action exists for a script character or where it is measurably better, with a comment saying which and a result that says it was done by script. Code is reused, not copied: one module owns each helper, type list and selection rule (`mod/scripts/core/` for the shared ones), and two differing copies are resolved to one behaviour. The restructure that applies this is docs/plans/mod-structure.md.
+
+**Revisit if** an API action proves unreliable for a character with no player (then the shortcut and the reason go in the code).
+
 ## 2026-12-17: Chests the owner points at are always sources
 
 **Decision (owner).** The map setting *Take from the force's production* stays off by default, so the engineer doesn't empty the base's automated chests and belts. Chests the owner points at for a request are usable whatever the setting: those at a ping or a position named in the message (`[gps]`, `(x, y)`, `x,y`, within 4 tiles), and the chests in the engineer's memory by role. One rule, `jobs.allowed_chests`, serves `insert`, `give`, fuel, `arm`, `clear`, vehicles and artillery shells; a chest pinged in an earlier request no longer counts.
