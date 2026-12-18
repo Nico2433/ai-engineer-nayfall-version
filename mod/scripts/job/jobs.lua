@@ -2,6 +2,7 @@
 -- Each engineer runs at most one job; starting a new one replaces the old. When a job ends
 -- the helper app is told through an event, so the AI never has to poll.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local engineer = require("scripts.crew.engineer")
 local triggers = require("scripts.job.triggers")
 local gui = require("scripts.ui.gui")
@@ -951,7 +952,7 @@ end
 
 -- What a machine or chest holds of `item` that can be taken: a machine's output, a chest's contents.
 local function takeable(m, item)
-  if m.type == "container" or m.type == "logistic-container" then return m.get_item_count(item) end
+  if containers.is_chest(m.type) then return m.get_item_count(item) end
   local output = m.get_output_inventory()
   return output and output.get_item_count(item) or 0
 end
@@ -1141,7 +1142,7 @@ local OWN_TYPES = {furnace = true, ["assembling-machine"] = true, container = tr
 local function own_ok(rec, m, res)
   local e = rec.entity
   return m.valid and owned(rec, m) and OWN_TYPES[m.type] and m.force == e.force and m.surface == e.surface
-    and not goals.fuel_chest(m) and (m.type == "container" or m.type == "logistic-container" or not base_supply.reserved(m, res))
+    and not goals.fuel_chest(m) and (containers.is_chest(m.type) or not base_supply.reserved(m, res))
 end
 
 -- (base_supply on) The engineer's own sources near it (rec.built within SUPPLY_RADIUS that own_ok): one pass
@@ -1387,7 +1388,7 @@ end
 
 -- A container goes where a drill of this force drops its output, not beside it: how far from where it was asked for such a spot still takes it.
 local DRILL_SNAP = 5
-local CONTAINERS = {container = true, ["logistic-container"] = true}
+local CONTAINERS = containers.CHEST_SET
 
 -- How far a drill's center can be from its output tile: the largest drill's half size plus its drop vector (and a tile for the rounding), read from the
 -- prototypes once; the search for drills near a requested chest is DRILL_SNAP past it.
@@ -1820,7 +1821,7 @@ kinds.pickup = {
 local function container_at(rec, args, neutral)
   local target = entity_at(rec.entity.surface, {x = args.x, y = args.y}, function(entity)
     if entity.force == rec.entity.force then return entity.get_max_inventory_index() > 0 end
-    return neutral and entity.force.name == "neutral" and (entity.type == "container" or entity.type == "logistic-container")
+    return neutral and entity.force.name == "neutral" and (containers.is_chest(entity.type))
   end)
   if not target then util.fail("No building with an inventory at " .. serpent.line({args.x, args.y})) end
   return target
@@ -2058,7 +2059,7 @@ local PING_CHEST_RADIUS = 4
 -- the spot, within PING_SEED_RADIUS), at most GROUP_MAX of them and GROUP_REACH tiles from where it starts.
 local PING_SEED_RADIUS = 8
 M.GROUP_MAX, M.GROUP_REACH = 64, 16
-local CONTAINER_TYPES = {"container", "logistic-container"}
+local CONTAINER_TYPES = containers.CHEST_TYPES
 
 -- The containers of `seed`'s force touching `seed`, and those touching them, nearest `seed` first (deterministic: by distance, then unit).
 function M.chest_group(seed)
@@ -2106,7 +2107,7 @@ function M.allowed_chests(rec, item, exclude)
   local seen, out = {}, {}
   local function add(c)
     if c and c.valid and c.unit_number and not seen[c.unit_number] and c.unit_number ~= exclude and c.force == e.force and c.surface == surface
-        and (c.type == "container" or c.type == "logistic-container") and (not item or c.get_item_count(item) > 0) and not goals.fuel_chest(c) then
+        and (containers.is_chest(c.type)) and (not item or c.get_item_count(item) > 0) and not goals.fuel_chest(c) then
       seen[c.unit_number] = true
       out[#out + 1] = c
     end

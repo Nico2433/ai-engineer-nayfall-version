@@ -10,6 +10,7 @@
 --
 -- Prototypes and the map only; every list is sorted or scanned in a fixed order, so every peer chooses alike.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -549,10 +550,10 @@ function M.existing_site(rec, goal)
   end
   for _, ins in ipairs(inserters) do
     local drop = ins.drop_target or surface.find_entities_filtered{position = ins.drop_position, force = e.force,
-      type = {"container", "logistic-container"}}[1]
+      type = containers.CHEST_TYPES}[1]
     local ii = ins.prototype.items_to_place_this
     local ci = drop and drop.prototype.items_to_place_this
-    if (ins.pickup_target == tower or on(ins.pickup_position, b)) and drop and (drop.type == "container" or drop.type == "logistic-container")
+    if (ins.pickup_target == tower or on(ins.pickup_position, b)) and drop and (containers.is_chest(drop.type))
         and drop.force == e.force and ii and ii[1] and ci and ci[1] then
       F.inserter, F.chest = ii[1].name, ci[1].name
       -- (Its own fuel, not the kit inserter's; and what the chest held already isn't harvest.)
@@ -578,7 +579,7 @@ end
 local function starter_takes(F, e, wants)
   local steps, got = {}, {}
   local chests = e.surface.find_entities_filtered{position = F.home or e.position, radius = goals.STARTER_RADIUS,
-    type = {"container", "logistic-container"}, force = "neutral"}
+    type = containers.CHEST_TYPES, force = "neutral"}
   table.sort(chests, function(a, b)
     if a.position.x ~= b.position.x then return a.position.x < b.position.x end
     return a.position.y < b.position.y

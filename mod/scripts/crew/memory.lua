@@ -5,13 +5,14 @@
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local gui = require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
 local M = {}
 
 M.ROLES = {kit = "combat gear", build = "building materials", storage = "general surplus", ammo = "ammunition"}
 local ROLE_ORDER = {"kit", "build", "storage", "ammo"}
-local CHEST_TYPES = {"container", "logistic-container"}
+local CHEST_TYPES = containers.CHEST_TYPES
 -- Caps: the block is sent with every turn.
 local MAX = {chests = 8, vehicles = 6, places = 12, order = 10, note = 8}
 local MAX_TEXT, MAX_NAME, MAX_BLOCK = 160, 40, 1000

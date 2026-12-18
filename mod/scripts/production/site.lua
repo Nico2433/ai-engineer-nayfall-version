@@ -1,6 +1,7 @@
 -- Where a building may go beyond its collision box: agricultural towers' planting areas, and warmth on
 -- planets whose machines freeze (`entities_require_heating`). Prototypes and the map only, no state.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local M = {}
 
 local NONE = {}
@@ -71,7 +72,7 @@ end
 local LOGISTICS = {inserter = true, ["transport-belt"] = true, ["underground-belt"] = true, splitter = true,
   ["lane-splitter"] = true, loader = true, ["loader-1x1"] = true, ["linked-belt"] = true, ["electric-pole"] = true,
   pipe = true, ["pipe-to-ground"] = true, ["heat-pipe"] = true}
-local CONTAINERS = {container = true, ["logistic-container"] = true}
+local CONTAINERS = containers.CHEST_SET
 local ADJACENT = 1
 M.FARM_ADJACENT = 2
 M.LOGISTICS = LOGISTICS

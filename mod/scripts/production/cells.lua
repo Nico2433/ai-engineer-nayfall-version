@@ -7,6 +7,7 @@
 --
 -- Keep-busy's helpers (gathering, crafting, routes, steam power, the lab) come from autopilot.lua as `h`.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local plan = require("scripts.knowledge.plan")
 local power = require("scripts.knowledge.power")
@@ -995,7 +996,7 @@ local function fluid_fuel(e, goal, proto, home)
   end
   local F = goal.block.fluid
   if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
-  local chests = surface.find_entities_filtered{position = home, radius = goals.STARTER_RADIUS, type = {"container", "logistic-container"}, force = "neutral"}
+  local chests = surface.find_entities_filtered{position = home, radius = goals.STARTER_RADIUS, type = containers.CHEST_TYPES, force = "neutral"}
   table.sort(chests, function(a, c)
     if a.position.x ~= c.position.x then return a.position.x < c.position.x end
     return a.position.y < c.position.y

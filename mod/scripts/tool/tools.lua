@@ -3,6 +3,7 @@
 local catalog = require("scripts.net.catalog")
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local danger = require("scripts.combat.danger")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
@@ -64,7 +65,7 @@ local function machine_details(entity)
     d.feeds = target and (target.name .. " at " .. serpent.line(util.pos(target.position))) or "nothing (drops on the ground)"
     d.outlet = jobs.drill_outlet_state(entity, target)
   end
-  if entity.type == "container" or entity.type == "logistic-container" then
+  if containers.is_chest(entity.type) then
     d.contents = util.contents(entity.get_inventory(defines.inventory.chest))
   elseif entity.type == "lab" then
     d.science = util.contents(entity.get_inventory(defines.inventory.lab_input))
@@ -263,7 +264,7 @@ tools.observe = function(rec, args)
       nature[entity.name] = n
     elseif t == "entity-ghost" or t == "tile-ghost" then
       if entity.force == e.force then ghosts[#ghosts + 1] = entity end
-    elseif entity.force.name == "neutral" and (t == "container" or t == "logistic-container") then
+    elseif entity.force.name == "neutral" and containers.is_chest(t) then
       -- The map's own chests (Obsidiax's failed engineer, Nauvis's crash site), never another player's: take works on them.
       local inv = entity.get_inventory(defines.inventory.chest)
       if inv and not inv.is_empty() then

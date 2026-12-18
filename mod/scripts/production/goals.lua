@@ -8,6 +8,7 @@
 -- Who a goal is for decides when it runs: the owner's goals (PLAYER) run whether keep-busy is on or off;
 -- keep-busy's own (AUTONOMOUS) only while it's on, and pause when it's turned off.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local lines = require("scripts.production.lines")
@@ -1288,7 +1289,7 @@ end
 -- the line (jobs' give and collecting, other goals' stock).
 -- Also a farm's seed loop: its fuel chests, and its assembler (the seeds there are the tower's).
 function M.fuel_chest(entity)
-  if not (entity and entity.valid and (entity.type == "container" or entity.type == "logistic-container"
+  if not (entity and entity.valid and (containers.is_chest(entity.type)
       or entity.type == "assembling-machine")) then return false end
   local p = entity.position
   -- (An assembler is only ever a seed loop's: no belt or outpost chests to look through for one.)
@@ -2590,7 +2591,7 @@ M.STARTER_RADIUS = 64
 function M.farm_supplies(e, home)
   local supplies = {held = {}, chest = {}}
   for _, c in ipairs(e.surface.find_entities_filtered{position = home, radius = M.STARTER_RADIUS,
-      type = {"container", "logistic-container"}, force = "neutral"}) do
+      type = containers.CHEST_TYPES, force = "neutral"}) do
     local inv = c.get_inventory(defines.inventory.chest)
     for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.chest[s.name] = (supplies.chest[s.name] or 0) + s.count end
   end

@@ -12,6 +12,7 @@
 -- no goal saving plates, no turret short of ammo, and two sets held so the last stays), and a missing raw material is first taken
 -- from the engineer's own chests.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
@@ -712,7 +713,7 @@ function M.remember_kit_chest(rec, wants)
   for unit, n in pairs(by) do if n > best_n then best, best_n = unit, n end end
   local chest
   if best then
-    for _, c in ipairs(rec.entity.surface.find_entities_filtered{position = at[best], radius = 0.6, type = {"container", "logistic-container"}}) do
+    for _, c in ipairs(rec.entity.surface.find_entities_filtered{position = at[best], radius = 0.6, type = containers.CHEST_TYPES}) do
       if c.unit_number == best then chest = c end
     end
   end
@@ -783,7 +784,7 @@ function M.stow(rec, args)
     if allowed[1] then chest, why = allowed[1], "the chest you pointed at" end
   end
   if not chest then
-    local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = {"container", "logistic-container"}}
+    local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = containers.CHEST_TYPES}
     table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
     if near[1] then chest, why = near[1], "the nearest chest of yours" end
   end
