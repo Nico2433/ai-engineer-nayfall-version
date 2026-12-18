@@ -907,6 +907,52 @@ fn stream_parsing_codex() {
         )[0],
         CliEvent::Violation(_)
     ));
+    // 0.178: a raw tool attempt is `tool_call {tool}`; ours is `mcp__factorio__<tool>`, counted once, when it completes.
+    assert_eq!(
+        read(
+            k,
+            json!({"type": "item.completed", "item": {"id": "item_1", "type": "tool_call", "tool": "mcp__factorio__observe"}})
+        ),
+        vec![CliEvent::Tool("observe".into())]
+    );
+    assert_eq!(
+        read(
+            k,
+            json!({"type": "item.started", "item": {"id": "item_1", "type": "tool_call", "tool": "mcp__factorio__observe"}})
+        ),
+        vec![]
+    );
+    for tool in [
+        "exec",
+        "mcp__other__observe",
+        "mcp__factorio__",
+        "local_shell",
+    ] {
+        let got = read(
+            k,
+            json!({"type": "item.started", "item": {"id": "item_2", "type": "tool_call", "tool": tool}}),
+        );
+        assert_eq!(
+            got,
+            vec![CliEvent::Violation(format!(
+                "Codex started its own tool_call {tool}"
+            ))]
+        );
+    }
+    assert_eq!(
+        read(
+            k,
+            json!({"type": "item.completed", "item": {"type": "tool_call", "tool": "update_plan"}})
+        ),
+        vec![]
+    );
+    assert_eq!(
+        read(
+            k,
+            json!({"type": "item.completed", "item": {"type": "todo_list", "items": []}})
+        ),
+        vec![]
+    );
     assert_eq!(
         read(
             k,

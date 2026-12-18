@@ -227,6 +227,14 @@ pub fn launch(spec: &RunSpec) -> Launch {
                 "features.computer_use=false",
                 "features.browser_use=false",
                 "features.goals=false",
+                "features.code_mode=false",
+                "features.code_mode_only=false",
+                "features.js_repl=false",
+                "features.multi_agent=false",
+                "features.multi_agent_v2=false",
+                "features.collab=false",
+                "features.memory_tool=false",
+                "features.undo=false",
                 "agents.enabled=false",
             ] {
                 config.push(off.into());
@@ -600,8 +608,34 @@ fn codex_events(e: &Value) -> Vec<CliEvent> {
                 Some(n) => CliEvent::Tool(n),
                 None => CliEvent::Violation(format!("Codex called {server}/{tool}")),
             });
-        } else if !["agent_message", "reasoning", "error", "mcp_tool_call"].contains(&item_type) {
-            // Anything else (a command, a file change, a search, its code-mode `exec`, an agent) isn't the game's.
+        } else if item_type == "tool_call" {
+            // Codex 0.178 reports a raw tool attempt as `tool_call {tool}` (no server, no input): an MCP tool is the
+            // namespace and name joined, `mcp__<server>__<tool>`. A call that also has a typed `mcp_tool_call` item
+            // is only that one; a bare one is counted when it completes (an unanswered one, started at the turn's
+            // end, did nothing). `update_plan` only records a to-do list. Anything else (its code-mode `exec`, a
+            // shell, an image tool, a sleep) isn't the game's.
+            let tool = s(&item["tool"]);
+            match tool.strip_prefix(format!("mcp__{SERVER}__").as_str()) {
+                Some(name) if !name.is_empty() => {
+                    if kind == "item.completed" {
+                        out.push(CliEvent::Tool(name.to_string()));
+                    }
+                }
+                _ if tool == "update_plan" => {}
+                _ => out.push(CliEvent::Violation(format!(
+                    "Codex started its own tool_call {tool}"
+                ))),
+            }
+        } else if ![
+            "agent_message",
+            "reasoning",
+            "error",
+            "mcp_tool_call",
+            "todo_list",
+        ]
+        .contains(&item_type)
+        {
+            // Anything else (a command, a file change, a search, an agent) isn't the game's.
             out.push(CliEvent::Violation(format!(
                 "Codex started its own {}",
                 s(&item["type"])
