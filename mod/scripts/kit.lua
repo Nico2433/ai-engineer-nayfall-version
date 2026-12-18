@@ -590,7 +590,16 @@ end
 
 
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
+local function ammo_value(name, enemies)
+  local info = threat.ammo(name)
+  if #enemies > 0 then return threat.effective(info, enemies) end
+  local sum = 0
+  for _, amount in pairs(info.damage) do sum = sum + amount end
+  return sum
+end
+
 local function fill_guns(rec, e, t)
+  local enemies
   t = t or {ammo = 100}
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
@@ -659,7 +668,13 @@ local function fill_guns(rec, e, t)
         if radius > 0 and H.own_near(e, e.position, radius + H.BLAST_MARGIN) then util.move_stack(slot, main) end
       end
       local name = H.choose_ammo(e, main, cats, {}, e.position)
-      if name and slot.valid_for_read and slot.name ~= name and slot.count < 5 then util.move_stack(slot, main) end
+      if name and (not slot.valid_for_read or slot.name ~= name) then
+        -- (The best held ammo by what it does to the enemies of the place armed for; a few rounds of poor ammo, or a worse kind, make way.)
+        enemies = enemies or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
+        name = H.choose_ammo(e, main, cats, enemies, e.position) or name
+        if slot.valid_for_read and slot.name ~= name
+            and (slot.count < 5 or ammo_value(name, enemies) > ammo_value(slot.name, enemies) * 1.15) then util.move_stack(slot, main) end
+      end
       if name and not slot.valid_for_read then
         local stack = main.find_item_stack(name)
         if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo)) end

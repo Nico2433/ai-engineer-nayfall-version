@@ -877,12 +877,25 @@ function M.wear_best(rec)
 end
 engineer.wear_best = M.wear_best
 
+-- Why a gun has no ammo loaded, said truthfully: ammo of its kind held in the pack (kept out of the gun next to own buildings when its blast
+-- would reach them, loaded once away), or none at all.
+local function unloaded_text(e, gun)
+  local cats = categories_of(prototypes.item[gun].attack_parameters)
+  local name, _, off = choose_ammo(e, e.get_main_inventory(), cats, {}, e.position)
+  if off then
+    return "no ammo loaded: " .. off.ammo .. " x" .. e.get_item_count(off.ammo) .. " held, kept out because your " .. off.hits ..
+      " stands inside its blast; it is loaded once away from your buildings"
+  end
+  if name then return "no ammo loaded yet: " .. name .. " x" .. e.get_item_count(name) .. " held" end
+  return "no ammo held for it"
+end
+
 local function weapons_text(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local out = {}
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      out[#out + 1] = guns[i].name .. (ammo[i].valid_for_read and (" with " .. ammo[i].count .. " " .. ammo[i].name) or " (no ammo)")
+      out[#out + 1] = guns[i].name .. (ammo[i].valid_for_read and (" with " .. ammo[i].count .. " " .. ammo[i].name) or (" (" .. unloaded_text(e, guns[i].name) .. ")"))
     end
   end
   return #out > 0 and out or nil
@@ -2617,7 +2630,7 @@ local function equip_all(rec, args)
   M.kit.fill_guns(rec, e)
   local roles = {}
   for _, s in ipairs(M.kit.slot_roles(e)) do
-    roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or "no ammo loaded"}
+    roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or unloaded_text(e, s.gun)}
     if not s.ammo and s.area then
       result.note = result.note .. " " .. s.gun .. ": its ammo stays in the pack next to your buildings (the blast); it's loaded once away."
     end

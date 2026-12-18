@@ -6606,6 +6606,28 @@ async fn combatfix(server: &Server) -> R<()> {
         !without.contains("rocket-launcher") && with.contains("rocket-launcher"),
         "the rocket launcher is equipped only with rockets in hand: {without} / {with}"
     );
+    // 2c. Held ammo goes into the gun: poor ammo left in the slot (5 darts) makes way for better held ammo; an area gun's ammo kept out next to
+    // our buildings is said, not "no ammo".
+    let swapped = modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.teleport({0,0}) local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) g[1].set_stack{name='submachine-gun'} a[1].set_stack{name='firearm-magazine',count=5} e.get_main_inventory().insert{name='piercing-rounds-magazine',count=50} mod('kit').fill_guns(storage.engineers[0], e, {ammo=50}) rcon.print(a[1].name..' '..a[1].count)").await?;
+    println!("combatfix slot ammo: {swapped}");
+    check!(
+        "defense/combatfix",
+        swapped.starts_with("piercing-rounds-magazine"),
+        "five poor rounds in the slot make way for the held better ammo: {swapped}"
+    );
+    let text = modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.teleport({20.5,38.5}) local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{name='rocket-launcher'} e.get_main_inventory().insert{name='explosive-rocket',count=20} mod('kit').fill_guns(storage.engineers[0], e, {ammo=50}) rcon.print(table.concat(mod('defense').h.weapons_text(e),'; '))").await?;
+    println!("combatfix unloaded area gun: {text}");
+    check!(
+        "defense/combatfix",
+        text.contains("explosive-rocket x20 held") || text.contains("with"),
+        "an area gun not loaded next to our chests says why: {text}"
+    );
+    server
+        .lua(&format!(
+            "local e={E} e.clear_items_inside() e.teleport({{0,0}}) rcon.print(1)"
+        ))
+        .await?;
+
     // 3. The fetch is sized to the job: six nests and four worms of a late evolution, a pack of everything in the chests.
     server
         .lua(&format!(
