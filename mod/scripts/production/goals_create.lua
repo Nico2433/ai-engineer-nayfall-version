@@ -12,419 +12,419 @@ local salvage = require("scripts.production.salvage")
 local P = {}
 
 function P.init(M, shared)
-local DEFAULT_RATE = shared.DEFAULT_RATE
-local FARM_HORIZON = shared.FARM_HORIZON
-local IMPORT_MINUTES = shared.IMPORT_MINUTES
-local MALL_RATE = shared.MALL_RATE
-local VANILLA_KIT = shared.VANILLA_KIT
-local add_farm = shared.add_farm
-local add_recycle = shared.add_recycle
-local append_unique = shared.append_unique
-local electric = shared.electric
-local kit_items = shared.kit_items
-local ledger = shared.ledger
-local recycler_blocker = shared.recycler_blocker
-local tank_item = shared.tank_item
-local tasks_for = shared.tasks_for
-local unlock_research = shared.unlock_research
+  local DEFAULT_RATE = shared.DEFAULT_RATE
+  local FARM_HORIZON = shared.FARM_HORIZON
+  local IMPORT_MINUTES = shared.IMPORT_MINUTES
+  local MALL_RATE = shared.MALL_RATE
+  local VANILLA_KIT = shared.VANILLA_KIT
+  local add_farm = shared.add_farm
+  local add_recycle = shared.add_recycle
+  local append_unique = shared.append_unique
+  local electric = shared.electric
+  local kit_items = shared.kit_items
+  local ledger = shared.ledger
+  local recycler_blocker = shared.recycler_blocker
+  local tank_item = shared.tank_item
+  local tasks_for = shared.tasks_for
+  local unlock_research = shared.unlock_research
 
--- What the base supplies by smelting a plant's product by hand (Obsidiax's plates from rock bacteria) whose wild plants near home wouldn't
--- cover PLANT_HORIZON of the plan's rate, as resolve checks the raws it plans itself: {{item = the product, rate = a minute}}.
-local function wild_short(g, p)
-  local out = {}
-  if not g.rctx then return out end
-  for _, r in ipairs(p.raw) do
-    if r.supplied and not r.fluid then
-      local best, best_y
-      for _, name in ipairs(sources.smelted_by(r.item)) do
-        local rc = prototypes.recipe[name]
-        if rc and #rc.ingredients == 1 and g.enabled(name) and g.surface_ok(name) and g.source(rc.ingredients[1].name) then
-          local made = 0
-          for _, x in ipairs(rc.products) do if x.name == r.item then made = made + sources.amount(x) end end
-          local y = made / rc.ingredients[1].amount
-          if not best or y > best_y then best, best_y = rc, y end
-        end
-      end
-      local src = best and g.source(best.ingredients[1].name)
-      if src and src.plant then
-        local ing = best.ingredients[1].name
-        local per_plant = math.max(sources.yield(src.entity, ing), 0.01)
-        local rate = r.rate / best_y
-        local needed = math.max(1, math.ceil(rate / 60 * FARM_HORIZON / per_plant))
-        local have = sources.count_near(g.rctx.surface, "plants:" .. src.entity, {src.entity}, g.rctx.center, needed)
-        out[#out + 1] = {item = ing, rate = rate, entity = src.entity, short = have < needed}
-      end
-    end
-  end
-  -- A raw item that is hand-fed from living things, not mined: its resource can't be mined by hand (Lignumis's deep gold patch), the
-  -- engineer takes it off wild plants or trees (the stromatolites give gold-ore and bacteria that spoil into it) and a farm of the plant
-  -- that gives it (or what spoils into it) is the other way. The wild ones near home count against the rate over FARM_HORIZON.
-  for _, r in ipairs(p.raw) do
-    local src = r.source
-    if not r.supplied and not r.fluid and src and src.kind == "mine" and prototypes.item[r.item] and M.farm_item(r.item) then
-      local by_hand = false
-      for _, s in ipairs(sources.of(r.item)) do
-        if s.name == src.entity and s.hand then by_hand = true end
-      end
-      -- (The living wild sources of it: the entity the engineer mines for it or for what spoils into it, one kind, by name.)
-      local living, per_plant = nil, 0
-      if not by_hand then
-        local pres = {r.item}
-        for _, pre in ipairs(sources.spoils_into(r.item)) do pres[#pres + 1] = pre end
-        for _, s in ipairs(sources.of(r.item)) do
-          local ty = s.hand and not s.resource and prototypes.entity[s.name].type
-          if ty == "tree" or ty == "plant" then living = living or s.name end
-        end
-        for _, pre in ipairs(sources.spoils_into(r.item)) do
-          for _, s in ipairs(sources.of(pre)) do
-            local ty = s.hand and not s.resource and prototypes.entity[s.name].type
-            if (ty == "tree" or ty == "plant") and not living then living = s.name end
+  -- What the base supplies by smelting a plant's product by hand (Obsidiax's plates from rock bacteria) whose wild plants near home wouldn't
+  -- cover PLANT_HORIZON of the plan's rate, as resolve checks the raws it plans itself: {{item = the product, rate = a minute}}.
+  local function wild_short(g, p)
+    local out = {}
+    if not g.rctx then return out end
+    for _, r in ipairs(p.raw) do
+      if r.supplied and not r.fluid then
+        local best, best_y
+        for _, name in ipairs(sources.smelted_by(r.item)) do
+          local rc = prototypes.recipe[name]
+          if rc and #rc.ingredients == 1 and g.enabled(name) and g.surface_ok(name) and g.source(rc.ingredients[1].name) then
+            local made = 0
+            for _, x in ipairs(rc.products) do if x.name == r.item then made = made + sources.amount(x) end end
+            local y = made / rc.ingredients[1].amount
+            if not best or y > best_y then best, best_y = rc, y end
           end
         end
-        for _, x in ipairs(pres) do per_plant = per_plant + (living and sources.yield(living, x) or 0) end
-      end
-      if living and per_plant > 0 then
-        local needed = math.max(1, math.ceil(r.rate / 60 * FARM_HORIZON / per_plant))
-        local have = sources.count_near(g.rctx.surface, "plants:" .. living, {living}, g.rctx.center, needed)
-        out[#out + 1] = {item = r.item, rate = r.rate, entity = living, short = have < needed}
+        local src = best and g.source(best.ingredients[1].name)
+        if src and src.plant then
+          local ing = best.ingredients[1].name
+          local per_plant = math.max(sources.yield(src.entity, ing), 0.01)
+          local rate = r.rate / best_y
+          local needed = math.max(1, math.ceil(rate / 60 * FARM_HORIZON / per_plant))
+          local have = sources.count_near(g.rctx.surface, "plants:" .. src.entity, {src.entity}, g.rctx.center, needed)
+          out[#out + 1] = {item = ing, rate = rate, entity = src.entity, short = have < needed}
+        end
       end
     end
+    -- A raw item that is hand-fed from living things, not mined: its resource can't be mined by hand (Lignumis's deep gold patch), the
+    -- engineer takes it off wild plants or trees (the stromatolites give gold-ore and bacteria that spoil into it) and a farm of the plant
+    -- that gives it (or what spoils into it) is the other way. The wild ones near home count against the rate over FARM_HORIZON.
+    for _, r in ipairs(p.raw) do
+      local src = r.source
+      if not r.supplied and not r.fluid and src and src.kind == "mine" and prototypes.item[r.item] and M.farm_item(r.item) then
+        local by_hand = false
+        for _, s in ipairs(sources.of(r.item)) do
+          if s.name == src.entity and s.hand then by_hand = true end
+        end
+        -- (The living wild sources of it: the entity the engineer mines for it or for what spoils into it, one kind, by name.)
+        local living, per_plant = nil, 0
+        if not by_hand then
+          local pres = {r.item}
+          for _, pre in ipairs(sources.spoils_into(r.item)) do pres[#pres + 1] = pre end
+          for _, s in ipairs(sources.of(r.item)) do
+            local ty = s.hand and not s.resource and prototypes.entity[s.name].type
+            if ty == "tree" or ty == "plant" then living = living or s.name end
+          end
+          for _, pre in ipairs(sources.spoils_into(r.item)) do
+            for _, s in ipairs(sources.of(pre)) do
+              local ty = s.hand and not s.resource and prototypes.entity[s.name].type
+              if (ty == "tree" or ty == "plant") and not living then living = s.name end
+            end
+          end
+          for _, x in ipairs(pres) do per_plant = per_plant + (living and sources.yield(living, x) or 0) end
+        end
+        if living and per_plant > 0 then
+          local needed = math.max(1, math.ceil(r.rate / 60 * FARM_HORIZON / per_plant))
+          local have = sources.count_near(g.rctx.surface, "plants:" .. living, {living}, g.rctx.center, needed)
+          out[#out + 1] = {item = r.item, rate = r.rate, entity = living, short = have < needed}
+        end
+      end
+    end
+    return out
   end
-  return out
-end
 
-function M.add(rec, item, rate, origin, recipe, tag)
-  local e = rec.entity
-  rate = rate or DEFAULT_RATE
-  -- (`tag`: a stable identity of keep-busy's own extra goals for the same item and rate, so they never collapse into another goal with that rate.)
-  local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "") .. (tag and ("#" .. tag) or "")
-  local book = ledger(rec.id)
-  -- (Sources count around home, where the build order's mine jobs search from.)
-  local home = locate.home(rec)
-  -- A seed an enabled recipe makes here (or a recipe asked for): a goal for the seed itself, never the farm
-  -- of what it grows, which is left alone. (The graph is made here only for a seed.)
-  local seed_of = prototypes.item[item] and prototypes.item[item].plant_result
-  local at_hand = M.fuel_at_hand(e, home)
-  local g = seed_of and M.game_graph(e.force, e.surface, home, at_hand)
-  local seed_made = false
-  for _, name in ipairs(seed_of and g.producers(item) or {}) do
-    if g.enabled(name) and g.surface_ok(name) then seed_made = true end
-  end
-  -- (A farm of it, or of what its seed grows, already there.)
-  for _, goal in ipairs(book.list) do
-    if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"
-        and (goal.item == item or (seed_of and not (recipe or seed_made) and goal.farm.plant == seed_of.name)) then
-      if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
-      if origin == "PLAYER" then goal.origin = "PLAYER" end
-      return goal, true
+  function M.add(rec, item, rate, origin, recipe, tag)
+    local e = rec.entity
+    rate = rate or DEFAULT_RATE
+    -- (`tag`: a stable identity of keep-busy's own extra goals for the same item and rate, so they never collapse into another goal with that rate.)
+    local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "") .. (tag and ("#" .. tag) or "")
+    local book = ledger(rec.id)
+    -- (Sources count around home, where the build order's mine jobs search from.)
+    local home = locate.home(rec)
+    -- A seed an enabled recipe makes here (or a recipe asked for): a goal for the seed itself, never the farm
+    -- of what it grows, which is left alone. (The graph is made here only for a seed.)
+    local seed_of = prototypes.item[item] and prototypes.item[item].plant_result
+    local at_hand = M.fuel_at_hand(e, home)
+    local g = seed_of and M.game_graph(e.force, e.surface, home, at_hand)
+    local seed_made = false
+    for _, name in ipairs(seed_of and g.producers(item) or {}) do
+      if g.enabled(name) and g.surface_ok(name) then seed_made = true end
     end
-  end
-  for _, goal in ipairs(book.list) do
-    -- A blocked goal is planned again: the world may have changed since.
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
-    if goal.key == key and goal.status ~= "CANCELLED" then
-      if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
-      if origin == "PLAYER" then goal.origin = "PLAYER" end
-      return goal, true
-    end
-  end
-  -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
-  -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
-  for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
-    if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name and (not recipe or goal.recipe == recipe)
-        and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
-      if goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id)
-      else
-        if goal.status == "PAUSED" then goal.status, goal.reason = "ACTIVE", nil end
-        goal.origin = "PLAYER"
+    -- (A farm of it, or of what its seed grows, already there.)
+    for _, goal in ipairs(book.list) do
+      if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"
+          and (goal.item == item or (seed_of and not (recipe or seed_made) and goal.farm.plant == seed_of.name)) then
+        if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
+        if origin == "PLAYER" then goal.origin = "PLAYER" end
         return goal, true
       end
     end
-  end
-  g = g or M.game_graph(e.force, e.surface, home, at_hand)
-  if recipe then
-    local ok = false
-    for _, name in ipairs(g.producers(item)) do if name == recipe then ok = true end end
-    if not ok then util.fail("No recipe " .. recipe .. " makes " .. item .. "; the recipes for it are: " .. table.concat(g.producers(item), ", ")) end
-  end
-  -- What the base supplies, except the goal's own item: a goal for plates (or bricks) plans them, and
-  -- smelting from a mined resource becomes a line that runs by itself. Only what's makeable here.
-  local supplied = M.supplied_here(g, item)
-  -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
-  local farmed = M.farmed_items(rec)
-  local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
-  -- Wild plants that won't cover the goal's raw input (the horizon check): a farm goal for it, planned first so its tower goes up first, then
-  -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
-  local made_farm, fed_by = false, {}
-  local watch = wild_short(g, p)
-  for _, short in ipairs(watch) do
-    if short.short and not farmed[short.item] then
-      local fg = M.ensure_farm(rec, short.item, short.rate, origin)
-      if fg then farmed[short.item], fed_by[short.item] = true, fg.id end
-    end
-    if short.short and farmed[short.item] and not fed_by[short.item] then fed_by[short.item] = M.farms_of(rec, short.item)[1].id end
-  end
-  -- (Wild plants that won't last, a farm not possible yet: tried now, kept in the goal's watch and tried again when few are left.)
-  for _, note in ipairs(p.plant_notes or {}) do
-    if not farmed[note.item] then
-      local fg = M.ensure_farm(rec, note.item, note.rate, origin)
-      if fg then farmed[note.item], made_farm, fed_by[note.item] = true, true, fg.id end
-      note.short = true
-      watch[#watch + 1] = note
-    end
-  end
-  for _, b in ipairs(p.blockers) do
-    if b.plant_short and not farmed[b.what] then
-      local fg = M.ensure_farm(rec, b.what, b.plant_short, origin)
-      if fg then farmed[b.what], made_farm, fed_by[b.what] = true, true, fg.id end
-    end
-  end
-  if made_farm then p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed}) end
-  -- A recipe taking a fluid and items (concrete): the items another goal's output chest gives count as supplied (a proven
-  -- supply: its chest is fed by that goal's machines), so the plan has no recipe for them here. Planned again with them.
-  local wanted = {}
-  for _, entry in ipairs(p.recipes) do
-    if entry.fluid and (entry.items_in or 0) > 0 then
-      for _, it in ipairs(entry.items_list or {}) do wanted[#wanted + 1] = it.name end
-    end
-  end
-  if #wanted > 0 then
-    local by_goal = M.suppliers(e.surface.name, rec.id)
-    local more = {}
-    for k in pairs(supplied) do more[k] = true end
-    local any = false
-    for _, name in ipairs(wanted) do
-      if by_goal[name] and name ~= item then more[name], any = true, true end
-    end
-    if any then p = M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed}); supplied = more end
-  end
-  local electric_machines = false
-  for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
-  local kit = M.cell_kit(e.force, electric_machines, g.rctx)
-  local parts = kit_items(kit)
-  for _, entry in ipairs(p.recipes) do
-    if entry.machine then
-      local machine_item = g.machine(entry.category, entry.recipe).item
-      if machine_item then parts[#parts + 1] = machine_item end
-    end
-    -- (A fluid it makes is kept in a tank: planned, and researched, with the rest.)
-    for _, o in ipairs(entry.outs or {}) do
-      if o.kind == "fluid" and #p.recipes == 1 then
-        local tank = tank_item()
-        if tank then parts[#parts + 1] = tank end
+    for _, goal in ipairs(book.list) do
+      -- A blocked goal is planned again: the world may have changed since.
+      if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
+      if goal.key == key and goal.status ~= "CANCELLED" then
+        if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
+        if origin == "PLAYER" then goal.origin = "PLAYER" end
+        return goal, true
       end
     end
-  end
-  -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
-  -- its drills feeding the furnaces, instead of a cell the engineer fills by hand. Chosen before the parts are
-  -- resolved, so a belt line's belt is planned (and researched) with them.
-  local line, no_line
-  if not kit.pole and #p.recipes == 1 then
-    local entry = p.recipes[1]
-    local furnace = entry.machine and prototypes.entity[entry.machine]
-    local fuel = furnace and M.burner_fuel(furnace, e.surface, e.force, home)
-    line, no_line = lines.plan(e.force, e.surface, home, entry, rate, fuel, kit.inserter)
-    if line and line.belt_item then parts[#parts + 1] = line.belt_item end
-    if line and line.fuel_drill and line.fuel_drill ~= line.drill then parts[#parts + 1] = line.fuel_drill end
-  end
-  p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, parts = parts, farmed = farmed})
-  -- Something only plants give (or a seed: what it grows): a farm, when a tower can plant it here now. Else the
-  -- plan as it is, its NOT_MADE saying what farming it lacks.
-  -- (A seed only when no enabled recipe makes it here (seed_made, above): else it's a goal for the seed itself.)
-  if not recipe and ((seed_of and not seed_made) or not p.recipe) then
-    local farm, no_farm = M.farm_plan(rec, g, item)
-    if farm then
-      -- A blocked farm of the same product here is planned again: this one replaces it.
-      for _, goal in ipairs(book.list) do
-        if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
-          goal.status = "CANCELLED" M.touch(goal, rec.id)
-          if M.farm_release then M.farm_release(goal) end
+    -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
+    -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
+    for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
+      if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name and (not recipe or goal.recipe == recipe)
+          and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
+        if goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id)
+        else
+          if goal.status == "PAUSED" then goal.status, goal.reason = "ACTIVE", nil end
+          goal.origin = "PLAYER"
+          return goal, true
         end
       end
-      return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
     end
-    if no_farm then
-      for i, b in ipairs(p.blockers) do
-        if b.code == "NOT_MADE" and b.what == item then
-          p.blockers[i] = {code = b.code, what = b.what, text = b.text .. ". To farm it with an agricultural tower: " .. no_farm}
+    g = g or M.game_graph(e.force, e.surface, home, at_hand)
+    if recipe then
+      local ok = false
+      for _, name in ipairs(g.producers(item)) do if name == recipe then ok = true end end
+      if not ok then util.fail("No recipe " .. recipe .. " makes " .. item .. "; the recipes for it are: " .. table.concat(g.producers(item), ", ")) end
+    end
+    -- What the base supplies, except the goal's own item: a goal for plates (or bricks) plans them, and
+    -- smelting from a mined resource becomes a line that runs by itself. Only what's makeable here.
+    local supplied = M.supplied_here(g, item)
+    -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
+    local farmed = M.farmed_items(rec)
+    local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
+    -- Wild plants that won't cover the goal's raw input (the horizon check): a farm goal for it, planned first so its tower goes up first, then
+    -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
+    local made_farm, fed_by = false, {}
+    local watch = wild_short(g, p)
+    for _, short in ipairs(watch) do
+      if short.short and not farmed[short.item] then
+        local fg = M.ensure_farm(rec, short.item, short.rate, origin)
+        if fg then farmed[short.item], fed_by[short.item] = true, fg.id end
+      end
+      if short.short and farmed[short.item] and not fed_by[short.item] then fed_by[short.item] = M.farms_of(rec, short.item)[1].id end
+    end
+    -- (Wild plants that won't last, a farm not possible yet: tried now, kept in the goal's watch and tried again when few are left.)
+    for _, note in ipairs(p.plant_notes or {}) do
+      if not farmed[note.item] then
+        local fg = M.ensure_farm(rec, note.item, note.rate, origin)
+        if fg then farmed[note.item], made_farm, fed_by[note.item] = true, true, fg.id end
+        note.short = true
+        watch[#watch + 1] = note
+      end
+    end
+    for _, b in ipairs(p.blockers) do
+      if b.plant_short and not farmed[b.what] then
+        local fg = M.ensure_farm(rec, b.what, b.plant_short, origin)
+        if fg then farmed[b.what], made_farm, fed_by[b.what] = true, true, fg.id end
+      end
+    end
+    if made_farm then p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed}) end
+    -- A recipe taking a fluid and items (concrete): the items another goal's output chest gives count as supplied (a proven
+    -- supply: its chest is fed by that goal's machines), so the plan has no recipe for them here. Planned again with them.
+    local wanted = {}
+    for _, entry in ipairs(p.recipes) do
+      if entry.fluid and (entry.items_in or 0) > 0 then
+        for _, it in ipairs(entry.items_list or {}) do wanted[#wanted + 1] = it.name end
+      end
+    end
+    if #wanted > 0 then
+      local by_goal = M.suppliers(e.surface.name, rec.id)
+      local more = {}
+      for k in pairs(supplied) do more[k] = true end
+      local any = false
+      for _, name in ipairs(wanted) do
+        if by_goal[name] and name ~= item then more[name], any = true, true end
+      end
+      if any then p = M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed}); supplied = more end
+    end
+    local electric_machines = false
+    for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
+    local kit = M.cell_kit(e.force, electric_machines, g.rctx)
+    local parts = kit_items(kit)
+    for _, entry in ipairs(p.recipes) do
+      if entry.machine then
+        local machine_item = g.machine(entry.category, entry.recipe).item
+        if machine_item then parts[#parts + 1] = machine_item end
+      end
+      -- (A fluid it makes is kept in a tank: planned, and researched, with the rest.)
+      for _, o in ipairs(entry.outs or {}) do
+        if o.kind == "fluid" and #p.recipes == 1 then
+          local tank = tank_item()
+          if tank then parts[#parts + 1] = tank end
         end
       end
-      p.trace[#p.trace + 1] = "can't farm it yet: " .. no_farm
     end
-  end
-  -- Red science where its copper plates only come out of a recycler (Fulgora): the sorting cell with an assembler making the packs.
-  if not recipe and item == "automation-science-pack" then
-    local rctx = reach.context(e.force, e.surface, home, {fluids = true})
-    local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
-    local machine = "assembling-machine-1"
-    local r = e.force.recipes
-    local function on(name) return r[name] and r[name].enabled end
-    -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
-    local ready = on(item) and on(machine) and on(VANILLA_KIT.inserter) and on("recycler")
-    -- (Only where the cell can work: scrap to mine and lightning to power it.)
-    local lightning = prototypes.entity[route and route.power or "lightning-rod"]
-    if salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
-      for _, goal in ipairs(book.list) do
-        if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
-          goal.status = "CANCELLED" M.touch(goal, rec.id)
+    -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
+    -- its drills feeding the furnaces, instead of a cell the engineer fills by hand. Chosen before the parts are
+    -- resolved, so a belt line's belt is planned (and researched) with them.
+    local line, no_line
+    if not kit.pole and #p.recipes == 1 then
+      local entry = p.recipes[1]
+      local furnace = entry.machine and prototypes.entity[entry.machine]
+      local fuel = furnace and M.burner_fuel(furnace, e.surface, e.force, home)
+      line, no_line = lines.plan(e.force, e.surface, home, entry, rate, fuel, kit.inserter)
+      if line and line.belt_item then parts[#parts + 1] = line.belt_item end
+      if line and line.fuel_drill and line.fuel_drill ~= line.drill then parts[#parts + 1] = line.fuel_drill end
+    end
+    p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, parts = parts, farmed = farmed})
+    -- Something only plants give (or a seed: what it grows): a farm, when a tower can plant it here now. Else the
+    -- plan as it is, its NOT_MADE saying what farming it lacks.
+    -- (A seed only when no enabled recipe makes it here (seed_made, above): else it's a goal for the seed itself.)
+    if not recipe and ((seed_of and not seed_made) or not p.recipe) then
+      local farm, no_farm = M.farm_plan(rec, g, item)
+      if farm then
+        -- A blocked farm of the same product here is planned again: this one replaces it.
+        for _, goal in ipairs(book.list) do
+          if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
+            goal.status = "CANCELLED" M.touch(goal, rec.id)
+            if M.farm_release then M.farm_release(goal) end
+          end
+        end
+        return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
+      end
+      if no_farm then
+        for i, b in ipairs(p.blockers) do
+          if b.code == "NOT_MADE" and b.what == item then
+            p.blockers[i] = {code = b.code, what = b.what, text = b.text .. ". To farm it with an agricultural tower: " .. no_farm}
+          end
+        end
+        p.trace[#p.trace + 1] = "can't farm it yet: " .. no_farm
+      end
+    end
+    -- Red science where its copper plates only come out of a recycler (Fulgora): the sorting cell with an assembler making the packs.
+    if not recipe and item == "automation-science-pack" then
+      local rctx = reach.context(e.force, e.surface, home, {fluids = true})
+      local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
+      local machine = "assembling-machine-1"
+      local r = e.force.recipes
+      local function on(name) return r[name] and r[name].enabled end
+      -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
+      local ready = on(item) and on(machine) and on(VANILLA_KIT.inserter) and on("recycler")
+      -- (Only where the cell can work: scrap to mine and lightning to power it.)
+      local lightning = prototypes.entity[route and route.power or "lightning-rod"]
+      if salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
+        for _, goal in ipairs(book.list) do
+          if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
+            goal.status = "CANCELLED" M.touch(goal, rec.id)
+          end
+        end
+        return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
+      end
+    end
+    -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).
+    if not recipe and prototypes.item[item] then
+      local route = reach.recycle_for(reach.context(e.force, e.surface, home, {fluids = true}), item)
+      if route and route.item == item and not route.blocker then
+        for _, goal in ipairs(book.list) do
+          if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
+            goal.status = "CANCELLED" M.touch(goal, rec.id)
+          end
+        end
+        local sort = salvage.sort_route(route) and e.force.recipes[VANILLA_KIT.inserter] and e.force.recipes[VANILLA_KIT.inserter].enabled
+        if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item) end
+        return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx))
+      end
+    end
+    -- (The line was planned on the first resolve's recipe: kept only while the parts didn't change it.)
+    if line and not (#p.recipes == 1 and p.recipes[1].recipe == line.recipe) then
+      line, no_line = nil, "planning the line's parts changed its recipe, so it's built as cells fed by hand"
+    end
+    if line then p.recipes[1].count = line.units end
+    local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
+      root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, trace = p.trace,
+      alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line,
+      add_recipe = recipe, add_tag = tag, farm_fed = next(fed_by) and fed_by or nil,
+      watch = #watch > 0 and watch or nil}
+    -- The plants its raw inputs come from (or the goal's item itself, NOT_MADE): harvested, never planted.
+    -- (Supplied raws too: on Obsidiax the stone the base supplies comes off rock plants.)
+    local harvests, seen = {}, {}
+    local raws = p.recipe and {} or {item}
+    for _, r in ipairs(p.raw) do
+      if not r.fluid then raws[#raws + 1] = r.item end
+    end
+    for _, name in ipairs(raws) do
+      local s = g.source(name)
+      if s and s.plant and not seen[s.entity] then seen[s.entity] = true; harvests[#harvests + 1] = s.entity end
+    end
+    table.sort(harvests)
+    goal.harvests = #harvests > 0 and harvests or nil
+    book.next = book.next + 1
+    local tasks, more = tasks_for(goal, p)
+    goal.tasks = tasks
+    for _, t in ipairs(line and tasks or {}) do
+      if t.kind == "BUILD" then t.drills = line.drills or line.units end
+    end
+    local blockers = p.blockers
+    for _, b in ipairs(more) do blockers[#blockers + 1] = b end
+    -- Research that unlocks another planet means building a rocket and travelling there first (Lignumis puts
+    -- iron behind reaching Nauvis): far beyond a goal, so say so now instead of sitting idle. Said apart when
+    -- only the cell's parts need it (the inserter and pole every column uses are vanilla's).
+    local function space_tech(list)
+      for _, tech in ipairs(list) do
+        local proto = prototypes.technology[tech]
+        for _, effect in ipairs(proto and proto.effects or {}) do
+          if effect.type == "unlock-space-location" then return tech, effect.space_location end
         end
       end
-      return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
     end
-  end
-  -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).
-  if not recipe and prototypes.item[item] then
-    local route = reach.recycle_for(reach.context(e.force, e.surface, home, {fluids = true}), item)
-    if route and route.item == item and not route.blocker then
-      for _, goal in ipairs(book.list) do
-        if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
-          goal.status = "CANCELLED" M.touch(goal, rec.id)
-        end
-      end
-      local sort = salvage.sort_route(route) and e.force.recipes[VANILLA_KIT.inserter] and e.force.recipes[VANILLA_KIT.inserter].enabled
-      if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item) end
-      return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx))
-    end
-  end
-  -- (The line was planned on the first resolve's recipe: kept only while the parts didn't change it.)
-  if line and not (#p.recipes == 1 and p.recipes[1].recipe == line.recipe) then
-    line, no_line = nil, "planning the line's parts changed its recipe, so it's built as cells fed by hand"
-  end
-  if line then p.recipes[1].count = line.units end
-  local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
-    root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, trace = p.trace,
-    alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line,
-    add_recipe = recipe, add_tag = tag, farm_fed = next(fed_by) and fed_by or nil,
-    watch = #watch > 0 and watch or nil}
-  -- The plants its raw inputs come from (or the goal's item itself, NOT_MADE): harvested, never planted.
-  -- (Supplied raws too: on Obsidiax the stone the base supplies comes off rock plants.)
-  local harvests, seen = {}, {}
-  local raws = p.recipe and {} or {item}
-  for _, r in ipairs(p.raw) do
-    if not r.fluid then raws[#raws + 1] = r.item end
-  end
-  for _, name in ipairs(raws) do
-    local s = g.source(name)
-    if s and s.plant and not seen[s.entity] then seen[s.entity] = true; harvests[#harvests + 1] = s.entity end
-  end
-  table.sort(harvests)
-  goal.harvests = #harvests > 0 and harvests or nil
-  book.next = book.next + 1
-  local tasks, more = tasks_for(goal, p)
-  goal.tasks = tasks
-  for _, t in ipairs(line and tasks or {}) do
-    if t.kind == "BUILD" then t.drills = line.drills or line.units end
-  end
-  local blockers = p.blockers
-  for _, b in ipairs(more) do blockers[#blockers + 1] = b end
-  -- Research that unlocks another planet means building a rocket and travelling there first (Lignumis puts
-  -- iron behind reaching Nauvis): far beyond a goal, so say so now instead of sitting idle. Said apart when
-  -- only the cell's parts need it (the inserter and pole every column uses are vanilla's).
-  local function space_tech(list)
-    for _, tech in ipairs(list) do
-      local proto = prototypes.technology[tech]
-      for _, effect in ipairs(proto and proto.effects or {}) do
-        if effect.type == "unlock-space-location" then return tech, effect.space_location end
-      end
-    end
-  end
-  local tech, place = space_tech(p.research)
-  local ask_owner = p.ask_owner
-  if tech then
-    local alone = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
-    local why = space_tech(alone.research) and ("its research path (" .. #p.research .. " technologies) goes through " .. tech)
-      or ("the parts every production cell uses (" .. table.concat(kit_items(kit), ", ") .. ") need research through " .. tech ..
-        ", though " .. item .. " itself doesn't (cells built from this world's own parts aren't done yet)")
-    -- When only an ingredient's recipe needs that research (not a machine), the owner could bring it instead:
-    -- the most downstream one (the highest in the chain, like NEEDS_IMPORT), IMPORT_MINUTES at its rate.
-    local bring
-    if space_tech(alone.research) then
-      for i = #alone.recipes, 1, -1 do
-        local entry = alone.recipes[i]
-        local it = prototypes.item[entry.item]
-        if not bring and entry.item ~= item and not (it and it.place_result) and not g.enabled(entry.recipe) then
-          local u = unlock_research(g, entry.recipe)
-          if u and space_tech(u.research) == tech then
-            local planets = g.elsewhere(entry.item)
-            bring = {item = entry.item, count = math.max(1, math.ceil(entry.rate * IMPORT_MINUTES - 0.001)), planets = #planets > 0 and planets or nil}
+    local tech, place = space_tech(p.research)
+    local ask_owner = p.ask_owner
+    if tech then
+      local alone = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
+      local why = space_tech(alone.research) and ("its research path (" .. #p.research .. " technologies) goes through " .. tech)
+        or ("the parts every production cell uses (" .. table.concat(kit_items(kit), ", ") .. ") need research through " .. tech ..
+          ", though " .. item .. " itself doesn't (cells built from this world's own parts aren't done yet)")
+      -- When only an ingredient's recipe needs that research (not a machine), the owner could bring it instead:
+      -- the most downstream one (the highest in the chain, like NEEDS_IMPORT), IMPORT_MINUTES at its rate.
+      local bring
+      if space_tech(alone.research) then
+        for i = #alone.recipes, 1, -1 do
+          local entry = alone.recipes[i]
+          local it = prototypes.item[entry.item]
+          if not bring and entry.item ~= item and not (it and it.place_result) and not g.enabled(entry.recipe) then
+            local u = unlock_research(g, entry.recipe)
+            if u and space_tech(u.research) == tech then
+              local planets = g.elsewhere(entry.item)
+              bring = {item = entry.item, count = math.max(1, math.ceil(entry.rate * IMPORT_MINUTES - 0.001)), planets = #planets > 0 and planets or nil}
+            end
           end
         end
       end
+      blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, text = why .. ", which means travelling to " ..
+        tostring(place) .. " first; that's beyond what the engineer can do by itself" ..
+        (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {})) or "")}
+      ask_owner = ask_owner or bring
     end
-    blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, text = why .. ", which means travelling to " ..
-      tostring(place) .. " first; that's beyond what the engineer can do by itself" ..
-      (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {})) or "")}
-    ask_owner = ask_owner or bring
+    goal.ask_owner = ask_owner
+    if #blockers > 0 then
+      -- Said first (observe cuts a long reason): what here only a recycler gives.
+      local step = recycler_blocker(rec, p, item, home)
+      if step then table.insert(blockers, 1, step) end
+      goal.status = "BLOCKED"
+      local texts = {}
+      for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
+      goal.reason = table.concat(texts, "; ")
+      goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
+    end
+    book.list[#book.list + 1] = goal
+    M.touch(goal, rec.id)
+    return goal, false
   end
-  goal.ask_owner = ask_owner
-  if #blockers > 0 then
-    -- Said first (observe cuts a long reason): what here only a recycler gives.
-    local step = recycler_blocker(rec, p, item, home)
-    if step then table.insert(blockers, 1, step) end
-    goal.status = "BLOCKED"
-    local texts = {}
-    for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
-    goal.reason = table.concat(texts, "; ")
-    goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
-  end
-  book.list[#book.list + 1] = goal
-  M.touch(goal, rec.id)
-  return goal, false
-end
 
--- The mall as one goal (item "mall"): every MALL item whose recipe is unlocked, planned together in one
--- column (shared parts made once), each finished item filling its own chest. Done once each has been made.
-function M.add_mall(rec, origin)
-  local e = rec.entity
-  local key = "mall:" .. e.surface.name
-  local book = ledger(rec.id)
-  for _, goal in ipairs(book.list) do
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
-    if goal.key == key and goal.status ~= "CANCELLED" then
-      if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
-      if origin == "PLAYER" then goal.origin = "PLAYER" end
-      return goal, true
-    end
-  end
-  local g = M.game_graph(e.force, e.surface, locate.home(rec))
-  local supplied = M.supplied_here(g)
-  local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
-  local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}
-  for _, item in ipairs(M.MALL) do
-    local r = e.force.recipes[item]
-    if prototypes.item[item] and r and r.enabled then
-      local p = M.resolve(g, item, MALL_RATE, {supplied = supplied})
-      if #p.blockers == 0 and p.recipe then
-        products[#products + 1] = p.recipe
-        for _, entry in ipairs(p.recipes) do
-          local had = by_recipe[entry.recipe]
-          if had then had.count = math.max(had.count or 1, entry.count or 1)
-          else by_recipe[entry.recipe] = entry; merged.recipes[#merged.recipes + 1] = entry end
-        end
-        append_unique(merged.research, research_seen, p.research)
-        for _, x in ipairs(p.raw) do
-          if raw_at[x.item] then raw_at[x.item].rate = raw_at[x.item].rate + x.rate
-          else raw_at[x.item] = {item = x.item, rate = x.rate, source = x.source, supplied = x.supplied}; merged.raw[#merged.raw + 1] = raw_at[x.item] end
-        end
-        merged.trace[#merged.trace + 1] = item .. ": recipe " .. p.recipe
+  -- The mall as one goal (item "mall"): every MALL item whose recipe is unlocked, planned together in one
+  -- column (shared parts made once), each finished item filling its own chest. Done once each has been made.
+  function M.add_mall(rec, origin)
+    local e = rec.entity
+    local key = "mall:" .. e.surface.name
+    local book = ledger(rec.id)
+    for _, goal in ipairs(book.list) do
+      if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
+      if goal.key == key and goal.status ~= "CANCELLED" then
+        if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
+        if origin == "PLAYER" then goal.origin = "PLAYER" end
+        return goal, true
       end
     end
+    local g = M.game_graph(e.force, e.surface, locate.home(rec))
+    local supplied = M.supplied_here(g)
+    local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
+    local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}
+    for _, item in ipairs(M.MALL) do
+      local r = e.force.recipes[item]
+      if prototypes.item[item] and r and r.enabled then
+        local p = M.resolve(g, item, MALL_RATE, {supplied = supplied})
+        if #p.blockers == 0 and p.recipe then
+          products[#products + 1] = p.recipe
+          for _, entry in ipairs(p.recipes) do
+            local had = by_recipe[entry.recipe]
+            if had then had.count = math.max(had.count or 1, entry.count or 1)
+            else by_recipe[entry.recipe] = entry; merged.recipes[#merged.recipes + 1] = entry end
+          end
+          append_unique(merged.research, research_seen, p.research)
+          for _, x in ipairs(p.raw) do
+            if raw_at[x.item] then raw_at[x.item].rate = raw_at[x.item].rate + x.rate
+            else raw_at[x.item] = {item = x.item, rate = x.rate, source = x.source, supplied = x.supplied}; merged.raw[#merged.raw + 1] = raw_at[x.item] end
+          end
+          merged.trace[#merged.trace + 1] = item .. ": recipe " .. p.recipe
+        end
+      end
+    end
+    if #products == 0 then util.fail("Nothing for a mall can be made yet") end
+    local goal = {id = "g" .. book.next, key = key, kind = "mall", item = "mall", rate = MALL_RATE, products = products, origin = origin,
+      root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = merged.trace, made = 0, units = {}, samples = {}}
+    book.next = book.next + 1
+    local tasks, blockers = tasks_for(goal, merged)
+    goal.tasks = tasks
+    if #blockers > 0 then
+      local texts = {}
+      for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
+      goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
+    end
+    book.list[#book.list + 1] = goal
+    M.touch(goal, rec.id)
+    return goal, false
   end
-  if #products == 0 then util.fail("Nothing for a mall can be made yet") end
-  local goal = {id = "g" .. book.next, key = key, kind = "mall", item = "mall", rate = MALL_RATE, products = products, origin = origin,
-    root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = merged.trace, made = 0, units = {}, samples = {}}
-  book.next = book.next + 1
-  local tasks, blockers = tasks_for(goal, merged)
-  goal.tasks = tasks
-  if #blockers > 0 then
-    local texts = {}
-    for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end
-    goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
-  end
-  book.list[#book.list + 1] = goal
-  M.touch(goal, rec.id)
-  return goal, false
-end
 end
 
 return P

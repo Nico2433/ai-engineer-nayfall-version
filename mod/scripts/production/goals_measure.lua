@@ -9,279 +9,279 @@ local frame = require("scripts.core.frame")
 local P = {}
 
 function P.init(M, shared)
-local EVAL_TICKS = shared.EVAL_TICKS
-local VERIFY_SHARE = shared.VERIFY_SHARE
-local VERIFY_TICKS = shared.VERIFY_TICKS
-local ledger = shared.ledger
-local power_sources = shared.power_sources
-local round = shared.round
+  local EVAL_TICKS = shared.EVAL_TICKS
+  local VERIFY_SHARE = shared.VERIFY_SHARE
+  local VERIFY_TICKS = shared.VERIFY_TICKS
+  local ledger = shared.ledger
+  local power_sources = shared.power_sources
+  local round = shared.round
 
----------------------------------------------------------------------------
--- Status from the world
+  ---------------------------------------------------------------------------
+  -- Status from the world
 
--- Where cell i of a column has its machine: an assembler fills the 3x3 cell; a 2x2 furnace sits in its
--- lower right (in the column's terms, frame.lua's b.m), where the output inserter and the inserter to the
--- next cell pick up from.
-function M.machine_pos(b, i)
-  local c = b.cells[i]
-  local proto = b.machines and prototypes.entity[b.machines[i]]
-  if not proto then return c end
-  return frame.at(b.m, c, proto.tile_width % 2 == 0 and 0.5 or 0, proto.tile_height % 2 == 0 and 0.5 or 0)
-end
-
--- The recipe a cell's machine is for. A furnace only has one while it smelts, so it's the recipe of the
--- column cell it stands in; any other furnace (the base's plate furnaces) has none.
-function M.cell_recipe(rec, entity)
-  if entity.type == "assembling-machine" then
-    local r = entity.get_recipe()
-    return r and r.name
+  -- Where cell i of a column has its machine: an assembler fills the 3x3 cell; a 2x2 furnace sits in its
+  -- lower right (in the column's terms, frame.lua's b.m), where the output inserter and the inserter to the
+  -- next cell pick up from.
+  function M.machine_pos(b, i)
+    local c = b.cells[i]
+    local proto = b.machines and prototypes.entity[b.machines[i]]
+    if not proto then return c end
+    return frame.at(b.m, c, proto.tile_width % 2 == 0 and 0.5 or 0, proto.tile_height % 2 == 0 and 0.5 or 0)
   end
-  if entity.type ~= "furnace" then return nil end
-  local p = entity.position
-  for _, goal in ipairs(ledger(rec.id).list) do
-    local b = goal.block
-    for i in ipairs(b and b.machines or {}) do
-      local at = M.machine_pos(b, i)
-      if math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return b.recipes[i] end
+
+  -- The recipe a cell's machine is for. A furnace only has one while it smelts, so it's the recipe of the
+  -- column cell it stands in; any other furnace (the base's plate furnaces) has none.
+  function M.cell_recipe(rec, entity)
+    if entity.type == "assembling-machine" then
+      local r = entity.get_recipe()
+      return r and r.name
+    end
+    if entity.type ~= "furnace" then return nil end
+    local p = entity.position
+    for _, goal in ipairs(ledger(rec.id).list) do
+      local b = goal.block
+      for i in ipairs(b and b.machines or {}) do
+        local at = M.machine_pos(b, i)
+        if math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return b.recipes[i] end
+      end
     end
   end
-end
 
--- Whether a machine can run where it stands: on power, or burning fuel (that's maintenance's job).
-function M.hooked_up(m)
-  return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
-end
+  -- Whether a machine can run where it stands: on power, or burning fuel (that's maintenance's job).
+  function M.hooked_up(m)
+    return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
+  end
 
-local function cells_of(rec, recipe)
-  local out = {}
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe then
-      out[#out + 1] = entity
+  local function cells_of(rec, recipe)
+    local out = {}
+    for _, entity in pairs(rec.built or {}) do
+      if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe then
+        out[#out + 1] = entity
+      end
     end
+    return out
   end
-  return out
-end
 
-M.cells_of = cells_of
+  M.cells_of = cells_of
 
-local function drills_on(surface, force, resource)
-  for _, d in ipairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
-    local t = d.mining_target
-    if t and t.valid and t.name == resource then return true end
-  end
-  return false
-end
-
--- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
--- doesn't make it go backwards).
--- The goal's machines making `recipe`: a fluid line's own machine only (this block's), else every cell of it.
-local function goal_machines(rec, goal, recipe)
-  if goal.fluid then return fluid_line.machines(rec, goal) end
-  return cells_of(rec, recipe)
-end
-
-local function sample(rec, goal)
-  -- A line counts once it's built: a furnace the engineer smelted in by hand on its spot isn't the line.
-  if goal.line and not (goal.block and goal.block.placed) then return end
-  if goal.block and fluid_line.outlet_for(goal.block, goal.item) then
-    -- The product asked for is the fluid in the tanks: counted where it ends up, what each tank gained while it was alone on its machine's
-    -- port (crafts' worth), not the machine's own count of crafts. (A goal for an item whose recipe also makes a fluid counts the item.)
-    local r = prototypes.recipe[goal.recipe]
-    local per = r and plan.makes(r, goal.item) or 1
-    local gain, pending = fluid_line.outlet_gain(rec, goal)
-    -- (A sample the tick's budget couldn't finish isn't published: the rest comes in a later call.)
-    if pending then return end
-    if gain and per > 0 then goal.made = goal.made + gain / per end
-  else
-    for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
-      local unit = tostring(m.unit_number)
-      local now = m.products_finished
-      local last = goal.units[unit]
-      if last and now >= last then goal.made = goal.made + (now - last) end
-      goal.units[unit] = now
+  local function drills_on(surface, force, resource)
+    for _, d in ipairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
+      local t = d.mining_target
+      if t and t.valid and t.name == resource then return true end
     end
+    return false
   end
-  local s = goal.samples
-  s[#s + 1] = {tick = game.tick, made = goal.made}
-  while #s > 2 and s[2].tick <= game.tick - VERIFY_TICKS do table.remove(s, 1) end
-end
 
--- Per minute over the last minute (nil until there's a minute of samples).
-local function measured(goal, per_craft)
-  local s = goal.samples
-  local first, last = s[1], s[#s]
-  if not (first and last) or last.tick - first.tick < VERIFY_TICKS - EVAL_TICKS then return nil end
-  return (last.made - first.made) * per_craft * 3600 / (last.tick - first.tick)
-end
-
-local function done(task) return task.status == "COMPLETE" end
-
--- A rate a minute as items a second (what the owner is shown), three significant digits: 8.2/min is 0.137/s.
-local per_s = util.per_s
-
-M.per_second = per_s
-
--- "output verified: 0.137/s measured over a minute; target 0.167/s; fed by hand (the engineer carries the inputs)": what a
--- finished goal says of its output. Pure: `fed` is M.describe's own `fed` string, computed by the caller (the formatter
--- never calls describe, which calls it for a finished goal).
-local function verified_text(goal, measured_per_minute, fed)
-  return "output verified: " .. per_s(measured_per_minute) .. "/s measured over a minute; target " ..
-    (goal.asked_per_second or per_s(goal.rate)) .. "/s" .. (fed and ("; fed " .. fed) or "")
-end
-
-M.verified_text = verified_text
-
-local function finish(rec, goal, status, text)
-  goal.status, goal.reason = status, text
-  goal.finished = game.tick
-  if goal.farm and status ~= "COMPLETE" and M.farm_release then M.farm_release(goal) end
-  if M.on_change then M.on_change(rec, goal, text) end
-end
-
-M.finish = finish
-
--- Reads each task's status from the world. (A farm's: farm.lua's, set as M.evaluate_farm.)
-function M.evaluate(rec, goal)
-  if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return end
-  if goal.farm then
-    if M.evaluate_farm then M.evaluate_farm(rec, goal) end
-    return
+  -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
+  -- doesn't make it go backwards).
+  -- The goal's machines making `recipe`: a fluid line's own machine only (this block's), else every cell of it.
+  local function goal_machines(rec, goal, recipe)
+    if goal.fluid then return fluid_line.machines(rec, goal) end
+    return cells_of(rec, recipe)
   end
-  if goal.outpost then
-    if M.evaluate_outpost then M.evaluate_outpost(rec, goal) end
-    return
-  end
-  if goal.recycle then
-    -- What its chest holds (never less than it held before: someone taking from it doesn't undo the collecting).
-    local R = goal.recycle
-    local surface = game.surfaces[goal.surface]
-    local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
-    if chest then R.collected = math.max(R.collected, chest.get_item_count(goal.item)) end
-    local build, verify = goal.tasks[1], goal.tasks[2]
-    build.status = R.at and "COMPLETE" or "AVAILABLE"
-    verify.measured = R.collected
-    verify.status = R.collected >= R.count and "COMPLETE" or (R.at and "VERIFYING" or "BLOCKED")
-    if goal.status == "ACTIVE" and verify.status == "COMPLETE" and R.sort then
-      local minutes = math.max((game.tick - (R.t0 or goal.created)) / 3600, 1 / 60)
-      finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. (R.sci and " made from scrap-sorted copper plates and gears into a " or " sorted out of scrap into a ") ..
-        R.chest .. " in " .. string.format("%.1f", minutes) .. " game minutes (" .. string.format("%.2f", R.collected / minutes) .. "/min while it ran, " ..
-        (R.gears or 0) .. " gears " .. (R.sci and "in the buffer" or "sorted into their chest too") .. "); " .. (R.drilled and ("a scrap drill on the cell's own lightning filled its input chest (" .. (R.hand_fed or 0) .. " scrap carried by hand), and the cell's ")
-        or "the engineer brought the scrap by hand, the cell's ") ..
-        (R.sci and "recyclers, assembler " or "recyclers ") .. "and filtered inserters did the rest, powered by lightning, which runs the machines only part of the day")
-    elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
-      finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. " collected by hand-fed recycling into a " .. R.chest ..
-        " (the engineer fed " .. R.from .. " into its " .. R.machine .. " and carried the products; not an automated line, no rate measured)")
-    end
-    return
-  end
-  if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
-  goal.evaluated = game.tick
-  local e = rec.entity
-  local force, surface = e.force, e.surface
-  local by_id = {}
-  for _, t in ipairs(goal.tasks) do by_id[t.id] = t end
-  for _, t in ipairs(goal.tasks) do
-    local before = t.status
-    if t.kind == "RESEARCH" then
-      local tech = force.technologies[t.target]
-      t.status = tech and tech.researched and "COMPLETE" or "AVAILABLE"
-    elseif t.kind == "POWER" then
-      t.status = #power_sources(surface, force, e.position) > 0 and "COMPLETE" or "AVAILABLE"
-    elseif t.kind == "SUPPLY" then
-      -- Informational: the base (or hand-gathering) covers supplies, so they don't hold the goal up.
-      local ok = t.supplied or t.target == "wood"
-      if not ok then
-        local res = plan.resource_for(t.target)
-        ok = res ~= nil and drills_on(surface, force, res.name)
-      end
-      t.status = ok and "COMPLETE" or "AVAILABLE"
-    elseif t.kind == "BUILD" and goal.fluid then
-      -- A fluid line: built once the pump feeds this machine and its output inserter and chest are there.
-      local waiting = false
-      for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
-      -- What's wrong with the line (fluid_line.diagnose), once per evaluation: kept on the goal (`fluid_diag`,
-      -- which cells.keep_fluid acts on), its structural half deciding BUILD, the rest said while it's placed.
-      local code, why, structural, pending, slot = fluid_line.diagnose(rec, goal)
-      -- (Pending: no sweep has been made yet and the tick's budget had none to give: nothing is said, nothing changes.)
-      if not pending then
-        local ok = not (code and structural)
-        -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
-        goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
-        local placed = goal.block and goal.block.placed
-        goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
-        t.built = ok and (goal.fluid.count or 1) or 0
-        t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
-        -- (A code, and what's wrong in words beside it.)
-        local broken = not waiting and not ok and goal.block and goal.block.placed
-        t.reason = waiting and "MISSING_RESEARCH" or (broken and "NOT_BUILT") or nil
-        t.detail = broken and why or nil
-      else
-        goal.evaluated = nil -- (asked again next time)
-      end
-    elseif t.kind == "BUILD" then
-      local waiting = false
-      for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
-      local powered = 0
-      for _, m in ipairs(cells_of(rec, t.target)) do
-        if M.hooked_up(m) then powered = powered + 1 end
-      end
-      t.built = powered
-      -- Monotonic, except that a machine that's gone (or lost power) is built again.
-      t.status = powered >= (t.count or 1) and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
-      t.reason = waiting and "MISSING_RESEARCH" or nil
-    elseif t.kind == "VERIFY" and goal.products then
-      -- The mall: done once every item has come out of its machine.
-      local made = 0
-      for _, r in ipairs(goal.products) do
-        for _, m in ipairs(cells_of(rec, r)) do
-          if m.products_finished > 0 then made = made + 1; break end
-        end
-      end
-      t.measured = made
-      if t.status ~= "COMPLETE" then
-        local built = true
-        for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end
-        t.status = not built and "BLOCKED" or (made >= #goal.products and "COMPLETE" or "VERIFYING")
-      end
-    elseif t.kind == "VERIFY" then
-      sample(rec, goal)
+
+  local function sample(rec, goal)
+    -- A line counts once it's built: a furnace the engineer smelted in by hand on its spot isn't the line.
+    if goal.line and not (goal.block and goal.block.placed) then return end
+    if goal.block and fluid_line.outlet_for(goal.block, goal.item) then
+      -- The product asked for is the fluid in the tanks: counted where it ends up, what each tank gained while it was alone on its machine's
+      -- port (crafts' worth), not the machine's own count of crafts. (A goal for an item whose recipe also makes a fluid counts the item.)
       local r = prototypes.recipe[goal.recipe]
-      local rate = measured(goal, r and plan.makes(r, goal.item) or 1)
-      t.measured = rate and round(rate) or nil
-      if t.status ~= "COMPLETE" then
-        local built = true
-        for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end
-        if not built then t.status = "BLOCKED"
-        elseif rate and rate >= VERIFY_SHARE * goal.rate then t.status = "COMPLETE"
-        else t.status = "VERIFYING" end
-        -- Why it's slow: the machines are out of power or fuel.
-        t.reason, t.detail = nil, nil
-        if built and rate and rate < VERIFY_SHARE * goal.rate and goal.fluid_problem then
-          -- (A fluid line says what stops it: its diagnosis's code, the words beside it.)
-          t.reason, t.detail = goal.fluid_problem:match("^([%u_]+): (.*)$")
-        elseif built and rate and rate < VERIFY_SHARE * goal.rate then
-          for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
-            local st = m.status
-            if st == defines.entity_status.low_power or st == defines.entity_status.no_power then t.reason = "INSUFFICIENT_POWER"
-            elseif st == defines.entity_status.no_fuel then t.reason = "NO_FUEL" end
+      local per = r and plan.makes(r, goal.item) or 1
+      local gain, pending = fluid_line.outlet_gain(rec, goal)
+      -- (A sample the tick's budget couldn't finish isn't published: the rest comes in a later call.)
+      if pending then return end
+      if gain and per > 0 then goal.made = goal.made + gain / per end
+    else
+      for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
+        local unit = tostring(m.unit_number)
+        local now = m.products_finished
+        local last = goal.units[unit]
+        if last and now >= last then goal.made = goal.made + (now - last) end
+        goal.units[unit] = now
+      end
+    end
+    local s = goal.samples
+    s[#s + 1] = {tick = game.tick, made = goal.made}
+    while #s > 2 and s[2].tick <= game.tick - VERIFY_TICKS do table.remove(s, 1) end
+  end
+
+  -- Per minute over the last minute (nil until there's a minute of samples).
+  local function measured(goal, per_craft)
+    local s = goal.samples
+    local first, last = s[1], s[#s]
+    if not (first and last) or last.tick - first.tick < VERIFY_TICKS - EVAL_TICKS then return nil end
+    return (last.made - first.made) * per_craft * 3600 / (last.tick - first.tick)
+  end
+
+  local function done(task) return task.status == "COMPLETE" end
+
+  -- A rate a minute as items a second (what the owner is shown), three significant digits: 8.2/min is 0.137/s.
+  local per_s = util.per_s
+
+  M.per_second = per_s
+
+  -- "output verified: 0.137/s measured over a minute; target 0.167/s; fed by hand (the engineer carries the inputs)": what a
+  -- finished goal says of its output. Pure: `fed` is M.describe's own `fed` string, computed by the caller (the formatter
+  -- never calls describe, which calls it for a finished goal).
+  local function verified_text(goal, measured_per_minute, fed)
+    return "output verified: " .. per_s(measured_per_minute) .. "/s measured over a minute; target " ..
+      (goal.asked_per_second or per_s(goal.rate)) .. "/s" .. (fed and ("; fed " .. fed) or "")
+  end
+
+  M.verified_text = verified_text
+
+  local function finish(rec, goal, status, text)
+    goal.status, goal.reason = status, text
+    goal.finished = game.tick
+    if goal.farm and status ~= "COMPLETE" and M.farm_release then M.farm_release(goal) end
+    if M.on_change then M.on_change(rec, goal, text) end
+  end
+
+  M.finish = finish
+
+  -- Reads each task's status from the world. (A farm's: farm.lua's, set as M.evaluate_farm.)
+  function M.evaluate(rec, goal)
+    if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return end
+    if goal.farm then
+      if M.evaluate_farm then M.evaluate_farm(rec, goal) end
+      return
+    end
+    if goal.outpost then
+      if M.evaluate_outpost then M.evaluate_outpost(rec, goal) end
+      return
+    end
+    if goal.recycle then
+      -- What its chest holds (never less than it held before: someone taking from it doesn't undo the collecting).
+      local R = goal.recycle
+      local surface = game.surfaces[goal.surface]
+      local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
+      if chest then R.collected = math.max(R.collected, chest.get_item_count(goal.item)) end
+      local build, verify = goal.tasks[1], goal.tasks[2]
+      build.status = R.at and "COMPLETE" or "AVAILABLE"
+      verify.measured = R.collected
+      verify.status = R.collected >= R.count and "COMPLETE" or (R.at and "VERIFYING" or "BLOCKED")
+      if goal.status == "ACTIVE" and verify.status == "COMPLETE" and R.sort then
+        local minutes = math.max((game.tick - (R.t0 or goal.created)) / 3600, 1 / 60)
+        finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. (R.sci and " made from scrap-sorted copper plates and gears into a " or " sorted out of scrap into a ") ..
+          R.chest .. " in " .. string.format("%.1f", minutes) .. " game minutes (" .. string.format("%.2f", R.collected / minutes) .. "/min while it ran, " ..
+          (R.gears or 0) .. " gears " .. (R.sci and "in the buffer" or "sorted into their chest too") .. "); " .. (R.drilled and ("a scrap drill on the cell's own lightning filled its input chest (" .. (R.hand_fed or 0) .. " scrap carried by hand), and the cell's ")
+          or "the engineer brought the scrap by hand, the cell's ") ..
+          (R.sci and "recyclers, assembler " or "recyclers ") .. "and filtered inserters did the rest, powered by lightning, which runs the machines only part of the day")
+      elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
+        finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. " collected by hand-fed recycling into a " .. R.chest ..
+          " (the engineer fed " .. R.from .. " into its " .. R.machine .. " and carried the products; not an automated line, no rate measured)")
+      end
+      return
+    end
+    if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
+    goal.evaluated = game.tick
+    local e = rec.entity
+    local force, surface = e.force, e.surface
+    local by_id = {}
+    for _, t in ipairs(goal.tasks) do by_id[t.id] = t end
+    for _, t in ipairs(goal.tasks) do
+      local before = t.status
+      if t.kind == "RESEARCH" then
+        local tech = force.technologies[t.target]
+        t.status = tech and tech.researched and "COMPLETE" or "AVAILABLE"
+      elseif t.kind == "POWER" then
+        t.status = #power_sources(surface, force, e.position) > 0 and "COMPLETE" or "AVAILABLE"
+      elseif t.kind == "SUPPLY" then
+        -- Informational: the base (or hand-gathering) covers supplies, so they don't hold the goal up.
+        local ok = t.supplied or t.target == "wood"
+        if not ok then
+          local res = plan.resource_for(t.target)
+          ok = res ~= nil and drills_on(surface, force, res.name)
+        end
+        t.status = ok and "COMPLETE" or "AVAILABLE"
+      elseif t.kind == "BUILD" and goal.fluid then
+        -- A fluid line: built once the pump feeds this machine and its output inserter and chest are there.
+        local waiting = false
+        for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
+        -- What's wrong with the line (fluid_line.diagnose), once per evaluation: kept on the goal (`fluid_diag`,
+        -- which cells.keep_fluid acts on), its structural half deciding BUILD, the rest said while it's placed.
+        local code, why, structural, pending, slot = fluid_line.diagnose(rec, goal)
+        -- (Pending: no sweep has been made yet and the tick's budget had none to give: nothing is said, nothing changes.)
+        if not pending then
+          local ok = not (code and structural)
+          -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
+          goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
+          local placed = goal.block and goal.block.placed
+          goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
+          t.built = ok and (goal.fluid.count or 1) or 0
+          t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
+          -- (A code, and what's wrong in words beside it.)
+          local broken = not waiting and not ok and goal.block and goal.block.placed
+          t.reason = waiting and "MISSING_RESEARCH" or (broken and "NOT_BUILT") or nil
+          t.detail = broken and why or nil
+        else
+          goal.evaluated = nil -- (asked again next time)
+        end
+      elseif t.kind == "BUILD" then
+        local waiting = false
+        for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
+        local powered = 0
+        for _, m in ipairs(cells_of(rec, t.target)) do
+          if M.hooked_up(m) then powered = powered + 1 end
+        end
+        t.built = powered
+        -- Monotonic, except that a machine that's gone (or lost power) is built again.
+        t.status = powered >= (t.count or 1) and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
+        t.reason = waiting and "MISSING_RESEARCH" or nil
+      elseif t.kind == "VERIFY" and goal.products then
+        -- The mall: done once every item has come out of its machine.
+        local made = 0
+        for _, r in ipairs(goal.products) do
+          for _, m in ipairs(cells_of(rec, r)) do
+            if m.products_finished > 0 then made = made + 1; break end
+          end
+        end
+        t.measured = made
+        if t.status ~= "COMPLETE" then
+          local built = true
+          for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end
+          t.status = not built and "BLOCKED" or (made >= #goal.products and "COMPLETE" or "VERIFYING")
+        end
+      elseif t.kind == "VERIFY" then
+        sample(rec, goal)
+        local r = prototypes.recipe[goal.recipe]
+        local rate = measured(goal, r and plan.makes(r, goal.item) or 1)
+        t.measured = rate and round(rate) or nil
+        if t.status ~= "COMPLETE" then
+          local built = true
+          for _, other in ipairs(goal.tasks) do if other.kind == "BUILD" and not done(other) then built = false end end
+          if not built then t.status = "BLOCKED"
+          elseif rate and rate >= VERIFY_SHARE * goal.rate then t.status = "COMPLETE"
+          else t.status = "VERIFYING" end
+          -- Why it's slow: the machines are out of power or fuel.
+          t.reason, t.detail = nil, nil
+          if built and rate and rate < VERIFY_SHARE * goal.rate and goal.fluid_problem then
+            -- (A fluid line says what stops it: its diagnosis's code, the words beside it.)
+            t.reason, t.detail = goal.fluid_problem:match("^([%u_]+): (.*)$")
+          elseif built and rate and rate < VERIFY_SHARE * goal.rate then
+            for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
+              local st = m.status
+              if st == defines.entity_status.low_power or st == defines.entity_status.no_power then t.reason = "INSUFFICIENT_POWER"
+              elseif st == defines.entity_status.no_fuel then t.reason = "NO_FUEL" end
+            end
           end
         end
       end
+      if t.status ~= before then t.changed = game.tick end
     end
-    if t.status ~= before then t.changed = game.tick end
+    local verify = goal.tasks[#goal.tasks]
+    if goal.status == "ACTIVE" and verify.status == "COMPLETE" and goal.products then
+      finish(rec, goal, "COMPLETE", "the mall is running: " .. #goal.products .. " kinds of buildings fill its chests, taken from there instead of hand-crafted")
+    elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
+      finish(rec, goal, "COMPLETE", goal.item .. " is automated: " .. verified_text(goal, verify.measured, M.describe(goal).fed))
+    end
   end
-  local verify = goal.tasks[#goal.tasks]
-  if goal.status == "ACTIVE" and verify.status == "COMPLETE" and goal.products then
-    finish(rec, goal, "COMPLETE", "the mall is running: " .. #goal.products .. " kinds of buildings fill its chests, taken from there instead of hand-crafted")
-  elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
-    finish(rec, goal, "COMPLETE", goal.item .. " is automated: " .. verified_text(goal, verify.measured, M.describe(goal).fed))
-  end
-end
 
-shared.cells_of = cells_of
-shared.finish = finish
-shared.per_s = per_s
-shared.verified_text = verified_text
+  shared.cells_of = cells_of
+  shared.finish = finish
+  shared.per_s = per_s
+  shared.verified_text = verified_text
 end
 
 return P
