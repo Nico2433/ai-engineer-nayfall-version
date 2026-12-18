@@ -1,11 +1,17 @@
 ---------------------------------------------------------------------------------------------------
-Version: 0.2.76
-Date: 17. 12. 2026
+Version: 0.2.77
+Date: 18. 12. 2026
   Changes:
     - Chests: a ping, or a kit chest in memory, names the whole group of the owner's chests there (containers touching one another, at most 64 and 16 tiles from where it starts), not one chest or a 4-tile radius; arm and clear say which chests they draw from (`from_chests`).
     - clear's fetch is sized to the job (`fetched_for_the_job` says what and why): gun ammo for the nests', worms' and units' health after their resistances (margin 1.75), turrets and turret ammo as the creep plan counts them, repair packs for the damage the turrets are expected to take, capsules by the units, robots by the health; capped by what the chests hold and the pack's room. arm sizes the same way when nests are near where it arms for. Turrets left standing when a clear ends are said (`left_behind`).
     - Turrets with 8 or 16 directions (flags `building-direction-8-way` / `-16-way`, Modular Turrets) are placed facing the nearest of them toward the threat (fortify, clear's creep and siege, a turret put down in a fight); a direction name passes through `place` steps (it read as north before).
     - Fixed: clear's arming crashed on `ammo_category` of an ammo slot item; `give` to a player with no character (remote view, editor) failed with "LuaPlayer doesn't contain key type"; arm kept a pistol as the close-range backup and let the long-reach rifle go (a gun that out-reaches the general one is the backup first, its ammo is fetched).
+    - App: a model reply's repeated tool calls run once (identical calls dropped, at most 8 kept for a local model) and only the truncated last call of a cut-off reply is refused; the conversation no longer fills with hundreds of copies.
+    - App: Codex 0.178's `tool_call` items are understood (the game's tools count, anything else still stops the run and is named), its new code mode, sub-agents and memory are switched off.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.76
+Date: 17. 12. 2026
+  Changes:
     - The mod is renamed `ai-engineer-nayfall` ("AI Engineer (Nayfall version)", a fork of AI Engineer by Xvv) so it doesn't clash with the original on the mod portal or in a mods folder. info.json declares the original `ai-engineer` incompatible (`! ai-engineer`); the settings, locale keys, custom inputs and the `aie` RCON command keep their `ai-engineer-*` names for that reason. Installing from the app disables the original in mod-list.json (its files stay).
     - MIGRATION: a save that ran the mod under the old name `ai-engineer` loses the engineer's saved state when loaded with this one (Factorio keeps a mod's `storage` under its name): the engineer is created again, goals, memory and tasks start empty. Buildings, items and the map stay. Mod settings set under the old name are not carried over either.
     - Engineers reveal the map around themselves like a player's character (chart.lua: a chart round them every 32 tiles walked or 10 s; the map setting "Chart the map around engineers", default on); before, only with keep-busy.
