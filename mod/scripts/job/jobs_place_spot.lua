@@ -18,17 +18,17 @@ local function in_the_way(e, job)
   return math.abs(e.position.x - p.x) < hx + 0.5 and math.abs(e.position.y - p.y) < hy + 0.5, hx, hy
 end
 
--- Mines the trees and rocks where a building is about to go, and picks up items lying there (into the
--- inventory); returns how many.
+-- Trees and rocks (and grown plants) where a building is about to go, and picks up items lying there (into the inventory, with their state).
 -- (A farm's own inserter, chest and poles stand among its crops: a plant on their spot is harvested like any other.)
 local FARM_PARTS = {container = true, inserter = true, ["electric-pole"] = true}
+local CLEAR_PATIENCE = 20 * 60 -- ticks of real mining of one thing before the instant mine_entity takes over
 
-local function clear_nature(e, job, rec)
+-- The next minable thing in the footprint, or nil when the spot is clear.
+local function next_in_the_way(e, job, rec)
   local box = prototypes.entity[job.entity].collision_box
   local w, h = box.right_bottom.x, box.right_bottom.y
   if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
   local p = job.position
-  local n = 0
   for _, thing in ipairs(e.surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}},
       type = {"tree", "simple-entity", "item-entity", "plant"}}) do
     -- (A grown rock plant (Obsidiax's) in the way is harvested like a tree, but never a crop of one of the engineer's own farms' towers.)
@@ -37,12 +37,38 @@ local function clear_nature(e, job, rec)
       -- (left standing)
     elseif thing.valid and thing.type == "item-entity" then
       -- (What fits, with its state; the rest stays on the ground.)
-      local moved = util.move_stack(thing.stack, e.get_main_inventory())
+      util.move_stack(thing.stack, e.get_main_inventory())
       if thing.valid and not thing.stack.valid_for_read then thing.destroy() end
-      if moved > 0 then n = n + 1 end
-    elseif thing.valid and thing.minable and thing.mine{inventory = e.get_main_inventory(), raise_destroyed = true} then n = n + 1 end
+    elseif thing.valid and thing.minable and not (job.unclearable and job.unclearable[thing.unit_number or 0]) then
+      return thing
+    end
   end
-  return n
+end
+
+-- One tick of clearing a building's spot (`where` = {entity, position, direction} when the spot isn't the job's own), as a player does it: the character mines each tree or rock itself (mining_state on the selected
+-- thing, upkept every tick like kind pickup; the game takes the mining time, gives the products to the character's inventory and raises
+-- the events). Returns true while something is still being mined (call again next tick), false when the spot is clear. A thing the mining
+-- doesn't finish in CLEAR_PATIENCE ticks (or out of reach) is mined at once by mine_entity, the same mining as the player's but instant.
+local function clear_nature(e, job, rec, where)
+  local target = job.mining
+  if not (target and target.valid) then
+    target = next_in_the_way(e, where or job, rec)
+    job.mining, job.mining_since = target, game.tick
+    if not target then return false end
+  end
+  if game.tick - job.mining_since > CLEAR_PATIENCE or not e.can_reach_entity(target) then
+    if not e.mine_entity(target, false) then
+      job.unclearable = job.unclearable or {}
+      job.unclearable[target.unit_number or 0] = true
+    end
+    job.mining = nil
+    return true
+  end
+  -- Select the thing itself: by position, a tree overlapping it can be selected instead (and mined).
+  e.selected = target
+  if e.selected ~= target then e.update_selected_entity(target.position) end
+  e.mining_state = {mining = true, position = target.position}
+  return true
 end
 
 -- Where the engineer can stand clear of a building about to be placed, or nil if it isn't in the way.
@@ -313,6 +339,7 @@ P.CONTAINERS = CONTAINERS
 P.check_drill_spot = check_drill_spot
 P.chest_item = chest_item
 P.clear_nature = clear_nature
+P.next_in_the_way = next_in_the_way
 P.clear_spot = clear_spot
 P.container_at_drill = container_at_drill
 P.drill_output_note = drill_output_note

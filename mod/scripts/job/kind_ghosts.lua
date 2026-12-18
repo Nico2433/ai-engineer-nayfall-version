@@ -190,7 +190,7 @@ local kind_ghosts = {
     local function skip(g, why)
       job.skipped[#job.skipped + 1] = {name = g.name, why = why}
       job.index, job.walk, job.since, job.waiting_since, job.stepped, job.step_aside, job.cleared = job.index + 1, nil, nil, nil, nil, nil, nil
-      job.clear_until = nil
+      job.mining = nil
     end
     -- The next ghost to work on, checking (and skipping) a few a tick.
     local g
@@ -351,17 +351,9 @@ local kind_ghosts = {
     local place = {entity = ghost.ghost_name, position = p, direction = ghost.direction}
     if not tile then
       -- Trees, rocks and items in the way first, like place; then out of the footprint if standing in it.
-      if job.clear_until then
-        if game.tick < job.clear_until then return nil end
-        job.clear_until = nil
-      end
       if not job.cleared then
+        if clear_nature(e, job, rec, place) then return nil end
         job.cleared = true
-        local n = clear_nature(e, place, rec)
-        if n > 0 then
-          job.clear_until = game.tick + 30 * n
-          return nil
-        end
       end
       if not job.stepped and in_the_way(e, place) then
         job.stepped = true
@@ -390,6 +382,7 @@ local kind_ghosts = {
       triggers.built(rec, entity)
     end
     job.index, job.walk, job.since, job.stepped, job.step_aside, job.cleared = job.index + 1, nil, nil, nil, nil, nil
+    job.mining = nil
     return nil
   end,
 }

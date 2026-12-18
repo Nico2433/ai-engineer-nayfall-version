@@ -165,20 +165,10 @@ local kind_place = {
       if e.crafting_queue_size > 0 then return nil end
       util.fail("No " .. job.out_chest .. " for the drill's output")
     end
-    if job.clear_until then
-      if game.tick < job.clear_until then return nil end
-      job.clear_until = nil
-    end
-    local spec = {name = job.entity, position = job.position, direction = job.direction, force = e.force,
-      build_check_type = defines.build_check_type.manual}
     if not e.surface.can_place_entity(spec) and not job.cleared then
-      -- Trees and rocks in the way are chopped first (taking about as long as by hand), like a player would.
+      -- Trees and rocks in the way are mined first, by the character, with the time that takes (like a player would).
+      if clear_nature(e, job, rec) then return nil end
       job.cleared = true
-      local n = clear_nature(e, job, rec)
-      if n > 0 then
-        job.clear_until = game.tick + 30 * n
-        return nil
-      end
     end
     if not e.surface.can_place_entity(spec) then
       -- Standing on the spot blocks placement: step to a clear spot beside it once and retry.
@@ -248,7 +238,13 @@ local kind_place = {
       local spec = {name = staged_proto.name, position = staged_tile, force = e.force}
       -- (A tree or rock on the output tile is chopped, as at any building's own spot.)
       if e.get_item_count(job.out_chest) > 0 and util.can_build(e.surface, e.force, staged_proto.name, staged_tile, 0) then
-        clear_nature(e, {entity = staged_proto.name, position = staged_tile}, rec)
+        -- (At once: the drill is already down, and its chest goes in the same tick or neither does.)
+        local spot = {entity = staged_proto.name, position = staged_tile}
+        local thing = jobs_place_spot.next_in_the_way(e, spot, rec)
+        while thing do
+          if not e.mine_entity(thing, false) then break end
+          thing = jobs_place_spot.next_in_the_way(e, spot, rec)
+        end
       end
       if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec) then
         spec.raise_built = false
