@@ -1,5 +1,5 @@
 //! The mod's `/aie` protocol (docs/protocol-8.md): poll items, the `Game` trait the runner talks through, and the
-//! RCON-backed implementation. Protocol 7 has two scopes: the app's (`RconGame`: hello, pair, roster, models, tools) and an
+//! RCON-backed implementation. The protocol (8; scopes unchanged since 7) has two scopes: the app's (`RconGame`: hello, pair, roster, models, tools) and an
 //! engineer's (`ScopedGame`: poll, tool, world, tips, say, status, log, each naming the engineer and the pairing generation
 //! the app holds, so the mod refuses a stale or foreign call before it does anything).
 use crate::agent::ToolResult;

@@ -1,5 +1,5 @@
-//! Console front end (milestone 2): single instance, settings and credentials, `--setup`, `--check`.
-//! The runner, agent and providers arrive in later milestones.
+//! Console front end: single instance, settings and credentials, `--setup`, `--check`, the subcommands, and the
+//! runner that plays each engineer through the chosen provider.
 use ai_engineer::host::ConsoleHost;
 use ai_engineer::session::Shell;
 use ai_engineer::{cmd, session};
