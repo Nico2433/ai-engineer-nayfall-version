@@ -182,6 +182,8 @@ fn a_mismatch_on_one_slot_undoes_the_others_and_keeps_the_file() {
     assert_eq!(saved["rcon"]["password"], secret(Slot::Rcon));
 }
 
+// Unix-only by design: on Windows an unavailable store never falls back to credentials.json (see on_windows_an_unavailable_store_keeps_the_original_file).
+#[cfg(unix)]
 #[test]
 fn an_unavailable_store_a_warning_the_private_0600_file_the_store_again_later() {
     let fx = Fx::new();
@@ -239,6 +241,8 @@ fn an_unavailable_store_a_warning_the_private_0600_file_the_store_again_later() 
     assert!(fx.warning_list().is_empty());
 }
 
+// Unix-only by design: on Windows an unavailable store never falls back to credentials.json (see on_windows_an_unavailable_store_keeps_the_original_file).
+#[cfg(unix)]
 #[test]
 fn no_keyring_env_never_touches_the_os_store() {
     let fx = Fx::new();

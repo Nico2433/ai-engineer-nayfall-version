@@ -290,7 +290,8 @@ fn destination(running: &Path, version: &str) -> Result<PathBuf, String> {
     Ok(dir.join(appimage_asset(version)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
+// Linux-only by design: an AppImage is a Linux package (mounts, /run/appdir).
 mod tests {
     use super::*;
     use serde_json::json;

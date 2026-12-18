@@ -1254,7 +1254,7 @@ async fn new_world_notes_found_during_a_turn_wait_for_it_to_end_the_turns_prompt
         t.tick().await;
         t.msg("look around");
         t.tick().await;
-        sleep(20).await; // the turn waits on its own observe call
+        until(|| gate.borrow().is_some()).await; // the turn waits on its own observe call
         // The mods changed under it: a new brief.
         {
             let mut s = t.game.s.borrow_mut();

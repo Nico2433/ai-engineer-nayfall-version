@@ -528,7 +528,7 @@ async fn a_turn_stays_running_until_its_last_status_write_has_finished() {
         t.tick().await;
         t.game.push("message", json!({"text": "hi"}));
         t.tick().await;
-        sleep(20).await; // the reply is in; the final status write hangs
+        until(|| t.game.status_gate.borrow().is_some()).await; // the reply is in; the final status write hangs
         assert!(t.runner.busy());
         t.game.open_status();
         t.runner.idle().await;

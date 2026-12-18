@@ -322,33 +322,49 @@ mod tests {
     const OAUTH: &str = r#"{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":1}"#;
     const EXTERNAL: &str = r#"{"type":"external","methodID":"m"}"#;
 
+    /// A full path on every platform (Windows needs a drive).
+    fn abs(p: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{p}")
+        } else {
+            p.to_string()
+        }
+    }
+
     #[test]
     fn the_owners_database_is_found_by_the_same_overrides_opencode_honours() {
         let e = |v: &[(&str, &str)]| -> Vec<(String, String)> {
             v.iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .map(|(k, v)| {
+                    let v = if v.starts_with('/') && cfg!(windows) {
+                        format!("C:{v}")
+                    } else {
+                        v.to_string()
+                    };
+                    (k.to_string(), v)
+                })
                 .collect()
         };
         assert_eq!(
             owner_db(&e(&[("HOME", "/h")])),
-            Some("/h/.local/share/opencode/opencode.db".into())
+            Some(PathBuf::from(abs("/h/.local/share/opencode/opencode.db")))
         );
         assert_eq!(
             owner_db(&e(&[("HOME", "/h"), ("XDG_DATA_HOME", "/x")])),
-            Some("/x/opencode/opencode.db".into())
+            Some(PathBuf::from(abs("/x/opencode/opencode.db")))
         );
         // A relative XDG_DATA_HOME is ignored; Windows has only USERPROFILE.
         assert_eq!(
             owner_db(&e(&[("USERPROFILE", "/u"), ("XDG_DATA_HOME", "rel")])),
-            Some("/u/.local/share/opencode/opencode.db".into())
+            Some(PathBuf::from(abs("/u/.local/share/opencode/opencode.db")))
         );
         assert_eq!(
             owner_db(&e(&[("HOME", "/h"), ("OPENCODE_DB", "/elsewhere/o.db")])),
-            Some("/elsewhere/o.db".into())
+            Some(PathBuf::from(abs("/elsewhere/o.db")))
         );
         assert_eq!(
             owner_db(&e(&[("HOME", "/h"), ("OPENCODE_DB", "o2.db")])),
-            Some("/h/.local/share/opencode/o2.db".into())
+            Some(PathBuf::from(abs("/h/.local/share/opencode/o2.db")))
         );
         assert_eq!(
             owner_db(&e(&[("HOME", "/h"), ("OPENCODE_DB", ":memory:")])),

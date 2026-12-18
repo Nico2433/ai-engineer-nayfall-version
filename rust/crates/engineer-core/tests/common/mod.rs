@@ -31,6 +31,26 @@ impl Drop for TempDir {
     }
 }
 
+/// A folder with a program `name` that prints `version` (a shell script; on Windows a `.cmd`): for tests that need a coding CLI
+/// on the PATH without depending on the machine having one installed. Use it as `cli_path`.
+pub fn fake_program_dir(name: &str, version: &str) -> TempDir {
+    let dir = TempDir::new("fakeprog");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let f = dir.join(name);
+        std::fs::write(&f, format!("#!/bin/sh\necho '{version}'\n")).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    std::fs::write(
+        dir.join(&format!("{name}.cmd")),
+        format!("@echo {version}\r\n"),
+    )
+    .unwrap();
+    dir
+}
+
 pub const APP: &str = "app-1";
 pub const SLOT_LIST: [Slot; 4] = [Slot::Anthropic, Slot::Openai, Slot::Local, Slot::Rcon];
 

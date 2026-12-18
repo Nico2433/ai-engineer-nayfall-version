@@ -253,7 +253,8 @@ pub fn integrate(options: &ConfigOptions, on: bool) -> Result<String, String> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
+// Linux-only by design: the launcher and icons are XDG files; Windows has nothing of this.
 mod tests {
     use super::*;
 

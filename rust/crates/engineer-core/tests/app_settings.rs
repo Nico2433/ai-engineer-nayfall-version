@@ -159,6 +159,8 @@ fn the_apps_own_settings_default_and_round_trip() {
     assert_eq!(UpdatePolicy::parse("sometimes"), None);
 }
 
+// Linux-only by design: the XDG autostart entry (Windows uses the registry Run key).
+#[cfg(unix)]
 #[test]
 fn start_with_the_os_is_our_own_xdg_entry_never_next_to_a_systemd_service() {
     let home = TempDir::new("xdg");

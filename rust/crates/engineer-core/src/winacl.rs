@@ -49,7 +49,9 @@ const SID_ADMINS: &str = "S-1-5-32-544";
 /// BUILTIN\Administrators instead of the user.
 fn elevated() -> bool {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+    use windows::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    };
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     // SAFETY: the token is opened for query and closed; TOKEN_ELEVATION is a plain u32 struct filled by the call.
     unsafe {

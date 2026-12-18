@@ -1207,12 +1207,17 @@ fn a_detected_models_name_depends_on_what_it_is_never_on_the_order_things_are_fo
 fn what_the_game_was_shown_is_kept_when_the_list_grows_never_evicting_the_current_list_or_a_pinned_profile()
  {
     let fx = Fx::filled();
+    let codex = fake_program_dir("codex", "codex-cli 0.172.0");
+    let opts = ConfigOptions {
+        cli_path: Some(codex.path().to_string_lossy().into_owned()),
+        ..fx.opts()
+    };
     let many =
         |n: usize, tag: &str| -> Vec<String> { (0..n).map(|i| format!("{tag}{i}")).collect() };
     let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
         d.cli.insert("codex".into(), many(40, "m"));
     })))));
-    let profiles = Profiles::with_detection(settings(), fx.opts(), source.clone());
+    let profiles = Profiles::with_detection(settings(), opts.clone(), source.clone());
     let first: Vec<String> = profiles
         .choices()
         .iter()
@@ -1469,12 +1474,17 @@ fn an_old_unsaved_name_maps_to_the_one_current_profile_it_stood_for_else_to_none
 #[test]
 fn a_failed_prepare_pins_nothing_and_a_commit_releases_the_pin() {
     let fx = Fx::filled();
+    let codex = fake_program_dir("codex", "codex-cli 0.172.0");
+    let opts = ConfigOptions {
+        cli_path: Some(codex.path().to_string_lossy().into_owned()),
+        ..fx.opts()
+    };
     let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
         d.cli.insert("codex".into(), ids(&["gpt-x"]));
         d.endpoints
             .insert(format!("local {LOCAL}"), ids(&["llama3"]));
     })))));
-    let profiles = Profiles::with_detection(settings(), fx.opts(), source);
+    let profiles = Profiles::with_detection(settings(), opts, source);
     let _ = profiles.choices();
     assert!(profiles.prepare_sync("nope").is_err());
     assert_eq!(profiles.pinned_len(), 0);

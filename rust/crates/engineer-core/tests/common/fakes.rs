@@ -430,6 +430,14 @@ pub async fn local<F: Future>(f: F) -> F::Output {
     }
 }
 
+/// Waits until `cond` holds (a test that waits on a held call must not guess how long the turn takes to reach it: Windows
+/// writes files slower than Linux, and a gate opened before it was closed leaves the turn waiting for ever).
+pub async fn until(cond: impl Fn() -> bool) {
+    while !cond() {
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+}
+
 pub async fn sleep(ms: u64) {
     tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
 }

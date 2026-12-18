@@ -153,10 +153,28 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    /// A full path on every platform: Windows needs a drive for "/x" to count as absolute.
+    fn abs(p: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{p}")
+        } else {
+            p.to_string()
+        }
+    }
+
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
         let m: HashMap<String, String> = pairs
             .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .map(|(k, v)| {
+                (
+                    k.to_string(),
+                    if v.starts_with('/') {
+                        abs(v)
+                    } else {
+                        v.to_string()
+                    },
+                )
+            })
             .collect();
         move |k| m.get(k).map(OsString::from)
     }
@@ -164,8 +182,11 @@ mod tests {
     #[test]
     fn windows_asks_userprofile_before_home() {
         let e = env(&[("HOME", "/c/msys/home"), ("USERPROFILE", "/users/me")]);
-        assert_eq!(home_in(&e, true).unwrap(), PathBuf::from("/users/me"));
-        assert_eq!(home_in(&e, false).unwrap(), PathBuf::from("/c/msys/home"));
+        assert_eq!(home_in(&e, true).unwrap(), PathBuf::from(abs("/users/me")));
+        assert_eq!(
+            home_in(&e, false).unwrap(),
+            PathBuf::from(abs("/c/msys/home"))
+        );
     }
 
     #[test]
@@ -184,32 +205,32 @@ mod tests {
         ]);
         assert_eq!(
             app_dir_in(&e, true, false).unwrap(),
-            PathBuf::from("/ad/ai-engineer")
+            PathBuf::from(abs("/ad/ai-engineer"))
         );
         assert_eq!(
             app_dir_in(&e, false, false).unwrap(),
-            PathBuf::from("/x/ai-engineer")
+            PathBuf::from(abs("/x/ai-engineer"))
         );
         assert_eq!(
             app_dir_in(&e, false, true).unwrap(),
-            PathBuf::from("/h/Library/Application Support/ai-engineer")
+            PathBuf::from(abs("/h/Library/Application Support/ai-engineer"))
         );
         assert_eq!(
             factorio_dir_in(&e, false, false).unwrap(),
-            PathBuf::from("/h/.factorio")
+            PathBuf::from(abs("/h/.factorio"))
         );
         assert_eq!(
             factorio_dir_in(&e, true, false).unwrap(),
-            PathBuf::from("/ad/Factorio")
+            PathBuf::from(abs("/ad/Factorio"))
         );
         let bare = env(&[("HOME", "/h")]);
         assert_eq!(
             app_dir_in(&bare, false, false).unwrap(),
-            PathBuf::from("/h/.config/ai-engineer")
+            PathBuf::from(abs("/h/.config/ai-engineer"))
         );
         assert_eq!(
             app_dir_in(&env(&[("USERPROFILE", "/u")]), true, false).unwrap(),
-            PathBuf::from("/u/AppData/Roaming/ai-engineer")
+            PathBuf::from(abs("/u/AppData/Roaming/ai-engineer"))
         );
     }
 

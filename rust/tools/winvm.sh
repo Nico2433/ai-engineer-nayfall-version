@@ -101,6 +101,14 @@ for line in open(src):
     names.append(name)
     print(f"  {m['executable']} -> {name}.exe")
 open(listing, "w").write("\n".join(sorted(names)) + "\n")
+# The programs the tests start through CARGO_BIN_EXE_* (a host path): sent under that same path, next to the tree.
+import zipfile
+with zipfile.ZipFile(os.path.join(os.path.dirname(listing), "aie-bins.zip"), "w", zipfile.ZIP_DEFLATED) as z:
+    for line in open(src):
+        try: m = json.loads(line)
+        except ValueError: continue
+        if m.get("reason") == "compiler-artifact" and m.get("executable") and "bin" in m["target"]["kind"] and m["target"]["name"].startswith("aie-") and not m.get("profile", {}).get("test"):
+            z.write(m["executable"], m["executable"].lstrip("/"))
 PY
   python3 -I - "$WORK/tests" "$WORK/aie-tests.zip" <<'PY'
 import os, sys, zipfile
@@ -110,12 +118,12 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
 PY
   cp "$WORK"/dist/ai-engineer-*-"$T".zip "$WORK/aie-bundle.zip"
   rm -rf "$OUT/last"; mkdir -p "$OUT/last"
-  cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$WORK/tests.list" "$OUT/last/"
+  cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$WORK/aie-bins.zip" "$WORK/tests.list" "$OUT/last/"
 fi
 # The tests find their fixtures through the build-time CARGO_MANIFEST_DIR (the host's absolute path): the committed tree is sent
 # under that same path, and the guest maps it to a drive letter (subst) so "/home/nico/..." resolves there.
 git -C "$ROOT" archive --format=zip --prefix="${ROOT#/}/" -o "$WORK/aie-tree.zip" HEAD
-cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$WORK/aie-tree.zip" "$SRV/files/"
+cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$WORK/aie-tree.zip" "$WORK/aie-bins.zip" "$SRV/files/"
 
 # --- 2. job server and VM -----------------------------------------------------------------------------------------------------
 if ! (exec 3<>/dev/tcp/127.0.0.1/28500) 2>/dev/null; then
@@ -153,9 +161,9 @@ $ProgressPreference = 'SilentlyContinue'
 $d = 'C:\aie-test'
 if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 New-Item -ItemType Directory -Force "$d\out" | Out-Null
-foreach ($n in 'bundle', 'tests', 'tree') {
+foreach ($n in 'bundle', 'tests', 'tree', 'bins') {
   Invoke-WebRequest -UseBasicParsing "http://10.0.2.100/files/aie-$n.zip" -OutFile "$d\$n.zip"
-  Expand-Archive -Force "$d\$n.zip" "$d\$n"
+  Expand-Archive -Force "$d\$n.zip" $(if ($n -eq 'bins') { "$d\tree" } else { "$d\$n" })
 }
 subst R: /d 2>$null; subst R: "$d\tree"; "R: -> $((subst | Select-String '^R:') )"
 Get-ChildItem "$d\tests" | Measure-Object | ForEach-Object { "tests: $($_.Count) exe" }
