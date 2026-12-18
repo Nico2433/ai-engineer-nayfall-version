@@ -1,4 +1,4 @@
--- What cells.lua, stash.lua, salvage.lua and the unlock steps use to work on goals: H, the table of keep-busy's own helpers (more are added to it by autopilot_sources/autopilot_hand; H.unlock_advance late-bound by the facade).
+-- What cells.lua, stash.lua, salvage.lua and the unlock steps use to work on goals: H, the table of keep-busy's own helpers (autopilot_sources and autopilot_hand add more to it).
 
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
