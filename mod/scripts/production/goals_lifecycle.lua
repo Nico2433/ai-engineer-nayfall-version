@@ -1,0 +1,261 @@
+-- Blocked/waiting state, runnable goals, retries and replanning.
+-- Part of goals (facade): this file's functions are installed on the facade table by init(M, S).
+
+
+local P = {}
+
+function P.init(M, S)
+local LADDER = S.LADDER
+local cells_of = S.cells_of
+local finish = S.finish
+local ledger = S.ledger
+
+-- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
+-- What an ACTIVE goal's decision waits for when it has no job (`why`, as the cells' decision words it): kept on the goal, with the tick it
+-- began, so its status says "waiting: <what>" and not nothing at all. Cleared when it has a job (or is no longer active), and for the
+-- one-minute measure of its output. A wait that can't end by itself (a material nothing here can make or reach any more) for
+-- WAIT_BLOCK_TICKS turns the goal BLOCKED (NO_MATERIAL) with that text.
+M.WAIT_BLOCK_TICKS = 36000
+
+local PERMANENT = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}
+
+function M.note_waiting(rec, goal, action, why)
+  if action or goal.status ~= "ACTIVE" or type(why) ~= "string" or why:find("^checking the ") then
+    goal.waiting = nil
+    return
+  end
+  local text = why:gsub("^waiting for ", "")
+  -- (The same wait whatever the counts in it: "12 more iron-plate", then "11 more".)
+  local kind = text:gsub("%d+", "#")
+  if goal.waiting and goal.waiting.kind == kind then goal.waiting.text = text
+  else goal.waiting = {text = text, kind = kind, since = game.tick} end
+  if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS then
+    for _, pattern in ipairs(PERMANENT) do
+      if why:find(pattern) then
+        goal.waiting = nil
+        M.block(rec, goal, "NO_MATERIAL", "it has waited ten minutes and nothing here gives it: " .. why)
+        return
+      end
+    end
+  end
+end
+
+function M.block(rec, goal, code, text)
+  -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
+  local c = rec.fuel_cycle
+  if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE" or code == "NO_RECIPE") and not text:find("(cycle)", 1, true) then
+    text = text .. "; " .. c.text
+  end
+  goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
+  finish(rec, goal, "BLOCKED", code .. ": " .. text)
+end
+
+---------------------------------------------------------------------------
+-- Which goals run
+
+-- Goals the engineer works on now: the owner's first, then keep-busy's own while it's on. Complete goals
+-- are kept running (their machines fed).
+function M.runnable(rec, keep_busy)
+  local out = {}
+  for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
+    -- (The goals making what a farm's finite seeds need go first: the plates the rest use up are what they are built from.)
+    for _, first in ipairs({true, false}) do
+      for _, goal in ipairs(ledger(rec.id).list) do
+        if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.for_farm == true) == first
+          and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
+          out[#out + 1] = goal
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Whether a goal still has work beyond keeping its machines fed.
+function M.has_work(rec, keep_busy)
+  for _, goal in ipairs(M.runnable(rec, keep_busy)) do
+    if goal.status == "ACTIVE" then return true end
+  end
+  return false
+end
+
+function M.any_player_goal(rec)
+  for _, goal in ipairs(ledger(rec.id).list) do
+    if goal.origin == "PLAYER" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then return true end
+  end
+  return false
+end
+
+-- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
+function M.keep_busy_changed(rec, on)
+  for _, goal in ipairs(ledger(rec.id).list) do
+    if goal.origin == "AUTONOMOUS" then
+      if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+        goal.paused_from, goal.status = goal.status, "PAUSED"
+        if goal.farm and M.farm_release then M.farm_release(goal) end
+      elseif on and goal.status == "PAUSED" then
+        goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
+      end
+    end
+  end
+end
+
+-- The owner said stop: their goals pause too (the goal tool resumes them).
+function M.pause_all(rec)
+  for _, goal in ipairs(ledger(rec.id).list) do
+    if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
+      goal.paused_from, goal.status = goal.status, "PAUSED"
+      if goal.farm and M.farm_release then M.farm_release(goal) end
+    end
+  end
+end
+
+-- A goal stopped by jobs that kept failing (a tree in the way, say) is picked up again where it was after
+-- this long, a few times: it keeps its place (and its slot on the bus) instead of being planned anew.
+local RETRY_TICKS, RETRIES = 5 * 3600, 3
+
+-- Keep-busy's next goal: the first science pack in LADDER it has no machine making yet. Nil when there's
+-- nothing left it can plan (a blocked goal isn't tried again until keep-busy is turned on again, except
+-- one blocked by failing jobs, which carries on after a while).
+-- With `on_bus` (the main bus is up), a pack counts as made only by a goal's machines (packs made by the
+-- build order's red science don't reach the bus's labs), and the mall comes after green science.
+-- With `wait_for_bus` (no bus yet, but one is on its way), only one goal gets machines the engineer feeds
+-- by hand: the rest wait for the bus (true as the second result when that's why there's none). The third
+-- result is a blocked goal just taken up again.
+function M.next_autonomous(rec, on_bus, wait_for_bus)
+  local book = ledger(rec.id)
+  -- (Even while another is under way: a blocked bus goal may be what the rest wait on.)
+  for _, goal in ipairs(book.list) do
+    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" and tostring(goal.reason):find("^EXECUTOR_ERROR")
+      and (goal.retries or 0) < RETRIES and game.tick - (goal.finished or 0) >= RETRY_TICKS then
+      goal.retries = (goal.retries or 0) + 1
+      goal.trace[#goal.trace + 1] = "trying again (" .. goal.retries .. " of " .. RETRIES .. ")"
+      goal.status, goal.reason, goal.evaluated = "ACTIVE", nil, nil
+      return nil, nil, goal
+    end
+  end
+  for _, goal in ipairs(book.list) do
+    if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") then return nil end
+  end
+  if wait_for_bus then
+    for _, goal in ipairs(book.list) do
+      if goal.block and not goal.block.bus and goal.status ~= "CANCELLED" then return nil, true end
+    end
+  end
+  for _, pack in ipairs(LADDER) do
+    local made
+    if pack == "mall" then made = not on_bus -- (only once plates come by belt)
+    elseif on_bus then
+      made = false
+      for _, goal in ipairs(book.list) do
+        if goal.item == pack and goal.block and goal.status ~= "CANCELLED" then made = true end
+      end
+    else made = #cells_of(rec, pack) > 0 end
+    if (pack == "mall" or prototypes.item[pack]) and not made then
+      local tried = false
+      for _, goal in ipairs(book.list) do
+        if goal.item == pack and goal.status ~= "CANCELLED" then tried = true end
+      end
+      if not tried then return pack end
+    end
+  end
+end
+
+-- A blocked goal whose reason research or the world can change (NO_FUEL, NO_SOURCE, NEEDS_IMPORT, NOT_MADE, and NO_MATERIAL /
+-- NO_INGREDIENT, which a farm goal for the plant product it ran out of can answer: planning adds one, see wild_short) is planned again: when
+-- the force finishes research (M.research_changed) and every REPLAN_TICKS. Paused and cancelled goals are left alone. A goal that
+-- plans now keeps its id and goes ACTIVE (`M.on_unblocked`); one still blocked just takes the new reason.
+local REPLAN_TICKS = 5 * 60 * 60
+
+local REPLAN_PER_CALL = 2
+
+local REPLAN_CODES = {"NO_FUEL", "NO_SOURCE", "NEEDS_IMPORT", "NOT_MADE", "NO_MATERIAL", "NO_INGREDIENT"}
+
+local function replannable(goal)
+  if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost then return false end
+  local reason = tostring(goal.reason or "")
+  if reason:find("NEEDS_SPACE_TRAVEL", 1, true) then return false end
+  for _, code in ipairs(REPLAN_CODES) do
+    if reason:find(code, 1, true) then return true end
+  end
+  return false
+end
+
+local function replan(rec, book, old)
+  old.status = "CANCELLED"
+  M.touch(old, rec.id)
+  local ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag)
+  local function drop(goal)
+    for i = #book.list, 1, -1 do
+      if book.list[i] == goal then table.remove(book.list, i) end
+    end
+  end
+  if ok and new and not dup and new ~= old and new.status ~= "CANCELLED" then
+    drop(new)
+    if new.status == "BLOCKED" then
+      new.status = "CANCELLED"
+      M.touch(new, rec.id)
+      old.status, old.reason, old.ask_owner = "BLOCKED", new.reason, new.ask_owner
+      M.touch(old, rec.id)
+      return
+    end
+    new.status = "CANCELLED"
+    M.touch(new, rec.id) -- (unindexed under its own id)
+    new.status = "ACTIVE"
+    local id, created = old.id, old.created
+    for k in pairs(old) do old[k] = nil end
+    for k, v in pairs(new) do old[k] = v end
+    old.id, old.created = id, created
+    old.trace[#old.trace + 1] = "planned again: nothing blocks it now"
+    M.touch(old, rec.id)
+    if M.on_unblocked then M.on_unblocked(rec, old) end
+    return
+  end
+  if ok and new and new ~= old and dup == false then drop(new) end
+  old.status = "BLOCKED"
+  M.touch(old, rec.id)
+end
+
+-- control.lua's on_research_finished: every blocked goal of this force is looked at again, a few a call (M.replan_tick).
+function M.research_changed(force)
+  for _, book in pairs(storage.goals or {}) do book.replan_at = 0 end
+end
+
+-- Called every 30 ticks for each engineer: a pass over the ledger is due (`replan_at` reached), a few goals a call.
+function M.replan_tick(rec)
+  local book = (storage.goals or {})[rec.id]
+  if not book or not (rec.entity and rec.entity.valid) then return end
+  -- (The farms' harvest chests, whatever the engineer is busy with: farm.lua's upkeep, every ten seconds.)
+  if M.farm_upkeep and game.tick >= (book.upkeep_at or 0) then
+    book.upkeep_at = game.tick + 600
+    M.farm_upkeep(rec, book)
+  end
+  if not book.replan_cursor then
+    if game.tick < (book.replan_at or REPLAN_TICKS) then return end
+    book.replan_cursor = 1
+  end
+  local done = 0
+  while book.replan_cursor <= #book.list and done < REPLAN_PER_CALL do
+    local goal = book.list[book.replan_cursor]
+    book.replan_cursor = book.replan_cursor + 1
+    if replannable(goal) and (not goal.force or goal.force == rec.entity.force.name) then
+      replan(rec, book, goal)
+      done = done + 1
+      -- (The list may have shrunk by one: the new goal added at its end is dropped, the old one kept in place.)
+    end
+  end
+  if book.replan_cursor > #book.list then
+    book.replan_cursor = nil
+    book.replan_at = game.tick + REPLAN_TICKS
+  end
+end
+
+-- Forget keep-busy's blocked goals, so turning it on again tries them again.
+function M.retry_blocked(rec)
+  for _, goal in ipairs(ledger(rec.id).list) do
+    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
+  end
+end
+end
+
+return P
