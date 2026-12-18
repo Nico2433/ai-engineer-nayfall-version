@@ -15,7 +15,7 @@ M.RADIUS = 64
 M.MOVE = 32
 -- Chunks round the engineer asked to be generated (the cost of exploring, not of charting: measured with `cargo xtask test defense`
 -- CASE=perfchart, 2 chunks cost about three times what 1 does in a heavy modpack; charting 64 tiles costs nothing measurable).
-M.GEN = 2
+M.GEN = 1
 local REFRESH = 600
 local AGAIN = 120
 
