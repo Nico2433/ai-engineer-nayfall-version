@@ -31,6 +31,9 @@ fn setup(tag: &str, with_previous: bool) -> (ConfigOptions, InstallLayout) {
     let root = std::env::temp_dir().join(format!("aie-updating-{tag}-{}", uuid::Uuid::new_v4()));
     let bundle = root.join("bundle");
     std::fs::create_dir_all(&bundle).unwrap();
+    // Windows wants the install folder's protected owner-only ACL (what `update secure` sets).
+    #[cfg(windows)]
+    engineer_core::fsx::make_dir_private(&bundle).unwrap();
     record(&bundle, engineer_core::VERSION, "new");
     let layout = InstallLayout::new(bundle, root.join("updates"));
     if with_previous {

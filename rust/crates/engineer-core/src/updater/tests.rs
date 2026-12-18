@@ -114,6 +114,9 @@ fn install(tag: &str) -> InstallLayout {
     let root = temp(tag);
     let bundle = root.join("bundle");
     std::fs::create_dir_all(&bundle).unwrap();
+    // Windows wants the install folder's protected owner-only ACL (what `update secure` sets).
+    #[cfg(windows)]
+    crate::fsx::make_dir_private(&bundle).unwrap();
     let mut files = BTreeMap::new();
     for n in ["ai-engineer", "ai-engineer-desktop", "README.md"] {
         let body = format!("old {n}");
@@ -1073,8 +1076,15 @@ fn the_lock_file_is_never_followed_through_a_link_and_is_held_across_processes()
 
 #[test]
 fn waiting_for_the_app_fails_closed_unless_it_has_really_exited() {
+    #[cfg(unix)]
     let mut child = std::process::Command::new("sleep")
         .arg("30")
+        .spawn()
+        .unwrap();
+    #[cfg(windows)]
+    let mut child = std::process::Command::new("ping")
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
     let pid = child.id();

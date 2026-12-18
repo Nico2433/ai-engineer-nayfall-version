@@ -2009,7 +2009,13 @@ async fn mcp_serves_a_few_connections_at_once_and_a_request_has_one_whole_deadli
                     }
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
-                assert_eq!(status_of(&mut slow, Duration::from_secs(2)).await, Some(400));
+                let ended = status_of(&mut slow, Duration::from_secs(2)).await;
+                // Windows resets a connection closed with unread bytes in it, which can drop the 400 on its way: ended either way.
+                if cfg!(windows) {
+                    assert!(ended.is_none() || ended == Some(400), "{ended:?}");
+                } else {
+                    assert_eq!(ended, Some(400));
+                }
             } => {}
         }
     })
