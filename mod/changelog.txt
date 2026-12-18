@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.78
+Date: 18. 12. 2026
+  Changes:
+    - A job waiting at a furnace, assembler or drill-fed chest for N items (take with a count, own-stock takes) reads the expensive facts (blocked output, what it is making, whether a drill feeds it) every 10 ticks and at once when a craft finishes or the ready count changes, instead of every tick; enough ready and a stall are still checked every tick. Measured with a 30-plate take: 109 ms to 58 ms over 5760 ticks of waiting, the job ends on the same tick.
+    - Danger: `danger.assess`/`assess_route` look for the engineer's force's enemies (the `is_enemy` test clear uses), not the force named "enemy", so a mod's hostile natives make a spot risky or deadly too; vanilla answers are unchanged.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.77
 Date: 18. 12. 2026
   Changes:

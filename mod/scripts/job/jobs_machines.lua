@@ -116,20 +116,34 @@ end
 -- them (a furnace out of fuel or with a full output stops counting), for at most WAIT_TICKS.
 local WAIT_TICKS = 30 * 60 * 60 -- a burner drill makes a plate every 4 s: 400 take 27 minutes
 
+-- The expensive facts (is the output blocked, what is it making, does a drill feed it: recipe scans and a drill search) are read
+-- again every KEEP_EVERY ticks and at once whenever the progress mark moves (a craft finishing is when an output fills, a drill's
+-- ore arriving is when a chest does); what ends the wait (enough ready, a stall) is read every tick.
+local KEEP_EVERY = 10
+
 local function keep_waiting(job, machine, item, wanted)
   local ready = takeable(machine, item)
   if ready >= wanted then return false end
-  if output_blocked(machine, item) then return false end
-  local recipe = making(machine, item)
-  if not recipe and not fed_by_drill(machine, item) then return false end
-  -- Progress: crafts finishing, or more ready (a chest a drill fills).
   local mark = ready + (machine.type == "container" and 0 or machine.products_finished)
+  local kw = job.wait_facts
+  if not (kw and kw.unit == machine.unit_number and kw.item == item and kw.mark == mark and game.tick - kw.tick < KEEP_EVERY) then
+    kw = {unit = machine.unit_number, item = item, mark = mark, tick = game.tick, alive = false}
+    if not output_blocked(machine, item) then
+      local recipe = making(machine, item)
+      if recipe or fed_by_drill(machine, item) then
+        kw.alive = true
+        -- Two crafts' time without one finishing counts as stalled (at least 20 s: a burner drill's ore comes
+        -- every 4 s, and the first takes a moment).
+        kw.stall = math.max(recipe and math.ceil(recipe.energy / machine.crafting_speed * 120) + 60 or 0, 20 * 60)
+      end
+    end
+    job.wait_facts = kw
+  end
+  if not kw.alive then return false end
+  -- Progress: crafts finishing, or more ready (a chest a drill fills).
   if mark ~= job.finished then job.finished, job.progress_at = mark, game.tick end
   job.wait_from = job.wait_from or game.tick
-  -- Two crafts' time without one finishing counts as stalled (at least 20 s: a burner drill's ore comes
-  -- every 4 s, and the first takes a moment).
-  local stall = math.max(recipe and math.ceil(recipe.energy / machine.crafting_speed * 120) + 60 or 0, 20 * 60)
-  return game.tick - job.progress_at < stall and game.tick - job.wait_from < WAIT_TICKS
+  return game.tick - job.progress_at < kw.stall and game.tick - job.wait_from < WAIT_TICKS
 end
 
 -- Moves up to `count` of `item` from a building into the engineer's inventory, each item's state kept (a

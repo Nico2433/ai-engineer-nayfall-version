@@ -48,7 +48,7 @@ function M.tick()
       elseif c.entity.surface ~= e.surface then
         c.next_check = game.tick + RECHECK
       else
-        local a = danger.assess_route(e.surface, e.position, c.entity.position)
+        local a = danger.assess_route(e.surface, e.position, c.entity.position, e.force)
         if a.level == "safe" then
           local ok, err = pcall(jobs.start, rec, "recover", {quiet = true})
           if ok then tell(rec, "Going back for my corpse at " .. serpent.line(c.position) .. " to get my things back.")

@@ -59,9 +59,6 @@ Release 0.2.77 ships from the newest commit whose full verification passed.
 ## Left (after 0.2.77)
 
 - Copies that differ were not unified (`overlaps`/`box` comparisons, `at(p)` texts, name sanitising, wider container sets, home with a spawn position): decide each behaviour, then keep one (the list was in the working notes; re-derive with the duplicate scan).
-- `danger.assess` names the force `"enemy"` instead of the force's enemies (7 callers).
-- `keep_waiting` still scans every tick while a job waits at a machine (caching it would delay a job's end).
 - Thrown capsules stay a scripted projectile: `use_capsule` throws at once at any range, which made the engineer slow a group far too early and never fall back (defense/fights). Healing uses `use_capsule`.
-- `defense/fights` can miss its "reloaded" check when the first nest dies before the drained turrets are reloaded (the engineer then recovers and re-places them, which is right): make the case wait for a reload deterministically.
 - The production parts' bodies aren't indented inside their `init` (kept flat to diff against the old files): a mechanical pass.
 - `power_load` keeps its generator scan (`flow_last_tick` mixes solar and accumulators).

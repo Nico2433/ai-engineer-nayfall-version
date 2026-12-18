@@ -181,6 +181,23 @@ async fn body(server: &Server) -> R<()> {
         "^safe\\|the engineer died here 2 times",
         "the deaths are a warning: {a}"
     );
+    // A hostile force that isn't called "enemy" (a mod's natives) counts: the engineer's force's enemies, not the name.
+    let a = super::util::modl(
+        server,
+        "local s = game.surfaces[1] local N = game.forces.natives or game.create_force('natives') \
+         N.set_cease_fire(game.forces.player, false) game.forces.player.set_cease_fire(N, false) \
+         local at = s.find_non_colliding_position('medium-worm-turret', {x = -60, y = 60}, 20, 2) \
+         local w = s.create_entity{name = 'medium-worm-turret', position = at, force = N} \
+         local D = mod('danger') local p = {x = at.x + 10, y = at.y} \
+         local with = D.assess(s, p, game.forces.player).level local without = D.assess(s, p).level \
+         w.destroy() rcon.print(with .. '|' .. without)",
+    )
+    .await?;
+    check!(
+        "corpse/natives",
+        a.trim() == "deadly|safe",
+        "a worm of a modded hostile force is counted for the engineer's force, not for the name enemy: {a}"
+    );
     feed.game.tool("stop", json!({})).await?;
 
     // A corpse 38 tiles from a quiet spawner (no units out): recover_corpse goes, grabs it at once and comes back; a walk_to at a corpse in a

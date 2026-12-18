@@ -414,8 +414,13 @@ pub(super) async fn fights(server: &Server) -> R<()> {
             }
         }
         if true {
-            // (Each time it stands in front of the nest with its turrets out, until it has reloaded, all but the last of them are emptied (the last goes on shooting, so the nest isn't finished before the engineer looks, however many were placed): left alone, they clear the nest before running low.)
-            let n = num_mod(server, "local j=storage.engineers[0].job local n=0 if j and j.kind=='clear' and j.stage=='wait' and #(j.turrets or {})>=2 and not ((j.reloaded or 0)>0) then for i,t in ipairs(j.turrets or {}) do if i<#j.turrets and t.valid then t.get_inventory(defines.inventory.turret_ammo).clear() n=n+1 end end end rcon.print(n)") .await?;
+            // (Each time it stands in front of the nest with its turrets out, until it has reloaded, all but the last of them are emptied (the last goes on shooting, so the nest isn't finished before the engineer looks, however many were placed): left alone, they clear the nest before running low.
+            // From the first drain until the first reload the nest can't be destroyed (`destructible` off): the loaded turret and the engineer must not finish it before the drained ones are reloaded in place; else the engineer recovers and re-places them, which is right but proves nothing about the reload.)
+            let raw = server.mod_lua("local j=storage.engineers[0].job local n=0 if storage.nest_held and j and (j.reloaded or 0)>0 then for _,x in ipairs(game.surfaces[1].find_entities_filtered{force='enemy',type={'unit-spawner','turret'}}) do if x.valid then x.destructible=true end end storage.nest_held=nil end if j and j.kind=='clear' and j.stage=='wait' and #(j.turrets or {})>=2 and not ((j.reloaded or 0)>0) then for i,t in ipairs(j.turrets or {}) do if i<#j.turrets and t.valid then t.get_inventory(defines.inventory.turret_ammo).clear() n=n+1 end end for _,x in ipairs(game.surfaces[1].find_entities_filtered{force='enemy',type={'unit-spawner','turret'}}) do if x.valid then x.destructible=false end end storage.nest_held=true end rcon.print(n)") .await?;
+            if raw.trim().parse::<f64>().is_err() {
+                return Err(format!("the drain script failed: {raw}").into());
+            }
+            let n = number(&raw);
             if n > 0.0 {
                 drained += 1.0;
             }

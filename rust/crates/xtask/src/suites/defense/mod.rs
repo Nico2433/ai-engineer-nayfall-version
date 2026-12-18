@@ -228,6 +228,12 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_DISCHARGE), discharge)
                 .await?;
         }
+        // (A measurement, not part of the default run: what a job waiting at a furnace costs a tick.)
+        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "keepwait")) {
+            session
+                .server(StartOptions::port(ports::DEFENSE_KEEPWAIT), keepwait)
+                .await?;
+        }
         if wanted("fights") {
             session
                 .server(StartOptions::port(ports::DEFENSE_FIGHTS), fights)

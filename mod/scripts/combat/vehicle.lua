@@ -31,7 +31,7 @@ local FUELS = {"coal", "solid-fuel", "rocket-fuel", "wood"}
 -- its clearance, a quiet one only the ground next to it, ten roaming enemies...). Deaths there are a warning, never a refusal, and the
 -- vehicle's own place is never refused: boarding what is within reach goes ahead.
 local function refuse_danger(rec, target)
-  local a = danger.assess(rec.entity.surface, target)
+  local a = danger.assess(rec.entity.surface, target, rec.entity.force)
   if a.level == "deadly" then
     util.fail(serpent.line(util.pos(target)) .. " is too dangerous (" .. danger.describe(a) .. "). To attack what is there with the vehicle, " ..
       "call clear with vehicle (it drives there itself and fights from it)")

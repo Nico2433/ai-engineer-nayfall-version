@@ -56,6 +56,7 @@ pub const DEFENSE_PERF: u16 = 34475;
 pub const DEFENSE_PERFCHART: u16 = 34476;
 pub const DEFENSE_SLOTS: u16 = 34477;
 pub const DEFENSE_DAMAGESCOPE: u16 = 34478;
+pub const DEFENSE_KEEPWAIT: u16 = 34479;
 pub const MIGRATION: u16 = 34480;
 pub const MIGRATION_2: u16 = 34482;
 pub const MIGRATION_3: u16 = 34484;
