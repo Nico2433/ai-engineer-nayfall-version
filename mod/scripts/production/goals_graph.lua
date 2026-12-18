@@ -757,14 +757,14 @@ function M.resolve(g, item, rate, opts)
   local lead, lead_seen = {}, {}
   for i = #blockers, 1, -1 do
     local b = blockers[i]
-    local plan = b.code == "NO_FUEL" and b.plan
-    if plan and (plan.by_action or has_lab) then
+    local fuel_plan = b.code == "NO_FUEL" and b.plan
+    if fuel_plan and (fuel_plan.by_action or has_lab) then
       table.remove(blockers, i)
-      append_unique(lead, lead_seen, plan.by_action and plan.plan or plan.research)
+      append_unique(lead, lead_seen, fuel_plan.by_action and fuel_plan.plan or fuel_plan.research)
       fuel_made = fuel_made or {}
-      fuel_made[#fuel_made + 1] = {machine = b.what, fuel = plan.fuel, recipe = plan.recipe}
-      trace[#trace + 1] = b.what .. " burns " .. plan.fuel .. ": made by " .. plan.recipe .. " (research " .. table.concat(plan.research, ", ") .. ")"
-      for _, t in ipairs(plan.plan or plan.research) do trace[#trace + 1] = "research " .. t end
+      fuel_made[#fuel_made + 1] = {machine = b.what, fuel = fuel_plan.fuel, recipe = fuel_plan.recipe}
+      trace[#trace + 1] = b.what .. " burns " .. fuel_plan.fuel .. ": made by " .. fuel_plan.recipe .. " (research " .. table.concat(fuel_plan.research, ", ") .. ")"
+      for _, t in ipairs(fuel_plan.plan or fuel_plan.research) do trace[#trace + 1] = "research " .. t end
     end
   end
   if #lead > 0 then

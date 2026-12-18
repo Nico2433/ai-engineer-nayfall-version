@@ -296,7 +296,7 @@ local box = geometry.box
 local overlaps = geometry.overlaps
 
 -- The unit positions with their drills' top-left tile at (x, y) and the next units 2 tiles east each.
-local function layout(line, kit, x, y)
+local function unit_layout(line, kit, x, y)
   local units = {}
   for i = 0, line.units - 1 do
     local ux = x + 2 * i
@@ -339,7 +339,7 @@ function M.place(rec, goal, home, avoid)
     local k = x .. "," .. y
     if not tried[k] then
       tried[k] = true
-      local units, area = layout(line, kit, x, y)
+      local units, area = unit_layout(line, kit, x, y)
       if fits(e, line, kit, units, area, avoid) then
         local b = {cells = {}, machines = {}, recipes = {}, outputs = {}, area = area, kit = kit,
           direct = {units = units, drill = line.drill, dir = inserter_toward(kit.inserter, 0, 1)}}

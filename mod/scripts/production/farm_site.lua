@@ -18,7 +18,7 @@ local MAX_SITES = shared.MAX_SITES
 local MAX_TRIED = shared.MAX_TRIED
 local TILE_SEARCH = shared.TILE_SEARCH
 local cell_of = shared.cell_of
-local layout = shared.layout
+local parts_layout = shared.parts_layout
 local overlaps_any = shared.overlaps_any
 local seed_loop = shared.seed_loop
 local tower_of = shared.tower_of
@@ -88,7 +88,7 @@ function M.find_site(rec, goal, h, C)
         cold = true
       else
         tried = tried + 1
-        local parts = layout(e, F, t, half_tiles)
+        local parts = parts_layout(e, F, t, half_tiles)
         if parts then
           local n, total, centers = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
           -- (Cells its own logistics take.)
@@ -203,7 +203,7 @@ function M.existing_site(rec, goal)
   local loop, parts, cells, no_loop = seed_loop(rec, goal, tower)
   F.loop, F.no_loop = loop, no_loop
   n = cells or n
-  parts = parts or layout(e, F, t, (proto.tile_width or 3) / 2)
+  parts = parts or parts_layout(e, F, t, (proto.tile_width or 3) / 2)
   if not parts then return nil, "no room beside the " .. F.tower .. " at " .. serpent.line(util.pos(t)) .. " for an inserter and a chest" end
   return {tower = t, inserter = parts.inserter, dir = parts.dir, chest = parts.chest, pole = parts.pole, cells = n, total = total,
     bonus = 0, existing = true}

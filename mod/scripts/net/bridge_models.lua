@@ -248,7 +248,7 @@ ops.models = function(req)
   local count = 0
   for _ in pairs(list) do count = count + 1 end
   if count ~= #list then util.fail("Bad model list") end -- an array, nothing else
-  local catalog, known = {}, {}
+  local models, known = {}, {}
   for i, entry in ipairs(list) do
     if type(entry) ~= "table" then util.fail("Bad model entry") end
     local name, label = entry.name, entry.label
@@ -270,7 +270,7 @@ ops.models = function(req)
     end
     local model = text(entry.model, 80, name)
     if not model:match("^[%w%._%-%+:/ ]+$") then model = name end
-    catalog[i] = {name = name, label = label ~= "" and label or name, provider = provider,
+    models[i] = {name = name, label = label ~= "" and label or name, provider = provider,
       provider_label = provider and text(entry.provider_label, 60, provider) or nil,
       model = provider and model or nil, model_label = provider and text(entry.model_label, 80, label ~= "" and label or name) or nil}
   end
@@ -283,7 +283,7 @@ ops.models = function(req)
   storage.models = storage.models or {}
   local m = storage.models[req.app] or {}
   storage.models[req.app] = m
-  m.catalog, m.default, m.pending = catalog, default, pending
+  m.catalog, m.default, m.pending = models, default, pending
   -- Taken: the app says so. (A request for a model the list doesn't hold stays: the app may only not have found it yet, and it
   -- acknowledges or refuses every request itself.)
   if m.request and m.request.id == req.ack then m.request = nil end

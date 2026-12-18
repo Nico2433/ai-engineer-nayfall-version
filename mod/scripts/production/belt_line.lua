@@ -34,7 +34,7 @@ local overlaps = geometry.overlaps
 -- the far lane by an inserter from the drills' side, on its right (2).
 -- `slots` (a patch-fitted row, docs/plans/outposts.md commit 1): the drill slots k used, in order, some skipped;
 -- nil is the compact row, slots 0 to D-1. The row's span is the last slot's.
-local function layout(line, kit, o, m, slots)
+local function belt_layout(line, kit, o, m, slots)
   local F = line.furnaces
   local D = slots and (slots[#slots] + 1) or line.drills
   local len = 2 * math.max(D, F)
@@ -396,7 +396,7 @@ function M.step(rec, goal, home, avoid, all)
       local d = frame.at(m, o, 2 * k + 1, 1)
       if not (S.ore[key(d.x - 1, d.y - 1)] and S.ore[key(d.x, d.y - 1)] and S.ore[key(d.x - 1, d.y)] and S.ore[key(d.x, d.y)]) then on = false; break end
     end
-    local L = on and layout(line, kit, o, m)
+    local L = on and belt_layout(line, kit, o, m)
     if L and clear_of(L) then
       S.tries, fitted = S.tries + 1, fitted + 1
       local r, b = check(L)
@@ -487,7 +487,7 @@ function M.step(rec, goal, home, avoid, all)
       local cand = T.cands[T.j]
       T.j = T.j + 1
       local f = fl[cand.f]
-      local L = layout(line, kit, {x = cand.x, y = cand.y}, {f[1], f[2], f[3], f[4]}, cand.slots)
+      local L = belt_layout(line, kit, {x = cand.x, y = cand.y}, {f[1], f[2], f[3], f[4]}, cand.slots)
       if clear_of(L) then
         S.tries, fitted = S.tries + 1, fitted + 1
         local r, b = check(L)

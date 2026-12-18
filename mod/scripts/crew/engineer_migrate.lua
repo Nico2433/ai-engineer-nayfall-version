@@ -17,8 +17,8 @@ function M.tag_plans()
     local name = rec.entity and rec.entity.valid and rec.entity.surface.name or rec.died_on
     local s = rec.auto
     if s and name then
-      for _, plan in ipairs({s.plant or false, s.science_spot or false, s.ore_plan or false}) do
-        if plan and plan.surface == nil then plan.surface = name end
+      for _, stored in ipairs({s.plant or false, s.science_spot or false, s.ore_plan or false}) do
+        if stored and stored.surface == nil then stored.surface = name end
       end
     end
   end

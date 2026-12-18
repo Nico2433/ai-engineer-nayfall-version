@@ -107,7 +107,7 @@ end
 -- then either side) where they can be built and stay warm. Nil when none fits.
 local SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 
-local function layout(e, F, t, half)
+local function parts_layout(e, F, t, half)
   local surface, force = e.surface, e.force
   local ins = prototypes.item[F.inserter].place_result.name
   local chest = prototypes.item[F.chest].place_result.name
@@ -159,7 +159,7 @@ shared.TILE_SEARCH = TILE_SEARCH
 shared.cell_of = cell_of
 shared.find = find
 shared.inserter_dir = inserter_dir
-shared.layout = layout
+shared.parts_layout = parts_layout
 shared.overlaps_any = overlaps_any
 shared.set_filter = set_filter
 shared.tower_of = tower_of

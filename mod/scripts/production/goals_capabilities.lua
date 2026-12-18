@@ -637,8 +637,8 @@ function M.cell_kit(force, electric_machines, rctx, step)
     local e = item.place_result
     if e and not item.hidden and obtainable(force, name) then
       if e.type == "inserter" and e.burner_prototype then
-        local reach = e.inserter_pickup_position
-        local far = reach and math.max(math.abs(reach.x or reach[1] or 0), math.abs(reach.y or reach[2] or 0)) > 1.5
+        local pickup = e.inserter_pickup_position
+        local far = pickup and math.max(math.abs(pickup.x or pickup[1] or 0), math.abs(pickup.y or pickup[2] or 0)) > 1.5
         -- (The vanilla names first, then by name: the same choice every time.)
         if far then
           if not long or name < long then long = name end
