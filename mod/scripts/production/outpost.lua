@@ -14,6 +14,7 @@
 -- no call over about 15 ms (test:outposts times each). Prototypes and the map only; every list is sorted, so every
 -- peer chooses alike.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
@@ -170,7 +171,7 @@ function M.add(rec, args)
   local surface = e.surface
   local res = M.resource_of(args.resource, surface)
   if not res then util.fail("No ore patch resource called " .. tostring(args.resource) .. "." .. util.did_you_mean(args.resource)) end
-  local home = (rec.auto and rec.auto.home) or e.position
+  local home = locate.home(rec)
   local at = args.x and {x = args.x, y = args.y} or {x = home.x, y = home.y}
   local mode = args.drills and ("d" .. args.drills) or args.whole and "whole" or string.format("r%.3f", args.rate_s)
   local key_ = "mine:" .. res.name .. ":" .. surface.name .. ":" .. (args.x and (math.floor(args.x) .. "," .. math.floor(args.y)) or "-") .. ":" .. mode

@@ -5,6 +5,7 @@
 -- new chat, the tasks panel's buttons). A window shows one engineer: a guest's (storage.chat_guest[player] = its id),
 -- else the player's own first one.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local M = {}
 local PANEL = "aie_panel"
 local LAYOUT = 16 -- bump when the element tree changes; panels from older versions are rebuilt
@@ -59,7 +60,7 @@ end
 -- The guest's title: the engineer's name, its owner in the tooltip.
 local function guest_title(id)
   local rec = storage.engineers[id]
-  local p = rec and rec.owner > 0 and game.get_player(rec.owner) or nil
+  local p = locate.owner_player(rec)
   return rec and rec.name or "Engineer", p and (p.name .. "'s engineer. Its owner's controls stay with them.") or nil
 end
 
@@ -604,7 +605,7 @@ end
 
 -- The owner's window shows the app's models again (published, chosen or refused). Guests' windows have no list.
 function M.show_models(owner)
-  local player = owner > 0 and game.get_player(owner) or nil
+  local player = locate.player_of(owner)
   local frame = player and player.gui.screen[PANEL]
   if not (frame and frame.valid and frame.tags.layout == LAYOUT and not frame.tags.guest) then return end
   fill_models(player, frame.models)
@@ -998,7 +999,7 @@ end
 function M.status(id, text)
   storage.status[id] = text
   local rec = storage.engineers[id]
-  local player = rec and rec.owner > 0 and game.get_player(rec.owner) or nil
+  local player = locate.owner_player(rec)
   local frame = player and panel(player)
   if frame and not frame.tags.guest and shown(player, frame) == id then
     local cost = frame.titlebar.cost

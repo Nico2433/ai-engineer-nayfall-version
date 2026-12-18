@@ -8,6 +8,7 @@
 -- Who a goal is for decides when it runs: the owner's goals (PLAYER) run whether keep-busy is on or off;
 -- keep-busy's own (AUTONOMOUS) only while it's on, and pause when it's turned off.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
@@ -2808,7 +2809,7 @@ function M.add_farm_at(rec, item, at, rate, origin)
       end
     end
   end
-  local home = (rec.auto and rec.auto.home) or e.position
+  local home = locate.home(rec)
   local electric = proto.electric_energy_source_prototype ~= nil
   local fuel
   if not electric then
@@ -2888,7 +2889,7 @@ function M.add_sorting(rec, book, key, rate, origin, route, kit, item, sci, assu
   local e = rec.entity
   -- The scrap drill (when the force has one and a scrap patch is near): it runs on the same lightning as the recycler, so the
   -- energy per scrap is both machines'; without it the engineer carries the scrap and the recycler alone uses the lightning.
-  local home = (rec.auto and rec.auto.home) or e.position
+  local home = locate.home(rec)
   local drilled = salvage.drill_now(e) ~= nil and e.surface.count_entities_filtered{name = "scrap", position = home, radius = 150, limit = 1} > 0
   local most, acc, by_hand = salvage.sort_limit(e, route, assume or salvage.accumulators(e), drilled)
   local how = function(n) return n .. " accumulator" .. (n == 1 and "" or "s") end
@@ -3079,7 +3080,7 @@ function M.watch_wild(rec, goal)
   if not goal.watch or game.tick - (goal.watch_at or 0) < 600 then return end
   goal.watch_at = game.tick
   local e = rec.entity
-  local home = (rec.auto and rec.auto.home) or e.position
+  local home = locate.home(rec)
   for _, w in ipairs(goal.watch) do
     if not M.farmed_items(rec)[w.item] then
       local have = sources.count_near(e.surface, "plants:" .. w.entity, {w.entity}, home, M.WILD_LOW + 1)
@@ -3140,7 +3141,7 @@ function M.ensure_farm(rec, item, rate, origin)
   if tried and game.tick - tried < FARM_RETRY_FAILED then return nil, rec.farm_why[item] end
   rec.farm_tried[item] = game.tick
   local e = rec.entity
-  local home = (rec.auto and rec.auto.home) or e.position
+  local home = locate.home(rec)
   -- A tower of the engineer's standing already, farmed by no goal (placed by hand: a model puts one down and plants by hand): that one first.
   local towers = e.surface.find_entities_filtered{type = "agricultural-tower", force = e.force}
   table.sort(towers, function(a, b)
@@ -3244,7 +3245,7 @@ function M.add(rec, item, rate, origin, recipe, tag)
   local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "") .. (tag and ("#" .. tag) or "")
   local book = ledger(rec.id)
   -- (Sources count around home, where the build order's mine jobs search from.)
-  local home = (rec.auto and rec.auto.home) or e.position
+  local home = locate.home(rec)
   -- A seed an enabled recipe makes here (or a recipe asked for): a goal for the seed itself, never the farm
   -- of what it grows, which is left alone. (The graph is made here only for a seed.)
   local seed_of = prototypes.item[item] and prototypes.item[item].plant_result
@@ -3530,7 +3531,7 @@ function M.add_mall(rec, origin)
       return goal, true
     end
   end
-  local g = M.game_graph(e.force, e.surface, (rec.auto and rec.auto.home) or e.position)
+  local g = M.game_graph(e.force, e.surface, locate.home(rec))
   local supplied = M.supplied_here(g)
   local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
   local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}

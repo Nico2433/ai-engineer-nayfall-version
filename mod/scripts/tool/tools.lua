@@ -3,6 +3,7 @@
 local catalog = require("scripts.net.catalog")
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local danger = require("scripts.combat.danger")
 local engineer = require("scripts.crew.engineer")
@@ -221,7 +222,7 @@ tools.observe = function(rec, args)
       build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},
     radius = radius,
   }
-  local owner = rec.owner > 0 and game.get_player(rec.owner) or nil
+  local owner = locate.owner_player(rec)
   if owner and owner.connected then
     local at = owner.character and owner.character.position or owner.position
     result.you = {position = util.pos(at), distance = math.floor(util.distance(at, e.position))}
@@ -367,7 +368,7 @@ tools.observe = function(rec, args)
   end
   result.fluids = fluids
   -- How close the pollution cloud is to enemy nests (nests that soak it up send attacks).
-  result.pollution = pollution.summary(rec, (rec.auto and rec.auto.home) or e.position)
+  result.pollution = pollution.summary(rec, locate.home(rec))
   return result
 end
 
@@ -375,7 +376,7 @@ end
 -- it (found on ...)", else nil (imports.away_text around home). Only on failure paths: the checker isn't cheap.
 local function off_world(rec, item, chk, count)
   local e = rec.entity
-  return imports.away_text(e.force, e.surface, (rec.auto and rec.auto.home) or e.position, item, chk, count)
+  return imports.away_text(e.force, e.surface, locate.home(rec), item, chk, count)
 end
 
 local plant_note -- (below, with unlocked_by)
@@ -427,7 +428,7 @@ tools.find = function(rec, args)
   end
   if #found == 0 then
     -- Only plants still growing (jobs.nearest skips them): say when they're ready, as mine does.
-    local soon, plant = sources.grown_in(e.surface, all, (rec.auto and rec.auto.home) or e.position)
+    local soon, plant = sources.grown_in(e.surface, all, locate.home(rec))
     if soon then
       util.fail(plant .. " near home, ready in " .. math.ceil(soon / 60) .. " s; use remind_me and come back")
     end
@@ -632,7 +633,7 @@ local function sort_out(rec, names)
   local here, elsewhere, chk = {}, {}, nil
   local e = rec.entity
   for _, name in ipairs(names) do
-    chk = chk or imports.checker(e.force, e.surface, (rec.auto and rec.auto.home) or e.position)
+    chk = chk or imports.checker(e.force, e.surface, locate.home(rec))
     local planets = chk.import(name)
     if planets then elsewhere[#elsewhere + 1] = {name = name, found_on = planets}
     else here[#here + 1] = name end
@@ -735,7 +736,7 @@ end
 -- unlocks the agricultural tower when it isn't unlocked yet; nil for anything else.
 plant_note = function(rec, item, hint)
   local e = rec.entity
-  hint = hint or (type(item) == "string" and reach.plant_hint(reach.context(e.force, e.surface, (rec.auto and rec.auto.home) or e.position), item))
+  hint = hint or (type(item) == "string" and reach.plant_hint(reach.context(e.force, e.surface, locate.home(rec)), item))
   if not hint then return nil end
   local text = sources.plant_text(item, hint)
   if not hint.tower_unlocked then
@@ -751,7 +752,7 @@ end
 -- `ctx` is shared across one call's ingredients.
 local function how_to_get(rec, item, ctx)
   local e = rec.entity
-  local home = (rec.auto and rec.auto.home) or e.position
+  local home = locate.home(rec)
   ctx.reach = ctx.reach or reach.context(e.force, e.surface, home, {fluids = true})
   local names = sources.hand(item)
   if #names > 0 and sources.hand_near(e.surface, item, home) then
@@ -803,7 +804,7 @@ goals.how_to_get = function(rec, item) return how_to_get(rec, item, {}) end
 -- can't be made on P: ask your owner to bring N (found on ...)"), else nil. `chk` reuses one checker.
 local function import_note(rec, item, count, chk)
   local e = rec.entity
-  chk = chk or imports.checker(e.force, e.surface, (rec.auto and rec.auto.home) or e.position)
+  chk = chk or imports.checker(e.force, e.surface, locate.home(rec))
   local planets = chk.import(item)
   return planets and imports.ask_text(item, chk.planet, math.max(1, count), planets) or nil, chk
 end
@@ -909,7 +910,7 @@ local function lab_note(rec)
     elseif lab.status == status.no_power then no_power = no_power or lab end
     no_packs = no_packs or lab.status == status.missing_science_packs
   end
-  local home = (rec.auto and rec.auto.home) or e.position
+  local home = locate.home(rec)
   if no_fuel then
     local fuel = goals.burner_fuel(no_fuel.prototype, e.surface, e.force, home)
     if fuel then return "Your " .. no_fuel.name .. " has no fuel: insert " .. fuel .. " into it, with science packs" end
@@ -986,7 +987,7 @@ local function pack_goal_note(rec, item)
   end
   local e = rec.entity
   local text = "To automate " .. item .. ", call goal with item " .. item .. ": it researches and builds what it needs itself"
-  local rctx = reach.context(e.force, e.surface, (rec.auto and rec.auto.home) or e.position, {fluids = true})
+  local rctx = reach.context(e.force, e.surface, locate.home(rec), {fluids = true})
   if salvage.sort_route(reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true), true) then
     text = text .. ", the recycler prerequisites too (mining the vault, a lightning-powered recycler, electronics, the lab, automation), " ..
       "then a sorting cell and an assembler"
@@ -1038,7 +1039,7 @@ end
 -- gives first, and raw materials said as they are here: what's near home, or an import.
 tools.plan = function(rec, args)
   local e = rec.entity
-  local surface, home = e.surface, (rec.auto and rec.auto.home) or e.position
+  local surface, home = e.surface, locate.home(rec)
   local chk = imports.checker(e.force, surface, home)
   local rctx = reach.context(e.force, surface, home)
   local hand = e.prototype.crafting_categories or {}
@@ -1578,7 +1579,7 @@ tools.run_lua = function(rec, args)
   local printed = {}
   local env = setmetatable({
     engineer = rec.entity,
-    owner = rec.owner > 0 and game.get_player(rec.owner) or nil,
+    owner = locate.owner_player(rec),
     print = function(...)
       local parts = {}
       for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end

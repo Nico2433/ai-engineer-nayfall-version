@@ -2,6 +2,7 @@
 -- Each engineer runs at most one job; starting a new one replaces the old. When a job ends
 -- the helper app is told through an event, so the AI never has to poll.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local engineer = require("scripts.crew.engineer")
@@ -359,7 +360,7 @@ kinds.follow = {
     return {describe = "following you", owner = rec.owner}
   end,
   tick = function(rec, job)
-    local player = job.owner > 0 and game.get_player(job.owner) or nil
+    local player = locate.owner_player(job)
     local character = player and player.connected and (player.character or player)
     if not (character and character.valid and character.surface == rec.entity.surface) then
       engineer.halt(rec)
@@ -787,9 +788,7 @@ local function by_build_order(rec)
 end
 
 -- Where the engineer's things go (home), else where it stands: what's "near home" for sources.
-local function home_of(rec)
-  return (rec.auto and rec.auto.home) or rec.entity.position
-end
+local home_of = locate.home
 M.home_of = home_of
 
 -- What an empty burner `entity` needs, in a job's note: "It needs fuel (coal) to run" (`how` "to run") or
@@ -1097,7 +1096,7 @@ local function supply_done(rec, job, ph)
   if got then
     ph.taken = ph.taken + got.taken
     ph.receipts[#ph.receipts + 1] = got.receipt
-    local player = rec.owner > 0 and game.get_player(rec.owner)
+    local player = locate.owner_player(rec)
     if player and player.connected then gui.note(rec.id, got.receipt) end
   else
     ph.changed = why
@@ -1372,7 +1371,7 @@ kinds.collect = {
 local OWNER_WORDS = {owner = true, ["my owner"] = true, ["your owner"] = true, me = true, you = true, player = true}
 local function player_arg(rec, name)
   if type(name) ~= "string" or OWNER_WORDS[name:lower()] then return nil end
-  local owner = rec.owner > 0 and game.get_player(rec.owner)
+  local owner = locate.owner_player(rec)
   if owner and owner.name:lower() == name:lower() then return nil end
   return name
 end
@@ -2286,7 +2285,7 @@ local function receiver(rec, name)
       util.fail("You can only give items to your owner and players allowed to talk to you")
     end
   else
-    player = rec.owner > 0 and game.get_player(rec.owner) or nil
+    player = locate.owner_player(rec)
   end
   -- (Who is here: their character, or, in the map editor, god, spectator or remote view where they have none, the player themself: it has
   -- a position, a surface and an insert like a character.)
@@ -3394,7 +3393,7 @@ kinds.steps = {
       sub.kind = kind
       job.current = sub
       -- A long make (give's or insert's) says how it's going in the chat window, so it doesn't look stuck.
-      local player = job.label and rec.owner > 0 and game.get_player(rec.owner)
+      local player = job.label and locate.owner_player(rec)
       if player and player.connected then
         gui.note(rec.id, job.label .. ": step " .. job.index .. " of " .. #job.steps .. ", " .. sub.describe)
       end

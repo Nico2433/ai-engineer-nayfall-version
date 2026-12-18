@@ -2,6 +2,7 @@
 -- way is safe (danger.lua), before the build order or anything else; when it isn't, it tells the owner once
 -- and carries on with other work. The owner decides from there (the recover_corpse tool, `force` to try anyway).
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local danger = require("scripts.combat.danger")
@@ -10,7 +11,7 @@ local M = {}
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
 
 local function tell(rec, text)
-  local player = rec.owner > 0 and game.get_player(rec.owner) or nil
+  local player = locate.owner_player(rec)
   if player and player.connected then gui.log(rec.id, rec.name or "Engineer", text, true) end
 end
 

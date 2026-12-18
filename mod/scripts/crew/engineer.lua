@@ -1,5 +1,6 @@
 -- The engineer is a normal character entity (not a player) owned by one player.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local threat = require("scripts.combat.threat")
 local triggers = require("scripts.job.triggers")
@@ -81,7 +82,7 @@ function M.require(id)
   local rec = M.get(id)
   if rec then return rec end
   local dead = M.rec(id)
-  local owner = dead and dead.owner > 0 and game.get_player(dead.owner) or nil
+  local owner = dead and locate.owner_player(dead)
   if owner and owner.connected then
     util.fail("Your engineer died and comes back at the starting area in a moment: try again in a few seconds")
   end
@@ -90,7 +91,7 @@ end
 
 -- Name labels are drawn only for the owner: above its head and on the map.
 function M.decorate(rec)
-  local player = rec and rec.owner > 0 and game.get_player(rec.owner) or nil
+  local player = locate.owner_player(rec)
   if not (rec and rec.entity and rec.entity.valid and player) then return end
   for _, key in ipairs({"label", "marker", "marker_name"}) do
     if rec[key] and rec[key].valid then rec[key].destroy() end
@@ -357,7 +358,7 @@ function M.care(rec)
     if e.get_item_count("light-armor") > 0 then
       local stack = e.get_main_inventory().find_item_stack("light-armor")
       if stack and armor[1].transfer_stack(stack) then
-        local player = rec.owner > 0 and game.get_player(rec.owner)
+        local player = locate.owner_player(rec)
         if player and player.connected then gui.note(rec.id, "Put on light armor.") end
       end
     elseif not rec.job and not rec.crafting and e.crafting_queue_size == 0 and not (rec.defense and rec.defense.low) then

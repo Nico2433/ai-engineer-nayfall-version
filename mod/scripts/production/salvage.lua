@@ -8,6 +8,7 @@
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local layout = require("scripts.core.layout")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
@@ -143,7 +144,7 @@ local function own(rec, name)
   end
   -- (Else one the owner or the engineer's own hand placed near home that isn't in its records: used as it stands, never built over.)
   if not best then
-    local home = rec.auto and rec.auto.home or rec.entity.position
+    local home = locate.home(rec)
     for _, entity in ipairs(rec.entity.surface.find_entities_filtered{name = name, force = rec.entity.force, position = home, radius = 64}) do
       if not in_cell(entity) and (not id or entity.unit_number < id) then
         best, id = entity, entity.unit_number

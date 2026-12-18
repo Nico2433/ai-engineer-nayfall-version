@@ -5,6 +5,7 @@
 -- (a job), ammo is carried into turrets by it (from its inventory, its own chests, or magazines it crafts) while it is idle;
 -- nothing feeds a turret by belt or inserter, so a turret the engineer can't reach or has no ammo for runs dry.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
@@ -883,7 +884,7 @@ function M.wear_best(rec)
   strip_grid(worn, main)
   if worn.valid_for_read then worn.swap_stack(best) else worn.transfer_stack(best) end
   if equipped and worn.grid then grid_fill(worn.grid, main) end
-  local player = rec.owner > 0 and game.get_player(rec.owner)
+  local player = locate.owner_player(rec)
   if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
   return name
 end
@@ -1146,7 +1147,7 @@ function M.note_attack(entity)
     local rec = storage.engineers[id]
     local e = rec.entity
     if e and e.valid and e.force == entity.force and e.surface == entity.surface and not (rec.job and rec.job.kind == "clear")
-      and util.distance(entity.position, (rec.auto and rec.auto.home) or e.position) < 250 then
+      and util.distance(entity.position, locate.home(rec)) < 250 then
       local d = rec.defense or {}
       rec.defense = d
       if d.kit_on == nil then d.kit_on = true end

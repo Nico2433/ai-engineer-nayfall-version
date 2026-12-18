@@ -3,6 +3,7 @@
 -- `gui_action`, so they behave alike (and the game test can exercise them without a window). Everything it tells a player is a
 -- locale key under [ai-engineer-roster].
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
@@ -139,7 +140,7 @@ end
 -- (it is put down where it stood). Replaceable by tests.
 function M.destination(rec)
   local e = rec.entity
-  local owner = rec.owner > 0 and game.get_player(rec.owner) or nil
+  local owner = locate.owner_player(rec)
   local body = owner and owner.valid and owner.connected and owner.character
   if body and body.valid and e and e.valid and body.surface == e.surface then return body.get_main_inventory() end
   return nil

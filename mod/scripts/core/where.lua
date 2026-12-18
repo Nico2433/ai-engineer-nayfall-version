@@ -1,0 +1,19 @@
+-- Where an engineer is based and who owns it (pure; reads rec and the game at call time).
+local M = {}
+
+-- Where the engineer's things go (home), else where it stands.
+function M.home(rec)
+  return (rec.auto and rec.auto.home) or rec.entity.position
+end
+
+-- The player at index `index` (an owner index; 0 is "no player": test engineers), or nil.
+function M.player_of(index)
+  return index > 0 and game.get_player(index) or nil
+end
+
+-- The owner of engineer `rec` as a player, or nil (a test engineer has none; so does a missing record).
+function M.owner_player(rec)
+  return rec and rec.owner > 0 and game.get_player(rec.owner) or nil
+end
+
+return M

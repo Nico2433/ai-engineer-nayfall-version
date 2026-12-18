@@ -2,6 +2,7 @@
 -- Each app is paired with exactly one owner. Only that owner's messages reach it, unless the owner's
 -- setup lets every player talk to the engineer (local models only); those messages carry the sender's name.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local tools = require("scripts.tool.tools")
 local memory = require("scripts.crew.memory")
@@ -43,7 +44,7 @@ local MAX_MODEL_LABEL = 120
 local function owner_of(app)
   local owner = type(app) == "string" and storage.apps[app]
   if not owner then return nil end
-  local player = owner > 0 and game.get_player(owner) or nil
+  local player = locate.player_of(owner)
   return owner, player and player.valid and player or nil
 end
 
@@ -106,7 +107,7 @@ function M.not_paired(player)
     end
   end
   if not best then return {"ai-engineer.not-paired"} end
-  local p = best.owner > 0 and game.get_player(best.owner) or nil
+  local p = locate.owner_player(best)
   return {"ai-engineer.owner-only", p and p.name or best.name or "Engineer"}
 end
 
