@@ -6716,6 +6716,16 @@ async fn combatfix(server: &Server) -> R<()> {
     );
     server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
 
+    // The repair packs are counted from the pack's real durability (LuaItemPrototype.get_durability), not a fallback: 3000 damage with the
+    // margin of 1.5 over a pack of 300 is 15.
+    let packs = modl(server, "local sz=mod('defense').job_sizer(storage.engineers[0], {x=80,y=0}) or mod('clear').sizer(storage.engineers[0], game.surfaces[1].find_entities_filtered{force='enemy'}) local n=sz.packs('repair-pack',2,3000) rcon.print(n..' '..tostring(sz.durability_unknown)..' '..prototypes.item['repair-pack'].get_durability())").await?;
+    println!("combatfix repair packs from durability: {packs}");
+    check_eq!(
+        "defense/combatfix",
+        packs.trim(),
+        "15 nil 300",
+        "the count comes from the real durability, not the fallback: {packs}"
+    );
     // 3b. A worm that out-ranges the gun turret held (range 70 against 18): the fetch takes the turret that out-reaches it from the chests.
     server
         .lua(&format!(

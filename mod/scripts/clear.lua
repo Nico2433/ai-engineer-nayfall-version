@@ -2003,11 +2003,13 @@ function M.sizer(rec, list)
     return {turrets = n, each = math.max(math.ceil(rounds / mag(ammo) / n), H.AMMO_START), damage = damage}
   end
   function sizer.packs(item, turrets, damage)
-    -- (A pack's durability isn't on the prototype in the runtime API: read off a fresh stack in a scratch inventory.)
-    local scratch = game.create_inventory(1)
-    scratch.insert{name = item, count = 1}
-    local durability = math.max(scratch[1].valid_for_read and scratch[1].durability or 1, 1)
-    scratch.destroy()
+    -- (The documented accessor, LuaItemPrototype.get_durability; with none readable the damage doesn't count, only the turrets: never a
+    -- guessed durability that would inflate the count.)
+    local ok, durability = pcall(function() return prototypes.item[item].get_durability() end)
+    if not (ok and type(durability) == "number" and durability > 0) then
+      sizer.durability_unknown = true
+      return math.min(math.ceil(turrets / 2), PACKS_CAP)
+    end
     return math.min(math.max(math.ceil(turrets / 2), math.ceil(damage * PACK_MARGIN / durability)), PACKS_CAP)
   end
   sizer.capsules = math.min(math.ceil(units / 3), CAPSULES_CAP)
