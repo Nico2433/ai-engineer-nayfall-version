@@ -217,6 +217,10 @@ function M.tick()
           finish(rec, job, true, {pending = result.message, started = false})
         end
       elseif not ok then
+        -- (util.fail's errors are expected ends; anything else is a bug the model sees as a plain failure: the game log keeps the trace.)
+        if not (type(result) == "table" and result.expected) then
+          log("[ai-engineer] job " .. tostring(job.kind) .. " raised an unexpected error: " .. serpent.line(result))
+        end
         finish(rec, job, false, type(result) == "table" and result.message or tostring(result))
       elseif result then
         finish(rec, job, true, result)
