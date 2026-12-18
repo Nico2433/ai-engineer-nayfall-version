@@ -1453,7 +1453,7 @@ async fn loadout(server: &Server) -> R<()> {
     // heavy gun isn't needed and the shotgun is left out because the SMG covers its job (said why).
     let set = |priority: bool, railgun: bool| {
         format!(
-            "local K=mod('kit') local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] e.clear_items_inside() for _,c in ipairs({{'bullet','shotgun-shell'}}) do e.force.set_ammo_damage_modifier(c,0) e.force.set_gun_speed_modifier(c,0) end \
+            "local K=mod('kit') local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] e.teleport({{0,0}}) e.clear_items_inside() for _,c in ipairs({{'bullet','shotgun-shell'}}) do e.force.set_ammo_damage_modifier(c,0) e.force.set_gun_speed_modifier(c,0) end \
              for _,i in ipairs({{{{'submachine-gun',1}},{{'shotgun',1}},{{'rocket-launcher',1}},{{'piercing-rounds-magazine',100}},{{'shotgun-shell',100}},{{'explosive-rocket',50}},{{'rocket',50}}}}) do e.insert{{name=i[1],count=i[2]}} end \
              {rail} storage.arm_priority=storage.arm_priority or {{}} storage.arm_priority[e.unit_number]={prio} \
              local r=K.roles(e,function(n) return e.get_item_count(n)>0 end,function(n) return e.get_item_count(n) end) \
@@ -1470,7 +1470,23 @@ async fn loadout(server: &Server) -> R<()> {
             }
         )
     };
+    // (After the flight walk over the lake the engineer may have died - flight ends over water: test_spawn makes a fresh one, as at the start.)
+    let ensure = async |feed: &mut Feed| -> R<()> {
+        let alive = num(
+            server,
+            "rcon.print(#game.surfaces[1].find_entities_filtered{type='character'})",
+        )
+        .await?;
+        if alive < 1.0 {
+            println!("loadout: the engineer died after the lake walk, a fresh one is made");
+            feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+            feed.poll().await?;
+        }
+        Ok(())
+    };
+    ensure(&mut feed).await?;
     let with_big = modl(server, &set(true, true)).await?;
+    ensure(&mut feed).await?;
     let small_only = modl(server, &set(false, false)).await?;
     println!("loadout set with a big enemy: {}", with_big.trim());
     println!("loadout set, small biters only: {}", small_only.trim());
@@ -5695,37 +5711,6 @@ async fn target(server: &Server) -> R<()> {
             .is_some_and(|t| t.contains("kit chest")),
         "arm says it remembered the kit chest: {started}"
     );
-    // An owner's ping of an earlier request (the request moved on: pings after `request_since` are the new ones) still names the chests.
-    server
-        .mod_lua("storage.request_since={[0]=game.tick+600} storage.pings[0]={{x=20.6,y=40.9,surface=game.surfaces[1].name,tick=game.tick-3600,by='owner',index=0}} rcon.print(1)")
-        .await?;
-    let recalled = modl(server, "local r=storage.engineers[0] storage.pings[0][1].index=r.owner rcon.print(#mod('jobs').allowed_chests(r, nil, nil, true)..' '..#mod('marks').current(0))").await?;
-    println!("combatfix earlier ping: {recalled}");
-    check_eq!(
-        "defense/combatfix",
-        recalled.trim(),
-        "8 0",
-        "an earlier ping of the owner's names its chests (none in the current request): {recalled}"
-    );
-    let plain = modl(
-        server,
-        "local r=storage.engineers[0] rcon.print(#mod('jobs').allowed_chests(r))",
-    )
-    .await?;
-    check_eq!(
-        "defense/combatfix",
-        plain.trim(),
-        "0",
-        "an insert or give never recalls an earlier ping: {plain}"
-    );
-    let stale = modl(server, "local r=storage.engineers[0] storage.pings[0][1].tick=game.tick-20*3600 rcon.print(#mod('jobs').allowed_chests(r, nil, nil, true))").await?;
-    check_eq!(
-        "defense/combatfix",
-        stale.trim(),
-        "0",
-        "a ping older than five minutes doesn't: {stale}"
-    );
-    server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
     let kit = modl(server, "local m=mod('memory') local r=storage.engineers[0] local c=m.chest(r,'kit') rcon.print(tostring(c and c.valid))").await?;
     check!(
         "defense/target",
@@ -6573,6 +6558,37 @@ async fn combatfix(server: &Server) -> R<()> {
         "0",
         "without a ping or a kit chest there are none: {none}"
     );
+    // An owner's ping of an earlier request (the request moved on: pings after `request_since` are the new ones) still names the chests.
+    server
+        .mod_lua("storage.request_since={[0]=game.tick+600} storage.pings[0]={{x=20.6,y=40.9,force='player',surface=game.surfaces[1].name,tick=game.tick-3600,by='owner',index=0}} rcon.print(1)")
+        .await?;
+    let recalled = modl(server, "local r=storage.engineers[0] storage.pings[0][1].index=r.owner rcon.print(#mod('jobs').allowed_chests(r, nil, nil, true)..' '..#mod('marks').current(0))").await?;
+    println!("combatfix earlier ping: {recalled}");
+    check_eq!(
+        "defense/combatfix",
+        recalled.trim(),
+        "8 0",
+        "an earlier ping of the owner's names its chests (none in the current request): {recalled}"
+    );
+    let plain = modl(
+        server,
+        "local r=storage.engineers[0] rcon.print(#mod('jobs').allowed_chests(r))",
+    )
+    .await?;
+    check_eq!(
+        "defense/combatfix",
+        plain.trim(),
+        "0",
+        "an insert or give never recalls an earlier ping: {plain}"
+    );
+    let stale = modl(server, "local r=storage.engineers[0] storage.pings[0][1].tick=game.tick-20*3600 rcon.print(#mod('jobs').allowed_chests(r, nil, nil, true))").await?;
+    check_eq!(
+        "defense/combatfix",
+        stale.trim(),
+        "0",
+        "a ping older than five minutes doesn't: {stale}"
+    );
+    server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
     let kit = modl(server, "local r=storage.engineers[0] local s=game.surfaces[1] mod('memory').designate(r, s.find_entities_filtered{position={23.5,40.5},radius=0.4,name='steel-chest'}[1], 'kit') rcon.print(#mod('jobs').allowed_chests(r))").await?;
     println!("combatfix kit chest group: {kit}");
     check_eq!(
@@ -6899,7 +6915,7 @@ async fn scripted_damage(server: &Server, feed: &mut Feed) -> R<()> {
     )
     .await?;
     server
-        .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end rcon.print(1)")
+        .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end for _,c in pairs(game.surfaces[1].find_entities_filtered{name='steel-chest',position={154.5,-150.5},radius=2}) do c.destroy() end rcon.print(1)")
         .await?;
     Ok(())
 }
