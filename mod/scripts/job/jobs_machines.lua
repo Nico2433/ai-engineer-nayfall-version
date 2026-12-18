@@ -124,7 +124,9 @@ local KEEP_EVERY = 10
 local function keep_waiting(job, machine, item, wanted)
   local ready = takeable(machine, item)
   if ready >= wanted then return false end
-  local mark = ready + (machine.type == "container" and 0 or machine.products_finished)
+  -- (products_finished exists on crafting machines only: a tower or a chest has none and reading it raises.)
+  local crafts = machine.type == "furnace" or machine.type == "assembling-machine"
+  local mark = ready + (crafts and machine.products_finished or 0)
   local kw = job.wait_facts
   if not (kw and kw.unit == machine.unit_number and kw.item == item and kw.mark == mark and game.tick - kw.tick < KEEP_EVERY) then
     kw = {unit = machine.unit_number, item = item, mark = mark, tick = game.tick, alive = false}
