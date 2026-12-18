@@ -78,10 +78,20 @@ if not bins or bad:
 print(f"{len(bins)} binaries embed {sys.argv[1]}")
 EOF
 
-ASSETS=(rust/dist/release/* rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage rust/dist/ai-engineer-"$VERSION"-*.tar.gz
+# What people download: the AppImage, the Linux and Windows bundles, the mod zip, and their SHA-256 sums.
+ASSETS=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage rust/dist/ai-engineer-"$VERSION"-*.tar.gz
         rust/dist/ai-engineer-"$VERSION"-*.zip "$MODZIP")
 for a in "${ASSETS[@]}"; do [[ -f "$a" ]] || { echo "missing $a" >&2; exit 1; }; done
-[[ -f rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage.minisig ]] && ASSETS+=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage.minisig)
+SUMS="rust/dist/SHA256SUMS.txt"
+for a in "${ASSETS[@]}"; do (cd "$(dirname "$a")" && sha256sum "$(basename "$a")"); done > "$SUMS"
+# The updater's files (per-target manifests and the files they name) are only useful signed: an unsigned build's
+# updater refuses them, so they're published only with MINISIGN_KEY (rust/dist/release/SHA256SUMS.txt covers them).
+if [[ -n "${MINISIGN_KEY:-}" ]]; then
+  for f in rust/dist/release/*; do [[ "$(basename "$f")" == SHA256SUMS.txt ]] || ASSETS+=("$f"); done
+  [[ -f rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage.minisig ]] && ASSETS+=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage.minisig)
+  cat rust/dist/release/SHA256SUMS.txt >> "$SUMS"
+fi
+ASSETS+=("$SUMS")
 
 # The changelog section of this version, as the release notes.
 NOTES="$(mktemp)"; trap 'rm -f "$NOTES"' EXIT
