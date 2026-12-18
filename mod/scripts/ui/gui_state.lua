@@ -15,18 +15,18 @@ local HOVER_HOLD = 600
 local ALERT_TICKS = 1800 -- an attack on the base keeps the light red this long
 -- The status light: entity status diodes, with what each means as its tooltip.
 local LIGHTS = {
-  alert = {"utility/status_not_working", "Under attack"},
-  thinking = {"utility/status_yellow", "Thinking"},
-  working = {"utility/status_working", "Working"},
-  idle = {"utility/status_blue", "Idle"},
+  alert = {"utility/status_not_working", {"ai-engineer-gui.light-alert"}},
+  thinking = {"utility/status_yellow", {"ai-engineer-gui.light-thinking"}},
+  working = {"utility/status_working", {"ai-engineer-gui.light-working"}},
+  idle = {"utility/status_blue", {"ai-engineer-gui.light-idle"}},
 }
 -- Window sizes, picked with the title bar's size button (click: next, right-click: previous) and kept per
 -- player in storage.chat_step. `width` is the chat's, `log` the message list's height (Medium shows about
 -- 15 chat lines). The window shrinks to fit a smaller screen (see fit).
 local SIZES = {
-  {name = "Small", width = 520, log = 220},
-  {name = "Medium", width = 640, log = 340},
-  {name = "Large", width = 820, log = 520},
+  {name = {"ai-engineer-gui.size-small"}, width = 520, log = 220},
+  {name = {"ai-engineer-gui.size-medium"}, width = 640, log = 340},
+  {name = {"ai-engineer-gui.size-large"}, width = 820, log = 520},
 }
 local DEFAULT_STEP = 2
 local MIN_WIDTH, MIN_LOG = 470, 120 -- the smallest still fits every title bar button
@@ -57,7 +57,7 @@ end
 local function guest_title(id)
   local rec = storage.engineers[id]
   local p = locate.owner_player(rec)
-  return rec and rec.name or "Engineer", p and (p.name .. "'s engineer. Its owner's controls stay with them.") or nil
+  return rec and rec.name or {"ai-engineer-gui.engineer"}, p and {"ai-engineer-gui.guest-tooltip", p.name} or nil
 end
 
 local function step_of(player)

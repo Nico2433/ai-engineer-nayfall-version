@@ -119,11 +119,11 @@ end
 function M.pair(player, code)
   if not code and player.admin then
     code = only_waiting()
-    if not code then return "No AI Engineer app is waiting to pair (or several are): use /ai-pair <code> with the code it shows." end
+    if not code then return {"ai-engineer-chat.pair-none-waiting"} end
   end
   local pending = storage.pairing[code or ""]
   if not pending or game.tick - pending.tick > PAIRING_TICKS then
-    return "That pairing code isn't valid. Start the AI Engineer app to get a new one."
+    return {"ai-engineer-chat.pair-invalid"}
   end
   storage.pairing[code] = nil
   -- One app per owner: drop any older pairing for this player (and stale model data).
@@ -131,11 +131,7 @@ function M.pair(player, code)
   if not own_engineer(player) then engineer.spawn(player) end
   local id = util.first_engineer(player.index)
   gui.open(player)
-  gui.log(id, "AI Engineer", "Paired! Talk to your engineer here or with /ai <message>. Here's what I can do:\n"
-    .. "- Tick Autopilot (top of this window) and I'll build up the base on my own between your requests.\n"
-    .. "- Tell me what to do, like \"mine 50 iron ore\", \"build a furnace by the iron\" or \"follow me\", and I'll do it.\n"
-    .. "- Ask me questions, like \"how do I get started?\" or \"what should I research next?\", and I'll give you tips.\n"
-    .. "Say \"stop\" any time to stop me.")
+  gui.log(id, "AI Engineer", {"ai-engineer-chat.paired"})
   util.emit(id, "paired", {})
   return nil
 end

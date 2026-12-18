@@ -125,9 +125,11 @@ end
 local function size_tooltip(player)
   local names = {}
   for i, s in ipairs(SIZES) do
-    names[#names + 1] = i == step_of(player) and ("[font=default-bold]" .. s.name .. "[/font]") or s.name
+    local name = i == step_of(player) and {"", "[font=default-bold]", s.name, "[/font]"} or s.name
+    if i > 1 then names[#names + 1] = " · " end
+    names[#names + 1] = name
   end
-  return {"", "Window size: ", table.concat(names, " · "), "\nClick for bigger, right-click for smaller."}
+  return {"ai-engineer-gui.size-tooltip", {"", table.unpack(names)}}
 end
 
 build = function(player, location)
@@ -146,11 +148,11 @@ build = function(player, location)
   -- (A sprite can't be a drag target.)
   local lamp = titlebar.add{type = "sprite", name = "light", sprite = light[1], tooltip = light[2], style = "status_image"}
   lamp.style.right_margin = 4
-  local title = titlebar.add{type = "label", name = "title", caption = "AI Engineer", style = "frame_title"}
+  local title = titlebar.add{type = "label", name = "title", caption = {"ai-engineer-gui.title"}, style = "frame_title"}
   if guest then title.caption, title.tooltip = guest_title(guest) end
   title.drag_target = frame
   title.style.margin = 0
-  local grip = titlebar.add{type = "empty-widget", style = "draggable_space_header", tooltip = "Drag to move"}
+  local grip = titlebar.add{type = "empty-widget", style = "draggable_space_header", tooltip = {"ai-engineer-gui.drag"}}
   grip.drag_target = frame
   grip.style.height = 24
   grip.style.horizontally_stretchable = true
@@ -164,13 +166,13 @@ build = function(player, location)
     autopilot.style.height = 24
     autopilot.style.left_margin = 2
     autopilot.style.right_margin = 2
-    autopilot.add{type = "checkbox", name = "aie_keep_busy", caption = "Autopilot",
+    autopilot.add{type = "checkbox", name = "aie_keep_busy", caption = {"ai-engineer-gui.autopilot"},
       state = (storage.keep_busy or {})[util.owned_selected(player.index) or -1] == true,
-      tooltip = "Between your requests, the engineer builds and grows a burner base by itself (iron, a coal loop, stone, copper, then more of each), keeps it fueled and crafts basic parts into a chest. Your requests always come first."}
+      tooltip = {"ai-engineer-gui.autopilot-tooltip"}}
     -- The model the app uses, and the one it's switching to (the owner's window only: guests never see either).
   end
   local cost = titlebar.add{type = "label", name = "cost", caption = guest and "" or cost_of(storage.status[util.owned_selected(player.index) or -1]),
-    tooltip = "Estimated API cost for this save"}
+    tooltip = {"ai-engineer-gui.cost-tooltip"}}
   cost.drag_target = frame
   cost.style.font = "default-small"
   cost.style.font_color = {0.75, 0.75, 0.75}
@@ -179,11 +181,11 @@ build = function(player, location)
   titlebar.add{type = "sprite-button", name = "aie_size", sprite = "aie-size", style = "frame_action_button",
     mouse_button_filter = {"left", "right"}, tooltip = size_tooltip(player)}
   titlebar.add{type = "sprite-button", name = "aie_view", sprite = "aie-tasks", style = "frame_action_button",
-    tooltip = "Tasks: what the engineer is doing, its queue and goals (click again to hide them)"}
+    tooltip = {"ai-engineer-gui.view-tooltip"}}
   titlebar.add{type = "sprite-button", name = "aie_help", sprite = "utility/questionmark", style = "frame_action_button",
-    tooltip = "Commands and settings (also /ai help)"}
+    tooltip = {"ai-engineer-gui.help-tooltip"}}
   titlebar.add{type = "sprite-button", name = "aie_close", sprite = "utility/close", style = "frame_action_button",
-    tooltip = "Close (reopen with /ai)"}
+    tooltip = {"ai-engineer-gui.close-tooltip"}}
 
   -- The model the app uses, and the one it's switching to (the owner's window only: guests never see either): a row under the title bar, its
   -- model list taking the width the chat has, so the window is as wide as the body.
@@ -268,30 +270,30 @@ build = function(player, location)
   row.style.horizontal_spacing = 8
   row.style.vertical_align = "center"
   row.style.horizontally_stretchable = true
-  local field = row.add{type = "textfield", name = "aie_message", tooltip = "Enter to send. Type 'stop' to stop."}
+  local field = row.add{type = "textfield", name = "aie_message", tooltip = {"ai-engineer-gui.message-tooltip"}}
   field.style.horizontally_stretchable = true
   field.style.minimal_width = 0
   field.style.maximal_width = 10000
   field.style.height = ROW_HEIGHT
   field.style.margin = 0
-  size_button(row.add{type = "button", name = "aie_send", caption = "Send", style = "green_button",
-    tooltip = "Send (or press Enter)"})
+  size_button(row.add{type = "button", name = "aie_send", caption = {"ai-engineer-gui.send"}, style = "green_button",
+    tooltip = {"ai-engineer-gui.send-tooltip"}})
   if not guest then
-    size_button(row.add{type = "button", name = "aie_stop", caption = "Stop", style = "red_button",
-      tooltip = "Stop what the engineer is doing"})
+    size_button(row.add{type = "button", name = "aie_stop", caption = {"ai-engineer-gui.stop"}, style = "red_button",
+      tooltip = {"ai-engineer-gui.stop-tooltip"}})
   end
   -- Your messages and the engineer's replies always scroll to the bottom; the rest only while following.
   local switches = row.add{type = "flow", name = "switches", direction = "horizontal"}
   switches.style.horizontal_spacing = 0
   switches.style.left_margin = 4
   switch(switches, "aie_follow", "utility/track_button", flag(player, "follow"),
-    "Follow: every new line scrolls to the bottom.\nOff: only your messages, the engineer's replies and other players' messages do, so you can scroll up and read.")
+    {"ai-engineer-gui.follow-tooltip"})
   switch(switches, "aie_log_lines", "aie-log-lines", not flag(player, "quiet"),
-    "Show the engineer's log lines (tool calls, timings, build order notes).")
+    {"ai-engineer-gui.log-lines-tooltip"})
   -- New chat, away from the close button (a misclick there lost the conversation), and only on a second click.
   if not guest then
     local clear = row.add{type = "sprite-button", name = "aie_clear", sprite = "utility/trash", style = "tool_button",
-      tooltip = "New chat: click twice. The engineer stops and forgets this conversation (later requests get cheaper); nothing in the game changes. Also /ai clear."}
+      tooltip = {"ai-engineer-gui.clear-tooltip"}}
     clear.style.size = ROW_HEIGHT
   end
 

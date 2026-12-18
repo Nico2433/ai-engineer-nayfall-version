@@ -59,7 +59,7 @@ local function cam_on(player, zoom)
   player.set_controller{type = defines.controllers.spectator}
   player.teleport(e.position, e.surface)
   if zoom then player.zoom = zoom end
-  player.print("Camera on your engineer. Mouse wheel zooms; /ai-cam again to go back to your character.")
+  player.print({"ai-engineer-director.cam-on"})
 end
 
 local function cam_off(player)
@@ -105,11 +105,10 @@ function M.timelapse_command(player, parameter)
     storage.timelapses[player.index] = nil
     local ext = running.ext or "png"
     -- The game can't tell which OS it's on, so both folders are named.
-    player.print(string.format("Timelapse stopped: %d follow and %d wide frames in Factorio's script-output/%s folder (Windows: %%APPDATA%%\\Factorio, Mac: ~/Library/Application Support/factorio)",
-      running.follows, running.wides, running.folder))
+    player.print({"ai-engineer-director.timelapse-stopped", tostring(running.follows), tostring(running.wides), running.folder})
     local name = running.follows > 0 and "follow" or "wide"
-    player.print(string.format("To make a video there: ffmpeg -framerate 30 -i %s-%%05d.%s -c:v libx264 -pix_fmt yuv420p %s.mp4%s",
-      name, ext, name, running.follows > 0 and running.wides > 0 and string.format(" (and the same for wide-%%05d.%s)", ext) or ""))
+    player.print({"ai-engineer-director.timelapse-video", name, ext,
+      running.follows > 0 and running.wides > 0 and {"", " ", {"ai-engineer-director.timelapse-video-wide", ext}} or ""})
     return
   end
   if text:match("^%s*stop%s*$") then return "No timelapse is running." end
@@ -129,9 +128,9 @@ function M.timelapse_command(player, parameter)
   storage.timelapses[player.index] = {folder = folder, interval = math.floor(seconds * 60), next = game.tick,
     zoom = zoom, surface = anchor.surface.index, center = {x = anchor.position.x, y = anchor.position.y},
     follows = 0, wides = 0, follow = shots.follow, wide = shots.wide, ext = "jpg", engineer = film_engineer(player)}
-  player.print(string.format("Timelapse: %s, a frame every %g s. /ai-timelapse again to stop.",
-    shots.follow and shots.wide and "following your engineer plus a wide shot centered here"
-      or shots.wide and "a wide shot centered here" or "following your engineer", seconds))
+  player.print({"ai-engineer-director.timelapse-started",
+    {shots.follow and shots.wide and "ai-engineer-director.timelapse-both"
+      or shots.wide and "ai-engineer-director.timelapse-wide" or "ai-engineer-director.timelapse-follow"}, string.format("%g", seconds)})
 end
 
 local function shoot(player, tl)
@@ -196,14 +195,14 @@ function M.engineer_removed(id)
     if cam.engineer == id then
       local player = game.get_player(index)
       if player and player.valid then cam_off(player) else park(cam) storage.cams[index] = nil end
-      if player and player.valid and player.print then player.print("The engineer you were following was removed: back to your character.") end
+      if player and player.valid and player.print then player.print({"ai-engineer-director.cam-lost"}) end
     end
   end
   for index, tl in pairs(storage.timelapses) do
     if tl.engineer == id then
       storage.timelapses[index] = nil
       local player = game.get_player(index)
-      if player and player.valid then player.print("The engineer you were filming was removed: the timelapse stopped.") end
+      if player and player.valid then player.print({"ai-engineer-director.timelapse-lost"}) end
     end
   end
 end

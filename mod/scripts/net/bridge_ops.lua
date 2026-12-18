@@ -33,7 +33,7 @@ ops.pair = function(req)
   storage.pairing[req.code] = {app = req.app, tick = game.tick}
   -- Admins (a hosted game's host is one) can pair without seeing the app's terminal.
   for _, p in pairs(game.connected_players) do
-    if p.admin then p.print("An AI Engineer app is waiting to pair: type /ai-pair to take it as yours.") end
+    if p.admin then p.print({"ai-engineer-chat.pair-waiting"}) end
   end
   return {waiting = true}
 end

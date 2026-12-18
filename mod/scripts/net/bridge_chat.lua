@@ -112,7 +112,7 @@ function M.player_says(player, text, target)
     end
     return nil
   end
-  if #text > MAX_MESSAGE then return "That message is too long (" .. MAX_MESSAGE .. " characters max)." end
+  if #text > MAX_MESSAGE then return {"ai-engineer-chat.message-long", tostring(MAX_MESSAGE)} end
   -- Who it is for: the engineer the player selected (checked now: the settings, the blacklist and assignments change), their own
   -- first one, else the nearest they may talk to. `own`: it is theirs; stop, clear, autopilot, its name and the model stay its owner's.
   local sel, own = roster.selected(player)
@@ -136,7 +136,7 @@ function M.player_says(player, text, target)
     -- replies too, see ops.say); in game chat when this player's window is closed.
     gui.retarget(player, id)
     gui.said(id, player, text)
-    if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", "Got it: " .. text}) end
+    if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", {"ai-engineer-chat.got-it", text}}) end
     util.emit(id, "message", {text = marks.annotate(id, player.index, text, player.surface.name), from = player.name})
     marks.record(player, text, id)
     return nil
@@ -148,7 +148,7 @@ function M.player_says(player, text, target)
     if not lower_text:match("^supply%s+off$") then
       local inner = text:match("^%S+%s+%[[Gg][Pp][Ss]=([^%]]+)%]$")
       if inner then x, y, surface = marks.parse(inner) end
-      if not x or math.abs(x) > 1000000 or math.abs(y) > 1000000 then return "Use supply [gps=x,y,surface] or supply off." end
+      if not x or math.abs(x) > 1000000 or math.abs(y) > 1000000 then return {"ai-engineer-chat.supply-usage"} end
     end
     local line = jobs.direct_supply(storage.engineers[mine], player, x, y, surface or player.surface.name)
     if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
@@ -196,7 +196,7 @@ function M.clear(player, id)
   local own = storage.engineers[id]
   own.chat_gen = (own.chat_gen or 0) + 1
   gui.clear(id)
-  gui.log(id, "AI Engineer", "New chat started. Your engineer has forgotten the earlier conversation.")
+  gui.log(id, "AI Engineer", {"ai-engineer-chat.new-chat"})
   util.emit(id, "reset", {})
 end
 
@@ -210,14 +210,14 @@ end
 local MAX_NAME = 30
 function M.rename(player, name)
   local rec = engineer.get(util.owned_selected(player.index))
-  if not rec then return "You don't have an engineer to name yet." end
+  if not rec then return {"ai-engineer-chat.rename-none"} end
   name = name:gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
-  if name == "" then return "Give it a name: /ai name <name>." end
-  if #name > MAX_NAME then return "That name is too long (" .. MAX_NAME .. " characters max)." end
+  if name == "" then return {"ai-engineer-chat.rename-empty"} end
+  if #name > MAX_NAME then return {"ai-engineer-chat.rename-long", tostring(MAX_NAME)} end
   rec.name = name
   util.roster_changed()
   engineer.decorate(rec)
-  gui.log(rec.id, name, "From now on I'm " .. name .. ".")
+  gui.log(rec.id, name, {"ai-engineer-chat.rename-done", name})
   gui.rebuild_all() -- (every picker lists its name)
   return nil
 end
@@ -266,8 +266,7 @@ function M.set_keep_busy(player, on, id)
   if not (owned and owned.owner == player.index) then return end
   set_busy(id, on)
   gui.set_keep_busy(player, on)
-  gui.log(id, "AI Engineer", on and "Autopilot is on: between your requests your engineer builds and grows a burner base (iron, a coal loop, stone, copper, then more of each) and keeps it fueled."
-    or "Autopilot is off: your engineer stops after each task.")
+  gui.log(id, "AI Engineer", on and {"ai-engineer-chat.autopilot-on"} or {"ai-engineer-chat.autopilot-off"})
 end
 
 M.set_busy = set_busy

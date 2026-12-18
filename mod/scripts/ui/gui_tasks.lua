@@ -107,47 +107,49 @@ function M.show_tasks(player, v, readonly)
   drawn[player.index] = {key = key, pane = pane}
   pane.clear()
 
-  section(pane, "Now")
-  card(pane, v.now and ("[img=utility/status_working] " .. v.now) or "[img=utility/status_blue] Idle")
+  section(pane, {"ai-engineer-gui.now"})
+  card(pane, v.now and ("[img=utility/status_working] " .. v.now) or {"", "[img=utility/status_blue] ", {"ai-engineer-gui.idle"}})
 
-  section(pane, "Queue" .. (v.paused and "  [color=0.6,0.6,0.6](paused)[/color]" or ""), function(head)
+  section(pane, {"", {"ai-engineer-gui.queue"}, v.paused and {"", "  [color=0.6,0.6,0.6](", {"ai-engineer-gui.queue-paused"}, ")[/color]"} or ""}, function(head)
     spacer(head)
-    if v.paused then button(head, "utility/play", "Resume the queue", {aie_queue = "resume"})
-    else button(head, "utility/pause", "Pause the queue", {aie_queue = "pause"}) end
-    button(head, "utility/trash", "Cancel every queued task", {aie_queue = "clear"})
+    if v.paused then button(head, "utility/play", {"ai-engineer-gui.resume-queue"}, {aie_queue = "resume"})
+    else button(head, "utility/pause", {"ai-engineer-gui.pause-queue"}, {aie_queue = "pause"}) end
+    button(head, "utility/trash", {"ai-engineer-gui.cancel-queue"}, {aie_queue = "clear"})
   end)
   local open, done = 0, {}
   for _, t in ipairs(v.tasks or {}) do
     if t.status == "queued" or t.status == "running" then
       open = open + 1
       local row = card(pane, (t.status == "running" and "[img=utility/status_working] " or "") .. t.title,
-        status_tag(t.status) .. (t.by == "owner" and "" or " · queued by the AI") .. " · " .. t.tool, t.tool)
+        {"", status_tag(t.status), t.by == "owner" and "" or {"", " · ", {"ai-engineer-gui.queued-by-ai"}}, " · ", t.tool}, t.tool)
       if t.status == "queued" then
-        button(row, "utility/speed_up", "Do it next", {aie_task = t.id, act = "now"})
-        button(row, "utility/collapse", "Move up", {aie_task = t.id, act = "up"})
-        button(row, "utility/down_arrow", "Move down", {aie_task = t.id, act = "down"})
+        button(row, "utility/speed_up", {"ai-engineer-gui.do-next"}, {aie_task = t.id, act = "now"})
+        button(row, "utility/collapse", {"ai-engineer-gui.move-up"}, {aie_task = t.id, act = "up"})
+        button(row, "utility/down_arrow", {"ai-engineer-gui.move-down"}, {aie_task = t.id, act = "down"})
       end
-      button(row, "utility/close", "Cancel", {aie_task = t.id, act = "cancel"})
+      button(row, "utility/close", {"ai-engineer-gui.cancel"}, {aie_task = t.id, act = "cancel"})
     else
       done[#done + 1] = t
     end
   end
-  if open == 0 then card(pane, "[color=0.6,0.6,0.6]Nothing queued.[/color]", "Ask the engineer for a list of work and it queues it here.") end
+  if open == 0 then card(pane, {"", "[color=0.6,0.6,0.6]", {"ai-engineer-gui.nothing-queued"}, "[/color]"}, {"ai-engineer-gui.nothing-queued-hint"}) end
   for i = #done, math.max(1, #done - 4), -1 do
     local t = done[i]
     card(pane, "[color=0.65,0.65,0.65]" .. t.title .. "[/color]", status_tag(t.status) .. (t.reason and (" · " .. t.reason) or ""))
   end
 
   if v.goals and #v.goals > 0 then
-    section(pane, "Goals")
+    section(pane, {"ai-engineer-gui.goals"})
     for _, g in ipairs(v.goals) do
-      local detail = status_tag(g.status) .. " · " .. (g.per_second or g.target_per_second) .. "/s" ..
-        (g.measured_per_second and (" · measured " .. g.measured_per_second .. "/s") or "") .. (g.fed and g.fed:find("^by hand") and " · fed by hand" or "") ..
-        (g.next and (" · next: " .. step_text(g.next)) or "") .. (g.status == "BLOCKED" and g.reason and (" · " .. g.reason) or "")
+      local detail = {"", status_tag(g.status), " · ", tostring(g.per_second or g.target_per_second), "/s",
+        g.measured_per_second and {"", " · ", {"ai-engineer-gui.goal-measured", tostring(g.measured_per_second)}} or "",
+        g.fed and g.fed:find("^by hand") and {"", " · ", {"ai-engineer-gui.goal-fed-by-hand"}} or "",
+        g.next and {"", " · ", {"ai-engineer-gui.goal-next", step_text(g.next)}} or "",
+        g.status == "BLOCKED" and g.reason and (" · " .. g.reason) or ""}
       local row = card(pane, item_caption(g.item), detail, g.verified or g.reason)
-      if g.status == "PAUSED" or g.status == "PAUSED_BY_OWNER" then button(row, "utility/play", "Resume this goal", {aie_goal = g.id, act = "resume"})
-      elseif g.status == "ACTIVE" or g.status == "COMPLETE" then button(row, "utility/pause", "Pause this goal", {aie_goal = g.id, act = "pause"}) end
-      button(row, "utility/close", "Cancel this goal", {aie_goal = g.id, act = "cancel"})
+      if g.status == "PAUSED" or g.status == "PAUSED_BY_OWNER" then button(row, "utility/play", {"ai-engineer-gui.resume-goal"}, {aie_goal = g.id, act = "resume"})
+      elseif g.status == "ACTIVE" or g.status == "COMPLETE" then button(row, "utility/pause", {"ai-engineer-gui.pause-goal"}, {aie_goal = g.id, act = "pause"}) end
+      button(row, "utility/close", {"ai-engineer-gui.cancel-goal"}, {aie_goal = g.id, act = "cancel"})
     end
   end
 end

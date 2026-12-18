@@ -150,7 +150,7 @@ function M.confirm_clear(player, id)
   if button then
     button.style = "tool_button_red"
     button.style.size = ROW_HEIGHT
-    button.tooltip = "Click again to start a new chat"
+    button.tooltip = {"ai-engineer-gui.clear-armed-tooltip"}
   end
   return false
 end

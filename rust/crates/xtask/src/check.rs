@@ -164,6 +164,51 @@ pub fn mod_rules() -> R<()> {
             }
         }
     }
+
+    // (d) player-facing text is a locale key: every `{"ai-engineer….key"}` the scripts use is in locale.cfg, and the window's parts
+    // (ui/gui_*.lua) set no literal caption or tooltip (symbols such as "+" are fine).
+    let cfg = std::fs::read_to_string(repo.join("mod/locale/en/locale.cfg"))
+        .map_err(|e| format!("mod/locale/en/locale.cfg: {e}"))?;
+    let mut keys: std::collections::BTreeSet<String> = Default::default();
+    let mut section = String::new();
+    for line in cfg.lines() {
+        if let Some(s) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = s.to_string();
+        } else if let Some((k, _)) = line.split_once('=') {
+            keys.insert(format!("{section}.{}", k.trim()));
+        }
+    }
+    let key_re = crate::js_regex!(r#"\{\s*"(ai-engineer[a-z-]*\.[a-z0-9-]+)""#);
+    let literal_re = crate::js_regex!(r#"\b(caption|tooltip)\s*=\s*"[^"+\-]"#);
+    let mut all_lua = lua.clone();
+    files_under(&repo.join("mod"), "lua", &mut all_lua);
+    all_lua.sort();
+    all_lua.dedup();
+    for f in all_lua {
+        let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        let in_gui = shown.starts_with("mod/scripts/ui/gui_");
+        for (i, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("--") {
+                continue;
+            }
+            for c in key_re.captures_iter(line) {
+                if !keys.contains(&c[1]) {
+                    bad.push(format!(
+                        "{shown}:{}: locale key {} is not in locale.cfg",
+                        i + 1,
+                        &c[1]
+                    ));
+                }
+            }
+            if in_gui && literal_re.is_match(line) {
+                bad.push(format!(
+                    "{shown}:{}: literal caption/tooltip (use a locale key)",
+                    i + 1
+                ));
+            }
+        }
+    }
     if !bad.is_empty() {
         return Err(format!(
             "mod layout rules: {} problem(s)\n  {}",

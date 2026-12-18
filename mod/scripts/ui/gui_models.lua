@@ -53,16 +53,16 @@ local function fill_models(player, row)
   providers.items = items
   providers.tags = {ids = ids}
   providers.selected_index = shown
-  providers.tooltip = "Provider of the model: choose one, then a model."
+  providers.tooltip = {"ai-engineer-gui.provider-tooltip"}
   fill_model_list(list, view, shown)
   local active_label
   for i, n in ipairs(view.names) do if n == view.active then active_label = view.labels[i] end end
-  list.tooltip = {"", "Model: ", active_label or "unknown", "\nChoose another to switch at the end of the current turn (also /ai model <provider> <model>)."}
+  list.tooltip = {"ai-engineer-gui.model-tooltip", active_label or {"ai-engineer-gui.unknown"}}
   if view.pending and view.pending ~= view.active then
     local label = view.pending
     for i, n in ipairs(view.names) do if n == view.pending then label = view.labels[i] end end
     pending.caption = "-> " .. cut(label, CAPTION_MAX)
-    pending.tooltip = "Switching to " .. label .. " once the engineer's current turn ends"
+    pending.tooltip = {"ai-engineer-gui.pending-tooltip", label}
     pending.visible = true
   end
 end
