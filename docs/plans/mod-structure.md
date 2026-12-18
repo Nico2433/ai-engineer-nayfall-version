@@ -58,7 +58,7 @@ Release 0.2.77 ships from the newest commit whose full verification passed.
 
 ## Left (after 0.2.77)
 
-- Copies that differ were not unified (`overlaps`/`box` comparisons, `at(p)` texts, name sanitising, wider container sets, home with a spawn position): decide each behaviour, then keep one (the list was in the working notes; re-derive with the duplicate scan).
+- Copies that differ, decided (kept apart on purpose): `autopilot_footprint.footprint` is the exact claim box (`geometry.footprint` is shrunk 0.05 for placement tests); `site.inside` is containment and `fluid_line_geometry.inside_any` a point in a box (neither is an overlap); `kind_take.CHESTS` is the wider set of containers a take may read (linked, infinity...), against `containers.CHEST_TYPES` (what stock and kits use); `defense_fortify.overlaps` is a tile-grid test; `kind_mine`'s tile text and the serpent form are named formats in `geometry` (the ~110 inline `serpent.line(util.pos(p))` still spell the first one out); autopilot's four own `overlaps`/`box_at` copies and its `inserter_toward` (returns nil, other rotation) wait for its 200-locals limit.
 - `danger.assess` names the force `"enemy"` instead of the force's enemies (7 callers).
 - `keep_waiting` still scans every tick while a job waits at a machine (caching it would delay a job's end).
 - Thrown capsules stay a scripted projectile: `use_capsule` throws at once at any range, which made the engineer slow a group far too early and never fall back (defense/fights). Healing uses `use_capsule`.

@@ -5,6 +5,7 @@ local enemies = require("scripts.core.enemies")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local M = require("scripts.combat.clear_shared")
+local locate = require("scripts.core.where")
 
 local SCAN = 500              -- how far nests are looked for (charted ground and what is in sight, unless a point is named)
 local SIGHT = 100             -- the engineer sees this far by itself
@@ -65,10 +66,7 @@ local function counts(list)
   for _, t in ipairs(list) do if t.type == "unit-spawner" then spawners = spawners + 1 else worms = worms + 1 end end
   return spawners, worms
 end
-local function home(rec)
-  local e = rec.entity
-  return (rec.auto and rec.auto.home) or e.force.get_spawn_position(e.surface)
-end
+local home = locate.home_or_spawn
 -- For `defense` status: the nearest charted groups.
 function M.summary(rec)
   local e = rec.entity

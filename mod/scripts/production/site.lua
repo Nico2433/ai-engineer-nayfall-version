@@ -20,12 +20,7 @@ function M.tower_box(proto, p)
 end
 
 -- A building's footprint at p facing dir (0-3, as util.can_build), shrunk a little so neighbors don't touch.
-function M.footprint(proto, p, dir)
-  local box = proto.collision_box
-  local hx, hy = box.right_bottom.x - 0.05, box.right_bottom.y - 0.05
-  if dir == 1 or dir == 3 then hx, hy = hy, hx end
-  return {left_top = {x = p.x - hx, y = p.y - hy}, right_bottom = {x = p.x + hx, y = p.y + hy}}
-end
+M.footprint = geometry.footprint
 
 local overlaps = geometry.overlaps
 M.overlaps = overlaps

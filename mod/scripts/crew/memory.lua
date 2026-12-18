@@ -6,6 +6,7 @@
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
+local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local gui = require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
@@ -425,7 +426,7 @@ function M.resolve_place(rec, name)
   end
   -- The engineer's home is a place without being remembered: "home", "base" and the owner's language for them.
   if not found and HOME_NAMES[key] then
-    local home = (rec.auto and rec.auto.home) or rec.entity.force.get_spawn_position(rec.entity.surface)
+    local home = locate.home_or_spawn(rec)
     return {x = home.x, y = home.y}
   end
   if not found then

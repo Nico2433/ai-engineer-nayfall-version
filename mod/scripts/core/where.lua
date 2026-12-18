@@ -6,6 +6,12 @@ function M.home(rec)
   return (rec.auto and rec.auto.home) or rec.entity.position
 end
 
+-- Home, else (a fight or a walk back: the engineer moves) the force's spawn position.
+function M.home_or_spawn(rec)
+  local e = rec.entity
+  return (rec.auto and rec.auto.home) or e.force.get_spawn_position(e.surface)
+end
+
 -- The player at index `index` (an owner index; 0 is "no player": test engineers), or nil.
 function M.player_of(index)
   return index > 0 and game.get_player(index) or nil
