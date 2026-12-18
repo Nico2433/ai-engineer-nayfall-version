@@ -325,14 +325,19 @@ function M.choose(rec, units, resist)
   return nil, why
 end
 
--- Throws it: the capsule's own action through the held stack (LuaItemStack.use_capsule(character, position), the call a player's throw ends in:
--- probed on 2.1 for a player-less character: the projectile is made, the item used up, no cooldown of its own, so `capsule_next` keeps it).
+-- Throws it: the projectile the capsule's action makes (create_entity from the engineer at the aimed point, max_range = the capsule's range), the
+-- item used up. By script on purpose: LuaItemStack.use_capsule(character, position) works for a script character (probed) but throws at once at
+-- any distance and the slowdown went out ~650 ticks early and the engineer never fell back to its turret (defense/fights); the aimed, ranged
+-- throw is what the fight logic is tuned on.
 function M.throw(rec, choice)
   local e, cap = rec.entity, choice.cap
-  local stack = e.get_item_count(cap.name) > 0 and e.get_main_inventory().find_item_stack(cap.name)
-  if not stack then return false end
-  local ok, made = pcall(stack.use_capsule, e, choice.point)
-  if not (ok and made and #made > 0) then return false end
+  if e.get_item_count(cap.name) == 0 then return false end
+  local ok, made = pcall(function()
+    return e.surface.create_entity{name = cap.projectile, position = e.position, target = choice.point, speed = cap.speed,
+      force = e.force, source = e, max_range = cap.range}
+  end)
+  if not (ok and made) then return false end
+  e.remove_item{name = cap.name, count = 1}
   rec.capsule_next = game.tick + math.max(cap.cooldown, 30)
   rec.capsule_last = {item = cap.name, at = util.pos(choice.point), tick = game.tick}
   rec.capsule_thrown = (rec.capsule_thrown or 0) + 1
