@@ -86,6 +86,8 @@ pub fn mod_rules() -> R<()> {
         }
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in text.lines().enumerate() {
+            // (`package.loaded.__perf` is the perf harness's own data, not a module lookup.)
+            let line = &line.replace(concat!("package", ".loaded.__perf"), "");
             if line.contains(loaded) || finds.iter().any(|n| line.contains(n)) {
                 bad.push(format!(
                     "{shown}:{}: a hand-written module lookup (use mod(\"name\"))",

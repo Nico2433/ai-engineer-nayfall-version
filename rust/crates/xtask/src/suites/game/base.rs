@@ -328,8 +328,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "game/base",
         into_c_a["data"]["result"]["from_base"]["receipts"]
             == json!(["Took 3 iron-plate from the output chest at (235.5,6.5); 5 remain"]),
-        "{}",
-        "test-game.ts:237"
+        "test-game.ts:237: {}",
+        into_c_a["data"]["result"]["from_base"]
     );
     check!(
         "game/base",
