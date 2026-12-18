@@ -4464,8 +4464,13 @@ async fn fights(server: &Server) -> R<()> {
             }
         }
         if true {
-            // (Each time it stands in front of the nest with its turrets out, until it has reloaded, all but the last of them are emptied (the last goes on shooting, so the nest isn't finished before the engineer looks, however many were placed): left alone, they clear the nest before running low.)
-            let n = num_mod(server, "local j=storage.engineers[0].job local n=0 if j and j.kind=='clear' and j.stage=='wait' and #(j.turrets or {})>=2 and not ((j.reloaded or 0)>0) then for i,t in ipairs(j.turrets or {}) do if i<#j.turrets and t.valid then t.get_inventory(defines.inventory.turret_ammo).clear() n=n+1 end end end rcon.print(n)") .await?;
+            // (Each time it stands in front of the nest with its turrets out, until it has reloaded, all but the last of them are emptied (the last goes on shooting, so the nest isn't finished before the engineer looks, however many were placed): left alone, they clear the nest before running low.
+            // From the first drain until the first reload the nest can't be destroyed (`destructible` off): the loaded turret and the engineer must not finish it before the drained ones are reloaded in place; else the engineer recovers and re-places them, which is right but proves nothing about the reload.)
+            let raw = server.mod_lua("local j=storage.engineers[0].job local n=0 if storage.nest_held and j and (j.reloaded or 0)>0 then for _,x in ipairs(game.surfaces[1].find_entities_filtered{force='enemy',type={'unit-spawner','turret'}}) do if x.valid then x.destructible=true end end storage.nest_held=nil end if j and j.kind=='clear' and j.stage=='wait' and #(j.turrets or {})>=2 and not ((j.reloaded or 0)>0) then for i,t in ipairs(j.turrets or {}) do if i<#j.turrets and t.valid then t.get_inventory(defines.inventory.turret_ammo).clear() n=n+1 end end for _,x in ipairs(game.surfaces[1].find_entities_filtered{force='enemy',type={'unit-spawner','turret'}}) do if x.valid then x.destructible=false end end storage.nest_held=true end rcon.print(n)") .await?;
+            if raw.trim().parse::<f64>().is_err() {
+                return Err(format!("the drain script failed: {raw}").into());
+            }
+            let n = number(&raw);
             if n > 0.0 {
                 drained += 1.0;
             }
@@ -7097,7 +7102,10 @@ async fn keepwait(server: &Server) -> R<()> {
     server.lua(&flat(100, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    let ore: i32 = std::env::var("KW_ORE").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+    let ore: i32 = std::env::var("KW_ORE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
     server
         .lua(&format!(
             "local s=game.surfaces[1] for dx=-3,3 do for dy=-3,3 do s.create_entity{{name='iron-ore',position={{12+dx,10+dy}},amount=500}} end end \
@@ -7110,12 +7118,17 @@ async fn keepwait(server: &Server) -> R<()> {
         server,
             "local K=mod('jobs').kinds.take local f=K.tick local acc=helpers.create_profiler(true) acc.reset() acc.stop() \
              storage.kw_calls=0 K.tick=function(...) local p=helpers.create_profiler() local a,b=f(...) p.stop() acc.add(p) storage.kw_calls=storage.kw_calls+1 return a,b end \
-             package.loaded.__kw=acc rcon.print(1)",
+             K.kw_acc=acc rcon.print(1)",
     )
     .await?;
     let done = feed.count("job_done");
     let t0 = number(&server.lua("rcon.print(game.tick)").await?);
-    let started = tool(&feed, "take", json!({"item": "iron-plate", "count": ore, "x": 10, "y": 10})).await?;
+    let started = tool(
+        &feed,
+        "take",
+        json!({"item": "iron-plate", "count": ore, "x": 10, "y": 10}),
+    )
+    .await?;
     println!("take: {started}");
     server.lua("game.speed=20 rcon.print(1)").await?;
     let wall = std::time::Instant::now();
@@ -7125,16 +7138,31 @@ async fn keepwait(server: &Server) -> R<()> {
             break;
         }
         if feed.count("job_failed") > 0 || wall.elapsed().as_secs_f64() > 300.0 {
-            return Err(format!("the take job didn't end: {:?}", feed.of("job_failed").last()).into());
+            return Err(format!(
+                "the take job didn't end: {:?}",
+                feed.of("job_failed").last()
+            )
+            .into());
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
     server.lua("game.speed=1 rcon.print(1)").await?;
     let t1 = number(&server.lua("rcon.print(game.tick)").await?);
     let calls = number(&server.mod_lua("rcon.print(storage.kw_calls)").await?);
-    println!("keepwait: job lasted {} ticks, take.tick called {calls} times", t1 - t0);
-    server.mod_lua("rcon.print(package.loaded.__kw)").await.map(|t| println!("keepwait: take.tick total {t}"))?;
-    println!("keepwait: done {}", feed.of("job_done").last().map(|e| e["data"].to_string()).unwrap_or_default());
+    println!(
+        "keepwait: job lasted {} ticks, take.tick called {calls} times",
+        t1 - t0
+    );
+    super::util::modl(server, "rcon.print(mod('jobs').kinds.take.kw_acc)")
+        .await
+        .map(|t| println!("keepwait: take.tick total {t}"))?;
+    println!(
+        "keepwait: done {}",
+        feed.of("job_done")
+            .last()
+            .map(|e| e["data"].to_string())
+            .unwrap_or_default()
+    );
     Ok(())
 }
 
