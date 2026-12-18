@@ -1,0 +1,444 @@
+-- Tools that look: observe (with its machine and ghost summaries), find, marks, memory, inventory.
+local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
+local containers = require("scripts.core.containers")
+local engineer = require("scripts.crew.engineer")
+local jobs = require("scripts.job.jobs")
+local autopilot = require("scripts.auto.autopilot")
+local power = require("scripts.knowledge.power")
+local goals = require("scripts.production.goals")
+local pollution = require("scripts.auto.pollution")
+local sources = require("scripts.knowledge.sources")
+local site = require("scripts.production.site")
+local marks = require("scripts.crew.marks")
+local base_supply = require("scripts.production.base_supply")
+local defense = require("scripts.combat.defense")
+local vehicle = require("scripts.combat.vehicle")
+local kit = require("scripts.combat.kit")
+local memory = require("scripts.crew.memory")
+local stash = require("scripts.auto.stash")
+local common = require("scripts.tool.tools_common")
+local tools = common.tools
+local number_arg = common.number_arg
+local waiting_output = common.waiting_output
+local weapons = common.weapons
+local FURTHER_RADIUS = common.FURTHER_RADIUS
+local FURTHER_TYPES = common.FURTHER_TYPES
+local off_world = common.off_world
+local advice = require("scripts.tool.tools_advice")
+local plant_note = advice.plant_note
+local nearest_water, shore_next_to, power_spot = power.nearest_water, power.shore_next_to, power.spot
+
+local function machine_details(entity)
+  local d = {name = entity.name, position = util.pos(entity.position), status = util.status_name(entity.status)}
+  -- (Where machines freeze: what heats here and the nearest heat.)
+  if d.status == "frozen" then d.hint = site.frozen_hint(entity.surface, entity.position) end
+  if entity.type == "assembling-machine" or entity.type == "furnace" then
+    local recipe = entity.get_recipe()
+    d.recipe = recipe and recipe.name
+    -- Small models wait for a furnace to smelt the ore in their own inventory.
+    local input = entity.get_inventory(defines.inventory.crafter_input)
+    if input and input.is_empty() and not entity.is_crafting() then
+      d.input = entity.type == "furnace"
+        and "empty: it smelts only what's inserted into it (insert ore; your inventory isn't shared with it)"
+        or "empty: insert its ingredients into it (your inventory isn't shared with it)"
+    end
+  end
+  local fuel = entity.get_fuel_inventory()
+  if fuel then d.fuel = util.contents(fuel) end
+  if entity.type == "mining-drill" then
+    local target = util.drill_target(entity)
+    d.feeds = target and (target.name .. " at " .. serpent.line(util.pos(target.position))) or "nothing (drops on the ground)"
+    d.outlet = jobs.drill_outlet_state(entity, target)
+  end
+  if containers.is_chest(entity.type) then
+    d.contents = util.contents(entity.get_inventory(defines.inventory.chest))
+  elseif entity.type == "lab" then
+    d.science = util.contents(entity.get_inventory(defines.inventory.lab_input))
+  elseif entity.type ~= "mining-drill" then -- a burner drill's "output" is its fuel again
+    local output = entity.get_output_inventory()
+    if output then d.output = util.contents(output) end
+  end
+  return d
+end
+
+-- Enemy-force entities that are a threat. Others on that force aren't: fire (the crash site's flames)
+-- and projectiles are enemy-force too.
+local ENEMY_KINDS = {["unit"] = "biters", ["spider-unit"] = "biters", ["segmented-unit"] = "biters",
+  ["unit-spawner"] = "nests", ["turret"] = "worms"}
+
+-- Observe's ghosts of the engineer's force (planned buildings and tiles), compact: how many, by name with the
+-- nearest of each (8 names at most), for how many the held items are enough (items_ready_for) and the items short
+-- for the rest. Ghosts in goals' reserved areas take no items: they're counted by reservation under `reserved`
+-- (5 at most). (A ghost too cold or in a tower's area still counts, build_ghosts finds those out.)
+-- Ghosts placed by players who can't use this engineer are only counted.
+local function ghost_summary(rec, found)
+  if #found == 0 then return nil end
+  local e = rec.entity
+  local by, others, need, allowed = {}, 0, {}, {}
+  local blocked, groups = {}, {}
+  for _, g in ipairs(found) do
+    -- (util.may_talk once per player: a blueprint's ghosts mostly share one.)
+    local user = g.last_user
+    local ok = user == nil
+    if user then
+      if allowed[user.index] == nil then allowed[user.index] = util.may_use(rec, user) end
+      ok = allowed[user.index]
+    end
+    if ok then
+      local k = by[g.ghost_name]
+      if not k then
+        k = {name = g.ghost_name, count = 0}
+        by[g.ghost_name] = k
+      end
+      k.count = k.count + 1
+      local d = util.distance(e.position, g.position)
+      if not k.d or d < k.d then k.d, k.nearest = d, util.pos(g.position) end
+      local item, n = jobs.ghost_item(g)
+      local reserved = jobs.ghost_reserved(rec, g)
+      if reserved then
+        local b = blocked[reserved.key]
+        if not b then
+          b = {count = 0, goal = reserved.goal, engineer = reserved.engineer, item = reserved.item, area = reserved.area, key = reserved.key}
+          blocked[reserved.key], groups[#groups + 1] = b, b
+        elseif b.area then
+          -- (A goal with several boxes: the region round those the ghosts are in.)
+          local a, r = b.area, reserved.area
+          a.x0, a.y0 = math.min(a.x0, r.x0), math.min(a.y0, r.y0)
+          a.x1, a.y1 = math.max(a.x1, r.x1), math.max(a.y1, r.y1)
+        end
+        b.count = b.count + 1
+      elseif item then
+        local key = item .. "\0" .. g.quality.name
+        need[key] = need[key] or {item = item, quality = g.quality.name, per = n, ghosts = 0}
+        need[key].ghosts = need[key].ghosts + 1
+      end
+    else
+      others = others + 1
+    end
+  end
+  local kinds = {}
+  for _, k in pairs(by) do kinds[#kinds + 1] = k end
+  table.sort(kinds, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    return a.name < b.name
+  end)
+  local total, out = 0, {}
+  for i, k in ipairs(kinds) do
+    total = total + k.count
+    if i <= 8 then out[#out + 1] = {name = k.name, count = k.count, nearest = k.nearest} end
+  end
+  local now, missing = 0, {}
+  for _, n in pairs(need) do
+    local have = e.get_item_count({name = n.item, quality = n.quality})
+    local can = math.min(n.ghosts, math.floor(have / n.per))
+    now = now + can
+    if can < n.ghosts then
+      missing[#missing + 1] = {item = n.item, quality = n.quality ~= "normal" and n.quality or nil, short = (n.ghosts - can) * n.per}
+    end
+  end
+  table.sort(missing, function(a, b)
+    if a.item ~= b.item then return a.item < b.item end
+    return (a.quality or "normal") < (b.quality or "normal")
+  end)
+  table.sort(groups, function(a, b)
+    if a.count ~= b.count then return a.count > b.count end
+    return a.key < b.key
+  end)
+  local held_back, shown = 0, {}
+  for i, b in ipairs(groups) do
+    held_back = held_back + b.count
+    b.key = nil
+    if i <= 5 then shown[i] = b end
+  end
+  return {count = total, kinds = #out > 0 and out or nil, more_kinds = #kinds > 8 and (#kinds - 8) or nil,
+    items_ready_for = now, missing_items = #missing > 0 and missing or nil,
+    reserved_count = held_back > 0 and held_back or nil, reserved = #shown > 0 and shown or nil,
+    not_yours = others > 0 and others or nil, hint = total > held_back and "build_ghosts builds them" or nil}
+end
+
+tools.observe = function(rec, args)
+  local e = rec.entity
+  local radius = math.min(math.max(args.radius or 24, 8), 64)
+  local result = {
+    engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
+      weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
+      driving = e.vehicle and e.vehicle.valid and e.vehicle.name or nil,
+      inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
+      job = jobs.describe(rec),
+      crafting_queue = e.crafting_queue_size > 0 and e.crafting_queue_size or nil,
+      build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},
+    radius = radius,
+  }
+  local owner = locate.owner_player(rec)
+  if owner and owner.connected then
+    local at = owner.character and owner.character.position or owner.position
+    result.you = {position = util.pos(at), distance = math.floor(util.distance(at, e.position))}
+  end
+  -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
+  -- structures only as counts (observe results are resent with every later request, so size matters).
+  local resources, nature, machines, structures, enemies, neutral, ghosts = {}, {}, {}, {}, {}, {}, {}
+  for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius}) do
+    local t = entity.type
+    if t == "resource" then
+      local r = resources[entity.name] or {name = entity.name, tiles = 0, amount = 0}
+      r.tiles, r.amount = r.tiles + 1, r.amount + entity.amount
+      local d = util.distance(e.position, entity.position)
+      if not r.nearest_d or d < r.nearest_d then r.nearest, r.nearest_d = util.pos(entity.position), d end
+      resources[entity.name] = r
+    elseif t == "tree" or t == "simple-entity" then
+      local key = t == "tree" and "trees" or entity.name
+      local n = nature[key] or {name = key, count = 0}
+      n.count = n.count + 1
+      local d = util.distance(e.position, entity.position)
+      if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
+      nature[key] = n
+    elseif t == "plant" then
+      -- Plants by name (Obsidiax's rock plants, Gleba's fruit): how many are harvestable now (nearest: the
+      -- nearest of those), how many still growing and when the first of those is ready (mined before that, a
+      -- plant gives nothing and is gone). A local model kept waiting on an old estimate beside 25 grown ones,
+      -- so ready ones are said outright and the wait is the headline only when none are.
+      local n = nature[entity.name] or {name = entity.name, count = 0, harvestable = 0}
+      n.count = n.count + 1
+      local d = util.distance(e.position, entity.position)
+      if sources.growing(entity) then
+        n.growing = (n.growing or 0) + 1
+        local s = math.ceil((entity.tick_grown - game.tick) / 60)
+        if not n.ready_in_s or s < n.ready_in_s then n.ready_in_s = s end
+        if not n.grow_d or d < n.grow_d then n.grow_at, n.grow_d = util.pos(entity.position), d end
+      else
+        n.harvestable = n.harvestable + 1
+        if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
+      end
+      nature[entity.name] = n
+    elseif t == "entity-ghost" or t == "tile-ghost" then
+      if entity.force == e.force then ghosts[#ghosts + 1] = entity end
+    elseif entity.force.name == "neutral" and containers.is_chest(t) then
+      -- The map's own chests (Obsidiax's failed engineer, Nauvis's crash site), never another player's: take works on them.
+      local inv = entity.get_inventory(defines.inventory.chest)
+      if inv and not inv.is_empty() then
+        neutral[#neutral + 1] = {name = entity.name, position = util.pos(entity.position), contents = util.contents(inv),
+          hint = "take items from it", d = util.distance(e.position, entity.position)}
+      end
+    elseif entity.force == e.force and t ~= "character" and t ~= "character-corpse" and not entity.prototype.hidden then
+      -- (Hidden ones are a mod's helpers, not buildings: Obsidiax's heaters under buildings by lava.)
+      local d = machine_details(entity)
+      if d.recipe or d.fuel or d.output or d.contents or d.science or (d.status and d.status ~= "working") then
+        d.distance = util.distance(e.position, entity.position)
+        machines[#machines + 1] = d
+      else
+        local s = structures[entity.name] or {name = entity.name, count = 0}
+        s.count = s.count + 1
+        local dist = util.distance(e.position, entity.position)
+        if not s.nearest_d or dist < s.nearest_d then s.nearest, s.nearest_d = d.position, dist end
+        structures[entity.name] = s
+      end
+    elseif entity.force.name == "enemy" and ENEMY_KINDS[t] then
+      local kind = ENEMY_KINDS[t]
+      enemies[kind] = (enemies[kind] or 0) + 1
+      local d = util.distance(e.position, entity.position)
+      if not enemies.distance or d < enemies.distance then enemies.nearest, enemies.distance = util.pos(entity.position), d end
+    end
+  end
+  local function list(map)
+    local out = {}
+    for _, v in pairs(map) do v.nearest_d = nil; out[#out + 1] = v end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return #out > 0 and out or nil
+  end
+  for _, n in pairs(nature) do
+    if n.harvestable == 0 then
+      n.nearest, n.wait = n.grow_at, "none harvestable yet: the first is ready in " .. n.ready_in_s .. " s"
+    end
+    n.grow_at, n.grow_d = nil, nil
+  end
+  result.resources, result.nature, result.structures = list(resources), list(nature), list(structures)
+  result.ghosts = ghost_summary(rec, ghosts)
+  if #neutral > 0 then
+    table.sort(neutral, function(a, b) return a.d < b.d end)
+    local out = {}
+    for i = 1, math.min(#neutral, 5) do neutral[i].d = nil; out[i] = neutral[i] end
+    result.neutral_containers = out
+  end
+  table.sort(machines, function(a, b) return a.distance < b.distance end)
+  local buildings = {}
+  for i = 1, math.min(#machines, 30) do machines[i].distance = nil; buildings[i] = machines[i] end
+  result.buildings = #buildings > 0 and buildings or nil
+  if #machines > 30 then result.more_buildings = #machines - 30 end
+  local ready = {}
+  -- From every machine within reach of a short walk, not just the ones in view: the AI forgets the rest.
+  for item, f in pairs(waiting_output(e, FURTHER_RADIUS)) do ready[#ready + 1] = {item = item, count = f.count, take_from = f.at} end
+  table.sort(ready, function(a, b) return a.count > b.count end)
+  result.ready_to_take = #ready > 0 and ready or nil
+  -- What the force's production holds past its floors within 64 tiles, apart from what's carried (with
+  -- base_supply's map setting on; left out while the base is still being looked through).
+  if base_supply.on() then
+    local surplus = base_supply.surplus(rec, 8)
+    -- (nil: the view is being made after a move: said, not left out as if there were none.)
+    result.base_surplus = surplus == nil and "still being looked through: ask again in a moment" or (#surplus > 0 and surplus or nil)
+  end
+  -- Machines out of sight, so the AI remembers what's already built instead of building it again: every
+  -- kind, counted, with the nearest one (a list of the nearest few left a far power plant out).
+  local kinds = {}
+  for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = FURTHER_RADIUS,
+      force = e.force, type = FURTHER_TYPES}) do
+    local d = util.distance(e.position, entity.position)
+    if d > radius and not entity.name:find("^crash%-site") then
+      local k = kinds[entity.name]
+      if not k then
+        k = {name = entity.name, count = 0}
+        kinds[entity.name] = k
+      end
+      k.count = k.count + 1
+      if not k.distance or d < k.distance then
+        k.distance, k.nearest, k.status = d, util.pos(entity.position), util.status_name(entity.status)
+      end
+    end
+  end
+  local further = {}
+  for _, k in pairs(kinds) do
+    k.distance = math.floor(k.distance)
+    further[#further + 1] = k
+  end
+  table.sort(further, function(a, b) return a.distance < b.distance end)
+  result.buildings_further_away = #further > 0 and further or nil
+  -- The nearest enemy's distance from the engineer, so the AI doesn't have to work it out.
+  if enemies.distance then
+    enemies.distance = math.floor(enemies.distance)
+    enemies.threat = util.threat(enemies.distance)
+    result.enemies = enemies
+  end
+  -- Water-like tiles by what they hold (lava isn't water): fluids.water.nearest, fluids.lava.nearest, ...
+  local fluids
+  for label, t in pairs(power.nearest_fluids(e.surface, e.position, radius)) do
+    fluids = fluids or {}
+    fluids[label] = {nearest = util.pos(t.position), distance = math.floor(t.d)}
+  end
+  result.fluids = fluids
+  -- How close the pollution cloud is to enemy nests (nests that soak it up send attacks).
+  result.pollution = pollution.summary(rec, locate.home(rec))
+  return result
+end
+
+tools.find = function(rec, args)
+  local e = rec.entity
+  -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
+  -- (crude-oil, lithium-brine: resource entities) is searched for as entities below.
+  if args.name == "water" or #power.tiles_of(args.name) > 0 then
+    local water, d = nearest_water(e.surface, e.position, 512, args.name)
+    if not water then util.fail("No " .. args.name .. " tiles found within 512 tiles") end
+    local shore = shore_next_to(e.surface, water, e.position)
+    local result = args.name == "water" and power_spot(e.surface, e.force, water, e.position) or {}
+    result.name, result.position, result.distance = args.name, util.pos(water), math.floor(d)
+    result.shore = shore and util.pos(shore)
+    return {found = {result}}
+  end
+  -- Each kind of source is searched separately, so a stone patch isn't hidden behind nearer rocks.
+  local kinds = {}
+  local resolved, all = pcall(jobs.resolve, args.name)
+  if not resolved then
+    -- (Nothing drops it by hand: an import says who can bring it.)
+    local away = off_world(rec, args.name)
+    if away then util.fail(away) end
+    error(all, 0)
+  end
+  for _, name in ipairs(all) do
+    local t = prototypes.entity[name].type
+    kinds[t] = kinds[t] or {}
+    table.insert(kinds[t], name)
+  end
+  local found = {}
+  -- (Once per call: the farming path for an item living things give, from reach's tables.)
+  local note = plant_note(rec, args.name)
+  for _, names in pairs(kinds) do
+    local skip = {}
+    for _ = 1, math.min(args.limit or 3, 10) do
+      local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512)
+      if not entity then break end
+      skip[entity.position.x .. "," .. entity.position.y] = true
+      -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
+      found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
+        threat = entity.force.name == "enemy" and util.threat(d) or nil,
+        harvestable = entity.type == "plant" or nil,
+        -- (A plant isn't an ore patch: harvested by mine, or farmed; never drilled.)
+        kind = (entity.type == "plant" or entity.type == "tree")
+          and (entity.type .. " (living: harvest by mine" .. (note and ", or farm it" or "") .. "; a mining drill can't mine it)") or nil}
+    end
+  end
+  if #found == 0 then
+    -- Only plants still growing (jobs.nearest skips them): say when they're ready, as mine does.
+    local soon, plant = sources.grown_in(e.surface, all, locate.home(rec))
+    if soon then
+      util.fail(plant .. " near home, ready in " .. math.ceil(soon / 60) .. " s; use remind_me and come back")
+    end
+    -- An item this planet never gives (Lignumis's iron ore): who can bring it, not "none found".
+    local away = off_world(rec, args.name)
+    if away then util.fail(away) end
+    util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
+  end
+  table.sort(found, function(a, b) return a.distance < b.distance end)
+  return {found = found, note = note}
+end
+
+-- Pings from players it listens to and the force's map tags near the engineer (marks.lua).
+tools.marks = function(rec) return marks.list(rec) end
+
+-- The engineer's memory (memory.lua). The app refuses what only the owner may set.
+tools.memory = function(rec, args)
+  local action = args.action or "list"
+  local function spot()
+    if args.x == nil and args.y == nil then return nil end
+    return {x = number_arg(args, "x"), y = number_arg(args, "y")}
+  end
+  if action == "list" then return memory.list(rec) end
+  if action == "get" then
+    if args.name == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
+    return memory.get(rec, args.name or args.role, args.id)
+  end
+  if action == "chest" then
+    local at = spot()
+    if not at then util.fail("chest needs x, y: the chest your owner pointed at") end
+    local chest = memory.chest_at(rec, at)
+    local c = memory.designate(rec, chest, args.role)
+    local out = {remembered = c.role .. " chest", id = c.id, chest = chest.name, position = util.pos(chest.position),
+      contents = util.contents(chest.get_inventory(defines.inventory.chest))}
+    if c.role == "storage" then
+      local spare = {}
+      for _, it in ipairs(stash.spare(rec)) do spare[#spare + 1] = {item = it[1], count = it[2]} end
+      if #spare > 0 then
+        out.spare_you_carry = spare
+        out.next = "To store your spare items now, insert each into this x, y (one steps job)."
+      end
+    end
+    return out
+  end
+  if action == "vehicle" then
+    local v = memory.set_vehicle(rec, memory.vehicle_at(rec, spot()), args.name)
+    return {remembered = v.label, id = v.id, vehicle = v.entity_name, position = util.pos(v.entity.position)}
+  end
+  if action == "place" then
+    if type(args.name) ~= "string" then util.fail("place needs name") end
+    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name)
+    return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
+  end
+  if action == "order" or action == "note" then
+    local e = memory.add(rec, action, args.text, args.name, args.replace)
+    return {remembered = e.text, id = e.id}
+  end
+  if action == "forget" then
+    if args.id == nil and args.name == nil then util.fail("forget needs id (from the list) or name (a place or vehicle)") end
+    if not memory.forget(rec, args.id, args.name) then util.fail("Nothing remembered with that id or name; see memory action list") end
+    return {forgotten = args.id or args.name}
+  end
+  util.fail("action must be list, get, chest, vehicle, place, order, note or forget")
+end
+
+tools.inventory = function(rec)
+  local e = rec.entity
+  local main = e.get_main_inventory()
+  local on = base_supply.on()
+  local surplus = on and base_supply.surplus(rec, 8) or nil
+  return {inventory = util.contents(main), free_slots = main.count_empty_stacks(), total_slots = #main,
+    weapons = weapons(e), crafting_queue = e.crafting_queue_size,
+    base_surplus = (on and surplus == nil) and "still being looked through: ask again in a moment" or (surplus and #surplus > 0 and surplus or nil)}
+end
