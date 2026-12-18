@@ -1,0 +1,62 @@
+-- Looking after itself: light armor, fish, healing (jobs.tick calls care every 15 ticks).
+local locate = require("scripts.core.where")
+local threat = require("scripts.combat.threat")
+local triggers = require("scripts.job.triggers")
+local gui = require("scripts.ui.gui")
+local kit = require("scripts.crew.engineer_kit")
+local M = {}
+local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
+function M.init(facade) F = facade end
+
+-- Looking after itself like a player early on, keep-busy on or off (jobs.tick calls this every 15 ticks):
+-- light armor crafted as soon as it has the plates while idle, and worn; a couple of fish caught whenever
+-- it passes within reach of them; and a fish eaten when its health is low.
+local FISH_KEEP = 2
+local FISH_HEAL = 80 -- what raw-fish's capsule heals
+local FISH_COOLDOWN = 30 -- ticks between fish, as for a player
+function M.care(rec)
+  kit.give_kit(rec) -- (only while it's still waiting for its land to be generated)
+  local e = rec.entity
+  if F.wear_best and not rec.job then F.wear_best(rec) end -- (defense.lua: better armor handed over)
+  local armor = e.get_inventory(defines.inventory.character_armor)
+  if armor and armor.is_empty() and prototypes.item["light-armor"] then
+    if e.get_item_count("light-armor") > 0 then
+      local stack = e.get_main_inventory().find_item_stack("light-armor")
+      if stack and armor[1].transfer_stack(stack) then
+        local player = locate.owner_player(rec)
+        if player and player.connected then gui.note(rec.id, "Put on light armor.") end
+      end
+    elseif not rec.job and not rec.crafting and e.crafting_queue_size == 0 and not (rec.defense and rec.defense.low) then
+      -- (Not while its turrets are short of ammo: defense.lua's upkeep needs the same plates for magazines, ammo first.)
+      local recipe = e.force.recipes["light-armor"]
+      if recipe and recipe.enabled and e.get_craftable_count("light-armor") > 0 then
+        -- Queued quietly (not rec.crafting): its end doesn't wake the AI.
+        triggers.update(rec)
+        e.begin_crafting{recipe = "light-armor", count = 1, silent = true}
+        triggers.update(rec)
+      end
+    end
+  end
+  -- Healing: whatever the game says heals (threat.heal: a use-on-self capsule's negative damage), worn when health is low (half; sooner
+  -- in a fight). A script character can't use a capsule from a cursor (that is LuaPlayer's), so the item is consumed and the health
+  -- added by script: the same as this always did for fish.
+  local threshold = (rec.job and rec.job.kind == "evade") and 0.6 or 0.5
+  if e.health < e.max_health * threshold and game.tick >= (rec.ate_at or 0) + FISH_COOLDOWN then
+    for _, h in ipairs(threat.heal_items()) do
+      if e.get_item_count(h.name) > 0 then
+        e.remove_item{name = h.name, count = 1}
+        e.health = math.min(e.max_health, e.health + h.heal)
+        rec.ate_at = game.tick
+        rec.healed = {item = h.name, amount = h.heal, tick = game.tick}
+        break
+      end
+    end
+  end
+  local fish = e.get_item_count("raw-fish")
+  if fish < FISH_KEEP then
+    local near = e.surface.find_entities_filtered{type = "fish", position = e.position, radius = e.reach_distance, limit = 1}[1]
+    if near then e.mine_entity(near) end
+  end
+end
+
+return M
