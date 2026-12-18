@@ -52,12 +52,12 @@ local function grow_ring(rec, w, goal)
   end
 end
 
-local build_electric -- (below, with the electric drills)
+-- (build_electric, below, with the electric drills, is set on this module by autopilot.)
 
 local function build(rec, w, goal)
   local e = rec.entity
   -- No more burner drills once the coal belt runs (electric drills are in by then).
-  if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt then return build_electric(rec, w, goal) end
+  if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt then return P.build_electric(rec, w, goal) end
   if goal.kind == "ring" then
     local action, waiting = grow_ring(rec, w, goal)
     if action or waiting then return action, waiting end

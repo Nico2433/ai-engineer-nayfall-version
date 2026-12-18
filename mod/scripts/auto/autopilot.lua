@@ -2691,7 +2691,7 @@ local function ore_lines(rec, w, limited)
 end
 M.ore_lines = ore_lines -- (for test:lines-race)
 -- chest for stone) next to the goal's others, on a pole line from the network.
-build_electric = function(rec, w, goal)
+P_build.build_electric = function(rec, w, goal)
   local s, e = state(rec), rec.entity
   local load = power_load(e, s.home or e.position)
   if not load then return nil, "electric drills: waiting for power" end
