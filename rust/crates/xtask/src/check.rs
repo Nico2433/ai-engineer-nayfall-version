@@ -69,9 +69,10 @@ pub fn mod_rules() -> R<()> {
     // (a) the harness finds modules with `mod("name")` only.
     let loaded = concat!("package", ".loaded");
     let finds = [
-        concat!("k:find(\"scripts", "."),
-        concat!("k:find('scripts", "."),
-        concat!("k:match(\"scripts", "["),
+        concat!("k:find(\"scripts", ""),
+        concat!("k:find('scripts", ""),
+        concat!("k:match(\"scripts", ""),
+        concat!("k:match('scripts", ""),
     ];
     let mut rs = vec![];
     files_under(&repo.join("rust/crates"), "rs", &mut rs);

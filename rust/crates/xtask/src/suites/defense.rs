@@ -7078,7 +7078,7 @@ async fn perfchart(server: &Server) -> R<()> {
     let variants = std::env::var("PC_VARIANTS").unwrap_or_else(|_| "off;64:2:32".into());
     let setup = server
         .mod_lua(
-            "local C for k,v in pairs(package.loaded) do if type(k)=='string' and k:find('scripts[/.]chart') then C=v end end \
+            "local C = mod('chart') \
              C.real_on=C.real_on or C.on C.on=function() return storage.pcon end \
              local e=storage.engineers[0].entity e.destructible=false game.surfaces[1].peaceful_mode=true \
              script.on_nth_tick(1,function() local p=storage.pc if not p or not p.run then return end p.t=p.t+1 local d=p.s*p.t \
@@ -7095,7 +7095,10 @@ async fn perfchart(server: &Server) -> R<()> {
             let on = f[0] != "off";
             if on && f.len() == 3 {
                 server
-                    .mod_lua(&format!("local C for k,m in pairs(package.loaded) do if type(k)=='string' and k:find('scripts[/.]chart') then C=m end end C.RADIUS={} C.GEN={} C.MOVE={} rcon.print(1)", f[0], f[1], f[2]))
+                    .mod_lua(&format!(
+                        "local C = mod('chart') C.RADIUS={} C.GEN={} C.MOVE={} rcon.print(1)",
+                        f[0], f[1], f[2]
+                    ))
                     .await?;
             }
             n += 1.0;
