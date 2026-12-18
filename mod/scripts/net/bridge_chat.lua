@@ -1,0 +1,275 @@
+-- What players say and see: /ai text, help, new chat, rename, the tasks view and keep-busy.
+local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
+local engineer = require("scripts.crew.engineer")
+local world = require("scripts.knowledge.world")
+local tasks = require("scripts.job.tasks")
+local jobs = require("scripts.job.jobs")
+local gui = require("scripts.ui.gui")
+local autopilot = require("scripts.auto.autopilot")
+local goals = require("scripts.production.goals")
+local marks = require("scripts.crew.marks")
+local roster = require("scripts.crew.roster")
+local link = require("scripts.net.bridge_app")
+local ai_turn = link.ai_turn
+local models = require("scripts.net.bridge_models")
+local M = {}
+
+local MAX_MESSAGE = 2000
+
+-- Messages for engineer `id`'s app, kept in the same sequence as events.
+-- (Its [gps] links as plain (x,y) and the speaker's recent map pings appended, marks.lua; then its own links
+-- are kept as pings, for this engineer only: the message was sent to it, not to the game.) Without a `speaker`
+-- the engineer's owner is speaking (the test stand-in).
+function M.push_message(id, text, speaker)
+  local rec = storage.engineers[id]
+  util.emit(id, "message", {text = marks.annotate(id, speaker and speaker.index or (rec and rec.owner), text,
+    speaker and speaker.surface and speaker.surface.name)})
+  if speaker then marks.record(speaker, text, id) end
+end
+
+local STOP_FOLLOWING = {"stop follow", "don't follow", "dont follow", "quit follow", "no more follow", "stay here",
+  "stay there", "stay put", "wait here", "wait there", "stand still", "stop moving", "stop walking"}
+local function stops_following(lower)
+  for _, phrase in ipairs(STOP_FOLLOWING) do
+    if lower:find(phrase, 1, true) then return true end
+  end
+  return false
+end
+
+
+local function engineer_name(id)
+  return (storage.engineers[id] or {}).name or "Engineer"
+end
+
+-- Why a player without an engineer can't talk to one: another player's engineer on their surface that
+-- only takes its owner's requests (the nearest, by its owner's name), else the pairing hint.
+function M.not_paired(player)
+  local best, best_d
+  for _, id in ipairs(engineer.ids()) do
+    local rec = storage.engineers[id]
+    if rec.owner ~= player.index and rec.entity and rec.entity.valid and rec.entity.surface == player.surface then
+      local d = util.distance(rec.entity.position, player.position)
+      if not best_d or d < best_d then best, best_d = rec, d end
+    end
+  end
+  if not best then return {"ai-engineer.not-paired"} end
+  local p = locate.owner_player(best)
+  return {"ai-engineer.owner-only", p and p.name or best.name or "Engineer"}
+end
+
+-- The shortcut and its key (not `/ai` alone, which says how to talk): the owner's window, else a guest window for the nearest engineer
+-- the map settings let this player talk to (only their own exchanges with it), else why not.
+function M.toggle_window(player)
+  local sel, own = roster.selected(player)
+  if sel then gui.toggle(player, (not own) and sel or nil)
+  elseif util.owns_app(player.index) then gui.toggle(player)
+  else player.print(M.not_paired(player)) end
+end
+
+-- `/ai help` (also the window's ? button): every command, and what the map settings allow right now.
+function M.help(player)
+  local s = settings.global
+  local help = {"ai-engineer.help", {"string-mod-setting.ai-engineer-access-" .. s["ai-engineer-access"].value},
+    s["ai-engineer-allow-cheats"].value and {"ai-engineer.on"} or {"ai-engineer.off"},
+    s["ai-engineer-respect-pollution"].value and {"ai-engineer.on"} or {"ai-engineer.off"},
+    s["ai-engineer-use-force-production"].value and {"ai-engineer.on"} or {"ai-engineer.off"}, tostring(roster.cap())}
+  -- In the chat window when it's open (it stays readable there), else in the game's chat.
+  local mine = util.owned_selected(player.index)
+  if mine then gui.log(mine, "AI Engineer", help)
+  elseif not gui.show_here(player, "AI Engineer", help) then player.print(help) end
+end
+
+-- Called from /ai and the chat panel; returns an error message for the player, or nil.
+function M.player_says(player, text, target)
+  text = (text or ""):match("^%s*(.-)%s*$")
+  if text == "" then return nil end
+  if text:lower() == "help" then M.help(player); return nil end
+  if text:lower() == "world" then
+    -- What this world offers (any mods), from where the engineer is (or the player, without one yet).
+    local mine = util.owned_selected(player.index)
+    local rec = engineer.get(mine)
+    local at = rec and rec.entity and rec.entity.valid and rec.entity or player
+    -- (Around the engineer's home, as the world op: the autopilot's search center.)
+    local center = rec and rec.entity == at and autopilot.search_center(rec) or at.position
+    local p, status = world.get(player.force, at.surface, center, mine)
+    local summary = world.brief(p) .. "\n" .. status
+    if mine then gui.log(mine, "AI Engineer", summary)
+    elseif not gui.show_here(player, "AI Engineer", summary) then player.print(summary) end
+    return nil
+  end
+  -- Choosing the app's model: the owner's alone, never a message to anyone's engineer (a guest is refused).
+  local lower_text = text:lower()
+  if lower_text == "model" or lower_text:match("^model%s") then
+    models.model_said(player, text:sub(6))
+    return nil
+  end
+  -- The roster's commands (list, select, create, remove, assign, unassign): the same handlers as the window's buttons.
+  local lines = roster.command(player, text)
+  if lines then
+    for _, line in ipairs(lines) do
+      if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
+    end
+    return nil
+  end
+  if #text > MAX_MESSAGE then return "That message is too long (" .. MAX_MESSAGE .. " characters max)." end
+  -- Who it is for: the engineer the player selected (checked now: the settings, the blacklist and assignments change), their own
+  -- first one, else the nearest they may talk to. `own`: it is theirs; stop, clear, autopilot, its name and the model stay its owner's.
+  local sel, own = roster.selected(player)
+  if target then
+    -- From a window: for the engineer it displays, never redirected. One the player may not use (any more) gets nothing.
+    local rec = storage.engineers[target]
+    if not (rec and util.may_use(rec, player)) then return {"ai-engineer-roster.stale-window"} end
+    sel, own = target, rec.owner == player.index
+  end
+  local mine = own and sel or nil
+  local supply = lower_text == "supply" or lower_text:match("^supply%s+off$") or lower_text:match("^supply%s+%[gps=")
+  if sel and not own then
+    local lower_word = text:lower()
+    if supply or lower_word == "stop" or lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
+      or text:match("^[Nn][Aa][Mm][Ee]%s") then
+      return {"ai-engineer-roster.owner-only-do", (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name, roster.label(storage.engineers[sel])}
+    end
+    local id = sel
+    local name = engineer_name(id)
+    -- A line of the engineer's shared chat, by name, in the windows of everyone allowed to use it (its
+    -- replies too, see ops.say); in game chat when this player's window is closed.
+    gui.retarget(player, id)
+    gui.said(id, player, text)
+    if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", "Got it: " .. text}) end
+    util.emit(id, "message", {text = marks.annotate(id, player.index, text, player.surface.name), from = player.name})
+    marks.record(player, text, id)
+    return nil
+  end
+  -- (An owner whose app is paired but who has no engineer has nobody to talk to.)
+  if not mine then return M.not_paired(player) end
+  if supply then
+    local x, y, surface
+    if not lower_text:match("^supply%s+off$") then
+      local inner = text:match("^%S+%s+%[[Gg][Pp][Ss]=([^%]]+)%]$")
+      if inner then x, y, surface = marks.parse(inner) end
+      if not x or math.abs(x) > 1000000 or math.abs(y) > 1000000 then return "Use supply [gps=x,y,surface] or supply off." end
+    end
+    local line = jobs.direct_supply(storage.engineers[mine], player, x, y, surface or player.surface.name)
+    if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
+    return nil
+  end
+  local lower = text:lower()
+  if lower == "autopilot" or lower == "busy" or lower == "keep busy" then
+    M.set_keep_busy(player, not M.keep_busy(mine))
+    return nil
+  end
+  if text:lower() == "stop" then
+    local rec = engineer.get(mine)
+    if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec) end
+    tasks.act(mine, "pause") -- the queue too, also between two tasks
+    -- Stop means stop: the build order and goals too.
+    if M.keep_busy(mine) then M.set_keep_busy(player, false) end
+    gui.said(mine, player, "stop")
+    util.emit(mine, "stop", {})
+    return nil
+  end
+  if text:lower() == "clear" then
+    M.clear(player)
+    return nil
+  end
+  local new_name = text:match("^[Nn][Aa][Mm][Ee]%s+(.+)$")
+  if new_name then return M.rename(player, new_name) end
+  -- "stop following me", "stay here": small models often just say they stopped, so stop following here.
+  local rec = engineer.get(mine)
+  if rec and rec.job and rec.job.kind == "follow" and stops_following(text:lower()) then jobs.cancel(rec) end
+  ai_turn(mine)
+  gui.said(mine, player, text)
+  M.push_message(mine, text, player)
+  return nil
+end
+
+-- New chat: stops the engineer and has the app start a fresh Claude conversation. Every request
+-- resends the whole conversation, so a short one is cheaper. The game itself is untouched.
+function M.clear(player, id)
+  id = id or util.owned_selected(player.index)
+  local owned = id and storage.engineers[id]
+  if not (owned and owned.owner == player.index) then return end -- (owners only, rechecked here, right before it changes)
+  local rec = engineer.get(id)
+  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, false) end
+  -- (Counted: the app sees a clear in the poll even when the event is lost.)
+  local own = storage.engineers[id]
+  own.chat_gen = (own.chat_gen or 0) + 1
+  gui.clear(id)
+  gui.log(id, "AI Engineer", "New chat started. Your engineer has forgotten the earlier conversation.")
+  util.emit(id, "reset", {})
+end
+
+-- The window's new-chat button, bound to the engineer it displays: the owner's, rechecked in M.clear.
+function M.clear_for(player, id)
+  M.clear(player, id)
+end
+
+-- `/ai name <name>`: the owner names their engineer. Brackets are dropped so the name can't carry rich text
+-- into labels and chat. The app tells the AI its new name on its next turn (poll returns it).
+local MAX_NAME = 30
+function M.rename(player, name)
+  local rec = engineer.get(util.owned_selected(player.index))
+  if not rec then return "You don't have an engineer to name yet." end
+  name = name:gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
+  if name == "" then return "Give it a name: /ai name <name>." end
+  if #name > MAX_NAME then return "That name is too long (" .. MAX_NAME .. " characters max)." end
+  rec.name = name
+  util.roster_changed()
+  engineer.decorate(rec)
+  gui.log(rec.id, name, "From now on I'm " .. name .. ".")
+  gui.rebuild_all() -- (every picker lists its name)
+  return nil
+end
+
+-- What the chat window's tasks view shows: the current job, the queue and the goals.
+function M.tasks_view(id)
+  local rec = engineer.get(id)
+  local now = rec and jobs.describe(rec)
+  local q = tasks.list(id)
+  local gs = {}
+  for _, goal in ipairs(goals.list(id)) do
+    if goal.status ~= "CANCELLED" then gs[#gs + 1] = goals.describe(goal) end
+  end
+  return {now = now and now.doing or (rec and rec.crafting and "crafting") or nil, paused = q.paused, tasks = q.tasks, goals = gs}
+end
+
+-- Redraws the tasks view of engineer `id` wherever it's showing: its owner's window, and read-only in
+-- the windows of guests the map settings let use it (gui.viewers).
+function M.refresh_tasks(id)
+  local view
+  local owner = engineer.owner_of(id)
+  for _, v in ipairs(gui.viewers(id)) do
+    if v.player.connected and gui.showing_tasks(v.player) then
+      view = view or M.tasks_view(id)
+      gui.show_tasks(v.player, view, v.player.index ~= owner)
+    end
+  end
+end
+tasks.on_changed = M.refresh_tasks
+
+-- Keep-busy mode: between requests the engineer follows the build order in autopilot.lua.
+function M.keep_busy(id)
+  return (storage.keep_busy or {})[id] == true
+end
+
+local function set_busy(id, on)
+  storage.keep_busy = storage.keep_busy or {}
+  storage.keep_busy[id] = on or nil
+  local rec = engineer.get(id)
+  if rec then autopilot.reset(rec, on) end
+end
+
+function M.set_keep_busy(player, on, id)
+  id = id or util.owned_selected(player.index)
+  local owned = id and storage.engineers[id]
+  if not (owned and owned.owner == player.index) then return end
+  set_busy(id, on)
+  gui.set_keep_busy(player, on)
+  gui.log(id, "AI Engineer", on and "Autopilot is on: between your requests your engineer builds and grows a burner base (iron, a coal loop, stone, copper, then more of each) and keeps it fueled."
+    or "Autopilot is off: your engineer stops after each task.")
+end
+
+M.set_busy = set_busy
+
+return M
