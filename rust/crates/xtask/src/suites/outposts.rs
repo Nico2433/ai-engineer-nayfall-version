@@ -3,7 +3,7 @@
 //! removed, a patch made by script), the tool call, the engineer running at `SPEED` until the goal completes or blocks, then checks
 //! on what was built and what the chest received over a game minute. Also times the planner call by call (stepped, the longest
 //! under 6 ms). Items for the parts are given to the engineer (crafting them is test:planet-goals' business).
-use super::util::{list, num, tpl};
+use super::util::{cut, env_num, list, num, text, tpl};
 use crate::case::{ensure, number};
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
@@ -41,11 +41,6 @@ const CASES: [(&str, &str); 17] = [
 const PORT: u16 = 34600;
 /// The second server of `turnqueue`, which loads the first one's save.
 const RELOAD_PORT: u16 = 34620;
-
-/// `Number(Bun.env.X ?? default)`.
-fn env_num(name: &str, default: f64) -> f64 {
-    std::env::var(name).map_or(default, |v| number(&v))
-}
 
 fn speed() -> f64 {
     env_num("SPEED", 20.0)
@@ -170,10 +165,6 @@ fn json_of(text: &str) -> R<Value> {
     serde_json::from_str(text).map_err(|e| format!("not JSON ({e}): {}", cut(text, 300)))
 }
 
-fn cut(s: &str, n: usize) -> String {
-    s.chars().take(n).collect()
-}
-
 /// A value the way a JavaScript template literal shows it.
 fn show(v: &Value) -> String {
     match v {
@@ -186,10 +177,6 @@ fn show(v: &Value) -> String {
 /// `v ?? default`.
 fn or(v: &Value, default: &str) -> String {
     if v.is_null() { default.into() } else { show(v) }
-}
-
-fn text(v: &Value) -> &str {
-    v.as_str().unwrap_or("")
 }
 
 fn keys(v: &Value) -> Vec<String> {

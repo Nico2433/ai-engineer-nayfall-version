@@ -5,7 +5,7 @@ use super::{parse, re, strs, tool};
 use crate::case::{falsy, number};
 use crate::game::HARNESS_PROTOCOL;
 use crate::planets::World;
-use crate::suites::util::{list, parity_catalog, tpl};
+use crate::suites::util::{list, num, parity_catalog, tpl};
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -20,10 +20,6 @@ fn xy((x, y): (f64, f64)) -> Value {
     let mut v = json!({"x": x, "y": y});
     engineer_core::js::normalize(&mut v);
     v
-}
-
-fn num(v: &Value) -> f64 {
-    v.as_f64().unwrap_or(f64::NAN)
 }
 
 // What a surface can ever give (imports.native), and the plan built on it, before any research. Obsidiax crafts scrap from scrap rock

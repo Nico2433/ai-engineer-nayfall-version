@@ -1,7 +1,7 @@
 //! Keep-busy's build order (former scripts/test-autopilot.ts): on a normal generated map, the engineer works through the starting base by
 //! itself (no AI): the burner base, its growth, steam power, a lab and red science research, then ore lines, the bus and green
 //! science. Runs the game sped up: `SPEED` (30), `MAX_MINUTES` (150), `USE_BASE=1` (with ai-engineer-use-force-production on).
-use super::util::num;
+use super::util::{env_num, num};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::{R, check, check_eq, check_match};
@@ -77,13 +77,6 @@ const COUNT: &str = concat!(
 
 /// Technologies researched in labs (not unlocked by doing things).
 const LAB_TECHS: &str = "local n=0 for _,t in pairs(game.forces.player.technologies) do if t.researched and not t.prototype.research_trigger then n=n+1 end end rcon.print(n)";
-
-fn env_num(name: &str, default: f64) -> f64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
 
 fn f(c: &Value, key: &str) -> f64 {
     num(&c[key])

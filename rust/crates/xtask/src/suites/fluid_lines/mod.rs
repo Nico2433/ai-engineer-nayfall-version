@@ -8,7 +8,7 @@ use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World, start_planet};
 use crate::server::{Server, StartOptions, exclusive_dir};
-use crate::suites::util::tpl;
+use crate::suites::util::{cut, env_num, num, tpl};
 use crate::timing;
 use crate::{R, check, check_eq};
 use engineer_core::js;
@@ -70,10 +70,6 @@ fn env_set(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-fn env_num(name: &str, default: f64) -> f64 {
-    std::env::var(name).map(|v| number(&v)).unwrap_or(default)
-}
-
 /// A folder of its own for a kept save, removed with it.
 struct TempDir(PathBuf);
 impl TempDir {
@@ -129,18 +125,9 @@ fn parse(text: &str) -> R<Value> {
     js::parse(text).map_err(|e| format!("not JSON ({e}): {}", cut(text, 300)))
 }
 
-/// `value.slice(0, n)`.
-fn cut(s: &str, n: usize) -> String {
-    s.chars().take(n).collect()
-}
-
 /// `${value}`.
 fn d(v: &Value) -> String {
     js::display(Some(v))
-}
-
-fn num(v: &Value) -> f64 {
-    v.as_f64().unwrap_or(f64::NAN)
 }
 
 fn truthy(v: &Value) -> bool {

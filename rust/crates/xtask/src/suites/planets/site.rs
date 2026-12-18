@@ -3,15 +3,11 @@ use super::advice::txt;
 use super::{parse, re, tool};
 use crate::case::{falsy, number};
 use crate::planets::World;
-use crate::suites::util::{list, tpl};
+use crate::suites::util::{list, num, tpl};
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
-
-fn num(v: &Value) -> f64 {
-    v.as_f64().unwrap_or(f64::NAN)
-}
 
 fn q(s: &str) -> String {
     json!(s).to_string()

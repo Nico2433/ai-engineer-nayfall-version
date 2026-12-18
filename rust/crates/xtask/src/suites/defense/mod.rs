@@ -214,9 +214,9 @@ pub async fn run() -> R<()> {
     .await
 }
 
-pub(super) const E: &str = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";
+const E: &str = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";
 
-pub(super) fn wanted(case: &str) -> bool {
+fn wanted(case: &str) -> bool {
     match std::env::var("CASE") {
         Ok(v) if !v.is_empty() => v.split(',').any(|c| c.trim() == case),
         _ => true,
@@ -224,23 +224,18 @@ pub(super) fn wanted(case: &str) -> bool {
 }
 
 /// The owner pings a spot (this request): the chests within a few tiles of it are the engineer's to take from (jobs.allowed_chests).
-pub(super) async fn ping_at(server: &Server, x: f64, y: f64) -> R<()> {
+async fn ping_at(server: &Server, x: f64, y: f64) -> R<()> {
     server
         .mod_lua(&format!("storage.pings=storage.pings or {{}} storage.pings[0]={{{{x={x},y={y},surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}}}} rcon.print(1)"))
         .await?;
     Ok(())
 }
 
-pub(super) async fn num(server: &Server, code: &str) -> R<f64> {
-    Ok(number(&server.lua(code).await?))
-}
+use super::util::lua_num as num;
 
-pub(super) async fn tool(feed: &Feed, name: &str, args: Value) -> R<Value> {
-    let r = feed.game.tool(name, args).await?;
-    if !r.ok {
-        return Err(format!("{name} failed: {}", r.error));
-    }
-    Ok(r.result)
+/// `util::tool` on the game the feed polls.
+async fn tool(feed: &Feed, name: &str, args: Value) -> R<Value> {
+    super::util::tool(&feed.game, name, args).await
 }
 
 async fn body(server: &Server) -> R<()> {

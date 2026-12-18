@@ -2,7 +2,7 @@
 //! power, fed by the engineer) and only counted done once the circuits really come out. Power is an electric energy interface, so
 //! this tests goals rather than the steam build order. Then military science (smelting beyond plates), stone not wasted, and research
 //! by goal. `SPEED` (default 10); `TEST_SPACE_AGE` adds the DLC.
-use super::util::{num, space_age};
+use super::util::{num, space_age, tool};
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -217,14 +217,6 @@ async fn fresh(server: &Server) -> R<()> {
             ));
         }
     }
-}
-
-async fn tool(game: &Game, name: &str, args: Value) -> R<Value> {
-    let r = game.tool(name, args).await?;
-    if !r.ok {
-        return Err(format!("{name} failed: {}", r.error));
-    }
-    Ok(r.result)
 }
 
 async fn game_minutes(server: &Server) -> R<f64> {
