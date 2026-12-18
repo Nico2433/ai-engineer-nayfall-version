@@ -165,6 +165,8 @@ local kind_place = {
       if e.crafting_queue_size > 0 then return nil end
       util.fail("No " .. job.out_chest .. " for the drill's output")
     end
+    local spec = {name = job.entity, position = job.position, direction = job.direction, force = e.force,
+      build_check_type = defines.build_check_type.manual}
     if not e.surface.can_place_entity(spec) and not job.cleared then
       -- Trees and rocks in the way are mined first, by the character, with the time that takes (like a player would).
       if clear_nature(e, job, rec) then return nil end
