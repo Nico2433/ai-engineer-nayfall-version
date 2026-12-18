@@ -28,11 +28,11 @@ During pairing, `bridge.pair` consumes a pending code, removes the owner's previ
 
 | Registration | Delegation or effect |
 | --- | --- |
-| `on_tick` | `jobs.tick`, `gui.tick`, `director.tick`, `compat.tick`, `base_supply.tick`, in that order. |
-| `on_nth_tick(30)` | `chart.tick`, `corpse.tick`, `tasks.tick`, then `autopilot.tick` (autonomous work when appropriate). |
-| `on_nth_tick(90)` | `memory.tick`, `replace.tick`. |
-| `on_nth_tick(defense.UPKEEP_TICKS)` | The defense upkeep (ammo, `kit`, `storm`). |
-| `on_nth_tick(120)` | Checks for engineers without a valid entity, respawns them, emits `engineer_respawned`. |
+| `on_tick` | `jobs.tick`, `gui.tick`, `director.tick`, `compat.tick`, `base_supply.tick`, in that order, then the periodic jobs below: `events_ticks.SLOTS`, each run when `(tick + offset) % period == 0`; the offsets (0, 10, 20, 5) put them on different residues mod 30, so no tick runs two (`CASE=slots` in `test defense`). |
+| slot 30 (offset 0) | `chart.tick`, `corpse.tick`, `tasks.tick`, then `autopilot.tick` (autonomous work when appropriate). |
+| slot 90 (offset 10) | `memory.tick`, `replace.tick`. |
+| slot `defense.UPKEEP_TICKS` (150, offset 5) | The defense upkeep (ammo, `kit`, `storm`). |
+| slot 120 (offset 20) | Checks for engineers without a valid entity, respawns them, emits `engineer_respawned`. |
 | `on_script_path_request_finished` | `jobs.path_finished`. |
 | `on_object_destroyed` | `memory.destroyed` (a remembered chest or vehicle). |
 | `on_tower_mined_plant` / `on_tower_planted_seed` | `farm.tower_mined` / `farm.tower_planted`: a farm's harvest and seeds. |

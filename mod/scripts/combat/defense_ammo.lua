@@ -11,7 +11,7 @@ local M = require("scripts.combat.defense_shared")
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
 -- Artillery: shells are one to a stack, so a handful.
 local SHELL_LOW, SHELL_FILL = 1, 5
-local UPKEEP_TICKS = 150 -- (not 120: control.lua's respawn check holds that on_nth_tick)
+local UPKEEP_TICKS = 150 -- (not 120: the respawn check runs on that period; events_ticks gives each period its own slot)
 local ATTACK_TOLD = 30 * 60      -- at most one base_attacked event per engineer in this long
 local SHORT_TOLD = 5 * 60 * 60   -- and one ammo-short event
 local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 24, 40

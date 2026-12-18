@@ -50,6 +50,14 @@ pub async fn run() -> R<()> {
             };
             session.server(o, perf).await?;
         }
+        // (events_combat's damage scope: an impact on something that is no engineer's force's does no defense work.)
+        if wanted("damagescope") {
+            session.server(StartOptions::port(34478), damage_scope).await?;
+        }
+        // (events_ticks' slots: cheap, a few hundred ticks of game time.)
+        if wanted("slots") {
+            session.server(StartOptions::port(34477), slots).await?;
+        }
         if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "perfchart")) {
             let o = if std::env::var_os("FACTORIO_MODS").is_some() {
                 super::combat_dump::combat_options("nauvis", 34476)?
@@ -7307,5 +7315,119 @@ async fn perfchart(server: &Server) -> R<()> {
             );
         }
     }
+    Ok(())
+}
+
+/// The periodic jobs (events_ticks.SLOTS) keep their periods and never share a tick: the old `on_nth_tick` schedule put 30, 90, 120 and 150
+/// together every 1800 ticks (4 jobs on one tick); with offsets no tick runs more than one. Counted through the real on_tick handler:
+/// each slot's `run` is wrapped, then 3600 ticks run (`CASE=slots`).
+async fn slots(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    let mut feed = Feed::new(server.game("defense-slots"));
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    let setup = server
+        .mod_lua_json(
+            "local T = mod('events_ticks') storage.slot_log = {per_tick = {}, runs = {}} local periods = {} \
+             for i, slot in ipairs(T.SLOTS) do periods[#periods + 1] = slot.period storage.slot_log.runs[i] = 0 local run = slot.run \
+             slot.run = function() local l = storage.slot_log l.runs[i] = l.runs[i] + 1 l.per_tick[game.tick] = (l.per_tick[game.tick] or 0) + 1 run() end end \
+             storage.slot_log.start = game.tick rcon.print(helpers.table_to_json({periods = periods, start = game.tick}))",
+        )
+        .await?;
+    println!("slots: {setup}");
+    let start = number(&server.lua("rcon.print(game.tick)").await?);
+    server.lua("game.speed=100 rcon.print(1)").await?;
+    let mut now = start;
+    while now < start + 3600.0 {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        now = number(&server.lua("rcon.print(game.tick)").await?);
+    }
+    let r = server
+        .mod_lua_json(
+            "local l = storage.slot_log local most = 0 for _, n in pairs(l.per_tick) do most = math.max(most, n) end \
+             rcon.print(helpers.table_to_json({runs = l.runs, most_in_a_tick = most, ticks = game.tick - l.start, \
+             old_most = (function() local m = 0 for t = 1, 3600 do local n = 0 for _, p in ipairs({30, 90, 120, 150}) do if t % p == 0 then n = n + 1 end end m = math.max(m, n) end return m end)()}))",
+        )
+        .await?;
+    println!("slots: {r}");
+    let ticks = r["ticks"].as_f64().unwrap_or(0.0);
+    check!("defense/slots", ticks >= 3600.0, "{r}");
+    check!("defense/slots", r["old_most"] == 4, "old schedule: {r}");
+    check!("defense/slots", r["most_in_a_tick"] == 1, "{r}");
+    // (Each job keeps its period: runs = ticks / period, give or take the run at the window's edge.)
+    for (i, p) in setup["periods"].as_array().unwrap().iter().enumerate() {
+        let p = p.as_f64().unwrap_or(1.0);
+        let n = r["runs"][i].as_f64().unwrap_or(-1.0);
+        check!(
+            "defense/slots",
+            (n - (ticks / p).floor()).abs() <= 1.0,
+            "period {p}: {n} runs in {ticks} ticks: {r}"
+        );
+    }
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// `on_entity_damaged` leaves at once for a thing of a force no engineer belongs to (a tree a car runs over, a biter under fire): no
+/// `defense.vehicle_hit`, `real_attack` or `note_attack` call for it; hits on our own things still reach them: a vehicle the engineer
+/// drives hitting a wall remembers it for repair, and a biter biting a wall is noted (`CASE=damagescope`).
+async fn damage_scope(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    let mut feed = Feed::new(server.game("defense-damagescope"));
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    server
+        .mod_lua(
+            "local D = mod('defense') storage.dscope = {vehicle_hit = 0, real_attack = 0, note_attack = 0} \
+             for name in pairs(storage.dscope) do local f = D[name] D[name] = function(...) storage.dscope[name] = storage.dscope[name] + 1 return f(...) end end rcon.print(1)",
+        )
+        .await?;
+    let read = || async {
+        server
+            .mod_lua_json("rcon.print(helpers.table_to_json(storage.dscope))")
+            .await
+    };
+    let setup = "local s = game.surfaces[1] local e = storage.engineers[0].entity e.teleport({0, 0}) \
+                 for _, u in pairs(s.find_entities_filtered{area = {{10, 10}, {60, 60}}}) do u.destroy() end \
+                 local car = s.create_entity{name = 'car', position = {30, 20}, force = 'player'} ";
+    // A tree hit by a car nobody drives, a biter hit by the same car, and a neutral thing hit by the engineer's car: no defense work.
+    server
+        .mod_lua(&format!(
+            "{setup} local tree = s.create_entity{{name = 'tree-01', position = {{34, 20}}}} tree.damage(5, 'neutral', 'impact', car) \
+             local biter = s.create_entity{{name = 'small-biter', position = {{36, 24}}, force = 'enemy'}} biter.damage(1, 'neutral', 'impact', car) \
+             car.set_driver(e) tree.damage(5, 'neutral', 'impact', car) rcon.print(1)"
+        ))
+        .await?;
+    let none = read().await?;
+    println!("damagescope: neutral and enemy impacts: {none}");
+    check!(
+        "defense/damagescope",
+        none == json!({"vehicle_hit": 0, "real_attack": 0, "note_attack": 0}),
+        "{none}"
+    );
+    // The engineer's car hits a wall of its force: remembered for repair. A biter biting the wall: noted.
+    let hit = server
+        .mod_lua_json(
+            "local s = game.surfaces[1] local rec = storage.engineers[0] local e = rec.entity \
+             local car = s.find_entities_filtered{name = 'car', position = {30, 20}, radius = 3}[1] \
+             local wall = s.create_entity{name = 'stone-wall', position = {26, 20}, force = 'player'} \
+             wall.damage(5, 'neutral', 'impact', car) local d = rec.defense or {} \
+             local biter = s.create_entity{name = 'small-biter', position = {27, 20}, force = 'enemy'} wall.damage(5, 'enemy', 'physical', biter) \
+             rcon.print(helpers.table_to_json({repair = d.repairs and d.repairs[wall.unit_number] ~= nil, counts = storage.dscope}))",
+        )
+        .await?;
+    println!("damagescope: own things: {hit}");
+    check!("defense/damagescope", hit["repair"] == true, "{hit}");
+    check!(
+        "defense/damagescope",
+        hit["counts"]["vehicle_hit"].as_i64().unwrap_or(0) >= 1
+            && hit["counts"]["real_attack"].as_i64().unwrap_or(0) >= 1
+            && hit["counts"]["note_attack"].as_i64().unwrap_or(0) >= 1,
+        "{hit}"
+    );
     Ok(())
 }

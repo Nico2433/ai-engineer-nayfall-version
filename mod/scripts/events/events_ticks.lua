@@ -16,34 +16,48 @@ local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local replace = require("scripts.auto.replace")
 
+local M = {}
+
+-- The periodic jobs, each run by on_tick when (tick + offset) % period == 0. `script.on_nth_tick` fires every job at tick % period == 0,
+-- so the 30, 90, 120 and 150 jobs all landed on one tick every 1800 ticks; the offsets put them on different residues mod 30
+-- (0, 20, 10, 25), so no two ever share a tick. Each keeps its own period. Slots depend on the tick only (the same on every peer, after a load).
+local function keep_busy() -- (the corpse first, then the task queue, then keep-busy's build order)
+  chart.tick()
+  corpse.tick()
+  tasks.tick()
+  autopilot.tick()
+end
+local function upkeep()
+  defense.tick()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.entity and rec.entity.valid then storm.tick(rec, rec.entity) end
+  end
+end
+-- A dead engineer comes back at the starting area once its owner is online. The tasks view is redrawn too (the current job and
+-- goals change without the queue changing), each engineer's, for its owner and its guests, even with the owner offline.
+local function respawn()
+  for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
+  engineer.respawn_dead(game.get_player)
+end
+M.SLOTS = {
+  {period = 30, offset = 0, run = keep_busy},
+  {period = 90, offset = 10, run = function() memory.tick() replace.tick() end},
+  {period = 120, offset = 20, run = respawn},
+  {period = defense.UPKEEP_TICKS, offset = 5, run = upkeep},
+}
+
+function M.due(tick, slot) return (tick + slot.offset) % slot.period == 0 end
+
 script.on_event(defines.events.on_tick, function(event)
   jobs.tick(event)
   gui.tick()
   director.tick(event)
   compat.tick()
   base_supply.tick()
-end)
-script.on_nth_tick(90, function() memory.tick() replace.tick() end)
--- Keep-busy's build order picks the next job when the engineer is free.
--- The corpse comes first (an engineer that just respawned goes back for its things when that's safe), then
--- the task queue, then keep-busy's build order.
-script.on_nth_tick(30, function(event)
-  chart.tick()
-  corpse.tick()
-  tasks.tick()
-  autopilot.tick(event)
-end)
-script.on_nth_tick(defense.UPKEEP_TICKS, function()
-  defense.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
-    if rec.entity and rec.entity.valid then storm.tick(rec, rec.entity) end
+  for _, slot in ipairs(M.SLOTS) do
+    if M.due(event.tick, slot) then slot.run() end
   end
 end)
--- A dead engineer comes back at the starting area once its owner is online. The tasks view is redrawn
--- too (the current job and goals change without the queue changing).
-script.on_nth_tick(120, function()
-  -- (Each engineer's view, for its owner and its guests, even with the owner offline.)
-  for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
-  engineer.respawn_dead(game.get_player)
-end)
+
+return M
