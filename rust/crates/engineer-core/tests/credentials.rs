@@ -242,10 +242,10 @@ fn write_private_writes_everything_and_tells_not_replaced_from_replaced_but_mayb
 #[ignore = "probe for rust/tools/winvm.sh; writes credentials.json under AI_ENGINEER_HOME"]
 fn probe_writes_credentials_json_under_ai_engineer_home() {
     let options = engineer_core::config::ConfigOptions::default();
-    let creds = options.credentials();
+    let creds = options.credentials().unwrap();
     creds.put_file("probe", "aie-test-not-a-key").unwrap();
     println!("wrote {}", creds.file.display());
-    let config = options.config_file(true);
+    let config = options.config_file(true).unwrap();
     write_private(&config, "{}", &WriteOptions::default()).unwrap();
     println!("wrote {}", config.display());
 }
