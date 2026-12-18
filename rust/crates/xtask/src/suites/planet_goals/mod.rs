@@ -12,7 +12,7 @@ use crate::planets::{self, World};
 use crate::server::Server;
 use crate::{R, planets::start_planet};
 use cases::{Got, Run};
-use engineer_core::js;
+use engineer_core::wire;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -32,7 +32,7 @@ fn s(v: &Value) -> String {
     match v {
         Value::String(t) => t.clone(),
         Value::Null => "undefined".into(),
-        other => js::stringify(other),
+        other => wire::stringify(other),
     }
 }
 
@@ -325,7 +325,7 @@ async fn run_case(
         if mats.is_null() {
             "[]".into()
         } else {
-            js::stringify(mats)
+            wire::stringify(mats)
         }
     );
     let mk = lua_json(
@@ -386,7 +386,7 @@ async fn run_case(
     println!(
         "  goal {item} {}/min: {}",
         run.per_minute,
-        js::stringify(&g)
+        wire::stringify(&g)
     );
     let id = g["id"].clone();
     let has_id = truthy(&id);
@@ -405,10 +405,10 @@ async fn run_case(
             println!("    task: {}", s(t));
         }
         if truthy(&full["plan"]) {
-            println!("    plan: {}", cut(&js::stringify(&full["plan"]), 1500));
+            println!("    plan: {}", cut(&wire::stringify(&full["plan"]), 1500));
         }
     }
-    let created_codes = codes(&js::stringify(&g))?;
+    let created_codes = codes(&wire::stringify(&g))?;
     let created = if created_codes.is_empty() {
         s(&g["status"])
     } else {
@@ -422,7 +422,7 @@ async fn run_case(
     let goal_id = if id.is_null() {
         "\"\"".to_string()
     } else {
-        js::stringify(&id)
+        wire::stringify(&id)
     };
     let produced = modlua("")
         + &format!(
@@ -494,7 +494,7 @@ async fn run_case(
             if it["kind"] == "job_failed" {
                 let why = &it["data"]["reason"];
                 let why = if why.is_null() {
-                    js::stringify(&it["data"])
+                    wire::stringify(&it["data"])
                 } else {
                     s(why)
                 };
@@ -686,7 +686,7 @@ async fn run_case(
         verdict = ensure("planet-goals/verdict", true, &run.why).err();
     }
     if truthy(&probe) {
-        println!("  probe: {}", js::stringify(&probe));
+        println!("  probe: {}", wire::stringify(&probe));
     }
     match &verdict {
         Some(v) => println!("  FAILED ({}): {v}", run.why),

@@ -1,4 +1,4 @@
-//! Installing the Factorio mod this app version ships with (port of the former scripts/install-mod.ts + package-mod.ts). The zip is built
+//! Installing the Factorio mod this app version ships with . The zip is built
 //! by build.rs and embedded; installing removes older copies of the mod only, writes the zip atomically and enables it in
 //! mod-list.json. Other mods are never touched.
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ pub const MOD_NAME: &str = "ai-engineer-nayfall";
 /// The original mod's name: never ours to remove, only to disable (the two can't run together: info.json says `! ai-engineer`).
 pub const ORIGINAL_NAME: &str = "ai-engineer";
 
-/// The mod zip for this app's version: top folder `ai-engineer-nayfall_<version>/`, same contents as the former scripts/package-mod.ts.
+/// The mod zip for this app's version: top folder `ai-engineer-nayfall_<version>/`.
 pub const MOD_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ai-engineer-nayfall.zip"));
 
 /// The zip's file name, `ai-engineer-nayfall_<version>.zip`.

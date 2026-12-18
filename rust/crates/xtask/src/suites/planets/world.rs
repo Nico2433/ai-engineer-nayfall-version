@@ -4,7 +4,7 @@ use crate::case::falsy;
 use crate::planets::World;
 use crate::suites::util::{list, tpl, und};
 use crate::{R, check, check_eq, check_match};
-use engineer_core::js;
+use engineer_core::wire;
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -132,8 +132,8 @@ pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(Stri
         check_eq!(case, a["status"], b["status"], "the same status when asked twice");
         check_eq!(case, after_mining["brief"], a["brief"], "the same brief after mining {mined} near home");
         check_eq!(case, moved["brief"], a["brief"], "the same brief with home moved");
-        check!(case, !brief.is_empty() && js::len(brief) <= BRIEF_MAX, "brief within {BRIEF_MAX} ({})", js::len(brief));
-        check!(case, !status.is_empty() && js::len(status) <= STATUS_MAX, "status within {STATUS_MAX} ({})", js::len(status));
+        check!(case, !brief.is_empty() && wire::len(brief) <= BRIEF_MAX, "brief within {BRIEF_MAX} ({})", wire::len(brief));
+        check!(case, !status.is_empty() && wire::len(status) <= STATUS_MAX, "status within {STATUS_MAX} ({})", wire::len(status));
         check_eq!(case, p["planet"], json!(planet_of(name)), "the engineer's planet");
         for (t, fl) in &static_tiles {
             check_eq!(case, tile_fluid[t], *fl, "static: {t} gives {fl}");
@@ -191,7 +191,7 @@ pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(Stri
         match name {
             "nauvis" => {
                 check!(case, static_fluids.contains(&json!("water")) && near_fluids.contains(&json!("water")), "water");
-                check!(case, js::len(brief) <= 160, "a short brief on Nauvis ({})", js::len(brief));
+                check!(case, wire::len(brief) <= 160, "a short brief on Nauvis ({})", wire::len(brief));
                 check!(case, wood.is_some(), "wood among the fuels");
                 check_eq!(case, imports, Vec::<Value>::new(), "nothing to import on Nauvis");
             }
@@ -270,10 +270,10 @@ pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(Stri
     }
     verdict?;
     let brief = a["brief"].as_str().unwrap_or("").to_string();
-    println!("  brief ({}): {brief}", js::len(&brief));
+    println!("  brief ({}): {brief}", wire::len(&brief));
     println!(
         "  status ({}): {}",
-        js::len(a["status"].as_str().unwrap_or("")),
+        wire::len(a["status"].as_str().unwrap_or("")),
         a["status"].as_str().unwrap_or("")
     );
     Ok((

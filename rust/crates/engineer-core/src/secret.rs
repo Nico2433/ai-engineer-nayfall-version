@@ -27,6 +27,14 @@ impl Secret {
     }
 }
 
+/// Read-only access as `&str` (`opt.as_deref()`, `len()`): reading is deliberate, printing is what is redacted.
+impl std::ops::Deref for Secret {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
 impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(PLACEHOLDER)

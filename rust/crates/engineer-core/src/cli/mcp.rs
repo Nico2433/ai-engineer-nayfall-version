@@ -3,7 +3,8 @@
 //! run's bearer token, and it exists only while the run's future is being driven (when the run ends the port closes and
 //! the token is worthless). Nothing is ever written into a CLI's own settings: each run is handed its address and token
 //! through flags and environment (see backends.rs).
-use crate::js;
+use crate::secret::Secret;
+use crate::wire;
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
@@ -52,7 +53,7 @@ pub struct McpServer {
     listener: TcpListener,
     pub port: u16,
     /// The bearer token of this run (64 hex characters).
-    pub token: String,
+    pub token: Secret,
     /// The whole of one request (head and body) must arrive within this long.
     pub deadline: Duration,
     /// Connections served at once; more wait to be accepted.
@@ -99,7 +100,7 @@ impl Reply {
         Reply {
             status,
             headers: vec![("content-type", "application/json")],
-            body: Some(js::stringify(v)),
+            body: Some(wire::stringify(v)),
         }
     }
 }
@@ -214,7 +215,7 @@ impl McpServer {
         Ok(McpServer {
             listener,
             port,
-            token,
+            token: Secret::new(token),
             deadline: REQUEST_DEADLINE,
             max_connections: MAX_CONNECTIONS,
         })
@@ -282,7 +283,7 @@ impl McpServer {
         let token = request
             .header("authorization")
             .and_then(|v| v.strip_prefix("Bearer "));
-        if !token.is_some_and(|t| same(t, &self.token)) {
+        if !token.is_some_and(|t| same(t, self.token.expose())) {
             return Err(Reply::plain(
                 401,
                 vec![("www-authenticate", "Bearer")],
@@ -300,7 +301,7 @@ impl McpServer {
     }
 
     async fn handle(&self, request: Request, tools: &dyn Tools) -> Reply {
-        let Ok(body) = js::parse(&String::from_utf8_lossy(&request.body)) else {
+        let Ok(body) = wire::parse(&String::from_utf8_lossy(&request.body)) else {
             return Reply::json(
                 400,
                 &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}}),
@@ -376,7 +377,10 @@ async fn answer(tools: &dyn Tools, message: &Value) -> Option<Value> {
                 .as_str()
                 .filter(|n| tools.tools().iter().any(|t| t["name"] == *n));
             let Some(known) = known else {
-                return fail(-32602, &format!("Unknown tool {}", js::display(Some(name))));
+                return fail(
+                    -32602,
+                    &format!("Unknown tool {}", wire::display(Some(name))),
+                );
             };
             if !args.is_object() {
                 return fail(-32602, "Arguments must be an object");

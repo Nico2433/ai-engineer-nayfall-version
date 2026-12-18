@@ -284,7 +284,7 @@ pub fn adopt_legacy(
     }
     let recorded = std::fs::read_to_string(&state)
         .ok()
-        .and_then(|t| engineer_core::js::parse(&t).ok())
+        .and_then(|t| engineer_core::wire::parse(&t).ok())
         .and_then(|v| v["owner"].as_i64());
     match recorded {
         None => {
@@ -1330,7 +1330,7 @@ impl Supervisor {
         if let Some(v) = payload.remove("active") {
             payload.insert("default".into(), v);
         }
-        let key = engineer_core::js::stringify(&Value::Object(payload.clone()));
+        let key = engineer_core::wire::stringify(&Value::Object(payload.clone()));
         if key != *self.published.borrow() || !roster.models_known || ack.is_some() {
             let shown: Vec<String> = payload
                 .get("catalog")

@@ -6,7 +6,7 @@ use crate::game::Game;
 use crate::planets::World;
 use crate::suites::util::{list, und};
 use crate::{R, check, check_eq, check_match};
-use engineer_core::js;
+use engineer_core::wire;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::time::sleep;
@@ -767,8 +767,8 @@ pub(super) async fn check_planting(name: &str, w: &World<'_>, before: &Value) ->
             check!(case, at("Research by doing: ") >= 0 && at("Research by doing: ") < at("Planting: "), "research by doing kept, before planting ({s})");
         }
         check!(case, at("Fuels: ") >= 0 && at("Fuels: ") < at("Planting: "), "planting after fuels ({s})");
-        check!(case, js::len(&clause(s)) <= 340, "the clause within 340 ({})", js::len(&clause(s)));
-        check!(case, js::len(s) <= 600, "status within 600");
+        check!(case, wire::len(&clause(s)) <= 340, "the clause within 340 ({})", wire::len(&clause(s)));
+        check!(case, wire::len(s) <= 600, "status within 600");
         let (t0, t1) = (&lst[0]["tower"], &later[0]["tower"]);
         check_eq!(case, t0["unlocked"], json!(false), "{} locked at the start ({t0})", t0["item"]);
         if falsy(&t0["supplied"]) {

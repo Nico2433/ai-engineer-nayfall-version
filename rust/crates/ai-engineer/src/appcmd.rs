@@ -520,7 +520,11 @@ pub async fn pair(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> Out
     let Some(r) = &config.rcon else {
         return fail("No RCON settings. Run --setup.");
     };
-    let mut rcon = Rcon::new(RconOptions::new(&r.host, r.port as u16, &r.password));
+    let mut rcon = Rcon::new(RconOptions::new(
+        &r.host,
+        r.port as u16,
+        r.password.expose(),
+    ));
     if let Err(e) = rcon.connect().await {
         return fail(format!("RCON: {e}"));
     }

@@ -1,6 +1,7 @@
 //! Credentials (API keys and the RCON password) kept out of config.json: in the OS credential store, else an
-//! environment variable, else a private credentials.json (owner-only on Unix, not encrypted). Port of
-//! app/src/credentials.ts. Nothing here ever logs or returns a value in an error.
+//! environment variable, else a private credentials.json (owner-only, not encrypted). Nothing here ever logs or returns a
+//! value in an error.
+use crate::secret::Secret;
 use crate::store::SecretStore;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -56,8 +57,17 @@ pub const SERVICE: &str = "ai-engineer";
 pub const STORE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The environment the credentials module reads (the real one, or a test's own).
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default)]
 pub struct Env(pub HashMap<String, String>);
+
+/// The names only: the environment holds every secret variable.
+impl std::fmt::Debug for Env {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut names: Vec<&String> = self.0.keys().collect();
+        names.sort();
+        f.debug_struct("Env").field("names", &names).finish()
+    }
+}
 
 impl Env {
     pub fn process() -> Env {
@@ -116,7 +126,7 @@ pub fn write_private(path: &Path, text: &str, options: &WriteOptions) -> Result<
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Resolved {
-    pub value: Option<String>,
+    pub value: Option<Secret>,
     pub from: Option<From>,
     /// Why the OS store couldn't be read.
     pub store_error: Option<String>,
@@ -237,7 +247,7 @@ impl Credentials {
                 };
             }
             return Resolved {
-                value: Some(stored),
+                value: Some(Secret::new(stored)),
                 from: Some(From::Store),
                 file_error,
                 ..Default::default()
@@ -254,7 +264,7 @@ impl Credentials {
         }
         if let Some(f) = file.filter(|f| !f.is_empty()) {
             return Resolved {
-                value: Some(f),
+                value: Some(Secret::new(f)),
                 from: Some(From::File),
                 store_error,
                 ..Default::default()
@@ -267,11 +277,11 @@ impl Credentials {
         }
     }
 
-    pub fn from_env(&self, slot: Slot) -> Option<String> {
+    pub fn from_env(&self, slot: Slot) -> Option<Secret> {
         self.env
             .get(slot.env_var())
             .filter(|v| !v.is_empty())
-            .map(String::from)
+            .map(Secret::from)
     }
 
     /// Stores a value under a name (a fresh generation, or the same value again) and reads it back.

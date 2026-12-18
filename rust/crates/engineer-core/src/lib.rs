@@ -14,7 +14,6 @@ pub mod http;
 pub mod inference;
 pub mod instance;
 pub mod integration;
-pub mod js;
 #[cfg(any(test, feature = "testing"))]
 mod memstore;
 pub mod modinstall;
@@ -37,6 +36,7 @@ pub mod updater_fs;
 pub mod updates;
 #[cfg(windows)]
 mod winacl;
+pub mod wire;
 pub mod zipwrite;
 
 /// Crate version, shared by both front ends.

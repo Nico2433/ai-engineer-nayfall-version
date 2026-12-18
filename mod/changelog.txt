@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.78
+Date: 18. 12. 2026
+  Changes:
+    - App: credentials are `Secret` values that print as `<secret>` in any `{:?}`/`{}`; the app log scrubs bearer values and key shapes; credentials.json, the log and the conversation files are owner-only on Windows too (a protected DACL), and every file the app writes is replaced whole under an unpredictable temporary name.
+    - Fixed (app): a missing home folder is an error, not "." (config and credentials no longer land in the working folder); Windows asks USERPROFILE before HOME; AI_ENGINEER_HOME must be a full path to a real folder of the user's.
+    - Fixed (app): a config.ini that couldn't be written is reported (no "Done", the generated RCON password is not kept) and its backup is owner-only; an RCON server announcing a frame over 16 MiB or under 10 bytes is disconnected instead of buffered; a crashed mod installer no longer blocks the mods folder for ten minutes on Windows.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.77
 Date: 18. 12. 2026
   Changes:

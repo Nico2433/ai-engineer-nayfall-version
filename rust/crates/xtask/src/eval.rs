@@ -18,7 +18,7 @@ use crate::suites::util::tpl;
 use crate::{R, js_regex};
 use engineer_core::config::{ConfigError, ConfigOptions, LocalApi, load_config, redact_url};
 use engineer_core::credentials::Slot;
-use engineer_core::js;
+use engineer_core::wire;
 use serde_json::{Map, Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -511,7 +511,7 @@ pub fn load_local() -> R<Local> {
             context: l.context.unwrap_or_default(),
             think: l.think.unwrap_or_default(),
             chat_completions: l.local_api == LocalApi::ChatCompletions,
-            api_key: l.api_key.filter(|k| !k.is_empty()),
+            api_key: l.api_key.filter(|k| !k.is_empty()).map(|k| k.expose().to_string()),
         })
         .ok_or_else(|| {
             "eval:planets needs ~/.config/ai-engineer/config.json with provider \"local\" (run the app's setup first).".to_string()
@@ -644,7 +644,7 @@ pub async fn run(local: Local) -> R<()> {
         app_port_free().await?;
         for &scenario in &chosen {
             let result = one(session, scenario, &local, &caps, &binary, &run_dir).await?;
-            append(&results_file, &js::stringify(&result))?;
+            append(&results_file, &wire::stringify(&result))?;
             println!(
                 "  -> {} ({}; stopped: {}) [rust app]",
                 if result["success"] == true {
@@ -669,8 +669,8 @@ pub async fn run(local: Local) -> R<()> {
         redact_url(&local.url),
         local.context,
         if local.think { "on" } else { "off" },
-        js::num(caps.minutes),
-        js::num(caps.turns),
+        wire::num(caps.minutes),
+        wire::num(caps.turns),
         table(&results)
     );
     for r in &results {
@@ -710,7 +710,7 @@ pub async fn run(local: Local) -> R<()> {
 fn text(v: &Value) -> String {
     v.as_str()
         .map(String::from)
-        .unwrap_or_else(|| js::stringify(v))
+        .unwrap_or_else(|| wire::stringify(v))
 }
 
 fn append(path: &Path, line: &str) -> R<()> {
@@ -821,16 +821,16 @@ fn fill_gps(message: &str, setup: &Value, surface: &str) -> String {
         "{chest}",
         &format!(
             "[gps={},{},{surface}]",
-            js::stringify(&setup["cx"]),
-            js::stringify(&setup["cy"])
+            wire::stringify(&setup["cx"]),
+            wire::stringify(&setup["cy"])
         ),
     );
     message.replace(
         "{gps}",
         &format!(
             "[gps={},{},{surface}]",
-            js::stringify(&setup["x"]),
-            js::stringify(&setup["y"])
+            wire::stringify(&setup["x"]),
+            wire::stringify(&setup["y"])
         ),
     )
 }
@@ -915,7 +915,7 @@ fn result_line(
         format!(
             "{}: {}",
             c.name,
-            js::slice(c.error.as_deref().unwrap_or(""), 0, Some(160))
+            wire::slice(c.error.as_deref().unwrap_or(""), 0, Some(160))
         )
     };
     let failed: Vec<&Call> = calls
@@ -948,7 +948,7 @@ fn result_line(
         "tool_bytes_per_request": [],
         "prompt_tokens_per_request": [],
         "real_seconds": seconds.round() as i64,
-        "game_minutes": js::num((p.ticks / 3600.0 * 10.0).round() / 10.0),
+        "game_minutes": wire::num((p.ticks / 3600.0 * 10.0).round() / 10.0),
     })
 }
 
@@ -974,7 +974,7 @@ fn from_app_log(output: &str) -> (Vec<String>, Vec<Call>) {
         } else if let Some(m) = tool.captures(&body) {
             calls.push(Call {
                 name: m[1].to_string(),
-                input: js::parse(&m[2]).unwrap_or_else(|_| json!(&m[2])),
+                input: wire::parse(&m[2]).unwrap_or_else(|_| json!(&m[2])),
                 error: None,
             });
         } else if let (Some(m), Some(last)) = (failed.captures(&body), calls.last_mut()) {
@@ -985,7 +985,7 @@ fn from_app_log(output: &str) -> (Vec<String>, Vec<Call>) {
 }
 
 fn parse(text: &str) -> R<Value> {
-    js::parse(text).map_err(|e| format!("not JSON ({e}): {text}"))
+    wire::parse(text).map_err(|e| format!("not JSON ({e}): {text}"))
 }
 
 /// The scenario's success, read from the game (and, for "ask the owner" ones, the replies and calls).
@@ -993,7 +993,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
     let (replies, calls) = from_app_log(output);
     let mentions = |re: &regex::Regex| replies.iter().any(|r| re.is_match(r));
     let mined =
-        |re: &regex::Regex, c: &Call| c.name == "mine" && re.is_match(&js::stringify(&c.input));
+        |re: &regex::Regex, c: &Call| c.name == "mine" && re.is_match(&wire::stringify(&c.input));
     Ok(match id {
         "nauvis-iron" => has_items(world, "iron-plate", 10.0).await?,
         "lignumis-bricks" => has_items(world, "stone-brick", 10.0).await?,
@@ -1150,7 +1150,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
                     "{}; goals: {}, machine crafts: {}",
                     first_input(setup),
                     if status.is_empty() { "none" } else { &status },
-                    js::num(crafts)
+                    wire::num(crafts)
                 ),
             )
         }
@@ -1246,7 +1246,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
                     if r["chest"] == true { "" } else { " gone" },
                     r["peat"],
                     r["stone"],
-                    js::num(gained)
+                    wire::num(gained)
                 ),
             )
         }
@@ -1413,7 +1413,7 @@ fn write_config(home: &Path, local: &Local, port: u16, password: &str, app_id: &
     }
     options
         .open(&path)
-        .and_then(|mut f| f.write_all(js::stringify(&config).as_bytes()))
+        .and_then(|mut f| f.write_all(wire::stringify(&config).as_bytes()))
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -1504,7 +1504,7 @@ impl App<'_> {
                 }
                 if scenario.milestone {
                     world
-                        .lua(&format!("game.speed={}", js::num(self.caps.speed)))
+                        .lua(&format!("game.speed={}", wire::num(self.caps.speed)))
                         .await?;
                 }
                 let minutes = self.caps.minutes.max(scenario.minutes);
@@ -1739,7 +1739,7 @@ mod tests {
 
     #[test]
     fn gps_is_filled_with_numbers_as_javascript_prints_them() {
-        let setup = js::parse(r#"{"x":2.5,"y":40.0}"#).unwrap();
+        let setup = wire::parse(r#"{"x":2.5,"y":40.0}"#).unwrap();
         assert_eq!(
             fill_gps("tower at {gps}", &setup, "lignumis"),
             "tower at [gps=2.5,40,lignumis]"
@@ -1755,7 +1755,7 @@ mod tests {
             output: format!("{LOG}  turn took 3s, 2s of it waiting for the model\n"),
             ticks: 7200.0,
         };
-        let line = js::stringify(&result_line(
+        let line = wire::stringify(&result_line(
             iso(1_700_000_000_123),
             "lignumis-wood-farm",
             "lignumis",

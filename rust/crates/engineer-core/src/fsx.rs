@@ -348,3 +348,83 @@ pub fn verify_private_dir(p: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("aie-fsx-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn names(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_written_file_replaces_the_old_one_whole_and_leaves_no_temporary_file() {
+        let d = temp();
+        let f = d.join("a.txt");
+        write_atomic(&f, b"one", Mode::Private).unwrap();
+        write_atomic(&f, b"two", Mode::Private).unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"two");
+        assert_eq!(names(&d), vec!["a.txt"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn modes_are_owner_only_exec_default_or_the_replaced_files_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let d = temp();
+        write_atomic(&d.join("p"), b"x", Mode::Private).unwrap();
+        write_atomic(&d.join("x"), b"x", Mode::PrivateExec).unwrap();
+        assert_eq!(mode(&d.join("p")), 0o600);
+        assert_eq!(mode(&d.join("x")), 0o700);
+        let old = d.join("k");
+        std::fs::write(&old, "old").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic(&old, b"new", Mode::Keep).unwrap();
+        assert_eq!(
+            (mode(&old), std::fs::read(&old).unwrap()),
+            (0o640, b"new".to_vec())
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_where_the_temporary_file_would_go_is_never_followed_and_a_failed_rename_cleans_up() {
+        let d = temp();
+        let f = d.join("a.txt");
+        let hooks = Hooks {
+            rename: Some(|_, _| Err(std::io::Error::other("no"))),
+            ..Default::default()
+        };
+        let err = write_atomic_with(&f, b"x", Mode::Private, &hooks).unwrap_err();
+        assert!(!err.renamed);
+        assert!(names(&d).is_empty(), "{:?}", names(&d));
+        let target = d.join("victim");
+        std::fs::write(&target, "keep").unwrap();
+        let link = d.join("l");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(create_new(&link, Mode::Private).is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn this_process_is_alive_and_an_impossible_pid_is_not() {
+        assert!(pid_alive(std::process::id()));
+        #[cfg(unix)]
+        assert!(!pid_alive(0));
+    }
+}

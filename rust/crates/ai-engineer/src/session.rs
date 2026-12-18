@@ -245,7 +245,11 @@ async fn connect(config: &Config) -> Result<Rcon, String> {
     let mut warned = false;
     emit(Event::Connecting);
     loop {
-        let mut rcon = Rcon::new(RconOptions::new(&r.host, r.port as u16, &r.password));
+        let mut rcon = Rcon::new(RconOptions::new(
+            &r.host,
+            r.port as u16,
+            r.password.expose(),
+        ));
         match rcon.connect().await {
             Ok(()) => {
                 log(&format!("Connected to Factorio at {}:{}", r.host, r.port));

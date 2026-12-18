@@ -1,5 +1,6 @@
-//! JavaScript semantics the TS app's wire bytes depend on: UTF-16 string lengths and slices, `JSON.stringify` /
-//! `JSON.parse` number formatting, and the 16-hex-digit digests.
+//! The formats the conversation files, the model requests and the mod's messages are written in: JavaScript-style UTF-16
+//! string lengths and slices, `JSON.stringify` / `JSON.parse` number formatting, and the 16-hex-digit digests. Files and
+//! requests written by earlier versions of the app load and compare byte for byte.
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 

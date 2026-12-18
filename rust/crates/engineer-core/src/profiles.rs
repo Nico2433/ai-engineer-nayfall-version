@@ -1,4 +1,4 @@
-//! The profile catalog helpers settings and setup need (port of the parts of app/src/profiles.ts that shape
+//! The profile catalog helpers settings and setup need (the parts that shape
 //! config.json): names, labels, materialising the blocks in use as stored profiles, and attach/detach of key bindings.
 use crate::config::*;
 use sha2::{Digest, Sha256};

@@ -357,7 +357,7 @@ fn factorios_own_rcon_settings_are_reused_before_asking() {
     let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
     let rcon = config.rcon.unwrap();
     assert_eq!(
-        (rcon.host.as_str(), rcon.port, rcon.password.as_str()),
+        (rcon.host.as_str(), rcon.port, rcon.password.expose()),
         ("127.0.0.1", 34000, "from-ini")
     );
     assert!(
@@ -389,7 +389,7 @@ fn turning_on_rcon_waits_for_factorio_to_close_backs_up_and_writes_a_loopback_so
     let text = std::fs::read_to_string(&ini).unwrap();
     assert!(
         text.contains("local-rcon-socket=127.0.0.1:27015")
-            && text.contains(&format!("local-rcon-password={}", rcon.password))
+            && text.contains(&format!("local-rcon-password={}", rcon.password.expose()))
     );
     assert_eq!(
         std::fs::read_to_string(fx.dir.join("config.ini.ai-engineer-backup")).unwrap(),
@@ -407,29 +407,59 @@ fn turning_on_rcon_waits_for_factorio_to_close_backs_up_and_writes_a_loopback_so
     );
 }
 
+#[cfg(unix)]
+fn mode_of(p: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+}
+
 #[test]
-fn an_openai_compatible_server_lists_sorted_models_and_takes_a_reasoning_effort() {
+#[cfg(unix)]
+fn the_ini_backup_is_owner_only_and_the_ini_keeps_its_own_mode() {
+    use std::os::unix::fs::PermissionsExt;
     let fx = Fx::new();
-    // provider 3, url Enter, key none, model 1 (sorted: gpt-a), context Enter, cheats Enter, effort high, humor, rcon.
-    let (mut h, script) = host(&["3", "", "", "1", "", "", "high", "", "", "", "pw"]);
-    let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
-    let openai = config.openai.unwrap();
-    assert_eq!(
-        (
-            openai.model.as_deref(),
-            openai.effort.as_deref(),
-            openai.url.as_deref()
-        ),
-        (Some("gpt-a"), Some("high"), Some(OPENAI_URL))
-    );
-    assert_eq!(config.active_profile.as_deref(), Some("openai-gpt-a"));
+    let ini = fx.dir.join("config.ini");
+    std::fs::write(&ini, "[other]\ncheck-updates=true\n").unwrap();
+    std::fs::set_permissions(&ini, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let rcon = RconSettings {
+        host: "127.0.0.1".into(),
+        port: 27015,
+        password: "pw-canary".into(),
+    };
+    let backup =
+        engineer_core::setup::enable_rcon_in_ini(&ini, "[other]\ncheck-updates=true\n", &rcon)
+            .unwrap();
+    assert_eq!(mode_of(std::path::Path::new(&backup)), 0o600);
+    assert_eq!(mode_of(&ini), 0o644);
     assert!(
-        script
-            .lock()
+        std::fs::read_to_string(&ini)
             .unwrap()
-            .said
-            .iter()
-            .any(|l| l == "  1. gpt-a")
+            .contains("local-rcon-password=pw-canary")
     );
-    assert_eq!(fx.disk_json()["profiles"][0]["effort"], "high");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_config_ini_that_cannot_be_written_is_an_error_and_leaves_the_ini_and_no_backup() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fx::new();
+    let folder = fx.dir.join("factorio");
+    std::fs::create_dir(&folder).unwrap();
+    let ini = folder.join("config.ini");
+    std::fs::write(&ini, "[other]\ncheck-updates=true\n").unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let rcon = RconSettings {
+        host: "127.0.0.1".into(),
+        port: 27015,
+        password: "pw".into(),
+    };
+    let result =
+        engineer_core::setup::enable_rcon_in_ini(&ini, "[other]\ncheck-updates=true\n", &rcon);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(result.is_err());
+    assert_eq!(
+        std::fs::read_to_string(&ini).unwrap(),
+        "[other]\ncheck-updates=true\n"
+    );
+    assert!(!folder.join("config.ini.ai-engineer-backup").exists());
 }

@@ -1,6 +1,6 @@
 //! The game's Tips and Tricks for a planet (the mod's `tips` op): parsing its reply and making the text fit a prompt
-//! (port of app/src/tips.ts; lengths are UTF-16 units like the TS `.length`).
-use crate::js;
+//! (lengths are UTF-16 units, `wire::len`).
+use crate::wire;
 use regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -44,13 +44,13 @@ fn img_name(value: &str) -> String {
 pub fn parse_tips(reply: &str) -> Result<Vec<Tip>, String> {
     let cut = reply.find('\n');
     let head = &reply[..cut.unwrap_or(reply.len())];
-    let header: Value = js::parse(head).map_err(|_| {
+    let header: Value = wire::parse(head).map_err(|_| {
         if reply.contains("Unknown command") {
             "The AI Engineer mod isn't enabled in this game".to_string()
         } else {
             format!(
                 "Unexpected reply from Factorio: {}",
-                js::slice(reply, 0, Some(200))
+                wire::slice(reply, 0, Some(200))
             )
         }
     })?;
@@ -178,14 +178,14 @@ pub fn clean_text(text: &str) -> String {
 
 /// Cut to `max` characters at a sentence end past half of it, else at a word, with an ellipsis.
 pub fn cap_text(text: &str, max: usize) -> String {
-    if js::len(text) <= max {
+    if wire::len(text) <= max {
         return text.to_string();
     }
     if max < 2 {
         return String::new();
     }
-    let head = js::slice(text, 0, Some(max as isize));
-    let at = |needle: &str| js::last_index_of(&head, needle);
+    let head = wire::slice(text, 0, Some(max as isize));
+    let at = |needle: &str| wire::last_index_of(&head, needle);
     let ends_dot = if head.ends_with('.') {
         max as isize - 1
     } else {
@@ -193,18 +193,18 @@ pub fn cap_text(text: &str, max: usize) -> String {
     };
     let sentence = at(". ").max(at("! ")).max(at("? ")).max(ends_dot);
     if (sentence + 1) as f64 >= max as f64 / 2.0 {
-        return js::slice(&head, 0, Some(sentence + 1));
+        return wire::slice(&head, 0, Some(sentence + 1));
     }
     let word = at(" ");
     if word > 0 {
-        format!("{}…", js::slice(&head, 0, Some(word)))
+        format!("{}…", wire::slice(&head, 0, Some(word)))
     } else {
-        format!("{}…", js::slice(&head, 0, Some(max as isize - 1)))
+        format!("{}…", wire::slice(&head, 0, Some(max as isize - 1)))
     }
 }
 
 fn size(t: &Tip) -> usize {
-    js::len(&t.title) + js::len(&t.text)
+    wire::len(&t.title) + wire::len(&t.text)
 }
 
 /// Cleaned, each tip within `tip_max` (a tip whose title alone leaves no room for text is dropped) and all within
@@ -217,9 +217,9 @@ pub fn fit_tips(tips: &[Tip], tip_max: usize, total_max: usize) -> Vec<Tip> {
             text: clean_text(&t.text),
             ..t.clone()
         })
-        .filter(|t| (!t.title.is_empty() || !t.text.is_empty()) && js::len(&t.title) < tip_max)
+        .filter(|t| (!t.title.is_empty() || !t.text.is_empty()) && wire::len(&t.title) < tip_max)
         .map(|t| Tip {
-            text: cap_text(&t.text, tip_max - js::len(&t.title)),
+            text: cap_text(&t.text, tip_max - wire::len(&t.title)),
             ..t
         })
         .collect();

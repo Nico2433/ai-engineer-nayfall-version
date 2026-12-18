@@ -229,7 +229,7 @@ fn key(
             };
             let change = if *verb == "set" {
                 match read_secret(&format!("{} key: ", slot_name(slot))) {
-                    Some(v) if !v.trim().is_empty() => Change::Value(v.trim().to_string()),
+                    Some(v) if !v.trim().is_empty() => Change::Value(v.trim().into()),
                     _ => return fail("No key was given; nothing changed."),
                 }
             } else {
@@ -274,7 +274,11 @@ async fn rcon_check(opts: &ConfigOptions) -> Out {
     let Some(r) = &config.rcon else {
         return fail("No RCON settings. Run --setup.");
     };
-    let mut rcon = Rcon::new(RconOptions::new(&r.host, r.port as u16, &r.password));
+    let mut rcon = Rcon::new(RconOptions::new(
+        &r.host,
+        r.port as u16,
+        r.password.expose(),
+    ));
     match rcon.connect().await {
         Ok(()) => ok(format!("RCON connected to {}:{}", r.host, r.port)),
         Err(e) => fail(format!("RCON: {e}")),

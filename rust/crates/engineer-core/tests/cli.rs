@@ -120,7 +120,7 @@ async fn with_server<F: std::future::Future<Output = ()>>(
     f: impl FnOnce(u16, String) -> F,
 ) {
     let server = McpServer::bind().await.unwrap();
-    let (port, token) = (server.port, server.token.clone());
+    let (port, token) = (server.port, server.token.expose().to_string());
     tokio::select! {
         _ = server.serve(game) => unreachable!(),
         _ = f(port, token) => {}
@@ -261,7 +261,7 @@ impl Tools for Failing {
 async fn mcp_a_failing_tool_is_an_error_result_not_a_crashed_server() {
     local(async {
         let server = McpServer::bind().await.unwrap();
-        let (port, token) = (server.port, server.token.clone());
+        let (port, token) = (server.port, server.token.expose().to_string());
         tokio::select! {
             _ = server.serve(&Failing) => unreachable!(),
             _ = async {
@@ -1899,7 +1899,7 @@ async fn mcp_host_origin_token_and_method_are_judged_before_the_body_is_read() {
     local(async {
         let game = Game::new();
         let server = McpServer::bind().await.unwrap();
-        let (port, token) = (server.port, server.token.clone());
+        let (port, token) = (server.port, server.token.expose().to_string());
         tokio::select! {
             _ = server.serve(&game) => unreachable!(),
             _ = async {
@@ -1927,7 +1927,7 @@ async fn mcp_serves_a_few_connections_at_once_and_a_request_has_one_whole_deadli
         let mut server = McpServer::bind().await.unwrap();
         server.max_connections = 2;
         server.deadline = Duration::from_millis(600);
-        let (port, token) = (server.port, server.token.clone());
+        let (port, token) = (server.port, server.token.expose().to_string());
         tokio::select! {
             _ = server.serve(&game) => unreachable!(),
             _ = async {

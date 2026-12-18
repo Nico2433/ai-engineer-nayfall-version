@@ -321,8 +321,8 @@ pub fn stop_pid(pid: u32, grace: Duration) {
 
 #[cfg(windows)]
 mod windows_job {
-    use super::job_windows::Job;
     use super::*;
+    use crate::cli::job_windows::Job;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,

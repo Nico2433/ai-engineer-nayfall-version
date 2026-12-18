@@ -2,7 +2,7 @@
 //! and, later, Anthropic itself. The decoder turns the event stream into the final message the SDK would have
 //! assembled; the agent only ever sees that message.
 use crate::api::{ApiError, MessagesApi, Signal};
-use crate::js;
+use crate::wire;
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
@@ -113,7 +113,7 @@ impl MessageBuilder {
                     let input = if raw.trim().is_empty() {
                         json!({})
                     } else {
-                        js::parse(&raw).map_err(|_| {
+                        wire::parse(&raw).map_err(|_| {
                             ApiError::Other("The model's tool call wasn't valid JSON".into())
                         })?
                     };
@@ -230,7 +230,7 @@ impl SseDecoder {
             if joined.trim() == "[DONE]" {
                 continue;
             }
-            out.push(js::parse(&joined).map_err(|e| format!("a stream event wasn't JSON ({e})")));
+            out.push(wire::parse(&joined).map_err(|e| format!("a stream event wasn't JSON ({e})")));
         }
         out
     }
@@ -324,7 +324,7 @@ impl AnthropicApi {
             .header("x-api-key", &self.api_key)
             .header("anthropic-version", API_VERSION)
             .timeout(self.timeout)
-            .body(js::stringify(body));
+            .body(wire::stringify(body));
         if !betas.is_empty() {
             req = req.header("anthropic-beta", betas.join(","));
         }
@@ -335,12 +335,12 @@ impl AnthropicApi {
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
-            let json: Option<Value> = js::parse(&text).ok();
+            let json: Option<Value> = wire::parse(&text).ok();
             let message = json
                 .as_ref()
                 .and_then(|j| j["error"]["message"].as_str())
                 .map(String::from)
-                .unwrap_or_else(|| js::slice(&text, 0, Some(300)));
+                .unwrap_or_else(|| wire::slice(&text, 0, Some(300)));
             let retry = matches!(status.as_u16(), 408 | 409 | 429) || status.as_u16() >= 500;
             return Err((ApiError::from_status(status.as_u16(), &message), retry));
         }
@@ -350,11 +350,11 @@ impl AnthropicApi {
                 .text()
                 .await
                 .map_err(|e| (ApiError::Connection(e.without_url().to_string()), false))?;
-            let message = js::parse(&text).map_err(|_| {
+            let message = wire::parse(&text).map_err(|_| {
                 (
                     ApiError::Other(format!(
                         "Unexpected reply from the model server: {}",
-                        js::slice(&text, 0, Some(200))
+                        wire::slice(&text, 0, Some(200))
                     )),
                     false,
                 )
@@ -365,7 +365,7 @@ impl AnthropicApi {
                 Err((
                     ApiError::Other(format!(
                         "Unexpected reply from the model server: {}",
-                        js::slice(&text, 0, Some(200))
+                        wire::slice(&text, 0, Some(200))
                     )),
                     false,
                 ))

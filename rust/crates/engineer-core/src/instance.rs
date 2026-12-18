@@ -1,7 +1,6 @@
-//! One copy of the app per computer (port of app/src/instance.ts): copies share one pairing, so both would answer
-//! every message. The running copy holds a local port and greets whoever connects; a second copy sees the greeting and
+//! One copy of the app per computer: copies share one pairing, so both would answer every message. The running copy holds a local port and greets whoever connects; a second copy sees the greeting and
 //! stops. The OS frees the port when the app exits, even after a crash, so there's no stale lock to clean up. The
-//! greeting is the same as the Bun app's, so either app detects the other.
+//! greeting is the one earlier versions send, so old and new copies detect each other.
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -156,7 +155,7 @@ pub fn request_stop(port: u16, token: &str) -> Result<bool, String> {
     if String::from_utf8_lossy(&buf[..n]).starts_with("stopping") {
         Ok(true)
     } else {
-        Err("The running copy didn't accept the request (it was started by another user, or by the Bun app).".into())
+        Err("The running copy didn't accept the request (it was started by another user).".into())
     }
 }
 

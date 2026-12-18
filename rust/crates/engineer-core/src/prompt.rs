@@ -1,6 +1,5 @@
-//! The engineer's prompt (port of the text builders in app/src/agent.ts). The fixed head of the system prompt is
-//! generated once from the TS app (now deleted; `prompts/head.txt` is the source), the planet packs are the TS app's
-//! Markdown files themselves, and `tests/prompt.rs` compares everything with what the TS builders print.
+//! The engineer's prompt. The fixed head of the system prompt is `prompts/head.txt`, the planet packs are Markdown files
+//! in `prompts/`, and `tests/prompt.rs` compares everything with the recorded text.
 use crate::tips::Tip;
 use regex::Regex;
 use std::collections::HashSet;
@@ -98,8 +97,7 @@ pub fn world_facts(
     facts
 }
 
-/// What decides the world notes besides the tips: they're fetched again only when this changes (the planet, the brief and the hidden tool ids,
-/// as the TS app's `worldKey`).
+/// What decides the world notes besides the tips: they're fetched again only when this changes (the planet, the brief and the hidden tool ids).
 pub fn world_key(facts: Option<&WorldFacts>) -> String {
     match facts {
         None => String::new(),

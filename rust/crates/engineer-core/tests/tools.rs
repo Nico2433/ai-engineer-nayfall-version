@@ -1,6 +1,6 @@
 //! Port of app/test/tools.test.ts (the catalog is the TS test catalog as dumped once; the fixture is frozen).
-use engineer_core::js;
 use engineer_core::tools::Catalog;
+use engineer_core::wire;
 use serde_json::{Value, json};
 
 pub fn defs() -> Vec<Value> {
@@ -30,8 +30,8 @@ fn reversed(v: &Value) -> Value {
 fn the_tools_sent_to_the_model_are_the_same_bytes_whatever_order_the_mods_json_keys_come_in() {
     let shuffled = Catalog::new(&defs().iter().map(reversed).collect::<Vec<_>>());
     assert_eq!(
-        js::stringify(&Value::Array(shuffled.claude_tools(false))),
-        js::stringify(&Value::Array(Catalog::new(&defs()).claude_tools(false)))
+        wire::stringify(&Value::Array(shuffled.claude_tools(false))),
+        wire::stringify(&Value::Array(Catalog::new(&defs()).claude_tools(false)))
     );
 }
 
@@ -81,7 +81,7 @@ fn job_and_cheat_flags_come_from_the_mods_catalog() {
     assert!(has(c.local_tools(true), "run_lua"));
     assert!(!has(c.local_tools(false), "run_lua"));
     // The model never sees the flags.
-    assert!(!js::stringify(&Value::Array(c.local_tools(true))).contains("\"job\""));
+    assert!(!wire::stringify(&Value::Array(c.local_tools(true))).contains("\"job\""));
 }
 
 #[test]

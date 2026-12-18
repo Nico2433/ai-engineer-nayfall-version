@@ -286,8 +286,8 @@ pub(super) async fn reloaded(server: &Server, id: &str, then: Reload) -> R<Strin
             println!(
                 "  {} steps; first {}, last {}",
                 steps.len(),
-                js::display(steps.first()),
-                js::display(steps.last())
+                wire::display(steps.first()),
+                wire::display(steps.last())
             );
             check!(id, steps.len() >= 20, "enough steps to compare");
             check_eq!(
@@ -308,8 +308,8 @@ pub(super) async fn reloaded(server: &Server, id: &str, then: Reload) -> R<Strin
             println!(
                 "  {} steps; first {}; last {}",
                 steps.len(),
-                js::display(steps.first()),
-                js::display(steps.last())
+                wire::display(steps.first()),
+                wire::display(steps.last())
             );
             check!(id, steps.len() >= 30, "enough steps to compare");
             check_eq!(
@@ -781,7 +781,7 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
         .game
         .tool(
             "mine_patch",
-            json!({"resource": "iron-ore", "drills": 2, "x": js::num(at[0]), "y": js::num(at[1])}),
+            json!({"resource": "iron-ore", "drills": 2, "x": wire::num(at[0]), "y": wire::num(at[1])}),
         )
         .await?;
     check!(&cx.id, mp.ok, "mine_patch: {}", shown(&mp));

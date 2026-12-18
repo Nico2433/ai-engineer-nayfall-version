@@ -10,8 +10,8 @@ use crate::planets::{NAMES, RADIUS, World, options, start_planet};
 use crate::server::Server;
 use crate::suites::util::{list, tpl, und};
 use crate::{check, check_eq, check_match};
-use engineer_core::js;
 use engineer_core::tips::{TIP_MAX, TIPS_MAX, clean_text, fit_tips};
+use engineer_core::wire;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -72,7 +72,7 @@ pub(crate) fn values(v: &Value) -> Vec<Value> {
 }
 
 pub(crate) fn parse(s: &str) -> R<Value> {
-    js::parse(s.trim()).map_err(|e| format!("not JSON ({e}): {s}"))
+    wire::parse(s.trim()).map_err(|e| format!("not JSON ({e}): {s}"))
 }
 
 const ASK: &str = r#"{"triggers":["steam-power","electronics","landfill","recycling","wood-science-pack","obsidiax-welcome","biochamber"],"spoil":["iron-bacteria","copper-bacteria","gold-bacteria","iron-rock-bacteria","copper-rock-bacteria"],"recipes":["scrap-recycling"],"uses":["iron-bacteria","iron-rock-bacteria"],"unlocks":["biochamber"],"researched":["planet-discovery-obsidiax"],"remains":["fulgoran-ruin-vault","fulgoran-ruin-big"]}"#;
@@ -492,7 +492,7 @@ async fn check_tips(name: &str, w: &World<'_>) -> R<String> {
             );
             check!(
                 case,
-                js::len(&t.title) + js::len(&t.text) <= TIP_MAX,
+                wire::len(&t.title) + wire::len(&t.text) <= TIP_MAX,
                 "{} within {TIP_MAX}",
                 t.id
             );
@@ -500,7 +500,7 @@ async fn check_tips(name: &str, w: &World<'_>) -> R<String> {
         check!(
             case,
             fit.iter()
-                .map(|t| js::len(&t.title) + js::len(&t.text))
+                .map(|t| wire::len(&t.title) + wire::len(&t.text))
                 .sum::<usize>()
                 <= TIPS_MAX,
             "all within {TIPS_MAX}"
@@ -590,7 +590,7 @@ async fn print_notes(name: &str, w: &World<'_>) -> R<String> {
         !tips.is_empty(),
         "{name}: tips in the notes exactly when there are some"
     );
-    let n = js::len(&notes);
+    let n = wire::len(&notes);
     let size = format!(
         "{n} chars, about {} tokens by the app's estimate ({} at 4 a token)",
         n.div_ceil(3),
@@ -851,7 +851,7 @@ async fn check_makeable(name: &str, w: &World<'_>) -> R<String> {
     let stage_text = if !falsy(&ex["stage"]) {
         format!(
             "; {} present via {} ({} itself on the map)",
-            js::display(ex.get("stage")),
+            wire::display(ex.get("stage")),
             want.stage.unwrap_or(""),
             ex["stage_on_map"]
         )

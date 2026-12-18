@@ -11,7 +11,7 @@ use crate::server::{Server, StartOptions, exclusive_dir};
 use crate::suites::util::tpl;
 use crate::timing;
 use crate::{R, check, check_eq};
-use engineer_core::js;
+use engineer_core::wire;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -126,7 +126,7 @@ fn last_line(s: &str) -> &str {
 }
 
 fn parse(text: &str) -> R<Value> {
-    js::parse(text).map_err(|e| format!("not JSON ({e}): {}", cut(text, 300)))
+    wire::parse(text).map_err(|e| format!("not JSON ({e}): {}", cut(text, 300)))
 }
 
 /// `value.slice(0, n)`.
@@ -136,7 +136,7 @@ fn cut(s: &str, n: usize) -> String {
 
 /// `${value}`.
 fn d(v: &Value) -> String {
-    js::display(Some(v))
+    wire::display(Some(v))
 }
 
 fn num(v: &Value) -> f64 {
@@ -353,7 +353,7 @@ impl Cx<'_> {
             };
             let line = format!(
                 "{} {} | next {}",
-                js::display(last.get("status")),
+                wire::display(last.get("status")),
                 or(&last["reason"], ""),
                 or(&last["next"], "-")
             );

@@ -1,11 +1,11 @@
-//! Console setup (`--setup`, and the first run): port of app/src/setup.ts with the same questions, defaults and
-//! write transactions. All terminal and network access goes through `Host`, so tests script the answers.
+//! Console setup (`--setup`, and the first run): the questions, their defaults and the write transactions. All terminal and network access goes through `Host`, so tests script the answers.
 use crate::config::*;
 use crate::credentials::{Env, Slot};
 use crate::profiles::{active_name, attach, detach, materialize};
+use crate::secret::Secret;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The local server asked for an API key (or rejected the one given).
 #[derive(Debug)]
@@ -144,7 +144,7 @@ pub type Changes = HashMap<Slot, Change>;
 pub enum KeyChoice {
     Keep,
     Remove,
-    Value(String),
+    Value(Secret),
 }
 
 #[derive(Debug, PartialEq)]
@@ -152,7 +152,7 @@ pub struct KeepOption {
     /// None when the saved one stays as it is; `Env` when it's the slot's variable already authorized for this
     /// endpoint (never copied into storage); `Value` for a plaintext one still to be stored.
     pub change: Option<Change>,
-    pub value: Option<String>,
+    pub value: Option<Secret>,
     pub label: String,
 }
 
@@ -186,7 +186,7 @@ pub fn keep_option(
     let from_env = env
         .get(slot.env_var())
         .filter(|v| !v.is_empty())
-        .map(String::from);
+        .map(Secret::from);
     let bound = binding.filter(|b| b.endpoint == endpoint);
     if same && bound.is_some_and(|b| b.source == Source::None) {
         return None;
@@ -230,7 +230,7 @@ pub fn confirm_env(
     endpoint: &str,
     env: &Env,
     confirm: &mut dyn FnMut(&str) -> bool,
-) -> Option<String> {
+) -> Option<Secret> {
     let from_env = env.get(slot.env_var()).filter(|v| !v.is_empty())?;
     if env_authorized(previous, slot, endpoint) {
         return None;
@@ -240,7 +240,7 @@ pub fn confirm_env(
         slot.env_var(),
         redact_url(endpoint)
     ))
-    .then(|| from_env.to_string())
+    .then(|| Secret::from(from_env))
 }
 
 fn confirm_env_host(
@@ -249,7 +249,7 @@ fn confirm_env_host(
     slot: Slot,
     endpoint: &str,
     env: &Env,
-) -> Option<String> {
+) -> Option<Secret> {
     confirm_env(previous, slot, endpoint, env, &mut |q| {
         yes_no(host, q, Some(false))
     })
@@ -292,7 +292,7 @@ pub fn ask_secret(
     if typed == "-" && removable {
         return KeyChoice::Remove;
     }
-    KeyChoice::Value(typed)
+    KeyChoice::Value(Secret::new(typed))
 }
 
 fn ask_secret_host(
@@ -317,7 +317,7 @@ fn ask_key(
     endpoint: &str,
     removable: bool,
     changes: &mut Changes,
-) -> (KeyChoice, Option<String>) {
+) -> (KeyChoice, Option<Secret>) {
     let offer = keep_option(previous, slot, endpoint, env);
     if offer.is_none()
         && let Some(confirmed) = confirm_env_host(host, previous, slot, endpoint, env)
@@ -356,7 +356,7 @@ fn ask_api_key(
     env: &Env,
     previous: Option<&Config>,
     changes: &mut Changes,
-) -> String {
+) -> Secret {
     let first = keep_option(previous, Slot::Anthropic, ANTHROPIC_ENDPOINT, env).is_none();
     explain(
         host,
@@ -387,14 +387,14 @@ fn ask_api_key(
                 continue;
             }
             KeyChoice::Value(key) => {
-                if !shape.is_match(&key) {
+                if !shape.is_match(key.expose()) {
                     host.say(
                         "That doesn't look like an Anthropic API key (they start with sk-ant-).",
                     );
                     changes.remove(&Slot::Anthropic);
                     continue;
                 }
-                match host.check_anthropic_key(&key) {
+                match host.check_anthropic_key(key.expose()) {
                     Ok(()) => return key,
                     Err(KeyCheck::Rejected) => {
                         host.say("Anthropic rejected that key. Check it and try again.")
@@ -823,7 +823,7 @@ fn ask_local(
         &start_url,
     );
     // A key belongs to its server: a new address never gets the old one, and nothing is sent there unconfirmed.
-    let mut api_key: Option<String>;
+    let mut api_key: Option<Secret>;
     if keep_option(previous_config, Slot::Local, &url, env).is_some() {
         api_key = ask_key(
             host,
@@ -848,7 +848,7 @@ fn ask_local(
         );
     }
     let installed = loop {
-        match host.local_models(&url, api_key.as_deref()) {
+        match host.local_models(&url, api_key.as_ref().map(Secret::expose)) {
             Ok(models) => break models,
             Err(ModelsError::KeyNeeded) => {
                 // llama-server started with --api-key (or LLAMA_API_KEY) wants it on every request.
@@ -908,7 +908,7 @@ fn ask_local(
             break;
         }
     }
-    let detected = match host.detect_local_api(&url, api_key.as_deref()) {
+    let detected = match host.detect_local_api(&url, api_key.as_ref().map(Secret::expose)) {
         Ok(api) => {
             host.say(&format!("Detected server API: {}.", api.label()));
             api
@@ -1042,16 +1042,17 @@ fn ask_openai(
         changes,
     )
     .1;
-    let mut offered: Vec<String> = match host.openai_models(&url, api_key.as_deref()) {
-        Ok(m) => m,
-        Err(_) => {
-            host.say(&format!(
-                "Couldn't list the models at {}; type the model's name.",
-                redact_url(&url)
-            ));
-            vec![]
-        }
-    };
+    let mut offered: Vec<String> =
+        match host.openai_models(&url, api_key.as_ref().map(Secret::expose)) {
+            Ok(m) => m,
+            Err(_) => {
+                host.say(&format!(
+                    "Couldn't list the models at {}; type the model's name.",
+                    redact_url(&url)
+                ));
+                vec![]
+            }
+        };
     offered.sort();
     if !offered.is_empty() && offered.len() <= 40 {
         for (i, name) in offered.iter().enumerate() {
@@ -1164,7 +1165,7 @@ pub fn read_rcon(ini: &str) -> Option<RconSettings> {
             host.into()
         },
         port: port as i64,
-        password,
+        password: Secret::new(password),
     })
 }
 
@@ -1242,22 +1243,25 @@ fn ask_rcon(
         let rcon = RconSettings {
             host: "127.0.0.1".into(),
             port: 27015,
-            password: uuid::Uuid::new_v4().to_string().replace('-', ""),
+            password: Secret::new(uuid::Uuid::new_v4().to_string().replace('-', "")),
         };
-        let backup = format!("{}.ai-engineer-backup", path.display());
-        let _ = std::fs::copy(path, &backup);
-        let _ = std::fs::write(
-            path,
-            write_rcon(ini, &format!("{}:{}", rcon.host, rcon.port), &rcon.password),
-        );
-        host.say(&format!("Done (backup saved as {backup})."));
-        changes.insert(Slot::Rcon, Change::Value(rcon.password.clone()));
-        return rcon;
+        match enable_rcon_in_ini(path, ini, &rcon) {
+            Ok(backup) => {
+                host.say(&format!("Done (backup saved as {backup})."));
+                changes.insert(Slot::Rcon, Change::Value(rcon.password.clone()));
+                return rcon;
+            }
+            // Nothing was changed that the app relies on: the details are asked for below instead.
+            Err(e) => host.say(&format!(
+                "Couldn't turn RCON on in {}: {e}. Enter its details by hand instead.",
+                path.display()
+            )),
+        }
     }
     let start = previous.cloned().unwrap_or(RconSettings {
         host: "127.0.0.1".into(),
         port: 27015,
-        password: String::new(),
+        password: Secret::default(),
     });
     host.say("\nEnter your RCON details (for a server: its --rcon-port and --rcon-password).");
     let h = ask(host, &format!("Host [{}]: ", start.host), &start.host);
@@ -1273,7 +1277,7 @@ fn ask_rcon(
     let mut rcon = RconSettings {
         host: h,
         port,
-        password: String::new(),
+        password: Secret::default(),
     };
     // The saved password is kept only for the same server.
     let probe = Config {
@@ -1298,6 +1302,25 @@ fn ask_rcon(
         }
         changes.remove(&Slot::Rcon);
     }
+}
+
+/// Writes `rcon` into Factorio's config.ini: the original is kept first as `<config.ini>.ai-engineer-backup` (owner-only: it
+/// holds the old password), then the new text replaces it whole, keeping the file's own mode. Returns the backup's path;
+/// an error when either write failed (the ini is then as it was, or only the backup was added).
+pub fn enable_rcon_in_ini(path: &Path, ini: &str, rcon: &RconSettings) -> Result<String, String> {
+    let backup = format!("{}.ai-engineer-backup", path.display());
+    crate::fsx::write_atomic(
+        Path::new(&backup),
+        ini.as_bytes(),
+        crate::fsx::Mode::Private,
+    )?;
+    let text = write_rcon(
+        ini,
+        &format!("{}:{}", rcon.host, rcon.port),
+        rcon.password.expose(),
+    );
+    crate::fsx::write_atomic(path, text.as_bytes(), crate::fsx::Mode::Keep)?;
+    Ok(backup)
 }
 
 /// Asks every setting, run at each start: the first time with explanations, after that with the last answers as
@@ -1455,7 +1478,7 @@ pub fn run_setup(
     Ok(config)
 }
 
-/// The question the console asks before keeping a credential in the private file (TS `allowFallback`).
+/// The question the console asks before keeping a credential in the private file.
 pub fn fallback_question(slot: Slot, windows: bool) -> String {
     format!(
         "The OS credential store isn't available. Save the {} in a file instead? It isn't encrypted{}",

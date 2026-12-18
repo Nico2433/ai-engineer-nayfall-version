@@ -4,7 +4,7 @@ use super::belt::{BELT_PROBE, BeltOpts};
 use super::{State, is_match, modlua, or, s, truthy};
 use crate::R;
 use crate::suites::util::{list, num, tpl};
-use engineer_core::js;
+use engineer_core::wire;
 use serde_json::{Value, json};
 
 /// What a run reached: the goal's status and reason, its product in chests, the goal as created, and the run's own probe as last
@@ -189,7 +189,7 @@ fn farm_watch(state: &mut State, p: &mut Value, min: f64) {
     let chest = if p["chest"].is_null() {
         "{}".into()
     } else {
-        js::stringify(&p["chest"])
+        wire::stringify(&p["chest"])
     };
     let now = format!(
         "chest {chest}, inserter {}, engineer {}, tower seeds {}, growing {}, harvested {}",
@@ -600,7 +600,7 @@ fn fulgora_import(g: &Got) -> Option<String> {
     if !truthy(fuel) || !(num(&ask["count"]) >= 1.0) || list(&ask["planets"]).is_empty() {
         return Some(format!(
             "wanted ask_owner with a fuel, a count and planets, got {}",
-            js::stringify(ask)
+            wire::stringify(ask)
         ));
     }
     let reason = or(&c["reason"], "");

@@ -9,7 +9,8 @@ use super::resolve::project_config_here;
 use crate::api::Signal;
 use crate::config::{CliKind, data_dir};
 use crate::fsx::{create_private_dir, ensure_private_dir, write_private};
-use crate::js;
+use crate::secret::Secret;
+use crate::wire;
 use async_trait::async_trait;
 use regex::Regex;
 use std::cell::Cell;
@@ -172,7 +173,7 @@ pub fn redact(text: &str, max: usize) -> String {
     let t = crate::secret::redact_secrets(&t);
     let t = LONG.replace_all(&t, "…");
     let t = SPACE.replace_all(&t, " ");
-    js::slice(t.trim(), 0, Some(max as isize))
+    wire::slice(t.trim(), 0, Some(max as isize))
 }
 
 /// What a run needs of the game: the tools it offers and runs, and the engineer's words.
@@ -284,16 +285,16 @@ pub async fn codex_catalog(
             None
         }
     };
-    let mut catalog: serde_json::Value = match out.find('{').and_then(|i| js::parse(&out[i..]).ok())
-    {
-        Some(c) => c,
-        None => {
-            return Err(CliError::new(format!(
-                "Codex's model list couldn't be read (exit code {}).",
-                code.map(|c| c.to_string()).unwrap_or("null".into())
-            )));
-        }
-    };
+    let mut catalog: serde_json::Value =
+        match out.find('{').and_then(|i| wire::parse(&out[i..]).ok()) {
+            Some(c) => c,
+            None => {
+                return Err(CliError::new(format!(
+                    "Codex's model list couldn't be read (exit code {}).",
+                    code.map(|c| c.to_string()).unwrap_or("null".into())
+                )));
+            }
+        };
     let Some(models) = catalog["models"].as_array_mut().filter(|m| !m.is_empty()) else {
         return Err(CliError::new("Codex's model list was empty."));
     };
@@ -302,7 +303,7 @@ pub async fn codex_catalog(
         model["experimental_supported_tools"] = serde_json::json!([]);
         model["supports_search_tool"] = serde_json::json!(false);
     }
-    let text = js::stringify(&catalog);
+    let text = wire::stringify(&catalog);
     *CATALOG.lock().unwrap() = Some(text.clone());
     Ok(text)
 }
@@ -550,7 +551,7 @@ impl CliDriver {
         }
         let mut extra = plan.env.clone();
         extra.extend(self.options.extra_env.clone());
-        extra.insert(TOKEN_ENV.to_string(), mcp.token.clone());
+        extra.insert(TOKEN_ENV.to_string(), mcp.token.expose().to_string());
         let base_env = self.options.env.clone().unwrap_or_else(process_env);
         let env = child_env(&base_env, &home_s, plan.keyring, &extra);
         let env_for_secrets = env.clone();
@@ -596,8 +597,11 @@ impl CliDriver {
         tokio::pin!(serving);
         let secrets = secret_values(
             &env_for_secrets,
-            &mcp.token,
-            self.options.local.as_ref().and_then(|l| l.key.as_deref()),
+            mcp.token.expose(),
+            self.options
+                .local
+                .as_ref()
+                .and_then(|l| l.key.as_ref().map(Secret::expose)),
         );
         let watching = self.watch(run, group, started, session, secrets);
         tokio::pin!(watching);
@@ -745,7 +749,7 @@ impl CliDriver {
                 let cleaned = scrub(&stderr_tail, &secrets);
                 let lines: Vec<&str> = cleaned.trim().split('\n').collect();
                 let last: String = lines[lines.len().saturating_sub(3)..].join(" ");
-                let short = js::slice(&last, 0, Some(400));
+                let short = wire::slice(&last, 0, Some(400));
                 Some(if short.is_empty() {
                     format!(
                         "exit code {}",

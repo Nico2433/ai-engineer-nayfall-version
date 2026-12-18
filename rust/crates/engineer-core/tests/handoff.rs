@@ -38,7 +38,7 @@ fn openai_cfg(key: Option<&str>) -> AgentConfig {
             model: Some("m".into()),
             context: Some(32768),
             think: Some(false),
-            api_key: key.map(String::from),
+            api_key: key.map(engineer_core::secret::Secret::from),
             ..Default::default()
         }),
         ..claude()
@@ -461,10 +461,10 @@ fn the_summary_is_deterministic_and_fits_a_small_local_models_share_of_its_conte
     assert!(
         entries
             .iter()
-            .all(|e| engineer_core::js::len(&e.text) <= 200)
+            .all(|e| engineer_core::wire::len(&e.text) <= 200)
     );
     let fitted = handoff_text(&entries, 4500);
-    assert!(engineer_core::js::len(&fitted) <= 4500);
+    assert!(engineer_core::wire::len(&fitted) <= 4500);
     assert_eq!(handoff_text(&entries, 4500), fitted);
     assert!(fitted.contains("request 39")); // the newest stay
     assert!(!fitted.contains("request 0 "));
@@ -477,7 +477,7 @@ fn the_summary_is_deterministic_and_fits_a_small_local_models_share_of_its_conte
         .unwrap();
     // A 16K context with thinking: a quarter of the little room there is.
     let summary = t.agent.handoff_summary();
-    assert!(engineer_core::js::len(&summary) as i64 <= 600.max(t.agent.local_room() / 4 * 3));
+    assert!(engineer_core::wire::len(&summary) as i64 <= 600.max(t.agent.local_room() / 4 * 3));
     assert!(summary.len() < fitted.len());
     assert!(summary.starts_with("[Prior conversation]"));
 }

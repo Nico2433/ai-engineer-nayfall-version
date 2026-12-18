@@ -878,7 +878,7 @@ pub fn detect_factorio() -> Option<FactorioFound> {
         path: shown,
         host: r.host,
         port: r.port,
-        password: r.password,
+        password: r.password.expose().to_string(),
     })
 }
 

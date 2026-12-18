@@ -6,7 +6,7 @@ use crate::case::number;
 use crate::planets::World;
 use crate::suites::util::{list, num, tpl};
 use crate::{R, check, check_eq, check_match};
-use engineer_core::js;
+use engineer_core::wire;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -61,7 +61,7 @@ async fn lignumis_line(
             if seen.ok {
                 eprintln!(
                     "  observe: {}",
-                    cut(&js::stringify(&seen.result["engineer"]), 2000)
+                    cut(&wire::stringify(&seen.result["engineer"]), 2000)
                 );
             }
         }
@@ -438,8 +438,8 @@ async fn blocked_dedupe(world: &World<'_>, log: &[String]) -> R<String> {
         after["events"],
         before["events"],
         "no more wake events while blocked ({} -> {})",
-        js::stringify(&before["events"]),
-        js::stringify(&after["events"])
+        wire::stringify(&before["events"]),
+        wire::stringify(&after["events"])
     );
     check_eq!(
         CASE,
@@ -459,7 +459,7 @@ async fn blocked_dedupe(world: &World<'_>, log: &[String]) -> R<String> {
         "blocked ({}: {}); over more decisions no new events ({}), {told} request line(s)",
         s(&after["state"]),
         s(&after["reason"]),
-        js::stringify(&after["events"])
+        wire::stringify(&after["events"])
     ))
 }
 
@@ -789,7 +789,7 @@ async fn many_consumers(world: &World<'_>, created: &Value) -> R<String> {
         CASE,
         num(&got["asm"]) >= 2.0,
         "two or more assemblers ({})",
-        js::stringify(&got)
+        wire::stringify(&got)
     );
     let idle = match &got["idle"] {
         Value::Array(a) => a.len(),
@@ -799,13 +799,13 @@ async fn many_consumers(world: &World<'_>, created: &Value) -> R<String> {
     let plan = [&created["plan"], &created["trace"]]
         .into_iter()
         .find(|v| !v.is_null())
-        .map_or_else(|| "\"\"".to_string(), js::stringify);
+        .map_or_else(|| "\"\"".to_string(), wire::stringify);
     check_eq!(
         CASE,
         idle,
         0,
         "every consumer delivered, none idle ({}; plan {plan})",
-        js::stringify(&got)
+        wire::stringify(&got)
     );
     let sized: Vec<String> = list(&got["sized"]).iter().map(s).collect();
     Ok(format!(

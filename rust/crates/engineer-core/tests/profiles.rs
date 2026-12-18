@@ -33,7 +33,7 @@ fn settings() -> Config {
         rcon: Some(RconSettings {
             host: "127.0.0.1".into(),
             port: 27015,
-            password: String::new(),
+            password: Default::default(),
         }),
         app_id: "app-1".into(),
         ..Default::default()

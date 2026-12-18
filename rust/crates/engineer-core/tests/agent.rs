@@ -108,7 +108,7 @@ fn count_apps(history: &[Value]) -> usize {
     history
         .iter()
         .filter(|m| {
-            m["role"] == "user" && engineer_core::js::stringify(&m["content"]).contains("[App]")
+            m["role"] == "user" && engineer_core::wire::stringify(&m["content"]).contains("[App]")
         })
         .count()
 }
@@ -793,7 +793,7 @@ async fn a_local_model_that_made_the_items_another_way_is_reminded_to_hand_them_
     .await;
     assert_eq!(t.hooks.tool_names(), vec!["insert", "take", "give"]);
     assert!(
-        engineer_core::js::stringify(&Value::Array(t.agent.history())).contains(HAND_OVER_NUDGE)
+        engineer_core::wire::stringify(&Value::Array(t.agent.history())).contains(HAND_OVER_NUDGE)
     );
 }
 
@@ -838,7 +838,7 @@ async fn i_still_dont_have_them_keeps_an_unfinished_give_request_open_a_new_requ
         .await;
     assert_eq!(t.hooks.tool_names(), vec!["craft", "give"]);
     t.run("[Your owner says] chop some trees").await;
-    let all = engineer_core::js::stringify(&Value::Array(t.agent.history()));
+    let all = engineer_core::wire::stringify(&Value::Array(t.agent.history()));
     assert_eq!(all.split(HAND_OVER_NUDGE).count() - 1, 2);
 }
 
@@ -1556,11 +1556,11 @@ fn the_last_reply_is_sent_again_as_a_bounded_excerpt_even_when_the_budget_cut_it
         .filter(|m| m["role"] == "assistant" && m["content"][0]["type"] == "text")
         .collect();
     assert_eq!(replies.len(), 1);
-    assert!(engineer_core::js::len(replies[0]["content"][0]["text"].as_str().unwrap()) <= 600);
+    assert!(engineer_core::wire::len(replies[0]["content"][0]["text"].as_str().unwrap()) <= 600);
     assert_eq!(sent.last().unwrap()["role"], "user");
     // A budget so small that only the current turn fits: the excerpt is still there, tool calls and results aren't.
     let tiny = local_history(&m, 1);
-    assert!(!engineer_core::js::stringify(&Value::Array(tiny)).contains("tool_use"));
+    assert!(!engineer_core::wire::stringify(&Value::Array(tiny)).contains("tool_use"));
 }
 
 fn goal_call(id: &str, input: Value) -> Value {
@@ -1593,7 +1593,7 @@ async fn a_one_time_count_automated_as_a_goal_is_refused_once_even_after_a_job_e
         ]
     );
     assert!(
-        engineer_core::js::stringify(&Value::Array(t.agent.history())).contains(
+        engineer_core::wire::stringify(&Value::Array(t.agent.history())).contains(
             "Your owner asked for 10 stone-brick once, not automation: make them and hand them over with give (or insert into a chest), item and count."
         )
     );
@@ -1662,7 +1662,7 @@ async fn a_local_model_resending_a_failed_job_in_a_later_turn_is_refused_and_the
     t.run(STEPS_FAILED).await;
     assert_eq!(t.hooks.tool_names(), vec!["steps", "observe"]);
     assert_eq!(t.api.request_count(), 4);
-    assert!(engineer_core::js::stringify(&Value::Array(t.agent.history())).contains(
+    assert!(engineer_core::wire::stringify(&Value::Array(t.agent.history())).contains(
         "You already sent exactly this call and it failed: Step 1 of 1 failed (take): take from a chest needs count. Change the arguments"
     ));
     assert_eq!(
@@ -1730,7 +1730,7 @@ async fn a_silent_wake_is_nudged_only_while_the_owners_request_is_open() {
     };
     let wake = "[Game events]\njob_done: mine -> {}";
     let nudged = |t: &T| {
-        engineer_core::js::stringify(&Value::Array(t.agent.history())).contains("reply was empty")
+        engineer_core::wire::stringify(&Value::Array(t.agent.history())).contains("reply was empty")
     };
 
     let t = local(vec![mine("a"), silent(), mine("b")], "qwen");
@@ -1931,7 +1931,7 @@ async fn cancelling_a_goal_just_added_is_refused_once_unless_asked_or_reported()
             .count();
         assert_eq!(cancels, ran, "{wake} x{sent}");
         assert_eq!(
-            engineer_core::js::stringify(&Value::Array(t.agent.history()))
+            engineer_core::wire::stringify(&Value::Array(t.agent.history()))
                 .contains("That goal was added moments ago"),
             ran < sent,
             "{wake} x{sent}"

@@ -185,7 +185,11 @@ async fn main() {
     ));
     if check_rcon {
         let Some(r) = &config.rcon else { return };
-        let mut rcon = Rcon::new(RconOptions::new(&r.host, r.port as u16, &r.password));
+        let mut rcon = Rcon::new(RconOptions::new(
+            &r.host,
+            r.port as u16,
+            r.password.expose(),
+        ));
         match rcon.connect().await {
             Ok(()) => log(&format!("RCON connected to {}:{}", r.host, r.port)),
             Err(e) => {

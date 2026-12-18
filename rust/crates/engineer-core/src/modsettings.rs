@@ -1,6 +1,6 @@
 //! Factorio's mod-settings.dat: a version header and a property tree (wiki: Mod settings file format, Property tree).
 //! No command-line flag sets a startup setting, so a test writes this into its mods folder before `--create`
-//! (port of the former scripts/mod-settings.ts).
+
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,7 +69,7 @@ pub fn encode_mod_settings(
         out.extend_from_slice(&n.to_le_bytes());
     }
     out.push(0);
-    // (A BTreeMap is sorted by byte order, as the TS sorts by code unit: the same for ASCII setting names.)
+    // (A BTreeMap is sorted by byte order, which is code-unit order for ASCII setting names.)
     let settings = startup
         .iter()
         .map(|(k, v)| {

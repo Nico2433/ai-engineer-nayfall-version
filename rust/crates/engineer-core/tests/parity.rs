@@ -10,11 +10,11 @@ use common::TempDir;
 use common::fakes::*;
 use engineer_core::agent::*;
 use engineer_core::config::LocalModel;
-use engineer_core::js;
 use engineer_core::openai::to_chat;
 use engineer_core::prompt::{WorldFacts, local_options};
 use engineer_core::runner::*;
 use engineer_core::tips::Tip;
+use engineer_core::wire;
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,7 +25,9 @@ fn local_model(v: &Value) -> LocalModel {
         model: v["model"].as_str().map(String::from),
         context: v["context"].as_i64(),
         think: v["think"].as_bool(),
-        api_key: v["apiKey"].as_str().map(String::from),
+        api_key: v["apiKey"]
+            .as_str()
+            .map(engineer_core::secret::Secret::from),
         cheats: v["cheats"].as_bool(),
         effort: v["effort"].as_str().map(String::from),
         ..Default::default()
@@ -255,7 +257,7 @@ async fn run(sc: &Value) -> Value {
     out.insert("conversation".into(), read(&dir, "s.json"));
     out.insert("previous".into(), read(&dir, "s.prev.json"));
     out.insert("state".into(), read(&dir, "s.state"));
-    js::parse(&normalize(&js::stringify(&Value::Object(out)))).unwrap()
+    wire::parse(&normalize(&wire::stringify(&Value::Object(out)))).unwrap()
 }
 
 /// The frozen expected values with the prompt revisions applied. The fingerprint is replaced only where the frozen one
@@ -266,14 +268,14 @@ fn revise_expected(expected: &mut Value) {
         "/tests/fixtures/prompt-parity.json"
     ))
     .unwrap();
-    let parity = js::parse(&text).unwrap();
+    let parity = wire::parse(&text).unwrap();
     let baseline = parity["system"].as_str().unwrap();
-    let tools = js::stringify(&Value::Array(catalog().claude_tools(false)));
+    let tools = wire::stringify(&Value::Array(catalog().claude_tools(false)));
     // The fingerprint covers the prompt without the local options.
     let digest = |system: &str| {
         let options = local_options(true);
         let head = system.strip_suffix(&options).unwrap_or(system);
-        js::digest16(&[head, &tools])
+        wire::digest16(&[head, &tools])
     };
     let mut fingerprints = Vec::new();
     let mut system = |v: &mut Value| {
@@ -323,7 +325,7 @@ async fn check(name: &str) {
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
-    let mut fixture = js::parse(&text).unwrap();
+    let mut fixture = wire::parse(&text).unwrap();
     revise_expected(&mut fixture["expected"]);
     let got = run(&fixture["scenario"]).await;
     let expected = &fixture["expected"];
@@ -343,7 +345,7 @@ async fn check(name: &str) {
         "openaiBodies",
         "requests",
     ] {
-        let (g, e) = (js::stringify(&got[key]), js::stringify(&expected[key]));
+        let (g, e) = (wire::stringify(&got[key]), wire::stringify(&expected[key]));
         if g != e {
             let at = g
                 .bytes()
@@ -351,7 +353,7 @@ async fn check(name: &str) {
                 .position(|(a, b)| a != b)
                 .unwrap_or(g.len().min(e.len()));
             let ctx = |s: &str| {
-                js::slice(
+                wire::slice(
                     s,
                     at.saturating_sub(120) as isize,
                     Some((at + 160) as isize),
