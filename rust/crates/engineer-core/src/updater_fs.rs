@@ -190,12 +190,29 @@ pub fn canonical_dir(path: &Path) -> Result<PathBuf, String> {
     if path.as_os_str().is_empty() {
         return Err("A folder's path is empty.".into());
     }
-    path.canonicalize().map_err(|e| {
-        format!(
-            "{} can't be resolved to an absolute path: {e}",
-            path.display()
-        )
-    })
+    path.canonicalize()
+        .map(without_verbatim_prefix)
+        .map_err(|e| {
+            format!(
+                "{} can't be resolved to an absolute path: {e}",
+                path.display()
+            )
+        })
+}
+
+/// Windows' `canonicalize` answers `\\?\C:\dir`; the same folder is `C:\dir` everywhere else in the app, so a path is only
+/// "canonical" when written that way. (A `\\?\UNC\` path is left as it is.)
+pub fn without_verbatim_prefix(p: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = p.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest.to_string());
+        }
+    }
+    p
 }
 
 /// The Unix side of the chain: `meta` says (owner, mode) of a folder; any folder it can't say anything about is untrusted.

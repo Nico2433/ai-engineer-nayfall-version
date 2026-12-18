@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publishes the current version (mod/info.json) once it is verified and pushed:
-#   1. builds the mod zip, the Linux and Windows bundles and the AppImage (signed when MINISIGN_KEY is set);
+#   1. builds the mod zip, the Linux bundle, the AppImage and the Windows program file (signed when MINISIGN_KEY is set);
 #   2. checks that every binary embeds the same mod zip;
 #   3. creates the GitHub release v<version> with every file;
 #   4. uploads the mod to the Factorio mod portal (publishes it the first time).
@@ -71,16 +71,17 @@ fi
 python3 -I - "$MODZIP" <<'EOF'
 import glob, sys
 z = open(sys.argv[1], "rb").read()
-bins = glob.glob("rust/dist/AppDir-x86_64/usr/bin/*") + glob.glob("rust/dist/bundle-*/ai-engineer*")
+bins = (glob.glob("rust/dist/AppDir-x86_64/usr/bin/*") + glob.glob("rust/dist/bundle-*/ai-engineer*")
+        + glob.glob("rust/dist/AI-Engineer-*-windows.exe"))
 bad = [b for b in bins if z not in open(b, "rb").read()]
 if not bins or bad:
     sys.exit("these don't embed " + sys.argv[1] + ": " + ", ".join(bad or ["(no binaries found)"]))
 print(f"{len(bins)} binaries embed {sys.argv[1]}")
 EOF
 
-# What people download: the AppImage (Linux; `cli` runs the console), the Windows bundle, the mod zip, and their SHA-256
-# sums. The Linux tar.gz stays a local build product.
-ASSETS=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage rust/dist/ai-engineer-"$VERSION"-*windows*.zip "$MODZIP")
+# What people download: the AppImage (Linux; `cli` runs the console), the Windows program file (`cli` runs the console), the mod
+# zip, and their SHA-256 sums. The Linux tar.gz stays a local build product.
+ASSETS=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage rust/dist/AI-Engineer-"$VERSION"-windows.exe "$MODZIP")
 for a in "${ASSETS[@]}"; do [[ -f "$a" ]] || { echo "missing $a" >&2; exit 1; }; done
 SUMS="rust/dist/SHA256SUMS.txt"
 for a in "${ASSETS[@]}"; do (cd "$(dirname "$a")" && sha256sum "$(basename "$a")"); done > "$SUMS"
@@ -88,7 +89,10 @@ for a in "${ASSETS[@]}"; do (cd "$(dirname "$a")" && sha256sum "$(basename "$a")
 # updater refuses them, so they're published only with MINISIGN_KEY (rust/dist/release/SHA256SUMS.txt covers them).
 if [[ -n "${MINISIGN_KEY:-}" ]]; then
   for f in rust/dist/release/*; do [[ "$(basename "$f")" == SHA256SUMS.txt ]] || ASSETS+=("$f"); done
-  [[ -f rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage.minisig ]] && ASSETS+=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage.minisig)
+  # The one-file installs update themselves from these signatures (the trusted comment binds version, file kind and `min`).
+  for f in rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage.minisig rust/dist/AI-Engineer-"$VERSION"-windows.exe.minisig; do
+    [[ -f "$f" ]] && ASSETS+=("$f")
+  done
   cat rust/dist/release/SHA256SUMS.txt >> "$SUMS"
 fi
 ASSETS+=("$SUMS")
@@ -99,7 +103,7 @@ awk -v v="$VERSION" '/^Version: /{on=($2==v); next} on && /^-{10,}/{exit} on && 
   mod/changelog.txt > "$NOTES"
 {
   echo
-  echo "**Install:** run the AppImage (Linux) or unzip the Windows bundle, then install the mod from the app"
+  echo "**Install:** run the AppImage (Linux) or the Windows \`.exe\` (one file; \`<file> cli <args>\` is the console), then install the mod from the app"
   echo "(Settings → Factorio mod, or \`ai-engineer mod install\`). The mod is also on the Factorio mod portal as \`$MOD\`."
   [[ -z "${MINISIGN_KEY:-}" ]] && echo && echo "These files aren't signed: the app's own updater won't install them; download them by hand."
 } >> "$NOTES"

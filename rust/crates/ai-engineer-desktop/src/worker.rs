@@ -659,8 +659,8 @@ impl Worker {
     fn push_self_update(&self) {
         let layout = updating::layout(&self.opts);
         let mut su = self.su.borrow_mut();
-        if updater_appimage::running_appimage().is_some() {
-            // An AppImage updates by saving the new file next to itself; there is no staged bundle or rollback.
+        if updater_appimage::running_single_file().is_some() {
+            // A one-file install (AppImage, Windows .exe) updates by saving the new file next to itself; there is no staged bundle or rollback.
             su.off = updater::UPDATE_PUBLIC_KEY
                 .trim()
                 .is_empty()
@@ -742,19 +742,19 @@ impl Worker {
     }
 
     async fn stage(&self, release: &serde_json::Value) -> Result<String, String> {
-        if let Some(running) = updater_appimage::running_appimage() {
+        if let Some((running, kind)) = updater_appimage::running_single_file() {
             // Already downloaded and saved for this very version: don't fetch it again.
             let tag = release["tag_name"]
                 .as_str()
                 .map(|t| t.trim_start_matches('v'));
             if let (Some(v), Some(saved)) = (tag, self.su.borrow().restart.clone())
                 && saved.is_file()
-                && saved.file_name().and_then(|n| n.to_str())
-                    == Some(updater_appimage::appimage_asset(v).as_str())
+                && saved.file_name().and_then(|n| n.to_str()) == Some(kind.asset(v).as_str())
             {
                 return Ok(v.to_string());
             }
-            let (v, path) = updater_appimage::install_appimage(
+            let (v, path) = updater_appimage::install_single(
+                kind,
                 &updater::HttpFetcher,
                 updater::UPDATE_PUBLIC_KEY,
                 release,
@@ -899,9 +899,10 @@ fn open_folder(dir: &std::path::Path) {
 
 /// What to tell after an update was downloaded and checked (a bundle installs on quit; an AppImage is saved beside the old one).
 fn staged_text(v: &str) -> String {
-    if updater_appimage::running_appimage().is_some() {
+    if let Some((_, kind)) = updater_appimage::running_single_file() {
         format!(
-            "Version {v} is downloaded, signature-checked and saved next to this AppImage (the old file stays). Restart to use it."
+            "Version {v} is downloaded, signature-checked and saved next to this {} (the old file stays). Restart to use it.",
+            kind.noun()
         )
     } else {
         format!(

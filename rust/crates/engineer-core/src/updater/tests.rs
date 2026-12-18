@@ -1151,13 +1151,17 @@ fn a_relative_or_unresolvable_settings_folder_is_refused_not_guessed() {
     );
     // canonical_dir turns a relative folder into the absolute one, and refuses one that can't be resolved or is empty.
     let d = temp("rel-home");
-    let here = std::env::current_dir().unwrap();
-    let relative = d.strip_prefix("/").unwrap();
-    let up: PathBuf = std::iter::repeat_n("..", here.components().count() - 1).collect();
-    assert_eq!(
-        canonical_dir(&up.join(relative)).unwrap(),
-        d.canonicalize().unwrap()
-    );
+    // (Unix only: a relative path to a folder is built from the root, which has no single Windows spelling.)
+    #[cfg(unix)]
+    {
+        let here = std::env::current_dir().unwrap();
+        let relative = d.strip_prefix("/").unwrap();
+        let up: PathBuf = std::iter::repeat_n("..", here.components().count() - 1).collect();
+        assert_eq!(
+            canonical_dir(&up.join(relative)).unwrap(),
+            d.canonicalize().unwrap()
+        );
+    }
     assert!(
         canonical_dir(&d.join("not-there"))
             .unwrap_err()

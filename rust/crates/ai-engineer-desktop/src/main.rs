@@ -1,6 +1,11 @@
 //! The AI Engineer desktop window (design A with C's wizard and next-step wording, B's tray menu, dark theme).
 //! The window title is always "AI Engineer". `AIE_UI_FIXTURE=<scenario>` renders a synthetic state with no core, game, tray or
 //! network behind it (see fixtures.rs); `AIE_UI_EXIT_SECS=<n>` closes the window after n seconds (for scripted starts).
+//! `<program> cli <args>` (and `--help`/`--version`) runs the console program instead of opening the window (console_mode.rs).
+// A window program on Windows: a double-click opens no black console window (`cli` joins the parent's console).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod console_mode;
 mod fixtures;
 mod icon;
 mod model;
@@ -322,6 +327,10 @@ fn exit_after() -> Option<u64> {
 }
 
 fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(console_args) = console_mode::wanted(&args) {
+        console_mode::run(console_args);
+    }
     let fixture = fixtures::from_env();
     let live = fixture.is_none();
     let opts = ConfigOptions::default();

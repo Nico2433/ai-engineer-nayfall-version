@@ -57,7 +57,9 @@ The portal key is read from `~/.config/factorio-mod-portal.key` (`PORTAL_KEY_FIL
 *Upload Mods*). It is never printed or put on a command line. Without `MINISIGN_KEY` the release is unsigned: it downloads and installs
 by hand, but the app's updater refuses it.
 
-The release page carries what people download: the AppImage (Linux), the Windows zip, the mod zip and `SHA256SUMS.txt` (the Linux tar.gz isn't published). The updater's files (each target's manifest, its `.minisig` and the files it names) are added only when the release is signed, since an unsigned build's updater refuses them.
+The release page carries what people download: the AppImage (Linux), the Windows `AI-Engineer-<version>-windows.exe`, the mod zip and `SHA256SUMS.txt` (the Linux tar.gz isn't published). The updater's files (the Linux bundle's manifest, its `.minisig` and the files it names, and the `.minisig` of the AppImage and of the Windows file) are added only when the release is signed, since an unsigned build's updater refuses them.
+
+**Windows is one file** (`ai-engineer-desktop.exe` renamed by `package.sh`): a window program (no console window on a double-click) that is also the console when started as `<file> cli <args>`, the same dispatch as the AppImage's `AppRun` (`ai_engineer::console::run`). `--help`/`-h`/`--version`/`-V` print and exit too. From cmd.exe a window program isn't waited for: `start /wait "" <file> cli <args>` (PowerShell: `Start-Process -Wait -NoNewWindow`) gives the output and the exit code in order. It updates like the AppImage (a signed file beside the running one, `AI-Engineer-<new>-windows.exe`, with the old one left as the way back, then "Restart now"); the signature's trusted comment is `ai-engineer <version> windows-x86_64 min=<x.y.z>` (`package.sh` writes it with `MINISIGN_KEY`). There is no Windows bundle or manifest any more (no release was ever published with one); a Windows *bundle folder* build, as `cargo build` makes, still updates as a bundle when a release carries a Windows manifest, which new releases don't, so it is told to download the `.exe`.
 
 By hand, the rules are:
 Create release `v<version>` in `Nico2433/ai-engineer-nayfall-version` and attach **every file of `rust/dist/release/`**: the manifest and its
@@ -88,15 +90,14 @@ user can't write.
 
 - Build, sign with a **test** key, put that test public key into a local build, serve a fake release and update from an older bundle
   (the automated tests do this in memory; do it once with real files too).
-- Windows without a Windows machine: `rust/tools/winvm.sh` cross-builds the bundle and the `engineer-core`/`ai-engineer` test binaries
+- Windows without a Windows machine: `rust/tools/winvm.sh` cross-builds the Windows program file and the test binaries of `engineer-core`, `ai-engineer` and `ai-engineer-desktop`
   and runs them in the local Windows 11 test VM (`/run/media/nico/KODAK/fremote-win-vm`, no internet; set `VM_DIR` for another one).
-  It serves them as `srv/files/aie-*` through that VM's job server, runs every test exe with `--test-threads=1`, the bundle's
-  `--version`/`--help`/`mod install`/`mod status`, the `%APPDATA%` settings-folder resolution and the ACL (`icacls`) of the
+  It serves them as `srv/files/aie-*` through that VM's job server, runs every test exe with `--test-threads=1`, the program's `--version`/`--help`/`cli version`/`cli mod install`/`cli mod status`, a start with no console (a window process that stays up, its subsystem, no `conhost` child), the, the `%APPDATA%` settings-folder resolution and the ACL (`icacls`) of the
   `credentials.json` the real writer creates (fake value, `AI_ENGINEER_NO_KEYRING=1`). Everything in the guest stays under
   `C:\aie-test\`; outputs go to `rust/dist/winvm/results/`; it starts the job server and VM only if they aren't running and stops what
   it started. Nothing else may be running the VM at the same time.
-- Windows: run `ai-engineer-desktop.exe` from a folder under your user (not `Program Files`), check `ai-engineer.exe update status`,
-  update, and roll back. Windows can't be exercised from this repository's Linux machine.
+- Windows: run `AI-Engineer-<version>-windows.exe` from a folder under your user (not `Program Files`), update from Settings > App & updates
+  (the new file appears beside it; "Restart now"), and go back by starting the old file. `winvm.sh` covers everything but the signed update itself.
 
 ## 6. Security properties of the updater (and how to rotate the key)
 

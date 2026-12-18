@@ -1,4 +1,6 @@
-//! Self-update of an AppImage (`$APPIMAGE` set): the release's `AI-Engineer-<version>-x86_64.AppImage` and its `.minisig`
+//! Self-update of a single-file install: an AppImage (`$APPIMAGE` set) or, on Windows, the one `AI-Engineer-<version>-windows.exe`
+//! (a program with no `bundle.json` beside it; `SingleFile`). The text below says AppImage; the Windows file works the same, with
+//! its own asset name and `windows-x86_64` in the signed comment. Self-update of an AppImage: the release's `AI-Engineer-<version>-x86_64.AppImage` and its `.minisig`
 //! are downloaded, the signature is verified against the built-in key (`UPDATE_PUBLIC_KEY`; empty = refused, as for bundles),
 //! and the file is written next to the running one (exclusive temp + rename, executable), never over a link.
 //!
@@ -12,6 +14,69 @@ use crate::updater::{Fetcher, MAX_FILE, MAX_SIGNATURE, asset_url, strict_version
 use crate::updater_fs::trusted_chain;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+/// The two kinds of one-file install.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SingleFile {
+    AppImage,
+    WindowsExe,
+}
+
+impl SingleFile {
+    /// The release asset for `version`.
+    pub fn asset(self, version: &str) -> String {
+        match self {
+            SingleFile::AppImage => format!("AI-Engineer-{version}-x86_64.AppImage"),
+            SingleFile::WindowsExe => format!("AI-Engineer-{version}-windows.exe"),
+        }
+    }
+    /// What the signed comment names (`ai-engineer <version> <label> min=...`).
+    fn label(self) -> &'static str {
+        match self {
+            SingleFile::AppImage => "appimage-x86_64",
+            SingleFile::WindowsExe => "windows-x86_64",
+        }
+    }
+    /// The running file's name ends like this.
+    fn extension(self) -> &'static str {
+        match self {
+            SingleFile::AppImage => ".AppImage",
+            SingleFile::WindowsExe => ".exe",
+        }
+    }
+    pub fn noun(self) -> &'static str {
+        match self {
+            SingleFile::AppImage => "AppImage",
+            SingleFile::WindowsExe => "program file",
+        }
+    }
+}
+
+/// The running one-file install and its kind: the AppImage, or on Windows an `.exe` that has no `bundle.json` beside it (a
+/// bundle's programs update as a bundle; a development build has no update key and says so).
+pub fn running_single_file() -> Option<(PathBuf, SingleFile)> {
+    if let Some(p) = running_appimage() {
+        return Some((p, SingleFile::AppImage));
+    }
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().ok()?;
+        return windows_single_exe(&exe).then_some((exe, SingleFile::WindowsExe));
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Whether `exe` is a one-file Windows install: a `.exe` whose folder holds no bundle record.
+pub fn windows_single_exe(exe: &Path) -> bool {
+    let is_exe = exe
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    is_exe
+        && exe
+            .parent()
+            .is_some_and(|d| !d.join("bundle.json").exists())
+}
 
 /// The running AppImage file, when this process really is one: `$APPIMAGE` is only believed when this executable is under
 /// `$APPDIR` and `$APPDIR` is a mount point in /proc/self/mountinfo, so a stray environment can't aim updates (or the
@@ -80,24 +145,34 @@ fn unescape_mountinfo(field: &str) -> String {
 }
 
 pub fn appimage_asset(version: &str) -> String {
-    format!("AI-Engineer-{version}-x86_64.AppImage")
+    SingleFile::AppImage.asset(version)
 }
 
 /// What the signature must say about the file it signs (`pre` marks a pre-release's file).
 pub fn trusted_comment(version: &str, min: &str, pre: bool) -> String {
+    trusted_comment_for(SingleFile::AppImage, version, min, pre)
+}
+
+pub fn trusted_comment_for(kind: SingleFile, version: &str, min: &str, pre: bool) -> String {
     format!(
-        "ai-engineer {version} appimage-x86_64 min={min}{}",
+        "ai-engineer {version} {} min={min}{}",
+        kind.label(),
         if pre { " pre" } else { "" }
     )
 }
 
 /// The signed comment must be the final form for `version` and carry a `min` this app has reached.
-fn check_comment(comment: &str, version: &str, current: &str) -> Result<(), String> {
-    let prefix = format!("ai-engineer {version} appimage-x86_64 min=");
+fn check_comment(
+    kind: SingleFile,
+    comment: &str,
+    version: &str,
+    current: &str,
+) -> Result<(), String> {
+    let prefix = format!("ai-engineer {version} {} min=", kind.label());
     let min = comment
         .strip_prefix(&prefix)
         .and_then(strict_version)
-        .ok_or("The AppImage's signature is for a different version, file or pre-release: not installing.")?;
+        .ok_or_else(|| format!("The {}'s signature is for a different version, file or pre-release: not installing.", kind.noun()))?;
     let Some(cur) = strict_version(current) else {
         return Err(
             "This is a development build (its version isn't x.y.z): it doesn't update itself."
@@ -105,13 +180,39 @@ fn check_comment(comment: &str, version: &str, current: &str) -> Result<(), Stri
         );
     };
     if cur < min {
-        return Err("This version is too old to update straight to the new one: download the new AppImage by hand.".into());
+        return Err(format!(
+            "This version is too old to update straight to the new one: download the new {} by hand.",
+            kind.noun()
+        ));
     }
     Ok(())
 }
 
 /// Downloads, verifies and saves the release's AppImage next to `running`; returns its version and path.
 pub async fn install_appimage<F: Fetcher>(
+    fetcher: &F,
+    public_key: &str,
+    release: &Value,
+    repo: &str,
+    running: &Path,
+    current: &str,
+) -> Result<(String, PathBuf), String> {
+    install_single(
+        SingleFile::AppImage,
+        fetcher,
+        public_key,
+        release,
+        repo,
+        running,
+        current,
+    )
+    .await
+}
+
+/// The same for either kind of one-file install: downloads, verifies and saves the release's file next to `running` (under
+/// its own versioned name, so the running file stays as the way back); returns its version and path.
+pub async fn install_single<F: Fetcher>(
+    kind: SingleFile,
     fetcher: &F,
     public_key: &str,
     release: &Value,
@@ -139,8 +240,8 @@ pub async fn install_appimage<F: Fetcher>(
     if new.is_none() || old.is_none() || new <= old {
         return Err("The release isn't newer than this app: not installing it.".into());
     }
-    let target = destination(running, &version)?;
-    let name = appimage_asset(&version);
+    let target = destination(kind, running, &version)?;
+    let name = kind.asset(&version);
     let sig = fetcher
         .get(
             &asset_url(release, &format!("{name}.minisig"), repo)?,
@@ -148,21 +249,34 @@ pub async fn install_appimage<F: Fetcher>(
         )
         .await?;
     let sig = minisign_verify::Signature::decode(&String::from_utf8_lossy(&sig))
-        .map_err(|_| "The AppImage's signature can't be read.".to_string())?;
+        .map_err(|_| format!("The {}'s signature can't be read.", kind.noun()))?;
     let bytes = fetcher
         .get(&asset_url(release, &name, repo)?, MAX_FILE)
         .await?;
     pk.verify(&bytes, &sig, false).map_err(|_| {
-        "The AppImage's signature is not valid for this app's key: not installing.".to_string()
+        format!(
+            "The {}'s signature is not valid for this app's key: not installing.",
+            kind.noun()
+        )
     })?;
-    check_comment(sig.trusted_comment(), &version, current)?;
+    check_comment(kind, sig.trusted_comment(), &version, current)?;
     // Checked again after the (long) download.
-    let target_again = destination(running, &version)?;
+    let target_again = destination(kind, running, &version)?;
     if target_again != target {
-        return Err("The AppImage's folder changed during the download: not installing.".into());
+        return Err(format!(
+            "The {}'s folder changed during the download: not installing.",
+            kind.noun()
+        ));
     }
     // The rename replaces `target` whole. If that is the running file itself (same version name) the running process keeps
-    // its open, unlinked inode, so replacing it is safe on Linux; a different name leaves the running file untouched.
+    // its open, unlinked inode, so replacing it is safe on Linux; a different name leaves the running file untouched (and
+    // Windows could not replace a running program anyway, which is why the name always carries the version).
+    if target == running {
+        return Err(format!(
+            "The new {} would replace the running one: not installing.",
+            kind.noun()
+        ));
+    }
     fsx::write_atomic(&target, &bytes, Mode::PrivateExec)?;
     Ok((version, target))
 }
@@ -241,6 +355,10 @@ fn strip_mount(list: &str, appdir: Option<&str>) -> String {
 /// passed on, and PATH-like values (`PATHY`) lose every entry under the old mount, so nothing in the old (temporary, possibly hijackable) mount
 /// leads the new process. `vars` is the current process's environment.
 pub fn relaunch_command(new: &Path, vars: &[(String, String)]) -> std::process::Command {
+    // Windows has no mount to leave behind: the new program is started with this one's environment.
+    if cfg!(windows) {
+        return std::process::Command::new(new);
+    }
     let appdir = vars
         .iter()
         .find(|(k, _)| k == "APPDIR")
@@ -275,23 +393,33 @@ pub fn relaunch_command(new: &Path, vars: &[(String, String)]) -> std::process::
 
 /// Where the new AppImage goes: the running file's folder, named after the version; the running file must be a plain
 /// `.AppImage` file in a folder only this user can change.
-fn destination(running: &Path, version: &str) -> Result<PathBuf, String> {
+fn destination(kind: SingleFile, running: &Path, version: &str) -> Result<PathBuf, String> {
     let name = running.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if !running.is_absolute() || !name.ends_with(".AppImage") {
-        return Err("The AppImage's own path isn't one this app updates in place.".into());
+    let right_name = name
+        .to_ascii_lowercase()
+        .ends_with(&kind.extension().to_ascii_lowercase());
+    if !running.is_absolute() || !right_name {
+        return Err(format!(
+            "The {}'s own path isn't one this app updates in place.",
+            kind.noun()
+        ));
     }
     let meta = std::fs::symlink_metadata(running)
-        .map_err(|e| format!("Can't look at the running AppImage: {e}"))?;
+        .map_err(|e| format!("Can't look at the running {}: {e}", kind.noun()))?;
     if is_link(&meta) || !meta.is_file() {
-        return Err("The running AppImage is a link or not a plain file: not updating it.".into());
+        return Err(format!(
+            "The running {} is a link or not a plain file: not updating it.",
+            kind.noun()
+        ));
     }
-    let dir = running.parent().ok_or("The AppImage has no folder.")?;
+    let dir = running
+        .parent()
+        .ok_or_else(|| format!("The {} has no folder.", kind.noun()))?;
     trusted_chain(dir).map_err(|e| format!("Not updating: {e}"))?;
-    Ok(dir.join(appimage_asset(version)))
+    Ok(dir.join(kind.asset(version)))
 }
 
-#[cfg(all(test, unix))]
-// Linux-only by design: an AppImage is a Linux package (mounts, /run/appdir).
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -381,6 +509,8 @@ mod tests {
             .collect()
     }
 
+    // Unix-only by design: the environment cleaning is for a Linux AppImage's mount (Windows starts the new file as it is).
+    #[cfg(unix)]
     #[test]
     fn the_restart_drops_the_old_mount_from_the_environment_and_the_path() {
         let c = relaunch_command(
@@ -435,6 +565,8 @@ mod tests {
         assert_eq!(passed(&c)["PATH"], "/usr/local/bin:/usr/bin:/bin");
     }
 
+    // Unix-only by design: it reads a Linux /proc/self/mountinfo.
+    #[cfg(unix)]
     #[test]
     fn appimage_is_believed_only_for_this_executable_under_a_real_mount() {
         let img = Path::new("/home/u/AI.AppImage");
@@ -641,5 +773,103 @@ mod tests {
                     .is_err()
             );
         }
+    }
+
+    /// A fake release `v<version>` of the Windows file, signed by `kp` saying `comment`.
+    fn fake_exe(
+        kp: &minisign::KeyPair,
+        version: &str,
+        bytes: &[u8],
+        comment: &str,
+    ) -> (Value, Mem) {
+        let n = SingleFile::WindowsExe.asset(version);
+        let mut m = HashMap::new();
+        m.insert(url(version, &n), bytes.to_vec());
+        m.insert(
+            url(version, &format!("{n}.minisig")),
+            sign(kp, bytes, comment).into_bytes(),
+        );
+        let assets: Vec<Value> = [n.clone(), format!("{n}.minisig")]
+            .iter()
+            .map(|a| json!({"name": a, "browser_download_url": url(version, a)}))
+            .collect();
+        (
+            json!({"tag_name": format!("v{version}"), "assets": assets}),
+            Mem(m),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_signed_windows_exe_is_saved_next_to_the_running_one_under_its_versioned_name_and_the_old_one_stays()
+     {
+        let dir = std::env::temp_dir().join(format!("ai-exe-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::updater_fs::canonical_dir(&dir).unwrap();
+        let running = dir.join("AI-Engineer-0.2.38-windows.exe");
+        std::fs::write(&running, b"old").unwrap();
+        #[cfg(windows)]
+        crate::fsx::make_dir_private(&dir).unwrap();
+        assert!(
+            windows_single_exe(&running),
+            "no bundle.json beside it: a one-file install"
+        );
+        let k = kp();
+        let key = k.pk.to_base64();
+        let ok = trusted_comment_for(SingleFile::WindowsExe, "0.2.39", "0.2.19", false);
+        let (rel, f) = fake_exe(&k, "0.2.39", b"new exe", &ok);
+        let (v, path) = install_single(
+            SingleFile::WindowsExe,
+            &f,
+            &key,
+            &rel,
+            REPO,
+            &running,
+            "0.2.38",
+        )
+        .await
+        .unwrap();
+        assert_eq!(v, "0.2.39");
+        assert_eq!(path, dir.join("AI-Engineer-0.2.39-windows.exe"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"new exe");
+        assert_eq!(
+            std::fs::read(&running).unwrap(),
+            b"old",
+            "the running file is the way back"
+        );
+        // An AppImage's signature (or any other kind's) doesn't pass for the Windows file, and an AppImage path isn't one for it.
+        let wrong = trusted_comment("0.2.39", "0.2.19", false);
+        let (rel, f) = fake_exe(&k, "0.2.39", b"new exe", &wrong);
+        assert!(
+            install_single(
+                SingleFile::WindowsExe,
+                &f,
+                &key,
+                &rel,
+                REPO,
+                &running,
+                "0.2.38"
+            )
+            .await
+            .unwrap_err()
+            .contains("different version, file or pre-release")
+        );
+        let appimage = dir.join("x.AppImage");
+        std::fs::write(&appimage, b"x").unwrap();
+        assert!(
+            install_single(
+                SingleFile::WindowsExe,
+                &f,
+                &key,
+                &rel,
+                REPO,
+                &appimage,
+                "0.2.38"
+            )
+            .await
+            .is_err()
+        );
+        // A folder with a bundle record is a bundle, not a one-file install.
+        std::fs::write(dir.join("bundle.json"), b"{}").unwrap();
+        assert!(!windows_single_exe(&running));
     }
 }

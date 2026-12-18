@@ -3,11 +3,11 @@
 #
 #   rust/tools/winvm.sh [--out DIR] [--skip-build]
 #
-# 1. cross-builds (x86_64-pc-windows-gnu, memory-capped, -j JOBS) the bundle (package.sh) and the test binaries of
+# 1. cross-builds (x86_64-pc-windows-gnu, memory-capped, -j JOBS) the Windows program file (package.sh) and the test binaries of
 #    engineer-core and ai-engineer (`cargo test --no-run`; the .exe paths come from cargo's JSON output);
 # 2. serves them to the guest through the VM's job server as srv/files/aie-* (removed again at the end);
 # 3. in the guest (C:\aie-test\ only; the committed tree is mapped to R:
-#    so the tests find their fixtures): runs every test exe with --test-threads=1, the bundle's --version / --help, a `mod install`
+#    so the tests find their fixtures): runs every test exe with --test-threads=1, the program's --version / --help, a `mod install`
 #    into a temporary FACTORIO_MODS and `mod status`, resolves the settings folder from %APPDATA% and shows the ACL (icacls) of
 #    the credentials.json that the real writer creates (AI_ENGINEER_NO_KEYRING=1, a fake value) and of config.json;
 # 4. leaves the full outputs in DIR/results (default: rust/dist/winvm) and stops the job server and the VM only if it started them.
@@ -73,10 +73,10 @@ trap cleanup EXIT
 
 # --- 1. build ---------------------------------------------------------------------------------------------------------------
 if [ -z "$SKIP_BUILD" ]; then
-  echo "== bundle"
+  echo "== the Windows program file"
   MEMORY_MAX="$MEMORY_MAX" JOBS="$JOBS" "$RUST/tools/package.sh" --out "$WORK/dist" "$T"
   echo "== test binaries"
-  (cd "$RUST" && limited cargo test --no-run --locked -j "$JOBS" --target "$T" -p engineer-core -p ai-engineer \
+  (cd "$RUST" && limited cargo test --no-run --locked -j "$JOBS" --target "$T" -p engineer-core -p ai-engineer -p ai-engineer-desktop \
      --message-format=json > "$WORK/cargo.json")
 else
   [ -d "$OUT/last" ] || { echo "--skip-build needs a previous run's $OUT/last" >&2; exit 1; }
@@ -116,14 +116,14 @@ src, out = sys.argv[1:3]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
     for f in sorted(os.listdir(src)): z.write(os.path.join(src, f), f)
 PY
-  cp "$WORK"/dist/ai-engineer-*-"$T".zip "$WORK/aie-bundle.zip"
+  cp "$WORK"/dist/AI-Engineer-*-windows.exe "$WORK/aie-app.exe"
   rm -rf "$OUT/last"; mkdir -p "$OUT/last"
-  cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$WORK/aie-bins.zip" "$WORK/tests.list" "$OUT/last/"
+  cp "$WORK/aie-tests.zip" "$WORK/aie-app.exe" "$WORK/aie-bins.zip" "$WORK/tests.list" "$OUT/last/"
 fi
 # The tests find their fixtures through the build-time CARGO_MANIFEST_DIR (the host's absolute path): the committed tree is sent
 # under that same path, and the guest maps it to a drive letter (subst) so "/home/nico/..." resolves there.
 git -C "$ROOT" archive --format=zip --prefix="${ROOT#/}/" -o "$WORK/aie-tree.zip" HEAD
-cp "$WORK/aie-tests.zip" "$WORK/aie-bundle.zip" "$WORK/aie-tree.zip" "$WORK/aie-bins.zip" "$SRV/files/"
+cp "$WORK/aie-tests.zip" "$WORK/aie-app.exe" "$WORK/aie-tree.zip" "$WORK/aie-bins.zip" "$SRV/files/"
 
 # --- 2. job server and VM -----------------------------------------------------------------------------------------------------
 if ! (exec 3<>/dev/tcp/127.0.0.1/28500) 2>/dev/null; then
@@ -161,24 +161,26 @@ $ProgressPreference = 'SilentlyContinue'
 $d = 'C:\aie-test'
 if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 New-Item -ItemType Directory -Force "$d\out" | Out-Null
-foreach ($n in 'bundle', 'tests', 'tree', 'bins') {
+New-Item -ItemType Directory -Force "$d\app" | Out-Null
+Invoke-WebRequest -UseBasicParsing 'http://10.0.2.100/files/aie-app.exe' -OutFile "$d\app\AI-Engineer.exe"
+foreach ($n in 'tests', 'tree', 'bins') {
   Invoke-WebRequest -UseBasicParsing "http://10.0.2.100/files/aie-$n.zip" -OutFile "$d\$n.zip"
   Expand-Archive -Force "$d\$n.zip" $(if ($n -eq 'bins') { "$d\tree" } else { "$d\$n" })
 }
 subst R: /d 2>$null; subst R: "$d\tree"; "R: -> $((subst | Select-String '^R:') )"
 Get-ChildItem "$d\tests" | Measure-Object | ForEach-Object { "tests: $($_.Count) exe" }
-Get-ChildItem "$d\bundle" -Recurse -File | ForEach-Object { $_.FullName }
+Get-ChildItem "$d\app" -File | ForEach-Object { "$($_.FullName)  $($_.Length)" }
 PS
 
 echo "== guest: bundle"
 wrun 300 <<'PS' | res 01-bundle
 $ErrorActionPreference = 'Continue'
-$b = (Get-ChildItem 'C:\aie-test\bundle' -Recurse -Filter ai-engineer.exe | Select-Object -First 1).FullName
+$b = 'C:\aie-test\app\AI-Engineer.exe'
 $mods = 'C:\aie-test\mods'; New-Item -ItemType Directory -Force $mods | Out-Null
 $env:FACTORIO_MODS = $mods
 $env:AI_ENGINEER_HOME = 'C:\aie-test\home-bundle'
 function Run($a) {
-  "--- ai-engineer.exe $a"
+  "--- AI-Engineer.exe $a"
   $in = 'C:\aie-test\empty.txt'; '' | Set-Content $in
   $o = 'C:\aie-test\run.out'; $e = 'C:\aie-test\run.err'
   $p = Start-Process $b -ArgumentList $a -RedirectStandardInput $in -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
@@ -187,22 +189,41 @@ function Run($a) {
   (Get-Content $o -Raw); $err = (Get-Content $e -Raw); if ($err) { "[stderr] $err" }
   "[exit $($p.ExitCode)]"
 }
-Run '--version'; Run '--help'; Run 'version'
-Run 'mod install'; Run 'mod status'
+Run '--version'; Run '-V'; Run '--help'; Run 'cli --help'; Run 'cli --version'; Run 'cli version'
+Run 'cli mod install'; Run 'cli mod status'
 "--- $mods"; Get-ChildItem $mods | ForEach-Object { "$($_.Name)  $($_.Length)" }
+PS
+
+echo "== guest: the window (a double-click: no console)"
+wrun 120 <<'PS' | res 01b-window
+$ErrorActionPreference = 'Continue'
+$exe = 'C:\aie-test\app\AI-Engineer.exe'
+$env:AI_ENGINEER_HOME = 'C:\aie-test\home-window'
+$env:AIE_UI_PORT = '28999'
+# The PE header says which subsystem: 2 = Windows GUI (no console window), 3 = console.
+$bytes = [IO.File]::ReadAllBytes($exe); $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+"subsystem: $([BitConverter]::ToUInt16($bytes, $pe + 24 + 68))  (2 = GUI, 3 = console)"
+$p = Start-Process $exe -PassThru
+Start-Sleep -Seconds 10
+$p.Refresh()
+"running after 10 s: $(-not $p.HasExited)   main window handle: $($p.MainWindowHandle)   title: '$($p.MainWindowTitle)'"
+$kids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | ForEach-Object { $_.Name })
+"child processes: $($kids -join ', ')   (conhost among them: $($kids -contains 'conhost.exe'))"
+if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; "stopped" }
+Remove-Item Env:AIE_UI_PORT
 PS
 
 echo "== guest: settings folder and ACLs"
 wrun 300 <<'PS' | res 02-config
 $ErrorActionPreference = 'Continue'
-$b = (Get-ChildItem 'C:\aie-test\bundle' -Recurse -Filter ai-engineer.exe | Select-Object -First 1).FullName
+$b = 'C:\aie-test\app\AI-Engineer.exe'
 $probe = 'C:\aie-test\tests\engineer-core-credentials.exe'
 "whoami: $(whoami)   real APPDATA: $env:APPDATA   USERPROFILE: $env:USERPROFILE"
 # The app's own APPDATA rule, with APPDATA pointed into our folder (the real profile stays untouched).
 $env:APPDATA = 'C:\aie-test\appdata'
 Remove-Item Env:AI_ENGINEER_HOME -ErrorAction SilentlyContinue
 $env:AI_ENGINEER_NO_KEYRING = '1'
-function Run($a, $exe = $b, $name = 'ai-engineer.exe') {
+function Run($a, $exe = $b, $name = 'AI-Engineer.exe') {
   "--- $name $a"
   $in = 'C:\aie-test\empty.txt'; '' | Set-Content $in
   $o = 'C:\aie-test\run.out'; $e = 'C:\aie-test\run.err'
@@ -212,7 +233,7 @@ function Run($a, $exe = $b, $name = 'ai-engineer.exe') {
   (Get-Content $o -Raw); $err = (Get-Content $e -Raw); if ($err) { "[stderr] $err" }
   "[exit $($p.ExitCode)]"
 }
-Run 'logs path'; Run 'settings show'; Run 'settings humor 2'
+Run 'cli logs path'; Run 'cli settings show'; Run 'cli settings humor 2'
 "(credentials probe: fake value aie-test-not-a-key)"
 Run '--ignored --exact probe_writes_credentials_json_under_ai_engineer_home --nocapture' $probe 'engineer-core-credentials.exe'
 function Acls($app) {
@@ -229,7 +250,7 @@ $real = Join-Path 'C:\Users\tester\AppData\Roaming' 'aie-test-probe\ai-engineer'
 $env:AI_ENGINEER_HOME = $real
 "=== AI_ENGINEER_HOME=$real"
 Run '--ignored --exact probe_writes_credentials_json_under_ai_engineer_home --nocapture' $probe 'engineer-core-credentials.exe'
-Run '--version'
+Run 'cli'
 Acls $real
 Remove-Item -Recurse -Force (Split-Path $real)
 PS

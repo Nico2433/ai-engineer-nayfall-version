@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Builds the release bundles of the Rust app and the files of a GitHub release. Nothing is published and nothing is signed
-# with a key that isn't yours: signing happens only if you point MINISIGN_KEY at your own secret key.
+# Builds the release files of the Rust app: for Linux the bundle (folder, tar.gz, manifest), for Windows the ONE program file
+# `AI-Engineer-<version>-windows.exe` (the desktop program; `AI-Engineer-<version>-windows.exe cli <args>` is the console, as the
+# AppImage's `cli`). Nothing is published and nothing is signed with a key that isn't yours: signing happens only if you point
+# MINISIGN_KEY at your own secret key.
 #
 #   rust/tools/package.sh [--out DIR] [--min-version V] [target ...]
 #
@@ -11,10 +13,11 @@
 #       SKIP_BUILD=1    package what is already built in target/<target>/release (for re-runs)
 #
 # Output in DIR (default rust/dist):
-#   release/            what to attach to the GitHub release: manifest-<target>.json (+ .minisig), and each file as
+#   AI-Engineer-<version>-windows.exe (+ .minisig when signed: its trusted comment binds version and `min`, like the AppImage's)
+#   (Linux) release/    what to attach to the GitHub release: manifest-<target>.json (+ .minisig), and each file as
 #                       <name>-<version>-<target><ext>, SHA256SUMS.txt
-#   bundle-<target>/    the bundle as an installed folder: console + desktop binaries, README.md, LICENSE, bundle.json
-#   ai-engineer-<version>-<target>.tar.gz|.zip   the same folder, for people who download by hand
+#   (Linux) bundle-<target>/    the bundle as an installed folder: console + desktop binaries, README.md, LICENSE, bundle.json
+#   (Linux) ai-engineer-<version>-<target>.tar.gz   the same folder, for people who download by hand
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -26,7 +29,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="$(mkdir -p "$2" && cd "$2" && pwd)"; shift 2 ;;
     --min-version) MIN_VERSION="$2"; shift 2 ;;
-    -h|--help) sed -n 2,22p "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n 2,20p "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) TARGETS+=("$1"); shift ;;
   esac
@@ -62,6 +65,24 @@ for T in "${TARGETS[@]}"; do
     x86_64-unknown-linux-gnu) EXE="" ;;
     *) echo "unsupported target $T" >&2; exit 2 ;;
   esac
+  if [ "$T" = x86_64-pc-windows-gnu ]; then
+    # One file: the desktop program carries the console (`cli`), the icon and the version resource.
+    if [ -z "${SKIP_BUILD:-}" ]; then
+      (cd "$RUST" && limited cargo build --release --locked -j "$JOBS" --target "$T" -p ai-engineer-desktop)
+    fi
+    EXE="$OUT/AI-Engineer-$VERSION-windows.exe"
+    [ -f "$RUST/target/$T/release/ai-engineer-desktop.exe" ] || { echo "missing $RUST/target/$T/release/ai-engineer-desktop.exe" >&2; exit 1; }
+    cp "$RUST/target/$T/release/ai-engineer-desktop.exe" "$EXE"
+    rm -f "$EXE.minisig"   # never a stale signature next to a new file
+    if [ -n "${MINISIGN_KEY:-}" ]; then
+      command -v minisign >/dev/null 2>&1 || { echo "MINISIGN_KEY is set but the minisign program isn't installed" >&2; exit 1; }
+      minisign -S -s "$MINISIGN_KEY" -m "$EXE" -x "$EXE.minisig" -t "ai-engineer $VERSION windows-x86_64 min=$MIN_VERSION${PRERELEASE:+ pre}"
+      echo "signed $EXE (attach both files to the release)"
+    else
+      echo "NOT SIGNED: $EXE has no .minisig (set MINISIGN_KEY to your minisign secret key; the app's own update refuses it)"
+    fi
+    continue
+  fi
   if [ -z "${SKIP_BUILD:-}" ]; then
     (cd "$RUST" && limited cargo build --release --locked -j "$JOBS" --target "$T" -p ai-engineer -p ai-engineer-desktop)
   fi
@@ -123,10 +144,11 @@ for T in "${TARGETS[@]}"; do
   rm -rf "$OUT/$ARCHIVE"
 done
 
-(cd "$OUT/release" && sha256sum -- * 2>/dev/null | grep -v SHA256SUMS.txt > SHA256SUMS.txt)
+(cd "$OUT/release" && sha256sum -- * 2>/dev/null | grep -v SHA256SUMS.txt > SHA256SUMS.txt) || true
 echo
 echo "Done. Release files in $OUT/release (nothing was published):"
 ls -1 "$OUT/release"
+ls -1 "$OUT"/AI-Engineer-*-windows.exe* 2>/dev/null || true
 
 # Old release build units (crates/xtask/src/prune.rs); a failure here never fails the package.
 (cd "$RUST" && cargo xtask prune) || true

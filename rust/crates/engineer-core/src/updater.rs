@@ -306,7 +306,10 @@ pub struct InstallLayout {
 impl InstallLayout {
     /// `updates_root` is the folder that holds one folder per install.
     pub fn new(bundle: PathBuf, updates_root: PathBuf) -> InstallLayout {
-        let bundle = bundle.canonicalize().unwrap_or(bundle);
+        let bundle = bundle
+            .canonicalize()
+            .map(crate::updater_fs::without_verbatim_prefix)
+            .unwrap_or(bundle);
         let id = install_id(&bundle, current_target());
         InstallLayout {
             work: updates_root.join(&id),
@@ -319,6 +322,7 @@ impl InstallLayout {
     pub fn from_work(bundle: PathBuf, work: PathBuf) -> Result<InstallLayout, String> {
         let bundle = bundle
             .canonicalize()
+            .map(crate::updater_fs::without_verbatim_prefix)
             .map_err(|e| format!("{}: {e}", bundle.display()))?;
         let id = install_id(&bundle, current_target());
         if work.file_name().and_then(|n| n.to_str()) != Some(id.as_str()) {
@@ -333,8 +337,17 @@ impl InstallLayout {
         if std::env::var_os("APPIMAGE").is_some_and(|a| !a.is_empty()) {
             return Err("This copy is an AppImage: it updates from the app window (Settings > App & updates), not from this command.".into());
         }
+        if let Some((_, kind)) = crate::updater_appimage::running_single_file() {
+            return Err(format!(
+                "This copy is a single {} (nothing is installed beside it): it updates from the app window (Settings > App & updates), not from this command.",
+                kind.noun()
+            ));
+        }
         let exe = std::env::current_exe()
-            .and_then(|p| p.canonicalize())
+            .and_then(|p| {
+                p.canonicalize()
+                    .map(crate::updater_fs::without_verbatim_prefix)
+            })
             .map_err(|e| format!("Can't tell where the app is installed: {e}"))?;
         let bundle = exe
             .parent()
@@ -516,6 +529,10 @@ pub async fn stage<F: Fetcher>(
         );
     }
     let name = manifest_asset(target);
+    if target.contains("windows") && asset_url(release, &name, repo).is_err() {
+        // Windows is a single program file now: its updates are that file, saved beside the running one (updater_appimage.rs).
+        return Err("This is the old Windows folder install, and this release has no folder for it: download the new AI-Engineer-<version>-windows.exe from the release page.".into());
+    }
     let manifest = fetcher
         .get(&asset_url(release, &name, repo)?, MAX_MANIFEST)
         .await?;
@@ -981,14 +998,21 @@ pub fn run_switch(
     parent_pid: u32,
     repair_mode: bool,
 ) -> Result<String, String> {
-    let work = work.canonicalize().map_err(|e| e.to_string())?;
+    let work = work
+        .canonicalize()
+        .map(crate::updater_fs::without_verbatim_prefix)
+        .map_err(|e| e.to_string())?;
     let layout = InstallLayout::from_work(bundle, work)?;
     let exe = std::env::current_exe()
-        .and_then(|p| p.canonicalize())
+        .and_then(|p| {
+            p.canonicalize()
+                .map(crate::updater_fs::without_verbatim_prefix)
+        })
         .map_err(|e| e.to_string())?;
     let helper_dir = layout
         .helper_dir()
         .canonicalize()
+        .map(crate::updater_fs::without_verbatim_prefix)
         .map_err(|e| e.to_string())?;
     if exe.parent() != Some(helper_dir.as_path()) {
         return Err("The updater mode only runs from the update folder's helper.".into());
@@ -1100,6 +1124,7 @@ pub fn spawn_pending_switch(options: &ConfigOptions) -> bool {
 pub fn secure_bundle(dir: &Path) -> Result<(), String> {
     let dir = dir
         .canonicalize()
+        .map(crate::updater_fs::without_verbatim_prefix)
         .map_err(|e| format!("{}: {e}", dir.display()))?;
     if is_system_path(&dir) {
         return Err("This copy is managed by your system's package manager (or an installer): its folder isn't changed.".into());

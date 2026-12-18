@@ -7,6 +7,7 @@ pub mod cmd;
 pub mod commands;
 #[cfg(test)]
 mod commands_tests;
+pub mod console;
 pub mod events;
 pub mod host;
 pub mod opencode;

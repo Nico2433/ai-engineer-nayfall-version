@@ -1361,7 +1361,7 @@ fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
     }
     if let Some(path) = &su.restart {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("The new AppImage is saved and verified.").color(OK));
+            ui.label(RichText::new("The new version is saved and verified.").color(OK));
             if accent_button(ui, "Restart now").clicked() {
                 actions.push(Action::RestartIntoUpdate);
             }
