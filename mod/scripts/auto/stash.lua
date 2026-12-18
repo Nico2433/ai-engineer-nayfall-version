@@ -4,6 +4,7 @@
 -- furnaces past a few once the ore lines run, and more stone, wood or coal than it needs. Building and
 -- crafting take from them first (autopilot's `get_items`), so nothing put away is lost.
 local util = require("scripts.core.util")
+local copies = require("scripts.core.copy")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local M = {}
@@ -31,8 +32,7 @@ end
 -- What to put away: {item, count}, most first.
 local function surplus(rec, w, s)
   local e = rec.entity
-  local keep = {}
-  for item, n in pairs(KEEP) do keep[item] = n end
+  local keep = copies.shallow(KEEP)
   if w.count.coal_belt then keep["burner-mining-drill"] = 0 end
   if s.ore_plan and s.ore_plan.done then keep["stone-furnace"] = 10 end
   local out = {}

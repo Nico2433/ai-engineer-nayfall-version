@@ -323,10 +323,7 @@ function M.set_keep_busy(player, on, id)
     or "Autopilot is off: your engineer stops after each task.")
 end
 
-function M.owns_app(owner)
-  for _, index in pairs(storage.apps) do if index == owner then return true end end
-  return false
-end
+M.owns_app = util.owns_app
 
 -- The app paired with `owner` (one per owner; the test owner 0 may have several: the first one paired).
 local function app_of(owner)
