@@ -150,7 +150,12 @@ pub(super) async fn until_stop(w: &World<'_>, id: &str, stop: impl Fn(&Value) ->
     Ok(last)
 }
 
-pub(super) async fn until_loop(w: &World<'_>, id: &str, t0: f64, stop: impl Fn(&Value) -> bool) -> R<Value> {
+pub(super) async fn until_loop(
+    w: &World<'_>,
+    id: &str,
+    t0: f64,
+    stop: impl Fn(&Value) -> bool,
+) -> R<Value> {
     let (minutes, wall) = (env_num("MINUTES", 30.0), env_num("WALL", 900.0));
     let per_minute = Regex::new(r"/min\b|per minute").map_err(|e| e.to_string())?;
     let started = Instant::now();
@@ -313,7 +318,8 @@ pub(super) async fn home_at(w: &World<'_>, dx: f64, dy: f64) -> R<(f64, f64)> {
     }
 }
 
-pub(super) const BLOCK: &str = "for x = 0, 29 do for y = 0, 23 do put(o.x + 30 + x, o.y - 40 + y) end end";
+pub(super) const BLOCK: &str =
+    "for x = 0, 29 do for y = 0, 23 do put(o.x + 30 + x, o.y - 40 + y) end end";
 
 pub(super) fn kits2() -> Value {
     json!({"burner-mining-drill": 20, "transport-belt": 120, "burner-inserter": 40, "wooden-chest": 12, "coal": 400})
