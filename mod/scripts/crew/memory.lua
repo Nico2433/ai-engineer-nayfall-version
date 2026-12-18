@@ -213,7 +213,7 @@ local function check_place(rec, p)
   else
     local surface = game.surfaces[p.surface]
     if not surface then why = "that surface is gone"
-    elseif surface.count_entities_filtered{name = link.ore, position = {p.x, p.y}, radius = 2 * LINK_ORE} == 0 then
+    elseif surface.count_entities_filtered{name = link.ore, position = {p.x, p.y}, radius = 2 * LINK_ORE, limit = 1} == 0 then
       why = "the " .. link.ore .. " there is mined out"
     end
   end

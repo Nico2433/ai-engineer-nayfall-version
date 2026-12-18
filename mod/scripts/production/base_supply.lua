@@ -109,7 +109,7 @@ local function chest_ok(chest)
   local x0, y0, x1, y1 = tiles_of(chest)
   local surface = chest.surface
   local cost = 2
-  if surface.count_entities_filtered{area = {{x0 - 1, y0 - 1}, {x1 + 2, y1 + 2}}, type = LOADER_TYPES} > 0 then return false, cost end
+  if surface.count_entities_filtered{area = {{x0 - 1, y0 - 1}, {x1 + 2, y1 + 2}}, type = LOADER_TYPES, limit = 1} > 0 then return false, cost end
   local fed = false
   -- (Searched around the chest, not its cell: a long inserter across a chunk edge counts.)
   local list = surface.find_entities_filtered{area = {{x0 - r, y0 - r}, {x1 + 1 + r, y1 + 1 + r}}, type = "inserter"}
@@ -120,7 +120,7 @@ local function chest_ok(chest)
     if on_tiles(ins.drop_position, x0, y0, x1, y1) then
       cost = cost + 1
       if ins.force ~= chest.force
-        or surface.count_entities_filtered{position = ins.pickup_position, type = FEEDER_TYPES, force = chest.force} == 0 then
+        or surface.count_entities_filtered{position = ins.pickup_position, type = FEEDER_TYPES, force = chest.force, limit = 1} == 0 then
         return false, cost
       end
       fed = true

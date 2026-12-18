@@ -67,7 +67,7 @@ local function survey(rec)
       elseif entity.type == "electric-pole" then w.poles[#w.poles + 1] = entity
       elseif entity.type == "inserter" then w.inserters[#w.inserters + 1] = entity end
     elseif entity.type == "mining-drill" and entity.get_fuel_inventory()
-        and entity.surface.find_entities_filtered{position = entity.drop_position, radius = 0.3, type = "transport-belt"}[1] then
+        and entity.surface.find_entities_filtered{position = entity.drop_position, radius = 0.3, type = "transport-belt", limit = 1}[1] then
       -- A burner drill onto a belt (a goal's belt line, belt_line.lua): only refueled, while it has ore.
       if ore_under(entity) then w.burners[#w.burners + 1] = entity end
     elseif entity.type == "mining-drill" and entity.name ~= DRILL then

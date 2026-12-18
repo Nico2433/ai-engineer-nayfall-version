@@ -190,7 +190,7 @@ end
 local function roomy(surface, force, box)
   local area = {{box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.right_bottom.y}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end
-  if surface.count_entities_filtered{area = area, type = {"cliff", "resource"}} > 0 then return false end
+  if surface.count_entities_filtered{area = area, type = {"cliff", "resource"}, limit = 1} > 0 then return false end
   for _, entity in ipairs(surface.find_entities_filtered{area = area, force = force}) do
     if entity.type ~= "character" then return false end
   end

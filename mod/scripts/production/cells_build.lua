@@ -617,7 +617,7 @@ local function build(rec, w, goal, h)
     for i, name in ipairs(b.machines or {}) do
       local proto = prototypes.entity[name]
       if best and proto and proto.type == "furnace" and name ~= best.proto.name
-          and not surface.find_entities_filtered{name = name, position = goals.machine_pos(b, i), radius = 0.6}[1] then
+          and not surface.find_entities_filtered{name = name, position = goals.machine_pos(b, i), radius = 0.6, limit = 1}[1] then
         b.machines[i] = best.proto.name
       end
     end

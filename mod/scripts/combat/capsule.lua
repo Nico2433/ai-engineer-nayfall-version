@@ -249,7 +249,7 @@ function M.choose(rec, units, resist)
     elseif cap.robots and cap ~= pick_robot then
       no = "another robot capsule does more here" .. (fast > 0 and " (the one that soaks most, with a faster group chasing)" or "")
     elseif cap.robots then
-      local ours = #e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = "combat-robot"}
+      local ours = e.surface.count_entities_filtered{position = e.position, radius = 40, force = e.force, type = "combat-robot", limit = ROBOTS_AT_ONCE}
       if ours < ROBOTS_AT_ONCE and nd <= cap.range then rank, point = 2, nearest.position else no = "robots already out" end
     elseif cap.sticker and #cap.info.hits == 0 and #cap.info.dot == 0 then
       -- (A slowdown: for a group faster than the engineer that is chasing it.)

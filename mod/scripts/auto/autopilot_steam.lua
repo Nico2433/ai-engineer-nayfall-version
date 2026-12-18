@@ -149,8 +149,8 @@ local MAX_ROW = 12 -- rows fit in the plan's room, 12 tiles back
 local function boiler_feed(e, at, a, built)
   local surface = e.surface
   local ins, belt = snap(at(a, -1.5)), snap(at(a, -2.5))
-  if a == 0 or not surface.find_entities_filtered{type = "transport-belt", position = belt, radius = 0.3}[1] then return {} end
-  if built and not surface.find_entities_filtered{type = "boiler", position = at(a, 0), radius = 0.6}[1] then return {} end
+  if a == 0 or not surface.find_entities_filtered{type = "transport-belt", position = belt, radius = 0.3, limit = 1}[1] then return {} end
+  if built and not surface.find_entities_filtered{type = "boiler", position = at(a, 0), radius = 0.6, limit = 1}[1] then return {} end
   local origin, out = at(0, 0), at(0, 1)
   local parts = {{INSERTER, ins, inserter_toward({out.x - origin.x, out.y - origin.y})}}
   local r = prototypes.entity[POLE].get_supply_area_distance() + 0.4

@@ -57,7 +57,7 @@ function M.assess(surface, position)
     if enemy.type == "unit-spawner" then
       -- A spawner doesn't shoot: it is its defenders that kill. Units out round it (awake, or still coming) make its whole clearance
       -- deadly; a quiet one only the ground next to it (where they come out the moment someone is there).
-      local awake = surface.count_entities_filtered{position = enemy.position, radius = SPAWNER_UNITS, force = "enemy", type = ROAMING} > 0
+      local awake = surface.count_entities_filtered{position = enemy.position, radius = SPAWNER_UNITS, force = "enemy", type = ROAMING, limit = 1} > 0
       if d < SPAWNER_QUIET or (awake and d < r) then
         worse("deadly", "within reach of an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away" .. (awake and ", its units are out" or "") .. ")")
       elseif d < r then

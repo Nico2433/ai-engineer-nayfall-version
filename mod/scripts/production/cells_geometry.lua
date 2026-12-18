@@ -319,7 +319,7 @@ local PASSABLE = {tree = true, ["simple-entity"] = true, character = true, corps
 local function clear(e, area, keep_out)
   for _, k in ipairs(keep_out) do if overlaps(area, k) then return false end end
   local surface = e.surface
-  if surface.count_entities_filtered{area = area, type = "resource"} > 0 then return false end
+  if surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
   for _, entity in ipairs(surface.find_entities_filtered{area = area}) do
     if not PASSABLE[entity.type] then return false end
   end

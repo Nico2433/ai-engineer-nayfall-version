@@ -120,7 +120,7 @@ local kind_place = {
         local vertical = math.abs(dx) < 0.1 and math.abs(math.abs(dy) - 4) < 0.1
         if vertical or (math.abs(dy) < 0.1 and math.abs(math.abs(dx) - 4) < 0.1) then
           local mid = {x = (at.x + other.position.x) / 2, y = (at.y + other.position.y) / 2}
-          if #e.surface.find_entities_filtered{type = "inserter", position = mid, radius = 0.4} == 0 then
+          if e.surface.count_entities_filtered{type = "inserter", position = mid, radius = 0.4, limit = 1} == 0 then
             local side = vertical and (dy > 0 and "north" or "south") or (dx > 0 and "west" or "east")
             local hint = "it stands one gap from the " .. other.name .. " at " .. serpent.line(util.pos(other.position)) .. ": place an inserter at " ..
               serpent.line(util.pos(mid)) .. " with direction " .. side .. " (it picks up on that side, from that lab) to pass science packs on to this one, " ..

@@ -234,7 +234,7 @@ goals.farm_release = M.release
 local function loop_starved(surface, F, tower)
   local output = tower.get_inventory(defines.inventory.agricultural_tower_output)
   return seed_stock(surface, F, tower) == 0 and not (output and output.get_item_count(F.loop.input) >= F.loop.need)
-    and surface.count_entities_filtered{name = F.plant, area = F.area} == 0
+    and surface.count_entities_filtered{name = F.plant, area = F.area, limit = 1} == 0
 end
 
 -- A farm sited before its loop could be planned (an older save, the seed recipe researched later): once its

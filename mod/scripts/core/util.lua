@@ -108,7 +108,7 @@ function M.can_build(surface, force, name, p, dir, removable, adjacent, own_towe
     passable = {"plant"}
     for _, t in ipairs(M.PASSABLE) do passable[#passable + 1] = t end
   end
-  if not removable then return surface.count_entities_filtered{area = area, type = passable, invert = true} == 0 end
+  if not removable then return surface.count_entities_filtered{area = area, type = passable, invert = true, limit = 1} == 0 end
   for _, other in ipairs(surface.find_entities_filtered{area = area, type = passable, invert = true}) do
     if not (other.unit_number and removable[other.unit_number]) then return false end
   end

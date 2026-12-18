@@ -188,7 +188,7 @@ local function find_site(c, parts)
     return true
   end
   local old = s.salvage[e.surface.name]
-  if old and (e.surface.count_entities_filtered{name = parts.pole.entity, position = at(old, "pole"), radius = 0.3} > 0 or fits(old)) then return old end
+  if old and (e.surface.count_entities_filtered{name = parts.pole.entity, position = at(old, "pole"), radius = 0.3, limit = 1} > 0 or fits(old)) then return old end
   -- (No room found: not looked for again at once, it checks every spot near home.)
   if game.tick < (s.salvage_none or 0) then return nil end
   local home = h.search_center(rec)
@@ -225,7 +225,7 @@ local function build(c, step, lab)
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
   local near = {pole = "electric-pole", power = false, accumulator = "accumulator"}
   local function standing(key)
-    if e.surface.count_entities_filtered{name = parts[key].entity, position = at(tile, key), radius = 0.3} > 0 then return true end
+    if e.surface.count_entities_filtered{name = parts[key].entity, position = at(tile, key), radius = 0.3, limit = 1} > 0 then return true end
     if near[key] ~= nil then
       local filter = {position = at(tile, "machine"), radius = 5, force = e.force, limit = 1}
       if near[key] then filter.type = near[key] else filter.name = parts[key].entity end
@@ -450,7 +450,7 @@ local function find_cell(c, parts)
   local rec, h = c.rec, c.h
   local e, s = rec.entity, h.state(rec)
   s.sort = s.sort or {}
-  local function standing(o, key, entity) return e.surface.count_entities_filtered{name = entity, position = cell_pos(o, key), radius = 0.3} > 0 end
+  local function standing(o, key, entity) return e.surface.count_entities_filtered{name = entity, position = cell_pos(o, key), radius = 0.3, limit = 1} > 0 end
   local avoid = h.keep_out(rec)
   local function fits(o, opts)
     if s.skip[o.x .. "," .. o.y] then return false end
@@ -823,7 +823,7 @@ function M.advance(rec, w, intent, h, unlock)
   if acc and acc.enabled then step.accumulator = "accumulator" end
   local tile, action, why = build(c, step)
   if not tile then return answer(action, why) end
-  if step.accumulator and e.surface.count_entities_filtered{type = "accumulator", position = at(tile, "accumulator"), radius = 0.3} == 0 then
+  if step.accumulator and e.surface.count_entities_filtered{type = "accumulator", position = at(tile, "accumulator"), radius = 0.3, limit = 1} == 0 then
     local a, waiting, held = hold(c, {{step.accumulator, 1}})
     if a or waiting then return a, waiting end
     if held then
@@ -831,7 +831,7 @@ function M.advance(rec, w, intent, h, unlock)
       if not tile then return answer(action, why) end
     end
   end
-  if e.surface.count_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3} == 0 then
+  if e.surface.count_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3, limit = 1} == 0 then
     local a, waiting, held = hold(c, {{"lab", 1}})
     if not held then return a, waiting end
     tile, action, why = build(c, step, "lab")

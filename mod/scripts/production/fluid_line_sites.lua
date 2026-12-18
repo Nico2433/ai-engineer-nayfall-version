@@ -189,7 +189,7 @@ local function field_step(S, ctx, W)
   W = W - COST.well
   S.bj = S.bj + 1
   local at = {x = w.x, y = w.y}
-  if #ctx.surface.find_entities_filtered{position = at, radius = 1.6, type = "mining-drill"} > 0 or inside_any(at, o.avoid) then
+  if ctx.surface.count_entities_filtered{position = at, radius = 1.6, type = "mining-drill", limit = 1} > 0 or inside_any(at, o.avoid) then
     S.taken = (S.taken or 0) + 1
     return W
   end

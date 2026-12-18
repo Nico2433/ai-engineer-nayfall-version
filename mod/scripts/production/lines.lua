@@ -317,7 +317,7 @@ local function fits(e, line, kit, units, area, avoid)
   local dir = inserter_toward(kit.inserter, 0, 1)
   for _, u in ipairs(units) do
     local d = u.drill
-    if surface.count_entities_filtered{area = box(d.x - 1, d.y - 1, d.x + 1, d.y + 1), name = line.resource} < 4 then return false end
+    if surface.count_entities_filtered{area = box(d.x - 1, d.y - 1, d.x + 1, d.y + 1), name = line.resource, limit = 4} < 4 then return false end
     if not (util.can_build(surface, force, line.drill, d, 2) and util.can_build(surface, force, line.furnace, u.furnace, 0)
         and util.can_build(surface, force, kit.inserter, u.inserter, dir) and util.can_build(surface, force, kit.chest, u.chest, 0)) then
       return false

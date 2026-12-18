@@ -145,7 +145,7 @@ end
 local function area_clear(surface, box, removable)
   local area = {{box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.right_bottom.y}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end
-  if surface.count_entities_filtered{area = area, type = "resource"} > 0 then return false end
+  if surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
   -- (Boxes for production buildings and their room: none in an agricultural tower's planting area.)
   if #M.site.towers_over(surface, box) > 0 then return false end
   local n = 0
