@@ -24,19 +24,18 @@ Status: in progress (2026-12-18). Audits behind it: `.slim/deepwork/mod-restruct
 ## Layout
 
 ```
-mod/scripts/
-  core/        util facade parts: geometry (distance, box, overlaps, snap, tile_center, facing), proto (item_for, entity_of, inserter_toward, sorted names, safe reads), inventory (moves, contents), containers (chest type sets), enemies (roaming/hostile type sets), events (emit, engineer_order), access, names, budget, labs, copy; frame
-  engineer/    engineer (identity, body, kit, reflex, care, migrate), roster, removal, memory, marks, corpse, chart
-  job/         jobs facade (engine + kinds registry) + parts (walking, find, policy, gather, machines, supply, own_stock, place_spot, ghost_rules, chests, making) + job/kind/* (walk, recover, mine, place, pickup, insert, give, craft, take, ghosts, steps); tasks; triggers
-  net/         bridge facade + app, models, chat, ops, test_ops; catalog
-  tool/        tools facade (dispatch) + common, observe, advice, recipes, research, goal, action, combat, cheat
-  ui/          gui facade + window, chat_log, tasks_panel, models_panel; director; tips
-  knowledge/   plan (recipes, progression), reach, sources, imports, world (+ world_text), power
-  production/  goals facade + goal_graph, goal_index, goal_capabilities, goal_farms, goal_create, goal_measure, goal_lifecycle, goal_view; cells facade + cell_geometry, cell_build, cell_feed, research_cells, cell_upkeep; fluid facade (fluid_line) + pipe_geometry, fluid_search, fluid_place, fluid_verify; lines, belt_line, bus, site, farm, outpost, salvage, base_supply
-  autopilot/   autopilot facade + survey, acquire, build_order, steam, ore_lines, routes, keep_defended, upkeep, ap_layout; milestones, unlock, pollution, stash, replace
-  combat/      defense facade + equipment, arm, fortify, turret_upkeep, attack, reaction, fire_guard, vehicle_hits, vehicle_weapons, artillery, defense_status; arms (the one gun/ammo/turret selector); clear facade + clear_scan, clear_estimate, clear_job; kit facade + kit_roles, kit_stock; threat facade + effects, damage, capsule_math; capsule, vehicle, storm, danger
-  compat/      loader, obsidiax (unchanged)
-mod/control.lua  requires + mod/scripts/events/{boot, commands, ticks, gui_events, combat_events, build_events, world_events, wiring}
+mod/scripts/            (folder names differ from every file basename)
+  core/        util (facade over geometry, proto, inventory, containers, enemies, events, access, names, budget, labs, copy parts), frame
+  crew/        engineer, roster, memory, marks, corpse, chart
+  job/         jobs (engine + kinds registry facade) + its parts and kind files; tasks, triggers
+  net/         bridge (facade) + its parts; catalog
+  tool/        tools (dispatch facade) + handler files
+  ui/          gui (facade) + window parts; director, tips
+  knowledge/   plan, reach, sources, imports, world, power
+  production/  goals, cells, fluid_line (facades) + their parts; lines, belt_line, bus, site, farm, outpost, salvage, base_supply
+  auto/        autopilot (facade) + its parts; milestones, unlock, pollution, stash, replace
+  combat/      defense, clear, kit, threat (facades) + their parts; capsule, vehicle, storm, danger
+  compat/      loader, obsidiax
 ```
 
 (Names are indicative; the split lanes may adjust a name if the basename check or a clash requires it.)
