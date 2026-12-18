@@ -898,6 +898,11 @@ pub fn create_backend_in(
                             key: key.map(String::from),
                         }
                     }),
+                    // The owner's saved OpenCode API keys are lent to the app's own OpenCode (a local server needs none).
+                    owner_opencode_db: (profile.backend == CliKind::OpenCode
+                        && profile.opencode_local.is_none())
+                    .then(|| crate::cli::owner_keys::owner_db(&crate::cli::backends::process_env()))
+                    .flatten(),
                     ..Default::default()
                 },
             );

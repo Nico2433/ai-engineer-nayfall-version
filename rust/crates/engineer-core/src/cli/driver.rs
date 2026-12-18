@@ -26,7 +26,7 @@ pub const TURN: Duration = Duration::from_secs(10 * 60);
 pub const RATE_LIMIT_CHAT: &str = "OpenCode's free quota is used up. Sign in to a provider for OpenCode (Model & keys, or `ai-engineer opencode login`), or use it with your local server.";
 
 /// Added to the log line when OpenCode's free quota ran out (after what OpenCode itself said).
-pub const RATE_LIMIT_HINT: &str = " OpenCode's free quota is used up. Sign in to a provider for OpenCode in Model & keys (it stays separate from your own OpenCode; console: `ai-engineer opencode login`), or use OpenCode with your local server.";
+pub const RATE_LIMIT_HINT: &str = " OpenCode's free quota is used up. Sign in to a provider for OpenCode in Model & keys (for an API key saved in your own OpenCode nothing is needed, a sign-in account needs one sign-in for the app; console: `ai-engineer opencode login`), or use OpenCode with your local server.";
 
 /// What the engineer says in the game when its CLI failed.
 pub const CHAT_FAILURE: &str = "The engineer's CLI backend failed (see the app log).";
@@ -230,6 +230,9 @@ pub struct CliOptions {
     #[allow(clippy::type_complexity)]
     pub on_inventory: Option<Rc<dyn Fn(&[String], &[String])>>,
     pub turn: Option<Duration>,
+    /// OpenCode: the owner's own OpenCode database, whose saved API keys (never OAuth) are lent to the app's private one at the
+    /// start of each turn. None: nothing is lent (tests, a local server).
+    pub owner_opencode_db: Option<PathBuf>,
 }
 
 static CATALOG: Mutex<Option<String>> = Mutex::new(None);
@@ -427,6 +430,39 @@ impl CliDriver {
         self.options.root.clone().unwrap_or_else(cli_root)
     }
 
+    /// Lends the owner's saved API keys to the app's own OpenCode database (see `owner_keys`). Never fails the turn: a locked or
+    /// unreadable database is a line in the log.
+    async fn lend_owner_keys(&self, root: &Path, owner: PathBuf, login_db: &Path) {
+        let command = self
+            .options
+            .command
+            .clone()
+            .unwrap_or_else(|| self.kind.command().to_string());
+        let (root, db) = (root.to_path_buf(), login_db.to_path_buf());
+        let side = db.with_file_name("lent-keys.json");
+        let result = tokio::task::spawn_blocking(move || {
+            super::owner_keys::lend(&owner, &db, &side, || {
+                // OpenCode makes its tables on first start: ask it something small in its own home.
+                if let Ok((env, cwd)) = opencode_isolated(&root) {
+                    let _ = super::resolve::run_stdout(
+                        Path::new(&command),
+                        &["auth", "list", "--format", "json", "--standalone"],
+                        &env,
+                        &cwd,
+                        Duration::from_secs(30),
+                    );
+                }
+            })
+        })
+        .await;
+        if let Ok(Err(skip)) = result {
+            let line = super::owner_keys::skip_line(&skip);
+            if self.options.root.is_none() {
+                crate::applog::append(&crate::config::ConfigOptions::default(), &line);
+            }
+        }
+    }
+
     /// Runs one turn. Resolves when the CLI is done (or was stopped); Err when it failed.
     pub async fn run(&self, run: CliRun<'_>) -> Result<CliOutcome, CliError> {
         match self.once(&run, run.session.clone()).await {
@@ -502,6 +538,11 @@ impl CliDriver {
             && let Some(parent) = login_db.parent()
         {
             ensure_private_dir(parent, &root).map_err(|e| io("its login folder", e))?;
+        }
+        if self.kind == CliKind::OpenCode
+            && let Some(owner) = self.options.owner_opencode_db.clone()
+        {
+            self.lend_owner_keys(&root, owner, &login_db).await;
         }
         let home_s = home.to_string_lossy().into_owned();
         let plan = launch(&RunSpec {

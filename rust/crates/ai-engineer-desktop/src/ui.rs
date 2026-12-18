@@ -843,7 +843,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             section_title(ui, "OpenCode");
             label_small(
                 ui,
-                "OpenCode runs in a space of its own inside this app: your own OpenCode (login, database, settings) is never used or changed.",
+                "OpenCode runs in a space of its own inside this app and uses the API keys you saved in your own OpenCode (read only; your OpenCode is never changed). For a sign-in account (OAuth) it asks you to sign in once for the app.",
             );
             label_small(
                 ui,

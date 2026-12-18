@@ -522,7 +522,7 @@ impl Worker {
                 self.send(Update::Busy(None));
                 let recorded = r.is_ok().then(|| ai_engineer::opencode::touch_signin(None));
                 self.notice(r.map(|()| {
-                    let mut text = format!("Signed in to {integration} for OpenCode (its own space, apart from your own OpenCode).");
+                    let mut text = format!("Signed in to {integration} for OpenCode (for the app only; your own OpenCode is not changed).");
                     if let Some(Err(why)) = recorded {
                         text.push(' ');
                         text.push_str(&why);
@@ -611,7 +611,7 @@ impl Worker {
             Err(e) => self.notice(Err(e)),
             Ok(term) => {
                 self.notice(Ok(format!(
-                    "A terminal ({term}) opened for OpenCode's own {}. It stays apart from your own OpenCode.",
+                    "A terminal ({term}) opened for OpenCode's own {}. It is for the app only; your own OpenCode is not changed.",
                     if verb == "login" { "sign-in" } else { "sign-out" }
                 )));
                 // One look at a time, ending five minutes after the terminal opened; a new sign-in replaces it.

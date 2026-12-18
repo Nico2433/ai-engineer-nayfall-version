@@ -19,6 +19,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["net", "io-util", "time", "rt", "macros", "sync", "process"] }
 minisign-verify = "0.3.0"
+# OpenCode keeps its saved API keys in SQLite: read (owner's, read-only) and upsert (the app's own); bundled so no system library is needed (Windows too).
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_Security_Credentials", "Win32_System_IO"] }
