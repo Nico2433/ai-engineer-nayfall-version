@@ -1,0 +1,279 @@
+-- Defense, radar and scouting: gun turrets where biters destroyed something, the radar, and scouting toward the pollution cloud's edge.
+
+local util = require("scripts.core.util")
+local power = require("scripts.knowledge.power")
+local goals = require("scripts.production.goals")
+local cells = require("scripts.production.cells")
+local pollution = require("scripts.auto.pollution")
+local core = require("scripts.auto.autopilot_core")
+local actions = require("scripts.auto.autopilot_actions")
+local layout = require("scripts.auto.autopilot_layout")
+local acquire = require("scripts.auto.autopilot_acquire")
+local place = require("scripts.auto.autopilot_place")
+local claims = require("scripts.auto.autopilot_claims")
+local POLE = core.POLE
+local NORTH = core.NORTH
+local MAX_FAILS = core.MAX_FAILS
+local state = core.state
+local tell = core.tell
+local insert = actions.insert
+local route = actions.route
+local can_place = layout.can_place
+local offsets = layout.offsets
+local get_items = acquire.get_items
+local present = place.present
+local place_all = place.place_all
+local overlaps = claims.overlaps
+local box_at = claims.box_at
+local P = {}
+local M = P -- (replaced by the facade in init: its hooks are read at call time)
+
+local TURRET, AMMO = "gun-turret", "firearm-magazine"
+local AMMO_LOW, AMMO_FILL, TURRET_COVER, ATTACK_MEMORY = 10, 25, 15, 60 * 60 * 60
+-- New turrets go up as soon as they can, with this many magazines each; they're filled up afterwards, a
+-- batch of magazines at a time, so making ammo never holds the turrets (or anything else) up for long.
+local AMMO_START, AMMO_BATCH = 2, 10
+-- Magazines carried while pollution nears a nest, for the turrets and the engineer's pistol.
+local AMMO_RESERVE = 30
+-- Turret spots for pollution that failed: left alone this long.
+local GUARD_RETRY = 10 * 3600
+
+-- control.lua calls this when biters destroy something of the player force.
+function P.attacked(entity)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local s = rec.auto
+    if s and rec.entity and rec.entity.valid and entity.force == rec.entity.force and entity.surface == rec.entity.surface
+      and util.distance(entity.position, s.home or rec.entity.position) < 200 then
+      s.attacks = s.attacks or {}
+      -- (Each engineer's own record: an attack already noted for one never skips the others.)
+      local known
+      for _, a in ipairs(s.attacks) do
+        if util.distance(a.position, entity.position) < TURRET_COVER then a.tick = game.tick; known = true; break end
+      end
+      if not known then
+        s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick}
+        while #s.attacks > 10 do table.remove(s.attacks, 1) end
+      end
+    end
+  end
+end
+
+-- Two turret spots near `near`, off the tiles in `planned` ("x,y": the ore lines' parts not built yet).
+local function turret_spot(e, near, planned)
+  local cx, cy = math.floor(near.x), math.floor(near.y)
+  local function free(p)
+    for x = p.x - 1, p.x do
+      for y = p.y - 1, p.y do if planned[x .. "," .. y] then return false end end
+    end
+    return can_place(e.surface, e.force, TURRET, p, NORTH)
+  end
+  for _, o in ipairs(offsets()) do
+    if math.abs(o[1]) <= 8 and math.abs(o[2]) <= 8 then
+      local a, b = {x = cx + o[1], y = cy + o[2]}, {x = cx + o[1] + 3, y = cy + o[2]}
+      if free(a) and free(b) then return a, b end
+    end
+  end
+end
+
+-- The tiles of the ore lines' parts while they're still to be built ("x,y"). (On M: this file is at Lua's
+-- limit of local names.)
+function P.planned_tiles(s)
+  local out = {}
+  local plan = s.ore_plan
+  for _, pl in ipairs(plan and not plan.done and plan.places or {}) do
+    local box = footprint(prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction or NORTH)
+    for x = math.floor(box[1][1] + 0.05), math.ceil(box[2][1] - 0.05) - 1 do
+      for y = math.floor(box[1][2] + 0.05), math.ceil(box[2][2] - 0.05) - 1 do out[x .. "," .. y] = true end
+    end
+  end
+  return out
+end
+
+-- Under attack, or pollution nearing a nest, without turrets: research them first (in labs; the build
+-- order's lab may not be up yet). A switch, not a job, so it's done while the engineer is busy too. 2.0
+-- keeps the progress of what was being researched.
+local function turrets_first(rec)
+  local s, e = state(rec), rec.entity
+  local force = e.force
+  local tech = force.technologies[TURRET]
+  if not tech or tech.researched or (force.current_research and force.current_research.name == TURRET) then return end
+  local threatened = pollution.threatened(rec, s.home or e.position)
+  if not (threatened or (s.attacks and #s.attacks > 0)) then return end
+  for _, pre in pairs(tech.prerequisites) do
+    if not pre.researched then return end
+  end
+  local queue = {TURRET}
+  for _, t in ipairs(force.research_queue or {}) do
+    if t.name ~= TURRET then queue[#queue + 1] = t.name end
+  end
+  force.research_queue = queue
+  -- (The queue drops what can't be researched, so this is said once.)
+  if force.current_research and force.current_research.name == TURRET then
+    tell(rec, "Researching gun turrets first: " .. (threatened and "pollution is nearing an enemy nest." or "biters attacked."))
+  end
+end
+
+local function defend(rec, w)
+  local s, e = state(rec), rec.entity
+  local force = e.force
+  local threatened, p = pollution.threatened(rec, s.home or e.position)
+  -- Turrets that keep failing to go up (biters still there, no room): give up on those spots for now.
+  if (s.fails.turrets or 0) >= MAX_FAILS then
+    s.attacks, s.fails.turrets = nil, nil
+    if threatened then s.guard_retry = game.tick + GUARD_RETRY end
+  end
+  local recipe = force.recipes[TURRET]
+  if not (recipe and recipe.enabled) then
+    -- Meanwhile ammo for the pistol.
+    if threatened and e.get_item_count(AMMO) < AMMO_RESERVE then
+      local action, waiting, busy = get_items(rec, w, {{AMMO, AMMO_RESERVE}}, "ammo")
+      if busy then return action, waiting end
+    end
+    return nil
+  end
+  -- Two turrets with a few magazines each.
+  local function turrets_at(a, b, describe, flag)
+    local action, waiting, steps = place_all(rec, w, {{TURRET, {position = a}}, {TURRET, {position = b}}}, {{AMMO, 2 * AMMO_START}}, "turrets")
+    if not steps then return action, waiting end
+    steps[#steps + 1] = {action = "insert", item = AMMO, count = AMMO_START, x = a.x, y = a.y}
+    steps[#steps + 1] = {action = "insert", item = AMMO, count = AMMO_START, x = b.x, y = b.y}
+    local out = {kind = "steps", args = {steps = steps}, describe = describe, fix = "turrets"}
+    out[flag] = true
+    return out
+  end
+  -- Turrets where we were attacked.
+  for i = #(s.attacks or {}), 1, -1 do
+    local a = s.attacks[i]
+    local covered = e.surface.count_entities_filtered{type = "ammo-turret", force = force, position = a.position, radius = TURRET_COVER} > 0
+    if covered or game.tick - a.tick > ATTACK_MEMORY then
+      table.remove(s.attacks, i)
+    else
+      local p, q = turret_spot(e, a.position, M.planned_tiles(s))
+      if not p then
+        table.remove(s.attacks, i)
+      else
+        return turrets_at(p, q, "putting up gun turrets where biters attacked", "turrets")
+      end
+    end
+  end
+  -- Pollution nearing a nest: turrets by our buildings on that side, before any attack.
+  for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do
+    local a, b
+    if e.surface.count_entities_filtered{type = "ammo-turret", force = force, position = guard, radius = TURRET_COVER} == 0 then
+      a, b = turret_spot(e, guard, M.planned_tiles(s))
+    end
+    if a then return turrets_at(a, b, "putting up gun turrets toward the nest pollution is spreading to", "guard_turrets") end
+  end
+  -- Then keep every turret loaded: what's on hand goes in first, and more is made a batch at a time.
+  local todo, short, have = {}, 0, e.get_item_count(AMMO)
+  for _, t in ipairs(w.turrets) do
+    local n = t.get_item_count(AMMO)
+    if n < AMMO_LOW then
+      local want = AMMO_FILL - n
+      local give = math.min(want, have)
+      if give > 0 then
+        todo[#todo + 1] = insert(t, AMMO, give)
+        have = have - give
+      end
+      short = short + want - give
+    end
+  end
+  if #todo > 0 then return route(rec, todo, "loading the gun turrets") end
+  if short > 0 then
+    local action, waiting, busy = get_items(rec, w, {{AMMO, math.min(short, AMMO_BATCH)}}, "turret ammo")
+    if busy then return action, waiting end
+  end
+  if not threatened then return nil end
+  -- And spare ammo on hand.
+  if e.get_item_count(AMMO) < AMMO_RESERVE then
+    local action, waiting, busy = get_items(rec, w, {{AMMO, AMMO_RESERVE}}, "spare ammo")
+    if busy then return action, waiting end
+  end
+end
+
+local RADAR = "radar"
+local function radar(rec, w)
+  local s, e = state(rec), rec.entity
+  local recipe = e.force.recipes[RADAR]
+  if not (recipe and recipe.enabled) or s.skipped.radar or (s.fails.radar or 0) >= MAX_FAILS then return nil end
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and entity.type == "radar" then return nil end
+  end
+  local spot = s.radar_spot
+  if not (spot and (present(e.surface, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
+    spot = nil
+    local sx, sy, n = 0, 0, 0
+    for _, entity in pairs(rec.built or {}) do
+      if entity.valid then sx, sy, n = sx + entity.position.x, sy + entity.position.y, n + 1 end
+    end
+    if n == 0 then return nil end
+    local middle = {x = sx / n, y = sy / n}
+    local keep = M.planned_all(rec, false)
+    if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
+    for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do keep[#keep + 1] = box end
+    local reach = prototypes.entity[POLE].get_supply_area_distance()
+    for _, pole in ipairs(cells.network_poles(e, middle)) do
+      local c = pole.position
+      for _, o in ipairs(offsets()) do
+        if math.abs(o[1]) <= 4 and math.abs(o[2]) <= 4 then
+          local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
+          local box = box_at(p, 1.5)
+          local ok = overlaps(box, box_at(c, reach)) and can_place(e.surface, e.force, RADAR, p, NORTH)
+          for _, k in ipairs(ok and keep or {}) do
+            if overlaps(box, k) then ok = false end
+          end
+          if ok then spot = p; break end
+        end
+      end
+      if spot then break end
+    end
+    if not spot then
+      s.skipped.radar = true
+      tell(rec, "There's no room for a radar by a power pole in the middle of the base.")
+      return nil
+    end
+    s.radar_spot = spot
+  end
+  local action, waiting, steps = place_all(rec, w, {{RADAR, {position = spot}}}, nil, "radar")
+  if not steps then return action, waiting end
+  if #steps == 0 then
+    s.radar_spot = nil
+    return nil
+  end
+  return {kind = "steps", args = {steps = steps}, describe = "putting up a radar in the middle of the base", fix = "radar"}
+end
+
+local SIGHT = 64
+local function scout(rec)
+  -- A chunk is scouted at most SCOUT_TRIES times; trips go at most every SCOUT_EVERY ticks (unless the
+  -- cloud is already held back at the edge), and are announced at most every SCOUT_TELL_EVERY. (Not at the
+  -- top: this file is at Lua's limit of local names.)
+  local SCOUT_TRIES, SCOUT_EVERY, SCOUT_TELL_EVERY = 2, 2 * 3600, 10 * 3600
+  local s, e = state(rec), rec.entity
+  local target = pollution.scout(rec, s.home or e.position)
+  if not target then return nil end
+  local urgent = rec.pollution and rec.pollution.edge_level == "reduce"
+  if not urgent and s.scouted_at and game.tick < s.scouted_at + SCOUT_EVERY then return nil end
+  s.scouted = s.scouted or {}
+  local k = math.floor(target.x / 32) .. "," .. math.floor(target.y / 32)
+  if (s.scouted[k] or 0) >= SCOUT_TRIES then return nil end
+  s.scouted[k] = (s.scouted[k] or 0) + 1
+  s.scouted_at = game.tick
+  -- Stopping a chunk short of it reveals it.
+  local d = util.distance(e.position, target)
+  local stop = math.max(0, d - 32) / math.max(d, 1)
+  local to = {x = e.position.x + (target.x - e.position.x) * stop, y = e.position.y + (target.y - e.position.y) * stop}
+  if game.tick >= (s.scout_told_at or -SCOUT_TELL_EVERY) + SCOUT_TELL_EVERY then
+    s.scout_told_at = game.tick
+    tell(rec, "No enemy nest is known and the pollution is nearing the edge of the revealed map: scouting it.")
+  end
+  return {kind = "walk", args = {x = to.x, y = to.y}, describe = "scouting the edge of the map the pollution is spreading toward"}
+end
+
+function P.init(facade) M = facade end
+P.turrets_first = turrets_first
+P.defend = defend
+P.radar = radar
+P.scout = scout
+return P
