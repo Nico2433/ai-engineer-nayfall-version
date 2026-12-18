@@ -68,8 +68,8 @@ function M.arm_up(rec, args)
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
     local looked = {}
     local spots = marks.current(rec.id)
-    for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end
-    local chests = jobs.allowed_chests(rec)
+    if #spots == 0 then for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end end
+    local chests = jobs.allowed_chests(rec, nil, nil, true)
     for _, c in ipairs(chests) do looked[#looked + 1] = c.name .. " at " .. serpent.line(util.pos(c.position)) .. ": nothing the loadout needs" end
     if #chests == 0 then
       for _, p in ipairs(spots) do looked[#looked + 1] = "(" .. util.pos(p).x .. ", " .. util.pos(p).y .. "): no chest of yours within 8 tiles" end
@@ -121,7 +121,7 @@ jobs.kinds.equip = {
     local origin = {}
     for _, w in ipairs(step.wants) do origin[w.item] = origin[w.item] or {x = w.x, y = w.y} end
     local kit_chest = M.kit.kit_chest(rec)
-    local allowed = jobs.allowed_chests(rec)
+    local allowed = jobs.allowed_chests(rec, nil, nil, true)
     for _, s in ipairs(M.kit.surplus(rec)) do
       local at = origin[s.item] or (kit_chest and kit_chest.position) or (allowed[1] and allowed[1].position)
       if at and #back < 20 then

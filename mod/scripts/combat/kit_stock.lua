@@ -119,7 +119,7 @@ function M.stow(rec, args)
   local stor = memory.chest(rec, "storage")
   if stor and stor.valid then chest, why = stor, "your storage chest" end
   if not chest then
-    local allowed = jobs.allowed_chests(rec)
+    local allowed = jobs.allowed_chests(rec, nil, nil, true)
     if allowed[1] then chest, why = allowed[1], "the chest you pointed at" end
   end
   if not chest then
@@ -194,7 +194,7 @@ local function chests_near(rec)
   end
   local mem = memory_of()
   for _, c in ipairs(mem and mem.chests(rec, "kit") or {}) do add(c) end
-  for _, c in ipairs(jobs.allowed_chests(rec)) do add(c) end
+  for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do add(c) end
   return out
 end
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the

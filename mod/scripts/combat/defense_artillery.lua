@@ -45,7 +45,7 @@ local function load_artillery(rec, list, target, args)
     if util.distance(a.position, target) <= manual and ammo_count(a) == 0 then want[#want + 1] = a end
   end
   if #want == 0 then return nil end
-  local chests = jobs.allowed_chests(rec)
+  local chests = jobs.allowed_chests(rec, nil, nil, true)
   local function total(name)
     local n = e.get_item_count(name)
     for _, c in ipairs(chests) do n = n + c.get_item_count(name) end

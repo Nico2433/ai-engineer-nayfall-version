@@ -5697,7 +5697,7 @@ async fn target(server: &Server) -> R<()> {
     server
         .mod_lua("storage.request_since={[0]=game.tick+600} storage.pings[0]={{x=20.6,y=40.9,surface=game.surfaces[1].name,tick=game.tick-3600,by='owner',index=0}} rcon.print(1)")
         .await?;
-    let recalled = modl(server, "local r=storage.engineers[0] storage.pings[0][1].index=r.owner rcon.print(#mod('jobs').allowed_chests(r)..' '..#mod('marks').current(0))").await?;
+    let recalled = modl(server, "local r=storage.engineers[0] storage.pings[0][1].index=r.owner rcon.print(#mod('jobs').allowed_chests(r, nil, nil, true)..' '..#mod('marks').current(0))").await?;
     println!("combatfix earlier ping: {recalled}");
     check_eq!(
         "defense/combatfix",
@@ -5705,7 +5705,18 @@ async fn target(server: &Server) -> R<()> {
         "8 0",
         "an earlier ping of the owner's names its chests (none in the current request): {recalled}"
     );
-    let stale = modl(server, "local r=storage.engineers[0] storage.pings[0][1].tick=game.tick-20*3600 rcon.print(#mod('jobs').allowed_chests(r))").await?;
+    let plain = modl(
+        server,
+        "local r=storage.engineers[0] rcon.print(#mod('jobs').allowed_chests(r))",
+    )
+    .await?;
+    check_eq!(
+        "defense/combatfix",
+        plain.trim(),
+        "0",
+        "an insert or give never recalls an earlier ping: {plain}"
+    );
+    let stale = modl(server, "local r=storage.engineers[0] storage.pings[0][1].tick=game.tick-20*3600 rcon.print(#mod('jobs').allowed_chests(r, nil, nil, true))").await?;
     check_eq!(
         "defense/combatfix",
         stale.trim(),

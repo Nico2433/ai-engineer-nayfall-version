@@ -163,14 +163,12 @@ local kind_order_supply = {
 -- The one source rule for what the engineer may take from containers when it needs an item (insert, give, fuel, and defense's arm fetch),
 -- besides its own buildings (which the setting's own tier already covers): the chests the owner gave a role in memory (kit,
 -- build, storage, ammo); and every container of the force within PING_CHEST_RADIUS of a spot the owner pinged in the current request
--- (marks.current) or, the owner's own pings, in the last five minutes (marks.recalled), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
+-- (marks.current) or, for the arming and combat callers (`recall`) when the request has none, the owner's own pings of the last five minutes (marks.recalled), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
 -- base's production otherwise. `item`: only those holding it; `exclude`: a unit number left out. Nearest first.
 local PING_CHEST_RADIUS = 4
 
--- A ping or a kit chest names the whole group of chests there: the containers touching one another (flood fill from the one nearest
--- the spot, within PING_SEED_RADIUS), at most GROUP_MAX of them and GROUP_REACH tiles from where it starts.
-local PING_SEED_RADIUS = 8
-
+-- A ping or a kit chest names the whole group of chests there: the containers touching one another (flood fill from each one within
+-- PING_CHEST_RADIUS of the spot), at most GROUP_MAX of them and GROUP_REACH tiles from where it starts.
 M.GROUP_MAX, M.GROUP_REACH = 64, 16
 
 local CONTAINER_TYPES = containers.CHEST_TYPES
@@ -197,25 +195,23 @@ function M.chest_group(seed)
   return out
 end
 
--- The chests a spot at `pos` names: those within PING_CHEST_RADIUS and the group of the nearest one (within PING_SEED_RADIUS).
+-- The chests a spot at `pos` names: those within PING_CHEST_RADIUS of it, each with the group touching it (never a chest further off: a
+-- point named in a message 6 tiles from some chest of the base's production doesn't make that chest the owner's to give).
 local function chests_at(surface, force, pos)
-  local near = surface.find_entities_filtered{position = pos, radius = PING_SEED_RADIUS, force = force, type = CONTAINER_TYPES}
+  local near = surface.find_entities_filtered{position = pos, radius = PING_CHEST_RADIUS, force = force, type = CONTAINER_TYPES}
   table.sort(near, function(a, b)
     local da, db = util.distance(pos, a.position), util.distance(pos, b.position)
     if da ~= db then return da < db end
     return (a.unit_number or 0) < (b.unit_number or 0)
   end)
   local out = {}
-  if near[1] then for _, c in ipairs(M.chest_group(near[1])) do out[#out + 1] = c end end
   for _, c in ipairs(near) do
-    if util.distance(pos, c.position) <= PING_CHEST_RADIUS then
-      for _, g in ipairs(M.chest_group(c)) do out[#out + 1] = g end
-    end
+    for _, g in ipairs(M.chest_group(c)) do out[#out + 1] = g end
   end
   return out
 end
 
-function M.allowed_chests(rec, item, exclude)
+function M.allowed_chests(rec, item, exclude, recall)
   local e = rec.entity
   local surface = e.surface
   local seen, out = {}, {}
@@ -235,7 +231,9 @@ function M.allowed_chests(rec, item, exclude)
   end
   -- The pings of this request and the owner's own of the last five minutes ("arm from that chest", said after the ping).
   local spots = marks.current(rec.id)
-  for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end
+  -- (Only the arming and combat sourcing - arm, clear, the kit, vehicles, artillery - look back, and only when this request has no ping of its
+  -- own: a chest pinged earlier as a destination ("put iron here") never becomes the source of an unrelated insert or give.)
+  if recall and #spots == 0 then for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end end
   for _, p in ipairs(spots) do
     if p.surface == surface.name then
       for _, c in ipairs(chests_at(surface, e.force, {x = p.x, y = p.y})) do add(c) end
