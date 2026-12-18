@@ -2708,34 +2708,24 @@ jobs.kinds.equip = {
     local step, job = sub.step, rec.job
     local report = equip_all(rec, step.args)
     job.arm_report = report
-    -- Fetched guns, armor and equipment that ended up unused go back to the chest they came from.
+    -- What the plan doesn't keep (fetched and unused, and what the new loadout replaced: old armor, guns, ammo, grid equipment) goes
+    -- back: to the chest it was fetched from, else the kit chest, else the first chest the owner pointed at.
     local main = rec.entity.get_main_inventory()
     local back = {}
-    for _, w in ipairs(step.wants) do
-      local proto = prototypes.item[w.item]
-      if proto.place_as_equipment_result or proto.type == "gun" or proto.type == "armor" then
-        local extra = math.min(w.count, main.get_item_count(w.item) - (step.before[w.item] or 0))
-        if extra > 0 then
-          job.steps[#job.steps + 1] = {action = "insert", item = w.item, count = extra, x = w.x, y = w.y, tag = "return"}
-          step.before[w.item] = (step.before[w.item] or 0) + extra
-          back[#back + 1] = w.item .. " x" .. extra
-        end
-      end
-    end
-    -- Guns taken out of the slots for better ones: into the kit chest when there is one remembered, else they stay in the pack.
-    local displaced = rec.defense and rec.defense.displaced
+    local origin = {}
+    for _, w in ipairs(step.wants) do origin[w.item] = origin[w.item] or {x = w.x, y = w.y} end
     local kit_chest = M.kit.kit_chest(rec)
-    if displaced and kit_chest then
-      for name, n in pairs(displaced) do
-        local have = math.min(n, main.get_item_count(name))
-        if have > 0 then
-          job.steps[#job.steps + 1] = {action = "insert", item = name, count = have, x = kit_chest.position.x, y = kit_chest.position.y, tag = "return"}
-          back[#back + 1] = name .. " x" .. have
-        end
+    local allowed = jobs.allowed_chests(rec)
+    for _, s in ipairs(M.kit.surplus(rec)) do
+      local at = origin[s.item] or (kit_chest and kit_chest.position) or (allowed[1] and allowed[1].position)
+      if at and #back < 20 then
+        job.steps[#job.steps + 1] = {action = "insert", item = s.item, count = s.count, x = at.x, y = at.y, tag = "return"}
+        back[#back + 1] = s.item .. " x" .. s.count
       end
     end
     if rec.defense then rec.defense.displaced = nil end
     report.returned_unused = #back > 0 and back or nil
+    report.put_back = report.returned_unused
     return {equipped = true}
   end,
 }

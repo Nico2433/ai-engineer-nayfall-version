@@ -726,22 +726,11 @@ end
 -- the owner's storage chest, else the chests at a ping (nearest), else the nearest container of its own. What is equipped, the kit's
 -- stock (turrets, repair packs, healing, robots, walls, the best capsule, ammo its guns and turrets fire) and every item that is no
 -- combat gear (materials goals and building need) stay. Said: what went where.
-function M.stow(rec, args)
+-- The gear in the pack the plan doesn't keep: guns, armor and grid equipment, ammo nothing it holds fires, remotes with no equipment for
+-- them, capsules but the best kind. {item, count} each. What is equipped, the kit's stock and the materials aren't in it.
+function M.surplus(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local chest, why
-  local stor = memory.chest(rec, "storage")
-  if stor and stor.valid then chest, why = stor, "your storage chest" end
-  if not chest then
-    local allowed = jobs.allowed_chests(rec)
-    if allowed[1] then chest, why = allowed[1], "the chest you pointed at" end
-  end
-  if not chest then
-    local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = {"container", "logistic-container"}}
-    table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
-    if near[1] then chest, why = near[1], "the nearest chest of yours" end
-  end
-  if not chest then util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
   -- The ammo categories something it holds fires.
   local fired = {}
   local guns = e.get_inventory(defines.inventory.character_guns)
@@ -778,9 +767,30 @@ function M.stow(rec, args)
         drop = s.name ~= best_capsule
       end
     end
-    if drop and #steps < 20 then
-      steps[#steps + 1] = {action = "insert", item = s.name, count = s.count, x = chest.position.x, y = chest.position.y, tag = "stow", group = #steps + 1}
-    end
+    if drop then steps[#steps + 1] = {item = s.name, count = s.count} end
+  end
+  return steps
+end
+
+function M.stow(rec, args)
+  local e = rec.entity
+  local main = e.get_main_inventory()
+  local chest, why
+  local stor = memory.chest(rec, "storage")
+  if stor and stor.valid then chest, why = stor, "your storage chest" end
+  if not chest then
+    local allowed = jobs.allowed_chests(rec)
+    if allowed[1] then chest, why = allowed[1], "the chest you pointed at" end
+  end
+  if not chest then
+    local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = {"container", "logistic-container"}}
+    table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
+    if near[1] then chest, why = near[1], "the nearest chest of yours" end
+  end
+  if not chest then util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
+  local steps = {}
+  for _, s in ipairs(M.surplus(rec)) do
+    if #steps < 20 then steps[#steps + 1] = {action = "insert", item = s.item, count = s.count, x = chest.position.x, y = chest.position.y, tag = "stow", group = #steps + 1} end
   end
   if #steps == 0 then return {stowed = {}, note = "Nothing in the pack is gear I don't need: what is equipped, the kit's stock and the materials stay."} end
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, describe = "storing what I don't need in " .. why .. " at " .. serpent.line(util.pos(chest.position))})

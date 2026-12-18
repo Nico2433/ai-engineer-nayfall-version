@@ -6645,6 +6645,39 @@ async fn combatfix(server: &Server) -> R<()> {
         .lua(&format!("local e={E} e.clear_items_inside() rcon.print(1)"))
         .await?;
 
+    // 2e. After arm, what the new loadout replaced goes back to a chest: the old armor into the chest the better one came out of.
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.get_inventory(defines.inventory.character_armor)[1].set_stack{{name='light-armor'}} \
+             e.get_main_inventory().insert{{name='pistol',count=1}} \
+             s.find_entities_filtered{{position={{20.5,40.5}},radius=0.4,name='steel-chest'}}[1].insert{{name='heavy-armor',count=1}} rcon.print(1)"
+        ))
+        .await?;
+    ping_at(server, 20.6, 40.9).await?;
+    let done = feed.count("job_done");
+    let armed = tool(&feed, "defense", json!({"action": "arm"})).await?;
+    println!("combatfix arm replacing the armor: {armed}");
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the arm job", 240.0, |f| f.count("job_done") > done)
+        .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    feed.until(server, "the put-back", 120.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let back = server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local n=0 for _,c in ipairs(s.find_entities_filtered{{position={{24,40.5}},radius=6,name='steel-chest'}}) do n=n+c.get_item_count('light-armor') end rcon.print(e.get_inventory(defines.inventory.character_armor)[1].name..' '..e.get_item_count('light-armor')..' '..n)"
+        ))
+        .await?;
+    println!("combatfix armor worn / light-armor held / light-armor in the chests: {back}");
+    check!(
+        "defense/combatfix",
+        back.trim() == "heavy-armor 0 1",
+        "the better armor is worn and the old one went back to a chest: {back}"
+    );
+    server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
+
     // 3. The fetch is sized to the job: six nests and four worms of a late evolution, a pack of everything in the chests.
     server
         .lua(&format!(
