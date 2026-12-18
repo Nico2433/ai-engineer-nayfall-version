@@ -1884,7 +1884,9 @@ local function turret_value(force, e, proto, held_of, expect)
   local range = (ap.range or 0) * (best_ammo and threat.ammo(best_ammo).range_mod or 1)
   local worm = 0
   for _, en in ipairs(enemies) do if (en.range or 0) > 5 and en.weight > 0 then worm = math.max(worm, en.range) end end
-  local reach = worm > 0 and (range > worm and 1.4 or 0.7) or 1
+  -- (A turret that out-ranges the worms can be placed and left to fire; one they out-range can't, whatever it does in damage: the creep plan
+  -- refuses it. So the reach outweighs the damage a second.)
+  local reach = worm > 0 and (range > worm and 3 or 0.7) or 1
   local tough = threat.toughness(proto.get_max_health(), threat.resistances(proto), enemies)
   local durable = 0.75 + 0.25 * math.min(tough / 800, 2)
   local narrow = (ap.turn_range or 1) < 1

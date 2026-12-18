@@ -279,6 +279,32 @@ local function expect_of(e, group)
   return {enemies = list, bearing = true}
 end
 
+-- Electric turrets (lasers, tesla) held, in the chests the engineer may take from, or makeable, that reach past `reach` - said when an ammo
+-- turret is out-ranged, since they need a power supply at the nest and the engineer carries none that far ("nothing portable").
+local function electric_note(rec, reach)
+  local e = rec.entity
+  local names = {}
+  for name, item in pairs(prototypes.item) do
+    local placed = item.place_result
+    if placed and placed.type == "electric-turret" and not item.hidden then names[#names + 1] = name end
+  end
+  table.sort(names)
+  local have = {}
+  for _, c in ipairs(jobs.allowed_chests(rec)) do
+    for _, st in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do have[st.name] = true end
+  end
+  local out = {}
+  for _, n in ipairs(names) do
+    local ok, ap = pcall(function() return prototypes.item[n].place_result.attack_parameters end)
+    local recipe = e.force.recipes[n]
+    if ok and ap and (ap.range or 0) > reach and (e.get_item_count(n) > 0 or have[n] or (recipe and recipe.enabled)) then
+      out[#out + 1] = n .. " (reach " .. math.floor(ap.range) .. ")"
+    end
+  end
+  if #out == 0 then return "" end
+  return "; " .. table.concat(out, ", ") .. " would out-reach it, but electric turrets need a power supply on the spot and I carry none that far (a pole line or portable power to the nest first)"
+end
+
 local function turret_plan(rec, group)
   local e = rec.entity
   local held = function(n) return e.get_item_count(n) end
@@ -335,7 +361,7 @@ local function turret_plan(rec, group)
     for _, t in ipairs(group) do if worm_range(t) > r then worst, r = t, worm_range(t) end end
     return nil, "the " .. worst.name .. " out-ranges " .. turret .. " (" .. math.floor(r) .. " against " .. math.floor(ap.range) ..
       " tiles) and no side lets me place turrets without standing in its reach for too long (about " .. math.floor(cost) ..
-      " damage): artillery, a tank or a spidertron, or much better armor"
+      " damage): artillery, a tank or a spidertron, or much better armor" .. electric_note(rec, r)
   end
   local turrets, rounds = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
   if n > TURRET_CAP then
@@ -1858,7 +1884,9 @@ function M.sizer(rec, list)
       if f.proto.type ~= "unit-spawner" then units = units + f.n end
     end
   end
-  local sizer = {foes = all, health = hp, units = units, groups = #found}
+  local entries = {}
+  for _, f in ipairs(all) do entries[#entries + 1] = threat.entry(f.proto, f.n) end
+  local sizer = {foes = all, health = hp, units = units, groups = #found, expect = {enemies = entries, bearing = true}}
   local function mag(ammo) return math.max(prototypes.item[ammo].magazine_size or 1, 1) end
   -- The engineer's own gun: the rounds for every enemy's health, as `fight` counts them (the nests' units included).
   function sizer.gun(gun, ammo)

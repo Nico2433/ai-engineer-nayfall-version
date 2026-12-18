@@ -979,7 +979,8 @@ function M.fetch_plan(rec, more)
     return pick_name
   end
   -- The turrets first: a job's size is theirs (how many, the rounds each takes, the damage they will take: what repair packs are for).
-  local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end, e)
+  -- (Weighed against the enemies of the job when there is one - the nests' worms and units - not against what is near the engineer.)
+  local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end, e, sizer and at or nil, sizer and sizer.expect or nil)
   local turret_ammo
   local size
   if turret and has(turret) then

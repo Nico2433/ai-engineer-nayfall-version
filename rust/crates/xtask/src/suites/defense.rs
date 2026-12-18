@@ -6476,6 +6476,20 @@ local item = table.deepcopy(data.raw["item"]["gun-turret"])
 item.name = "narrow-gun-turret"
 item.place_result = "narrow-gun-turret"
 data:extend{t, item}
+-- A turret that out-reaches a mother worm, and the worm (range 70, like Krastorio2's), as the owner's modpack has them.
+local long = table.deepcopy(data.raw["ammo-turret"]["gun-turret"])
+long.name = "long-gun-turret"
+long.minable = {mining_time = 0.5, result = "long-gun-turret"}
+long.attack_parameters.range = 80
+local long_item = table.deepcopy(data.raw["item"]["gun-turret"])
+long_item.name = "long-gun-turret"
+long_item.place_result = "long-gun-turret"
+local worm = table.deepcopy(data.raw["turret"]["big-worm-turret"])
+worm.name = "fixture-mother-worm"
+worm.autoplace = nil
+worm.attack_parameters.range = 70
+worm.prepare_range = 75
+data:extend{long, long_item, worm}
 "#;
     (
         "narrow-turret-fixture".to_string(),
@@ -6629,6 +6643,27 @@ async fn combatfix(server: &Server) -> R<()> {
         rounds(&sized["sized"])
     );
     server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
+
+    // 3b. A worm that out-ranges the gun turret held (range 70 against 18): the fetch takes the turret that out-reaches it from the chests.
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.insert{{name='gun-turret',count=5}} \
+             s.create_entity{{name='fixture-mother-worm',position={{80,40}},force='enemy'}} \
+             s.find_entities_filtered{{position={{22.5,40.5}},radius=0.4,name='steel-chest'}}[1].insert{{name='long-gun-turret',count=10}} rcon.print(1)"
+        ))
+        .await?;
+    ping_at(server, 20.6, 40.9).await?;
+    let long = modj(server, "local r=storage.engineers[0] local K=mod('kit') local sz=mod('defense').job_sizer(r, {x=80,y=40}) local w=K.fetch_plan(r, {turrets=12,turret_ammo=10,sizer=sz}) local o={} for _,x in ipairs(w) do if x.item:find('turret') then o[#o+1]=x.item end end rcon.print(helpers.table_to_json({turrets=o, why=w.sized or {}}))").await?;
+    println!("combatfix out-ranging worm: {long}");
+    check!(
+        "defense/combatfix",
+        long["turrets"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|t| t == "long-gun-turret")),
+        "the turret that out-ranges the worm is fetched: {long}"
+    );
+    server.mod_lua("storage.pings[0]={} rcon.print(1)").await?;
+    server.lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end rcon.print(1)").await?;
 
     // 4. A narrow-arc turret with diagonal directions faces a diagonal threat: the nearest of its 16 directions, not of the 4.
     let facing = modl(server, "local U=mod('util') local p=prototypes.entity['narrow-gun-turret'] rcon.print(U.direction_count(p)..' '..U.facing(p,10,-10)..' '..U.facing(p,10,-4)..' '..U.facing(prototypes.entity['gun-turret'],10,-8))").await?;
