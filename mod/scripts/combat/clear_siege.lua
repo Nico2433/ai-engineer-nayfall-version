@@ -1,6 +1,7 @@
 -- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
 local H = defense.h
@@ -69,8 +70,7 @@ local function fortify_siege(rec, job)
       if e.get_item_count("stone-wall") == 0 then break end
       local p = {x = at.x + ux * 4.5 - uy * k * 1.0, y = at.y + uy * 4.5 + ux * k * 1.0}
       if util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
-        local w = e.surface.create_entity{name = "stone-wall", position = p, force = e.force, raise_built = true}
-        if w then e.remove_item{name = "stone-wall", count = 1} walls = walls + 1 end
+        if build_site.place(rec, {name = "stone-wall", position = p, force = e.force}) then walls = walls + 1 end
       end
     end
   end
@@ -83,11 +83,9 @@ local function fortify_siege(rec, job)
       local want = {x = job.stand.x - ux * 3 - uy * (i - 2) * 3, y = job.stand.y - uy * 3 + ux * (i - 2) * 3}
       local spot = e.surface.find_non_colliding_position(sup.proto, want, 5, 0.5, true)
       if spot then
-        local t = e.surface.create_entity{name = sup.proto, position = spot, force = e.force, raise_built = true,
-          direction = util.facing(prototypes.entity[sup.proto], ux, uy)}
-        t = util.settled(t, e.surface, e.force, sup.proto, spot)
+        local t = build_site.place(rec, {name = sup.proto, position = spot, force = e.force,
+          direction = util.facing(prototypes.entity[sup.proto], ux, uy)}, {item = sup.item})
         if t then
-          e.remove_item{name = sup.item, count = 1}
           job.placed = job.placed + 1
           job.turrets[#job.turrets + 1] = t
           job.siege.support[#job.siege.support + 1] = t

@@ -1,6 +1,7 @@
 -- Defense reactions of the engineer under attack: hostile_near, stance, kiting, dropping turrets, the evade job.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local M = require("scripts.combat.defense_shared")
@@ -238,12 +239,9 @@ local function drop_turrets(rec, toward)
       if spot then break end
     end
     if not spot then break end
-    local turret = e.surface.create_entity{name = proto.name, position = spot, force = e.force, raise_built = true,
-      direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}
+    local turret = build_site.place(rec, {name = proto.name, position = spot, force = e.force,
+      direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
     if not turret then break end
-    e.remove_item{name = item, count = 1}
-    rec.built = rec.built or {}
-    rec.built[turret.unit_number] = turret
     local inv = ammo_inventory(turret)
     -- (From the pack first, else out of its own gun's slot: a character keeps inserted magazines there.)
     if inv then util.move_from(e, inv, ammo, nil, (ammo_for(e, ammo, turret.name, e.position, 2))) end

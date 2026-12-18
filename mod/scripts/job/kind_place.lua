@@ -2,10 +2,9 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
-local triggers = require("scripts.job.triggers")
+local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
-local compat = require("scripts.compat.loader")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
@@ -217,17 +216,17 @@ local kind_place = {
       end
     end
     -- (With output = "chest" the drill is staged: made without its build events, published only once its chest stands too.)
-    local placed = e.surface.create_entity{name = job.entity, position = job.position, direction = job.direction,
-      force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}
+    -- (Created at the held stack's quality, by the shared build_site: a script's build, there is no character build action.)
+    local placed, quality = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
+      force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item)
     if not placed then
       -- Allowed because it replaces what's there, like a splitter put into a belt (a bus row laid through
       -- a slot before that slot was taken): replaced the way a player would, the belt back in the inventory.
       local group = prototypes.entity[job.entity].fast_replaceable_group
       for _, other in ipairs(group and e.surface.find_entities_filtered{position = job.position, radius = 1, force = e.force} or {}) do
         if other.prototype.fast_replaceable_group == group then
-          placed = e.surface.create_entity{name = job.entity, position = job.position, direction = job.direction,
-            force = e.force, type = job.belt_type, raise_built = true, create_build_effect_smoke = false,
-            fast_replace = true, character = e, spill = false}
+          placed, quality = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
+            force = e.force, type = job.belt_type, raise_built = true, create_build_effect_smoke = false}, job.item, {fast_replace = true})
           break
         end
       end
@@ -242,7 +241,7 @@ local kind_place = {
         .. (#there > 0 and (": " .. table.concat(there, ", ", 1, math.min(#there, 5)) .. " there") or ""))
     end
     placed = util.settled(placed, e.surface, e.force, job.entity, job.position) or placed
-    local staged_chest, staged_tile, staged_proto
+    local staged_chest, staged_tile, staged_proto, staged_quality
     if job.out_chest and placed.type == "mining-drill" then
       staged_tile = tile_of(placed.drop_position)
       staged_proto = prototypes.item[job.out_chest].place_result
@@ -253,7 +252,7 @@ local kind_place = {
       end
       if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec) then
         spec.raise_built = false
-        staged_chest = e.surface.create_entity(spec)
+        staged_chest, staged_quality = build_site.create(e, spec, job.out_chest)
       end
       if not staged_chest then
         -- Neither goes in: the drill is taken out again (it never published anything), both items stay held.
@@ -265,18 +264,9 @@ local kind_place = {
       script.raise_script_built{entity = placed}
       script.raise_script_built{entity = staged_chest}
     end
-    e.remove_item({name = job.item, count = 1})
-    -- What the engineer built, for keep-busy's build order (the owner's buildings are left alone).
-    if placed.unit_number then
-      rec.built = rec.built or {}
-      rec.built[placed.unit_number] = placed
-    end
-    -- (A farm's tower is bound to its goal: farm.placed, set as M.on_placed by control.lua.)
-    if M.on_placed then M.on_placed(rec, placed) end
-    -- What a mod does for a player's build but not a script's (Obsidiax's lava heating): before the heat note.
-    compat.built(placed)
-    -- (And what the game does for a player's build but not a script's: "build an entity" research triggers.)
-    triggers.built(rec, placed)
+    -- (The item used up, the engineer's build list (keep-busy's build order, the owner's buildings are left alone), jobs.on_placed, what a
+    -- mod does for a player's build (Obsidiax's lava heating, before the heat note) and the "build an entity" research triggers.)
+    build_site.finish(rec, placed, job.item, quality)
     local note = job.note
     local recipe_set = job.recipe ~= nil
     if job.recipe and not pcall(placed.set_recipe, job.recipe) then
@@ -287,14 +277,7 @@ local kind_place = {
     if recipe_set and job.direction and placed.direction ~= job.direction then pcall(function() placed.direction = job.direction end) end
     -- A drill placed with output = "chest": its chest (made above) is published with it.
     if staged_chest then
-      e.remove_item({name = job.out_chest, count = 1})
-      if staged_chest.unit_number then
-        rec.built = rec.built or {}
-        rec.built[staged_chest.unit_number] = staged_chest
-      end
-      if M.on_placed then M.on_placed(rec, staged_chest) end
-      compat.built(staged_chest)
-      triggers.built(rec, staged_chest)
+      build_site.finish(rec, staged_chest, job.out_chest, staged_quality)
       note = (note and (note .. ". ") or "") .. "Its " .. staged_proto.name .. " is at its output " .. serpent.line(util.pos(staged_tile)) ..
         ": what it mines will collect there once it runs (take it from the chest)"
     end

@@ -1,6 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local defense = require("scripts.combat.defense")
@@ -219,11 +220,9 @@ local function place(rec, job, plan)
     if spot then
       -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
       -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
-      local t = e.surface.create_entity{name = plan.proto, position = spot, force = e.force, raise_built = true,
-        direction = util.facing(prototypes.entity[plan.proto], toward.x - spot.x, toward.y - spot.y)}
-      t = util.settled(t, e.surface, e.force, plan.proto, spot)
+      local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force,
+        direction = util.facing(prototypes.entity[plan.proto], toward.x - spot.x, toward.y - spot.y)}, {item = plan.turret})
       if t then
-        e.remove_item{name = plan.turret, count = 1}
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
         local inv = t.get_inventory(defines.inventory.turret_ammo)

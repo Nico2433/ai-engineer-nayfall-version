@@ -4,6 +4,7 @@
 --   * struck with no rod to be had, it sets its job aside, walks under the nearest lightning attractor, heals and goes on.
 -- Coverage is the attractor's own range (prototype); which planets have lightning is copied from the data stage.
 local util = require("scripts.core.util")
+local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
@@ -68,11 +69,8 @@ function M.put_rod(rec)
     for _, o in ipairs({{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}}) do
       local p = {x = math.floor(e.position.x + o[1] * r) + 0.5, y = math.floor(e.position.y + o[2] * r) + 0.5}
       if util.can_build(e.surface, e.force, proto.name, p, 0) then
-        local rod = e.surface.create_entity{name = proto.name, position = p, force = e.force, raise_built = true}
+        local rod = build_site.place(rec, {name = proto.name, position = p, force = e.force}, {item = item})
         if rod then
-          e.remove_item{name = item, count = 1}
-          rec.built = rec.built or {}
-          rec.built[rod.unit_number] = rod
           rec.storm = rec.storm or {}
           rec.storm.rods = (rec.storm.rods or 0) + 1
           return true
