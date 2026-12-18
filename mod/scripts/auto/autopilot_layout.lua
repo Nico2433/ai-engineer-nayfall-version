@@ -1,0 +1,124 @@
+-- Where the build order places things: can_place, drill_fits, chest_spot, owner_clear, fits, offsets (the ring), find_spot.
+
+local util = require("scripts.core.util")
+local jobs = require("scripts.job.jobs")
+local goals = require("scripts.production.goals")
+local core = require("scripts.auto.autopilot_core")
+local DRILL = core.DRILL
+local CHEST = core.CHEST
+local FURNACE = core.FURNACE
+local EAST = core.EAST
+local NORTH = core.NORTH
+local SOUTH = core.SOUTH
+local WEST = core.WEST
+local key = core.key
+local state = core.state
+local P = {}
+
+-- Where to build
+
+-- Every spot check counts trees and rocks as cleared (placing chops them): a power plant row or a pole that
+-- only trees are in the way of still fits.
+local PASSABLE = util.PASSABLE
+local can_place = util.can_build
+
+-- A drill at `p` covers only `ore` on every tile and can be placed.
+local function drill_fits(surface, force, ore, p, dir)
+  local proto = prototypes.entity[DRILL]
+  local counts = jobs.drill_resources(surface, proto, p)
+  local size = math.floor(proto.mining_drill_radius * 2 + 0.5)
+  local name, n = next(counts)
+  return name == ore and n == size * size and next(counts, name) == nil and can_place(surface, force, DRILL, p, dir)
+end
+
+-- Where a drill at `p` facing south drops its output, as the center of a 1x1 chest.
+local function chest_spot(p)
+  local v = prototypes.entity[DRILL].vector_to_place_result or {0.5, -1.3}
+  local vx, vy = v.x or v[1], v.y or v[2]
+  return {x = math.floor(p.x - vx) + 0.5, y = math.floor(p.y - vy) + 0.5}
+end
+
+-- No player-built entity close by: the owner's space is left alone.
+local function owner_clear(surface, force, p)
+  for _, entity in ipairs(surface.find_entities_filtered{area = {{p.x - 3, p.y - 3}, {p.x + 5, p.y + 5}}, force = force}) do
+    if entity.last_user then return false end
+  end
+  return true
+end
+
+-- A ring of four coal drills, each feeding the next: offsets and directions from the first.
+local RING = {{0, 0, EAST}, {2, 0, SOUTH}, {2, 2, WEST}, {0, 2, NORTH}}
+
+local function fits(surface, force, goal, p)
+  if goal.kind == "pair" then
+    return drill_fits(surface, force, goal.ore, p, SOUTH) and can_place(surface, force, FURNACE, {x = p.x, y = p.y + 2}, NORTH)
+  elseif goal.kind == "loop" then
+    return drill_fits(surface, force, goal.ore, p, EAST) and drill_fits(surface, force, goal.ore, {x = p.x + 2, y = p.y}, WEST)
+  elseif goal.kind == "ring" then
+    for _, r in ipairs(RING) do
+      if not drill_fits(surface, force, goal.ore, {x = p.x + r[1], y = p.y + r[2]}, r[3]) then return false end
+    end
+    return true
+  end
+  return drill_fits(surface, force, goal.ore, p, SOUTH) and can_place(surface, force, CHEST, chest_spot(p), NORTH)
+end
+
+-- Offsets around an anchor, nearest first, preferring the same row so buildings line up.
+local OFFSETS
+local function offsets()
+  if OFFSETS then return OFFSETS end
+  OFFSETS = {}
+  for dx = -20, 20 do
+    for dy = -20, 20 do OFFSETS[#OFFSETS + 1] = {dx, dy} end
+  end
+  local function cost(o) return math.abs(o[1]) + 2 * math.abs(o[2]) end
+  table.sort(OFFSETS, function(a, b)
+    if cost(a) ~= cost(b) then return cost(a) < cost(b) end
+    if a[2] ~= b[2] then return a[2] < b[2] end
+    return a[1] < b[1]
+  end)
+  return OFFSETS
+end
+
+-- A spot for `goal`'s drill (whole-number coordinates): next to the first one like it, else on the patch
+-- nearest home. Returns nil and why when there's none.
+-- A spot whose drill and furnace below it would be in a goal's area (goals.areas: a belt line laid out there would
+-- find its spot taken) is passed over.
+local function find_spot(rec, w, goal)
+  local s, e = state(rec), rec.entity
+  local avoid = goals.areas_on(rec.entity.surface.name)
+  local first = w.first[key(goal)] or w.first["loop:" .. goal.ore]
+  local anchor = first and first.position
+  if not anchor then
+    local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)
+    local ore = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
+    if not ore then return nil, "there's no " .. goal.ore .. " within 256 tiles that's safe from enemy nests" end
+    anchor = ore.position
+  end
+  local bases = util.enemy_bases(e.surface, anchor, 30 + util.NEST_CLEARANCE)
+  local ax, ay = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
+  for _, o in ipairs(offsets()) do
+    local p = {x = ax + o[1], y = ay + o[2]}
+    local clear = true
+    for _, a in ipairs(avoid) do
+      -- (The 4x4 from the drill's corner: a pair's furnace below it, a loop's or ring's drills beside it.)
+      if p.x - 1 < a.right_bottom.x and a.left_top.x < p.x + 3 and p.y - 1 < a.right_bottom.y and a.left_top.y < p.y + 3 then clear = false; break end
+    end
+    if clear and not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and fits(e.surface, e.force, goal, p)
+      and owner_clear(e.surface, e.force, p) then
+      return p
+    end
+  end
+  return nil, "there's no free spot fully on " .. goal.ore .. " near " .. serpent.line(util.pos(anchor))
+end
+
+P.PASSABLE = PASSABLE
+P.can_place = can_place
+P.drill_fits = drill_fits
+P.chest_spot = chest_spot
+P.owner_clear = owner_clear
+P.RING = RING
+P.fits = fits
+P.offsets = offsets
+P.find_spot = find_spot
+return P

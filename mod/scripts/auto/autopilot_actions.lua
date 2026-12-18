@@ -1,0 +1,109 @@
+-- The jobs keep-busy starts: insert/take items, walk (route), mine and fetch coal; each says what it is for.
+
+local util = require("scripts.core.util")
+local core = require("scripts.auto.autopilot_core")
+local survey = require("scripts.auto.autopilot_survey")
+local state = core.state
+local fuel = survey.fuel
+local P = {}
+local M = P -- (replaced by the facade in init: its hooks are read at call time)
+
+-- Actions: a job for jobs.start, with what it's for
+
+local function xy(entity) return entity.position.x, entity.position.y end
+
+local function insert(entity, item, count)
+  local x, y = xy(entity)
+  return {pos = entity.position, step = {action = "insert", item = item, count = count, x = x, y = y}}
+end
+local function take(entity, item, count)
+  local x, y = xy(entity)
+  return {pos = entity.position, step = {action = "take", item = item, count = count, x = x, y = y}}
+end
+
+-- Visits in nearest-first order from the engineer, as one steps job (at most 20).
+local function route(rec, todo, describe)
+  local out, here = {}, rec.entity.position
+  while #todo > 0 and #out < 20 do
+    local best, best_d
+    for i, visit in ipairs(todo) do
+      local d = util.distance(here, visit.pos)
+      if not best_d or d < best_d then best, best_d = i, d end
+    end
+    local visit = table.remove(todo, best)
+    out[#out + 1] = visit.step
+    here = visit.pos
+  end
+  return {kind = "steps", args = {steps = out}, describe = describe}
+end
+
+-- `home`: the search center (it also searches around the engineer), the one presence was checked around.
+-- While what mining `name` finds is still growing (M.finished's grow_wait for the engineer being decided
+-- for, M.deciding), nil and why: the decision moves on to other work.
+local function mine(name, count, describe, home)
+  local rec = M.deciding
+  local wait = rec and rec.auto and rec.auto.grow_wait and rec.auto.grow_wait[name]
+  if wait and game.tick < wait.till then
+    return nil, "waiting for " .. wait.what .. " near home to grow (" .. math.ceil((wait.till - game.tick) / 60) .. " s)"
+  end
+  if wait then rec.auto.grow_wait[name] = nil end
+  return {kind = "mine", args = {name = name, count = count, home = home and util.pos(home)}, describe = describe}
+end
+
+-- Coal from the loops (each drill keeps 5 to stay running). A trip to the loops takes all they have, since
+-- refueling the base uses a lot. Coal is mined by hand only until the base is up, or when there's none at
+-- all to get things going again.
+local function get_coal(rec, w, amount)
+  local todo, got = {}, 0
+  -- The coal belt first: coal backs up on it by its drills (the boilers take what they need further on).
+  local line = state(rec).coal_line
+  if w.count.coal_belt and line and line.drills then
+    local e = rec.entity
+    local best, best_n
+    for _, belt in ipairs(e.surface.find_entities_filtered{type = "transport-belt", force = e.force, position = line.drills[1].position, radius = 12}) do
+      local n = belt.get_transport_line(1).get_item_count("coal") + belt.get_transport_line(2).get_item_count("coal")
+      if not best_n or n > best_n then best, best_n = belt, n end
+    end
+    if best and best_n >= 4 then
+      return {kind = "steps", args = {steps = {{action = "take", item = "coal", count = math.max(amount, 50), x = best.position.x, y = best.position.y}}},
+        describe = "taking coal off the coal belt"}
+    end
+  end
+  -- The coal mine's chests first: electric drills fill them much faster than loops make spare coal.
+  for _, chest in ipairs(w.mine_chests or {}) do
+    local n = chest.valid and chest.get_item_count("coal") or 0
+    if n >= 10 and got < amount then
+      todo[#todo + 1] = take(chest, "coal", math.min(n, amount - got + 50))
+      got = got + n
+    end
+  end
+  for _, drill in ipairs(w.loop_drills) do
+    local spare = fuel(drill) - 5
+    if spare >= 5 then
+      todo[#todo + 1] = take(drill, "coal", spare)
+      got = got + spare
+    end
+  end
+  if got >= math.min(amount, 10) then return route(rec, todo, "collecting coal from the loops") end
+  if state(rec).base_done then
+    local running = false
+    for _, drill in ipairs(w.loop_drills) do
+      if fuel(drill) > 0 then running = true; break end
+    end
+    if running then
+      if got > 0 then return route(rec, todo, "collecting coal from the loops") end
+      return nil, "waiting for the coal loops"
+    end
+  end
+  -- (A belt line's fuel feeder, for its own burners, before mining by hand.)
+  return M.feeder_fuel(rec, "coal", math.min(amount, 50)) or mine("coal", math.min(amount, 50), "mining coal")
+end
+
+function P.init(facade) M = facade end
+P.xy = xy
+P.insert = insert
+P.take = take
+P.route = route
+P.mine = mine
+P.get_coal = get_coal
+return P

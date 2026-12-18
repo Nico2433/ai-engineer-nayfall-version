@@ -68,32 +68,19 @@ M.OTHER_FILL = P_core.OTHER_FILL
 local stash = require("scripts.auto.stash")
 M.memory = require("scripts.crew.memory")
 
--- The starting base, in order. Counts are drills, except rings (whole rings of four).
-local BASE = {
-  {kind = "pair", ore = "iron-ore", target = 1, label = "iron drill and furnace"},
-  {kind = "loop", ore = "coal", target = 2, label = "coal loop"},
-  {kind = "pair", ore = "copper-ore", target = 1, label = "copper drill and furnace"},
-  {kind = "chest", ore = "stone", target = 1, label = "stone drill and chest"},
-}
--- Then grow toward these, adding to whichever is furthest behind (in this order on ties). The ring grows
--- from the first loop's pair (grow_ring), or replaces it, so there are four coal drills. With no room for a
--- ring of four on the coal, more coal loops instead.
-local GROWTH = {
-  {kind = "pair", ore = "iron-ore", target = 10, label = "iron drill and furnace"},
-  {kind = "ring", ore = "coal", target = 1, label = "ring of four coal drills"},
-  {kind = "pair", ore = "copper-ore", target = 2, label = "copper drill and furnace"},
-  {kind = "loop", ore = "coal", target = 6, label = "coal loop", without = "ring:coal"},
-}
-local STEAM = {count = "steam", label = "steam power plant"}
-local POWERED_LAB = {count = "lab", label = "lab on steam power"}
-local SCIENCE = {count = "science", label = "red science assembler feeding the lab"}
-local SCIENCE_GEARS = {count = "science_gears", label = "gear assembler feeding the red science assembler"}
--- Researched in the lab, in order (prerequisites first). The science assembler goes up once the first is done.
-local RESEARCH = {"automation", "logistics", "electric-mining-drill"}
-local ASSEMBLER, INSERTER = "assembling-machine-1", "inserter"
-local EDRILL, BELT = "electric-mining-drill", "transport-belt"
--- After the research: coal comes to the boiler by belt, so the plant needs no refueling by hand.
-local COAL_BELT = {count = "coal_belt", label = "coal belt from electric drills to the boiler"}
+local P_steps = require("scripts.auto.autopilot_steps")
+local BASE = P_steps.BASE
+local GROWTH = P_steps.GROWTH
+local STEAM = P_steps.STEAM
+local POWERED_LAB = P_steps.POWERED_LAB
+local SCIENCE = P_steps.SCIENCE
+local SCIENCE_GEARS = P_steps.SCIENCE_GEARS
+local RESEARCH = P_steps.RESEARCH
+local INSERTER = P_steps.INSERTER
+local ASSEMBLER = P_steps.ASSEMBLER
+local EDRILL = P_steps.EDRILL
+local BELT = P_steps.BELT
+local COAL_BELT = P_steps.COAL_BELT
 
 
 ---------------------------------------------------------------------------
@@ -107,97 +94,14 @@ local key_of = P_survey.key_of
 local survey = P_survey.survey
 
 ---------------------------------------------------------------------------
--- Actions: a job for jobs.start, with what it's for
-
-local function xy(entity) return entity.position.x, entity.position.y end
-
-local function insert(entity, item, count)
-  local x, y = xy(entity)
-  return {pos = entity.position, step = {action = "insert", item = item, count = count, x = x, y = y}}
-end
-local function take(entity, item, count)
-  local x, y = xy(entity)
-  return {pos = entity.position, step = {action = "take", item = item, count = count, x = x, y = y}}
-end
-
--- Visits in nearest-first order from the engineer, as one steps job (at most 20).
-local function route(rec, todo, describe)
-  local out, here = {}, rec.entity.position
-  while #todo > 0 and #out < 20 do
-    local best, best_d
-    for i, visit in ipairs(todo) do
-      local d = util.distance(here, visit.pos)
-      if not best_d or d < best_d then best, best_d = i, d end
-    end
-    local visit = table.remove(todo, best)
-    out[#out + 1] = visit.step
-    here = visit.pos
-  end
-  return {kind = "steps", args = {steps = out}, describe = describe}
-end
-
--- `home`: the search center (it also searches around the engineer), the one presence was checked around.
--- While what mining `name` finds is still growing (M.finished's grow_wait for the engineer being decided
--- for, M.deciding), nil and why: the decision moves on to other work.
-local function mine(name, count, describe, home)
-  local rec = M.deciding
-  local wait = rec and rec.auto and rec.auto.grow_wait and rec.auto.grow_wait[name]
-  if wait and game.tick < wait.till then
-    return nil, "waiting for " .. wait.what .. " near home to grow (" .. math.ceil((wait.till - game.tick) / 60) .. " s)"
-  end
-  if wait then rec.auto.grow_wait[name] = nil end
-  return {kind = "mine", args = {name = name, count = count, home = home and util.pos(home)}, describe = describe}
-end
-
--- Coal from the loops (each drill keeps 5 to stay running). A trip to the loops takes all they have, since
--- refueling the base uses a lot. Coal is mined by hand only until the base is up, or when there's none at
--- all to get things going again.
-local function get_coal(rec, w, amount)
-  local todo, got = {}, 0
-  -- The coal belt first: coal backs up on it by its drills (the boilers take what they need further on).
-  local line = state(rec).coal_line
-  if w.count.coal_belt and line and line.drills then
-    local e = rec.entity
-    local best, best_n
-    for _, belt in ipairs(e.surface.find_entities_filtered{type = "transport-belt", force = e.force, position = line.drills[1].position, radius = 12}) do
-      local n = belt.get_transport_line(1).get_item_count("coal") + belt.get_transport_line(2).get_item_count("coal")
-      if not best_n or n > best_n then best, best_n = belt, n end
-    end
-    if best and best_n >= 4 then
-      return {kind = "steps", args = {steps = {{action = "take", item = "coal", count = math.max(amount, 50), x = best.position.x, y = best.position.y}}},
-        describe = "taking coal off the coal belt"}
-    end
-  end
-  -- The coal mine's chests first: electric drills fill them much faster than loops make spare coal.
-  for _, chest in ipairs(w.mine_chests or {}) do
-    local n = chest.valid and chest.get_item_count("coal") or 0
-    if n >= 10 and got < amount then
-      todo[#todo + 1] = take(chest, "coal", math.min(n, amount - got + 50))
-      got = got + n
-    end
-  end
-  for _, drill in ipairs(w.loop_drills) do
-    local spare = fuel(drill) - 5
-    if spare >= 5 then
-      todo[#todo + 1] = take(drill, "coal", spare)
-      got = got + spare
-    end
-  end
-  if got >= math.min(amount, 10) then return route(rec, todo, "collecting coal from the loops") end
-  if state(rec).base_done then
-    local running = false
-    for _, drill in ipairs(w.loop_drills) do
-      if fuel(drill) > 0 then running = true; break end
-    end
-    if running then
-      if got > 0 then return route(rec, todo, "collecting coal from the loops") end
-      return nil, "waiting for the coal loops"
-    end
-  end
-  -- (A belt line's fuel feeder, for its own burners, before mining by hand.)
-  return M.feeder_fuel(rec, "coal", math.min(amount, 50)) or mine("coal", math.min(amount, 50), "mining coal")
-end
-
+local P_actions = require("scripts.auto.autopilot_actions")
+P_actions.init(M)
+local xy = P_actions.xy
+local insert = P_actions.insert
+local take = P_actions.take
+local route = P_actions.route
+local mine = P_actions.mine
+local get_coal = P_actions.get_coal
 ---------------------------------------------------------------------------
 -- Refueling and collecting
 
@@ -401,103 +305,15 @@ local function maintenance(rec, w, refuel_only)
 end
 
 ---------------------------------------------------------------------------
--- Where to build
-
--- Every spot check counts trees and rocks as cleared (placing chops them): a power plant row or a pole that
--- only trees are in the way of still fits.
-local PASSABLE = util.PASSABLE
-local can_place = util.can_build
-
--- A drill at `p` covers only `ore` on every tile and can be placed.
-local function drill_fits(surface, force, ore, p, dir)
-  local proto = prototypes.entity[DRILL]
-  local counts = jobs.drill_resources(surface, proto, p)
-  local size = math.floor(proto.mining_drill_radius * 2 + 0.5)
-  local name, n = next(counts)
-  return name == ore and n == size * size and next(counts, name) == nil and can_place(surface, force, DRILL, p, dir)
-end
-
--- Where a drill at `p` facing south drops its output, as the center of a 1x1 chest.
-local function chest_spot(p)
-  local v = prototypes.entity[DRILL].vector_to_place_result or {0.5, -1.3}
-  local vx, vy = v.x or v[1], v.y or v[2]
-  return {x = math.floor(p.x - vx) + 0.5, y = math.floor(p.y - vy) + 0.5}
-end
-
--- No player-built entity close by: the owner's space is left alone.
-local function owner_clear(surface, force, p)
-  for _, entity in ipairs(surface.find_entities_filtered{area = {{p.x - 3, p.y - 3}, {p.x + 5, p.y + 5}}, force = force}) do
-    if entity.last_user then return false end
-  end
-  return true
-end
-
--- A ring of four coal drills, each feeding the next: offsets and directions from the first.
-local RING = {{0, 0, EAST}, {2, 0, SOUTH}, {2, 2, WEST}, {0, 2, NORTH}}
-
-local function fits(surface, force, goal, p)
-  if goal.kind == "pair" then
-    return drill_fits(surface, force, goal.ore, p, SOUTH) and can_place(surface, force, FURNACE, {x = p.x, y = p.y + 2}, NORTH)
-  elseif goal.kind == "loop" then
-    return drill_fits(surface, force, goal.ore, p, EAST) and drill_fits(surface, force, goal.ore, {x = p.x + 2, y = p.y}, WEST)
-  elseif goal.kind == "ring" then
-    for _, r in ipairs(RING) do
-      if not drill_fits(surface, force, goal.ore, {x = p.x + r[1], y = p.y + r[2]}, r[3]) then return false end
-    end
-    return true
-  end
-  return drill_fits(surface, force, goal.ore, p, SOUTH) and can_place(surface, force, CHEST, chest_spot(p), NORTH)
-end
-
--- Offsets around an anchor, nearest first, preferring the same row so buildings line up.
-local OFFSETS
-local function offsets()
-  if OFFSETS then return OFFSETS end
-  OFFSETS = {}
-  for dx = -20, 20 do
-    for dy = -20, 20 do OFFSETS[#OFFSETS + 1] = {dx, dy} end
-  end
-  local function cost(o) return math.abs(o[1]) + 2 * math.abs(o[2]) end
-  table.sort(OFFSETS, function(a, b)
-    if cost(a) ~= cost(b) then return cost(a) < cost(b) end
-    if a[2] ~= b[2] then return a[2] < b[2] end
-    return a[1] < b[1]
-  end)
-  return OFFSETS
-end
-
--- A spot for `goal`'s drill (whole-number coordinates): next to the first one like it, else on the patch
--- nearest home. Returns nil and why when there's none.
--- A spot whose drill and furnace below it would be in a goal's area (goals.areas: a belt line laid out there would
--- find its spot taken) is passed over.
-local function find_spot(rec, w, goal)
-  local s, e = state(rec), rec.entity
-  local avoid = goals.areas_on(rec.entity.surface.name)
-  local first = w.first[key(goal)] or w.first["loop:" .. goal.ore]
-  local anchor = first and first.position
-  if not anchor then
-    local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)
-    local ore = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
-    if not ore then return nil, "there's no " .. goal.ore .. " within 256 tiles that's safe from enemy nests" end
-    anchor = ore.position
-  end
-  local bases = util.enemy_bases(e.surface, anchor, 30 + util.NEST_CLEARANCE)
-  local ax, ay = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
-  for _, o in ipairs(offsets()) do
-    local p = {x = ax + o[1], y = ay + o[2]}
-    local clear = true
-    for _, a in ipairs(avoid) do
-      -- (The 4x4 from the drill's corner: a pair's furnace below it, a loop's or ring's drills beside it.)
-      if p.x - 1 < a.right_bottom.x and a.left_top.x < p.x + 3 and p.y - 1 < a.right_bottom.y and a.left_top.y < p.y + 3 then clear = false; break end
-    end
-    if clear and not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and fits(e.surface, e.force, goal, p)
-      and owner_clear(e.surface, e.force, p) then
-      return p
-    end
-  end
-  return nil, "there's no free spot fully on " .. goal.ore .. " near " .. serpent.line(util.pos(anchor))
-end
-
+local P_layout = require("scripts.auto.autopilot_layout")
+local PASSABLE = P_layout.PASSABLE
+local can_place = P_layout.can_place
+local drill_fits = P_layout.drill_fits
+local chest_spot = P_layout.chest_spot
+local owner_clear = P_layout.owner_clear
+local RING = P_layout.RING
+local offsets = P_layout.offsets
+local find_spot = P_layout.find_spot
 ---------------------------------------------------------------------------
 -- Getting what a step needs
 
