@@ -1,6 +1,7 @@
 -- Shared by autopilot's parts: the build order's constants, its state record (rec.auto) and its log (note, tell).
 
 local jobs = require("scripts.job.jobs")
+local where = require("scripts.core.where")
 local gui = require("scripts.ui.gui")
 local P = {}
 
@@ -58,7 +59,7 @@ local function note(rec, text, told)
   s.log_n = (s.log_n or 0) + 1
   s.log[#s.log + 1] = {n = s.log_n, text = text}
   if #s.log > LOG_KEEP then table.remove(s.log, 1) end
-  local player = not told and rec.owner > 0 and game.get_player(rec.owner) or nil
+  local player = not told and where.owner_player(rec) or nil
   if player then gui.note(rec.id, "build order: " .. text) end
 end
 
@@ -67,7 +68,7 @@ local function tell(rec, text)
   local s = state(rec)
   s.news = text
   note(rec, text, true)
-  local player = rec.owner > 0 and game.get_player(rec.owner) or nil
+  local player = where.owner_player(rec)
   if player then gui.log(rec.id, rec.name or "Engineer", text, true) end
 end
 

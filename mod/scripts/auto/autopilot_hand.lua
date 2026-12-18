@@ -1,6 +1,8 @@
 -- Getting anything else, by hand: hand machines and furnaces, hand smelting from sources and the obtain step (acquire's last resort).
 
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local containers = require("scripts.core.containers")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -301,7 +303,7 @@ function P.hand_spot(rec, name)
     local hx, hy = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
     for _, o in ipairs(offsets()) do
       local p = {x = hx + o[1] + odd, y = hy + o[2] + odd}
-      local area = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+      local area = geometry.box_around(p, half)
       local clear = not s.skip[p.x .. "," .. p.y]
       for _, a in ipairs(avoid) do
         if clear and a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
@@ -382,7 +384,7 @@ function P.starter_takes(rec, wants)
   local e = rec.entity
   local steps, got = {}, {}
   local chests = e.surface.find_entities_filtered{position = M.search_center(rec), radius = goals.STARTER_RADIUS,
-    type = {"container", "logistic-container"}, force = "neutral"}
+    type = containers.CHEST_TYPES, force = "neutral"}
   table.sort(chests, function(a, b)
     if a.position.x ~= b.position.x then return a.position.x < b.position.x end
     return a.position.y < b.position.y

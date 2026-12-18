@@ -1,6 +1,7 @@
 -- Claims on the ground: overlaps and boxes, the planned areas (plan_changed, planned_areas, claims, planned_all) and place_box/footprint_clash for what a step is about to place.
 
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -16,11 +17,7 @@ local ASSEMBLER = ap_steps.ASSEMBLER
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
-local function overlaps(a, b)
-  return a.left_top.x < b.right_bottom.x and b.left_top.x < a.right_bottom.x and a.left_top.y < b.right_bottom.y
-    and b.left_top.y < a.right_bottom.y
-end
-local function box_at(p, half) return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}} end
+local overlaps, box_at = geometry.overlaps, geometry.box_around
 
 -- A vector turned clockwise `dir` quarter turns (directions 0-3 from north; y grows southward).
 local function rotate(v, dir)
@@ -65,7 +62,7 @@ local function places_box(places)
     local half = (pl[1] == ASSEMBLER or pl[1] == LAB) and 1.5 or 0.5
     local p = pl[2].position
     if not box then
-      box = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+      box = geometry.box_around(p, half)
     else
       box.left_top.x, box.left_top.y = math.min(box.left_top.x, p.x - half), math.min(box.left_top.y, p.y - half)
       box.right_bottom.x, box.right_bottom.y = math.max(box.right_bottom.x, p.x + half), math.max(box.right_bottom.y, p.y + half)
@@ -122,7 +119,7 @@ function P.footprint_clash(rec, places)
     local cb = proto and proto.collision_box
     local half = cb and math.max(math.abs(cb.left_top.x), math.abs(cb.left_top.y), math.abs(cb.right_bottom.x), math.abs(cb.right_bottom.y)) or 0.5
     local p = pl[2].position
-    local box = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+    local box = geometry.box_around(p, half)
     for _, c in ipairs(claims) do
       if overlaps(c, box) then return "has a " .. pl[1] .. " at " .. serpent.line(util.pos(p)) .. " on another plan's or goal's ground" end
     end
