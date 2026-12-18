@@ -1,0 +1,60 @@
+-- Positions and directions (pure; split from util.lua).
+local M = {}
+
+function M.distance(a, b)
+  local dx, dy = a.x - b.x, a.y - b.y
+  return math.sqrt(dx * dx + dy * dy)
+end
+
+-- Positions sent to the app, rounded to 0.1 tiles.
+function M.pos(p)
+  return {x = math.floor(p.x * 10 + 0.5) / 10, y = math.floor(p.y * 10 + 0.5) / 10}
+end
+
+-- walking_state takes one of 8 directions; y grows southward.
+local DIRECTIONS = {"east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast"}
+function M.direction_to(from, to)
+  local angle = math.atan2(to.y - from.y, to.x - from.x)
+  local index = math.floor(angle / (2 * math.pi) * 8 + 0.5) % 8
+  return defines.direction[DIRECTIONS[index + 1]]
+end
+
+-- Tool arguments use 0-3 for north/east/south/west; an internal caller may also pass a direction's own name ("northeast").
+local FOUR = {[0] = "north", "east", "south", "west"}
+function M.direction_arg(value)
+  if type(value) == "string" and defines.direction[value] then return defines.direction[value] end
+  return defines.direction[FOUR[value or 0] or "north"]
+end
+
+-- The name of a defines.direction value ("northeast"), which direction_arg reads back (a number there is the tool's 0-3).
+function M.direction_name(value)
+  for name, n in pairs(defines.direction) do if n == value then return name end end
+end
+
+-- How many directions a building of `proto` (a LuaEntityPrototype) can face: 16 or 8 when its flags say so (a mod's turrets whose arc turns
+-- with them, `building-direction-16-way` / `-8-way`), else the 4 of an ordinary one.
+function M.direction_count(proto)
+  local ok, flags = pcall(function() return proto.flags end)
+  if ok and flags then
+    if flags["building-direction-16-way"] then return 16 end
+    if flags["building-direction-8-way"] then return 8 end
+  end
+  return 4
+end
+
+-- The direction of `proto` that faces (dx, dy) best (y grows southward): the nearest of the 4, 8 or 16 it can face. Returns the
+-- defines.direction value (0-15 in 2.x, north clockwise).
+function M.facing(proto, dx, dy)
+  local step = 16 / M.direction_count(proto)
+  local sixteenths = math.atan2(dx, -dy) / (2 * math.pi) * 16
+  return (math.floor(sixteenths / step + 0.5) * step) % 16
+end
+function M.direction_index(direction)
+  for i = 0, 3 do if defines.direction[FOUR[i]] == direction then return i end end
+end
+
+-- Whatever else is on a tile, these don't stop building there (trees and rocks are chopped when placing).
+M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "corpse", "fire", "projectile",
+  "explosion", "sticker"}
+
+return M

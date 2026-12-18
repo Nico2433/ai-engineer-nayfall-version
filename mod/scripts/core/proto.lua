@@ -1,0 +1,65 @@
+-- Prototype and entity reads: recipe categories, entity status names, drill targets (split from util.lua).
+local M = {}
+
+-- A recipe's crafting category (a recipe or its prototype). Factorio 2.1 gives recipes a list of them
+-- (every base recipe has one); 2.0 had a single `category`. Plain tables standing in for recipes (in
+-- plans and tests) keep `category`.
+-- For display only: deciding a machine or hand crafting goes through `categories`/`crafted_by`.
+function M.category(recipe)
+  if type(recipe) == "table" and recipe.category then return recipe.category end
+  local list = recipe.categories
+  return list and list[1] or "crafting"
+end
+
+-- All of a recipe's crafting categories, in the recipe's own order (Gleba Reborn adds `organic` to
+-- vanilla recipes; its own list three). Plain tables with a single `category` give a list of one.
+function M.categories(recipe)
+  if type(recipe) == "table" and recipe.category then return {recipe.category} end
+  local list = recipe.categories
+  return list and list[1] and list or {"crafting"}
+end
+
+-- The first of a recipe's categories in `set` (a crafting_categories table: a character's or a
+-- machine's), or nil: whoever crafts any of them can make it.
+function M.crafted_by(recipe, set)
+  if not set then return nil end
+  for _, c in ipairs(M.categories(recipe)) do
+    if set[c] then return c end
+  end
+end
+
+-- The building a drill drops its output into, or nil when it drops on the ground. drop_target isn't
+-- always set yet for a building placed after the drill, so look at the drop position too.
+function M.drill_target(drill)
+  local target = drill.drop_target
+  if target and target.valid then return target end
+  local p = drill.drop_position
+  for _, entity in ipairs(drill.surface.find_entities_filtered{area = {{p.x - 0.01, p.y - 0.01}, {p.x + 0.01, p.y + 0.01}},
+    force = drill.force}) do
+    if entity ~= drill and entity.type ~= "character" and (entity.get_fuel_inventory() or entity.get_output_inventory()
+      or entity.type == "container") then
+      drill.drop_target = entity
+      return entity
+    end
+  end
+end
+
+local status_names
+function M.status_name(status)
+  if not status then return nil end
+  if not status_names then
+    status_names = {}
+    for name, value in pairs(defines.entity_status) do status_names[value] = name end
+  end
+  return status_names[status]
+end
+
+-- A mod can replace what was just built (the mortar turrets are swapped for tilted ones on the build event): the one that stands there now.
+function M.settled(entity, surface, force, proto_name, position)
+  if entity and entity.valid then return entity end
+  local ok, kind = pcall(function() return prototypes.entity[proto_name].type end)
+  if not ok then return nil end
+  return surface.find_entities_filtered{position = position, radius = 2, force = force, type = kind}[1]
+end
+
+return M
