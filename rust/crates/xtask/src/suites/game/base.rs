@@ -912,6 +912,16 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "{}",
         "30 picked up, the other 70 left on the ground"
     );
+    // The shared build_site: the held stack's quality goes into the entity and comes out of the inventory (a quality mod's `uncommon`
+    // when the world has it, else normal), and the build hooks of a player's build (rec.built, jobs.on_placed) run.
+    let built = parse(&cmd(r###"local q = prototypes.quality["uncommon"] and "uncommon" or "normal" e.teleport({200.5, 60.5}) e.remove_item{name = "wooden-chest", count = 100000, quality = q} e.insert{name = "wooden-chest", count = 2, quality = q} local F = require("scripts.job.jobs_shared").facade local was, hit = F.on_placed, 0 F.on_placed = function() hit = hit + 1 end local b = require("scripts.job.build_site") local p = b.place(rec, {name = "wooden-chest", position = {203.5, 60.5}}) F.on_placed = was local left = e.get_item_count({name = "wooden-chest", quality = q}) rcon.print(helpers.table_to_json({q = q, placed = p and p.quality.name, left = left, built = p and rec.built[p.unit_number] == p, hook = hit})) if p then p.destroy() end e.remove_item{name = "wooden-chest", count = 100000, quality = q}"###).await?)?;
+    println!("build_site: {built}");
+    check!(
+        "game/items-state",
+        built["placed"] == built["q"] && built["left"] == 1 && built["built"] == true && built["hook"] == 1,
+        "{}",
+        "a placement keeps the held quality, uses one of it up, and runs the build hooks"
+    );
     cmd(&format!("{}{}",format!("{}{}",format!("{}{}",r###"e.remove_item{name = "stone-brick", count = 100000} e.remove_item{name = "iron-gear-wheel", count = 100000} e.remove_item{name = "repair-pack", count = 100000} "###,format!(r###"{} for _, x in ipairs(s.find_entities_filtered{{type = "item-entity", position = {{203.5, 50.5}}, radius = 3}}) do x.destroy() end "###,ground)),r###"local c = s.create_entity{name = "wooden-chest", position = {206.5, 50.5}, force = "player"} c.insert{name = "repair-pack", count = 5} "###),r###"c.get_inventory(defines.inventory.chest)[1].durability = 123 s.create_entity{name = "wooden-chest", position = {209.5, 50.5}, force = "player"} rcon.print(1)"###)).await?;
     c.tool(
         "take",
