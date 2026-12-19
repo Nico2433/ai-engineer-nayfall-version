@@ -34,9 +34,10 @@ M.list = {
   },
   {
     name = "marks",
-    short_description = "Recent map pings and map tags near you. Use it when a player says \"here\" or \"there\", pinged a spot, or names a tag.",
-    description = "Map pings and map tags: recent pings from players you listen to (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says \"here\" or \"there\", pinged a spot, or names a map tag.",
-    input_schema = object(),
+    short_description = "Recent map pings and map tags near you. To show a place (what you found: ore, nest, chest) or when asked to mark one: action ping (x, y or place, short text; players and engineers of your force see it), tag (lasting map tag), untag (yours only). List when a player says \"here\" or pinged a spot.",
+    description = "Map pings and map tags: recent pings from players you listen to and from other engineers (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says \"here\" or \"there\", pinged a spot, or names a map tag. To show a place on the map, only when asked to mark or show it or to point out something you found (an ore patch, a nest, a chest) instead of just giving coordinates: action ping (a ping like a player's, with x, y or place, and a short text; a few a minute), tag (a lasting map tag), untag (removes a tag you put).",
+    input_schema = object({action = {type = "string", enum = {"list", "ping", "tag", "untag"}}, x = coordinate(), y = coordinate(),
+      place = item_name(), text = {type = "string", maxLength = 60}}),
   },
   {
     name = "recipes",

@@ -421,8 +421,11 @@ tools.find = function(rec, args)
   return {found = found, note = note}
 end
 
--- Pings from players it listens to and the force's map tags near the engineer (marks.lua).
-tools.marks = function(rec) return marks.list(rec) end
+-- Pings from players it listens to and the force's map tags near the engineer; action ping, tag, untag place its own (marks.lua).
+tools.marks = function(rec, args)
+  if args.action == nil or args.action == "list" then return marks.list(rec) end
+  return marks.put(rec, args)
+end
 
 -- The engineer's memory (memory.lua). The app refuses what only the owner may set.
 tools.memory = function(rec, args)

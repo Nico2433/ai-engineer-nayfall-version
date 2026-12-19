@@ -6,14 +6,19 @@
 -- storage.pings[engineer id] = {{by, index, force, x, y, surface, tick}, ...}, oldest first. Each is checked again
 -- when read (same force, still allowed), so a force or permission change drops old pings.
 -- A message reaching the engineer gets its [gps] links as plain (x,y) ("(x,y on gleba)" for another surface)
--- and its speaker's recent pings appended; the `marks` tool lists the pings and the force's chart tags.
+-- and its speaker's recent pings appended; the `marks` tool lists the pings and the force's chart tags, and places the engineer's own:
+-- action ping (a chat line `Name: [gps=x,y,surface] text` printed to the force: the game's own ping link, and, as a script print, never an
+-- on_console_chat, so it is neither kept as a player's ping nor wakes anyone; the other engineers of the force list it, from that engineer)
+-- and tag/untag (a lasting chart tag; only the ones it put itself, storage.own_tags[id]). At most PER_MINUTE of either a minute.
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
+local names = require("scripts.core.names")
 local M = {}
 
 local KEEP = 5
 local RECENT = 2 * 60 * 60 -- a message gets its speaker's pings from this recent
 local TAG_RADIUS, MAX_TAGS = 256, 10
+local PER_MINUTE, TEXT_MAX, OWN_TAGS, PLACED_KEEP = 4, 60, 10, 10
 
 local TAG = "%[gps=([^%]]*)%]"
 
@@ -161,8 +166,75 @@ function M.list(rec)
   end)
   local more = #tags - MAX_TAGS
   for i = #tags, MAX_TAGS + 1, -1 do tags[i] = nil end
+  -- The other engineers' own pings (M.put), from them.
+  for _, q in ipairs(storage.placed_pings or {}) do
+    if q.id ~= rec.id and q.force == e.force.name and q.surface == e.surface.name and game.tick - q.tick <= RECENT then
+      pings[#pings + 1] = {by = q.by .. " (engineer)", position = util.pos(q), seconds_ago = math.floor((game.tick - q.tick) / 60),
+        distance = math.floor(util.distance(q, here)), text = q.text}
+    end
+  end
+  table.sort(pings, function(a, b) return a.seconds_ago < b.seconds_ago end)
   return {pings = #pings > 0 and pings or nil, tags = #tags > 0 and tags or nil, more_tags = more > 0 and more or nil,
     note = (#pings == 0 and #tags == 0) and ("No pings from players you listen to and no map tags within " .. TAG_RADIUS .. " tiles") or nil}
+end
+
+-- This engineer's lasting map tags still on the map: {tag, number}; forgotten ones are dropped from storage.
+local function own_tags(rec)
+  storage.own_tags = storage.own_tags or {}
+  local mine, live = storage.own_tags[rec.id] or {}, {}
+  local e = rec.entity
+  for _, t in ipairs(e.force.find_chart_tags(e.surface)) do
+    for _, n in ipairs(mine) do if n == t.tag_number then live[#live + 1] = t end end
+  end
+  local numbers = {}
+  for _, t in ipairs(live) do numbers[#numbers + 1] = t.tag_number end
+  storage.own_tags[rec.id] = numbers
+  return live
+end
+
+-- The marks tool's placing: args.action "ping" or "tag" at args.x, args.y with args.text (short, cleaned), or "untag" there.
+function M.put(rec, args)
+  local e = rec.entity
+  local action = args.action
+  if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail(action .. " needs x and y (or place)") end
+  local x, y = math.floor(args.x * 2 + 0.5) / 2, math.floor(args.y * 2 + 0.5) / 2
+  local text = names.clean(args.text, true):sub(1, TEXT_MAX)
+  storage.mark_ticks = storage.mark_ticks or {}
+  local recent = {}
+  for _, t in ipairs(storage.mark_ticks[rec.id] or {}) do if game.tick - t < 3600 then recent[#recent + 1] = t end end
+  storage.mark_ticks[rec.id] = recent
+  if #recent >= PER_MINUTE then util.fail("Too many marks: at most " .. PER_MINUTE .. " pings or tags a minute; wait, or give coordinates in your reply") end
+  local force, surface = e.force, e.surface
+  if action == "ping" then
+    local line = rec.name .. ": [gps=" .. x .. "," .. y .. "," .. surface.name .. "]" .. (text ~= "" and (" " .. text) or "")
+    force.print(line, {color = e.color, skip = defines.print_skip.never})
+    storage.placed_pings = storage.placed_pings or {}
+    local list = storage.placed_pings
+    list[#list + 1] = {id = rec.id, by = rec.name, force = force.name, surface = surface.name, x = x, y = y, text = text ~= "" and text or nil,
+      tick = game.tick}
+    while #list > PLACED_KEEP do table.remove(list, 1) end
+    recent[#recent + 1] = game.tick
+    return {pinged = {x = x, y = y}, text = text ~= "" and text or nil}
+  end
+  local mine = own_tags(rec)
+  if action == "untag" then
+    for _, t in ipairs(mine) do
+      if math.abs(t.position.x - x) <= 1 and math.abs(t.position.y - y) <= 1 then
+        local at_x, at_y = t.position.x, t.position.y
+        t.destroy()
+        own_tags(rec)
+        return {removed = {x = at_x, y = at_y}}
+      end
+    end
+    util.fail("No map tag of yours at (" .. x .. "," .. y .. "); only the tags you put yourself can be removed")
+  end
+  if #mine >= OWN_TAGS then util.fail("You already have " .. OWN_TAGS .. " map tags; untag one first") end
+  local tag = force.add_chart_tag(surface, {position = {x = x, y = y}, text = text ~= "" and text or rec.name})
+  if not tag then util.fail("That spot isn't charted, so a map tag can't go there") end
+  local list = storage.own_tags[rec.id]
+  list[#list + 1] = tag.tag_number
+  recent[#recent + 1] = game.tick
+  return {tagged = {x = x, y = y}, text = tag.text}
 end
 
 -- The pings of the owner's current request for engineer `id`: those made since the message before it (annotate), newest first.

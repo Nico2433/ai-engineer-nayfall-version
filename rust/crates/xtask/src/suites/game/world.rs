@@ -664,6 +664,111 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         json!({"private": 0, "public": 1}),
         "a link sent to one engineer isn't kept for another; public chat is"
     );
+    // The engineer's own marks: a ping (rich text and long text cleaned, kept out of the players' pings, listed to another engineer
+    // as from this one), a lasting tag it can remove but only its own (never the players'), and a few a minute.
+    c.lua("storage.mark_ticks = nil storage.placed_pings = nil")
+        .await?;
+    let ping = game
+        .tool(
+            "marks",
+            json!({"action": "ping", "x": 20, "y": 21, "text": "[item=iron-plate] iron [color=red]ore"}),
+        )
+        .await?;
+    check!("game/marks-put", ping.ok, "ping: {}", ping.error);
+    check_eq!(
+        "game/marks-put",
+        ping.result["text"].clone(),
+        json!("iron ore"),
+        "rich text is cleaned"
+    );
+    let mine = c.tool("marks", json!({})).await?;
+    check!(
+        "game/marks-put",
+        list(&mine["pings"])
+            .iter()
+            .all(|p| p["position"]["x"] != json!(20)),
+        "its own ping is not a player's ping ({mine})"
+    );
+    let theirs = server
+        .mod_lua(concat!(
+            "local K = mod('marks') local s = game.surfaces[1] ",
+            "local c = s.create_entity{name = \"character\", position = {5, 5}, force = \"player\"} ",
+            "local rec = {id = 7, entity = c, owner = 7, name = \"Seven\"} storage.engineers[7] = rec ",
+            "local l = K.list(rec).pings or {} storage.engineers[7] = nil c.destroy() ",
+            "rcon.print(helpers.table_to_json({by = l[1] and l[1].by, text = l[1] and l[1].text}))",
+        ))
+        .await
+        .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| format!("not JSON ({e}): {t}")))?;
+    check_eq!(
+        "game/marks-put",
+        theirs["text"].clone(),
+        json!("iron ore"),
+        "another engineer lists it ({theirs})"
+    );
+    check!(
+        "game/marks-put",
+        theirs["by"].as_str().unwrap_or("").ends_with("(engineer)"),
+        "as from an engineer ({theirs})"
+    );
+    let tag = game
+        .tool(
+            "marks",
+            json!({"action": "tag", "x": 30, "y": 31, "text": "nest"}),
+        )
+        .await?;
+    check!("game/marks-put", tag.ok, "tag: {}", tag.error);
+    let has = async |x: i64| -> R<String> {
+        c.lua(&format!("rcon.print(#game.forces.player.find_chart_tags(game.surfaces[1], {{{{{}, {}}}, {{{}, {}}}}}))", x - 1, x - 1, x + 2, x + 2)).await
+    };
+    check_eq!(
+        "game/marks-put",
+        has(30).await?.trim(),
+        "1",
+        "the tag is on the map"
+    );
+    let foreign = game
+        .tool("marks", json!({"action": "untag", "x": 10, "y": 10}))
+        .await?;
+    check!(
+        "game/marks-put",
+        !foreign.ok && foreign.error.contains("only the tags you put yourself"),
+        "a player's tag isn't removed: {}",
+        foreign.error
+    );
+    check_eq!(
+        "game/marks-put",
+        has(10).await?.trim(),
+        "1",
+        "the player's tag stays"
+    );
+    let gone = game
+        .tool("marks", json!({"action": "untag", "x": 30, "y": 31}))
+        .await?;
+    check!("game/marks-put", gone.ok, "untag: {}", gone.error);
+    check_eq!(
+        "game/marks-put",
+        has(30).await?.trim(),
+        "0",
+        "its own tag is removed"
+    );
+    // Two have been placed; two more, then the fifth is refused.
+    for i in 0..2 {
+        let r = game
+            .tool("marks", json!({"action": "ping", "x": 40 + i, "y": 40}))
+            .await?;
+        check!("game/marks-put", r.ok, "ping {i}: {}", r.error);
+    }
+    let spam = game
+        .tool("marks", json!({"action": "ping", "x": 50, "y": 50}))
+        .await?;
+    check!(
+        "game/marks-put",
+        !spam.ok && spam.error.contains("at most 4"),
+        "rate limited: {}",
+        spam.error
+    );
+    c.lua("storage.mark_ticks = nil storage.placed_pings = nil")
+        .await?;
     c.lua("local f = game.forces[\"aie-other\"] or game.create_force(\"aie-other\") game.surfaces[1].find_entities_filtered{type=\"character\"}[1].force = f").await?;
     let other_force = c.tool("marks", json!({})).await?;
     c.lua("game.surfaces[1].find_entities_filtered{type=\"character\"}[1].force = \"player\"")
