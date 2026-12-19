@@ -120,10 +120,12 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
                 f.ended
             );
             // Worked from the outside in: (before: the spidertron came within 12.6 tiles of a worm or spawner, the tank spent 470-1010 of
-            // 3600-3900 ticks inside the group's hull and went down to 49-79% health).
+            // 3600-3900 ticks inside the group's hull, came within 1.7-4.3 tiles and went down to 49-79% health).
             check!(
                 "defense/vehammo",
-                f.hull_ticks <= 150.0 && f.low > 0.6 && (vehicle != "spidertron" || f.mind >= 20.0),
+                f.hull_ticks <= 150.0
+                    && f.low > 0.6
+                    && f.mind >= if vehicle == "spidertron" { 20.0 } else { 1.0 },
                 "{name}: it stays outside (closest {:.1}, {} ticks inside the hull, lowest health {:.0}%)",
                 f.mind,
                 f.hull_ticks,
@@ -441,7 +443,7 @@ async fn fight(
              script.on_nth_tick(1,function() local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] if not (v and v.valid and v.get_driver()) then return end \
              storage.low=math.min(storage.low,v.health/v.max_health) local p=v.position local pts={} local near=1e9 \
              for _,t in ipairs(storage.nest) do if t.valid then pts[#pts+1]={x=t.position.x,y=t.position.y} local d=math.sqrt((t.position.x-p.x)^2+(t.position.y-p.y)^2) if d<near then near=d end end end \
-             if game.tick%90==0 and #pts==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) home sp %.2f',game.tick,p.x,p.y,v.speed) end if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 local sp=math.abs(v.speed) if sp<0.07 then storage.slow=storage.slow+1 end if sp<0.02 and not storage.was_stopped then storage.stops=storage.stops+1 storage.was_stopped=true elseif sp>=0.04 then storage.was_stopped=false end if near<storage.mind then storage.mind=near end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
+             if game.tick%90==0 and #pts==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) home sp %.2f',game.tick,p.x,p.y,v.speed) end if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 local sp=math.abs(v.speed) if sp<0.07 then storage.slow=storage.slow+1 end if sp<0.02 and not storage.was_stopped then storage.stops=storage.stops+1 storage.was_stopped=true elseif sp>=0.04 then storage.was_stopped=false end if near<storage.mind then storage.mind=near end if near<8 and game.tick%20==0 then storage.close=storage.close or {} if #storage.close<30 then storage.close[#storage.close+1]=string.format('%d (%d,%d) %.1f sp %.2f n=%d',game.tick,p.x,p.y,near,v.speed,#pts) end end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
              if game.tick%30==0 or not storage.hull then storage.hull=#pts>=3 and hull(pts) or {} end local h=storage.hull local inside=#h>=3 \
              for i=1,#h do local a,b=h[i],h[i%#h+1] if cross(a,b,p)<0 then inside=false break end end if inside then storage.hull_ticks=storage.hull_ticks+1 end end) rcon.print(1)",
         )
@@ -505,6 +507,12 @@ async fn fight(
     let low = num(server, "rcon.print(storage.low)").await?;
     let trace = server.lua("local lost=0 for _,t in ipairs(storage.own or {}) do lost=lost+(t.valid and (t.max_health-t.health) or 1e4) end rcon.print(math.floor(storage.mind*10)/10 ..' '..storage.hull_ticks..' '..storage.fight_ticks..' '..storage.slow..' '..storage.stops..' '..math.floor(lost))").await?;
     if std::env::var("VA_TRACE").is_ok() {
+        println!(
+            "close: {}",
+            server
+                .lua("rcon.print(table.concat(storage.close or {},' | ')) storage.close=nil")
+                .await?
+        );
         println!(
             "path: {}",
             server
