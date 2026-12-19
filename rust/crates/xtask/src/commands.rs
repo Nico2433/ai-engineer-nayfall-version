@@ -13,7 +13,10 @@ const fn s(name: &'static str, needs: &'static str) -> Suite {
 
 /// The 27 suites at 0.2.44, `game-agent` (the end-to-end section of `game` on its own) and `combat-dump`.
 pub const SUITES: &[Suite] = &[
-    s("game", "TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY"),
+    s(
+        "game",
+        "TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY; UPDATE_FIXTURES=1 writes the tool catalog's snapshot",
+    ),
     s(
         "game-agent",
         "a scripted model through the production agent and runner",

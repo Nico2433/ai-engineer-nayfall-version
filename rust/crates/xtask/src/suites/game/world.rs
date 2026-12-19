@@ -1,6 +1,6 @@
 //! The first part of the game suite: the test area, the protocol and the model picker, map pings, cheats and the item lookup.
 use super::Ctx;
-use crate::suites::util::{list, parity_catalog, und, undefined};
+use crate::suites::util::{expected_catalog, list, und, undefined, update_catalog};
 use crate::{R, check, check_eq, check_match};
 use engineer_core::tools::Catalog;
 use serde_json::{Value, json};
@@ -141,12 +141,13 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     // Already wearing armor, so it doesn't craft some from plates the tests below count (test-order covers that).
     c.lua("game.surfaces[1].find_entities_filtered{type=\"character\"}[1].get_inventory(defines.inventory.character_armor).insert{name=\"light-armor\"}").await?;
     let mod_tools = game.tools().await?;
-    let fixture = parity_catalog()?;
+    update_catalog(&mod_tools)?;
+    let fixture = expected_catalog()?;
     check_eq!(
         "game/catalog",
         mod_tools,
         fixture,
-        "the revised parity catalog matches mod/scripts/net/catalog.lua"
+        "the snapshot of mod/scripts/net/catalog.lua (changed on purpose? UPDATE_FIXTURES=1 cargo xtask test game)"
     );
     let (a, b) = (list(&mod_tools), list(&fixture));
     check_eq!(

@@ -16,7 +16,9 @@ tools.blueprint = function(rec, args)
   if args.x ~= nil or args.y ~= nil then number_arg(args, "x"); number_arg(args, "y") end
   local entries, view, note, cut = source.entries(rec)
   local listed = rec.blueprint_view
-  rec.blueprint_view = view
+  -- (Whose libraries the numbers last shown belong to: a list, or the candidates of an ambiguous name. A pick shows none: refused, the
+  -- list it came from still counts once its reader is back.)
+  if args.pick == nil then rec.blueprint_view = view end
   if action == "list" then
     local rows = {}
     for i = 1, math.min(#entries, ROWS) do rows[i] = source.row(entries[i]) end

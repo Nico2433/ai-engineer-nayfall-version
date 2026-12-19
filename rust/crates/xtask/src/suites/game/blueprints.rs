@@ -309,7 +309,7 @@ async fn shelves(c: &Ctx<'_>) -> R<()> {
             local st = make("Shelf plan", storage.test_bp_inv, "smelter")
             local good = {{object_name="LuaRecord", type="blueprint", label="Shelf plan", is_preview=false, is_blueprint_setup=function() return st.is_blueprint_setup() end, get_blueprint_entities=function() return st.get_blueprint_entities() end, get_blueprint_tiles=function() return st.get_blueprint_tiles() end, cost_to_build=st.cost_to_build, build_blueprint=function(p) return st.build_blueprint(p) end}}
             local preview = {{object_name="LuaRecord", type="blueprint", label="Preview plan", is_preview=true}}
-            S.libraries = function() return {{{{from="the game's shared library", records={{good, preview}}}}}}, 2 end
+            S.libraries = function() return {{{{from="the game's shared library", records={{good, preview}}}}}}, "the game's shared library only" end
             {SMELTER} {SITE}"###
         ),
     )
@@ -342,7 +342,7 @@ async fn shelves(c: &Ctx<'_>) -> R<()> {
     check_eq!(
         case,
         list["reading"],
-        json!("the game's shared library"),
+        json!("the game's shared library only"),
         "the list says which libraries it came from: {list}"
     );
     refused(
@@ -457,7 +457,8 @@ async fn blocked(c: &Ctx<'_>) -> R<()> {
         case,
         "blueprint",
         json!({"x":150,"y":120}),
-        r"can't be placed there: the place holds .*9 ghosts already there",
+        // (A ghost the engineer has built meanwhile is an entity standing there: said first.)
+        r"can't be placed there: the place holds .*9 ghosts already there|of its entities already standing there",
     )
     .await?;
     done(c, case, 180_000).await?;

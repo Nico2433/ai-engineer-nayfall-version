@@ -42,7 +42,9 @@ const SNAP: &str = concat!(
     "local function pick(list, fields) local o = {} for _, g in ipairs(list or {}) do local r = {} for _, f in ipairs(fields) do r[f] = g[f] end o[#o + 1] = r end return o end ",
     "local function line(name, v) return name .. '\\t' .. serpent.line(san(v, 0), {sortkeys = true, comment = false, nocode = true}) end ",
     "local out, eng, mem, goals, tasks = {}, {}, {}, {}, {} ",
-    "for k, r in pairs(storage.engineers) do local key = tostring(k) eng[key] = {id = r.id, owner = r.owner, number = r.number, name = r.name} mem[key] = r.memory ",
+    "for k, r in pairs(storage.engineers) do local key = tostring(k) eng[key] = {id = r.id, owner = r.owner, number = r.number, name = r.name} ",
+    // (The [Memory] text is rendered from the rest and again after an update, so its wording may differ.)
+    "mem[key] = {} for mk, mv in pairs(r.memory or {}) do if mk ~= 'text' then mem[key][mk] = mv end end ",
     "local gk = r.id or k goals[key] = pick(((storage.goals or {})[gk] or {}).list, {'id', 'item', 'origin'}) ",
     "tasks[key] = pick(((storage.tasks or {})[gk] or {}).list, {'id', 'title', 'tool'}) end ",
     "out[#out + 1] = line('engineers', eng) out[#out + 1] = line('memory', mem) out[#out + 1] = line('pings', storage.pings or {}) ",

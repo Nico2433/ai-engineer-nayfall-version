@@ -5,7 +5,7 @@ use super::{parse, re, strs, tool};
 use crate::case::{falsy, number};
 use crate::game::HARNESS_PROTOCOL;
 use crate::planets::World;
-use crate::suites::util::{list, num, parity_catalog, tpl};
+use crate::suites::util::{expected_catalog, list, num, tpl};
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -684,7 +684,7 @@ pub(super) async fn check_modded(name: &str, w: &World<'_>) -> R<String> {
     check_eq!(
         case,
         w.game.tools().await?,
-        parity_catalog()?,
+        expected_catalog()?,
         "{name}: the tool catalog is unchanged by other mods"
     );
     if name != "lignumis" {
