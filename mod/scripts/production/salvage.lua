@@ -181,8 +181,7 @@ local function find_site(c, parts)
       local p = parts[key]
       if p then
         local q = at(t, key)
-        if not (util.can_build(e.surface, e.force, p.entity, q, 0) 
-            and (not site.needs_heat(e.surface, prototypes.entity[p.entity]) or site.warm(e.surface, p.entity, q, 0))) then return false end
+        if not (util.can_build(e.surface, e.force, p.entity, q, 0) and site.stays_warm(e.surface, p.entity, q, 0)) then return false end
       end
     end
     return true
@@ -462,8 +461,7 @@ local function find_cell(c, parts)
     if not (opts and opts.patch) and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
     for _, p in ipairs(parts) do
       local q = cell_pos(o, p.key)
-      if not (util.can_build(e.surface, e.force, p.entity, q, 0)
-          and (not site.needs_heat(e.surface, prototypes.entity[p.entity]) or site.warm(e.surface, p.entity, q, 0))) then return false end
+      if not (util.can_build(e.surface, e.force, p.entity, q, 0) and site.stays_warm(e.surface, p.entity, q, 0)) then return false end
     end
     return true
   end

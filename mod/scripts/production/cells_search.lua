@@ -6,7 +6,6 @@ local goals = require("scripts.production.goals")
 local power = require("scripts.knowledge.power")
 local frame = require("scripts.core.frame")
 local site = require("scripts.production.site")
-local compat = require("scripts.compat.loader")
 
 local P = {}
 
@@ -34,13 +33,7 @@ function P.init(M, shared)
 
   local block_places -- (defined further down)
 
-  -- Whether `name` at p works there: it doesn't freeze, or a heat source or a compat pack warms it.
-  local function stays_warm(surface, name, p, dir)
-    return not site.needs_heat(surface, prototypes.entity[name]) or site.warm(surface, name, p, dir or 0)
-      or compat.heats(surface, name, p)
-  end
-
-  M.stays_warm = stays_warm -- (autopilot's hand-fed machines)
+  local stays_warm = site.stays_warm
 
   -- Where a first pole could go beside a generator no pole reaches yet: free tiles just outside its box (within a small pole's supply
   -- area of it, which then joins the generator to the network), outside the keep-out areas, as {position, new = true} in place of the

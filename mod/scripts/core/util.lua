@@ -96,9 +96,12 @@ M.PRIME_FUEL = 5
 -- agricultural tower's planting area unless it's logistics (util.tower_ok, site.lua).
 -- (site.lua sets tower_ok: production buildings stay out of agricultural towers' planting areas.)
 function M.tower_ok() return true end
+-- (site.lua sets warm_ok too: where machines freeze, a machine goes only where it stays warm, site.stays_warm.)
+function M.warm_ok() return true end
 -- `own_tower` (a unit number): a part of that tower's seed loop: its area allows it, and plants there are chopped too.
 function M.can_build(surface, force, name, p, dir, removable, adjacent, own_tower)
   if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
+  if not M.warm_ok(surface, name, p, dir) then return false end
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} then return true end
   local foot = geometry.footprint(prototypes.entity[name], p, dir)
