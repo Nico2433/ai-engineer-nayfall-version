@@ -282,10 +282,13 @@ end
 -- Cold
 
 -- Whether machines freeze on this surface (its planet's entities_require_heating).
--- Answers kept per surface and per prototype name (module-local: the prototypes and a surface's planet don't change in a game, and every
--- peer works them out alike), so the question the spot checks ask thousands of times costs a table read.
-local cold_of, heats = {}, {}
+-- The planet a surface belongs to can change in a game (a mod linking one later), and a late joiner has no memory of what was asked, so the
+-- answer is a pure function of the game as it is: read again each tick (`cold_tick`: the one memo, thrown away when the tick changes, so
+-- every peer gives the same answer whenever it asks), which still makes the thousands of spot checks of one tick one table read each.
+-- What a prototype needs (`heats`) never changes in a game: kept per name.
+local cold_of, cold_tick, heats = {}, -1, {}
 function M.cold(surface)
+  if cold_tick ~= game.tick then cold_of, cold_tick = {}, game.tick end
   local c = cold_of[surface.index]
   if c == nil then
     local planet = surface.planet

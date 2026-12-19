@@ -14,12 +14,15 @@ const PRELUDE: &str = r###"local s=game.surfaces[1] local rec=storage.engineers[
 local function flat(x0,y0,x1,y1) for _,o in pairs(s.find_entities_filtered{area={{x0,y0},{x1,y1}}}) do if o.type~="character" then o.destroy() end end local t={} for x=x0,x1 do for y=y0,y1 do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) end
 local LAYOUT = {smelter = function() local l = {{"stone-furnace",105,105},{"assembling-machine-1",109.5,105.5,0,"iron-gear-wheel"},{"wooden-chest",106.5,102.5}} for x=104,110 do l[#l+1]={"transport-belt",x+0.5,108.5,defines.direction.east} end return l end,
   chests = function() return {{"stone-furnace",105,105},{"wooden-chest",106.5,102.5},{"steel-chest",108.5,102.5}} end,
+  belts20 = function() local l = {} for y=104.5,106.5 do for x=100.5,119.5 do l[#l+1]={"transport-belt",x,y,defines.direction.east} end end return l end,
+  one = function() return {{"stone-furnace",105,105}} end,
+  row5 = function() local l = {} for x=104.5,108.5 do l[#l+1]={"transport-belt",x,104.5,defines.direction.east} end return l end,
   wires = function() return {{"small-lamp",105.5,105.5},{"constant-combinator",107.5,105.5}} end}
 local function make(label, into, layout, wired) flat(100,100,125,115)
   local made = {} for _,p in ipairs(LAYOUT[layout]()) do made[#made+1] = s.create_entity{name=p[1],position={p[2],p[3]},direction=p[4],force="player",recipe=p[5]} end
   if wired then made[1].get_wire_connector(defines.wire_connector_id.circuit_red, true).connect_to(made[2].get_wire_connector(defines.wire_connector_id.circuit_red, true)) end
   local st = into.find_empty_stack("blueprint") st.set_stack{name="blueprint"}
-  st.create_blueprint{surface=s,force="player",area={{103,101},{112,110}}} st.label = label flat(100,100,125,115) return st end
+  st.create_blueprint{surface=s,force="player",area={{99,99},{126,116}}} st.label = label flat(100,100,125,115) return st end
 local function give(t) for n,c in pairs(t) do e.remove_item{name=n,count=100000} if c>0 then e.insert{name=n,count=c} end end end
 local function ghosts(x0,y0,x1,y1) return s.count_entities_filtered{name="entity-ghost",area={{x0,y0},{x1,y1}}} end
 local function strip() for _,n in pairs({"blueprint","blueprint-book","deconstruction-planner","upgrade-planner"}) do e.remove_item{name=n,count=100000} end end
@@ -27,6 +30,9 @@ local function strip() for _,n in pairs({"blueprint","blueprint-book","deconstru
 
 /// What the smelter blueprint costs, held.
 const SMELTER: &str = r###"give({["stone-furnace"]=1,["assembling-machine-1"]=1,["transport-belt"]=7,["wooden-chest"]=1})"###;
+const LINE: &str = r###"give({["transport-belt"]=200})"###;
+const FURNACES: &str = r###"give({["stone-furnace"]=4})"###;
+const ROW: &str = r###"give({["transport-belt"]=12})"###;
 /// Clean ground for the building, the engineer beside it.
 const SITE: &str = r###"flat(130,100,175,140) e.teleport({150,115})"###;
 
@@ -76,6 +82,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     materials(c).await?;
     nothing_to_build(c).await?;
     existing(c).await?;
+    beside(c).await?;
     wires(c).await?;
     c.lua(&format!(r#"game.surfaces[1].find_entities_filtered{{type="character"}}[1].teleport({{{}}}) rcon.print(1)"#, before.trim())).await?;
     Ok(())
@@ -645,6 +652,88 @@ async fn existing(c: &Ctx<'_>) -> R<()> {
         state,
         json!({"recipe":"copper-cable","south":1,"belts":6,"wall":1,"ghosts":0,"marked":0}),
         "nothing of it changed: {said}"
+    );
+    Ok(())
+}
+
+/// What stands next to where a blueprint goes is no hindrance (a 20x3 belt line beside belts already built, the same turned; machines of
+/// the same kind one tile away or touching), but overlapping by one entity is refused and nothing of it changes.
+async fn beside(c: &Ctx<'_>) -> R<()> {
+    let case = "game/blueprint-beside";
+    setup(
+        c,
+        &format!(r###"strip() make("Line", inv, "belts20") {LINE} {SITE}"###),
+    )
+    .await?;
+    for (args, what) in [
+        (json!({"x":150,"y":120}), "the first line"),
+        (json!({"x":150,"y":123}), "a second line touching it"),
+        (
+            json!({"x":138,"y":120,"direction":1}),
+            "a turned line against its end",
+        ),
+    ] {
+        let started = c.tool("blueprint", args).await?;
+        check_eq!(
+            case,
+            started["blueprint"]["ghosts"],
+            json!(60),
+            "{what}: {started}"
+        );
+        done(c, case, 240_000).await?;
+    }
+    let all = lua(c, r###"rcon.print(helpers.table_to_json({belts=s.count_entities_filtered{name="transport-belt",area={{130,100},{175,140}}}, ghosts=ghosts(130,100,175,140)}))"###).await?;
+    check_eq!(
+        case,
+        all,
+        json!({"belts":180,"ghosts":0}),
+        "all three built"
+    );
+    // Machines: the same kind touching, and one tile apart.
+    setup(
+        c,
+        &format!(r###"strip() make("One", inv, "one") {FURNACES} {SITE}"###),
+    )
+    .await?;
+    for (x, what) in [
+        (150, "the first"),
+        (152, "one touching it"),
+        (155, "one a tile apart"),
+    ] {
+        let started = c.tool("blueprint", json!({"x":x,"y":120})).await?;
+        check_eq!(
+            case,
+            started["blueprint"]["ghosts"],
+            json!(1),
+            "{what}: {started}"
+        );
+        done(c, case, 120_000).await?;
+    }
+    // Overlapping by one belt: refused, the belts it would have changed are as they were.
+    setup(
+        c,
+        &format!(r###"strip() make("Row", inv, "row5") {ROW} {SITE}"###),
+    )
+    .await?;
+    c.tool("blueprint", json!({"x":150,"y":120})).await?;
+    done(c, case, 120_000).await?;
+    setup(c, r###"for _,b in pairs(s.find_entities_filtered{name="transport-belt",area={{130,100},{175,140}}}) do b.direction=defines.direction.south end"###).await?;
+    let said = refused(c, case, "blueprint", json!({"x":154,"y":120}), r"has 1 of its entities already standing there: transport-belt at \(152\.5,120\.5\).*I didn't paste").await?;
+    let state = lua(c, r###"local south=0 for _,b in pairs(s.find_entities_filtered{name="transport-belt",area={{130,100},{175,140}}}) do if b.direction==defines.direction.south then south=south+1 end end local marked=0 for _,o in pairs(s.find_entities_filtered{area={{130,100},{175,140}}}) do if o.to_be_deconstructed() then marked=marked+1 end end rcon.print(helpers.table_to_json({south=south, belts=s.count_entities_filtered{name="transport-belt",area={{130,100},{175,140}}}, ghosts=ghosts(130,100,175,140), marked=marked}))"###).await?;
+    check_eq!(
+        case,
+        state,
+        json!({"south":5,"belts":5,"ghosts":0,"marked":0}),
+        "nothing changed: {said}"
+    );
+    // The prediction held for every paste above.
+    check_eq!(
+        case,
+        c.modlua("rcon.print(tostring(storage.blueprint_snap_off))")
+            .await?
+            .trim(),
+        "nil",
+        "the snap model never missed"
     );
     Ok(())
 }

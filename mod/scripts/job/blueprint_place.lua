@@ -89,10 +89,51 @@ local function paste_area(entry, info, position)
   return geometry.box_around(position, math.max(info.width or 8, info.height or 8) / 2 + margin), absolute
 end
 
--- The buildings in the paste area that pasting could change: those of a kind the blueprint holds (same name, or the same fast-replace group
--- as one of its entities). A paste over them rewrites their recipe, direction and settings, or marks an upgrade, so then nothing is pasted.
--- Returns the list (nil when none) and the text for the failure.
-local function standing(surface, entry, area)
+-- Where each of the blueprint's entities lands when it is pasted at `position` turned `turns` quarter turns, worked out from the game's own
+-- snapping (read off the game, tested against it): the blueprint's tile box is centred on the nearest lattice point to the position (a
+-- whole tile for an even number of tiles across, a tile's middle for an odd one, counted on the turned box, ties up), the entities turned
+-- about the box's centre. Returns a list of {name, x, y, dir} (dir: 0-3 quarter turns), or nil for a blueprint that snaps to the grid
+-- (absolute) or when a pasted ghost once didn't land where this said (`storage.blueprint_snap_off`): the caller then looks at the
+-- whole area, which is safe and only too careful.
+local function predicted(entry, position, turns)
+  local ref = entry.ref
+  if ref.blueprint_absolute_snapping or storage.blueprint_snap_off then return nil end
+  local expected = ref.get_blueprint_entities() or {}
+  local tiles = ref.get_blueprint_tiles() or {}
+  local x0, y0, x1, y1
+  local function grow(l, t, r, b)
+    x0, y0 = math.min(x0 or l, l), math.min(y0 or t, t)
+    x1, y1 = math.max(x1 or r, r), math.max(y1 or b, b)
+  end
+  for _, en in ipairs(expected) do
+    local proto = prototypes.entity[en.name]
+    if not proto then return nil end
+    local w, h = proto.tile_width or 1, proto.tile_height or 1
+    if ((en.direction or 0) / 4) % 2 == 1 then w, h = h, w end
+    grow(en.position.x - w / 2, en.position.y - h / 2, en.position.x + w / 2, en.position.y + h / 2)
+  end
+  for _, t in ipairs(tiles) do grow(t.position.x - 0.5, t.position.y - 0.5, t.position.x + 0.5, t.position.y + 0.5) end
+  if not x0 then return nil end
+  x0, y0, x1, y1 = math.floor(x0 + 0.001), math.floor(y0 + 0.001), math.ceil(x1 - 0.001), math.ceil(y1 - 0.001)
+  local cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+  local w, h = x1 - x0, y1 - y0
+  if turns % 2 == 1 then w, h = h, w end
+  local function lattice(p, n) return n % 2 == 1 and (math.floor(p) + 0.5) or math.floor(p + 0.5) end
+  local tx, ty = lattice(position.x, w), lattice(position.y, h)
+  local out = {}
+  for _, en in ipairs(expected) do
+    local rx, ry = turn(turns, en.position.x - cx, en.position.y - cy)
+    out[#out + 1] = {name = en.name, x = tx + rx, y = ty + ry, dir = ((((en.direction or 0) / 4) + turns) % 4)}
+  end
+  return out
+end
+
+-- The buildings pasting could change: those of a kind the blueprint holds (same name, or the same fast-replace group as one of its
+-- entities) standing where one of its entities will land (`predicted`: each entity's own turned position, so a line of the same belts or
+-- machines beside it, a tile away, is no hindrance), or, when that can't be worked out, anywhere in `area` (wide: the whole paste area).
+-- A paste over them rewrites their recipe, direction and settings, or marks an upgrade, so then nothing is pasted. Returns the list (nil
+-- when none) and the text for the failure.
+local function standing(surface, entry, area, at)
   local expected = entry.ref.get_blueprint_entities() or {}
   local names, groups = {}, {}
   for _, en in ipairs(expected) do
@@ -100,14 +141,25 @@ local function standing(surface, entry, area)
     local proto = prototypes.entity[en.name]
     if proto and proto.fast_replaceable_group then groups[proto.fast_replaceable_group] = true end
   end
-  local found, by = {}, {}
-  for _, o in ipairs(surface.find_entities_filtered{area = area, type = IGNORED, invert = true}) do
+  local found, by, seen = {}, {}, {}
+  local function consider(o)
     local group = o.prototype.fast_replaceable_group
-    if names[o.name] or (group and groups[group]) then
+    local id = o.unit_number or (o.name .. "@" .. o.position.x .. "," .. o.position.y)
+    if not seen[id] and (names[o.name] or (group and groups[group])) then
+      seen[id] = true
       found[#found + 1] = o
       by[o.name] = by[o.name] or {n = 0, at = o.position}
       by[o.name].n = by[o.name].n + 1
     end
+  end
+  if at then
+    for _, q in ipairs(at) do
+      local proto = prototypes.entity[q.name]
+      local box = proto and geometry.footprint(proto, {x = q.x, y = q.y}, q.dir) or geometry.box_around({x = q.x, y = q.y}, 0.4)
+      for _, o in ipairs(surface.find_entities_filtered{area = box, type = IGNORED, invert = true}) do consider(o) end
+    end
+  else
+    for _, o in ipairs(surface.find_entities_filtered{area = area, type = IGNORED, invert = true}) do consider(o) end
   end
   if #found == 0 then return nil end
   local list = {}
@@ -217,11 +269,20 @@ function M.place(rec, entry, info, position, direction)
   local e = rec.entity
   local dir = direction and geometry.direction_arg(direction) or nil
   local area = paste_area(entry, info, position)
-  local found, why = standing(e.surface, entry, area)
+  local at = predicted(entry, position, dir and dir / 4 or 0)
+  local found, why = standing(e.surface, entry, area, at)
   if found then return nil, why, {} end
   local ghosts = entry.ref.build_blueprint{surface = e.surface, force = e.force, position = position, direction = dir, raise_built = true}
   local valid = {}
   for _, g in ipairs(ghosts) do if g.valid then valid[#valid + 1] = g end end
+  -- (The prediction checked against what the game really made: once it is wrong, every paste looks at the whole area from then on.)
+  if at then
+    local keys = {}
+    for _, q in ipairs(at) do keys[key(q.name, q.x, q.y)] = true end
+    for _, g in ipairs(valid) do
+      if g.type == "entity-ghost" and not keys[key(g.ghost_name, g.position.x, g.position.y)] then storage.blueprint_snap_off = true end
+    end
+  end
   if #valid > 0 then return valid end
   return nil, why_blocked(rec, entry, info, position, direction)
 end
