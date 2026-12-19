@@ -9,6 +9,7 @@ local defense = require("scripts.combat.defense")
 local arms = require("scripts.combat.arms")
 local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
+local jobs_chests = require("scripts.job.jobs_chests")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
@@ -149,56 +150,90 @@ function M.surplus(rec)
   end
   return steps
 end
+-- Where the pack's spare gear goes, as steps: {{item, count}} through memory.store_plan over the tiers (`args.kit`: the kit chests first),
+-- the owner's storage chests, the chests at a ping, else (none of those exist) the nearest chests of its own. Returns the steps, what no
+-- chest took, and who took it ("the kit chest", ...).
+local function put_away(rec, items, tiers, tag)
+  local placed, left = memory.store_plan(rec, tiers, items)
+  local steps = {}
+  for _, p in ipairs(placed) do
+    if #steps < 20 then
+      steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = tag, group = #steps + 1}
+    end
+  end
+  return steps, left
+end
 function M.stow(rec, args)
   local e = rec.entity
-  local main = e.get_main_inventory()
-  local chest, why
-  -- (`args.kit`: the idle give-back of what is beyond the loadout goes to the kit chest first.)
-  if args.kit then
-    local kc = memory.chest(rec, "kit")
-    if kc and kc.valid then chest, why = kc, "the kit chest" end
-  end
-  local stor = not chest and memory.chest(rec, "storage")
-  if stor and stor.valid then chest, why = stor, "your storage chest" end
-  if not chest then
-    local allowed = jobs.allowed_chests(rec, nil, nil, true)
-    if allowed[1] then chest, why = allowed[1], "the chest you pointed at" end
-  end
-  if not chest then
+  local tiers, why = {}, {}
+  -- (`args.kit`: the idle give-back of what is beyond the loadout goes to the kit chests first.)
+  if args.kit and #memory.chests(rec, "kit") > 0 then tiers[#tiers + 1], why[#why + 1] = memory.chests(rec, "kit"), "the kit chest" end
+  if #memory.chests(rec, "storage") > 0 then tiers[#tiers + 1], why[#why + 1] = memory.chests(rec, "storage"), "your storage chest" end
+  local allowed = jobs.allowed_chests(rec, nil, nil, true)
+  if #allowed > 0 then tiers[#tiers + 1], why[#why + 1] = allowed, "the chest you pointed at" end
+  if #tiers == 0 then
     local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = containers.CHEST_TYPES}
     table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
-    if near[1] then chest, why = near[1], "the nearest chest of yours" end
+    if near[1] then tiers[1], why[1] = near, "the nearest chest of yours" end
   end
-  if not chest then util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
-  local steps = {}
-  for _, s in ipairs(args.items or M.surplus(rec)) do
-    if #steps < 20 then steps[#steps + 1] = {action = "insert", item = s.item, count = s.count, x = chest.position.x, y = chest.position.y, tag = "stow", group = #steps + 1} end
+  if #tiers == 0 then util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
+  local items = {}
+  for _, s in ipairs(args.items or M.surplus(rec)) do items[#items + 1] = {item = s.item, count = s.count} end
+  local steps, left = put_away(rec, items, tiers, "stow")
+  if #items == 0 then return {stowed = {}, note = "Nothing in the pack is gear I don't need: what is equipped, the kit's stock and the materials stay."} end
+  local full
+  if #left > 0 then
+    local count = 0
+    for _, list in ipairs(tiers) do count = count + #list end
+    full = "All " .. count .. " chests I can use are full" .. (#steps > 0 and "; the rest of the gear stays on me" or ": nothing was stored") .. ". Ask your owner for another chest."
   end
-  if #steps == 0 then return {stowed = {}, note = "Nothing in the pack is gear I don't need: what is equipped, the kit's stock and the materials stay."} end
+  if #steps == 0 then
+    -- (The owner's explicit call is always answered; the idle give-back says so once.)
+    if args.kit then memory.full_said(rec, true, full) end
+    return {stowed = {}, full = full, note = full}
+  end
+  if args.kit and #left == 0 then memory.full_said(rec, false) end
   local said = {}
   for i, st in ipairs(steps) do if i <= 6 then said[#said + 1] = st.item .. " x" .. st.count end end
+  local into = why[1]
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = args.kit and "kit" or nil,
-    describe = (args.kit and "putting the gear beyond my loadout back in " or "storing what I don't need in ") .. why .. " at " .. serpent.line(util.pos(chest.position)) ..
+    describe = (args.kit and "putting the gear beyond my loadout back in " or "storing what I don't need in ") .. into .. " at " ..
+      serpent.line(util.pos({x = steps[1].x, y = steps[1].y})) ..
       (args.kit and (": " .. table.concat(said, ", ") .. (#steps > 6 and (" and " .. (#steps - 6) .. " more kinds") or "")) or "")})
-  started.into = why
+  started.into = into
   started.items = #steps
+  started.full = full
   started.note = "job_done says what went in. What is equipped, the kit's stock and materials stay on me."
   return started
 end
+-- The gear back where it came from: `origin` ({[unit] = true}, the chests arm fetched from) first, then every kit chest, then the other
+-- chests at hand (chests_near). {steps, left}: insert steps per chest that takes it (a full one passes it on), what none took.
+function M.give_back(rec, items, origin, tag)
+  local near = M.chests_near(rec)
+  local first, rest = {}, {}
+  for _, c in ipairs(near) do if origin and origin[c.unit_number] then first[#first + 1] = c end end
+  for _, c in ipairs(near) do if not (origin and origin[c.unit_number]) then rest[#rest + 1] = c end end
+  local kit = memory.chests(rec, "kit")
+  local steps, left = put_away(rec, items, {first, kit, rest}, tag)
+  return steps, left
+end
 local function memory_of() return memory end
-function M.kit_chest(rec) return memory.chest(rec, "kit") end
+function M.kit_chest(rec) return memory.chest(rec, "kit") end -- (the first; the kit chests are memory.chests(rec, "kit"))
 -- Before combat: the building items carried (anything placeable that isn't kit) go into the `build` chest the engineer remembers, so
 -- the pack has room for the kit. {item, count, x, y} steps; nothing without such a chest.
 function M.swap_steps(rec)
   local mem = memory_of()
-  local chest = mem and mem.chest(rec, "build")
-  if not chest then return {} end
-  local steps = {}
+  local chests = mem and mem.chests(rec, "build") or {}
+  if #chests == 0 then return {} end
+  local items = {}
   for _, s in ipairs(rec.entity.get_main_inventory().get_contents()) do
     local it = prototypes.item[s.name]
-    if it.place_result and not is_kit(s.name) and H.quality_name(s.quality) == "normal" then
-      steps[#steps + 1] = {action = "insert", item = s.name, count = s.count, x = chest.position.x, y = chest.position.y, tag = "swap"}
-    end
+    if it.place_result and not is_kit(s.name) and H.quality_name(s.quality) == "normal" then items[#items + 1] = {item = s.name, count = s.count} end
+  end
+  table.sort(items, function(a, b) return a.item < b.item end)
+  local steps = {}
+  for _, p in ipairs(mem.store_plan(rec, {chests}, items)) do
+    steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = "swap"}
   end
   return steps
 end
@@ -211,19 +246,29 @@ local function swap_back(rec, e)
   if rec.job or rec.starter or rec.held_order or e.vehicle then return false end
   if #defense.hostile_near(e, 45) > 0 then return false end
   local mem = memory_of()
-  local build, kit = mem and mem.chest(rec, "build"), mem and mem.chest(rec, "kit")
   d.swapped = nil
   local steps = {}
-  if kit then
+  local kit = mem and mem.chests(rec, "kit") or {}
+  if #kit > 0 then
+    local items = {}
     for _, s in ipairs(e.get_main_inventory().get_contents()) do
-      if is_kit(s.name) and H.quality_name(s.quality) == "normal" then
-        steps[#steps + 1] = {action = "insert", item = s.name, count = s.count, x = kit.position.x, y = kit.position.y, tag = "swap"}
-      end
+      if is_kit(s.name) and H.quality_name(s.quality) == "normal" then items[#items + 1] = {item = s.name, count = s.count} end
+    end
+    table.sort(items, function(a, b) return a.item < b.item end)
+    for _, p in ipairs(mem.store_plan(rec, {kit}, items)) do
+      steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = "swap"}
     end
   end
-  if build then
-    for item, n in pairs(swapped.items) do
-      steps[#steps + 1] = {action = "take", item = item, count = n, x = build.position.x, y = build.position.y, tag = "swap"}
+  -- (Taken back from the chests each was put into, as recorded; a save from before records only the totals: the first build chest.)
+  for _, from in ipairs(swapped.from or {}) do
+    steps[#steps + 1] = {action = "take", item = from.item, count = from.count, x = from.x, y = from.y, tag = "swap"}
+  end
+  if not swapped.from and mem then
+    local items = {}
+    for item in pairs(swapped.items) do items[#items + 1] = item end
+    table.sort(items)
+    for _, item in ipairs(items) do
+      for _, st in ipairs(jobs_chests.take_from(mem.chests(rec, "build"), item, swapped.items[item], "swap")) do steps[#steps + 1] = st end
     end
   end
   if #steps == 0 then return false end
@@ -488,7 +533,8 @@ function M.fetch_plan(rec, more)
   end
 
   local out = {}
-  for _, c in ipairs(chests) do
+  -- (Fewest stops: the chest that gives the most kinds of what is wanted first, the nearest among equals; the others only for the rest.)
+  for _, c in ipairs(memory.take_order(rec, chests, want)) do
     for _, name in ipairs(order) do
       local n = math.min(want[name], c.get_item_count({name = name, quality = "normal"}))
       if n > 0 then
@@ -716,8 +762,8 @@ local function give_back(rec, e, d)
   d.hoard_next = game.tick + 1800
   local items = M.hoard(rec)
   if #items == 0 then return false end
-  local chest = M.kit_chest(rec)
-  if not (chest and chest.valid) then
+  local kits = memory.chests(rec, "kit")
+  if #kits == 0 then
     if not d.hoard_told then
       d.hoard_told = game.tick
       util.emit(rec.id, "kit_gear_kept", {note = "Gear beyond my loadout is in my pack and no kit chest is known to put it in: tell me which chest is the kit chest.",
@@ -725,15 +771,16 @@ local function give_back(rec, e, d)
     end
     return false
   end
+  -- (What the kit chests take, by the one rule that picks a chest: memory.store_plan.)
+  local placed = memory.store_plan(rec, {kits}, items)
+  local by = {}
+  for _, p in ipairs(placed) do by[p.item] = (by[p.item] or 0) + p.count end
   local room = {}
-  local inv = chest.get_inventory(defines.inventory.chest)
-  for _, st in ipairs(items) do
-    if inv.can_insert{name = st.item, count = st.count} then room[#room + 1] = st end
-  end
+  for _, st in ipairs(items) do if by[st.item] then room[#room + 1] = {item = st.item, count = by[st.item]} end end
   if #room == 0 then
     if not d.hoard_told then
       d.hoard_told = game.tick
-      util.emit(rec.id, "kit_gear_kept", {note = "The kit chest has no room for the gear beyond my loadout; it stays in my pack.", items = #items})
+      util.emit(rec.id, "kit_gear_kept", {note = "The kit chests have no room for the gear beyond my loadout; it stays in my pack.", items = #items})
     end
     return false
   end

@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
 local marks = require("scripts.crew.marks")
+local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
@@ -123,8 +124,13 @@ function M.arm_up(rec, args)
   if #swap > 0 then
     rec.defense = rec.defense or {}
     local items = {}
-    for _, st in ipairs(swap) do steps[#steps + 1] = st; items[st.item] = st.count end
-    rec.defense.swapped = {items = items, tick = game.tick}
+    local from = {}
+    for _, st in ipairs(swap) do
+      steps[#steps + 1] = st
+      items[st.item] = (items[st.item] or 0) + st.count
+      from[#from + 1] = {item = st.item, count = st.count, x = st.x, y = st.y}
+    end
+    rec.defense.swapped = {items = items, from = from, tick = game.tick}
   end
   for _, w in ipairs(wants) do
     steps[#steps + 1] = {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
@@ -162,16 +168,19 @@ jobs.kinds.equip = {
     local main = rec.entity.get_main_inventory()
     local back = {}
     local origin = {}
-    for _, w in ipairs(step.wants) do origin[w.item] = origin[w.item] or {x = w.x, y = w.y} end
-    local kit_chest = M.kit.kit_chest(rec)
-    local allowed = jobs.allowed_chests(rec, nil, nil, true)
-    for _, s in ipairs(M.kit.surplus(rec)) do
-      local at = origin[s.item] or (kit_chest and kit_chest.position) or (allowed[1] and allowed[1].position)
-      if at and #back < 20 then
-        job.steps[#job.steps + 1] = {action = "insert", item = s.item, count = s.count, x = at.x, y = at.y, tag = "return"}
-        back[#back + 1] = s.item .. " x" .. s.count
+    for _, w in ipairs(step.wants) do origin[w.unit] = true end
+    local items = {}
+    for _, s in ipairs(M.kit.surplus(rec)) do items[#items + 1] = {item = s.item, count = s.count} end
+    -- (Where it came from, then the kit chests, then the rest: a full chest passes it on; with every one full it says so once.)
+    local returns, left = M.kit.give_back(rec, items, origin, "return")
+    for _, st in ipairs(returns) do
+      if #back < 20 then
+        job.steps[#job.steps + 1] = st
+        back[#back + 1] = st.item .. " x" .. st.count
       end
     end
+    local told = memory.full_said(rec, #left > 0, "Every chest I can use is full, so some gear stays on me: give me another chest (memory chest, role kit).")
+    if told then report.chests_full = told end
     if rec.defense then rec.defense.displaced = nil end
     report.returned_unused = #back > 0 and back or nil
     report.put_back = report.returned_unused

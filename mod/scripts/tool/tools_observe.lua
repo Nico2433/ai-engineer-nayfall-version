@@ -447,9 +447,11 @@ tools.memory = function(rec, args)
     local at = spot()
     if not at then util.fail("chest needs x, y: the chest your owner pointed at") end
     local chest = memory.chest_at(rec, at)
-    local c = memory.designate(rec, chest, args.role)
-    local out = {remembered = c.role .. " chest", id = c.id, chest = chest.name, position = util.pos(chest.position),
-      contents = util.contents(chest.get_inventory(defines.inventory.chest))}
+    local c = memory.designate(rec, chest, args.role, {name = args.name, instead = args.instead == true})
+    local same = memory.count(rec, c.role)
+    local out = {remembered = c.role .. " chest", id = c.id, name = c.name, chest = chest.name, position = util.pos(chest.position),
+      contents = util.contents(chest.get_inventory(defines.inventory.chest)),
+      same_role = same > 1 and (same .. " " .. c.role .. " chests now: all are used") or nil}
     if c.role == "storage" then
       local spare = {}
       for _, it in ipairs(stash.spare(rec)) do spare[#spare + 1] = {item = it[1], count = it[2]} end
@@ -474,9 +476,10 @@ tools.memory = function(rec, args)
     return {remembered = e.text, id = e.id}
   end
   if action == "forget" then
-    if args.id == nil and args.name == nil then util.fail("forget needs id (from the list) or name (a place or vehicle)") end
-    if not memory.forget(rec, args.id, args.name) then util.fail("Nothing remembered with that id or name; see memory action list") end
-    return {forgotten = args.id or args.name}
+    local at = spot()
+    if args.id == nil and args.name == nil and not at then util.fail("forget needs id (from the list), name, or x, y (a chest)") end
+    if not memory.forget(rec, args.id, args.name, at) then util.fail("Nothing remembered with that id, name or position; see memory action list") end
+    return {forgotten = args.id or args.name or at}
   end
   util.fail("action must be list, get, chest, vehicle, place, order, note or forget")
 end

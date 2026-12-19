@@ -137,6 +137,8 @@ async fn first(server: &Server) -> R<String> {
         "memory.chest finds each role"
     );
 
+    several_chests(server, &app).await?;
+
     // Places, orders, notes.
     memory(
         &app,
@@ -174,8 +176,8 @@ async fn first(server: &Server) -> R<String> {
     let text = block(server).await?;
     for part in [
         "keep 50 repair packs",
-        "chest storage: at (10.5,0.5)",
-        "chest kit:",
+        "storage chest: (10.5,0.5)",
+        "kit chest: (18.5,0.5)",
         "places: main base",
     ] {
         check!(
@@ -468,6 +470,229 @@ async fn first(server: &Server) -> R<String> {
     )
     .await?;
     block(server).await
+}
+
+/// Several chests per role: added beside the others, named or not, all used; `instead` replaces; forgotten by name, position or (when alone)
+/// role; the one place that chooses where an item goes (holders first, a full chest passes on, none left says so once) and which chests
+/// to visit (fewest stops); the cached text of an old save is rendered again.
+async fn several_chests(server: &Server, app: &Game) -> R<()> {
+    let case = "memory/several";
+    lua(server, "for _, x in ipairs({22, 26, 30}) do s.create_entity{name = 'wooden-chest', position = {x + 0.5, 0.5}, force = rec.entity.force} end rec.entity.teleport({0, 0}) rcon.print('ok')").await?;
+    let first = memory(
+        app,
+        json!({"action": "chest", "x": 22, "y": 0, "role": "kit", "name": "spare"}),
+    )
+    .await?;
+    let second = memory(
+        app,
+        json!({"action": "chest", "x": 26, "y": 0, "role": "kit", "name": "far"}),
+    )
+    .await?;
+    check_eq!(
+        case,
+        first["name"],
+        json!("spare"),
+        "the name is kept: {first}"
+    );
+    check!(
+        case,
+        second["same_role"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("3 kit chests")),
+        "the result says several are used: {second}"
+    );
+    check_eq!(
+        case,
+        json_of(
+            server,
+            "{n = #M.chests(rec, 'kit'), first = M.chest(rec, 'kit').position.x}"
+        )
+        .await?,
+        json!({"n": 3, "first": 18.5}),
+        "the new ones are added: the first stays"
+    );
+    let text = block(server).await?;
+    check!(
+        case,
+        text.contains("kit chests: (18.5,0.5), (22.5,0.5) 'spare', (26.5,0.5) 'far'"),
+        "the block lists them on one line: {text}"
+    );
+    let got = memory(app, json!({"action": "get", "name": "spare"})).await?;
+    check_eq!(
+        case,
+        got["position"],
+        json!({"x": 22.5, "y": 0.5}),
+        "get by name: {got}"
+    );
+    let all = memory(app, json!({"action": "get", "name": "kit"})).await?;
+    check_eq!(
+        case,
+        all["chests"].as_array().map(Vec::len),
+        Some(3),
+        "get by role lists all: {all}"
+    );
+    let dup = app
+        .tool(
+            "memory",
+            json!({"action": "chest", "x": 30, "y": 0, "role": "kit", "name": "Far"}),
+        )
+        .await?;
+    check!(
+        case,
+        !dup.ok && dup.error.contains("already called"),
+        "a name is used once: {}",
+        dup.error
+    );
+
+    // Where an item goes: a chest holding it, else room; a full one passes it on; what no chest takes is left.
+    let plan = |items: &str| {
+        format!(
+            "local kit = M.chests(rec, 'kit') local items = {items} local placed, left = M.store_plan(rec, {{kit}}, items) local out = {{}} for _, p in ipairs(placed) do out[#out + 1] = {{x = p.chest.position.x, n = p.count}} end local l = 0 for _, i in ipairs(left) do l = l + i.count end rcon.print(helpers.table_to_json({{placed = out, left = l}}))"
+        )
+    };
+    lua(server, "for _, c in ipairs(M.chests(rec, 'kit')) do c.clear_items_inside() end M.chests(rec, 'kit')[2].insert{name = 'firearm-magazine', count = 2} rcon.print('ok')").await?;
+    let r: Value = serde_json::from_str(
+        lua(server, &plan("{{item = 'firearm-magazine', count = 10}}"))
+            .await?
+            .trim(),
+    )
+    .map_err(|e| e.to_string())?;
+    check_eq!(
+        case,
+        r["placed"],
+        json!([{"x": 22.5, "n": 10}]),
+        "to the chest that already holds it, not the nearest: {r}"
+    );
+    lua(
+        server,
+        "M.chests(rec, 'kit')[2].insert{name = 'firearm-magazine', count = 1598} rcon.print('ok')",
+    )
+    .await?;
+    let r: Value = serde_json::from_str(
+        lua(server, &plan("{{item = 'firearm-magazine', count = 10}}"))
+            .await?
+            .trim(),
+    )
+    .map_err(|e| e.to_string())?;
+    check_eq!(
+        case,
+        r["placed"],
+        json!([{"x": 18.5, "n": 10}]),
+        "the one holding it is full: the next with room, nearest first: {r}"
+    );
+    let r: Value = serde_json::from_str(
+        lua(server, &plan("{{item = 'firearm-magazine', count = 3000}}"))
+            .await?
+            .trim(),
+    )
+    .map_err(|e| e.to_string())?;
+    check_eq!(
+        case,
+        r["placed"],
+        json!([{"x": 18.5, "n": 1600}, {"x": 26.5, "n": 1400}]),
+        "split over the chests that have room: {r}"
+    );
+    let r: Value = serde_json::from_str(
+        lua(server, &plan("{{item = 'firearm-magazine', count = 4000}}"))
+            .await?
+            .trim(),
+    )
+    .map_err(|e| e.to_string())?;
+    check_eq!(
+        case,
+        r["left"],
+        json!(800),
+        "what no chest takes is reported: {r}"
+    );
+    check_eq!(case, json_of(server, "{first = M.full_said(rec, true, 'all full') or 'none', again = M.full_said(rec, true, 'all full') or 'none', reset = M.full_said(rec, false) or 'none', after = M.full_said(rec, true, 'all full') or 'none'}").await?,
+        json!({"first": "all full", "again": "none", "reset": "none", "after": "all full"}), "full is said once until something fits again");
+    lua(server, "M.full_said(rec, false) rcon.print('ok')").await?;
+
+    // Which chests to visit for what is wanted: the one with the most kinds first, the nearest among equals.
+    lua(server, concat!(
+        "local k = M.chests(rec, 'kit') for _, c in ipairs(k) do c.clear_items_inside() end ",
+        "k[1].insert{name = 'grenade', count = 5} k[2].insert{name = 'submachine-gun', count = 1} ",
+        "k[3].insert{name = 'grenade', count = 5} k[3].insert{name = 'piercing-rounds-magazine', count = 5} rcon.print('ok')"))
+    .await?;
+    check_eq!(case, json_of(server, "(function() local o = {} for _, c in ipairs(M.take_order(rec, M.chests(rec, 'kit'), {grenade = 5, ['piercing-rounds-magazine'] = 5, ['submachine-gun'] = 1})) do o[#o + 1] = c.position.x end return o end)()").await?,
+        json!([26.5, 22.5]), "two stops, not three: the far chest with two kinds, then the one with the gun");
+    lua(
+        server,
+        "for _, c in ipairs(M.chests(rec, 'kit')) do c.clear_items_inside() end rcon.print('ok')",
+    )
+    .await?;
+
+    // Forgetting one: by position, by name; a role alone is ambiguous with several.
+    let amb = app
+        .tool("memory", json!({"action": "forget", "name": "kit"}))
+        .await?;
+    check!(
+        case,
+        !amb.ok && amb.error.contains("You have 3 kit chests"),
+        "a role with several is not guessed: {}",
+        amb.error
+    );
+    memory(app, json!({"action": "forget", "x": 22, "y": 0})).await?;
+    memory(app, json!({"action": "forget", "name": "far"})).await?;
+    check_eq!(
+        case,
+        json_of(
+            server,
+            "{n = #M.chests(rec, 'kit'), x = M.chest(rec, 'kit').position.x}"
+        )
+        .await?,
+        json!({"n": 1, "x": 18.5}),
+        "forgotten by position and by name"
+    );
+    memory(
+        app,
+        json!({"action": "chest", "x": 30, "y": 0, "role": "ammo"}),
+    )
+    .await?;
+    memory(app, json!({"action": "forget", "name": "ammo"})).await?;
+    check_eq!(
+        case,
+        json_of(server, "{ammo = M.chest(rec, 'ammo') ~= nil}").await?,
+        json!({"ammo": false}),
+        "alone, a role is enough"
+    );
+
+    // "Instead": only when said.
+    memory(
+        app,
+        json!({"action": "chest", "x": 22, "y": 0, "role": "kit", "instead": true}),
+    )
+    .await?;
+    check_eq!(
+        case,
+        json_of(
+            server,
+            "{n = #M.chests(rec, 'kit'), x = M.chest(rec, 'kit').position.x}"
+        )
+        .await?,
+        json!({"n": 1, "x": 22.5}),
+        "instead replaced the others"
+    );
+    memory(
+        app,
+        json!({"action": "chest", "x": 18, "y": 0, "role": "kit", "instead": true}),
+    )
+    .await?;
+
+    // An old save's cached text (one line a chest) is rendered again on load.
+    lua(
+        server,
+        "rec.memory.text = '- chest kit: at (18.5,0.5)' M.migrate() rcon.print('ok')",
+    )
+    .await?;
+    let text = block(server).await?;
+    check!(
+        case,
+        text.contains("kit chest: (18.5,0.5)") && !text.contains("chest kit: at"),
+        "migrated: {text}"
+    );
+    lua(server, "for _, x in ipairs({22, 26, 30}) do for _, c in ipairs(s.find_entities_filtered{position = {x + 0.5, 0.5}, radius = 0.5, name = 'wooden-chest'}) do c.destroy() end end rcon.print('ok')").await?;
+    Ok(())
 }
 
 async fn second(server: &Server, saved: &str) -> R<()> {

@@ -4,6 +4,7 @@ local engineer = require("scripts.crew.engineer")
 local bridge = require("scripts.net.bridge")
 local gui = require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
+local memory = require("scripts.crew.memory")
 local world = require("scripts.knowledge.world")
 
 local function init_storage()
@@ -42,6 +43,7 @@ script.on_configuration_changed(function()
   engineer.migrate() -- first: the GUI and goal migrations and everything after address engineers by id
   gui.migrate()
   goals.migrate()
+  memory.migrate() -- (the [Memory] text lists several chests of a role on one line)
   -- Prototypes may have changed: cached world facts and fuels are worked out again.
   world.reset()
   storage.fuel_for = {}

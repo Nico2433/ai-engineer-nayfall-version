@@ -16,7 +16,7 @@ M.ROLES = {kit = "combat gear", build = "building materials", storage = "general
 local ROLE_ORDER = {"kit", "build", "storage", "ammo"}
 local CHEST_TYPES = containers.CHEST_TYPES
 -- Caps: the block is sent with every turn.
-local MAX = {chests = 8, vehicles = 6, places = 12, order = 10, note = 8}
+local MAX = {chests = 12, vehicles = 6, places = 12, order = 10, note = 8}
 local MAX_TEXT, MAX_NAME, MAX_BLOCK = 160, 40, 1000
 M.NOTE_TTL = 3 * 60 * 60 * 60 -- (three game hours)
 -- A place links to a goal whose site is this near, else to ore this near it.
@@ -71,7 +71,14 @@ local function render(m)
       notes[#notes + 1] = "- #" .. e.id .. " " .. e.text
     end
   end
-  for _, c in ipairs(m.chests) do chests[#chests + 1] = "- chest " .. c.role .. ": at " .. at(c) end
+  -- (One line a role: several chests of one role are the normal case, so they are listed together: "- kit chests: (1,2), (3,4) 'spare'".)
+  for _, role in ipairs(ROLE_ORDER) do
+    local here = {}
+    for _, c in ipairs(m.chests) do
+      if c.role == role then here[#here + 1] = at(c) .. (c.name and (" '" .. c.name .. "'") or "") end
+    end
+    if #here > 0 then chests[#chests + 1] = "- " .. role .. " chest" .. (#here > 1 and "s" or "") .. ": " .. table.concat(here, ", ") end
+  end
   for _, v in ipairs(m.vehicles) do
     vehicles[#vehicles + 1] = "- " .. (v.label or "last driven") .. ": " .. v.entity_name .. " (" .. fuel_state(v.entity) .. ")"
   end
@@ -274,14 +281,28 @@ function M.role_of(rec, entity)
   end
 end
 
--- Gives the chest a role (a chest has one; designating it again changes it).
-function M.designate(rec, entity, role)
+-- Gives the chest a role. A role can have several chests: this one is added beside the others (a chest has one role; designating
+-- the same chest again changes it). `opts.name` is optional; `opts.instead` forgets the other chests of that role (only when the
+-- owner said "instead").
+function M.designate(rec, entity, role, opts)
   if not M.ROLES[role] then util.fail("role must be kit, build, storage or ammo") end
+  opts = opts or {}
   M.prune(rec)
   local m = store(rec)
   local c
   for _, other in ipairs(m.chests) do
     if other.entity == entity then c = other end
+  end
+  local name = opts.name and opts.name ~= "" and clip(opts.name, MAX_NAME) or nil
+  if name then
+    for _, other in ipairs(m.chests) do
+      if other ~= c and other.name and key_of(other.name) == key_of(name) then util.fail("Another chest is already called '" .. name .. "'") end
+    end
+  end
+  if opts.instead then
+    for i = #m.chests, 1, -1 do
+      if m.chests[i].role == role and m.chests[i] ~= c then table.remove(m.chests, i) end
+    end
   end
   if not c then
     if #m.chests >= MAX.chests then util.fail("You already have " .. #m.chests .. " chests: forget one first") end
@@ -290,8 +311,124 @@ function M.designate(rec, entity, role)
     m.chests[#m.chests + 1] = c
   end
   c.role = role
+  c.name = name or c.name
   changed(rec)
   return c
+end
+
+-- How many chests have `role`.
+function M.count(rec, role) return #M.chests(rec, role) end
+
+---------------------------------------------------------------------------
+-- Which chest for an item: the one place this is decided (arm, stow, the swap of building items, the returns after arming).
+---------------------------------------------------------------------------
+
+-- How many of `item` a chest still takes, less what `taken[unit]` ({[item] = n}) was already promised to it: its own room for the
+-- item (partial stacks and empty slots), less the slots the other promised items will need.
+local function room(chest, item, taken)
+  local inv = chest.get_inventory(defines.inventory.chest)
+  if not inv then return 0 end
+  local mine = (taken and taken[chest.unit_number]) or {}
+  local free = inv.get_insertable_count(item)
+  local stack = math.max(prototypes.item[item].stack_size or 1, 1)
+  for other, n in pairs(mine) do
+    free = free - (other == item and n or math.ceil(n / math.max(prototypes.item[other].stack_size or 1, 1)) * stack)
+  end
+  return math.max(free, 0)
+end
+
+-- Where `items` ({{item, count}}) go among `tiers` (lists of chest entities, any role: the caller says which, best first): within a tier
+-- each item goes to a chest that already holds it and has room, else to the first with room, nearest the engineer first; what a tier
+-- can't take goes on to the next tier. Returns the placements {{item, count, chest}} and what no chest took {{item, count}}; nothing
+-- is moved.
+function M.store_plan(rec, tiers, items)
+  local from = rec.entity.position
+  local sorted = {}
+  for t, chests in ipairs(tiers) do
+    local list = {}
+    for _, c in ipairs(chests) do if c and c.valid and c.unit_number then list[#list + 1] = c end end
+    table.sort(list, function(a, b)
+      local da, db = util.distance(a.position, from), util.distance(b.position, from)
+      if da ~= db then return da < db end
+      return a.unit_number < b.unit_number
+    end)
+    sorted[t] = list
+  end
+  local taken, placed, left = {}, {}, {}
+  for _, it in ipairs(items) do
+    local want = it.count
+    for _, list in ipairs(sorted) do
+      -- (Holders first, then the rest, each in distance order.)
+      local order = {}
+      for _, c in ipairs(list) do if c.get_item_count(it.item) > 0 then order[#order + 1] = c end end
+      for _, c in ipairs(list) do if c.get_item_count(it.item) == 0 then order[#order + 1] = c end end
+      for _, c in ipairs(order) do
+        if want <= 0 then break end
+        local n = math.min(want, room(c, it.item, taken))
+        if n > 0 then
+          placed[#placed + 1] = {item = it.item, count = n, chest = c}
+          local t = taken[c.unit_number] or {}
+          t[it.item] = (t[it.item] or 0) + n
+          taken[c.unit_number] = t
+          want = want - n
+        end
+      end
+    end
+    if want > 0 then left[#left + 1] = {item = it.item, count = want} end
+  end
+  return placed, left
+end
+
+-- Of `chests` (entities), the ones to visit for `want` ({[item] = count}), fewest stops first: each stop is the chest that can give the
+-- most of the kinds still wanted, the nearest (to where the last stop left it, first the engineer) among equals. Chests that give
+-- nothing wanted are left out. Nothing is moved.
+function M.take_order(rec, chests, want)
+  local remaining = {}
+  for item, n in pairs(want) do if n > 0 then remaining[item] = n end end
+  local pool = {}
+  for _, c in ipairs(chests) do if c and c.valid and c.unit_number then pool[#pool + 1] = c end end
+  local out, at = {}, rec.entity.position
+  while next(remaining) do
+    local best, best_score, best_d
+    for _, c in ipairs(pool) do
+      local score = 0
+      for item in pairs(remaining) do if c.get_item_count({name = item, quality = "normal"}) > 0 then score = score + 1 end end
+      local d = util.distance(at, c.position)
+      if score > 0 and (not best or score > best_score or (score == best_score and (d < best_d or (d == best_d and c.unit_number < best.unit_number)))) then
+        best, best_score, best_d = c, score, d
+      end
+    end
+    if not best then break end
+    out[#out + 1] = best
+    at = best.position
+    for i, c in ipairs(pool) do if c == best then table.remove(pool, i) break end end
+    for item, n in pairs(remaining) do
+      local left = n - best.get_item_count({name = item, quality = "normal"})
+      remaining[item] = left > 0 and left or nil
+    end
+  end
+  return out
+end
+
+-- Said once while every chest is full: the sentence the first time (and the owner is told in the window), nil after, until something fits again.
+function M.full_said(rec, full, text)
+  local m = store(rec)
+  if not full then m.full_told = nil return nil end
+  if m.full_told then return nil end
+  m.full_told = game.tick
+  gui.log(rec.id, rec.name or "Engineer", text)
+  return text
+end
+
+-- Old saves: the cached [Memory] text is rendered again in the current style (chests grouped by role).
+function M.migrate()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec and rec.memory then
+      rec.memory.chests = rec.memory.chests or {}
+      changed(rec)
+    end
+  end
 end
 
 local function vehicle_entry(m, entity)
@@ -489,14 +626,32 @@ function M.replaced(rec, order, entity)
   return v
 end
 
--- Forgets a chest, vehicle, place, order or note by its #id, a place or vehicle by name, or a chest by role.
-function M.forget(rec, id, name)
+-- Forgets a chest (by #id, its name, its position, or its role when it is the only one of it), a vehicle or place by name, an order or
+-- a note by #id. `pos` {x, y}: the chest standing there.
+function M.forget(rec, id, name, pos)
   M.prune(rec)
   local m = peek(rec)
-  for _, list in ipairs(m and {m.chests, m.vehicles, m.places, m.entries} or {}) do
+  if not m then return false end
+  local key = name and key_of(tostring(name):gsub("^chest%s+", ""):gsub("%s+chest$", ""))
+  local role_hits = {}
+  for i, c in ipairs(m.chests) do
+    local hit = c.id == id or (key and c.name and key_of(c.name) == key) or (pos and util.distance(pos, c) <= 1.5)
+    if hit then table.remove(m.chests, i) changed(rec) return true end
+    if key and c.role == key then role_hits[#role_hits + 1] = c end
+  end
+  if #role_hits == 1 then
+    for i, c in ipairs(m.chests) do if c == role_hits[1] then table.remove(m.chests, i) end end
+    changed(rec)
+    return true
+  elseif #role_hits > 1 then
+    local where = {}
+    for _, c in ipairs(role_hits) do where[#where + 1] = "#" .. c.id .. " " .. at(c) .. (c.name and (" '" .. c.name .. "'") or "") end
+    util.fail("You have " .. #role_hits .. " " .. key .. " chests: say which to forget by id, name or x, y: " .. table.concat(where, "; "))
+  end
+  for _, list in ipairs({m.vehicles, m.places, m.entries}) do
     for i, x in ipairs(list) do
       local called = x.name or x.label
-      if x.id == id or (name and ((called and key_of(called) == key_of(name)) or x.role == name)) then
+      if x.id == id or (name and called and key_of(called) == key_of(name)) then
         table.remove(list, i)
         changed(rec)
         return true
@@ -514,7 +669,7 @@ function M.list(rec)
   if not m then return out end
   for _, role in ipairs(ROLE_ORDER) do
     for _, c in ipairs(m.chests) do
-      if c.role == role then out.chests[#out.chests + 1] = {id = c.id, role = role, position = util.pos(c)} end
+      if c.role == role then out.chests[#out.chests + 1] = {id = c.id, role = role, name = c.name, position = util.pos(c)} end
     end
   end
   for _, v in ipairs(m.vehicles) do
@@ -551,11 +706,20 @@ function M.get(rec, name, id)
   local m = peek(rec)
   if not m then util.fail("Nothing remembered yet") end
   local key = name and key_of(tostring(name):gsub("^chest%s+", ""):gsub("%s+chest$", ""))
+  local function chest_details(c)
+    return {chest = c.entity.name, role = c.role, name = c.name, id = c.id, position = util.pos(c), surface = c.entity.surface.name,
+      contents = util.contents(c.entity.get_inventory(defines.inventory.chest))}
+  end
+  local of_role = {}
   for _, c in ipairs(m.chests) do
-    if c.id == id or c.role == key then
-      return {chest = c.entity.name, role = c.role, position = util.pos(c), surface = c.entity.surface.name,
-        contents = util.contents(c.entity.get_inventory(defines.inventory.chest))}
-    end
+    if c.id == id or (key and c.name and key_of(c.name) == key) then return chest_details(c) end
+    if key and c.role == key then of_role[#of_role + 1] = c end
+  end
+  if #of_role == 1 then return chest_details(of_role[1]) end
+  if #of_role > 1 then
+    local all = {}
+    for _, c in ipairs(of_role) do all[#all + 1] = chest_details(c) end
+    return {role = key, chests = all}
   end
   local v = name and M.vehicle(rec, name) or (id and M.vehicle_by_id(rec, id))
   if v then return vehicle_details(v) end
