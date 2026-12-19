@@ -18,11 +18,15 @@ local is_kit = kit_roles.is_kit
 local pick = kit_roles.pick
 local roboport_items = kit_roles.roboport_items
 local robot_items = kit_roles.robot_items
+local robot_limit = kit_roles.robot_limit
+local roboport_score = kit_roles.roboport_score
+local robot_score = kit_roles.robot_score
 local roles = kit_roles.roles
 local slot_roles = kit_roles.slot_roles
 local thrown_score = kit_roles.thrown_score
 local usable_capsules = kit_roles.usable_capsules
 
+local ROBOTS_MAX = 100 -- the most construction robots fetched for a roboport's limit (two stacks)
 local PERIOD = 300 -- ticks between passes while idle
 local function progress(rec)
   rec.defense = rec.defense or {}
@@ -279,7 +283,7 @@ function M.fetch_plan(rec, more)
   end
   if armor and e.get_item_count(armor) == 0 then need(armor, 1) end
   local grid = armor and prototypes.item[armor].equipment_grid
-  local roboport = false
+  local roboport, port_limit = false, 0
   if grid then
     local width, height = grid.width, grid.height
     local fixed, pool, within = {}, {}, {}
@@ -321,7 +325,7 @@ function M.fetch_plan(rec, more)
         local fuel = can_burn(p.c.fuel)
         if fuel and e.get_item_count(fuel) < 20 then need(fuel, 20 - e.get_item_count(fuel)) end
       end
-      roboport = roboport or p.c.kind == "roboport"
+      if p.c.kind == "roboport" then roboport, port_limit = true, port_limit + robot_limit(prototypes.equipment[p.c.eq]) end
     end
     local names = {}
     for name in pairs(used) do names[#names + 1] = name end
@@ -377,7 +381,8 @@ function M.fetch_plan(rec, more)
     if (want[capsule] or 0) > before then sized[#sized + 1] = capsule .. " x" .. want[capsule] .. ": about one for every 3 of the " .. sizer.units .. " units" end
   end
   if roboport then
-    local robot = top(robot_items(), nil, t.robots)
+    -- (As many as the fitted roboports keep, at most two stacks; the best the chests hold by what a robot does.)
+    local robot = top(robot_items(), robot_score, math.max(t.robots, math.min(port_limit, ROBOTS_MAX)))
     if sizer and robot and sizer.robots > t.robots then
       local before = want[robot] or 0
       need(robot, sizer.robots - e.get_item_count(robot))
@@ -428,10 +433,21 @@ local function inventory(rec, e)
   k.heals = entry(pick(e, heal_names(), function(n) return threat.heal(n) end), t.heals)
   k.capsules = entry(pick(e, usable_capsules(e), function(n) return thrown_score(n, e) end), t.capsules)
   k.turret = entry(arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
-  k.roboport = entry(pick(e, roboport_items()), 1)
+  k.roboport = entry(pick(e, roboport_items(), roboport_score), 1)
   -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).
   k.rods = entry(storm.stormy(e.surface) and pick(e, storm.rod_items()) or nil, 2)
-  k.robots = entry(pick(e, robot_items()), t.robots)
+  -- (The best robot there is to be had by what it does, not the one already held: held ones count only as available.)
+  do
+    local best, best_score
+    for _, n in ipairs(robot_items()) do
+      local recipe = e.force.recipes[n]
+      if e.get_item_count(n) > 0 or (recipe and recipe.enabled) then
+        local sc = robot_score(n)
+        if not best_score or sc > best_score then best, best_score = n, sc end
+      end
+    end
+    k.robots = entry(best, t.robots)
+  end
   -- A roboport worn already needs no more.
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local worn_port = false
@@ -465,6 +481,11 @@ local function inventory(rec, e)
     if prototypes.item[name] then k.leaves[#k.leaves + 1] = {item = name, have = e.get_item_count(name), want = qty} end
   end
   table.sort(k.leaves, function(a, b) return a.item < b.item end)
+  if worn_port then
+    local limit = 0
+    for _, q in ipairs(armor.grid.equipment) do if q.type == "roboport-equipment" then limit = limit + robot_limit(q.prototype) end end
+    k.robots.want = math.max(t.robots, math.min(limit, ROBOTS_MAX))
+  end
   return k
 end
 local function deficits(k)

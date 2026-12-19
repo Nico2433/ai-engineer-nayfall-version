@@ -94,6 +94,10 @@ local function power_of(grid_equipment, robots)
       gen, use, peak, buffer = gen + f.gen, use + f.use, peak + f.peak, buffer + f.buffer
     end
   end
+  elseif kind == "roboport" then
+    -- (A roboport is worth the robots it keeps that there are to fill it, over the radius it works in: not the power it draws.)
+    local lp = read(eq, "logistic_parameters") or {}
+    worth = math.min(lp.robot_limit or 0, math.max(robots or 0, 1)) * (1 + (lp.construction_radius or 0) / 50)
   return gen, use, peak, buffer
 end
 -- Where each of `items` ({w, h}) goes beside what `taken` already covers, or nil: the biggest first, each at the first free place,
