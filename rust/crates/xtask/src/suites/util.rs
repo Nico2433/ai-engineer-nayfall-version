@@ -223,6 +223,41 @@ pub fn parity_catalog() -> R<Value> {
                     .ok_or("walk_to schema")?
                     .remove("required");
             }
+            // Whoever asked, or an engineer by id or name (the person resolver: `player` or `engineer`).
+            Some("come_to_me") => {
+                tool["short_description"] = json!(
+                    r#"Walk to whoever asked (a guest, else your owner) and stop next to them. player: another player by name; engineer: another engineer, id or name."#
+                );
+                tool["description"] = json!(
+                    r#"Walk over to whoever asked you ("come here", "come to me"): the player whose message you are answering, else your owner, and stop next to them. player: go to another player by name instead (only players allowed to talk to you). engineer: go to another engineer of your force by id or name instead ("Bob's engineer" is an engineer, not the player Bob). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."#
+                );
+                tool["input_schema"]["properties"]["engineer"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+            }
+            // Whoever asked, or an engineer by id or name (the person resolver: `player` or `engineer`).
+            Some("follow_me") => {
+                tool["input_schema"]["properties"]["player"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+                tool["short_description"] = json!(
+                    r#"Keep following whoever asked (a guest, else your owner), or player / engineer (id or name), until given another job or stopped: use only when asked to follow. To just come over, use come_to_me."#
+                );
+                tool["description"] = json!(
+                    r#"Keep following whoever asked you (the player whose message you are answering, else your owner) until given another job or stopped. player: follow that player by name instead. engineer: follow another engineer of your force by id or name ("Bob's engineer" is an engineer, not the player Bob). It waits if they die, leave or change surface, and tells you once. Never finishes on its own: use only when asked to follow. To just come over, use come_to_me. Right after defense arm it waits for the arming to end, then follows."#
+                );
+                tool["input_schema"]["properties"]["engineer"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+            }
+            // Whoever asked, or an engineer by id or name (the person resolver: `player` or `engineer`).
+            Some("give") => {
+                tool["short_description"] = json!(
+                    r#"Deliver to whoever asked (a guest, else your owner), or player / engineer (id or name). One give fulfils "give me 20 X" even with none held: don't mine or craft first. It takes from nearby chests and machines first, then gets the rest; on "Not started yet", tell your owner what you're building."#
+                );
+                tool["description"] = json!(
+                    r#"Deliver to whoever asked you (the player whose message you are answering, else your owner), or to `player`; report the actual count. One give fulfils "give me 20 X" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns "Not started yet": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you). engineer: give to another engineer of your force by id or name instead (only one of your owner's or of a player allowed to talk to you). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."#
+                );
+                tool["input_schema"]["properties"]["engineer"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+            }
             _ => {}
         }
     }

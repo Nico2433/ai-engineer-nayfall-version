@@ -7,7 +7,7 @@ local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_policy = require("scripts.job.jobs_policy")
-local from_patch, player_arg, receiver, short_note = jobs_policy.from_patch, jobs_policy.player_arg, jobs_policy.receiver, jobs_policy.short_note
+local from_patch, person, person_arg, short_note = jobs_policy.from_patch, jobs_policy.person, jobs_policy.person_arg, jobs_policy.short_note
 local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
@@ -20,12 +20,13 @@ local P = {}
 local kind_give = {
   start = function(rec, args)
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
-    local player = player_arg(rec, args.player)
-    local who = player or "Your owner"
-    if not receiver(rec, player) then util.fail(who .. " isn't here to take it (not in the game, or on another surface)") end
+    -- (Who asked is decided now and kept in the job, and in every order made from it, even as "owner": the speaker may lapse later.)
+    local player = person_arg(rec, args, true)
+    local there, label, why = person(rec, player, true)
+    if not there then util.fail((label or "Your owner") .. " " .. why .. ", so can't take it") end
     local have = rec.entity.get_item_count(args.item)
-    local job = {item = args.item, count = args.count, player = player,
-      describe = "giving " .. args.item .. " to " .. (player or "you")}
+    local job = {item = args.item, count = args.count, player = player, label = label,
+      describe = "giving " .. args.item .. " to " .. (label or "you")}
     -- In order: what machines and chests nearby have, mining what's mined by hand, else making it.
     job.made, job.drills_ready = args.made, args.drills_ready
     -- With base_supply's setting on: the engineer's own buildings, then the force's production (never waiting
@@ -34,7 +35,7 @@ local kind_give = {
         and (base_supply.on() or #M.allowed_chests(rec, args.item) > 0) then
       M.stock_stage(rec, job, args.item, args.count, args.drills_ready)
       job.plan_args = {item = args.item, count = args.count, drills_ready = args.drills_ready}
-      job.describe = "taking " .. args.item .. " from the base for " .. (player or "you")
+      job.describe = "taking " .. args.item .. " from the base for " .. (label or "you")
       return job
     end
     M.give_plan(rec, job, args)
@@ -45,7 +46,7 @@ local kind_give = {
     if job.stock then
       if not M.stock_done(rec, job) then return nil end
       job.stocked = true
-      job.describe = "giving " .. job.item .. " to " .. (job.player or "you")
+      job.describe = "giving " .. job.item .. " to " .. (job.label or "you")
       if rec.entity.get_item_count(job.item) < job.count then
         M.give_plan(rec, job, job.plan_args)
         return nil
@@ -57,7 +58,7 @@ local kind_give = {
 
 -- The rest of give's start: collected, mined, made, or drills first.
 function M.give_plan(rec, job, args)
-  local player = job.player
+  local player, label = job.player, job.label
   local have = rec.entity.get_item_count(args.item)
   do
     local short = args.count and have < args.count
@@ -72,18 +73,18 @@ function M.give_plan(rec, job, args)
     end
     -- (After the stock stage, the engineer's own buildings have been collected from already.)
     local collect = short and not big and not job.stocked and machines_with(rec, args.item) or {}
-    local to = receiver(rec, player)
-    if not to then util.fail((player or "Your owner") .. " isn't here to take it (not in the game, or on another surface)") end
+    local to, _, why = person(rec, player, true)
+    if not to then util.fail((label or "Your owner") .. " " .. (why or "isn't here") .. ", so can't take it") end
     if #collect > 0 then
       job.collect = collect
-      job.describe = "collecting " .. args.item .. " for " .. (player or "you")
+      job.describe = "collecting " .. args.item .. " for " .. (label or "you")
     elseif start_gathering(rec, job, args.item, args.count or (have > 0 and have or 10), to.position) then
       job.count = job.count or 10
-      job.describe = "getting " .. args.item .. " for " .. (player or "you")
+      job.describe = "getting " .. args.item .. " for " .. (label or "you")
     elseif short and not job.made and start_making(rec, job) then
-      job.describe = "making " .. args.item .. " for " .. (player or "you")
+      job.describe = "making " .. args.item .. " for " .. (label or "you")
     elseif job.ores then
-      wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = args.item, count = args.count, player = player}})
+      wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = args.item, count = args.count, player = player or "owner"}})
     elseif have == 0 then
       -- An item this planet can't give but another does: who can bring it (tools.lua sets import_note).
       local note = M.import_note and M.import_note(rec, args.item, tonumber(args.count) or 10)
@@ -124,11 +125,11 @@ function M.give_tick(rec, job)
         return nil
       end
       if job.ores then
-        wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = job.item, count = job.count, player = job.player}})
+        wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = job.item, count = job.count, player = job.player or "owner"}})
       end
     end
-    local character = receiver(rec, job.player)
-    if not character then util.fail((job.player or "Your owner") .. " left before the items could be handed over") end
+    local character, label = person(rec, job.player, true)
+    if not character then util.fail((label or "Your owner") .. " left before the items could be handed over") end
     -- Re-target only when the owner has moved away from the current goal, as follow_me does.
     local goal = job.walk and job.walk.target
     if not goal or util.distance(goal, character.position) > 3 then goal = character.position end
@@ -138,7 +139,7 @@ function M.give_tick(rec, job)
     local count = math.min(job.count or have, have)
     if count == 0 then util.fail("No " .. job.item .. " in inventory") end
     local given = util.move_from(e, character, job.item, nil, count)
-    if given == 0 then util.fail((job.player and (job.player .. "'s") or "Your owner's") .. " inventory is full") end
+    if given == 0 then util.fail((label and (label .. "'s") or "Your owner's") .. " inventory is full") end
     return {given = given, item = job.item, mined_first = job.mined, collected_first = job.collected, from_base = job.from_base,
       note = short_note(given, job.count, job.item, given < have and "their inventory is full" or "that's all you had and all that was ready nearby")}
   end

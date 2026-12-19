@@ -86,14 +86,53 @@ local function short_note(done, asked, item, why)
   if asked and done < asked then return "Only " .. done .. " of the " .. asked .. " " .. item .. " asked for: " .. why end
 end
 
--- Small models write "owner" or "me" as the player to give to: that's the owner.
-local OWNER_WORDS = {owner = true, ["my owner"] = true, ["your owner"] = true, me = true, you = true, player = true}
+-- Small models write "owner" or "me" as the player to give to. "owner" is the owner; "me" is whoever asked (a guest's message, see `asker`).
+local OWNER_WORDS = {owner = true, ["my owner"] = true, ["your owner"] = true}
+local ASKER_WORDS = {me = true, you = true, player = true}
 
-local function player_arg(rec, name)
-  if type(name) ~= "string" or OWNER_WORDS[name:lower()] then return nil end
+-- The guest whose message the AI is answering, by name; nil: the owner. bridge_chat sets `rec.speaker` on a guest's message and clears it on
+-- the owner's, so it can't outlive the owner speaking; it also lapses after SPEAKER_TICKS, when they left or may no longer use the engineer.
+local SPEAKER_TICKS = 3 * 3600
+local function asker(rec)
+  local s = rec.speaker
+  if not (s and game.tick - s.tick <= SPEAKER_TICKS) then return nil end
+  local p = util.find_player(s.index)
+  if p and p.connected and p.index ~= rec.owner and util.may_use(rec, p) then return p.name end
+end
+
+-- Who a job addresses is one key: nil (the owner), a player's name, or "engineer #<id>" (any same-force engineer, whoever owns it).
+local ENGINEER_KEY = "^engineer #(%d+)$"
+local function engineer_key(key) return key and tonumber(key:match(ENGINEER_KEY)) end
+
+local function unknown(rec, text, several)
+  if several then
+    util.fail("Several engineers are called '" .. tostring(text) .. "': pass engineer with the id. " .. util.people_text(rec))
+  end
+  util.fail("No player or engineer called " .. tostring(text) .. ". " .. util.people_text(rec))
+end
+
+-- The `player` / `engineer` arguments of give, come_to_me and follow_me as a key (a key handed back, as an order made from a job carries it,
+-- is checked again). `asked`: no name, or "me", is whoever asked (a guest), not the owner (follow_me, come_to_me and give; the choice is kept in the job).
+local function person_arg(rec, args, asked)
+  local player, wanted = args.player, args.engineer
+  if player ~= nil and wanted ~= nil then util.fail("Pass player or engineer, not both") end
+  if type(player) == "string" and engineer_key(player) then wanted, player = engineer_key(player), nil end
+  if wanted ~= nil then
+    local found, several = util.find_engineer(rec, wanted)
+    if not found then unknown(rec, wanted, several) end
+    return "engineer #" .. found.id
+  end
+  if type(player) ~= "string" then return asked and asker(rec) or nil end
+  local lower = player:lower()
+  if OWNER_WORDS[lower] then return nil end
+  if ASKER_WORDS[lower] then return asked and asker(rec) or nil end
   local owner = locate.owner_player(rec)
-  if owner and owner.name:lower() == name:lower() then return nil end
-  return name
+  if owner and owner.name:lower() == lower then return nil end
+  if util.find_player(player) then return player end
+  -- ("Bob's engineer" given as a player is that engineer, never the player Bob.)
+  local found, several = util.find_engineer(rec, player)
+  if found then return "engineer #" .. found.id end
+  unknown(rec, player, several)
 end
 
 -- Hand-craft one of a building, as a player's build would.
@@ -114,20 +153,43 @@ function M.present(rec, player)
   if character and character.valid and character.surface == rec.entity.surface then return character end
 end
 
-local function receiver(rec, name)
+-- Whom a key stands for now: their character (or, in the map editor, god, spectator or remote view where a player has none, the player
+-- themself: it has a position, a surface and an insert like a character), their name (nil: the owner) and, when they can't be reached,
+-- why. Walking to or following any same-force engineer is fine; giving to one needs what giving to its owner needs (`giving`).
+local function person(rec, key, giving)
+  local id = engineer_key(key)
+  if id then
+    local other = storage.engineers[id]
+    if not other then return nil, "engineer #" .. id, "isn't in the game any more" end
+    local label = other.name or ("engineer #" .. id)
+    if giving and other.owner ~= rec.owner then
+      local owner = other.owner > 0 and util.find_player(other.owner)
+      if not (owner and util.may_use(rec, owner)) then
+        util.fail("You can only give items to engineers of your owner or of players allowed to talk to you (" .. label .. " isn't)")
+      end
+    end
+    local e = other.entity
+    if not (e and e.valid) then return nil, label, "is dead and waits to respawn" end
+    if e.surface ~= rec.entity.surface then return nil, label, "is on another surface" end
+    return e, label
+  end
   local player
-  if name then
-    player = util.find_player(name)
-    if not player then util.fail("No player called " .. tostring(name)) end
+  if key then
+    player = util.find_player(key)
+    if not player then util.fail("No player called " .. tostring(key)) end
     if not util.may_use(rec, player) then
       util.fail("You can only give items to your owner and players allowed to talk to you")
     end
   else
     player = locate.owner_player(rec)
   end
-  -- (Who is here: their character, or, in the map editor, god, spectator or remote view where they have none, the player themself: it has
-  -- a position, a surface and an insert like a character.)
-  return M.present(rec, player)
+  local character = M.present(rec, player)
+  if character then return character, key end
+  return nil, key, (player and not player.connected) and "isn't connected" or "isn't here (not in the game, or on another surface)"
+end
+
+local function receiver(rec, key, giving)
+  return (person(rec, key, giving))
 end
 
 P.HAND_MAX = HAND_MAX
@@ -136,7 +198,9 @@ P.by_build_order = by_build_order
 P.craft_one = craft_one
 P.from_patch = from_patch
 P.home_of = home_of
-P.player_arg = player_arg
+P.person = person
+P.person_arg = person_arg
+P.engineer_key = engineer_key
 P.receiver = receiver
 P.short_note = short_note
 P.too_much_by_hand = too_much_by_hand

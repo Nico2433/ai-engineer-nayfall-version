@@ -6,6 +6,7 @@ Date: 19. 12. 2026
     - Multiplayer: /ai-pair without a code no longer takes another player's app; /ai-unpair (or Unpair in the app) releases yours and shows a new code.
     - The app says which address it waits for, and when Factorio needs a restart.
     - Windows: OpenCode and other helpers no longer open console windows while you play.
+    - Engineers see each other (observe lists who is near) and can follow, come to or give to another engineer or player by name; with no name they go to whoever asked; "arm, then follow" no longer drops the arming.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.78
 Date: 19. 12. 2026

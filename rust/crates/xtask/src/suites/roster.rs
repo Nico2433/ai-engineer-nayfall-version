@@ -21,14 +21,14 @@ async fn j(server: &Server, code: &str) -> R<Value> {
     Ok(listy(modj(server, code).await?))
 }
 
-async fn raw_ok(server: &Server, op: &str, payload: Value) -> R<Value> {
+pub(super) async fn raw_ok(server: &Server, op: &str, payload: Value) -> R<Value> {
     let r = server.raw(APP, op, payload).await?;
     check!("roster/raw", r["ok"] == json!(true), "{op}: {r}");
     Ok(r)
 }
 
 /// A made-up player typing: what they were told.
-async fn say(server: &Server, who: i64, text: &str) -> R<Value> {
+pub(super) async fn say(server: &Server, who: i64, text: &str) -> R<Value> {
     raw_ok(server, "test_say", json!({"as": who, "text": text})).await
 }
 
@@ -64,7 +64,7 @@ async fn gui(
         .to_string())
 }
 
-async fn setting(server: &Server, name: &str, value: Value) -> R<()> {
+pub(super) async fn setting(server: &Server, name: &str, value: Value) -> R<()> {
     let got = server
         .mod_lua(&format!("settings.global['{name}'] = {{value = {value}}} rcon.print(serpent.line(settings.global['{name}'].value))"))
         .await?;
@@ -1192,6 +1192,7 @@ async fn body(server: &Server) -> R<()> {
         "a roster revision for the other viewers' pickers"
     );
     pairing_rules(server).await?;
+    super::roster_follow::run(server).await?;
     let _ = PRELUDE;
     println!("Roster test passed.");
     Ok(())

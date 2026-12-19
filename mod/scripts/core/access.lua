@@ -69,4 +69,47 @@ function M.find_player(text)
   return p
 end
 
+-- The engineers `rec` can mean by a name or an id: same force, never itself, with a body, in id order (the same on every peer).
+local function mates(rec)
+  local out = {}
+  for _, id in ipairs(event_queue.engineer_order()) do
+    local other = storage.engineers[id]
+    if other ~= rec and other.entity and other.entity.valid and other.entity.force == rec.entity.force then out[#out + 1] = other end
+  end
+  return out
+end
+
+local function plain(text)
+  return (tostring(text):lower():gsub("\226\128\153", "'"):match("^%s*(.-)%s*$"))
+end
+
+-- An engineer by id (a number, "5") or by name ("Bob's engineer", any case): the one record, or nil and, when several carry
+-- that name, the list of them (the caller asks for an id then).
+function M.find_engineer(rec, text)
+  local wanted, found = plain(text), {}
+  local id = tonumber(wanted)
+  for _, other in ipairs(mates(rec)) do
+    if other.id == id or (id == nil and plain(other.name or "") == wanted) then found[#found + 1] = other end
+  end
+  if #found == 1 then return found[1] end
+  return nil, #found > 1 and found or nil
+end
+
+-- Who `rec` could mean, for a failure to find a name: the connected players and the engineers it can reach, said once each.
+function M.people_text(rec)
+  local players, seen = {}, {}
+  for _, p in ipairs(game.connected_players) do players[#players + 1] = p.name; seen[p.index] = true end
+  for _, p in pairs(storage.test_players or {}) do
+    if p.connected and not seen[p.index] then players[#players + 1] = p.name end
+  end
+  table.sort(players)
+  local engineers = {}
+  for _, other in ipairs(mates(rec)) do
+    local owner = other.owner > 0 and M.find_player(other.owner)
+    engineers[#engineers + 1] = (other.name or "Engineer") .. " (engineer " .. other.id .. ", owner " .. (owner and owner.name or other.owner) .. ")"
+  end
+  return "Players: " .. (#players > 0 and table.concat(players, ", ") or "none") .. ". Engineers: " ..
+    (#engineers > 0 and table.concat(engineers, "; ") or "none") .. "."
+end
+
 return M

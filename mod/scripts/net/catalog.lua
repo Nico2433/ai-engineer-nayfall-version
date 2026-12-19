@@ -121,15 +121,15 @@ M.list = {
   },
   job {
     name = "come_to_me",
-    short_description = "Walk to your owner and stop next to them. player: go to another player instead.",
-    description = "Walk over to your owner and stop next to them (\"come here\", \"come to me\"). player: go to another player by name instead (only players allowed to talk to you).",
-    input_schema = object({player = item_name()}),
+    short_description = "Walk to whoever asked (a guest, else your owner) and stop next to them. player: another player by name; engineer: another engineer, id or name.",
+    description = "Walk over to whoever asked you (\"come here\", \"come to me\"): the player whose message you are answering, else your owner, and stop next to them. player: go to another player by name instead (only players allowed to talk to you). engineer: go to another engineer of your force by id or name instead (\"Bob's engineer\" is an engineer, not the player Bob).",
+    input_schema = object({player = item_name(), engineer = item_name()}),
   },
   {
     name = "follow_me",
-    short_description = "Keep following the owner until given another job or stopped: use only when asked to follow. To just come over, use come_to_me.",
-    description = "Keep following the owner until given another job or stopped. Never finishes on its own: use only when asked to follow. To just come over, use come_to_me.",
-    input_schema = object(),
+    short_description = "Keep following whoever asked (a guest, else your owner), or player / engineer (id or name), until given another job or stopped: use only when asked to follow. To just come over, use come_to_me.",
+    description = "Keep following whoever asked you (the player whose message you are answering, else your owner) until given another job or stopped. player: follow that player by name instead. engineer: follow another engineer of your force by id or name (\"Bob's engineer\" is an engineer, not the player Bob). It waits if they die, leave or change surface, and tells you once. Never finishes on its own: use only when asked to follow. To just come over, use come_to_me. Right after defense arm it waits for the arming to end, then follows.",
+    input_schema = object({player = item_name(), engineer = item_name()}),
     job = true,
   },
   job {
@@ -166,9 +166,9 @@ M.list = {
   },
   job {
     name = "give",
-    short_description = "Deliver to your owner (or player). One give fulfils \"give me 20 X\" even with none held: don't mine or craft first. It takes from nearby chests and machines first, then gets the rest; on \"Not started yet\", tell your owner what you're building.",
-    description = "Deliver to your owner (or `player`); report the actual count. One give fulfils \"give me 20 X\" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns \"Not started yet\": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you).",
-    input_schema = object({item = item_name(), count = int(1, 10000), player = item_name()}, {"item"}),
+    short_description = "Deliver to whoever asked (a guest, else your owner), or player / engineer (id or name). One give fulfils \"give me 20 X\" even with none held: don't mine or craft first. It takes from nearby chests and machines first, then gets the rest; on \"Not started yet\", tell your owner what you're building.",
+    description = "Deliver to whoever asked you (the player whose message you are answering, else your owner), or to `player`; report the actual count. One give fulfils \"give me 20 X\" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns \"Not started yet\": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you). engineer: give to another engineer of your force by id or name instead (only one of your owner's or of a player allowed to talk to you).",
+    input_schema = object({item = item_name(), count = int(1, 10000), player = item_name(), engineer = item_name()}, {"item"}),
   },
   {
     name = "queue",

@@ -285,7 +285,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
     end
   end
   if times > 0 then steps[#steps + 1] = {action = "craft", recipe = item, count = times} end
-  steps[#steps + 1] = {action = "give", item = item, count = count, player = player, made = true}
+  steps[#steps + 1] = {action = "give", item = item, count = count, player = player or "owner", made = true}
   return steps
 end
 M.make_steps = make_steps -- for test-game (give needs a player, which a headless test has none of)

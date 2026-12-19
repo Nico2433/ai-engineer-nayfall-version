@@ -163,6 +163,39 @@ local function start_kit_note(rec)
   rec.kit_told = true
   return util.by_script({}, "the starting items were given at creation, not found or crafted")
 end
+-- The other players and engineers of this force within `radius` (not the owner: `you` is them): name, kind, an engineer's id and owner,
+-- position, distance. Never what they hold, say or do. From the connected players and the roster: no search of the map.
+local function people_near(rec, radius)
+  local e, out = rec.entity, {}
+  local function add(entry, position)
+    local d = util.distance(e.position, position)
+    if d > radius then return end
+    entry.position, entry.distance = util.pos(position), math.floor(d)
+    out[#out + 1] = entry
+  end
+  local seen = {[rec.owner] = true}
+  for _, p in ipairs(game.connected_players) do
+    seen[p.index] = true
+    if p.index ~= rec.owner and p.surface == e.surface and p.force == e.force then add({name = p.name, kind = "player"}, p.position) end
+  end
+  for index, p in pairs(storage.test_players or {}) do -- (made-up players of the tests that stand somewhere)
+    if not seen[index] and p.connected and p.position and p.surface == e.surface then add({name = p.name, kind = "player"}, p.position) end
+  end
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    local body = other.entity
+    if other ~= rec and body and body.valid and body.surface == e.surface and body.force == e.force then
+      local owner = other.owner > 0 and util.find_player(other.owner)
+      add({name = other.name, kind = "engineer", id = id, owner = owner and owner.name or other.owner}, body.position)
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.distance ~= b.distance then return a.distance < b.distance end
+    return (a.name .. (a.id or "")) < (b.name .. (b.id or ""))
+  end)
+  return #out > 0 and out or nil
+end
+
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = math.min(math.max(args.radius or 24, 8), 64)
@@ -182,6 +215,7 @@ tools.observe = function(rec, args)
     local at = owner.character and owner.character.position or owner.position
     result.you = {position = util.pos(at), distance = math.floor(util.distance(at, e.position))}
   end
+  result.people = people_near(rec, radius)
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
   local resources, nature, machines, structures, enemies, neutral, ghosts = {}, {}, {}, {}, {}, {}, {}
