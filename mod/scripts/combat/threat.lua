@@ -294,7 +294,7 @@ function M.enemies(surface, force, center, radius)
   local by = {}
   local list = {}
   for _, e in ipairs(surface.find_entities_filtered{position = center, radius = radius or 120, type = ENEMY_TYPES}) do
-    if e.force ~= force and force.is_enemy(e.force) then
+    if enemies.hostile(force, e) then
       local entry = by[e.name]
       if not entry then
         entry = M.entry(e.prototype, 0)

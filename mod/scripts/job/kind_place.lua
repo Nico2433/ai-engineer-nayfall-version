@@ -24,8 +24,9 @@ local kind_place = {
     if not item then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     if not item.place_result then util.fail("'" .. tostring(args.item) .. "' can't be placed") end
     -- The same building already there: say so first (before walking all the way), so it's used, not rebuilt.
+    -- (At the tile the item snaps to: with whole-number coordinates the neighbouring tile's building is not "there".)
     local existing = rec.entity.surface.find_entities_filtered{name = item.place_result.name,
-      position = {x = args.x, y = args.y}, radius = 0.9}[1]
+      position = snapped(item.place_result, {x = args.x, y = args.y}, util.direction_arg(args.direction)), radius = 0.5}[1]
     if existing then
       util.fail("A " .. existing.name .. " is already at " .. serpent.line(util.pos(existing.position)) ..
         ". Use that one (insert fuel or ingredients, take its output) or pick another spot")

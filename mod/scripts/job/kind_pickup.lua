@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
+local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -31,7 +32,7 @@ local kind_pickup = {
     end
     if job.target.type == "character-corpse" then
       -- (A character's corpse is taken whole in one tick, not mined for seconds.)
-      if rec.corpse and rec.corpse.entity == job.target then
+      if deaths.find(rec, job.target) then
         local got = M.grab_corpse(rec)
         if got then return {picked_up = job.name, recovered = got.recovered, inventory = got.inventory} end
       end

@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local danger = require("scripts.combat.danger")
+local deaths = require("scripts.crew.deaths")
 
 local P = {}
 
@@ -154,8 +155,8 @@ local function check_safe(rec, position)
   -- a corpse 38 tiles from a quiet spawner that the owner called safe.
   local a = danger.assess(rec.entity.surface, position, rec.entity.force)
   if a.level == "deadly" then
-    local c = rec.corpse
-    local near = c and c.entity and c.entity.valid and c.entity.surface == rec.entity.surface and util.distance(c.entity.position, position) <= CORPSE_NEAR
+    local c = deaths.at(rec, position, CORPSE_NEAR)
+    local near = c and c.entity.surface == rec.entity.surface
     util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")" ..
       (near and ". That's where your corpse is: recover_corpse goes in and out for it by itself (force true if the owner asked to try)" or ""))
   end

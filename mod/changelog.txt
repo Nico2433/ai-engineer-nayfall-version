@@ -8,6 +8,7 @@ Date: 19. 12. 2026
     - The app says which address it waits for, and when Factorio needs a restart.
     - Windows: OpenCode and other helpers no longer open console windows while you play.
     - Engineers see each other (observe lists who is near) and can follow, come to or give to another engineer or player by name; with no name they go to whoever asked; "arm, then follow" no longer drops the arming.
+    - Survival: the engineer keeps a list of its own corpses (recover_corpse takes them all, best first, or the one at x, y; a death with nothing on it no longer hides the corpse with the gear), respawns out of the enemies' reach, doesn't go for a corpse with hostile units near it or on the way, and tells deaths in one fight once; place at whole-number coordinates no longer says "already there" for the next tile.
     - Engineers can ping places like a player (action ping of the marks tool: a chat link others click, with a short text) and put or remove their own lasting map tags; a few a minute. Other engineers list the ping as from that engineer.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.78

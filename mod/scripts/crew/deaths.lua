@@ -1,0 +1,185 @@
+-- The engineer's deaths: the list of its own corpses still in the world (`rec.corpses`), and a fight that keeps killing it told to the
+-- app ONCE with a count instead of a wake per death.
+local util = require("scripts.core.util")
+local M = {}
+
+-- (Fields of the table, so a test can shorten them: `mod("deaths").QUIET = 120`.)
+M.WINDOW = 5 * 60 * 60   -- a death this soon after the last one belongs to the same fight
+M.QUIET = 90 * 60        -- no death for this long: the folded deaths are told and the fight is over
+M.TELL_EVERY = 180 * 60  -- a fight that goes on is told at least this often
+M.TRIVIAL = 10           -- a corpse holding this many items or fewer (a fresh kit) isn't worth keeping
+M.GEAR_BONUS = 100       -- what a gun or armor besides the pistol adds to a corpse's value
+M.MAX_CORPSES = 12
+
+---------------------------------------------------------------------------
+-- Corpses. `rec.corpses` = {{entity, position, surface, tick, items, gear}}, one per corpse of its own worth going back for (never
+-- another player's or engineer's: only what it left itself, from on_post_entity_died). A death with nothing on it leaves no entry,
+-- so dying again empty-handed never makes it forget the corpse that holds its real gear. A corpse that is gone (expired, mined) or
+-- emptied is dropped when the list is read. An older `rec.corpse` (the single record of 0.2.78 and before) becomes an entry.
+
+-- What a corpse holds, short: total items and the guns and armor in it (names, 4 at most).
+local function inspect(c)
+  local ok, inv = pcall(function() return c.get_inventory(defines.inventory.character_corpse) end)
+  if not (ok and inv) then return 0, {} end
+  local items, gear, seen = 0, {}, {}
+  for _, s in ipairs(inv.get_contents()) do
+    items = items + s.count
+    local proto = prototypes.item[s.name]
+    if proto and (proto.type == "gun" or proto.type == "armor") and not seen[s.name] then
+      seen[s.name] = true
+      gear[#gear + 1] = s.name
+    end
+  end
+  table.sort(gear)
+  while #gear > 4 do table.remove(gear) end
+  return items, gear
+end
+
+local function worth(items, gear)
+  if items > M.TRIVIAL then return true end
+  for _, g in ipairs(gear) do if g ~= "pistol" then return true end end
+  return false
+end
+
+-- The corpse the game left (on_post_entity_died): kept when it holds anything worth having. Returns the entry, or nil.
+function M.add_corpse(rec, c)
+  local items, gear = inspect(c)
+  if not worth(items, gear) then return nil end
+  local entry = {entity = c, position = util.pos(c.position), surface = c.surface.name, tick = game.tick, items = items, gear = gear}
+  rec.corpses = rec.corpses or {}
+  table.insert(rec.corpses, entry)
+  while #rec.corpses > M.MAX_CORPSES do table.remove(rec.corpses, 1) end
+  rec.corpse_forgotten = nil -- (a new death: going back by itself is on again)
+  return entry
+end
+
+-- Its corpses still in the world and still holding something, oldest first; `rec.corpse` of an older save is taken in once.
+function M.corpses(rec)
+  if rec.corpse then
+    local old = rec.corpse
+    rec.corpse = nil
+    if old.entity and old.entity.valid then
+      rec.corpses = rec.corpses or {}
+      table.insert(rec.corpses, 1, {entity = old.entity, position = old.position or util.pos(old.entity.position),
+        surface = old.surface or old.entity.surface.name, tick = old.tick or game.tick, items = 0, gear = {}})
+    end
+  end
+  local out = {}
+  for _, c in ipairs(rec.corpses or {}) do
+    if c.entity and c.entity.valid then
+      local items, gear = inspect(c.entity)
+      if items > 0 then
+        c.items, c.gear = items, gear
+        out[#out + 1] = c
+      end
+    end
+  end
+  rec.corpses = out
+  return out
+end
+
+-- Whether any corpse of its own may still stand (cheap: no inventory reads; the list read by `corpses` is what is exact).
+function M.any(rec)
+  if rec.corpse then return true end
+  for _, c in ipairs(rec.corpses or {}) do if c.entity and c.entity.valid then return true end end
+  return false
+end
+
+-- A corpse's worth: its items, plus a bonus for each gun or armor besides the pistol.
+local function value(c)
+  local v = c.items or 0
+  for _, g in ipairs(c.gear or {}) do if g ~= "pistol" then v = v + M.GEAR_BONUS end end
+  return v
+end
+
+-- `list` (from `corpses`) on `surface`, the most valuable first, then the nearest to `from`, then the newest.
+function M.ranked(list, surface, from)
+  local out = {}
+  for _, c in ipairs(list) do if c.entity.surface == surface then out[#out + 1] = c end end
+  table.sort(out, function(a, b)
+    local va, vb = value(a), value(b)
+    if va ~= vb then return va > vb end
+    local da, db = util.distance(from, a.entity.position), util.distance(from, b.entity.position)
+    if da ~= db then return da < db end
+    return (a.tick or 0) > (b.tick or 0)
+  end)
+  return out
+end
+
+-- The entry of entity `c`, or nil (a corpse that is not its own is never in the list).
+function M.find(rec, c)
+  for _, e in ipairs(rec.corpses or {}) do if e.entity == c then return e end end
+end
+
+-- Its own corpse within `radius` of `position` (the nearest), or nil.
+function M.at(rec, position, radius)
+  local best, best_d
+  for _, c in ipairs(rec.corpses or {}) do
+    if c.entity and c.entity.valid then
+      local d = util.distance(c.entity.position, position)
+      if d <= radius and (not best_d or d < best_d) then best, best_d = c, d end
+    end
+  end
+  return best
+end
+
+-- What the model sees of them (observe): where, how much, the gear, and the seconds left before the game removes it, up to 5, best first.
+function M.summary(rec, surface, from)
+  local list = M.corpses(rec)
+  if #list == 0 then return nil end
+  local out = {}
+  for _, c in ipairs(M.ranked(list, surface, from)) do
+    if #out >= 5 then break end
+    local ok, ttl = pcall(function() return c.entity.time_to_live end)
+    out[#out + 1] = {x = math.floor(c.position.x * 10 + 0.5) / 10, y = math.floor(c.position.y * 10 + 0.5) / 10, items = c.items,
+      gear = #c.gear > 0 and table.concat(c.gear, ", ") or nil, seconds_left = ok and ttl and math.floor(ttl / 60) or nil}
+  end
+  return out
+end
+
+---------------------------------------------------------------------------
+-- A fight that keeps killing it. The first death of a fight is told as always; the deaths after it fold into `rec.deaths.fold` and
+-- are told by `tick` in ONE event with a count, when the fight has been quiet for a while (or long, every few minutes).
+
+-- Records a death. Returns true when it joins a fight already told (its events are held back: job_failed, engineer_died, respawned,
+-- engineer_attacked, corpse_unsafe).
+function M.record(rec, position, cause)
+  local d = rec.deaths or {}
+  rec.deaths = d
+  local f = d.fold
+  local joined = f ~= nil and game.tick - f.last <= M.WINDOW
+  if not joined then f = {count = 0, first = game.tick, told = game.tick, told_count = 1} end
+  f.count, f.last, f.cause, f.position = f.count + 1, game.tick, cause, util.pos(position)
+  d.fold = f
+  return joined
+end
+
+-- Whether this engineer's events are being folded (a fight with two or more deaths is open).
+function M.folding(rec)
+  local f = rec.deaths and rec.deaths.fold
+  return f ~= nil and f.count >= 2 and game.tick - f.last <= M.WINDOW
+end
+
+-- Every couple of seconds: the folded deaths told in ONE event (kind engineer_died, with `count`), once the fight has been quiet for
+-- a while or has gone on for long; a quiet fight is closed.
+function M.tick()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local f = rec.deaths and rec.deaths.fold
+    if f then
+      local quiet = game.tick - f.last >= M.QUIET
+      if f.count > f.told_count and (quiet or game.tick - f.told >= M.TELL_EVERY) then
+        local more = f.count - f.told_count
+        f.told, f.told_count = game.tick, f.count
+        util.emit(id, "engineer_died", {position = f.position, cause = f.cause, count = f.count, more = more,
+          note = "That is " .. more .. " more death" .. (more == 1 and "" or "s") .. " since the last report (" .. f.count .. " in this fight, within " ..
+            math.floor((f.last - f.first) / 60) .. " s): what it carried is in the corpses it left. Whatever it was doing ended with it, " ..
+            "unfinished: do not report it as done. It does not go for a corpse by itself while hostile units are near it. Don't send " ..
+            "it back into the fight with a pistol: arm it, get help, or wait until they leave (recover_corpse takes its corpses once the way is clear)."})
+      end
+      if quiet and f.count <= f.told_count then rec.deaths.fold = nil end
+    end
+  end
+end
+
+return M

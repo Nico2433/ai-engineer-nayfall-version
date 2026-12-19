@@ -7,6 +7,7 @@ local defense = require("scripts.combat.defense")
 local clear = require("scripts.combat.clear")
 local vehicle = require("scripts.combat.vehicle")
 local memory = require("scripts.crew.memory")
+local deaths = require("scripts.crew.deaths")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local number_arg = common.number_arg
@@ -66,9 +67,12 @@ tools.clear = function(rec, args) return clear.tool(rec, args) end
 
 tools.recover_corpse = function(rec, args)
   if args.forget then
-    local had = rec.corpse ~= nil
-    rec.corpse = nil
-    return {forgotten = had}
+    -- Only the automatic trip is dropped (until the next death); its corpses stay known, and an explicit recover_corpse still finds every one.
+    local n = #deaths.corpses(rec)
+    local had = n > 0 and not rec.corpse_forgotten
+    rec.corpse_forgotten = true
+    return {forgotten = had, corpses_left = n,
+      note = n > 0 and ("it won't go back by itself, but " .. n .. " of its own corpse" .. (n > 1 and "s" or "") .. " still stand: recover_corpse takes them") or nil}
   end
-  return jobs.start(rec, "recover", {force = args.force == true})
+  return jobs.start(rec, "recover", {force = args.force == true, x = args.x, y = args.y})
 end

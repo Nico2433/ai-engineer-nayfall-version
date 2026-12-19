@@ -2,6 +2,7 @@
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
+local hostility = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
@@ -16,6 +17,7 @@ local defense = require("scripts.combat.defense")
 local vehicle = require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
 local memory = require("scripts.crew.memory")
+local deaths = require("scripts.crew.deaths")
 local stash = require("scripts.auto.stash")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
@@ -216,6 +218,8 @@ tools.observe = function(rec, args)
     result.you = {position = util.pos(at), distance = math.floor(util.distance(at, e.position))}
   end
   result.people = people_near(rec, radius)
+  -- Its own corpses still standing (best first, 5 at most): where, items, gear, seconds left before the game removes them.
+  result.corpses = deaths.summary(rec, e.surface, e.position)
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
   local resources, nature, machines, structures, enemies, neutral, ghosts = {}, {}, {}, {}, {}, {}, {}
@@ -274,7 +278,7 @@ tools.observe = function(rec, args)
         if not s.nearest_d or dist < s.nearest_d then s.nearest, s.nearest_d = d.position, dist end
         structures[entity.name] = s
       end
-    elseif entity.force.name == "enemy" and ENEMY_KINDS[t] then
+    elseif ENEMY_KINDS[t] and hostility.hostile(e.force, entity) then
       local kind = ENEMY_KINDS[t]
       enemies[kind] = (enemies[kind] or 0) + 1
       local d = util.distance(e.position, entity.position)
@@ -399,7 +403,7 @@ tools.find = function(rec, args)
       skip[entity.position.x .. "," .. entity.position.y] = true
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
       found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
-        threat = entity.force.name == "enemy" and util.threat(d) or nil,
+        threat = hostility.hostile(rec.entity.force, entity) and util.threat(d) or nil,
         harvestable = entity.type == "plant" or nil,
         -- (A plant isn't an ore patch: harvested by mine, or farmed; never drilled.)
         kind = (entity.type == "plant" or entity.type == "tree")
