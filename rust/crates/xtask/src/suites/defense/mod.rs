@@ -23,6 +23,7 @@ mod combatfix;
 mod fights;
 mod fortify;
 mod kit;
+mod kitchests;
 mod layout;
 mod natives;
 mod perf;
@@ -42,6 +43,7 @@ use combatfix::*;
 use fights::*;
 use fortify::*;
 use kit::*;
+use kitchests::*;
 use layout::*;
 use natives::*;
 use perf::*;
@@ -371,6 +373,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("kit") {
         kit(server, &mut feed).await?;
+    }
+    if wanted("kitchests") {
+        kit_chests(server, &mut feed).await?;
     }
     if wanted("heal") {
         heal(server, &mut feed).await?;
