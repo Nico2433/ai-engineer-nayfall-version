@@ -570,7 +570,7 @@ async fn nothing_to_build(c: &Ctx<'_>) -> R<()> {
         case,
         none["hint"]
             .as_str()
-            .is_some_and(|h| h.contains("ask your owner")),
+            .is_some_and(|h| h.contains("ask for one to be handed to me")),
         "and says what to do: {none}"
     );
     Ok(())
