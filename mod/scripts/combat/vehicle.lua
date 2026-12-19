@@ -604,6 +604,27 @@ jobs.kinds.drive = {
   end,
 }
 
+-- A step of another job (arm's walk to far chests): the same drive, on to the point and out of it. The engineer boards the vehicle it is
+-- beside, drives (or rides the spidertron) there by the same code, and gets out at the end.
+jobs.kinds.ride = {
+  start = function(rec, step)
+    local job = jobs.kinds.drive.start(rec, {x = step.x, y = step.y, leave = true, vehicle = step.vehicle})
+    job.describe = "riding the " .. job.vehicle.name .. " to " .. serpent.line({step.x, step.y})
+    return job
+  end,
+  tick = function(rec, job) return jobs.kinds.drive.tick(rec, job) end,
+}
+-- The vehicle arm rides to far chests, if there is one: a free one of ours within 20 tiles of the engineer, that can move (a burner one with
+-- fuel in it or fuel carried that it burns; a spidertron needs none). nil: it walks.
+defense.ride_vehicle = function(rec, e)
+  for _, v in ipairs(candidates(e)) do
+    if util.distance(v.position, e.position) <= 20 then
+      local fuel = v.get_fuel_inventory()
+      if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end
+    end
+  end
+end
+
 -- Gets the engineer out now (drive with leave and no target).
 function M.leave_now(rec)
   local v = engineer.leave_vehicle(rec)

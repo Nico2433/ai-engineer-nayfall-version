@@ -69,8 +69,8 @@ local kind_steps = {
         if job.tolerant and M.defense_result then return M.defense_result(rec, job) end
         return {steps_done = #job.steps, results = job.results}
       end
-      -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool.
-      local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip") and step.action)
+      -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool; "ride" and "equip" from arm's.
+      local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip" or step.action == "ride") and step.action)
       -- An item still being hand-crafted: wait for it instead of failing.
       if (kind == "place" or kind == "insert" or kind == "give") and type(step.item) == "string" and prototypes.item[step.item]
         and e.get_item_count(step.item) == 0 and e.crafting_queue_size > 0 then return nil end

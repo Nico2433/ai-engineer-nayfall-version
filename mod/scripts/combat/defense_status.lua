@@ -58,10 +58,13 @@ local function equip_all(rec, args)
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   return result
 end
+local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
 function M.arm_up(rec, args)
-  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
+  -- (Not while enemies are on it: a trip to the chests would lead them there; it arms with what it carries.)
+  local chased = M.kit.chased(rec)
+  local wants = not (rec.starter or rec.held_order or chased) and M.kit.fetch_plan(rec, args.more) or {}
   local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
   -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
   -- it to: still a job, the equip step puts it back.)
@@ -74,6 +77,13 @@ function M.arm_up(rec, args)
   end
   -- A vehicle in the loadout (the one arm equips: vehicle.lua's search, the nearest free one of ours with an equipment grid) farther than
   -- arm's reach from where it ends: it walks there for the fit, the gear fetched for it in hand.
+  -- Chests far off (a long walk) and a vehicle of ours at hand that can move: it goes there with it (the engineer is let out beside the chests,
+  -- the vehicle by it: gets armed there, no trips back to it); on foot when the chests are near, or nothing usable stands by (a car out of fuel).
+  local ride
+  if #wants > 0 and M.ride_vehicle and util.distance(rec.entity.position, wants[1]) > RIDE_MIN and not rec.entity.vehicle
+    and not (rec.starter or rec.held_order) then
+    ride = M.ride_vehicle(rec, rec.entity)
+  end
   local vehicle = wants.vehicle
   if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then
     local v = M.arm_vehicle(rec.entity)
@@ -102,6 +112,7 @@ function M.arm_up(rec, args)
   end
   local main = rec.entity.get_main_inventory()
   local steps, before, listed = {}, {}, {}
+  if ride then steps[#steps + 1] = {action = "ride", x = wants[1].x, y = wants[1].y, vehicle = ride.name, tag = "arm"} end
   -- (The building items go into their chest first, so the pack has room for the kit.)
   if #swap > 0 then
     rec.defense = rec.defense or {}
@@ -118,6 +129,7 @@ function M.arm_up(rec, args)
   steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
+  started.ride = ride and (ride.name .. ": to the chests with it, then armed there") or nil
   started.vehicle = vehicle and (vehicle.name .. " at " .. serpent.line(util.pos(vehicle)) .. (trip and ": I walk there to fit its grid, load its guns and fuel it" or "")) or nil
   -- Which chests it draws from (the whole group at a ping or of the kit chest counts), by where it walks.
   local used, seen = {}, {}

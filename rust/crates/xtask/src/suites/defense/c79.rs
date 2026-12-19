@@ -123,6 +123,12 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-drive") {
         c79_drive(server, &mut feed).await?;
     }
+    if sub("c79-ride") {
+        c79_ride(server, &mut feed).await?;
+    }
+    if sub("c79-hoard") {
+        c79_hoard(server, &mut feed).await?;
+    }
     Ok(())
 }
 
@@ -1024,6 +1030,149 @@ async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
         "defense/c79-drive",
         tank.as_ref().is_err_and(|m| m.contains("must be driven")),
         "a tank has no remote: {tank:?}"
+    );
+    Ok(())
+}
+
+/// Item 11: chests far away and a vehicle of ours beside the engineer: it goes with the vehicle and is armed there (vehicle fitted by the
+/// chests); chests near, or a tank with no fuel: on foot.
+async fn c79_ride(server: &Server, feed: &mut Feed) -> R<()> {
+    for (label, chest_y, vehicle, fuel, rides) in [
+        (
+            "spidertron beside, chests 110 tiles away",
+            -20.0,
+            "spidertron",
+            0,
+            true,
+        ),
+        (
+            "spidertron beside, chests 12 tiles away",
+            78.0,
+            "spidertron",
+            0,
+            false,
+        ),
+        (
+            "a tank without fuel, chests 110 tiles away",
+            -20.0,
+            "tank",
+            0,
+            false,
+        ),
+    ] {
+        tidy(server).await?;
+        server
+            .mod_lua(&format!(
+                "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,90}}) \
+                 e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+                 local c=s.create_entity{{name='steel-chest',position={{0.5,{chest_y}}},force='player'}} \
+                 for _,i in ipairs({{{{'energy-shield-equipment',6}},{{'solar-panel-equipment',10}},{{'submachine-gun',1}},{{'firearm-magazine',100}}}}) do c.insert{{name=i[1],count=i[2]}} end \
+                 mod('memory').designate(r, c, 'kit') \
+                 local v=s.create_entity{{name='{vehicle}',position={{4,92}},force='player'}} if {fuel}>0 then v.insert{{name='coal',count={fuel}}} end \
+                 storage.c79_v=v storage.c79_chest=c rcon.print(1)"
+            ))
+            .await?;
+        let done = feed.count("job_done");
+        let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+        println!("c79 ride, {label}: {}", started["ride"]);
+        check!(
+            "defense/c79-ride",
+            started["ride"].is_string() == rides,
+            "{label}: rides {rides}: {started}"
+        );
+        feed.until(server, "the arm job", 300.0, |f| f.count("job_done") > done)
+            .await?;
+        let state = modj(
+            server,
+            &format!("local e={E} local v=storage.c79_v local c=storage.c79_chest local function d(a,b) return math.floor(((a.x-b.x)^2+(a.y-b.y)^2)^0.5) end \
+                 local n=0 if v.grid then for _,q in ipairs(v.grid.equipment) do if q.name=='energy-shield-equipment' then n=n+1 end end end \
+                 rcon.print(helpers.table_to_json({{engineer_to_chest=d(e.position,c.position),vehicle_to_chest=d(v.position,c.position),shields=n}}))"),
+        )
+        .await?;
+        println!("c79 ride, {label}, at the end: {state}");
+        if rides {
+            check!(
+                "defense/c79-ride",
+                state["engineer_to_chest"].as_i64().unwrap_or(999) <= 14
+                    && state["vehicle_to_chest"].as_i64().unwrap_or(999) <= 16
+                    && state["shields"].as_i64().unwrap_or(0) >= 1,
+                "it arrived with the vehicle and armed there, the vehicle fitted: {state}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Item 14: once the fighting is over the combat gear beyond the loadout goes back to the kit chest in one trip and the loadout stays; not
+/// between two clears in a row, not with enemies near; what a standing order names stays.
+async fn c79_hoard(server: &Server, feed: &mut Feed) -> R<()> {
+    let stock = format!(
+        "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) r.defense=r.defense or {{}} local d=r.defense d.kit_on=true d.kit_next=0 d.hoard_next=0 d.busy_at=game.tick-5000 d.last=nil d.clear_target=nil \
+         e.get_inventory(defines.inventory.character_armor).insert{{name='light-armor'}} \
+         e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='piercing-rounds-magazine',count=40}} \
+         for _,i in ipairs({{{{'gun-turret',34}},{{'firearm-magazine',600}},{{'piercing-rounds-magazine',200}},{{'atomic-bomb',40}},{{'iron-plate',100}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+         local c=storage.c79_chest if not (c and c.valid) then c=s.create_entity{{name='steel-chest',position={{30.5,0.5}},force='player'}} storage.c79_chest=c mod('memory').designate(r, c, 'kit') end rcon.print(1)"
+    );
+    let counts = |what: &str| {
+        format!(
+            "local e={E} local c=storage.c79_chest local o={{}} for _,n in ipairs({{{what}}}) do o[n]={{pack=e.get_item_count(n),chest=c.get_item_count(n)}} end rcon.print(helpers.table_to_json(o))"
+        )
+    };
+    let names =
+        "'gun-turret','firearm-magazine','piercing-rounds-magazine','atomic-bomb','iron-plate'";
+    tidy(server).await?;
+    server.mod_lua(&stock).await?;
+    let before = modj(server, &counts(names)).await?;
+    println!("c79 hoard, before: {before}");
+    // 1. Idle for a while, nothing going on: it goes back, once.
+    server
+        .until("the gear going back", 240.0, async || {
+            let now = modj(server, &counts(names)).await?;
+            Ok((now["atomic-bomb"]["chest"].as_i64().unwrap_or(0) >= 40).then_some(now))
+        })
+        .await?;
+    let after = modj(server, &counts(names)).await?;
+    println!("c79 hoard, after: {after}");
+    check!(
+        "defense/c79-hoard",
+        after["gun-turret"]["chest"].as_i64().unwrap_or(0) >= 25
+            && after["gun-turret"]["pack"].as_i64().unwrap_or(0) >= 1
+            && after["firearm-magazine"]["chest"].as_i64().unwrap_or(0) >= 600
+            && after["iron-plate"]["pack"].as_i64() == Some(100)
+            && after["piercing-rounds-magazine"]["pack"]
+                .as_i64()
+                .unwrap_or(0)
+                >= 1,
+        "the surplus went to the kit chest, the loadout (turrets of the target, the gun's ammo) and the materials stayed: {after}"
+    );
+    // 2. A clear was sent a minute ago (two in a row): nothing goes back.
+    server.mod_lua(&stock).await?;
+    server
+        .mod_lua("local d=storage.engineers[0].defense d.clear_target={x=100,y=0,tick=game.tick-3600} rcon.print(1)")
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+    let kept = modj(server, &counts("'atomic-bomb'")).await?;
+    check!(
+        "defense/c79-hoard",
+        kept["atomic-bomb"]["pack"].as_i64().unwrap_or(0) == 40,
+        "between two clears in a row the gear stays in the pack: {kept}"
+    );
+    // 3. What a standing order names stays; the rest goes back.
+    server.mod_lua(&stock).await?;
+    server
+        .mod_lua("local r=storage.engineers[0] r.memory=r.memory or {chests={},vehicles={},places={},entries={},next=1} r.memory.entries[#r.memory.entries+1]={id=99,kind='order',text='carry the atomic-bomb the owner gave you'} rcon.print(1)")
+        .await?;
+    server
+        .until("the rest going back", 240.0, async || {
+            let now = modj(server, &counts(names)).await?;
+            Ok((now["firearm-magazine"]["chest"].as_i64().unwrap_or(0) >= 600).then_some(now))
+        })
+        .await?;
+    let gift = modj(server, &counts("'atomic-bomb'")).await?;
+    check!(
+        "defense/c79-hoard",
+        gift["atomic-bomb"]["pack"].as_i64().unwrap_or(0) == 40,
+        "gear a standing order names stays with it: {gift}"
     );
     Ok(())
 }
