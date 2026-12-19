@@ -70,7 +70,7 @@ local kind_recover = {
     elseif args.x ~= nil or args.y ~= nil then
       if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail("x and y must both be numbers") end
       deaths.corpses(rec)
-      c = deaths.at(rec, {x = args.x, y = args.y}, 6)
+      c = deaths.at(rec, {x = args.x, y = args.y}, 6, e.surface)
       if not c then util.fail("None of the engineer's own corpses is at " .. serpent.line({x = args.x, y = args.y}) .. " (the corpses of other players are never taken)") end
       if c.entity.surface ~= e.surface then util.fail("The corpse is on " .. c.entity.surface.name .. ", another surface") end
       local a = not args.force and danger.assess_route(e.surface, e.position, c.entity.position, e.force)
@@ -99,7 +99,7 @@ local kind_recover = {
       -- Taken by the one grab (or gone): an explicit trip goes on to the next, or ends with what it got.
       local c = job.all and next_corpse(rec, job)
       if not c then
-        if job.all and job.taken > 0 then return {recovered = job.recovered, corpses = job.taken, left = #deaths.corpses(rec)} end
+        if (job.taken or 0) > 0 then return {recovered = job.recovered, corpses = job.taken, left = #deaths.corpses(rec)} end
         util.fail("The corpse is gone")
       end
       job.corpse, job.target = c.entity, util.pos(c.entity.position)
@@ -123,11 +123,14 @@ local kind_recover = {
       e.mine_entity(job.corpse, true)
       got = {recovered = e.get_main_inventory().get_item_count() - before, inventory = util.contents(e.get_main_inventory())}
     end
+    job.taken, job.recovered = (job.taken or 0) + 1, (job.recovered or 0) + got.recovered
     if job.all then
-      job.taken, job.recovered = job.taken + 1, job.recovered + got.recovered
       job.corpse = nil -- (the next tick goes on to the next corpse, or ends)
       return nil
     end
+    -- (The grab takes the nearest own corpse in reach: when that wasn't the one asked for, the job goes on until it is taken.)
+    if job.corpse.valid then return nil end
+    got.recovered = job.recovered
     return got
   end,
 }
