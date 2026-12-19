@@ -642,6 +642,12 @@ async fn fight(
                   for _,n in ipairs{'cannon-shell','explosive-cannon-shell'} do if c then c.remove_item{name=n,count=1000} end v.remove_item{name=n,count=1000} end end end) rcon.print(1)")
             .await?;
     }
+    if wide {
+        // Who hurts our buildings: the hook for a vehicle's impacts is wrapped (calls and damage), and each building's health drop is put
+        // to the vehicle when it is within 7 tiles of it, else to the enemies.
+        modl(server, "local D=mod('defense') storage.vh={list={}} if not D.vh_wrapped then D.vh_wrapped=true local f=D.vehicle_hit D.vehicle_hit=function(en,ev) local l=storage.vh.list l[#l+1]='tank-impact '..en.name..' '..math.floor(ev.final_damage_amount or 0) return f(en,ev) end \
+            local g=D.note_attack D.note_attack=function(en,...) local l=storage.vh.list if #l<80 then l[#l+1]='enemy-attack '..en.name end return g(en,...) end end rcon.print(1)").await?;
+    }
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let started = feed
         .game
@@ -692,7 +698,7 @@ async fn fight(
     )
     .await?;
     let low = num(server, "rcon.print(storage.low)").await?;
-    let trace = server.lua("local lost=0 for _,t in ipairs(storage.own or {}) do lost=lost+(t.valid and (t.max_health-t.health) or 1e4) end rcon.print(math.floor(storage.mind*10)/10 ..' '..storage.hull_ticks..' '..storage.fight_ticks..' '..storage.slow..' '..storage.stops..' '..math.floor(lost))").await?;
+    let trace = server.lua("local lost=0 for _,t in ipairs(storage.own or {}) do lost=lost+(t.valid and (t.max_health-t.health) or 1e4) end local gone={} for i,t in ipairs(storage.own or {}) do if not t.valid then gone[#gone+1]=i end end print('destroyed own #'..table.concat(gone,',')) rcon.print(math.floor(storage.mind*10)/10 ..' '..storage.hull_ticks..' '..storage.fight_ticks..' '..storage.slow..' '..storage.stops..' '..math.floor(lost))").await?;
     if std::env::var("VA_TRACE").is_ok() {
         println!(
             "close: {}",
@@ -707,6 +713,9 @@ async fn fight(
                 .await?
         );
     }
+    if wide {
+        println!("blame: {}", modl(server, "local t={} for _,x in ipairs(storage.vh.list) do t[x]=(t[x] or 0)+1 end local o={} for k,n in pairs(t) do o[#o+1]=k..' x'..n end table.sort(o) local gone={} for i,t in ipairs(storage.own or {}) do if not t.valid then gone[#gone+1]=i end end rcon.print(table.concat(o,'; ')..' | destroyed own #'..table.concat(gone,','))").await?);
+    }
     let homed: Vec<f64> = server
         .lua("local s=game.surfaces[1] local v=s.find_entities_filtered{type={'car','spider-vehicle'}}[1] local c=s.find_entities_filtered{type='character'}[1] \
               if not (v and c) then rcon.print('1e9 1 1e9') return end local function d(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end \
@@ -715,6 +724,7 @@ async fn fight(
         .split_whitespace()
         .filter_map(|v| v.parse().ok())
         .collect();
+    println!("own: {}", server.lua("local gone={} for i,t in ipairs(storage.own or {}) do gone[#gone+1]=i..(t.valid and ('=ok '..math.floor(t.health)) or '=destroyed') end rcon.print(table.concat(gone,' '))").await?);
     let nums: Vec<f64> = trace
         .split_whitespace()
         .filter_map(|v| v.parse().ok())
