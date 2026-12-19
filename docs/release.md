@@ -1,8 +1,8 @@
 # Releasing the Rust app (packaging, signing, updates)
 
-Status (checked at 0.2.78): **no GitHub release has been published yet**, and step 1 is not done: `UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs` is still `""`, so every build refuses every update ("no update key built in"). The README and PORTAL point at the fork's releases page, which stays empty until steps 1-3 are done. The packaging scripts below exist and are exercised by tests (`updater_tests.rs`, `updater_appimage.rs`); the drills of step 5 have not been run for real.
+Status (2026-12-19): 0.2.76 to 0.2.78 are published on GitHub, unsigned and built with an empty update key, so those apps refuse every update. The key is built in since then (`UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs`) and the CI signs after the owner's approval: the first release after 0.2.78 is the first signed one and is installed by hand. The `release`, `sign` and `portal` jobs and the drills of step 5 have not run for real yet.
 
-Nothing here publishes anything by itself. The app refuses every update until the owner has done step 1.
+Nothing here publishes anything by itself.
 
 **Two ways to release.** The normal one is **CI** (next section): a `v*` tag builds everything on GitHub, the owner approves, CI signs and publishes. `rust/tools/release.sh` (steps 2-3 below) stays as the fully local fallback; `rust/tools/sign-release.sh` signs a CI draft on the owner's PC when CI signing is not wanted.
 
