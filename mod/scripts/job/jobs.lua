@@ -70,11 +70,24 @@ M.kinds = kinds -- (tests: test:game times the ghost job's ticks)
 -- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
 -- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
 -- cancelled, replaced, the engineer dead.
-function M.release(job)
-  -- (A kind that left something going - a remote-driven car keeps its last riding_state - stops it; a steps job's current one too.)
+-- What a kind left going stops (a remote-driven car keeps its last riding_state), for the job and its `current`; nothing else is touched.
+function M.stop_moving(job)
   local kind = job and job.kind and kinds[job.kind]
   if kind and kind.release then kind.release(job) end
-  if job and type(job.current) == "table" and job.current.kind then M.release(job.current) end
+  if job and type(job.current) == "table" and job.current.kind then M.stop_moving(job.current) end
+end
+
+-- The running job is put aside for another (an evade, a shelter, a reload): logged, and what it left moving stopped. Its siege filters
+-- stay: it is resumed. The caller then sets rec.job.
+function M.set_aside(rec, tag)
+  local job = rec.job
+  M.log(rec, tag, job)
+  M.stop_moving(job)
+  return job
+end
+
+function M.release(job)
+  M.stop_moving(job)
   local list = job and job.siege and job.siege.filtered
   if not list then return end
   for _, t in ipairs(list) do

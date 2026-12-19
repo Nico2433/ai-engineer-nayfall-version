@@ -82,8 +82,7 @@ function M.engineer_hit(character, event)
       -- (Driving, it keeps driving: the vehicle is its way out.)
       if rec.job and rec.job.kind == "clear" then return end
       if not (rec.job and rec.job.kind == "evade") and not e.vehicle then
-        local aside = rec.job
-        jobs.log(rec, "evade", aside)
+        local aside = jobs.set_aside(rec, "evade")
         rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now,
           describe = "under attack by " .. d.hit.attacker .. ": " .. now}
         engineer.halt(rec)

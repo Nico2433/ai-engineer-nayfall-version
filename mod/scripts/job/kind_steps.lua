@@ -34,6 +34,7 @@ local function skip_step(job, step, result)
   job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
     x = step.x, y = step.y, why = message}
   if step.group then job.dead[step.group] = true end
+  M.release(job.current) -- (a ride still calling its vehicle by remote lets it go)
   job.current = nil
 end
 

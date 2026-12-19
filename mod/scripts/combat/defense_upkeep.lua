@@ -97,7 +97,7 @@ local function upkeep(rec, e)
           local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo"}},
             tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
           started.kind, started.aside_upkeep = "steps", job
-          jobs.log(rec, "aside-for-reload", job)
+          jobs.set_aside(rec, "aside-for-reload")
           engineer.halt(rec)
           rec.job = started
           d.next_upkeep = game.tick + 300
