@@ -246,7 +246,9 @@ impl Cx<'_> {
 
     /// The helper's poll, whose failure doesn't matter (the engineer repairs when the helper polls).
     async fn nudge(&self) {
-        let _ = self.w.game.poll(0).await;
+        // (After every event there is: a poll that returns events marks the engineer as in the model's turn, and it decides nothing for
+        // three seconds of game time, which a loaded host's polls never leave.)
+        let _ = self.w.game.poll(i64::from(i32::MAX)).await;
     }
 
     async fn tool(&self, args: Value) -> R<ToolResult> {

@@ -202,6 +202,9 @@ pub(super) async fn rate(cx: &Cx<'_>) -> R<String> {
 }
 
 pub(super) async fn fulgora_repair(cx: &Cx<'_>) -> R<String> {
+    // (Always day: Fulgora's lightning, at night, destroys pipes of the line, and where the night falls depends on how long the
+    // test took to get here.)
+    cx.lua("@FL@s.always_day = true rcon.print(1)").await?;
     cx.lua(&format!("@FL@{}", channel_fixture())).await?;
     let r = cx
         .start_goal(
@@ -227,8 +230,15 @@ pub(super) async fn fulgora_repair(cx: &Cx<'_>) -> R<String> {
     };
     // (a) A player mined a pipe; the verdict still in the goal says MISSING_PART: nothing is put back.
     cx.lua(l::FULGORA_REPAIR_7).await?;
-    adv(1200).await?;
-    let a = cx.json(l::FULGORA_REPAIR_6).await?;
+    // (The engineer looks at the line again when the helper polls, a wall-clock cadence: slices until the verdict changes.)
+    let mut a = Value::Null;
+    for round in 0..6 {
+        adv(if round == 0 { 1200 } else { 600 }).await?;
+        a = cx.json(l::FULGORA_REPAIR_6).await?;
+        if a["code"] == "OWNER_REMOVED" {
+            break;
+        }
+    }
     println!("  after a player's removal: {a}");
     check!(
         &cx.id,
