@@ -164,6 +164,22 @@ async fn body(server: &Server) -> R<()> {
     setting(server, "ai-engineer-access", json!("owner")).await?;
     setting(server, "ai-engineer-max-per-player", json!(3)).await?;
 
+    // ---- Names: above the head for every player, on the map for its force (the owner's colour needs a real player: stubbed).
+    let labels = j(
+        server,
+        "local W, rec = mod('where'), storage.engineers[20] local real = W.owner_player W.owner_player = function() return {color = {1, 1, 1}} end mod('engineer').decorate(rec) W.owner_player = real \
+         local function seen(o) return {text = o.text, players = #(o.players or {}), forces = #(o.forces or {}), own = o.forces and o.forces[1] == rec.entity.force or false} end \
+         rcon.print(helpers.table_to_json({head = seen(rec.label), map = seen(rec.marker_name)}))",
+    )
+    .await?;
+    check_eq!(
+        "roster/labels",
+        labels,
+        json!({"head": {"text": "Anna One", "players": 0, "forces": 0, "own": false},
+            "map": {"text": "    Anna One", "players": 0, "forces": 1, "own": true}}),
+        "everyone sees the name, its force sees it on the map"
+    );
+
     // ---- The cap: three by default; a fourth is refused; lowering it deletes nobody and blocks the next.
     check_match!(
         "roster/cap",

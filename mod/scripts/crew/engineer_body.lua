@@ -84,7 +84,7 @@ function M.require(id)
   util.fail("Your engineer isn't in the world right now (it respawns when you're online)")
 end
 
--- Name labels are drawn only for the owner: above its head and on the map.
+-- Name labels, seen like a player's: above its head by everyone, on the map by its force.
 function M.decorate(rec)
   local player = locate.owner_player(rec)
   if not (rec and rec.entity and rec.entity.valid and player) then return end
@@ -93,10 +93,10 @@ function M.decorate(rec)
   end
   local e = rec.entity
   rec.label = rendering.draw_text{text = rec.name, surface = e.surface, target = {entity = e, offset = {0, -2.6}},
-    color = player.color, players = {player}, alignment = "center", scale = 1.1}
+    color = player.color, alignment = "center", scale = 1.1}
   -- On the map: an icon on the engineer, with the name to its right like a player's. Both keep their
   -- screen size at any zoom, so the leading spaces keep the name clear of the icon.
-  local chart = {surface = e.surface, target = e, color = player.color, players = {player}, render_mode = "chart",
+  local chart = {surface = e.surface, target = e, color = player.color, forces = {e.force}, render_mode = "chart",
     scale_with_zoom = true, scale = 1.1, vertical_alignment = "middle", use_rich_text = true}
   chart.text, chart.alignment = "[img=entity/character]", "center"
   rec.marker = rendering.draw_text(chart)
