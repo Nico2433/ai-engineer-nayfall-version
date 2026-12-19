@@ -77,6 +77,7 @@ Left open by 0.2.80 (found in its audits and tests):
 - A goal asked for at a place the owner pointed at (a farm's tower) but called without x, y takes the nearest one instead (Qwen, 1 of 7 wood farms): the request's points could stand in for the missing coordinates.
 - `clear` by turret creep stops when every turret it put down is destroyed, with more turrets in the pack.
 - A player's message sent while a coding CLI's turn shows nothing waits until the turn ends (4 minutes of silence at most, 6 with a local server; Stop cuts it at once). The limits are estimates: a model that thinks longer without a word is cut.
+- The mall on the bus sometimes doesn't finish in 25 game minutes (test `bus`, in 0.2.78 too; 8 minutes when it goes well): it keeps waiting for iron gears while the gear goal measures 1/s; find who takes them.
 - Not tried: an engineer travelling with a real player aboard, modded platforms, following somebody onto a ship.
 
 Before every release (owner, 2026-12-19): an audit of what changed since the last tag for duplicated logic, dead code, module ownership and size (codemap, ~800 lines), and cost per tick; fixed before the final test run.
