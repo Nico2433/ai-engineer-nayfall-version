@@ -386,8 +386,8 @@ pub(super) async fn artillery(server: &Server, feed: &mut Feed) -> R<()> {
     check_match!(
         "defense/artillery",
         too_far.error,
-        "No loaded artillery reaches",
-        "a target past the manual range is refused honestly"
+        "No artillery reaches",
+        "a target past the manual range with no gun to bring is refused honestly"
     );
     // One call to switch and shell: back to automatic first, then manual with a target does both.
     tool(
@@ -666,5 +666,200 @@ pub(super) async fn outmatched(server: &Server) -> R<()> {
         after.trim().parse::<f64>().unwrap_or(9.0) < 3.0,
         "with the filter cleared it shoots them: {after} left of 3"
     );
+    Ok(())
+}
+
+/// Artillery planned by the tool: with no gun in reach it takes the turret and shells in one trip, places the gun within the manual
+/// range (outside worms' reach), loads it and fires a volley; a gun holding fewer shells than the fire needs is topped up; nothing on
+/// hand is a truthful failure.
+pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/artillery-plan";
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] for _,a in ipairs(s.find_entities_filtered{{type={{'artillery-turret','unit-spawner','turret'}}}}) do a.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) \
+             local n=s.create_entity{{name='biter-spawner',position={{150,0}},force='enemy'}} n.disabled_by_script=true storage.arty_nest=n rcon.print(1)"
+        ))
+        .await?;
+    let nothing = feed
+        .game
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 150, "y": 0}),
+        )
+        .await?;
+    check!(
+        case,
+        !nothing.ok && nothing.error.contains("no artillery turret"),
+        "with no turret on hand it says so: {}",
+        nothing.error
+    );
+    server
+        .lua(&format!(
+            "local e={E} e.insert{{name='artillery-turret',count=1}} rcon.print(1)"
+        ))
+        .await?;
+    let noshells = feed
+        .game
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 150, "y": 0}),
+        )
+        .await?;
+    check!(
+        case,
+        !noshells.ok && noshells.error.contains("no artillery shells"),
+        "a turret and no shells says so: {}",
+        noshells.error
+    );
+    // A worm where the farthest spot would be: the gun must stand out of its reach.
+    server
+        .lua(&format!(
+            "local e={E} e.insert{{name='artillery-shell',count=30}} rcon.print(1)"
+        ))
+        .await?;
+    let first = tool(
+        feed,
+        "defense",
+        json!({"action": "artillery", "mode": "fire", "x": 150, "y": 0}),
+    )
+    .await?;
+    println!("artillery plan: {first}");
+    let at = first["placed_at"].clone();
+    check!(
+        case,
+        first["mode"] == json!("manual")
+            && first["range"]["manual"].as_f64() > first["range"]["auto"].as_f64()
+            && first["distance_to_target"].as_f64() > first["range"]["auto"].as_f64()
+            && first["distance_to_target"].as_f64() <= first["range"]["manual"].as_f64()
+            && first["started"]
+                .as_str()
+                .is_some_and(|t| t.contains("in one trip")),
+        "a spot past the automatic range and inside the manual one, in one trip: {first}"
+    );
+    check!(
+        case,
+        first["shells_carried"].as_f64().unwrap_or(0.0) >= 2.0
+            && first["note"]
+                .as_str()
+                .is_some_and(|n| n.contains("fortify")),
+        "shells for the targets, and fortify suggested: {first}"
+    );
+    let steps = modj(
+        server,
+        "local r = storage.engineers[mod('util').first_engineer(0)] rcon.print(helpers.table_to_json({n = r.job and r.job.steps and #r.job.steps or -1, d = r.job and r.job.describe}))",
+    )
+    .await?;
+    check_eq!(
+        case,
+        steps["n"],
+        json!(1),
+        "the job is the placing alone, with nothing to fetch: {steps}"
+    );
+    // Start over with a worm at that spot: the new place is out of its reach.
+    tool(feed, "stop", json!({})).await?;
+    let made = modl(
+        server,
+        &format!(
+            "local s=game.surfaces[1] local p=s.find_non_colliding_position('big-worm-turret',{{x={}+4,y={}}},10,1) local w=p and s.create_entity{{name='big-worm-turret',position=p,force='enemy'}} if w then w.disabled_by_script=true end storage.arty_worm=w rcon.print(w and 1 or 0)",
+            at["x"], at["y"]
+        ),
+    )
+    .await?;
+    check_eq!(case, made.trim(), "1", "the worm stands: {made}");
+    let second = tool(
+        feed,
+        "defense",
+        json!({"action": "artillery", "mode": "fire", "x": 150, "y": 0}),
+    )
+    .await?;
+    let spot = &second["placed_at"];
+    let w = modj(
+        server,
+        &format!(
+            "local w = storage.arty_worm rcon.print(helpers.table_to_json({{reach = w.prototype.attack_parameters.range, away = mod('util').distance({{x={},y={}}}, w.position)}}))",
+            spot["x"], spot["y"]
+        ),
+    )
+    .await?;
+    let (reach, away) = (
+        w["reach"].as_f64().unwrap_or(f64::NAN),
+        w["away"].as_f64().unwrap_or(f64::NAN),
+    );
+    check!(
+        case,
+        away > reach,
+        "the gun stands {away} tiles from the worm, outside its {reach} reach: {second}"
+    );
+    let done = feed.count("job_done");
+    server
+        .mod_lua("storage.arty_worm.destroy() rcon.print(1)")
+        .await?;
+    feed.until(server, "the volley to end", 600.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    check_eq!(
+        case,
+        feed.count("job_failed"),
+        0,
+        "no failure: {}",
+        feed.kinds()
+    );
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("artillery volley: {result}");
+    let nest_gone = num(server, "rcon.print(storage.arty_nest.valid and 0 or 1)").await?;
+    check!(
+        case,
+        nest_gone == 1.0 && result["flares"].as_f64().unwrap_or(0.0) >= 1.0,
+        "the nest is destroyed by flares from the placed gun: {result}"
+    );
+    let manual = num(
+        server,
+        "local a=game.surfaces[1].find_entities_filtered{type='artillery-turret'}[1] rcon.print(a.artillery_auto_targeting and 0 or 1)",
+    )
+    .await?;
+    check_eq!(
+        case,
+        manual,
+        1.0,
+        "the gun is in manual mode (the target was past its automatic range)"
+    );
+    // A gun holding 1 shell, the fire needing more: topped up from the pack first.
+    let cap = num(
+        server,
+        &format!(
+            "local s=game.surfaces[1] local a=s.find_entities_filtered{{type='artillery-turret'}}[1] local e={E} e.insert{{name='artillery-shell',count=20}} \
+             local inv=a.get_inventory(defines.inventory.turret_ammo) inv.clear() a.insert{{name='artillery-shell',count=1}} \
+             local n=s.create_entity{{name='biter-spawner',position={{a.position.x+100,a.position.y}},force='enemy'}} n.disabled_by_script=true storage.arty_nest=n \
+             rcon.print(inv.get_insertable_count('artillery-shell'))"
+        ),
+    )
+    .await?;
+    if cap > 0.0 {
+        let top = tool(
+            feed,
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": num(server, "rcon.print(storage.arty_nest.position.x)").await?, "y": num(server, "rcon.print(storage.arty_nest.position.y)").await?}),
+        )
+        .await;
+        match top {
+            Ok(t) => check!(
+                case,
+                t["started"].as_str().is_some_and(|x| x.contains("loading"))
+                    || t["flares"].is_number(),
+                "a gun with 1 shell is topped up (or already enough): {t}"
+            ),
+            Err(e) => check!(case, false, "top-up fire failed: {e}"),
+        }
+    } else {
+        println!(
+            "artillery top-up: the gun holds 1 shell at most here: the top-up case isn't applicable"
+        );
+    }
     Ok(())
 }
