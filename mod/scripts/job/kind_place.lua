@@ -180,7 +180,7 @@ local kind_place = {
         job.step_aside, job.stepped, job.walk = spot, true, nil
         return nil
       end
-      local blockers = {}
+      local blockers, goal_note = {}, nil
       for _, other in ipairs(e.surface.find_entities_filtered{position = job.position, radius = 2}) do
         -- Ore under it never blocks; naming it would only send the AI looking for another patch.
         if other.type ~= "resource" and (other ~= e or in_the_way(e, job)) then
@@ -188,9 +188,15 @@ local kind_place = {
             or (other.type == "character" and other.player and ("player " .. other.player.name .. " standing there"))
             or (other.type == "item-entity" and "items on the ground") or other.name
           blockers[#blockers + 1] = what .. " at " .. serpent.line(util.pos(other.position))
+          -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
+          local held = not goal_note and not job.auto and other.force == e.force and goals.reservation(rec, e.surface.name, other.bounding_box)
+          if held and held.goal then
+            goal_note = ". That is part of your goal " .. held.goal .. " (" .. tostring(held.item) .. "), which places and feeds all it needs by itself: " ..
+              "don't build there by hand, goal status says how it goes"
+          end
         end
       end
-      util.fail("Can't place " .. job.item .. " there" .. (#blockers > 0 and (": blocked by " .. table.concat(blockers, ", ", 1, math.min(#blockers, 5))) or " (terrain or water)"))
+      util.fail("Can't place " .. job.item .. " there" .. (#blockers > 0 and (": blocked by " .. table.concat(blockers, ", ", 1, math.min(#blockers, 5))) or " (terrain or water)") .. (goal_note or ""))
     end
     -- A part of a goal's fluid line (`guard`): safe to put there now? (A player may have added a foreign endpoint, or removed
     -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)

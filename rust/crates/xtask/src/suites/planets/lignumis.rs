@@ -363,6 +363,45 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         "a wood farm on the standing tower ({goal})"
     );
     let gid = goal["result"]["id"].as_str().unwrap_or("").to_string();
+    if !late {
+        // Building by hand on the tower the goal runs (what a small model kept trying) is refused saying whose it is.
+        // (Its ground is the goal's from when the site is chosen, a moment after it is added.)
+        for _ in 0..120 {
+            let sited = w
+                .lua(&format!(
+                    r##"{ai}local out = "no" for _, x in ipairs(storage.goals[0].list) do if x.id == "{gid}" and x.farm and x.farm.area then out = "yes" end end rcon.print(out)"##
+                ))
+                .await?;
+            if sited.trim() == "yes" {
+                break;
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        let seen = w.game.poll(0).await?["seq"].as_i64().unwrap_or(0);
+        tool(
+            w,
+            "place",
+            json!({"item": "burner-inserter", "x": tx, "y": ty}),
+        )
+        .await?;
+        let mut said = String::new();
+        for _ in 0..120 {
+            let poll = w.game.poll(seen).await?;
+            if let Some(e) = list(&poll["items"])
+                .iter()
+                .find(|e| e["kind"] == "job_failed" || e["kind"] == "job_done")
+            {
+                said = e["data"].to_string();
+                break;
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        check!(
+            case,
+            said.contains(&format!("part of your goal {gid}")),
+            "a hand-placed inserter on the goal's tower is told whose it is ({said})"
+        );
+    }
     let status = async || -> R<Value> {
         Ok(tool(w, "goal", json!({"action": "status", "id": gid})).await?["result"].clone())
     };
