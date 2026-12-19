@@ -14,7 +14,9 @@
 //! When what would be sent passes the high-water mark, one batch moves both (`plan`): everything older is slimmed and the
 //! start is moved to the earliest turn that brings the size down to the low-water mark. Nothing is asked of a model.
 use crate::agent::{REPLY_EXCERPT, blocks_of, is_user, jsre, message_tokens, rx, text_of};
-use crate::handoff::{Detail, HandoffEntry, Spoken, Why, handoff_entries_with, summary_text};
+use crate::handoff::{
+    Detail, HandoffEntry, Spoken, Why, handoff_entries_with, request_text, summary_text_for,
+};
 use crate::wire;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -536,5 +538,26 @@ pub fn shortened_summary(
         kept.done,
         Detail::Full,
     ));
-    summary_text(&entries, summary_chars(context, budget), Why::Shortened)
+    // The owner's newest request, from the part that is sent: a failure of the same one is still worth knowing.
+    let mut live = None;
+    'found: for m in messages[cut.min(messages.len())..].iter().rev() {
+        if !owner_turn(m) {
+            continue;
+        }
+        for block in blocks_of(m).iter().rev() {
+            let Some(text) = text_of(block) else { continue };
+            for part in text.split("\n\n").rev() {
+                if let Some(r) = request_text(part) {
+                    live = Some(r);
+                    break 'found;
+                }
+            }
+        }
+    }
+    summary_text_for(
+        &entries,
+        summary_chars(context, budget),
+        Why::Shortened,
+        live.as_deref(),
+    )
 }

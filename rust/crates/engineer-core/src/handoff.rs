@@ -303,6 +303,17 @@ pub fn handoff_entries_with(
     }
 }
 
+/// A request's text without the ping the game attached to it ("[NEW ping with this message from X at (x,y), 4s ago]"): a place
+/// that belonged to a request that is over isn't where the next one goes.
+fn without_ping(text: &str) -> String {
+    rx!(r" ?\[NEW ping[^\]]*\]").replace_all(text, "").to_string()
+}
+
+/// The request as `handoff_entries` words it, from a player's labelled message (None: no request in it).
+pub fn request_text(labelled: &str) -> Option<String> {
+    request_entry(labelled.strip_prefix(CURRENT).unwrap_or(labelled)).map(|e| e.text)
+}
+
 fn header(why: Why) -> &'static str {
     match why {
         Why::Switched => {
@@ -314,7 +325,7 @@ fn header(why: Why) -> &'static str {
     }
 }
 
-fn render(list: &[HandoffEntry], why: Why) -> String {
+fn render(list: &[HandoffEntry], why: Why, live: Option<&str>) -> String {
     let last_done = list
         .iter()
         .rposition(|e| e.kind == "done")
@@ -339,17 +350,55 @@ fn render(list: &[HandoffEntry], why: Why) -> String {
         .map(|(_, e)| e)
         .collect();
     let mut lines = vec![header(why).to_string()];
+    // In a shortened conversation every request here is closed: done, failed or replaced by a newer one, and only the owner's
+    // newest request (in the conversation itself) is current. A closed request says how it ended, and its failures are left
+    // out unless the same request is asked again now (the model would try the same call).
+    let ending = |i: usize| -> &'static str {
+        let rest = &list[i + 1..];
+        let mine = &rest[..rest.iter().position(|e| e.kind == "request").unwrap_or(rest.len())];
+        if mine.iter().any(|e| e.kind == "done") {
+            "done"
+        } else if mine.iter().any(|e| e.kind == "failed") {
+            "failed"
+        } else {
+            "replaced"
+        }
+    };
+    let mut asked: Vec<HandoffEntry> = vec![];
+    let mut again = false;
+    let mut kept_failures: Vec<&HandoffEntry> = vec![];
+    for (i, e) in list.iter().enumerate() {
+        match e.kind.as_str() {
+            "request" => {
+                // (A request that repeats counts as asked again: "(x3)" is not part of what was said.)
+                let said = rx!(r" \(x\d+\)$").replace(&e.text, "").to_string();
+                again = live.is_some_and(|l| said == l);
+                if past {
+                    asked.push(HandoffEntry::new(
+                        "request",
+                        format!("{} [{}]", without_ping(&e.text), ending(i)),
+                    ));
+                }
+            }
+            "failed" if past && again => kept_failures.push(e),
+            _ => {}
+        }
+    }
     lines.extend(section(
         if past {
-            "Earlier requests (past: handled or dropped; never do one again unless your owner asks again now)"
+            "Earlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now)"
         } else {
             "Requests"
         },
-        list.iter()
-            .enumerate()
-            .filter(|(i, e)| e.kind == "request" && (past || *i as isize <= last_done))
-            .map(|(_, e)| e)
-            .collect(),
+        if past {
+            asked.iter().collect()
+        } else {
+            list.iter()
+                .enumerate()
+                .filter(|(i, e)| e.kind == "request" && *i as isize <= last_done)
+                .map(|(_, e)| e)
+                .collect()
+        },
     ));
     lines.extend(section(
         "What you said",
@@ -360,9 +409,17 @@ fn render(list: &[HandoffEntry], why: Why) -> String {
         "Finished",
         finished[finished.len().saturating_sub(DONE_SHOWN)..].to_vec(),
     ));
-    let failed: Vec<&HandoffEntry> = list.iter().filter(|e| e.kind == "failed").collect();
+    let failed: Vec<&HandoffEntry> = if past {
+        kept_failures
+    } else {
+        list.iter().filter(|e| e.kind == "failed").collect()
+    };
     lines.extend(section(
-        "Failed, and why",
+        if past {
+            "Failed for the request asked again now, and why"
+        } else {
+            "Failed, and why"
+        },
         failed[failed.len().saturating_sub(FAILED_SHOWN)..].to_vec(),
     ));
     lines.extend(section(
@@ -380,13 +437,18 @@ pub fn handoff_text(entries: &[HandoffEntry], chars: i64) -> String {
 
 /// The summary for `why`, within `chars`: older replies go first, then the oldest line.
 pub fn summary_text(entries: &[HandoffEntry], chars: i64, why: Why) -> String {
+    summary_text_for(entries, chars, why, None)
+}
+
+/// `summary_text` for a conversation whose newest request is `live` ("Your owner: …"), as `request_entry` words it.
+pub fn summary_text_for(entries: &[HandoffEntry], chars: i64, why: Why, live: Option<&str>) -> String {
     let keep = if why == Why::Switched {
         HANDOFF_ENTRIES
     } else {
         SUMMARY_ENTRIES
     };
     let mut list: Vec<HandoffEntry> = entries[entries.len().saturating_sub(keep)..].to_vec();
-    let mut text = render(&list, why);
+    let mut text = render(&list, why, live);
     while !list.is_empty() && wire::len(&text) as i64 > chars {
         // Older replies go before any request; then the oldest line.
         let reply = list.iter().position(|e| e.kind == "reply");
@@ -395,7 +457,7 @@ pub fn summary_text(entries: &[HandoffEntry], chars: i64, why: Why) -> String {
             _ => 0,
         };
         list.remove(drop);
-        text = render(&list, why);
+        text = render(&list, why, live);
     }
     if list.is_empty() { String::new() } else { text }
 }

@@ -394,7 +394,7 @@ fn the_current_turn_is_never_cut_and_older_requests_are_never_live() {
     let text = rendered(&w);
     assert!(!text.contains("task number 1\"") || text.contains("Earlier requests (past"));
     // The summary lists them under "Earlier requests (past …)", never as open.
-    assert!(text.contains("Earlier requests (past: handled or dropped; never do one again unless your owner asks again now):"));
+    assert!(text.contains("Earlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):"));
     assert!(
         text.contains("- Your owner: task number 0")
             && text.contains("- Your owner: task number 1")
@@ -427,11 +427,18 @@ fn a_summary_says_what_was_asked_what_finished_what_failed_and_why_and_counts_re
     }
     let text =
         compaction::shortened_summary(&s.messages, s.messages.len(), &kept(&s), 32768, 19_600);
+    // Every request here is closed and says how it ended; the failures of a request that was replaced are left out.
     assert!(
-        text.contains("- Your owner: clear the nests (x3)"),
+        text.contains("- Your owner: clear the nests (x3) ["),
         "{text}"
     );
     assert!(text.contains("- job_done: clear (x3)"), "{text}");
+    assert!(!text.contains("burner-mining-drill") && !text.contains("Blocked by water"), "{text}");
+    assert!(text.contains("only your owner's newest request, further down, is current"));
+    // Asked again now, the same request keeps its failures (they say what not to try), counted.
+    s.owner_asks("clear the nests", 100);
+    let cut = s.messages.len() - 1;
+    let text = compaction::shortened_summary(&s.messages, cut, &kept(&s), 32768, 19_600);
     assert!(
         text.contains(
             "- job_failed: place -> No ore under {x = 1, y = 2} for burner-mining-drill. (x3)"
@@ -442,6 +449,18 @@ fn a_summary_says_what_was_asked_what_finished_what_failed_and_why_and_counts_re
         text.contains("- walk_to: Blocked by water at 5,5 (x3)"),
         "{text}"
     );
+    // A different request now: none of them.
+    let mut other = Synth::new();
+    other.messages = s.messages[..cut].to_vec();
+    other.spoken = s.spoken.clone();
+    other.done = s.done.clone();
+    other.owner_asks("build a lab", 100);
+    let text = compaction::shortened_summary(&other.messages, cut, &kept(&other), 32768, 19_600);
+    assert!(!text.contains("burner-mining-drill"), "{text}");
+    // A ping that came with a closed request isn't a place for the next one.
+    let ping = vec![HandoffEntry { kind: "request".into(), text: "Your owner: go there [NEW ping with this message from X at (40.6,13.9), 4s ago]".into() }];
+    let t = engineer_core::handoff::summary_text(&ping, 3000, Why::Shortened);
+    assert!(t.contains("- Your owner: go there [replaced]") && !t.contains("40.6"), "{t}");
     assert!(text.starts_with("[Prior conversation] The app shortened this conversation"));
     // A model switch keeps its summary as it was: no failures section, no counts.
     let brief = handoff_entries(&s.messages, Some(&s.spoken), Some(0), &s.done);
