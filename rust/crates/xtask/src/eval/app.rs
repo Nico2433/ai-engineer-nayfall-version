@@ -126,6 +126,16 @@ impl App<'_> {
                 world.server.password(),
                 &world.game.app,
             )?;
+            // The memory tier: the long conversation is in the app's home before the app starts (a game with no
+            // engineer yet has no session, but start_planet made the engineer already).
+            if let Some(seed) = scenario.seed {
+                let session = world.lua("__ai-engineer-nayfall__ rcon.print(storage.session)").await?;
+                let at = (
+                    setup["x"].as_f64().unwrap_or(0.0),
+                    setup["y"].as_f64().unwrap_or(0.0),
+                );
+                memory::write(&home.0, &session, seed, self.local.context, at, &world.surface)?;
+            }
             let mut command = tokio::process::Command::new(self.binary);
             command
                 .env_clear()

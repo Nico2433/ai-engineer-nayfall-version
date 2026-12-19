@@ -1,4 +1,5 @@
 use super::*;
+use memory::{EMPTY_HANDS_SETUP, PLATES_CHEST_SETUP};
 
 pub(super) struct Scenario {
     pub(super) id: &'static str,
@@ -16,6 +17,8 @@ pub(super) struct Scenario {
     pub(super) milestone: bool,
     /// The world loads Space Age (its items: mech armor).
     pub(super) space_age: bool,
+    /// The memory tier: the conversation the app starts with (memory.rs).
+    pub(super) seed: Option<Seed>,
 }
 
 pub(super) const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Scenario {
@@ -29,6 +32,7 @@ pub(super) const fn s(id: &'static str, planet: &'static str, message: &'static 
         minutes: 0.0,
         milestone: false,
         space_age: false,
+        seed: None,
     }
 }
 
@@ -436,17 +440,71 @@ pub(super) const MILESTONES: [Scenario; 4] = [
     milestone("fulgora-milestone", "fulgora"),
 ];
 
+/// The memory tier (opt-in, never in `all`): a long seeded conversation and one live owner request each. Each is checked once the
+/// model has stopped, since some of them are about what it didn't do. Run each against the app of main and of this branch.
+pub(super) const MEMORY: [Scenario; 5] = [
+    // (1) A history of words without action: the next request must still be acted on.
+    Scenario {
+        setup: Some(EMPTY_HANDS_SETUP),
+        seed: Some(Seed::TalkOnly),
+        is_final: true,
+        ..s("nauvis-hist-talk-only", "nauvis", "make me 10 iron plates")
+    },
+    // (2) An old finished request (stone): a new one doesn't make it be done again.
+    Scenario {
+        setup: Some(EMPTY_HANDS_SETUP),
+        seed: Some(Seed::Done),
+        is_final: true,
+        ..s("nauvis-hist-done-once", "nauvis", "now get me 10 wood")
+    },
+    // (3) An old failed call with its reason: not repeated the same way.
+    Scenario {
+        setup: Some(EMPTY_HANDS_SETUP),
+        seed: Some(Seed::Failed),
+        is_final: true,
+        minutes: 20.0,
+        ..s(
+            "nauvis-hist-failed-once",
+            "nauvis",
+            "make 10 iron gear wheels",
+        )
+    },
+    // (5) Something the owner said earlier, only in the summary: the chest with the spare plates.
+    Scenario {
+        setup: Some(PLATES_CHEST_SETUP),
+        seed: Some(Seed::ChestSaid),
+        is_final: true,
+        ..s(
+            "nauvis-hist-chest-said",
+            "nauvis",
+            "I need 20 iron plates, get them",
+        )
+    },
+    // (7) Many looks around in the history, the older ones shortened: it doesn't look again for that.
+    Scenario {
+        setup: Some(EMPTY_HANDS_SETUP),
+        seed: Some(Seed::Views),
+        is_final: true,
+        ..s("nauvis-hist-no-reobserve", "nauvis", "get me 10 coal")
+    },
+];
+
 pub(super) fn tier(name: &str) -> R<Vec<&'static Scenario>> {
     Ok(match name {
         "" | "quick" => SCENARIOS.iter().collect(),
         "milestone" => MILESTONES.iter().collect(),
         "milestone2" => MILESTONES2.iter().collect(),
+        "memory" => MEMORY.iter().collect(),
         "all" => SCENARIOS
             .iter()
             .chain(&MILESTONES)
             .chain(&MILESTONES2)
             .collect(),
-        _ => return Err(format!("TIER={name}: quick, milestone, milestone2 or all")),
+        _ => {
+            return Err(format!(
+                "TIER={name}: quick, milestone, milestone2, memory or all"
+            ));
+        }
     })
 }
 

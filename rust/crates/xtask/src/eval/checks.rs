@@ -304,6 +304,7 @@ pub(super) async fn check(
                 },
             )
         }
+        id if id.starts_with("nauvis-hist-") => memory::check(id, world, output, setup).await?,
         _ => return Err(format!("no check for {id}")),
     })
 }
