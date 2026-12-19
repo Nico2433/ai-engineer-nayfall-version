@@ -656,5 +656,41 @@ async fn part_two(server: &Server) -> R<()> {
         back["here"]["x"] == json!(5),
         "and back on nauvis it is back: {back}"
     );
+
+    // A task queued on Nauvis isn't run at the same coordinates on another surface, and the defense's remembered places are of the planet they were
+    // seen on (fortify with no x, y builds "where it was last attacked").
+    m(
+        server,
+        &format!("local r = {REC} r.defense = r.defense or {{}} r.defense.last = {{position = {{x = 40, y = 40}}, tick = game.tick, what = 'a test'}} mod('tasks').act(r.id, 'pause') mod('tasks').add(r.id, 'walk_to', {{x = 2, y = 2}}, 'walk', 'owner') rcon.print('{{}}')"),
+    )
+    .await?;
+    server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] e.teleport({0,0}, game.surfaces.aux) rcon.print(1)").await?;
+    m(server, "mod('ship').sweep() mod('tasks').act(storage.engineers[mod('util').first_engineer(0)].id, 'resume') rcon.print('{}')").await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let held = m(
+        server,
+        &format!("local r = {REC} local q = mod('tasks').list(r.id) rcon.print(helpers.table_to_json({{status = q.tasks[1] and q.tasks[1].status, last = r.defense and r.defense.last ~= nil}}))"),
+    )
+    .await?;
+    check!(
+        T,
+        held["status"] == json!("queued") && held["last"] == json!(false),
+        "on another surface the task waits and the old attack spot is not there: {held}"
+    );
+    server.lua("local e=game.surfaces.aux.find_entities_filtered{type='character'}[1] e.teleport({0,0}, game.surfaces[1]) rcon.print(1)").await?;
+    m(server, "mod('ship').sweep() rcon.print('{}')").await?;
+    server
+        .until("the task to run on nauvis", 60.0, async || {
+            let v = m(server, &format!("local r = {REC} local q = mod('tasks').list(r.id) rcon.print(helpers.table_to_json({{status = q.tasks[1] and q.tasks[1].status, last = r.defense and r.defense.last ~= nil}}))")).await?;
+            Ok((v["status"] != json!("queued")).then_some(v))
+        })
+        .await?;
+    let backd = m(server, &format!("local r = {REC} rcon.print(helpers.table_to_json({{last = r.defense and r.defense.last ~= nil}}))")).await?;
+    check_eq!(
+        T,
+        backd["last"].clone(),
+        json!(true),
+        "back on nauvis, its attack spot is there again"
+    );
     Ok(())
 }

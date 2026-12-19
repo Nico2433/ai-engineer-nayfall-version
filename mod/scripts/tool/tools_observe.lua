@@ -18,6 +18,7 @@ local vehicle = require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
+local jobs_policy = require("scripts.job.jobs_policy")
 local deaths = require("scripts.crew.deaths")
 local stash = require("scripts.auto.stash")
 local common = require("scripts.tool.tools_common")
@@ -473,6 +474,12 @@ tools.memory = function(rec, args)
       local mine = ship.remembered(rec)
       return {remembered = mine and mine.name or nil, ships = ship.list(rec),
         note = "Many ships can't carry a passenger (no hub to land in, no thrusters): only your owner says which is yours."}
+    end
+    -- (Which ship it travels on is the owner's to say, as the trip itself is.)
+    local _, who = jobs_policy.asking(rec)
+    if who ~= "owner" then
+      local owner = locate.owner_player(rec)
+      util.fail("Only my owner says which ship I travel on: ask " .. (owner and owner.name or "my owner"))
     end
     local p, why = ship.find(rec, args.name)
     if not p then util.fail(why) end

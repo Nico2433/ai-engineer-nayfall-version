@@ -4,6 +4,7 @@
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
 local util = require("scripts.core.util")
 local memory = require("scripts.crew.memory")
+local engineer = require("scripts.crew.engineer")
 local M = {}
 
 local function status_name(entity)
@@ -60,7 +61,8 @@ end
 local function plain(text) return (tostring(text):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", "")) end
 
 -- A platform of the engineer's force by its name (any case, "the ship X" too): exact, else the one name that contains it. nil, and why.
-function M.find(rec, name)
+-- `exact_only`: only a name that is the whole name (a planet's name must beat "Vulcanus Runner").
+function M.find(rec, name, exact_only)
   local key = plain(name):gsub("^ship%s+", "")
   local exact, partial = nil, {}
   for _, p in ipairs(M.platforms(rec.entity.force)) do
@@ -68,6 +70,7 @@ function M.find(rec, name)
     if n == key then exact = p elseif n:find(key, 1, true) then partial[#partial + 1] = p end
   end
   if exact then return exact end
+  if exact_only then return nil end
   if #partial == 1 then return partial[1] end
   return nil, (#partial > 1 and "Several ships match '" or "No ship called '") .. tostring(name) .. "'. Ships: " .. M.list_text(rec)
 end
@@ -100,7 +103,13 @@ function M.silo(rec)
   local best, best_d, states = nil, nil, {}
   for _, s in ipairs(e.surface.find_entities_filtered{type = "rocket-silo", force = e.force}) do
     local state = status_name(s)
-    if state == "waiting_to_launch_rocket" then
+    -- (A rocket the owner has filled with cargo for a ship is theirs: it isn't used for a passenger.)
+    local cargo = false
+    local ok, inv = pcall(function() return s.get_inventory(defines.inventory.rocket_silo_rocket) end)
+    if ok and inv and not inv.is_empty() then cargo = true end
+    if cargo and state == "waiting_to_launch_rocket" then
+      states[#states + 1] = serpent.line(util.pos(s.position)) .. ": its rocket is loaded with cargo"
+    elseif state == "waiting_to_launch_rocket" then
       local d = util.distance(e.position, s.position)
       if not best_d or d < best_d then best, best_d = s, d end
     else
@@ -130,6 +139,10 @@ end
 --   {ship = platform index, name, from = surface it left, at = the surface its build-order state belongs to, stage = "pod" | "aboard"}
 
 -- Its build-order state (rec.auto: home, plans, fails) is kept per surface: a base's home and ore plan are coordinates of that planet.
+-- Places and buildings of one planet that the defense remembers: kept per surface, as rec.auto is (fortify with no x, y builds at "where it was last
+-- attacked": that is a spot of the planet it was on).
+local POSITIONAL = {"last", "clear_target", "fortify", "swapped", "repairs"}
+
 function M.switch_surface(rec, from, to)
   rec.auto_at = to
   if from == to then return end
@@ -137,7 +150,28 @@ function M.switch_surface(rec, from, to)
   rec.auto_by_surface[from] = rec.auto
   rec.auto = rec.auto_by_surface[to]
   rec.auto_by_surface[to] = nil
+  rec.defense_by_surface = rec.defense_by_surface or {}
+  local keep, d = {}, rec.defense
+  if d then for _, k in ipairs(POSITIONAL) do keep[k], d[k] = d[k], nil end end
+  rec.defense_by_surface[from] = keep
+  local back = rec.defense_by_surface[to]
+  if back then
+    rec.defense = rec.defense or {}
+    for k, v in pairs(back) do rec.defense[k] = v end
+    rec.defense_by_surface[to] = nil
+  end
   memory.changed_text(rec)
+  -- (Its name above its head and its marker on the map are render objects of the body: they end when the body changes surface.)
+  engineer.decorate(rec)
+end
+
+-- A surface that was deleted: what was kept for it goes.
+function M.forget_surface(name)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.auto_by_surface then rec.auto_by_surface[name] = nil end
+    if rec.defense_by_surface then rec.defense_by_surface[name] = nil end
+  end
 end
 
 -- Where it is in the trip: in a pod (nothing to do), on a platform ("aboard"), or back on the ground (the trip is over: nil, "landed").
@@ -155,47 +189,104 @@ function M.update(rec)
     t.stage = e.hub and "aboard" or "outside"
     return t
   end
-  M.restore(e.force, t.token)
+  M.restore(t.token)
   rec.travel = nil
   return nil, "landed"
 end
 
+local RETRY = 30 -- ticks between two tries to leave the hub
+
+-- A pod that lands hurts what stands where it comes down (a first test killed an engineer a second pod landed on): whether another pod is coming down
+-- on that surface, or somebody of the force stands within LANDING_ROOM of the spot. It waits for them (it doesn't choose another place).
+local LANDING_ROOM = 4 -- (what has landed steps aside before the job ends; see kind_travel)
+function M.landing_blocked(surface, spot, rec)
+  if surface.count_entities_filtered{type = "cargo-pod", limit = 1} > 0 then return true end
+  -- (A pod of another engineer that has left a hub and is still in the air: it is not on this surface yet.)
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    if other ~= rec and other.travel and other.travel.stage == "pod" and other.travel.landing == surface.name then return true end
+  end
+  for _, c in ipairs(surface.find_entities_filtered{position = spot, radius = LANDING_ROOM, type = "character"}) do
+    if c ~= rec.entity then return true end
+  end
+  return false
+end
+
 -- Out of the hub in a pod to `destination` (a CargoDestination). A player in a hub leaves with LuaPlayer.land_on_planet; a character with no
 -- player has no such action and the hub keeps it (`set_passenger` does nothing while it sits in the hub, and it doesn't walk out). BY SCRIPT,
--- in this one tick and never seen: a pod is made on a free hatch, the character crosses to another surface and back to a spot beside the
--- hub, and is put in the pod, which then flies as the game's own. Returns true, or false and why (the pod is only left empty; it stands
--- beside the hub and `update` says "outside", the job tries again).
+-- in this one tick and never seen: the spot beside the hub is looked for first, a pod is made on a free hatch, the character crosses to another
+-- surface and back to that spot, and is put in the pod, which then flies as the game's own. Returns true, or false and why. Any failure
+-- destroys the pod it made (an empty one would hold a hatch); if it ended up beside the hub `update` says "outside" and `enter_hub` puts
+-- it back in; the caller waits RETRY ticks before another try.
 function M.leave_hub(rec, carrier, destination)
   local e, hub = rec.entity, carrier.hub
-  local pod = hub.create_cargo_pod()
-  if not pod then return false, "the hub of " .. carrier.name .. " has no free cargo hatch right now" end
   local back = hub.surface.find_non_colliding_position("character", {x = hub.position.x + 4, y = hub.position.y + 4}, 10, 0.5)
   if not back then return false, "there is no room beside the hub of " .. carrier.name end
+  local pod = hub.create_cargo_pod()
+  if not pod then return false, "the hub of " .. carrier.name .. " has no free cargo hatch right now" end
+  local function give_up(why)
+    if pod.valid then pod.destroy() end
+    return false, why
+  end
   if e.hub then
     local other = game.surfaces.nauvis or game.surfaces[1]
     local away = other.find_non_colliding_position("character", e.force.get_spawn_position(other), 20, 1) or e.force.get_spawn_position(other)
-    e.teleport(away, other)
-    e.teleport(back, hub.surface)
+    if not e.teleport(away, other) or e.surface ~= other then return give_up("the game would not let me out of the hub of " .. carrier.name) end
+    -- (It is on the other surface now: it has to come back to the platform, beside the hub.)
+    local back_ok = false
+    for _ = 1, 3 do
+      if e.teleport(back, hub.surface) and e.surface == hub.surface then back_ok = true break end
+    end
+    if not back_ok then
+      rec.travel = nil -- (it really stands on that surface now: it is not aboard, and the world says so)
+      return give_up("I could not get back to " .. carrier.name .. ": I'm standing on " .. e.surface.name .. " at " .. serpent.line(util.pos(e.position)))
+    end
   end
   local ok = pcall(function() pod.set_passenger(e) end)
   if not (ok and e.cargo_pod) then
     rec.travel.stage = "outside"
-    return false, "the pod did not take me: I'm standing beside the hub of " .. carrier.name
+    return give_up("the pod did not take me: I'm standing beside the hub of " .. carrier.name)
   end
   pod.cargo_pod_destination = destination
   rec.travel.stage = "pod"
   return true
 end
+M.RETRY = RETRY
 
 -- Back into the hub (a trip that left it outside): a pod that parks there.
 function M.enter_hub(rec, carrier)
   return M.leave_hub(rec, carrier, {type = defines.cargo_destination.station, station = carrier.hub})
 end
 
--- The platform was deleted with the engineer on it (its body is gone too): a death by the ship, said as it is. It comes back where it left.
+-- Whether a travel job is the engineer's, or set aside for a moment under another (evade, upkeep): its schedule stop is still wanted then.
+function M.traveling(rec)
+  local j = rec.job
+  while j do
+    if j.kind == "travel" then return true end
+    j = j.aside or j.aside_upkeep
+  end
+  return false
+end
+
+-- Every stop of the ship it asked for is put back (a trip ended, its body died or was removed).
+function M.release(rec)
+  if rec.travel and rec.travel.token then M.restore(rec.travel.token) rec.travel.token = nil end
+  if rec.recall_token then M.restore(rec.recall_token) rec.recall_token = nil end
+end
+
+-- The engineer died on its way (the death handler): the trip is over, nothing of it is left on the ship, and the death is the death
+-- (`died_on` stays where it died: a platform's is brought back to the planet it orbits by the respawn).
+function M.died(rec)
+  M.release(rec)
+  rec.travel = nil
+end
+
+-- The platform was deleted with the engineer on it (its body vanished without dying): a death by the ship, said as it is. It comes back
+-- where it left.
 function M.lost(rec)
   local t = rec.travel
   if not t then return false end
+  M.release(rec)
   rec.travel = nil
   local dropped = rec.job
   rec.job, rec.crafting, rec.died_on = nil, false, t.from
@@ -210,56 +301,93 @@ function M.lost(rec)
 end
 
 -- `fly`: a temporary stop at `location` on the schedule of the ship the owner named as the engineer's, and the ship sent to it. Returns what it
--- changed (kept in `rec.travel.token`, or `rec.recall_token` before boarding): the record is found again by what it is, never by its index,
--- because the owner may edit the schedule meanwhile. The caller refuses a paused ship (it is told, not unpaused).
-function M.send(p, location)
+-- changed (kept in `rec.travel.token`, or `rec.recall_token` before boarding). Our stop is known by its wait: 3600 ticks plus the engineer's id
+-- (`recall`: ten minutes plus the id, the time to walk to the chests and the silo), so it is never mistaken for the owner's or another
+-- engineer's stop at the same planet. One claim a ship (`storage.ship_claims`): a second engineer may ask for the same place and shares
+-- it (the ship goes back to its own schedule when the last one is done), never for another place. The caller refuses a paused ship.
+function M.send(p, location, rec, recall)
+  storage.ship_claims = storage.ship_claims or {}
+  local claim = storage.ship_claims[p.index]
+  if claim then
+    -- (Claims of engineers that are gone or no longer hold a stop are dropped.)
+    for id in pairs(claim.holders) do
+      local other = storage.engineers[id]
+      if not (other and ((other.travel and other.travel.token) or other.recall_token)) then claim.holders[id] = nil end
+    end
+    if next(claim.holders) == nil then claim = nil storage.ship_claims[p.index] = nil end
+  end
+  if claim and claim.station ~= location then
+    local names = {}
+    for id in pairs(claim.holders) do names[#names + 1] = (storage.engineers[id] or {}).name or tostring(id) end
+    util.fail(p.name .. " is already sent to " .. claim.station .. " for " .. table.concat(names, ", ") .. ": one place at a time. Wait for them, or ask your owner")
+  end
   local schedule = p.get_schedule()
   local records = schedule.get_records() or {}
   local at = schedule.current
   local index = #records + 1
-  schedule.add_record{station = location, temporary = true, wait_conditions = {{type = "time", ticks = 3600}}, index = {schedule_index = index}}
+  local ticks = (recall and 36000 or 3600) + rec.id
+  schedule.add_record{station = location, temporary = true, wait_conditions = {{type = "time", ticks = ticks}}, index = {schedule_index = index}}
   schedule.go_to_station(index)
-  return {ship = p.index, station = location, current = at, current_station = records[at] and records[at].station}
+  claim = claim or {station = location, holders = {}}
+  claim.holders[rec.id] = true
+  storage.ship_claims[p.index] = claim
+  return {ship = p.index, force = p.force.name, station = location, ticks = ticks, who = rec.id, current = at, current_station = records[at] and records[at].station}
 end
 
--- Puts the schedule back: our temporary stop leaves (if the game hasn't already taken it off), the ship goes back to the stop it was heading to,
--- when that stop is still the same one; whatever else the owner changed stays.
-function M.restore(force, token)
+-- Puts the schedule back: our stop leaves (if the game hasn't already taken it off), and the last one to leave sends the ship back to the stop it
+-- was heading to, when that stop is still the same one and the owner hasn't paused the ship (a pause is never undone); whatever else the owner
+-- changed stays.
+function M.restore(token)
   if not token then return end
+  local force = game.forces[token.force]
+  if not force then return end
   for _, p in ipairs(M.platforms(force)) do
     if p.index == token.ship then
       local schedule = p.get_schedule()
       local records = schedule.get_records() or {}
       for i = #records, 1, -1 do
-        if records[i].temporary and records[i].station == token.station then schedule.remove_record({schedule_index = i}) break end
+        local r = records[i]
+        local w = r.wait_conditions and r.wait_conditions[1]
+        if r.temporary and r.station == token.station and w and w.type == "time" and w.ticks == token.ticks then
+          schedule.remove_record({schedule_index = i})
+          break
+        end
+      end
+      local claim = (storage.ship_claims or {})[p.index]
+      if claim then
+        claim.holders[token.who] = nil
+        if next(claim.holders) == nil then storage.ship_claims[p.index] = nil claim = nil end
       end
       records = schedule.get_records() or {}
-      if token.current and records[token.current] and records[token.current].station == token.current_station then
+      if not claim and not p.paused and token.current and records[token.current] and records[token.current].station == token.current_station then
         schedule.go_to_station(token.current)
       end
       return
     end
   end
+  -- (The ship is gone: its claim with it.)
+  if storage.ship_claims then storage.ship_claims[token.ship] = nil end
 end
 
--- Every couple of seconds (events_ticks): trips nobody is running a job for still end right (a stopped job in a pod), and a lost platform is noticed.
+-- Every couple of seconds (events_ticks): trips nobody is running a job for still end right (a stopped job in a pod), a schedule is put back,
+-- and a lost platform is noticed.
 function M.sweep()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.travel then
       if rec.entity and rec.entity.valid then
         M.update(rec)
-        -- (A trip that ended without finishing - stopped, failed - puts the ship's schedule back.)
-        if rec.travel and rec.travel.token and not (rec.job and rec.job.kind == "travel") then
-          M.restore(rec.entity.force, rec.travel.token)
+        -- (A trip that ended without finishing - stopped, failed - puts the ship's schedule back; one only set aside for a moment does not.)
+        if rec.travel and rec.travel.token and not M.traveling(rec) then
+          M.restore(rec.travel.token)
           rec.travel.token = nil
         end
       else
         M.lost(rec)
       end
     elseif rec.entity and rec.entity.valid and not rec.entity.cargo_pod then
-      if rec.recall_token and not (rec.job and rec.job.kind == "travel") then
-        M.restore(rec.entity.force, rec.recall_token)
+      if rec.recall_token and not M.traveling(rec) then
+        M.restore(rec.recall_token)
         rec.recall_token = nil
       end
       -- Any other change of surface (the owner's, a script's, a test's) also takes its build-order state along: coordinates of one planet mean nothing on another.

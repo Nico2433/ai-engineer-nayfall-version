@@ -72,7 +72,7 @@ async fn me(server: &Server, id: i64) -> R<Value> {
     m(
         server,
         &format!(
-            "local r = storage.engineers[{id}] local e = r.entity local armor = e.get_inventory(defines.inventory.character_armor)[1] \
+            "local r = storage.engineers[{id}] local e = r.entity if not e.valid then rcon.print(helpers.table_to_json({{valid = false, died_on = r.died_on, travel = r.travel ~= nil}})) return end local armor = e.get_inventory(defines.inventory.character_armor)[1] \
              rcon.print(helpers.table_to_json({{valid = e.valid, surface = e.surface.name, hub = e.hub ~= nil, stage = r.travel and r.travel.stage, token = r.travel and r.travel.token ~= nil, \
              x = e.position.x, y = e.position.y, main_empty = e.get_main_inventory().is_empty(), ammo_empty = e.get_inventory(defines.inventory.character_ammo).is_empty(), \
              armor = armor.valid_for_read and armor.name or '', guns = e.get_inventory(defines.inventory.character_guns).get_item_count(), job = r.job and r.job.kind}}))"
@@ -85,7 +85,7 @@ async fn me(server: &Server, id: i64) -> R<Value> {
 async fn schedule(server: &Server) -> R<Value> {
     let v = server
         .lua_json(
-            "local p for _,x in pairs(game.forces.player.platforms) do p=x end local sch=p.get_schedule() local o={} \
+            "local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Flyer' then p=x end end local sch=p.get_schedule() local o={} \
              for i,r in ipairs(sch.get_records() or {}) do local w={} for _,c in ipairs(r.wait_conditions or {}) do w[#w+1]=c.type..':'..tostring(c.ticks) end o[i]={r.station, r.temporary and 'temp' or 'kept', table.concat(w,'+')} end \
              rcon.print(helpers.table_to_json({records=o, current=sch.current}))",
         )
@@ -96,7 +96,7 @@ async fn schedule(server: &Server) -> R<Value> {
 async fn ship_state(server: &Server) -> R<Value> {
     server
         .lua_json(
-            "local p for _,x in pairs(game.forces.player.platforms) do p=x end local names={} for k,v in pairs(defines.space_platform_state) do names[v]=k end \
+            "local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Flyer' then p=x end end local names={} for k,v in pairs(defines.space_platform_state) do names[v]=k end \
              rcon.print(helpers.table_to_json({state=names[p.state], at=p.space_location and p.space_location.name or '', conn=p.space_connection and p.space_connection.name or '', tick=game.tick}))",
         )
         .await
@@ -172,10 +172,16 @@ async fn body(server: &Server) -> R<()> {
     server
         .raw("flight", "test_pair", json!({"owner": 7}))
         .await?;
-    for (id, name, x) in [(11, "First", 0.0), (12, "Second", 3.0), (13, "Third", 6.0)] {
+    for (owner, id, name, x) in [
+        (7, 11, "First", 0.0),
+        (7, 12, "Second", 3.0),
+        (7, 13, "Third", 6.0),
+        (7, 14, "Fourth", 9.0),
+        (8, 15, "Fifth", 12.0),
+    ] {
         server
             .game("flight")
-            .test_engineer(7, id, Some(name), Some((x, 0.0)))
+            .test_engineer(owner, id, Some(name), Some((x, 0.0)))
             .await?;
     }
     // Each: armor with a grid, a gun, ammo in its slot. #11's pack has qualities and a spoilable.
@@ -188,7 +194,7 @@ async fn body(server: &Server) -> R<()> {
         .await?;
 
     server.lua("local c=game.surfaces[1].create_entity{name='steel-chest',position={8.5,8.5},force='player'} rcon.print(c.valid)").await?;
-    for id in [11, 12, 13] {
+    for id in [11, 12, 13, 14, 15] {
         ok_call(
             server,
             id,
@@ -197,7 +203,7 @@ async fn body(server: &Server) -> R<()> {
         )
         .await?;
     }
-    for id in [11, 12, 13] {
+    for id in [11, 12, 13, 14, 15] {
         ok_call(
             server,
             id,
@@ -409,6 +415,7 @@ async fn body(server: &Server) -> R<()> {
             && e12["failed"].as_array().is_some_and(Vec::is_empty),
         "both landed: {e11} {e12}"
     );
+
     for id in [11, 12] {
         let s = me(server, id).await?;
         check!(
@@ -435,5 +442,227 @@ async fn body(server: &Server) -> R<()> {
         back["conn"] == json!("nauvis-vulcanus") || back["at"] == json!("vulcanus"),
         "the ship heads where it was heading before our stop: {back} {after}"
     );
+
+    // ---- A planet's name beats a ship's partial name: "vulcanus" is the planet even with a ship called "Vulcanus Runner".
+    server
+        .lua("local p=game.forces.player.create_space_platform{name='Vulcanus Runner', planet='nauvis', starter_pack='space-platform-starter-pack'} p.apply_starter_pack() rcon.print(1)")
+        .await?;
+    let named = m(server, "local rec = storage.engineers[11] local exact = mod('ship').find(rec, 'vulcanus', true) local part = mod('ship').find(rec, 'vulcanus') rcon.print(helpers.table_to_json({exact = exact and exact.name or false, partial = part and part.name or false}))").await?;
+    check!(
+        T,
+        named["exact"] == json!(false) && named["partial"] == json!("Vulcanus Runner"),
+        "a partial name is only the last resort: {named}"
+    );
+    let e = call(server, 11, "travel", json!({"to": "vulcanus"})).await?;
+    check!(
+        T,
+        e["ok"] == json!(false) && e["error"].as_str().is_some_and(|t| t.contains("Flyer is")),
+        "travel to vulcanus is the planet (the remembered ship Flyer is asked about), not the ship called Vulcanus Runner: {e}"
+    );
+
+    // ---- Called down from the ground with another stop current: the ship waits above Nauvis while the engineer packs and rides up, and then
+    // goes back to where it was heading.
+    let owners_own = json!([
+        ["nauvis", "kept", "time:216000"],
+        ["vulcanus", "kept", "time:216000"]
+    ]);
+    server
+        .lua("local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Flyer' then p=x end end local sch=p.get_schedule() sch.set_records({{station='nauvis', wait_conditions={{type='time', ticks=216000}}},{station='vulcanus', wait_conditions={{type='time', ticks=216000}}}}) sch.go_to_station(2) rcon.print(1)")
+        .await?;
+    server
+        .until("the ship to be at Vulcanus", 400.0, async || {
+            let s = ship_state(server).await?;
+            Ok((s["at"] == json!("vulcanus")).then_some(()))
+        })
+        .await?;
+    silo_ready(server).await?;
+    let n = ends(server, 14).await?;
+    ok_call(server, 14, "travel", json!({"to": "Flyer", "fly": true})).await?;
+    server
+        .until("the ship to come above Nauvis", 400.0, async || {
+            let s = ship_state(server).await?;
+            Ok((s["at"] == json!("nauvis")).then_some(()))
+        })
+        .await?;
+    server
+        .until("#14 to be on its way up", 200.0, async || {
+            Ok((me(server, 14).await?["stage"] == json!("pod")).then_some(()))
+        })
+        .await?;
+    let still = ship_state(server).await?;
+    check!(
+        T,
+        still["at"] == json!("nauvis"),
+        "the ship waited above Nauvis until the engineer was in its pod: {still}"
+    );
+    let e = job_ends(server, 14, "#14 to be aboard", n).await?;
+    check!(
+        T,
+        e["failed"].as_array().is_some_and(Vec::is_empty),
+        "#14 came up: {e}"
+    );
+    check_eq!(
+        T,
+        schedule(server).await?["records"].clone(),
+        owners_own,
+        "the ship's stops are the owner's again"
+    );
+    server
+        .until(
+            "the ship to go back where it was heading",
+            100.0,
+            async || {
+                let s = ship_state(server).await?;
+                Ok((s["conn"] == json!("nauvis-vulcanus")).then_some(()))
+            },
+        )
+        .await?;
+
+    // ---- The owner pauses the ship in the middle of a trip, and the engineer's trip is cancelled: the stop goes, the pause stays.
+    ok_call(server, 14, "travel", json!({"to": "nauvis", "fly": true})).await?;
+    server
+        .until("our stop on the schedule", 60.0, async || {
+            let r = schedule(server).await?;
+            Ok((r["records"].as_array().is_some_and(|r| r.len() == 3)).then_some(()))
+        })
+        .await?;
+    server.lua("local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Flyer' then p=x end end p.get_schedule().set_stopped(true) rcon.print(1)").await?;
+    ok_call(server, 14, "stop", json!({})).await?;
+    server
+        .until("the stop to go", 60.0, async || {
+            Ok((schedule(server).await?["records"] == owners_own).then_some(()))
+        })
+        .await?;
+    check_eq!(
+        T,
+        server.lua("local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Flyer' then p=x end end rcon.print(p.paused)").await?.trim(),
+        "true",
+        "the owner's pause is still there: a cancelled trip never unpauses"
+    );
+    // The ship is parked at Nauvis for the rest (the owner's choice again).
+    let park = "local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Flyer' then p=x end end local sch=p.get_schedule() sch.set_records({{station='nauvis', wait_conditions={{type='time', ticks=216000}}}}) sch.go_to_station(1) sch.set_stopped(false) rcon.print(1)";
+    server.lua(park).await?;
+    server
+        .until("the ship to be at Nauvis", 600.0, async || {
+            let s = ship_state(server).await?;
+            Ok((s["at"] == json!("nauvis") && s["state"] != json!("on_the_path")).then_some(()))
+        })
+        .await?;
+
+    // ---- Two engineers of two owners aboard asking for different places: one claim a ship.
+    up(server, 15).await?;
+    // (The name over its head, and its marker, are drawn for the owner's colour: a made-up owner gets a stand-in.)
+    m(server, "local W = mod('where') storage.real_owner_player = storage.real_owner_player or W.owner_player W.owner_player = function() return {color = {1, 1, 1}} end rcon.print('{}')").await?;
+    // (#13, back at Vulcanus' spawn, stands where the pods come down: it steps aside, as a player would.)
+    server
+        .lua("local e = game.surfaces.vulcanus.find_entities_filtered{type='character'}[1] if e then e.teleport({25, 25}) end rcon.print(1)")
+        .await?;
+    let n14 = ends(server, 14).await?;
+    let n15 = ends(server, 15).await?;
+    ok_call(server, 14, "travel", json!({"to": "vulcanus", "fly": true})).await?;
+    server
+        .until("our stop for Vulcanus", 60.0, async || {
+            let r = schedule(server).await?;
+            Ok((r["records"].as_array().is_some_and(|r| r.len() == 2)).then_some(()))
+        })
+        .await?;
+    ok_call(server, 15, "travel", json!({"to": "gleba", "fly": true})).await?;
+    let e15 = job_ends(server, 15, "#15's refusal", n15).await?;
+    check!(
+        T,
+        e15["failed"][0]["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("already sent to vulcanus")),
+        "a second ship's claim for another place is refused, truthfully: {e15}"
+    );
+    check_eq!(
+        T,
+        me(server, 15).await?["hub"].clone(),
+        json!(true),
+        "and #15 is still aboard, not left waiting"
+    );
+    let e14 = job_ends(server, 14, "#14 to land on Vulcanus", n14).await?;
+    check!(
+        T,
+        e14["failed"].as_array().is_some_and(Vec::is_empty),
+        "#14 landed on Vulcanus: {e14}"
+    );
+    let label = m(server, "local r = storage.engineers[14] rcon.print(helpers.table_to_json({label = r.label ~= nil and r.label.valid, surface = r.label and r.label.valid and r.label.surface.name, marker = r.marker ~= nil and r.marker.valid}))").await?;
+    check!(
+        T,
+        label["label"] == json!(true)
+            && label["surface"] == json!("vulcanus")
+            && label["marker"] == json!(true),
+        "the name above its head and its map marker are back on the new planet: {label}"
+    );
+    check_eq!(
+        T,
+        server
+            .lua("local n=0 for _ in pairs(storage.ship_claims or {}) do n=n+1 end rcon.print(n)")
+            .await
+            .is_ok(),
+        true,
+        "claims readable"
+    );
+
+    // ---- A death on the platform during a trip: one death, nothing left on the ship, and it comes back on the planet the ship orbits.
+    let before_deaths = events(server, 15, "engineer_died").await?.len();
+    ok_call(server, 15, "travel", json!({"to": "nauvis", "fly": true})).await?;
+    server
+        .until("a stop for #15", 120.0, async || {
+            let r = schedule(server).await?;
+            Ok((r["records"]
+                .as_array()
+                .is_some_and(|r| r.iter().any(|x| x[1] == json!("temp"))))
+            .then_some(()))
+        })
+        .await?;
+    m(
+        server,
+        "storage.engineers[15].entity.die() rcon.print('{}')",
+    )
+    .await?;
+    server
+        .until("the death to be told", 60.0, async || {
+            Ok((events(server, 15, "engineer_died").await?.len() > before_deaths).then_some(()))
+        })
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    check_eq!(
+        T,
+        events(server, 15, "engineer_died").await?.len(),
+        before_deaths + 1,
+        "told once: the sweep doesn't report a second death"
+    );
+    let after_death = schedule(server).await?;
+    check!(
+        T,
+        after_death["records"]
+            .as_array()
+            .is_some_and(|r| r.iter().all(|x| x[1] != json!("temp"))),
+        "no stop of #15's is left on the ship: {after_death}"
+    );
+    let state15 = m(server, "local r = storage.engineers[15] rcon.print(helpers.table_to_json({travel = r.travel ~= nil, died_on = r.died_on}))").await?;
+    check!(
+        T,
+        state15["travel"] == json!(false),
+        "the trip is over: {state15}"
+    );
+    let respawned = m(
+        server,
+        "local r = storage.engineers[15] mod('engineer').respawn({force = game.forces.player, color = {1, 1, 1}, surface = game.surfaces[1]}, r) rcon.print(helpers.table_to_json({surface = r.entity.surface.name}))",
+    )
+    .await?;
+    check_eq!(
+        T,
+        respawned["surface"].clone(),
+        json!("nauvis"),
+        "it comes back on a planet (the one the ship orbits, else Nauvis), not on the platform"
+    );
+    m(
+        server,
+        "local W = mod('where') W.owner_player = storage.real_owner_player rcon.print('{}')",
+    )
+    .await?;
     Ok(())
 }

@@ -1,7 +1,6 @@
 -- The engineer reveals the map around itself like a player's character does. A character with no player behind it charts nothing (only
 -- radars do), so where no radar reaches the map stayed dark. Every 30 ticks (control.lua) each engineer asks for a chart of the square
 -- RADIUS tiles round it when it has moved MOVE tiles since the last one, or every REFRESH ticks standing still (what the game generates
-local locate = require("scripts.core.where")
 -- there is charted a moment later: AGAIN ticks after land was asked to be generated). The game queues the charting itself, so the cost
 -- is one call per engineer per MOVE tiles walked. The map setting `ai-engineer-chart-around-engineers` (default on) turns it off.
 -- It asks for the land within GEN chunks to be generated (the engineer has no player to make the game do that).
@@ -9,6 +8,7 @@ local locate = require("scripts.core.where")
 -- RADIUS 64 (two chunks beyond the engineer's own): the game exposes no player charting distance, so this is the value this mod always
 -- used. Real-time visibility (the live view) has no API for a character without a player: only the charted map, radars and
 -- `reveal_map` entities (a prototype flag, not settable at run time) give it.
+local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local M = {}
 
