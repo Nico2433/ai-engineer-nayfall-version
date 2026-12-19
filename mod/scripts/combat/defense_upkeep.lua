@@ -33,8 +33,10 @@ local function turret_ctx(holder, t, need)
   if not (ok and ap) then return nil end
   local inv = t.get_inventory(defines.inventory.turret_ammo)
   local slot = inv and inv[1]
+  -- (`room`: the widest blast that fits where it stands - its dead zone's edge less its neighbours: arms.blast_room.)
   return {cats = arms.categories(ap), holder = holder, least = need, force = t.force, ap = ap, turret = t.name,
-    enemies = threat.enemies(t.surface, t.force, t.position, 60), loaded = slot and slot.valid_for_read and slot.name or nil, keep_held = true}
+    enemies = threat.enemies(t.surface, t.force, t.position, 60), loaded = slot and slot.valid_for_read and slot.name or nil, keep_held = true,
+    room = arms.blast_room(t.prototype, t.position, arms.neighbours(t.surface, t.force, t.position, (ap.range or 0) + 4, t))}
 end
 local function reload_ammo(holder, t, need)
   local ctx = turret_ctx(holder, t, need) or {cats = arms.turret_categories(t), holder = holder, least = need, keep_held = true}
@@ -65,6 +67,15 @@ local function upkeep(rec, e)
     for _, l in ipairs(low) do
       if l.n < AMMO_LOW / 2 and #hostile_near(l.t, 35) > 0 and game.tick >= (d.next_upkeep or 0) then
         local name, have = reload_ammo(e, l.t, 1)
+    -- Ammo whose blast reaches the turret or what stands round it is taken out (into the pack, or left where it lies if the pack is
+    -- full): the turret then counts as empty, and is loaded with the ammo that fits.
+    local unsafe = arms.turret_unsafe_ammo(t)
+    if unsafe then
+      local inv = t.get_inventory(defines.inventory.turret_ammo)
+      local stack = inv[unsafe.slot]
+      if stack.valid_for_read then util.move_stack(stack, e.get_main_inventory()) end
+      d.unsafe_unloaded = {tick = game.tick, ammo = unsafe.ammo, room = unsafe.room}
+    end
         if name and have > 0 then
           local give = math.min(l.fill - l.n, have)
           local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo"}},

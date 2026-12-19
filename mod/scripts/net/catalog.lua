@@ -237,8 +237,8 @@ M.list = {
   },
   job {
     name = "fortify",
-    short_description = "Put a ring of loaded gun turrets (and a wall arc) at exactly radius (default 8, at most 40) round x, y: turrets (default 4, at most 8), walls false to skip them. urgent true: arm first and a small quick ring, for a base under attack. No x, y: the last attack. job_done lists what stands and what was skipped. You keep the turrets you built loaded while idle.",
-    description = "To defend or protect a place, call this (never place turrets by hand): a ring of gun turrets at exactly radius tiles (default 8, at most 40) round x, y, each loaded with magazines, and walls in an arc a few tiles outside them (walls false to skip; only as many as can be had now). turrets: how many in all round that point (default 4, at most 8; ones already standing count). urgent true: arm first, then a small quick ring of radius 6 without walls: for a base under attack. Without x and y it uses where the base was last attacked. You place the turrets and walls and load the ammo by hand, and while idle you keep the turrets you built loaded from your inventory, your chests or magazines you craft; nothing feeds them by belt. The job_done result lists what was built, what is loaded and what was skipped and why.",
+    short_description = "Put loaded gun turrets and a wall that closes them round x, y, at exactly radius (default 8, at most 40): a ring, a square or a line, picked by where the enemies come from and the ground (layout to force one); turrets (default 4, at most 8), walls false to skip them. urgent true: arm first and a small quick ring, for a base under attack. No x, y: the last attack. job_done lists what stands and what was skipped. You keep the turrets you built loaded while idle.",
+    description = "To defend or protect a place, call this (never place turrets by hand): gun turrets at exactly radius tiles (default 8, at most 40) round x, y, each loaded, and walls that close them all the way round a few tiles outside (walls false to skip; only as many as can be had now, the enemies' side first). The shape is chosen by what is known - a line across the enemies' way where water or cliffs close the ground behind or at the flanks, a square round a base area, else a ring - and layout (ring, square, line) forces one; the result says which and why. Turrets with a minimum range stand behind the ones without, so nothing is left in a dead zone, and ammo whose blast would reach the turret or its neighbours is never loaded. turrets: how many in all round that point (default 4, at most 8; ones already standing count). urgent true: arm first, then a small quick ring of radius 6 without walls: for a base under attack. Without x and y it uses where the base was last attacked. You place the turrets and walls and load the ammo by hand, and while idle you keep the turrets you built loaded from your inventory, your chests or magazines you craft; nothing feeds them by belt. The job_done result lists what was built, what is loaded and what was skipped and why.",
     input_schema = object({
       x = coordinate(),
       y = coordinate(),
@@ -247,6 +247,7 @@ M.list = {
       turrets = int(1, 8, "Default 4"),
       walls = {type = "boolean"},
       urgent = {type = "boolean"},
+      layout = {type = "string", enum = {"ring", "square", "line"}},
     }),
   },
   job {

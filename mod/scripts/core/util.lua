@@ -22,6 +22,7 @@ M.direction_count = geometry.direction_count
 M.facing = geometry.facing
 M.direction_index = geometry.direction_index
 M.PASSABLE = geometry.PASSABLE
+M.body_radius = geometry.body_radius
 
 M.category = proto.category
 M.categories = proto.categories

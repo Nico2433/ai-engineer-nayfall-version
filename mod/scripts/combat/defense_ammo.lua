@@ -14,11 +14,11 @@ local SHELL_LOW, SHELL_FILL = 1, 5
 local UPKEEP_TICKS = 150 -- (not 120: the respawn check runs on that period; events_ticks gives each period its own slot)
 local ATTACK_TOLD = 30 * 60      -- at most one base_attacked event per engineer in this long
 local SHORT_TOLD = 5 * 60 * 60   -- and one ammo-short event
-local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 24, 40
+local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 400, 40 -- (a wall that closes a ring of radius 40 is about 270 tiles)
 -- Widening the ring against splash was measured to lose turrets (see M.fortify): off, the splash is only reported.
 local SPACE_FOR_SPLASH = false
 local RING_SLACK = 1.5           -- a turret stands within this many tiles of the asked radius, never further
-local WALL_GAP = 3               -- tiles from the turret ring out to the wall arc
+local WALL_GAP = 3               -- tiles from the turrets out to the wall that closes them
 local TURRET_TYPES = {["ammo-turret"] = true}
 local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true}
 
