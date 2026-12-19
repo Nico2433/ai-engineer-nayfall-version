@@ -721,6 +721,10 @@ impl Hooks for RunnerHooks {
         taken
     }
 
+    fn log(&self, line: &str) {
+        (self.runner.log)(line);
+    }
+
     fn cost(&self, amount: f64) {
         self.turn.turn_cost.set(self.turn.turn_cost.get() + amount);
         self.runner.inner.borrow_mut().spent += amount;
