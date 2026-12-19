@@ -55,6 +55,12 @@ tools.walk_to = function(rec, args)
   number_arg(args, "x"); number_arg(args, "y")
   return jobs.start(rec, "walk", args)
 end
+-- Up a rocket to a platform, down to a planet (job kind travel): `to` a planet or a ship, `fly` only for the ship named as its own.
+tools.travel = function(rec, args)
+  local r = jobs.start(rec, "travel", {to = args.to, fly = args.fly == true, force = args.force == true})
+  r.warnings = rec.job and rec.job.warnings
+  return r
+end
 -- (Who: `player`, or `engineer`, an id or name; none: whoever asked, a guest, else the owner. After `defense arm` it waits for the arming.)
 tools.follow_me = function(rec, args) return jobs.start_after(rec, "follow", {player = args.player, engineer = args.engineer}) end
 tools.come_to_me = function(rec, args) return jobs.start_after(rec, "come", {player = args.player, engineer = args.engineer}) end

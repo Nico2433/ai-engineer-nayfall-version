@@ -61,8 +61,11 @@ end
 -- The index the model reads every turn, or nil with nothing to remember: a short line each (the details come from
 -- `memory get`), the owner's orders in full. Over the cap the oldest notes go first, then lines from the end, and it
 -- says how many were left out.
-local function render(m)
+local function render(m, rec)
   local orders, chests, vehicles, places, notes = {}, {}, {}, {}, {}
+  -- (What is on another planet is told apart, after what is here: the engineer can't use it from where it stands.)
+  local here = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil
+  local elsewhere = {}
   for _, e in ipairs(m.entries) do
     if e.kind == "order" then
       orders[#orders + 1] = "- #" .. e.id .. " " .. e.text .. (e.pending and
@@ -73,25 +76,45 @@ local function render(m)
   end
   -- (One line a role: several chests of one role are the normal case, so they are listed together: "- kit chests: (1,2), (3,4) 'spare'".)
   for _, role in ipairs(ROLE_ORDER) do
-    local here = {}
+    local list = {}
     for _, c in ipairs(m.chests) do
-      if c.role == role then here[#here + 1] = at(c) .. (c.name and (" '" .. c.name .. "'") or "") end
+      if c.role == role then
+        local surface = c.entity.valid and c.entity.surface.name
+        if here and surface and surface ~= here then
+          elsewhere[#elsewhere + 1] = "- " .. role .. " chest " .. at(c) .. (c.name and (" '" .. c.name .. "'") or "") .. " on " .. surface
+        else
+          list[#list + 1] = at(c) .. (c.name and (" '" .. c.name .. "'") or "")
+        end
+      end
     end
-    if #here > 0 then chests[#chests + 1] = "- " .. role .. " chest" .. (#here > 1 and "s" or "") .. ": " .. table.concat(here, ", ") end
+    if #list > 0 then chests[#chests + 1] = "- " .. role .. " chest" .. (#list > 1 and "s" or "") .. ": " .. table.concat(list, ", ") end
   end
   for _, v in ipairs(m.vehicles) do
-    vehicles[#vehicles + 1] = "- " .. (v.label or "last driven") .. ": " .. v.entity_name .. " (" .. fuel_state(v.entity) .. ")"
+    local surface = v.entity.valid and v.entity.surface.name
+    if here and surface and surface ~= here then
+      elsewhere[#elsewhere + 1] = "- " .. (v.label or "last driven") .. ": " .. v.entity_name .. " on " .. surface
+    else
+      vehicles[#vehicles + 1] = "- " .. (v.label or "last driven") .. ": " .. v.entity_name .. " (" .. fuel_state(v.entity) .. ")"
+    end
   end
   if #m.places > 0 then
     local names = {}
-    for _, p in ipairs(m.places) do names[#names + 1] = p.name .. (p.gone and " (gone: ask your owner)" or "") end
-    places[1] = "- places: " .. table.concat(names, ", ")
+    for _, p in ipairs(m.places) do
+      if here and p.surface ~= here then
+        elsewhere[#elsewhere + 1] = "- place " .. p.name .. " on " .. tostring(p.surface)
+      else
+        names[#names + 1] = p.name .. (p.gone and " (gone: ask your owner)" or "")
+      end
+    end
+    if #names > 0 then places[1] = "- places: " .. table.concat(names, ", ") end
   end
+  -- The ship it travels on (phase 2 of travel): where it is now.
+  if m.ship and M.ship_text and rec then vehicles[#vehicles + 1] = "- ship: " .. M.ship_text(rec, m.ship) end
   local left = 0
   local function build()
     local lines = {}
     for _, section in ipairs({{"Owner's standing orders (follow them):", orders}, {"Yours (details: memory get <name>):", chests, vehicles, places},
-        {"Your notes:", notes}}) do
+        {"On another planet or platform (not reachable from here):", elsewhere}, {"Your notes:", notes}}) do
       local head = false
       for k = 2, #section do
         for _, line in ipairs(section[k]) do
@@ -119,7 +142,9 @@ local function render(m)
   return table.concat(lines, "\n")
 end
 
-local function changed(rec) local m = store(rec); m.text = render(m) end
+local function changed(rec) local m = store(rec); m.text = render(m, rec) end
+-- The cached text again (the engineer changed surface: what is "here" changed).
+function M.changed_text(rec) if rec.memory then changed(rec) end end
 
 local function add_entry(rec, kind, text, key)
   local m = store(rec)
@@ -243,7 +268,7 @@ function M.check(rec)
     dirty = check_place(rec, m.places[m.cursor]) or dirty
   end
   -- (A vehicle's fuel is in the index, so it's written again when it changes.)
-  if dirty or #m.vehicles > 0 then changed(rec) end
+  if dirty or #m.vehicles > 0 or m.ship then changed(rec) end
 end
 
 function M.tick()
@@ -429,6 +454,18 @@ function M.migrate()
       changed(rec)
     end
   end
+end
+
+-- The ship it travels on: a platform by index and name (`ship.find` chose it); `M.ship_text` (set by crew/ship.lua) tells where it is.
+function M.set_ship(rec, platform)
+  local m = store(rec)
+  m.ship = {index = platform.index, name = platform.name}
+  changed(rec)
+  return m.ship
+end
+function M.ship(rec)
+  local m = peek(rec)
+  return m and m.ship or nil
 end
 
 local function vehicle_entry(m, entity)
@@ -633,6 +670,11 @@ function M.forget(rec, id, name, pos)
   local m = peek(rec)
   if not m then return false end
   local key = name and key_of(tostring(name):gsub("^chest%s+", ""):gsub("%s+chest$", ""))
+  if m.ship and (key == "ship" or (key and key_of(m.ship.name) == key)) then
+    m.ship = nil
+    changed(rec)
+    return true
+  end
   local role_hits = {}
   for i, c in ipairs(m.chests) do
     local hit = c.id == id or (key and c.name and key_of(c.name) == key) or (pos and util.distance(pos, c) <= 1.5)
@@ -669,11 +711,11 @@ function M.list(rec)
   if not m then return out end
   for _, role in ipairs(ROLE_ORDER) do
     for _, c in ipairs(m.chests) do
-      if c.role == role then out.chests[#out.chests + 1] = {id = c.id, role = role, name = c.name, position = util.pos(c)} end
+      if c.role == role then out.chests[#out.chests + 1] = {id = c.id, role = role, name = c.name, position = util.pos(c), surface = c.entity.valid and c.entity.surface.name or nil} end
     end
   end
   for _, v in ipairs(m.vehicles) do
-    out.vehicles[#out.vehicles + 1] = {id = v.id, name = v.label, vehicle = v.entity_name, position = util.pos(v.entity.position)}
+    out.vehicles[#out.vehicles + 1] = {id = v.id, name = v.label, vehicle = v.entity_name, position = util.pos(v.entity.position), surface = v.entity.surface.name}
   end
   for _, p in ipairs(m.places) do
     out.places[#out.places + 1] = {id = p.id, name = p.name, position = util.pos(p), surface = p.surface, invalid = p.gone}
@@ -682,6 +724,7 @@ function M.list(rec)
     local to = e.kind == "order" and out.orders or out.notes
     to[#to + 1] = {id = e.id, text = e.text}
   end
+  out.ship = m.ship and m.ship.name or nil
   return out
 end
 
