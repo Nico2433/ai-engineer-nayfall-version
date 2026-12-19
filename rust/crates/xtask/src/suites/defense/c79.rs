@@ -1111,6 +1111,16 @@ async fn c79_ride(server: &Server, feed: &mut Feed) -> R<()> {
         )
         .await?;
         println!("c79 ride, {label}, at the end: {state}");
+        let said = feed
+            .of("job_done")
+            .iter()
+            .rfind(|e| {
+                e["data"]["job"]
+                    .as_str()
+                    .is_some_and(|j| j.contains("arming myself"))
+            })
+            .map(|e| e["data"]["result"].to_string());
+        println!("c79 ride, {label}, the arm said: {said:?}");
         if rides {
             check!(
                 "defense/c79-ride",
@@ -1152,7 +1162,10 @@ async fn c79_hoard(server: &Server, feed: &mut Feed) -> R<()> {
     server
         .until("the gear going back", 240.0, async || {
             let now = modj(server, &counts(names)).await?;
-            Ok((now["atomic-bomb"]["chest"].as_i64().unwrap_or(0) >= 40).then_some(now))
+            // (One put after another, in the items' order: the turrets go in last.)
+            Ok((now["atomic-bomb"]["chest"].as_i64().unwrap_or(0) >= 40
+                && now["gun-turret"]["chest"].as_i64().unwrap_or(0) > 0)
+                .then_some(now))
         })
         .await?;
     let after = modj(server, &counts(names)).await?;
