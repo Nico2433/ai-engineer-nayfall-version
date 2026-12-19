@@ -17,6 +17,7 @@ local triggers = require("scripts.job.triggers")
 local jobs = require("scripts.job.jobs")
 local reach = require("scripts.knowledge.reach")
 local fluid_line = require("scripts.production.fluid_line")
+local snapped = require("scripts.job.jobs_place_spot").snapped -- (where jobs' place puts a building asked for at a point)
 local M = {}
 
 local names_of = core_names.names_of
@@ -133,14 +134,6 @@ local function craft(rec, w, tech, trigger, h)
   if busy then return action, waiting end
   h.craft(rec, recipe.name, times)
   return nil, "crafting " .. times .. " " .. recipe.name .. " to unlock " .. tech.name
-end
-
--- Where jobs' place puts a building asked for at `p` (its center snapped to the tile grid by its size).
-local function snapped(proto, p, dir)
-  local tw, th = proto.tile_width, proto.tile_height
-  if dir % 2 == 1 then tw, th = th, tw end
-  local function snap(v, size) return size % 2 == 0 and math.floor(v + 0.5) or math.floor(v) + 0.5 end
-  return {x = snap(p.x, tw), y = snap(p.y, th)}
 end
 
 -- A legal spot for `name`: an offshore pump at the shore spot nearest home over every fluid of a tile
