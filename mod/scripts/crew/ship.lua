@@ -238,6 +238,7 @@ function M.leave_hub(rec, carrier, destination)
       if e.teleport(back, hub.surface) and e.surface == hub.surface then back_ok = true break end
     end
     if not back_ok then
+      M.release(rec)
       rec.travel = nil -- (it really stands on that surface now: it is not aboard, and the world says so)
       return give_up("I could not get back to " .. carrier.name .. ": I'm standing on " .. e.surface.name .. " at " .. serpent.line(util.pos(e.position)))
     end

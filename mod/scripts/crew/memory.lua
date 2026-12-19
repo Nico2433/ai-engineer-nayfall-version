@@ -114,8 +114,8 @@ local function render(m, rec)
   local function build()
     local lines = {}
     local guests = false
-  for _, e in ipairs(m.entries) do if e.kind == "order" and e.by then guests = true end end
-  for _, section in ipairs({{guests and "Standing orders (follow them; the owner's win if two contradict):" or "Standing orders (follow them):", orders}, {"Yours (details: memory get <name>):", chests, vehicles, places},
+    for _, e in ipairs(m.entries) do if e.kind == "order" and e.by then guests = true end end
+    for _, section in ipairs({{guests and "Standing orders (follow them; the owner's win if two contradict):" or "Standing orders (follow them):", orders}, {"Yours (details: memory get <name>):", chests, vehicles, places},
         {"On another planet or platform (not reachable from here):", elsewhere}, {"Your notes:", notes}}) do
       local head = false
       for k = 2, #section do
@@ -174,10 +174,14 @@ local function add_entry(rec, kind, text, key)
   return e
 end
 
--- One line in the game for the owner when somebody else (`by`: a guest's name) set, changed or forgot something the engineer remembers or sent it
--- on a trip; the engineer's window shows it to whoever watches. Nothing for the owner's own words.
+-- One line for the owner when somebody else (`by`: a guest's name) set, changed or forgot something the engineer remembers or sent it on a trip:
+-- in the engineer's shared window and, since that may be closed, in the owner's game chat. Nothing for the owner's own words.
 function M.told(rec, by, text)
-  if by then gui.log(rec.id, rec.name or "Engineer", by .. " " .. text) end
+  if not by then return end
+  local name = rec.name or "Engineer"
+  gui.log(rec.id, name, by .. " " .. text)
+  local owner = locate.owner_player(rec)
+  if owner and owner.connected then owner.print({"", name, ": ", by, " ", text}) end
 end
 
 -- What the owner is told in the window when something of theirs stops being valid.

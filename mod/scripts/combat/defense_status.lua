@@ -59,6 +59,7 @@ local function equip_all(rec, args)
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   return result
 end
+local FIT_NEAR = 10 -- tiles: a vehicle this near is fitted from where the engineer stands (defense_equipment's vehicles_near looks 12 far)
 local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
@@ -96,13 +97,14 @@ function M.arm_up(rec, args)
     local v = M.arm_vehicle(rec.entity)
     if v then
       for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
-        if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, unit = v.unit_number} break end
+        if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, entity = v} break end
       end
     end
   end
   local ends_at = rec.entity.position
   for _, w in ipairs(wants) do ends_at = {x = w.x, y = w.y} end
-  local trip = vehicle and util.distance(ends_at, vehicle) > 10
+  -- (The one it rides stands by the chests by then: no trip back to where it was.)
+  local trip = vehicle and vehicle.entity ~= ride and util.distance(ends_at, vehicle) > FIT_NEAR
   if #wants == 0 and #swap == 0 and not spare and not trip then
     local result = equip_all(rec, args)
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
@@ -137,8 +139,8 @@ function M.arm_up(rec, args)
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
   end
-  if trip then steps[#steps + 1] = {action = "walk_to", x = vehicle.x + 4, y = vehicle.y, tag = "arm"} end
-  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before}
+  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before,
+    vehicle = vehicle and vehicle.entity or nil}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
   started.ride = ride and (ride.name .. ": to the chests with it, then armed there") or nil
@@ -157,9 +159,24 @@ function M.arm_up(rec, args)
   started.put_away = #swap > 0 and #swap .. " kinds of building items into the build chest" or nil
   return started
 end
+-- Beside the vehicle the arm fits, wherever it stands by now (ridden to the chests, or moved meanwhile): walks there, true once near it or
+-- when there is no getting there (the rest is equipped all the same).
+local function beside_vehicle(rec, sub)
+  local v, e = sub.step.vehicle, rec.entity
+  if sub.beside or not (v and v.valid) or v.surface ~= e.surface then return true end
+  if not sub.current and util.distance(e.position, v.position) <= FIT_NEAR then return true end
+  local ok, done = pcall(function()
+    sub.current = sub.current or jobs.kinds.walk.start(rec, {x = v.position.x, y = v.position.y})
+    return jobs.kinds.walk.tick(rec, sub.current)
+  end)
+  if not ok and type(done) == "table" and done.pending then error(done, 0) end
+  sub.beside = not ok or done ~= nil
+  return sub.beside
+end
 jobs.kinds.equip = {
   start = function(_, step) return {step = step, describe = "equipping"} end,
   tick = function(rec, sub)
+    if not beside_vehicle(rec, sub) then return nil end
     local step, job = sub.step, rec.job
     local report = equip_all(rec, step.args)
     job.arm_report = report

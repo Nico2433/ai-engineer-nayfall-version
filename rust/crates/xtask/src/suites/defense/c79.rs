@@ -1111,7 +1111,9 @@ async fn c79_ride(server: &Server, feed: &mut Feed) -> R<()> {
         )
         .await?;
         println!("c79 ride, {label}, at the end: {state}");
-        let said = feed
+        // Fitted by the arm itself, with the vehicle where it stands by then: not by the idle kit a moment later, after a walk of 110 tiles
+        // back to where the vehicle was before the ride.
+        let grids = feed
             .of("job_done")
             .iter()
             .rfind(|e| {
@@ -1119,8 +1121,13 @@ async fn c79_ride(server: &Server, feed: &mut Feed) -> R<()> {
                     .as_str()
                     .is_some_and(|j| j.contains("arming myself"))
             })
-            .map(|e| e["data"]["result"].to_string());
-        println!("c79 ride, {label}, the arm said: {said:?}");
+            .map(|e| e["data"]["result"].to_string())
+            .unwrap_or_default();
+        check!(
+            "defense/c79-ride",
+            grids.contains(&format!("\"of\":\"{vehicle} at")),
+            "{label}: the arm fitted the vehicle itself: {grids}"
+        );
         if rides {
             check!(
                 "defense/c79-ride",
