@@ -42,6 +42,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[],
             false,
             false,
+            false,
         )
         .await?;
         check!(
@@ -77,6 +78,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("explosive-rocket", 200)],
             false,
             false,
+            false,
         )
         .await?;
         check!(
@@ -98,7 +100,18 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         ("wide-tank", "tank", vec![("cannon-shell", 250)]),
     ] {
         if want(name) {
-            let f = fight(server, &mut feed, vehicle, &items, false, &[], true, false).await?;
+            let f = fight(
+                server,
+                &mut feed,
+                vehicle,
+                &items,
+                false,
+                &[],
+                true,
+                false,
+                false,
+            )
+            .await?;
             check!(
                 "defense/vehammo",
                 f.left == 0.0,
@@ -128,6 +141,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[],
             false,
             true,
+            false,
         )
         .await?;
         println!("huge: {} left, ended {}", f.left, f.ended);
@@ -143,6 +157,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[],
             false,
             false,
+            false,
         )
         .await?;
         check!(
@@ -152,6 +167,32 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             f.refused
         );
     }
+    if want("tank-home") {
+        // The vehicle comes home with the engineer: after the clear, and after a retreat (its shells taken away a while into the fight).
+        for (what, drain) in [("after the clear", false), ("after a retreat", true)] {
+            let f = fight(
+                server,
+                &mut feed,
+                "tank",
+                &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
+                false,
+                &[],
+                false,
+                false,
+                drain,
+            )
+            .await?;
+            check!(
+                "defense/vehammo",
+                f.home <= 25.0 && f.seated < 0.5 && f.beside <= 10.0,
+                "tank {what}: it is back where it started with the engineer out beside it (vehicle {:.0} tiles from there, engineer {:.0} from it, seated {}): {}",
+                f.home,
+                f.beside,
+                f.seated,
+                f.ended
+            );
+        }
+    }
     if want("tank-mixed") {
         let f = fight(
             server,
@@ -160,6 +201,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
             false,
             &[],
+            false,
             false,
             false,
         )
@@ -192,6 +234,9 @@ struct Fight {
     slow: f64,
     stops: f64,
     lost: f64,
+    home: f64,
+    seated: f64,
+    beside: f64,
     before: Value,
     after: Value,
 }
@@ -228,6 +273,7 @@ async fn fight(
     trunk: &[(&str, u32)],
     wide: bool,
     huge: bool,
+    drain: bool,
 ) -> R<Fight> {
     let give: String = items
         .iter()
@@ -265,11 +311,18 @@ async fn fight(
              script.on_nth_tick(1,function() local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] if not (v and v.valid and v.get_driver()) then return end \
              storage.low=math.min(storage.low,v.health/v.max_health) local p=v.position local pts={} local near=1e9 \
              for _,t in ipairs(storage.nest) do if t.valid then pts[#pts+1]={x=t.position.x,y=t.position.y} local d=math.sqrt((t.position.x-p.x)^2+(t.position.y-p.y)^2) if d<near then near=d end end end \
-             if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 local sp=math.abs(v.speed) if sp<0.07 then storage.slow=storage.slow+1 end if sp<0.02 and not storage.was_stopped then storage.stops=storage.stops+1 storage.was_stopped=true elseif sp>=0.04 then storage.was_stopped=false end if near<storage.mind then storage.mind=near end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
+             if game.tick%90==0 and #pts==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) home sp %.2f',game.tick,p.x,p.y,v.speed) end if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 local sp=math.abs(v.speed) if sp<0.07 then storage.slow=storage.slow+1 end if sp<0.02 and not storage.was_stopped then storage.stops=storage.stops+1 storage.was_stopped=true elseif sp>=0.04 then storage.was_stopped=false end if near<storage.mind then storage.mind=near end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
              if game.tick%30==0 or not storage.hull then storage.hull=#pts>=3 and hull(pts) or {} end local h=storage.hull local inside=#h>=3 \
              for i=1,#h do local a,b=h[i],h[i%#h+1] if cross(a,b,p)<0 then inside=false break end end if inside then storage.hull_ticks=storage.hull_ticks+1 end end) rcon.print(1)",
         )
         .await?;
+    if drain {
+        server
+            .lua("storage.drain_at=game.tick+900 script.on_nth_tick(60,function() if game.tick>=storage.drain_at then script.on_nth_tick(60,nil) \
+                  local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] local c=v.get_driver() if c and c.object_name=='LuaPlayer' then c=c.character end if not c then local ch=game.surfaces[1].find_entities_filtered{type='character'}[1] c=ch end \
+                  for _,n in ipairs{'cannon-shell','explosive-cannon-shell'} do if c then c.remove_item{name=n,count=1000} end v.remove_item{name=n,count=1000} end end end) rcon.print(1)")
+            .await?;
+    }
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let started = feed
         .game
@@ -329,6 +382,14 @@ async fn fight(
                 .await?
         );
     }
+    let homed: Vec<f64> = server
+        .lua("local s=game.surfaces[1] local v=s.find_entities_filtered{type={'car','spider-vehicle'}}[1] local c=s.find_entities_filtered{type='character'}[1] \
+              if not (v and c) then rcon.print('1e9 1 1e9') return end local function d(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end \
+              rcon.print(d(v.position,{x=4,y=6})..' '..(c.vehicle and 1 or 0)..' '..d(c.position,v.position))")
+        .await?
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
     let nums: Vec<f64> = trace
         .split_whitespace()
         .filter_map(|v| v.parse().ok())
@@ -350,6 +411,9 @@ async fn fight(
         slow: nums.get(3).copied().unwrap_or(0.0),
         stops: nums.get(4).copied().unwrap_or(0.0),
         lost: nums.get(5).copied().unwrap_or(0.0),
+        home: homed.first().copied().unwrap_or(1e9),
+        seated: homed.get(1).copied().unwrap_or(1.0),
+        beside: homed.get(2).copied().unwrap_or(1e9),
         before,
         after,
     })

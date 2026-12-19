@@ -262,7 +262,7 @@ local function zone_hits(zones, p)
 end
 
 -- One tick of it. `m` keeps the state between ticks: give it a table of the job's own (`m.post`: where a spidertron goes instead of
--- round the target; `m.avoid`: zones a car or tank steers clear of while it circles).
+-- round the target; `m.avoid`: zones a car or tank steers clear of while it circles; `m.goal`: a point it drives to instead of circling).
 function M.orbit(rec, m, v, center, radius, away)
   local e = rec.entity
   local p = v.position
@@ -289,6 +289,11 @@ function M.orbit(rec, m, v, center, radius, away)
     m.decide = game.tick + 5
     local wx, wy
     if away then wx, wy = dx, dy
+    elseif m.goal then
+      -- (Going somewhere, not round something: straight at it, steering round what is in the way as it does round a target.)
+      local gx, gy = m.goal.x - p.x, m.goal.y - p.y
+      local gl = math.max(math.sqrt(gx * gx + gy * gy), 0.1)
+      wx, wy = gx / gl, gy / gl
     elseif not turret_turns(v) then
       -- (Guns that only fire forward: passes at the target, out again when close.)
       if d < radius * 0.6 then m.out = true elseif d > radius * 1.2 then m.out = false end
@@ -338,7 +343,7 @@ function M.orbit(rec, m, v, center, radius, away)
   -- As fast as it can still turn that circle in.
   local top = math.max(radius * 2 * math.pi * (v.prototype.rotation_speed or 0.01) * 0.8, 0.08)
   v.riding_state = {
-    acceleration = (away or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
+    acceleration = (away or m.goal or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
     direction = diff > 0.02 and right or diff < -0.02 and left or straight}
 end
 defense.combat_drive = M.orbit

@@ -231,7 +231,8 @@ end
 -- `only`: the vehicle the owner named (its name, or what it called one of its own): no other is considered.
 local function vehicle_plan(rec, group, only)
   local e = rec.entity
-  local list = e.surface.find_entities_filtered{position = e.position, radius = only and 300 or 80, force = e.force, type = {"car", "spider-vehicle"}}
+  -- (A vehicle the owner named is found wherever it stands on the surface; else the ones within 80 tiles.)
+  local list = e.surface.find_entities_filtered{position = (not only) and e.position or nil, radius = (not only) and 80 or nil, force = e.force, type = {"car", "spider-vehicle"}}
   if only then
     local known = memory.vehicle(rec, only)
     local key = only:lower()
