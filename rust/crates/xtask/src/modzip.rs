@@ -52,10 +52,10 @@ pub fn verify(zip: &[u8], tree: &Path) -> R<usize> {
             zipread::read(&mut c, e, zipread::MAX_MEMBER)?,
         );
     }
-    for name in want.keys().filter(|n| !got.contains_key(*n)) {
+    if let Some(name) = want.keys().find(|n| !got.contains_key(*n)) {
         return Err(format!("the zip lacks {name}"));
     }
-    for name in got.keys().filter(|n| !want.contains_key(*n)) {
+    if let Some(name) = got.keys().find(|n| !want.contains_key(*n)) {
         return Err(format!("the zip has {name}, which the tree doesn't"));
     }
     for (name, bytes) in &want {
