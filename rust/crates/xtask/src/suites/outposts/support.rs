@@ -244,10 +244,15 @@ pub(super) async fn wait_for<T>(
     mut check: impl AsyncFnMut() -> R<Option<T>>,
 ) -> R<T> {
     w.lua(&format!("game.speed={}", speed())).await?;
+    let mut after = 0;
     let run = w
         .server
         .until_every(what, seconds, Duration::from_millis(400), async || {
-            let _ = w.game.poll(0).await;
+            // (From the last event seen, as the app does: asked from 0 the old events come again, each time taken for a turn of the AI, and
+            // the build order waits 180 ticks for it: below about 450 ticks a second the engineer never got to work.)
+            if let Ok(poll) = w.game.poll(after).await {
+                after = poll["seq"].as_i64().unwrap_or(after);
+            }
             check().await
         })
         .await;
