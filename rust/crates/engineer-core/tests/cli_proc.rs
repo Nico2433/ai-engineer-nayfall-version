@@ -68,7 +68,11 @@ async fn a_dropped_group_kills_its_processes_and_a_dropped_private_dir_is_remove
     let dir = TempDir::new("drop");
     let (args, pids) = sleeper_pid_file(dir.path());
     let group = spawn_group("sh", &args, &opts(dir.path(), None)).unwrap();
-    assert!(wait_until(|| pids.exists(), 5000));
+    // The shell creates the file (redirection) before `echo` writes the pid: wait for the content, not for the file.
+    assert!(wait_until(
+        || std::fs::read_to_string(&pids).is_ok_and(|t| !t.trim().is_empty()),
+        5000
+    ));
     let pid: u32 = std::fs::read_to_string(&pids)
         .unwrap()
         .trim()

@@ -181,37 +181,49 @@ jobs:
       run:
         shell: bash
     steps:
+      # Git for Windows checks out with CRLF by default: the parity tests (fixtures and prompt texts) and the embedded files would
+      # differ byte for byte from the Linux build. Everything is LF here, as on Linux and in the repository.
+      - name: Checkout with LF line endings
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Rust toolchain (GNU target, as rust-toolchain.toml)
+      # The GNU *host* toolchain, not the MSVC host with the GNU target: embed-resource (icon and version resource, build.rs of
+      # ai-engineer-desktop) picks its compiler by the host the build script runs on. On an MSVC host it runs RC.EXE and writes an
+      # MSVC-style app.lib that GNU ld can't read ("app.lib: file not recognized", ld returned 1/8). On a GNU host it runs windres.
+      # The channel is still the one in rust/rust-toolchain.toml. gcc, ld and windres come from the runner's MinGW-w64 (C:\mingw64),
+      # which .cargo/config.toml's linker name finds on PATH.
+      - name: Rust toolchain (GNU host, channel of rust/rust-toolchain.toml)
         run: |
           set -euo pipefail
           channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' rust/rust-toolchain.toml)"
-          rustup toolchain install "$channel" --profile minimal --target "$WIN_TARGET" --no-self-update
-
-      # .cargo/config.toml links this target with x86_64-w64-mingw32-gcc; icon and version resource need windres (embed-resource).
-      - name: MinGW-w64 (MSYS2 on the runner)
-        run: |
-          set -euo pipefail
-          /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
-          echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+          [[ -n "$channel" ]] || { echo "::error::no channel in rust/rust-toolchain.toml"; exit 1; }
+          rustup toolchain install "$channel-x86_64-pc-windows-gnu" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$channel-x86_64-pc-windows-gnu" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
-          key: windows-gnu
+          key: windows-gnu-host
 
       - name: Tools on PATH
         run: |
-          x86_64-w64-mingw32-gcc --version | head -1
-          windres --version | head -1
+          which -a x86_64-w64-mingw32-gcc windres
+          x86_64-w64-mingw32-gcc --version | head -1; windres --version | head -1; rustc -vV | head -4
 
       # Replaces part of the Windows VM run (rust/tools/winvm.sh): the unit tests of the three crates that ship, on the shipped target.
+      # TEMP/TMP: the tests make their settings folders under it, and the updater refuses a folder that isn't canonical or that others
+      # can change. The runner's TEMP is the 8.3 short path C:\Users\RUNNER~1\... (not canonical) and D:\a\_temp inherits a D:\ ACL
+      # that lets every user add entries. The long path under the user's own profile is what a real install has.
       - name: Tests (engineer-core, ai-engineer, ai-engineer-desktop)
         working-directory: rust
         run: |
+          set -euo pipefail
+          t="$(cygpath -w "$USERPROFILE")\\AppData\\Local\\Temp"
+          export TEMP="$t" TMP="$t"
+          echo "TEMP=$TEMP"
           cargo test --locked -j 4 --target "$WIN_TARGET" -p engineer-core -p ai-engineer -p ai-engineer-desktop -- --test-threads=1
 
       - name: Build the Windows program file
