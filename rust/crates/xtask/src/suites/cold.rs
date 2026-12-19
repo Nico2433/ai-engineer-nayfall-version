@@ -15,7 +15,14 @@ use tokio::time::sleep;
 const LUA: &str = include_str!("cold.lua");
 const GROUND: &str = include_str!("cold_ground.lua");
 const COST: &str = include_str!("cold_cost.lua");
-const ALL: [&str; 5] = ["aquilo", "paracelsin", "frozeta", "nulla", "nexus"];
+const ALL: [&str; 6] = [
+    "aquilo",
+    "paracelsin",
+    "frozeta",
+    "nulla",
+    "nexus",
+    "nauvis",
+];
 
 /// The probes: each thing (vanilla names; a planet's mod adds its own below) and each other kind of heat source.
 fn things(planet: &str) -> (String, String, String) {
@@ -143,7 +150,7 @@ async fn one(name: &str, server: &Server, seconds: f64) -> R<()> {
             ));
         }
     }
-    place_notes(&w, &surface).await?;
+    place_notes(&w, &surface, facts["cold"] == json!(true)).await?;
     let ground = w
         .server
         .mod_lua(&tpl(GROUND, &[("SURFACE", &surface)]))
@@ -187,7 +194,8 @@ async fn one(name: &str, server: &Server, seconds: f64) -> R<()> {
 
 /// What `place` says: a foundry placed away from heat gets the note "It needs heat here and no heat source reaches it", one placed by a hot
 /// pipe none (the same `site.stays_warm` the planners read). The engineer walks to the two last cells of the probe patch.
-async fn place_notes(w: &World<'_>, surface: &str) -> R<()> {
+/// Away from heat the freeze note is there only on a planet that freezes (`cold`), and never next to a heat source.
+async fn place_notes(w: &World<'_>, surface: &str, cold: bool) -> R<()> {
     let case = format!("cold/{}/place", w.planet);
     let spots = w
         .server
@@ -196,12 +204,13 @@ async fn place_notes(w: &World<'_>, surface: &str) -> R<()> {
 local a, b = {x = o.x + 80, y = o.y + 64}, {x = o.x + 80, y = o.y + 48}
 for _, p in ipairs({a, b}) do for _, x in ipairs(s.find_entities_filtered{area = {{p.x - 8, p.y - 8}, {p.x + 8, p.y + 8}}}) do if x.type ~= "character" then x.destroy() end end end
 local h = s.create_entity{name = "heat-pipe", position = {b.x - 3, b.y}, force = e.force} h.temperature = 500
-e.insert{name = "foundry", count = 2}
-rcon.print(helpers.table_to_json({far = a, warm = b}))"##,
+local item = prototypes.item["foundry"] and "foundry" or "stone-furnace"
+e.insert{name = item, count = 2}
+rcon.print(helpers.table_to_json({far = a, warm = b, item = item}))"##,
             &[("SURFACE", &surface)],
         ))
         .await?;
-    for (label, key, note) in [("far", "far", true), ("warm", "warm", false)] {
+    for (label, key, note) in [("far", "far", cold), ("warm", "warm", false)] {
         let p = &spots[key];
         w.server
             .mod_lua(&tpl(
@@ -213,7 +222,7 @@ rcon.print(helpers.table_to_json({far = a, warm = b}))"##,
             .game
             .tool(
                 "place",
-                json!({"item": "foundry", "x": p["x"], "y": p["y"]}),
+                json!({"item": spots["item"], "x": p["x"], "y": p["y"]}),
             )
             .await?;
         let mut after = 0;
