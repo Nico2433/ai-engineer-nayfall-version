@@ -327,12 +327,12 @@ fn only_the_newest_snapshot_stays_whole_and_every_call_keeps_its_result() {
         },
     );
     let text = rendered(&w);
-    for gone in ["OLD-MEMORY", "OLD-LOOK", "OLD-OBSERVE"] {
+    // (The newest look is the observe result: the wake-up's own look before it is superseded too.)
+    for gone in ["OLD-MEMORY", "OLD-LOOK", "OLD-OBSERVE", "NEW-LOOK"] {
         assert!(!text.contains(gone), "{gone} should be one short line");
     }
     for kept in [
         "NEW-MEMORY",
-        "NEW-LOOK",
         "NEW-OBSERVE",
         "[Your owner says] go",
     ] {
@@ -861,4 +861,135 @@ fn a_model_with_twice_the_context_doesnt_keep_the_smaller_ones_cut_but_a_slightl
         assert_eq!(saved == cut, keeps, "{context}: {saved} vs {cut}");
         assert_eq!(h.file()["messages"], json!(s.messages));
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Inside a turn: the shape of a live case (a 32K model with about 6,000 tokens of room: the turn's input holds a look of
+// ~2,500 tokens, then the model looks twice more, 4.4 KB and 7.9 KB)
+
+/// One owner turn as that case had it, made up: memory, setting, a look of `look` characters, the request.
+fn live_turn(look: usize) -> Vec<Value> {
+    let mut s = Synth::new();
+    s.owner_asks("collect what is needed to make a lab", look);
+    s.round("observe", json!({"radius": 16}), &filler("near", 1, 4400), false);
+    s.round("observe", json!({"radius": 40}), &filler("far", 2, 7900), false);
+    s.messages
+}
+
+#[test]
+fn a_turn_past_the_limit_is_shortened_in_one_batch_and_only_ends_when_that_isnt_enough() {
+    let m = live_turn(7500);
+    let limit = 4800;
+    let state = Compaction::default();
+    // Whole it is more than the limit: the input's look and both observes.
+    let whole = compaction::turn_tokens(&m, 0, 0);
+    assert!(whole > limit, "{whole}");
+    let (used, batch) = compaction::in_turn(&m, state, 0, limit);
+    assert_eq!(used, whole);
+    let b = batch.expect("one batch");
+    // What is counted is what is sent: only the newest look stays (the later observe), the older look and observe are a line each.
+    assert!(b.after <= limit && b.after < b.before, "{b:?}");
+    assert_eq!(b.state, Compaction { cut: 0, slim: m.len() });
+    let sent = compaction::window(&m, b.state);
+    let text = rendered(&sent);
+    assert!(text.contains("part-2-0") && !text.contains("part-1-0"));
+    assert!(text.contains("(an older look, left out") && text.contains("(an older observe result, left out"));
+    // Every call keeps its result, and the saved messages are as they were.
+    assert!(accepts(Format::Plain, Some(Format::Plain), &sent));
+    assert_eq!(m, live_turn(7500));
+    // Counting again with that state: it fits, so nothing more is done (one batch, not one at each call).
+    let (again, none) = compaction::in_turn(&m, b.state, 0, limit);
+    assert_eq!((again, none), (b.after, None));
+    // A turn that is still too big after it is told so: the caller ends it as before.
+    let (_, batch) = compaction::in_turn(&live_turn(30_000), state, 0, limit);
+    assert!(batch.is_none_or(|b| b.after > limit));
+    // The error of a failed call is never what makes room.
+    let mut failed = live_turn(7500);
+    failed[2] = tool_result("toolu_1", &filler("near", 1, 4400), true);
+    let (_, b) = compaction::in_turn(&failed, state, 0, limit);
+    assert!(rendered(&compaction::window(&failed, b.map_or(state, |b| b.state))).contains("part-1-0"));
+}
+
+/// A turn of the agent whose input holds a look of `look` characters (as the runner puts one) and whose model looks twice more,
+/// the tool answering with `a` and `b` characters; the sizes are given in tokens of the room the agent has.
+async fn looking_turn(look_t: f64, a_t: f64, b_t: f64) -> (Harness, Agent, std::rc::Rc<FakeApi>, TestHooks, i64) {
+    let h = Harness::new(&Synth::new());
+    let agent_for_room = h.agent(local_cfg(24_576));
+    let limit = agent_for_room.local_room().max(MIN_ROOM) * 8 / 10;
+    let chars = |t: f64| (t * limit as f64 * 3.0) as usize;
+    let api = FakeApi::new(vec![
+        reply("tool_use", vec![call("a", "observe", json!({"radius": 16}))]),
+        reply("tool_use", vec![call("b", "observe", json!({"radius": 20}))]),
+        reply("end_turn", vec![text("This is what I can see around me.")]),
+    ]);
+    let agent = Agent::new(api.clone(), local_cfg(24_576), h.dir.path(), "s", catalog(), None, None).unwrap();
+    let sizes = std::cell::RefCell::new(vec![chars(b_t), chars(a_t)]);
+    let hooks = TestHooks::with(move |_, _| {
+        let n = sizes.borrow_mut().pop().unwrap_or(10);
+        Ok(ToolResult::Ok(json!({"seen": filler("look", n, n)})))
+    });
+    let input = format!(
+        "[Memory] (saved in the game)\nrole: notes\n\n[What you see now]\n{}\n\n[Current request: act on this]\n[Your owner says] what do you see around you?",
+        filler("look", 0, chars(look_t))
+    );
+    let _ = agent
+        .run(&input, &hooks, &Signal::new(), TurnRecord::default())
+        .await;
+    (h, agent, api, hooks, limit)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_agent_shortens_the_looks_a_newer_one_replaced_instead_of_ending_the_turn() {
+    // The input's look half the limit, the two looks the model asks for 0.2 and 0.35 of it: more than the limit whole, less
+    // once the superseded two are a line each.
+    let (h, _agent, api, hooks, _) = looking_turn(0.5, 0.2, 0.35).await;
+    assert_eq!(api.request_count(), 3, "the turn went on to its answer");
+    assert!(hooks.said_texts().iter().all(|t| !t.contains("filled up")), "{:?}", hooks.said_texts());
+    let logs = hooks.logs.borrow().clone();
+    assert_eq!(logs.iter().filter(|l| l.contains("shortened inside the turn")).count(), 1, "{logs:?}");
+    // The third request has the newest look whole and the older two as a line; the saved conversation lost nothing.
+    let sent = rendered(&[api.request(2)["messages"].clone()]);
+    assert!(sent.contains("an older look, left out") && sent.contains("an older observe result, left out"));
+    let saved = h.file();
+    let kept = rendered(&[saved["messages"].clone()]);
+    assert!(!kept.contains("left out"));
+    assert_eq!(saved["messages"].as_array().unwrap().len(), 6);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_agent_ends_a_turn_that_doesnt_fit_even_shortened_and_says_what_helps_when_the_room_is_small() {
+    // Every look is more than the limit by itself: nothing a batch does is enough.
+    let (_h, agent, api, hooks, _) = looking_turn(0.5, 1.2, 1.2).await;
+    assert!(api.request_count() <= 3);
+    let said = hooks.said_texts().join(" ");
+    assert!(
+        said.to_lowercase().contains("context filled up before i finished"),
+        "{said}"
+    );
+    // The numbers are in the sentence exactly when the room is small yet over the floor (below it the sentence is the older one).
+    let small = agent.small_room().is_some() && agent.local_room() >= MIN_ROOM;
+    assert_eq!(said.contains("tokens are left for my conversation"), small, "{said}");
+}
+
+#[test]
+fn a_small_room_is_told_with_its_numbers_and_what_helps() {
+    // thousands() and the hint's words.
+    assert_eq!(thousands(6000), "6,000");
+    assert_eq!(thousands(32768), "32,768");
+    assert_eq!(thousands(0), "0");
+    assert_eq!(thousands(1234567), "1,234,567");
+    let s = Synth::new();
+    let h = Harness::new(&s);
+    // A 4,096-token context leaves almost nothing: it is small by any measure.
+    let tiny = h.agent(local_cfg(4096));
+    let (room, context) = tiny.small_room().expect("small");
+    assert_eq!(context, 4096);
+    let hint = tiny.room_hint();
+    assert!(hint.contains("of 4,096 tokens are left for my conversation") && hint.contains("raising the context length"), "{hint}");
+    assert!(room < 8000);
+    // A large one isn't.
+    let big = h.agent(local_cfg(262_144));
+    assert!(big.small_room().is_none() && big.room_hint().is_empty());
+    // Not a local model: nothing to say.
+    assert!(h.agent(claude_cfg()).small_room().is_none());
 }

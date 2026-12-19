@@ -170,6 +170,24 @@ pub struct TurnRecord {
 
 /// Tokens of conversation a local model needs at least.
 pub const MIN_ROOM: i64 = 4000;
+/// Tokens one turn of a local model needs at least: its input with a look around (up to ~2,500), two more looks (up to
+/// ~2,500 each: a newer replaces an older, but the older is sent until the turn is shortened) and about 1,000 for calls and
+/// replies. With less room than this a turn can't finish.
+pub const ROOM_TURN: i64 = 8000;
+
+/// 6000 as "6,000".
+pub fn thousands(n: i64) -> String {
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
 /// Conversation size (input tokens) at which the API summarizes it.
 pub const COMPACT_AT: i64 = 80_000;
 /// Tool calls kept from one reply of a local model.
@@ -2398,19 +2416,33 @@ impl Agent {
             if repeats >= 3 && news.is_empty() {
                 return Ok(());
             }
-            // A local model's turn is always sent whole: one that has filled most of its context ends here.
+            // A local model's turn is sent whole, except for the looks a newer one replaced: one that has filled most of its
+            // context has those shortened in one batch (what is sent is what is counted), and ends only if that isn't enough.
             if let Some(local) = self.local() {
-                let used: i64 = self.st.borrow().messages[turn_start..]
-                    .iter()
-                    .map(message_tokens)
-                    .sum();
-                if used as f64 > self.local_budget(&local) as f64 * 0.8 {
+                let limit = (self.local_budget(&local) as f64 * 0.8) as i64;
+                let (mut used, batch) = {
+                    let s = self.st.borrow();
+                    compaction::in_turn(&s.messages, s.compaction, turn_start, limit)
+                };
+                if let Some(b) = batch.filter(|b| b.after <= limit) {
+                    self.st.borrow_mut().compaction = b.state;
+                    *self.shortened.borrow_mut() = Some(format!(
+                        "conversation shortened inside the turn: {} -> {} tokens (older looks left out, nothing deleted)",
+                        b.before, b.after
+                    ));
+                    let _ = self.save();
+                    used = b.after;
+                }
+                if used > limit {
                     let text = if self.local_room() < MIN_ROOM {
-                        "My context filled up before I finished: my model has too little context for my instructions. Ask your owner to raise it (see the app's terminal). What should I do next?"
+                        "My context filled up before I finished: my model has too little context for my instructions. Ask your owner to raise it (see the app's terminal). What should I do next?".to_string()
                     } else {
-                        "This took so many steps that my context filled up before I finished, so I stopped. What should I do next?"
+                        format!(
+                            "This took so many steps that my context filled up before I finished, so I stopped.{} What should I do next?",
+                            self.room_hint()
+                        )
                     };
-                    hooks.say(text, false).await;
+                    hooks.say(&text, false).await;
                     return Ok(());
                 }
             }
@@ -2775,6 +2807,27 @@ impl Agent {
     fn local_budget(&self, local: &LocalModel) -> i64 {
         self.local_room_with(local, &self.world_text())
             .max(MIN_ROOM)
+    }
+
+    /// (room, context) of a local model whose room for the conversation is small: under what one turn needs (`ROOM_TURN`) or
+    /// a fifth of its context. None for any other backend or when there is room.
+    pub fn small_room(&self) -> Option<(i64, i64)> {
+        let local = self.local()?;
+        let context = local.context.unwrap_or(LOCAL_CONTEXT);
+        let room = self.local_room();
+        (room < ROOM_TURN || room * 5 < context).then_some((room.max(0), context))
+    }
+
+    /// What the owner can do about a small room, with the numbers, as a sentence to append ("" when the room is fine).
+    pub fn room_hint(&self) -> String {
+        match self.small_room() {
+            Some((room, context)) => format!(
+                " Only about {} of {} tokens are left for my conversation (my reply, instructions and tools take the rest): raising the context length (in Model & keys, and on the model's server) is what helps.",
+                thousands(room / 100 * 100),
+                thousands(context)
+            ),
+            None => String::new(),
+        }
     }
 
     /// The estimated room for the conversation, which can be tiny or negative with a small context and thinking on.
