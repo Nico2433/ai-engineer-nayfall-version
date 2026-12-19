@@ -13,6 +13,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local names = require("scripts.core.names")
+local enemies = require("scripts.core.enemies")
 local M = {}
 
 local KEEP = 5
@@ -88,6 +89,35 @@ function M.record(speaker, text, only)
   for _, id in ipairs(util.engineer_order()) do keep(storage.engineers[id], speaker, found) end
 end
 
+-- What stands at a ping, in a few words, for the force that may know it (nothing of uncharted ground): the force's own chests (how many, by the
+-- chest rule's radius: `M.chests_at`, which jobs_chests sets - it requires this file), an enemy base (nests and worms near), else its own
+-- buildings, ore, or nil for nothing special. Counts are capped. Once per message and ping.
+local COUNT_CAP = 50
+local function capped(n) return n >= COUNT_CAP and (COUNT_CAP .. "+") or tostring(n) end
+local function describe(e, p)
+  local surface, force = e.surface, e.force
+  if not force.is_chunk_charted(surface, {math.floor(p.x / 32), math.floor(p.y / 32)}) then return "not charted" end
+  local pos = {x = p.x, y = p.y}
+  local parts = {}
+  local chests = M.chests_at and M.chests_at(surface, force, pos) or {}
+  if #chests > 0 then parts[#parts + 1] = #chests .. " of your chests" end
+  local nests, worms = 0, 0
+  for _, t in ipairs(enemies.near(surface, force, pos, enemies.NEST_CLEARANCE, enemies.BASE_TYPES)) do
+    if t.type == "unit-spawner" then nests = nests + 1 else worms = worms + 1 end
+    if nests + worms >= COUNT_CAP then break end
+  end
+  if nests + worms > 0 then parts[#parts + 1] = "enemy base, " .. capped(nests) .. " nests, " .. capped(worms) .. " worms" end
+  if #parts == 0 then
+    local mine = 0
+    for _, b in ipairs(surface.find_entities_filtered{position = pos, radius = 12, force = force, limit = COUNT_CAP + 5}) do
+      if b.type ~= "character" and b.type ~= "entity-ghost" then mine = mine + 1 end
+    end
+    if mine > 0 then parts[#parts + 1] = capped(mine) .. " of your buildings"
+    elseif surface.count_entities_filtered{position = pos, radius = 12, type = "resource", limit = 1} > 0 then parts[#parts + 1] = "ore" end
+  end
+  return #parts > 0 and table.concat(parts, "; ") or nil
+end
+
 -- `text` as engineer `id` gets it from player `index` (whose links without a surface are on `default`):
 -- well-formed [gps] links as plain (x,y), "(x,y on <surface>)" off the engineer's surface, malformed ones left
 -- as they are; then that player's pings from the last RECENT ticks ("[Bob pinged (-65.5,-17.5) 20s ago]").
@@ -133,7 +163,7 @@ function M.annotate(id, index, text, default)
   for _, p in ipairs(mine) do
     local new = p.tick > storage.request_since[id]
     notes[#notes + 1] = "[" .. (new and "NEW ping with this message" or "earlier ping, an old one") .. " from " .. p.by .. " at " .. at(p.x, p.y) .. ", " ..
-      math.floor((game.tick - p.tick) / 60) .. "s ago]"
+      math.floor((game.tick - p.tick) / 60) .. "s ago" .. (function() local d = e and e.valid and describe(e, p) return d and (": " .. d) or "" end)() .. "]"
   end
   if #notes == 0 then return plain end
   return plain .. " " .. table.concat(notes, " ")

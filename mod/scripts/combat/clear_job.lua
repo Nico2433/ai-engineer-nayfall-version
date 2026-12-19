@@ -1,6 +1,8 @@
 -- Clear job: the last stages (drive, combat, leave, hunt), the `clear` job kind, the sizer and the tool.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
@@ -469,8 +471,20 @@ function M.tool(rec, args)
       if not named and not args.polluted then
         util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base")
       end
+      -- (Another point of this request - or of the owner's recent ones - with an enemy base near: said, with how to go there, never silently taken.)
+      local other = ""
+      local spots = marks.current(rec.id)
+      if #spots == 0 then spots = marks.recalled(rec) end
+      for _, p in ipairs(spots) do
+        if p.surface == e.surface.name and util.distance(p, center) > radius
+          and #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, 60, enemies.BASE_TYPES) > 0 then
+          other = " The enemies you were shown are at your other ping " .. geometry.short_text(p) .. ": clear x " ..
+            string.format("%g", geometry.pos(p).x) .. " y " .. string.format("%g", geometry.pos(p).y) .. "."
+          break
+        end
+      end
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
-        serpent.line(util.pos(center)))
+        geometry.short_text(center) .. "." .. other)
     end
     defense.arm_up(rec, {held_only = true})
     local job = {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,

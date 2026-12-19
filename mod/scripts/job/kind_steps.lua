@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
@@ -54,7 +55,7 @@ local kind_steps = {
     elseif game.tick - job.watched_since > STEP_TICKS then
       local walk = job.current and (job.current.gather or job.current).walk
       local why = "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
-        (walk and (", walking to " .. serpent.line(util.pos(walk.target))) or "") ..
+        (walk and (", walking to " .. geometry.short_text(walk.target)) or "") ..
         (e.crafting_queue_size > 0 and (", " .. e.crafting_queue_size .. " crafts queued") or "") .. ")"
       if job.tolerant and job.current then
         -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)

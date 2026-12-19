@@ -323,7 +323,7 @@ async fn owner_presence_and_sources(c: &Ctx<'_>) -> R<()> {
     check_match!(
         "game/pings",
         r["annotated"].as_str().unwrap_or(""),
-        r"^go there \[NEW ping with this message from Owner at \(2,2\), 0s ago\] \[earlier ping, an old one from Owner at \(1,1\), 114s ago\]$",
+        r"^go there \[NEW ping with this message from Owner at \(2,2\), 0s ago(: [^\]]*)?\] \[earlier ping, an old one from Owner at \(1,1\), 114s ago(: [^\]]*)?\]$",
         "newest first, this request's marked: {r}"
     );
     Ok(())

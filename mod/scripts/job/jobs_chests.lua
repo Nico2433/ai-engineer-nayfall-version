@@ -215,6 +215,8 @@ local function chests_at(surface, force, pos)
   return out
 end
 
+marks.chests_at = chests_at -- (marks.annotate says what stands at a ping; marks can't require this file)
+
 function M.allowed_chests(rec, item, exclude, recall)
   local e = rec.entity
   local surface = e.surface
