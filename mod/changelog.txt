@@ -9,6 +9,10 @@ Date: 19. 12. 2026
     - Fortify/fight: turrets are loaded for the attack that came (not the floor), from the kit chest when the pack has no ammo; in a fight the engineer's guns and the turrets in its reach are topped up from the pack.
     - Arm: a fitted personal roboport is never taken out because the robots are all inside it or an armor was swapped; weaker magazines left from before go back to the kit chest too, not only what was fetched.
     - Spidertron/tank: equipment inserted into a vehicle goes into its equipment grid (not the trunk) and the result says what fitted or why not; arm fits the vehicle's grid and guns wherever it stands (it walks there) and never takes out what was fitted; its built-in gun items can't be inserted (said).
+    - Combat: the engineer keeps its distance from the first shot, not only after the first hit, and walks smoothly (heading turns in arcs, no stop between decisions); the reaction costs about a third per tick.
+    - Vehicles in a clear: the guns are refilled from the vehicle's own trunk and the pack with the best safe ammo of everything held (a spidertron's own legs no longer count as buildings its blast would hit), the fight goes on with the next kind when one runs out, and a refusal names what it holds and why it can't be used.
+    - Vehicles in a clear work a big group from the outside in: a spidertron stands on the outer side of the group (never within a worm's reach it can avoid, round the edge and back), a car or tank steers clear of the other worms' reach and spawners, backs out when biters crowd it or it is hurt; the estimate counts only the worms that reach the edge it fights from.
+    - Vehicles in a clear: the next group is taken from the seat (no stopping to get out and in), a car or tank keeps a wider berth from your buildings, and a clear in which nothing has fallen for ten minutes ends with where it stood.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.78
 Date: 19. 12. 2026

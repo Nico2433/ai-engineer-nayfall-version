@@ -10,6 +10,7 @@ local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
+local clear_edge = require("scripts.combat.clear_edge")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
@@ -17,8 +18,9 @@ local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
 local outmatched = clear_estimate.outmatched
+local retarget = clear_estimate.retarget
 local roamers = clear_estimate.roamers
-local standoff = clear_estimate.standoff
+local standoff = clear_edge.standoff
 local BASE_RADIUS = clear_scan.BASE_RADIUS
 local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
 local GROUP_TICKS = clear_scan.GROUP_TICKS
@@ -105,11 +107,35 @@ function stages.combat(rec, job)
     v.selected_gun_index = plan.gun
     local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
     if not inv[plan.gun].valid_for_read then
-      defense.fill_vehicle(rec, v, {})
-      if not inv[plan.gun].valid_for_read then return leave("the " .. v.name .. " ran out of " .. plan.ammo) end
+      -- (The best safe kind of all it holds, trunk and pack, against what is there; the plan follows the ammo it ends with.)
+      local ok, held = retarget(rec, job, v)
+      if not ok then return leave("the " .. v.name .. " ran out of " .. plan.ammo .. "; still held: " .. held) end
+      v.selected_gun_index = plan.gun
     end
   end
-  vehicle.orbit(rec, job.orbit, v, job.center or e.position, circle(plan, engaged))
+  -- From the outside in: the post is a spot on the outer side of the group, round from where it is (decided every 20 ticks from the
+  -- living group, nothing searched); pressed by biters or hurt it backs out for a little, then comes back.
+  local m = job.orbit
+  if engaged and game.tick >= (m.post_at or 0) then
+    m.post_at = game.tick + 20
+    local mark = job.mark
+    if not mark or game.tick - mark.tick > 120 then job.mark = {tick = game.tick, health = v.health}
+    elseif v.health < mark.health - v.max_health * 0.12 then
+      m.pressed_until, job.mark = game.tick + 150, {tick = game.tick, health = v.health}
+    end
+    local close = 0
+    for _, u in ipairs(job.scan and job.scan.list or {}) do
+      if u.valid and u.type == "unit" and util.distance(u.position, v.position) < 12 then close = close + 1 end
+    end
+    if close >= 3 then m.pressed_until = game.tick + 100 end
+    if v.type == "spider-vehicle" then
+      m.post, m.side = clear_edge.post(job.group, v.position, engaged, plan, m.side or 1, game.tick < (m.pressed_until or 0))
+    else
+      m.avoid = clear_edge.zones(job.group, engaged)
+    end
+  end
+  if not engaged then m.post, m.avoid = nil, nil end
+  vehicle.orbit(rec, m, v, job.center or e.position, circle(plan, engaged), v.type ~= "spider-vehicle" and game.tick < (m.pressed_until or 0))
   -- (Never its own blast on itself: nothing explosive at what is right by it, a spidertron's own aim off with it.)
   local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
   if v.type == "spider-vehicle" and (plan.blast or 0) > 0 and game.tick % 15 == 0 then
@@ -125,6 +151,12 @@ function stages.leave(rec, job)
   local center = job.center or e.position
   local shot = aim(e, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
+  -- (This group is done and another waits, nothing on it: it goes straight on from the seat, driving, not out and in again.)
+  if not job.leave_why and #alive(job.group) == 0 and #defense.hostile_near(e, 20) == 0 then
+    for _, g in ipairs(job.groups) do
+      if g ~= job.group and #alive(g) > 0 then return next_stage(job, "pick") end
+    end
+  end
   if (not clear_of or #defense.hostile_near(e, 20) > 0) and game.tick - job.since < 15 * 60 then
     vehicle.orbit(rec, job.orbit, v, center, math.max(plan.range, 30) + 10, true)
     shoot(e, shot, v.position, plan.range)
@@ -222,9 +254,30 @@ local function roamer_alarm(rec, job)
   local why = outmatched(rec, near)
   if why then return describe_units(near) .. " coming at " .. serpent.line(util.pos(near[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
 end
+-- A job in which nothing has fallen for this long is over, whatever it is doing (a fight that makes no progress, a walk that never
+-- arrives, a wait nobody ends): it says where it stood, and a vehicle is left first.
+local STALL_TICKS = 10 * 60 * 60
+local function stalled(rec, job)
+  if game.tick % 60 ~= 0 or not job.all or job.stage == "hunt" or job.stage == "leave" then return end
+  local left = #alive(job.all)
+  if not job.left_count or left < job.left_count or not job.fell_at then job.left_count, job.fell_at = left, game.tick end
+  if game.tick - job.fell_at <= STALL_TICKS then return end
+  local why = "nothing has fallen in " .. math.floor(STALL_TICKS / 3600) .. " minutes (" .. left .. " of " .. #job.all .. " nests and worms stand; I was at '" ..
+    tostring(job.stage) .. "'): giving up here"
+  local v = job.plan and job.plan.vehicle
+  if v and v.valid and rec.entity.vehicle == v then
+    job.leave_why, job.since = why, game.tick
+    next_stage(job, "leave")
+    return true
+  end
+  cease(rec.entity)
+  return true, finish(job, why, rec)
+end
 jobs.kinds.clear = {
   start = function(_, args) return args end,
   tick = function(rec, job)
+    local done, result = stalled(rec, job)
+    if done then return result end
     if game.tick % 20 == 0 and job.stage ~= "hunt" then
       local why = roamer_alarm(rec, job)
       if why then

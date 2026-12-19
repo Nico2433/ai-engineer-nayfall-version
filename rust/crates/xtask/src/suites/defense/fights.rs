@@ -169,6 +169,148 @@ pub(super) async fn kiting(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A group coming at an armed engineer on open ground, measured every tick inside the mod (what a half-second sample can't see):
+/// when it first moves against when it is first hit, how often it walks while an enemy is within its gun's reach, the distance
+/// at the first hit, its longest stand still with an enemy in reach. `ENEMY` (default medium-spitter), `COUNT` (4), `SECONDS` (20).
+/// Prints a row per 10 ticks (tick, nearest enemy, walking, health, job) with `TRACE=1`.
+pub(super) async fn kite_trace(server: &Server) -> R<()> {
+    // (Melee biters outrun the engineer, which then doesn't kite them: the gun's slow-down on the walk counts, so with the force's walking bonus at +600% it is the faster one.)
+    if let Ok(enemy) = std::env::var("ENEMY") {
+        let count = crate::suites::util::env_num("COUNT", 4.0) as i32;
+        let bonus = crate::suites::util::env_num("BONUS", 0.0);
+        return kite_trace_run(server, &enemy, count, bonus).await;
+    }
+    kite_trace_run(server, "medium-spitter", 6, 0.0).await?;
+    kite_trace_run(server, "big-spitter", 10, 0.0).await?;
+    kite_trace_run(server, "medium-biter", 8, 6.0).await
+}
+
+async fn kite_trace_run(server: &Server, enemy: &str, count: i32, bonus: f64) -> R<()> {
+    revive(server).await?;
+    let seconds = crate::suites::util::env_num("SECONDS", 20.0) as u32;
+    server
+        .lua(&format!(
+            "game.forces.player.character_running_speed_modifier={bonus} rcon.print(1)"
+        ))
+        .await?;
+    // (No reaction left over from a fight before: the engineer starts idle, `calm_until` forgotten.)
+    server
+        .mod_lua("local r=storage.engineers[0] r.job=nil r.defense=r.defense or {} r.defense.calm_until=nil r.entity.walking_state={walking=false} rcon.print(1)")
+        .await?;
+    stage(
+        server,
+        (-150.0, -150.0),
+        "{'submachine-gun',1},{'piercing-rounds-magazine',200}",
+    )
+    .await?;
+    // (What the reaction costs: every call of the evade job's tick, timed.)
+    modl(
+        server,
+            "local K=mod('jobs').kinds.evade \
+             if not K.timed then K.timed=K.tick K.acc=helpers.create_profiler(true) K.calls=0 \
+             K.tick=function(...) local p=helpers.create_profiler() local a,b=K.timed(...) p.stop() K.acc.add(p) K.calls=K.calls+1 return a,b end end \
+             K.acc.reset() K.acc.stop() K.calls=0 rcon.print(1)",
+    )
+    .await?;
+    server
+        .mod_lua(
+            "storage.kt={rows={},walk=0,near=0,nearwalk=0,still=0,longest=0,ticks=0} script.on_nth_tick(1,function() local k=storage.kt \
+             local rec=storage.engineers[0] local e=rec and rec.entity if not (e and e.valid) then return end k.t0=k.t0 or game.tick local p=e.position \
+             local n for _,u in pairs(e.surface.find_entities_filtered{position=p,radius=45,force='enemy',type={'unit','turret'}}) do \
+             local d=math.sqrt((u.position.x-p.x)^2+(u.position.y-p.y)^2) if not n or d<n then n=d end end \
+             local w=e.walking_state.walking k.ticks=k.ticks+1 if w then k.walk=k.walk+1 end \
+             if not k.hit and e.health<e.max_health then k.hit=game.tick-k.t0 k.hit_d=n end if not k.move and w then k.move=game.tick-k.t0 end \
+             if n and n<=18 then k.near=k.near+1 if w then k.nearwalk=k.nearwalk+1 k.still=0 else k.still=k.still+1 k.longest=math.max(k.longest,k.still) end end \
+             if n and (not k.min or n<k.min) then k.min=n end \
+             if game.tick%10==0 then k.rows[#k.rows+1]=string.format('%d %.1f %d %d %s %s %s',game.tick-k.t0,n or -1,w and 1 or 0,math.floor(e.health),rec.job and rec.job.kind or '-',rec.job and rec.job.stance or '-',rec.job and rec.job.move and 'move' or 'nomove') end end) rcon.print(1)",
+        )
+        .await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for i=1,{count} do local u=s.create_entity{{name='{enemy}',position={{e.position.x+34+(i%3),e.position.y+i*2-{count}}},force='enemy'}} \
+             if u.commandable then u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end end rcon.print(1)"
+        ))
+        .await?;
+    for _ in 0..seconds * 2 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let left = num(
+            server,
+            &format!("rcon.print(#game.surfaces[1].find_entities_filtered{{name='{enemy}'}})"),
+        )
+        .await?;
+        if left == 0.0 {
+            break;
+        }
+    }
+    server
+        .lua("game.forces.player.character_running_speed_modifier=0 rcon.print(1)")
+        .await?;
+    let cost = modl(
+        server,
+        "local K=mod('jobs').kinds.evade rcon.print(K.calls) rcon.print(K.acc)",
+    )
+    .await?;
+    println!(
+        "kitetrace evade.tick: {} calls, total {}",
+        cost.lines().next().unwrap_or("?"),
+        cost.lines().nth(1).unwrap_or("?")
+    );
+    let k = server
+        .mod_lua_json(
+            "script.on_nth_tick(1,nil) local k=storage.kt local e=storage.engineers[0].entity \
+             rcon.print(helpers.table_to_json({hit=k.hit or -1,hit_d=k.hit_d or -1,move=k.move or -1,walk=k.walk,ticks=k.ticks,near=k.near,nearwalk=k.nearwalk,\
+             longest=k.longest,min=k.min or -1,health=e.valid and e.health or 0,rows=k.rows}))",
+        )
+        .await?;
+    let f = |key: &str| k[key].as_f64().unwrap_or(0.0);
+    if std::env::var("TRACE").is_ok() {
+        for row in k["rows"].as_array().into_iter().flatten() {
+            println!("trace {}", row.as_str().unwrap_or(""));
+        }
+    }
+    let share = f("nearwalk") / f("near").max(1.0);
+    println!(
+        "kitetrace {enemy} x{count} (walking bonus {bonus}): first move at tick {}, first hit at tick {} (nearest {:.1}), walking {:.0}% of the ticks with an enemy within 18 ({} of {}), longest stand {} ticks, closest {:.1}, health {:.0}",
+        f("move"),
+        f("hit"),
+        f("hit_d"),
+        share * 100.0,
+        f("nearwalk"),
+        f("near"),
+        f("longest"),
+        f("min"),
+        f("health")
+    );
+    if std::env::var("KITE_REF").is_err() {
+        check!(
+            "defense/kitetrace",
+            f("move") >= 0.0 && (f("hit") < 0.0 || f("move") < f("hit")),
+            "it moves away before the first hit (move {}, hit {})",
+            f("move"),
+            f("hit")
+        );
+        check!(
+            "defense/kitetrace",
+            share >= 0.7,
+            "it walks most of the time while enemies are in reach: {:.0}%",
+            share * 100.0
+        );
+        check!(
+            "defense/kitetrace",
+            f("health") > 0.0,
+            "and lives: {:.0}",
+            f("health")
+        );
+        check!(
+            "defense/kitetrace",
+            f("longest") <= 45.0,
+            "it never stands long with an enemy in reach: {} ticks",
+            f("longest")
+        );
+    }
+    Ok(())
+}
+
 /// Against small biters, faster than the engineer on foot: it doesn't run circles. It puts down the turrets it carries, or goes to
 /// the loaded one standing near, and lives.
 pub(super) async fn chased(server: &Server) -> R<()> {

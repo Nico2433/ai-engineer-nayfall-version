@@ -8,6 +8,8 @@ local arms = require("scripts.combat.arms")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
+local clear_edge = require("scripts.combat.clear_edge")
+local standoff = clear_edge.standoff
 local LINK = clear_scan.LINK
 local MARGIN = clear_scan.MARGIN
 local TURRET_CAP = clear_scan.TURRET_CAP
@@ -24,6 +26,7 @@ local positions = clear_scan.positions
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
+local ammo_names, categories_of = arms.ammo_list, arms.categories
 
 -- The turret creep plan for a group, or nil and why not.
 -- What a group is expected to bring, for weighing turrets and their ammo: its members and what the nests spawn, by family; the turrets
@@ -129,12 +132,48 @@ local function turret_plan(rec, group)
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
     seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
 end
--- How far a vehicle stays from what it shoots at with this gun: well inside its range, past a worm's reach where the gun allows.
-local function standoff(range, reach, min)
-  return math.max(math.min(math.max(range * 0.8, reach + 2), range - 2), (min or 0) + 3, 8)
+-- What of the gun's ammo kinds the vehicle still has (its trunk, the pack, what is in the slot) and why some can't be used here:
+-- {name, n, why}, `why` nil for one that can. A blast that reaches something of ours, or is wider than the distance it would fight
+-- from allows, or an enemy that resists it (when the group is known).
+local function held_report(rec, v, gun, slot, group)
+  local e, ap = rec.entity, gun.attack_parameters
+  local cats, out = categories_of(ap), {}
+  for _, a in ipairs(ammo_names()) do
+    if cats[a.category] then
+      local n = defense.held_for(rec, v, a.name) + ((slot and slot.valid_for_read and slot.name == a.name) and slot.count or 0)
+      if n > 0 then
+        local hit, blast, why = arms.blast_hit(e, a.name, v.position, v), threat.blast(a.name), nil
+        if hit then why = "its blast (" .. blast .. " tiles) reaches your " .. hit.name
+        elseif blast > 0 and standoff(ap.range, 0, ap.min_range) < blast + 2 then
+          why = "its blast (" .. blast .. " tiles) is wider than the distance the " .. v.name .. " fights from"
+        elseif group then
+          local stats = threat.shot_stats(e.force, ap, a.name)
+          local seconds, incoming = fight(foes(e, group), a.name, stats.rate, stats.mult, threat.resistances(v.prototype))
+          if not seconds then why = incoming .. " resists it" end
+        end
+        out[#out + 1] = {name = a.name, n = n, why = why}
+      end
+    end
+  end
+  return out
+end
+-- `held_report` as a sentence: what is held and which of it can't be used, and why.
+local function held_text(list)
+  local parts = {}
+  for _, h in ipairs(list) do parts[#parts + 1] = h.name .. " x" .. h.n .. (h.why and (" (not usable: " .. h.why .. ")") or "") end
+  return #parts > 0 and table.concat(parts, ", ") or "no ammo for its guns"
+end
+-- The rounds the gun can fire at all (its slot, trunk and pack, of every kind that is usable here), as the estimate counts them.
+local function usable_rounds(list)
+  local rounds = 0
+  for _, h in ipairs(list) do
+    if not h.why then rounds = rounds + h.n * math.max(prototypes.item[h.name].magazine_size or 1, 1) end
+  end
+  return rounds
 end
 -- The loaded gun of a vehicle that takes the group soonest without wrecking it: {vehicle, range, ammo, gun}, or nil and why not.
-local function vehicle_gun(rec, group, v)
+-- `fighting`: already in it (a vehicle with the group half dead is not judged for wrecking again, only for what it can still fire).
+local function vehicle_gun(rec, group, v, fighting)
   local e = rec.entity
   local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
   local guns = v.prototype.indexed_guns
@@ -148,17 +187,44 @@ local function vehicle_gun(rec, group, v)
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
+      if seconds then
+        -- (It works the group from the outside in: only the spawners' units and the worms that cover the worst edge position reach it.)
+        local _, edge = fight(foes(e, clear_edge.worst_edge(group, ap.range, ap.min_range)), slot.name, rate, mult, threat.resistances(v.prototype))
+        incoming = edge or incoming
+      end
       if not seconds then why = incoming .. " resists " .. slot.name
-      elseif incoming * seconds / 2 > v.health * 0.6 then why = "the group would wreck the " .. v.name .. " with " .. slot.name
-      elseif seconds * rate * 1.5 > (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1) then
-        why = "not enough " .. slot.name .. " for the " .. v.name
+      elseif not fighting and incoming * seconds / 2 > v.health * 0.6 then why = "the group would wreck the " .. v.name .. " with " .. slot.name
+      elseif seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot)) then
+        why = "not enough " .. slot.name .. " for the " .. v.name .. " (" .. held_text(held_report(rec, v, gun, slot, group)) .. ")"
       elseif not best or seconds < best.seconds then
         best = {vehicle = v, range = ap.range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
           loss = incoming * seconds / 2 / v.health}
       end
+    elseif gun and slot.valid_for_read then
+      why = slot.name .. "'s blast (" .. blast .. " tiles) is wider than the distance the " .. v.name .. " fights from"
     end
   end
+  -- (Nothing loaded to judge: what it does hold, and why that can't go in.)
+  if not best and why == "the " .. v.name .. " has no ammo" and guns and guns[1] then
+    local held = held_report(rec, v, guns[1], inv and inv[1], group)
+    if #held > 0 then why = "the " .. v.name .. " has no ammo it can use: " .. held_text(held) end
+  end
   return best, why
+end
+-- A vehicle mid-fight whose gun ran dry: its guns filled again from the trunk and pack against the enemies there (the best safe kind
+-- of everything held), then the plan moved to the gun that can go on, with that ammo's range, blast and distance. True when one can;
+-- else false and what is still held and why it isn't usable.
+local function retarget(rec, job, v)
+  local e, plan = rec.entity, job.plan
+  defense.fill_vehicle(rec, v, function() return threat.enemies(e.surface, e.force, job.center or v.position, 60) end)
+  local best = vehicle_gun(rec, alive(job.group), v, true)
+  if best then
+    plan.gun, plan.range, plan.ammo, plan.min, plan.blast = best.gun, best.range, best.ammo, best.min, best.blast
+    return true
+  end
+  local guns, inv = v.prototype.indexed_guns, v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local gun = guns and guns[plan.gun]
+  return false, gun and held_text(held_report(rec, v, gun, inv and inv[plan.gun], alive(job.group))) or "nothing"
 end
 -- The vehicle of ours (cars, tanks, spidertrons) that takes the group losing the least of its health (its guns against their
 -- resistances, their damage against its own), or nil and why not.
@@ -642,4 +708,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {ROAMER_SEEN = ROAMER_SEEN, choose = choose, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

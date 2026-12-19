@@ -28,6 +28,7 @@ mod natives;
 mod perf;
 mod siege;
 mod targets;
+mod vehammo;
 mod vehicle;
 
 use acid::*;
@@ -46,14 +47,23 @@ use natives::*;
 use perf::*;
 use siege::*;
 use targets::*;
+use vehammo::*;
 use vehicle::*;
 
 pub async fn run() -> R<()> {
     with_session("defense", async |session: &Session| {
         if std::env::var("CASE").map_or(true, |v| !matches!(v.trim(), "perf" | "perfchart")) {
-            session
-                .server(StartOptions::port(ports::DEFENSE_BODY), body)
-                .await?;
+            let mut o = StartOptions::port(ports::DEFENSE_BODY);
+            // (A measurement against another release of the mod: `KITE_REF=v0.2.76 CASE=kitetrace`.)
+            if let Ok(reference) = std::env::var("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            session.server(o, body).await?;
         }
         if wanted("loadout") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
@@ -78,6 +88,20 @@ pub async fn run() -> R<()> {
             session
                 .server(StartOptions::port(ports::DEFENSE_CAPSULES), capsules)
                 .await?;
+        }
+        // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
+        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "vehammo")) {
+            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
+            // (`KITE_REF=<commit>` runs the same case against the mod of another commit, for before-and-after numbers.)
+            if let Ok(reference) = std::env::var("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            session.server(o, vehammo).await?;
         }
         if wanted("clear") {
             session
@@ -350,6 +374,9 @@ async fn body(server: &Server) -> R<()> {
     if wanted("kiting") {
         kiting(server).await?;
         chased(server).await?;
+    }
+    if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "kitetrace")) {
+        kite_trace(server).await?;
     }
     if wanted("vweapons") {
         vehicle_weapons(server, &mut feed).await?;

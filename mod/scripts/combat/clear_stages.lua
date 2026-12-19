@@ -41,6 +41,9 @@ function stages.pick(rec, job)
   end
   local plan, why = choose(rec, job, group)
   if not plan then return finish(job, why) end
+  -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
+  local seat = rec.entity.vehicle
+  if seat and seat.valid and plan.vehicle ~= seat then seat.set_driver(nil) end
   job.group, job.plan, job.since = group, plan, game.tick
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
@@ -252,8 +255,10 @@ end
 function stages.board(rec, job)
   local e, v = rec.entity, job.plan.vehicle
   if not v.valid then return finish(job, "the spidertron is gone", rec) end
-  if not walk(rec, job, v.position) then return end
-  v.set_driver(e)
+  if e.vehicle ~= v then
+    if not walk(rec, job, v.position) then return end
+    v.set_driver(e)
+  end
   if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. v.name, rec) end
   job.full = v.health
   job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil

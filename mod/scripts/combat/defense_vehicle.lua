@@ -242,12 +242,35 @@ local VEHICLE_FILL = 20
 -- near the vehicle, read only when two ammos are to be weighed; arms.pick, the choice arm and the kit make, what is loaded kept unless
 -- another does 15% more), unloads area ammo that would reach own buildings around the vehicle, and turns a spidertron's own targeting
 -- on only when none of what it fires can reach them. Returns one line per gun, nil with no guns.
+-- The vehicle's own trunk: a source for its guns before the engineer's pack (what was put into the vehicle stays its own).
+local function trunk_of(v) return v.get_inventory(defines.inventory.car_trunk) or v.get_inventory(defines.inventory.spider_trunk) end
+M.trunk_of = trunk_of
+-- How many of `name` the vehicle's guns can still be fed with: its trunk and the engineer's pack (the slots not counted).
+function M.held_for(rec, v, name)
+  local trunk = trunk_of(v)
+  return (trunk and trunk.get_item_count(name) or 0) + rec.entity.get_main_inventory().get_item_count(name)
+end
 function M.fill_vehicle(rec, v, enemies)
   local e = rec.entity
   local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
   local ok, guns = pcall(function() return v.prototype.indexed_guns end)
   if not (inv and ok and guns) then return nil end
-  local main = e.get_main_inventory()
+  local main, trunk = e.get_main_inventory(), trunk_of(v)
+  local function held_with(slot) -- (what the slot already holds counts as held for its own kind: keeping it needs no stock)
+    return function(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
+  end
+  -- Moves up to `n` of `name` into `slot`, the trunk's first.
+  local function load(slot, name, n)
+    for _, from in ipairs({trunk or main, main}) do
+      local stack = n > 0 and from.find_item_stack(name)
+      if stack then
+        local before = slot.valid_for_read and slot.count or 0
+        slot.transfer_stack(stack, math.min(stack.count, n))
+        n = n - ((slot.valid_for_read and slot.count or 0) - before)
+      end
+      if from == main then break end
+    end
+  end
   if not enemies then
     local near
     enemies = function()
@@ -263,16 +286,11 @@ function M.fill_vehicle(rec, v, enemies)
       local cats = categories_of(gun.attack_parameters)
       -- (Area ammo already in the slot goes back to the pack when its blast would reach something of ours near the vehicle.)
       arms.unload_unsafe(e, slot, main, v.position, v)
-      local name = arms.pick{holder = main, cats = cats, enemies = enemies, e = e, at = v.position, ignore = v,
+      local name = arms.pick{count = held_with(slot), cats = cats, enemies = enemies, e = e, at = v.position, ignore = v,
         loaded = slot.valid_for_read and slot.name or nil}
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
-      if name and not slot.valid_for_read then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, VEHICLE_FILL)) end
-      elseif name and slot.name == name and slot.count < VEHICLE_FILL then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, VEHICLE_FILL - slot.count)) end
-      end
+      if name and not slot.valid_for_read then load(slot, name, VEHICLE_FILL)
+      elseif name and slot.name == name and slot.count < VEHICLE_FILL then load(slot, name, VEHICLE_FILL - slot.count) end
       if slot.valid_for_read then
         lines[#lines + 1] = gun.name .. ": " .. slot.name .. " x" .. slot.count
         local r = threat.blast(slot.name)
