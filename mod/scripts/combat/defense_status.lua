@@ -179,7 +179,12 @@ function M.run(rec, args)
   if rec.defense.kit_on == nil then rec.defense.kit_on = true end
   if action == "status" then return M.status(rec) end
   if action == "arm" then return M.arm_up(rec, args) end
-  if action == "artillery" then return M.artillery(rec, args) end
+  -- (Only the tool's own call brings a gun or tops guns up: `clear`'s artillery stage and the finish of a loading job fire as they stand.)
+  if action == "artillery" then
+    local call = copies.shallow(args)
+    call.from_tool = true
+    return M.artillery(rec, call)
+  end
   if action == "stow" then return M.kit.stow(rec, args) end
   util.fail("action is status, arm, stow or artillery (fortify is its own tool)")
 end

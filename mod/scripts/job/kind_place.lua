@@ -294,6 +294,9 @@ local kind_place = {
       end
     end
     if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
+    -- (An artillery turret: how far it fires by itself and by hand, from its prototype and the force's research; set by defense_artillery.)
+    local range = placed.type == "artillery-turret" and M.range_note and M.range_note(placed)
+    if range then note = (note and (note .. ". ") or "") .. range end
     -- Where machines freeze (Obsidiax): said when no heat source reaches it.
     if site.needs_heat(e.surface, placed.prototype) and
         not site.warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then
