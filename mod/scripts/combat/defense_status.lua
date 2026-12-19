@@ -58,12 +58,45 @@ local function equip_all(rec, args)
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   return result
 end
+local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
 function M.arm_up(rec, args)
-  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
+  -- (Not while enemies are on it: a trip to the chests would lead them there; it arms with what it carries.)
+  local chased = M.kit.chased(rec)
+  local wants = not (rec.starter or rec.held_order or chased) and M.kit.fetch_plan(rec, args.more) or {}
   local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
-  if #wants == 0 and #swap == 0 then
+  -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
+  -- it to: still a job, the equip step puts it back.)
+  local spare = false
+  if #wants == 0 and #swap == 0 and not (rec.starter or rec.held_order) and (M.kit.kit_chest(rec) or jobs.allowed_chests(rec, nil, nil, true)[1]) then
+    -- (Ammo only: guns, armor and equipment held may be what a vehicle or the next step of this very arm is about to use.)
+    for _, st in ipairs(M.kit.surplus(rec)) do
+      if prototypes.item[st.item].type == "ammo" then spare = true break end
+    end
+  end
+  -- A vehicle in the loadout (the one arm equips: vehicle.lua's search, the nearest free one of ours with an equipment grid) farther than
+  -- arm's reach from where it ends: it walks there for the fit, the gear fetched for it in hand.
+  -- Chests far off (a long walk) and a vehicle of ours at hand that can move: it goes there with it (the engineer is let out beside the chests,
+  -- the vehicle by it: gets armed there, no trips back to it); on foot when the chests are near, or nothing usable stands by (a car out of fuel).
+  local ride
+  if #wants > 0 and M.ride_vehicle and util.distance(rec.entity.position, wants[1]) > RIDE_MIN and not rec.entity.vehicle
+    and not (rec.starter or rec.held_order) then
+    ride = M.ride_vehicle(rec, rec.entity, args.vehicle)
+  end
+  local vehicle = wants.vehicle
+  if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then
+    local v = M.arm_vehicle(rec.entity)
+    if v then
+      for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
+        if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, unit = v.unit_number} break end
+      end
+    end
+  end
+  local ends_at = rec.entity.position
+  for _, w in ipairs(wants) do ends_at = {x = w.x, y = w.y} end
+  local trip = vehicle and util.distance(ends_at, vehicle) > 10
+  if #wants == 0 and #swap == 0 and not spare and not trip then
     local result = equip_all(rec, args)
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
     local looked = {}
@@ -79,6 +112,7 @@ function M.arm_up(rec, args)
   end
   local main = rec.entity.get_main_inventory()
   local steps, before, listed = {}, {}, {}
+  if ride then steps[#steps + 1] = {action = "ride", x = wants[1].x, y = wants[1].y, vehicle = ride.name, tag = "arm"} end
   -- (The building items go into their chest first, so the pack has room for the kit.)
   if #swap > 0 then
     rec.defense = rec.defense or {}
@@ -91,9 +125,12 @@ function M.arm_up(rec, args)
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
   end
+  if trip then steps[#steps + 1] = {action = "walk_to", x = vehicle.x + 4, y = vehicle.y, tag = "arm"} end
   steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
+  started.ride = ride and (ride.name .. ": to the chests with it, then armed there") or nil
+  started.vehicle = vehicle and (vehicle.name .. " at " .. serpent.line(util.pos(vehicle)) .. (trip and ": I walk there to fit its grid, load its guns and fuel it" or "")) or nil
   -- Which chests it draws from (the whole group at a ping or of the kit chest counts), by where it walks.
   local used, seen = {}, {}
   for _, w in ipairs(wants) do
@@ -142,7 +179,12 @@ function M.run(rec, args)
   if rec.defense.kit_on == nil then rec.defense.kit_on = true end
   if action == "status" then return M.status(rec) end
   if action == "arm" then return M.arm_up(rec, args) end
-  if action == "artillery" then return M.artillery(rec, args) end
+  -- (Only the tool's own call brings a gun or tops guns up: `clear`'s artillery stage and the finish of a loading job fire as they stand.)
+  if action == "artillery" then
+    local call = copies.shallow(args)
+    call.from_tool = true
+    return M.artillery(rec, call)
+  end
   if action == "stow" then return M.kit.stow(rec, args) end
   util.fail("action is status, arm, stow or artillery (fortify is its own tool)")
 end

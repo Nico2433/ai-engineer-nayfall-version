@@ -25,6 +25,8 @@ local grid_why = defense_equipment.grid_why
 local power_note = defense_equipment.power_note
 local power_of = defense_equipment.power_of
 local robots_in = defense_equipment.robots_in
+local fleet = defense_equipment.fleet
+local vehicles_near = defense_equipment.vehicles_near
 local vehicles_with_grid = defense_equipment.vehicles_with_grid
 
 -- (The blast guard and the ammo choice are combat/arms.lua's.)
@@ -87,9 +89,10 @@ function M.wear_best(rec)
   local equipped = worn.valid_for_read and worn.grid and #worn.grid.equipment > 0
   if equipped and (grid_cells(best.name) == 0 or main.count_empty_stacks() <= #worn.grid.equipment) then return nil end
   local name = best.name
+  local carried = equipped and fleet(worn.grid, main) or 0
   strip_grid(worn, main)
   if worn.valid_for_read then worn.swap_stack(best) else worn.transfer_stack(best) end
-  if equipped and worn.grid then grid_fill(worn.grid, main) end
+  if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
   local player = locate.owner_player(rec)
   if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
   return name
@@ -194,8 +197,14 @@ function M.arm(rec, args)
   for _, g in ipairs(items_of_type("gun")) do
     if g == current or main.get_item_count(g) > 0 then
       local ap = prototypes.item[g].attack_parameters
-      local name, v = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
+      local name, v, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
       local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
+      -- (A gun is worth the rounds it has: a handful of bullets in a pistol don't beat a launcher with a stack of rockets: below 30 rounds
+      -- its worth shrinks in proportion.)
+      if name then
+        local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
+        value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
+      end
       value = value + gun_rank(g) * 1e-6
       if not best_value or value > best_value then held_gun, best_value = g, value end
     end
@@ -267,6 +276,7 @@ function M.arm(rec, args)
 
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]
+  local carried = 0
   local best_armor, best = nil, worn.valid_for_read and armor_value(worn.name, incoming) or -1
   for _, a in ipairs(items_of_type("armor")) do
     local s = armor_value(a, incoming)
@@ -275,7 +285,8 @@ function M.arm(rec, args)
   if best_armor then
     local stack = main.find_item_stack(best_armor)
     if stack then
-      -- (The equipment of the armor coming off goes into the new one's plan.)
+      -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
+      carried = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0
       strip_grid(worn, main)
       if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
     end
@@ -290,7 +301,7 @@ function M.arm(rec, args)
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
   local notes = {}
   if worn.valid_for_read and worn.grid then
-    local fitted, nofit, removed, plan = grid_fill(worn.grid, main)
+    local fitted, nofit, removed, plan = grid_fill(worn.grid, main, nil, carried)
     local why = grid_why(plan)
     grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil,
       taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
@@ -301,19 +312,47 @@ function M.arm(rec, args)
     notes[#notes + 1] = power_note(worn.grid, robots_in(main))
   end
   local vehicle_guns = {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 12, force = e.force, type = {"car", "spider-vehicle"}}) do
+  for _, v in ipairs(vehicles_near(e)) do
     local filled = M.fill_vehicle(rec, v, enemies)
-    if filled then vehicle_guns[#vehicle_guns + 1] = {vehicle = v.name .. " at " .. serpent.line(util.pos(v.position)), guns = filled.guns, note = filled.note} end
+    local fuel = M.vehicle_fuel and M.vehicle_fuel(e, v)
+    if filled or fuel then
+      vehicle_guns[#vehicle_guns + 1] = {vehicle = v.name .. " at " .. serpent.line(util.pos(v.position)), guns = filled and filled.guns or nil,
+        note = filled and filled.note or nil, fuel = fuel}
+    end
   end
   for _, v in ipairs(vehicles_with_grid(e)) do
     local fitted, nofit = grid_fill(v.grid, main, true)
+    local why = {}
+    for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
     grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
-      did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(v.grid, robots_in(main))}
+      did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
+      grid = grid_report(v.grid, robots_in(main))}
     notes[#notes + 1] = power_note(v.grid, robots_in(main))
   end
 
+  -- Area guns held in the pack with ammo whose blast is too big to fire near anything of ours (or at all in a short fight): kept for a long
+  -- shot, and said when they would be used.
+  local long_shot = {}
+  for _, g in ipairs(items_of_type("gun")) do
+    if main.get_item_count(g) > 0 then
+      local cats = categories_of(prototypes.item[g].attack_parameters)
+      for _, st in ipairs(main.get_contents()) do
+        local item = prototypes.item[st.name]
+        local okc, cat = pcall(function() return item.type == "ammo" and item.ammo_category and item.ammo_category.name end)
+        local radius = okc and cat and cats[cat] and threat.blast(st.name) or 0
+        if radius > 0 then
+          long_shot[#long_shot + 1] = g .. " with " .. st.name .. " x" .. st.count .. ": blast " .. math.floor(radius) .. " tiles, so it stays in the pack; I fire it only " ..
+            "from a spot with nothing of mine within " .. math.floor(radius + BLAST_MARGIN) .. " tiles of the target and my own place (a long shot)"
+        end
+      end
+    end
+  end
   local now = M.equipment(rec)
+  if worn.valid_for_read and worn.grid and #worn.grid.equipment == 0 then
+    notes[#notes + 1] = "the armor's grid is empty: no equipment for it is in my pack"
+  end
   return {
+    long_shot = #long_shot > 0 and long_shot or nil,
     equipped = {weapons = weapons_text(e), armor = now and now.armor or nil},
     reasoning = reasoning(enemies, chosen, chosen_v or 0, alt, alt_v or 0, now and now.armor, kept_off,
       M.kit and M.kit.priority_line(e, enemies, why_there) or nil),

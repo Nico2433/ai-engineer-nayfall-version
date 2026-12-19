@@ -14,11 +14,11 @@ local SHELL_LOW, SHELL_FILL = 1, 5
 local UPKEEP_TICKS = 150 -- (not 120: the respawn check runs on that period; events_ticks gives each period its own slot)
 local ATTACK_TOLD = 30 * 60      -- at most one base_attacked event per engineer in this long
 local SHORT_TOLD = 5 * 60 * 60   -- and one ammo-short event
-local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 24, 40
+local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 400, 40 -- (a wall that closes a ring of radius 40 is about 270 tiles)
 -- Widening the ring against splash was measured to lose turrets (see M.fortify): off, the splash is only reported.
 local SPACE_FOR_SPLASH = false
 local RING_SLACK = 1.5           -- a turret stands within this many tiles of the asked radius, never further
-local WALL_GAP = 3               -- tiles from the turret ring out to the wall arc
+local WALL_GAP = 3               -- tiles from the turrets out to the wall that closes them
 local TURRET_TYPES = {["ammo-turret"] = true}
 local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true}
 
@@ -38,7 +38,9 @@ end
 -- How many magazines each of `n` turrets at `center` gets: what the enemies there (units near it, the attack group) need to be killed
 -- after their resistances, a half again over, shared out, never below the floor (AMMO_START) and never above half a stack (a turret
 -- that is lost takes its stack with it). Returns it and how many enemies it was reckoned for.
-local function ammo_for(e, ammo, turret_entity, center, n)
+-- `wave`: how many more enemies are expected than stand near now (the last attack's attackers over the ones seen): each of them takes
+-- what the average one near takes (or a medium biter's worth of health when none is near).
+local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local item = prototypes.item[ammo]
   local floor_, cap = AMMO_START, math.max(math.floor(item.stack_size / 2), AMMO_START)
   local ap = prototypes.entity[turret_entity].attack_parameters
@@ -51,6 +53,10 @@ local function ammo_for(e, ammo, turret_entity, center, n)
       local per_mag = threat.per_shot(info, threat.resistances(u.prototype), mult) * size
       needed = needed + u.prototype.get_max_health() / math.max(per_mag, 0.1)
     end
+  end
+  if wave and wave > count then
+    local avg = count > 0 and (needed / count) or (75 / math.max(threat.per_shot(info, {}, mult) * size, 0.1))
+    needed = needed + (wave - count) * avg
   end
   local each = math.ceil(needed * 1.5 / math.max(n, 1))
   return math.min(math.max(each, floor_), cap), count

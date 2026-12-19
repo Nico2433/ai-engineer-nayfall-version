@@ -11,6 +11,7 @@ local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
+local defense_equipment = require("scripts.combat.defense_equipment")
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
@@ -248,12 +249,35 @@ local VEHICLE_FILL = 20
 -- near the vehicle, read only when two ammos are to be weighed; arms.pick, the choice arm and the kit make, what is loaded kept unless
 -- another does 15% more), unloads area ammo that would reach own buildings around the vehicle, and turns a spidertron's own targeting
 -- on only when none of what it fires can reach them. Returns one line per gun, nil with no guns.
+-- The vehicle's own trunk: a source for its guns before the engineer's pack (what was put into the vehicle stays its own).
+local function trunk_of(v) return v.get_inventory(defines.inventory.car_trunk) or v.get_inventory(defines.inventory.spider_trunk) end
+M.trunk_of = trunk_of
+-- How many of `name` the vehicle's guns can still be fed with: its trunk and the engineer's pack (the slots not counted).
+function M.held_for(rec, v, name)
+  local trunk = trunk_of(v)
+  return (trunk and trunk.get_item_count(name) or 0) + rec.entity.get_main_inventory().get_item_count(name)
+end
 function M.fill_vehicle(rec, v, enemies)
   local e = rec.entity
   local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
   local ok, guns = pcall(function() return v.prototype.indexed_guns end)
   if not (inv and ok and guns) then return nil end
-  local main = e.get_main_inventory()
+  local main, trunk = e.get_main_inventory(), trunk_of(v)
+  local function held_with(slot) -- (what the slot already holds counts as held for its own kind: keeping it needs no stock)
+    return function(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
+  end
+  -- Moves up to `n` of `name` into `slot`, the trunk's first.
+  local function load(slot, name, n)
+    for _, from in ipairs({trunk or main, main}) do
+      local stack = n > 0 and from.find_item_stack(name)
+      if stack then
+        local before = slot.valid_for_read and slot.count or 0
+        slot.transfer_stack(stack, math.min(stack.count, n))
+        n = n - ((slot.valid_for_read and slot.count or 0) - before)
+      end
+      if from == main then break end
+    end
+  end
   if not enemies then
     local near
     enemies = function()
@@ -269,16 +293,11 @@ function M.fill_vehicle(rec, v, enemies)
       local cats = categories_of(gun.attack_parameters)
       -- (Area ammo already in the slot goes back to the pack when its blast would reach something of ours near the vehicle.)
       arms.unload_unsafe(e, slot, main, v.position, v)
-      local name = arms.pick{holder = main, cats = cats, enemies = enemies, e = e, at = v.position, ignore = v,
+      local name = arms.pick{count = held_with(slot), cats = cats, enemies = enemies, e = e, at = v.position, ignore = v,
         loaded = slot.valid_for_read and slot.name or nil}
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
-      if name and not slot.valid_for_read then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, VEHICLE_FILL)) end
-      elseif name and slot.name == name and slot.count < VEHICLE_FILL then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, VEHICLE_FILL - slot.count)) end
-      end
+      if name and not slot.valid_for_read then load(slot, name, VEHICLE_FILL)
+      elseif name and slot.name == name and slot.count < VEHICLE_FILL then load(slot, name, VEHICLE_FILL - slot.count) end
       if slot.valid_for_read then
         lines[#lines + 1] = gun.name .. ": " .. slot.name .. " x" .. slot.count
         local r = threat.blast(slot.name)
@@ -300,6 +319,62 @@ function M.fill_vehicle(rec, v, enemies)
 end
 
 ---------------------------------------------------------------------------
--- fortify
+-- Equipment inserted into something with an equipment grid (a spidertron, a tank): the grid takes it, never the trunk.
+
+-- Why a grid took none of `item`, from the prototypes: the categories it takes, the cells left, the power rule.
+local function why_unfitted(grid, item)
+  local eq = prototypes.item[item].place_as_equipment_result
+  local accepts, kinds = {}, {}
+  for _, c in ipairs(grid.prototype.equipment_categories) do accepts[c] = true; kinds[#kinds + 1] = c end
+  local fits = false
+  for _, c in ipairs(eq and eq.equipment_categories or {}) do fits = fits or accepts[c] end
+  if not fits then
+    return "this grid takes only " .. table.concat(kinds, ", ") .. " equipment; " .. item .. " is " .. table.concat(eq.equipment_categories or {}, ", ")
+  end
+  local used = 0
+  for _, q in ipairs(grid.equipment) do used = used + q.shape.width * q.shape.height end
+  local free = grid.width * grid.height - used
+  local need = eq.shape.width * eq.shape.height
+  if free < need then return "no room: " .. free .. " free cells of " .. grid.width * grid.height .. ", it needs " .. need end
+  return "the grid's plan left it out: what draws power needs a generator the grid has no cells left for, or it can't be laid out round what is fitted"
+end
+M.why_unfitted = why_unfitted
+-- The `insert` of equipment into a target with an equipment grid (jobs' insert kind calls it): fitted by the grid plan, only added (what the
+-- vehicle already has stays), and said where it went; when none fits, the reason, and the items stay in the pack.
+jobs.insert_equipment = function(rec, job)
+  local e, v = rec.entity, job.target
+  local item = job.item
+  local main = e.get_main_inventory()
+  if prototypes.item[item].type == "gun" then
+    local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+    local names = {}
+    for _, g in ipairs(ok and guns or {}) do names[#names + 1] = g.name end
+    util.fail(v.name .. "'s guns are built into it (" .. (#names > 0 and table.concat(names, ", ") or "none") .. "): " .. item ..
+      " can't be inserted or changed. Nothing was put in. Its ammo slots take ammo: insert the ammo, or call defense arm, which loads every gun of a vehicle near me")
+  end
+  local count = math.min(job.count or main.get_item_count(item), main.get_item_count(item))
+  if count <= 0 then util.fail("No " .. item .. " in inventory") end
+  local before = main.get_item_count(item)
+  local fitted, nofit = defense_equipment.grid_fill(v.grid, main, true, nil, {[item] = count})
+  local put = before - main.get_item_count(item)
+  -- (The plan leaves out what draws power with no generator in the grid yet; asked to put it there, it goes where it physically fits and the
+  -- result says what powers it - the generators may come next.)
+  local eq = prototypes.item[item].place_as_equipment_result
+  local forced = 0
+  for _ = 1, count - put do
+    if not (eq and v.grid.put{name = eq.name}) then break end
+    main.remove{name = item, count = 1}
+    forced = forced + 1
+  end
+  put = put + forced
+  if put <= 0 then
+    util.fail(v.name .. "'s equipment grid took no " .. item .. ": " .. why_unfitted(v.grid, item) .. ". " .. item .. " stays in my pack (not put in the trunk)")
+  end
+  return {inserted = put, item = item, into = v.name .. "'s equipment grid", fitted = #fitted > 0 and fitted or nil,
+    did_not_fit = #nofit > 0 and nofit or nil, grid = defense_equipment.grid_report(v.grid, defense_equipment.robots_in(main)),
+    note = "Put into its grid by the grid plan (what it already had fitted stays)" .. (forced > 0 and (", " .. forced .. " where it physically fits: " ..
+      (defense_equipment.power_note(v.grid, defense_equipment.robots_in(main)) or "no power figure for it")) or "") ..
+      (put < count and (". " .. (count - put) .. " did not fit - " .. why_unfitted(v.grid, item)) or "")}
+end
 
 return {repairs = repairs}

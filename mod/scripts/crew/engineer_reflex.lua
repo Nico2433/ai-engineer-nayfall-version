@@ -25,6 +25,8 @@ end
 
 function M.defend(rec)
   local e = rec.entity
+  -- A job that holds the gun in hand and the trigger (the atomic rocket waiting to leave the launcher) is not switched away from.
+  if rec.job and rec.job.hold_gun then return end
   -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also
   -- targets by itself). Nothing for it to do with the character's own guns.
   local v = e.vehicle
@@ -79,6 +81,8 @@ function M.defend(rec)
   if target then
     e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
     rec.shooting, rec.aim = true, {x = target.position.x, y = target.position.y}
+    -- (defense_reaction.lua: it keeps its distance from the first shot on, not only after the first hit.)
+    if F.engaged then F.engaged(rec, target) end
   elseif rec.shooting then
     e.shooting_state = {state = defines.shooting.not_shooting}
     rec.shooting, rec.aim = nil, nil

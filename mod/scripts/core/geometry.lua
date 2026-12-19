@@ -89,4 +89,13 @@ function M.footprint(proto, p, dir)
   return M.box(p.x - hx, p.y - hy, p.x + hx, p.y + hy)
 end
 
+-- How far a prototype's body reaches from its center: half the larger side of its collision box (1 when unreadable).
+function M.body_radius(proto)
+  local ok, box = pcall(function() return proto.collision_box end)
+  if not (ok and box) then return 1 end
+  local lt, rb = box.left_top or box[1], box.right_bottom or box[2]
+  if not (lt and rb) then return 1 end
+  return math.max(math.abs(rb.x or rb[1]), math.abs(lt.x or lt[1]), math.abs(rb.y or rb[2]), math.abs(lt.y or lt[2]))
+end
+
 return M

@@ -297,10 +297,21 @@ pub(super) async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
     // The spidertron.
     server
         .lua(&format!(
-            "local s=game.surfaces[1] storage.tank.set_driver(nil) local e={E} e.teleport({{150,-140}}) storage.spider=s.create_entity{{name='spidertron',position={{154,-140}},force='player'}} rcon.print(1)"
+            "local s=game.surfaces[1] storage.tank.set_driver(nil) storage.tank.destroy() local e={E} e.teleport({{150,-140}}) storage.spider=s.create_entity{{name='spidertron',position={{154,-140}},force='player'}} rcon.print(1)"
         ))
         .await?;
-    let r = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let done = feed.count("job_done");
+    let mut r = tool(feed, "defense", json!({"action": "arm"})).await?;
+    // (With chests of the kit about, arm also fetches what the spidertron's guns fire: a job; its result is the arm's.)
+    if r["started"].is_string() {
+        feed.until(server, "the arm job", 240.0, |f| f.count("job_done") > done)
+            .await?;
+        r = feed
+            .of("job_done")
+            .last()
+            .map(|e| e["data"]["result"].clone())
+            .unwrap_or_default();
+    }
     let spider_note = r["vehicles"]
         .as_array()
         .into_iter()

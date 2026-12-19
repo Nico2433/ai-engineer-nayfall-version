@@ -9,12 +9,17 @@
 --     research) when the context names the weapon, else by the damage of a hit after their resistances (threat.effective), else by its
 --     raw damage;
 --   * the guard (`blast_hit`): area ammo is never chosen, and never kept loaded, while something of ours stands within its blast + margin
---     of the place it is fired from;
+--     of the place it is fired from; for a turret (`blast_room`) the room is the distance at which it engages its nearest target - its
+--     minimum range, or an enemy at contact with its body - less the distance to its neighbours (other turrets and walls) inside that
+--     dead zone, and anything of ours in its firing band leaves none: the ammo's blast + margin must fit in it, nested and cluster
+--     blasts counted (threat.blast);
 --   * availability: what is held (or at some holder or in chests), what can be hand-crafted now, what has an enabled recipe
 --     (`supply` walks that ladder);
 --   * the hysteresis: the ammo already loaded stays unless another does 15% more (KEEP), in every caller alike, so no two callers
 --     trade a slot's ammo back and forth;
---   * the turret to place (`item_for`, the same valuation of turret + its best ammo against the enemies expected).
+--   * the turret to place (`item_for`, the same valuation of turret + its best ammo against the enemies expected) and the SET of turrets
+--     that covers [0, the longest reach] without a dead zone (`turret_set`: the best one, a turret with no minimum range for its inner band,
+--     a longer one behind).
 --
 -- A context (`pick`'s argument), every field optional but `cats`:
 --   cats       set of ammo categories the weapon takes (`categories`, `turret_categories`)
@@ -26,6 +31,8 @@
 --   loaded     the ammo in the slot now (kept unless another does KEEP more); keep_held: it must also be held (`least`) to be kept
 --   tier       function(name, n) -> number: a higher tier beats a lower one whatever the value (ammo with enough rounds behind it)
 --   filter     function(name) -> bool: only these;   score  function(name) -> number: replaces the value
+--   room       the widest blast (radius + margin) that fits where the turret stands (`blast_room`); with `turret` named and no room given,
+--              what its own body leaves (a turret never fires ammo whose blast reaches the dead zone's edge)
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local M = {}
@@ -124,12 +131,94 @@ end
 function M.own_near(e, position, radius, ignore)
   local best, best_d
   for _, ent in ipairs(e.surface.find_entities_filtered{position = position, radius = radius, force = e.force}) do
-    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
+    -- (A spidertron's legs are entities of their own: parts of the vehicle, which counts as the one thing, never as a neighbour.)
+    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" and ent.type ~= "spider-leg" then
       local d = util.distance(position, ent.position)
       if not best_d or d < best_d or (d == best_d and ent.unit_number and best.unit_number and ent.unit_number < best.unit_number) then best, best_d = ent, d end
     end
   end
   return best, best_d
+end
+
+local body_radius = util.body_radius
+local function attack_of(proto)
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  return ok and ap or nil
+end
+-- The nearest distance a turret fires at a target: its minimum range, or - the enemies coming to contact - the edge of its own body.
+function M.engage_distance(proto)
+  local ap = attack_of(proto)
+  return math.max(ap and ap.min_range or 0, body_radius(proto) + 0.5)
+end
+-- The things of ours a blast round a turret's targets must not reach: other turrets, walls and gates within `range` of `p`
+-- (from the world: {x, y, r}), the turret itself left out.
+local NEIGHBOUR_TYPES = {"ammo-turret", "electric-turret", "fluid-turret", "artillery-turret", "turret", "wall", "gate"}
+function M.neighbours(surface, force, p, range, self)
+  local out = {}
+  for _, ent in ipairs(surface.find_entities_filtered{position = p, radius = range, force = force, type = NEIGHBOUR_TYPES}) do
+    if ent ~= self and ent.valid then out[#out + 1] = {x = ent.position.x, y = ent.position.y, r = body_radius(ent.prototype)} end
+  end
+  return out
+end
+-- The widest blast radius (margin not counted) that fits where a turret of `proto` stands at `p` among `others` ({x, y, r}): the target
+-- is at least the engage distance E away, so a blast on it comes within E - r of the turret's own edge; a neighbour inside the dead zone
+-- (distance s) is left E - s - r from the nearest target; one in the firing band is where enemies stand in contact, left nothing.
+-- `p` nil: only the turret itself.
+function M.blast_room(proto, p, others)
+  local ap = attack_of(proto)
+  local e, own = M.engage_distance(proto), body_radius(proto)
+  local room = e - own
+  local range = ap and ap.range or 0
+  for _, o in ipairs(p and others or {}) do
+    local s = math.sqrt((o.x - p.x) ^ 2 + (o.y - p.y) ^ 2)
+    if s > 0.3 and s - (o.r or 1) <= range then
+      if s - (o.r or 1) >= e then room = math.min(room, 0)
+      else room = math.min(room, e - s - (o.r or 1)) end
+    end
+  end
+  return math.max(room, 0)
+end
+-- Whether `name`'s blast (and the margin) fits in `room`: nil when it does, else why not (the same shape as the things blast_hit names).
+local function too_wide(name, room)
+  local radius = threat.blast(name)
+  if radius > 0 and room and radius + M.BLAST_MARGIN > room then
+    return {name = "its own turret and neighbours (blast " .. math.floor(radius) .. " + " .. M.BLAST_MARGIN .. " against " .. string.format("%.1f", room) .. " of room)"}
+  end
+end
+M.too_wide = too_wide
+-- The room a turret by name has by its body alone (no neighbours known): what a caller placing it somewhere unseen can rely on.
+local room_cache = {}
+function M.turret_room(name)
+  if room_cache[name] == nil then
+    local proto = prototypes.entity[name]
+    room_cache[name] = proto and M.blast_room(proto) or false
+  end
+  return room_cache[name] or nil
+end
+-- Whether a gun of the engineer has nothing loaded though its pack holds ammo of its kind (it was kept out beside own buildings, or never put in).
+function M.slot_unloaded(e)
+  local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()
+  for i = 1, #guns do
+    if guns[i].valid_for_read and not ammo[i].valid_for_read then
+      local cats = M.categories(guns[i].prototype.attack_parameters)
+      for _, st in ipairs(main.get_contents()) do
+        local item = prototypes.item[st.name]
+        local ok, cat = pcall(function() return item.type == "ammo" and item.ammo_category and item.ammo_category.name end)
+        if ok and cat and cats[cat] then return true end
+      end
+    end
+  end
+  return false
+end
+-- Ammo loaded in a standing turret that blows beyond its room (its body, neighbours and walls round it): {ammo, room} or nil.
+function M.turret_unsafe_ammo(t)
+  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  if not inv then return nil end
+  local ap = attack_of(t.prototype)
+  local room = M.blast_room(t.prototype, t.position, M.neighbours(t.surface, t.force, t.position, (ap and ap.range or 0) + 4, t))
+  for i = 1, #inv do
+    if inv[i].valid_for_read and too_wide(inv[i].name, room) then return {ammo = inv[i].name, room = room, slot = i} end
+  end
 end
 
 -- What of ours the blast of `name` would reach from `at` (the nearest, or nil: none, a flat shot, or no place to judge from).
@@ -179,11 +268,12 @@ end
 function M.pick(ctx)
   local count, least = counter(ctx), ctx.least or 1
   local cands, off = {}, nil
+  local room = ctx.room or (ctx.turret and M.turret_room(ctx.turret)) or nil
   for _, a in ipairs(M.ammo_list()) do
     if ctx.cats[a.category] and (not ctx.filter or ctx.filter(a.name)) then
       local n = count(a.name)
       if n >= least then
-        local hit = M.blast_hit(ctx.e, a.name, ctx.at, ctx.ignore)
+        local hit = M.blast_hit(ctx.e, a.name, ctx.at, ctx.ignore) or too_wide(a.name, room)
         if hit then
           off = off or {ammo = a.name, hits = hit.name}
         else
@@ -209,7 +299,7 @@ function M.pick(ctx)
     if ok and ctx.cats[cat] then
       local n = count(loaded)
       local tier = ctx.tier and ctx.tier(loaded, n) or 0
-      if (not ctx.keep_held or n >= least) and tier >= best.tier and not M.blast_hit(ctx.e, loaded, ctx.at, ctx.ignore) then
+      if (not ctx.keep_held or n >= least) and tier >= best.tier and not M.blast_hit(ctx.e, loaded, ctx.at, ctx.ignore) and not too_wide(loaded, room) then
         local lv = M.value(loaded, ctx)
         if best.v <= lv * M.KEEP then return loaded, lv, n, off end
       end
@@ -372,19 +462,15 @@ local function turret_value(force, e, proto, held_of, expect)
   -- (Facing the threat, a narrow arc and a dead zone cost nothing: the enemies come at it from that side. Not knowing where from, they do.)
   local arc = (narrow and not expect.bearing) and 0.5 or 1
   local zone = (dead and not expect.bearing) and 0.6 or 1
-  return {value = best_v * reach * durable * arc * zone, dps = best_v, ammo = best_ammo, range = range, tough = tough}
+  return {value = best_v * reach * durable * arc * zone, dps = best_v, ammo = best_ammo, range = range, tough = tough, min = ap.min_range or 0}
 end
 
--- The item placing a turret or wall, from the prototypes: one held, else one that can be crafted now, else one researched. Walls go by
--- health; a turret by turret_value (names never decide: a mod's early turret and the vanilla one are weighed the same way). A turret
--- that needs power (electric ones, and ammo ones like lens lasers) only counts where `at` is supplied. `expect`: {enemies (the list
--- threat.enemies gives, or built from entries), bearing (the threat's direction, if known)}; without it the enemies near the engineer
--- are read. Second result: the reasoning for the choice (what each candidate was worth, the best first).
-function M.item_for(force, entity_type, held_of, e, at, expect)
-  if entity_type == "ammo-turret" and not expect then
-    expect = {enemies = e and threat.enemies(e.surface, e.force, at or e.position, 100) or {}}
-  end
-  local best, best_score, why = nil, nil, {}
+-- The candidates that place an entity of a type, from the prototypes: {item, proto, score, tier, v, held} each (an ammo turret: v the
+-- turret_value, tier 3 held, 2 makeable now, 1 only researched, score = tier * 1e15 + value; a wall: by health, held and makeable now
+-- first), and the reasoning lines (the best first). A turret that needs power (electric ones, and ammo ones like lens lasers) only counts
+-- where `at` is supplied.
+local function candidates(force, entity_type, held_of, e, at, expect)
+  local out, why = {}, {}
   for _, it in ipairs(placing_items(entity_type)) do
     local n = it.name
     if not it.power or (at and e and M.powered(e, at)) then
@@ -393,12 +479,14 @@ function M.item_for(force, entity_type, held_of, e, at, expect)
       if held or (recipe and recipe.enabled) then
         local proto = it.proto
         local score = proto.get_max_health()
+        local c = {item = n, proto = proto, held = held}
         if entity_type == "ammo-turret" then
           local v = turret_value(force, e, proto, held_of, expect)
           if v then
             -- (Held beats makeable now beats only researched, whatever the values: a turret that can't be had is no choice.)
             local tier = held and 3 or ((e and recipe and recipe.enabled and e.get_craftable_count(n) > 0) and 2 or 1)
             score = tier * 1e15 + v.value
+            c.tier, c.v = tier, v
             why[#why + 1] = {item = n, score = score, text = n .. ": " .. string.format("%.0f", v.dps) .. " damage a second against what is expected" ..
               (v.ammo and (" with " .. v.ammo) or "") .. ", reach " .. math.floor(v.range) .. ", toughness " .. math.floor(v.tough)}
           else
@@ -408,14 +496,87 @@ function M.item_for(force, entity_type, held_of, e, at, expect)
           if held then score = score + 1e7 end
           if e and recipe and recipe.enabled and e.get_craftable_count(n) > 0 then score = score + 1e6 end
         end
-        if not best_score or score > best_score then best, best_score = n, score end
+        c.score = score
+        out[#out + 1] = c
       end
     end
   end
   table.sort(why, function(a, b) return a.score > b.score end)
   local lines = {}
   for i, w in ipairs(why) do if i <= 4 then lines[#lines + 1] = w.text end end
-  return best, #lines > 0 and table.concat(lines, "; ") or nil
+  return out, #lines > 0 and table.concat(lines, "; ") or nil
+end
+local function expecting(entity_type, e, at, expect)
+  if entity_type == "ammo-turret" and not expect then
+    return {enemies = e and threat.enemies(e.surface, e.force, at or e.position, 100) or {}}
+  end
+  return expect
+end
+local function best_of(list)
+  local best
+  for _, c in ipairs(list) do
+    if not best or c.score > best.score then best = c end
+  end
+  return best
+end
+
+-- The item placing a turret or wall, from the prototypes: one held, else one that can be crafted now, else one researched. Walls go by
+-- health; a turret by turret_value (names never decide: a mod's early turret and the vanilla one are weighed the same way). `expect`:
+-- {enemies (the list threat.enemies gives, or built from entries), bearing (the threat's direction, if known)}; without it the enemies
+-- near the engineer are read. Second result: the reasoning for the choice (what each candidate was worth, the best first).
+function M.item_for(force, entity_type, held_of, e, at, expect)
+  expect = expecting(entity_type, e, at, expect)
+  local list, why = candidates(force, entity_type, held_of, e, at, expect)
+  local best = best_of(list)
+  return best and best.item or nil, why
+end
+
+-- The SET of turrets to put round a place so that [0, the longest reach] has no dead zone: the best turret (as item_for), and, when it
+-- has a minimum range, the best turret of the same standing without one for the inner band (the long one stands behind); when another
+-- of that standing reaches 25% farther beyond what the inner one covers - and has a dead zone or is far longer - it too, for the outer
+-- band. Entries {item, role = "inner"|"outer"|"all", min, range, ammo, value}, inner first; the third result says the gap left
+-- ({from, to}) when no turret covers the middle, else nil. Names never decide: the prototypes' ranges do.
+function M.turret_set(force, held_of, e, at, expect)
+  expect = expecting("ammo-turret", e, at, expect)
+  local list, why = candidates(force, "ammo-turret", held_of, e, at, expect)
+  local ranked = {}
+  for _, c in ipairs(list) do if c.v then ranked[#ranked + 1] = c end end
+  table.sort(ranked, function(a, b)
+    if a.score ~= b.score then return a.score > b.score end
+    return a.item < b.item
+  end)
+  local primary = ranked[1]
+  if not primary then return {}, why, nil end
+  local function entry(c, role) return {item = c.item, role = role, min = c.v.min, range = c.v.range, ammo = c.v.ammo, value = c.v.value} end
+  local same = {}
+  for _, c in ipairs(ranked) do if c.tier == primary.tier then same[#same + 1] = c end end
+  local inner, outer = primary, nil
+  if primary.v.min > 0 then
+    inner = nil
+    -- (No minimum range first, then the smallest; the best value among them.)
+    for _, c in ipairs(same) do
+      if not inner or c.v.min < inner.v.min or (c.v.min == inner.v.min and c.score > inner.score) then inner = c end
+    end
+    outer = primary
+    if inner.v.min >= primary.v.min then inner = nil end
+  else
+    for _, c in ipairs(same) do
+      if c.item ~= primary.item and c.v.range >= 1.25 * primary.v.range and (c.v.min > 0 or c.v.range >= 1.5 * primary.v.range)
+        and (not outer or c.v.range > outer.v.range) then outer = c end
+    end
+    if outer and outer.v.min > primary.v.range then outer = outer end
+  end
+  local set, gap = {}, nil
+  if inner and outer then
+    set[1], set[2] = entry(inner, "inner"), entry(outer, "outer")
+    if outer.v.min > inner.v.range then gap = {from = math.floor(inner.v.range), to = math.floor(outer.v.min)} end
+  elseif inner then
+    set[1] = entry(inner, "all")
+  else
+    set[1] = entry(outer or primary, "all")
+    if (outer or primary).v.min > 0 then gap = {from = 0, to = math.floor((outer or primary).v.min)} end
+  end
+  return set, why, gap
 end
 
 return M

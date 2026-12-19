@@ -60,10 +60,11 @@ local hazards = defense_reaction.hazards
 local hazards_at = defense_reaction.hazards_at
 local step_toward = defense_reaction.step_toward
 local reload_ammo = defense_upkeep.reload_ammo
+local fight_topup = defense_upkeep.fight_topup
 
 -- What kit.lua (the standing kit) reuses from here.
 M.h = {grid_why = grid_why, remote_for = remote_for, refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, own_near = own_near, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = arms.rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
-  ammo_count = ammo_count, reload_ammo = reload_ammo, item_for = arms.item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
+  ammo_count = ammo_count, reload_ammo = reload_ammo, fight_topup = fight_topup, item_for = arms.item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
   armor_value = armor_value, plan_grid = plan_grid, pool_add = pool_add, quality_name = quality_name, KINDS = KINDS, BLAST_MARGIN = BLAST_MARGIN, TURRET_TYPES = TURRET_TYPES, AMMO_START = AMMO_START}
 return M

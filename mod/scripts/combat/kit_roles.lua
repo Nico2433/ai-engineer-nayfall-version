@@ -38,6 +38,30 @@ local function robot_items()
   cache.robot = cache.robot or sorted_items(function(it) local q = it.place_result return q and q.type == "construction-robot" end)
   return cache.robot
 end
+-- What a construction robot is worth beside a personal roboport (repairing and building near it), from its prototype: how fast it
+-- flies and what it carries, counted only as far as one charge takes it (energy over the cost of a tile: moving plus the standing
+-- drain over the time a tile takes); its health breaks a tie. Any mod's robot is read the same way; names never decide.
+local function robot_score(name)
+  local p = prototypes.item[name].place_result
+  if not p then return 0 end
+  local function get(f) local ok, v = pcall(function() return p[f] end) return ok and tonumber(v) or nil end
+  local speed = get("speed") or 0.05
+  local per_tile = (get("energy_per_move") or 0) + (get("energy_per_tick") or 0) / math.max(speed, 1e-3)
+  local reach = (get("max_energy") and per_tile > 0) and get("max_energy") / per_tile or 60
+  return speed * 60 * (1 + 0.5 * math.max((get("max_payload_size") or 1) - 1, 0)) * math.min(reach / 60, 1) + (p.get_max_health() or 0) * 1e-6
+end
+-- The robots a roboport equipment (a prototype) keeps: its robot limit.
+local function robot_limit(equipment)
+  local ok, lp = pcall(function() return equipment.logistic_parameters end)
+  return ok and lp and lp.robot_limit or 0
+end
+-- What a roboport item is worth: the robots it keeps over the radius it works in (the same figure the grid plan ranks by).
+local function roboport_score(name)
+  local eq = prototypes.item[name].place_as_equipment_result
+  local ok, lp = pcall(function() return eq and eq.logistic_parameters end)
+  lp = ok and lp or {}
+  return (lp.robot_limit or 0) * (1 + (lp.construction_radius or 0) / 50)
+end
 local function thrown_items()
   if not cache.thrown then
     cache.thrown = {}
@@ -503,6 +527,38 @@ function M.engage(rec)
   rec.engage.seen = game.tick
   return rec.engage
 end
+-- Ammo into every gun slot from the pack, the best by what it does to the enemies of the place armed for (arms.pick, the very choice arm
+-- makes, so the two never trade a gun's ammo back and forth; the enemies are read only when two ammos are weighed), up to `t.ammo` a slot
+-- and never past what is held. Area ammo comes out with something of ours in its blast. Nothing is crafted or swapped: this is what a
+-- fight tops up between shots (defense_upkeep), and the last step of fill_guns.
+local function fill_ammo(rec, e, t)
+  local enemies
+  t = t or {ammo = 100}
+  local main = e.get_main_inventory()
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #guns do
+    if guns[i].valid_for_read then
+      local cats = arms.categories(guns[i].prototype.attack_parameters)
+      local slot = ammo[i]
+      -- (Area ammo comes out with something of ours in its blast.)
+      arms.unload_unsafe(e, slot, main, e.position)
+      local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
+        enemies = function()
+          enemies = enemies or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
+          return enemies
+        end}
+      if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
+      if name and not slot.valid_for_read then
+        local stack = main.find_item_stack(name)
+        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo)) end
+      elseif name and slot.valid_for_read and slot.name == name and slot.count < t.ammo then
+        local stack = main.find_item_stack(name)
+        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo - slot.count)) end
+      end
+    end
+  end
+end
+M.fill_ammo = fill_ammo
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
 local function fill_guns(rec, e, t)
   local enemies
@@ -564,29 +620,7 @@ local function fill_guns(rec, e, t)
       end
     end
   end
-  for i = 1, #guns do
-    if guns[i].valid_for_read then
-      local cats = arms.categories(guns[i].prototype.attack_parameters)
-      local slot = ammo[i]
-      -- (Area ammo comes out with something of ours in its blast.)
-      arms.unload_unsafe(e, slot, main, e.position)
-      -- (The best held ammo by what it does to the enemies of the place armed for, with the keep-what-is-loaded rule: the very choice arm
-      -- makes (arms.pick), so the two never trade a gun's ammo back and forth. The enemies are read only when two ammos are weighed.)
-      local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
-        enemies = function()
-          enemies = enemies or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
-          return enemies
-        end}
-      if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
-      if name and not slot.valid_for_read then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo)) end
-      elseif name and slot.valid_for_read and slot.name == name and slot.count < t.ammo then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo - slot.count)) end
-      end
-    end
-  end
+  M.fill_ammo(rec, e, t)
   return crafted
 end
 M.fill_guns = fill_guns
@@ -602,4 +636,4 @@ local function is_kit(name)
 end
 M.is_kit = is_kit
 
-return {fill_guns = fill_guns, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roles = roles, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}
+return {fill_ammo = fill_ammo, fill_guns = fill_guns, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, roles = roles, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}
