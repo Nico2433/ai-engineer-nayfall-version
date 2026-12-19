@@ -361,13 +361,11 @@ fn the_pending_line_fits_the_sidebar_on_one_line() {
 #[test]
 fn the_close_button_goes_to_the_tray_only_where_there_is_one() {
     use crate::{CloseRequest::*, close_request};
-    // A fixture just closes; no tray host minimizes; with a host the native window really closes on Linux (Wayland can't
-    // hide one) and is hidden in place on Windows.
-    assert_eq!(close_request(true, true, false), Proceed);
-    assert_eq!(close_request(false, false, false), Minimize);
-    assert_eq!(close_request(false, false, true), Minimize);
-    assert_eq!(close_request(false, true, false), ToTray);
-    assert_eq!(close_request(false, true, true), HideInPlace);
+    // A fixture just closes; no tray host minimizes; with a host the native window really closes (on Windows too: a hidden window
+    // gets no frames, so the tray's clicks would never be read).
+    assert_eq!(close_request(true, true), Proceed);
+    assert_eq!(close_request(false, false), Minimize);
+    assert_eq!(close_request(false, true), ToTray);
 }
 
 #[test]

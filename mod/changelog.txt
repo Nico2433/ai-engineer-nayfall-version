@@ -2,6 +2,7 @@
 Version: 0.2.79
 Date: 19. 12. 2026
   Changes:
+    - Windows: the tray menu's Quit, Show and Start/Stop (and a double click on the icon) work with the window closed; Quit ends the app within 8 seconds at most.
     - Every player sees the engineers' names; teammates also see them on the map.
     - Multiplayer: /ai-pair without a code no longer takes another player's app; /ai-unpair (or Unpair in the app) releases yours and shows a new code.
     - The app says which address it waits for, and when Factorio needs a restart.
