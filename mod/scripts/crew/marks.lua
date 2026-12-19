@@ -178,17 +178,12 @@ function M.list(rec)
     note = (#pings == 0 and #tags == 0) and ("No pings from players you listen to and no map tags within " .. TAG_RADIUS .. " tiles") or nil}
 end
 
--- This engineer's lasting map tags still on the map: {tag, number}; forgotten ones are dropped from storage.
+-- This engineer's lasting map tags still on the map, on every surface (storage.own_tags[id]: LuaCustomChartTag; a removed one is dropped).
 local function own_tags(rec)
   storage.own_tags = storage.own_tags or {}
-  local mine, live = storage.own_tags[rec.id] or {}, {}
-  local e = rec.entity
-  for _, t in ipairs(e.force.find_chart_tags(e.surface)) do
-    for _, n in ipairs(mine) do if n == t.tag_number then live[#live + 1] = t end end
-  end
-  local numbers = {}
-  for _, t in ipairs(live) do numbers[#numbers + 1] = t.tag_number end
-  storage.own_tags[rec.id] = numbers
+  local live = {}
+  for _, t in ipairs(storage.own_tags[rec.id] or {}) do if t.valid then live[#live + 1] = t end end
+  storage.own_tags[rec.id] = live
   return live
 end
 
@@ -198,7 +193,10 @@ function M.put(rec, args)
   local action = args.action
   if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail(action .. " needs x and y (or place)") end
   local x, y = math.floor(args.x * 2 + 0.5) / 2, math.floor(args.y * 2 + 0.5) / 2
-  local text = names.clean(args.text, true):sub(1, TEXT_MAX)
+  local text = (names.clean(args.text, true):sub(1, TEXT_MAX):gsub("[\192-\247][\128-\191]*$", function(last)
+    local lead = last:byte()
+    return #last < (lead >= 240 and 4 or lead >= 224 and 3 or 2) and "" or last -- (a letter cut in half by the cap)
+  end))
   storage.mark_ticks = storage.mark_ticks or {}
   local recent = {}
   for _, t in ipairs(storage.mark_ticks[rec.id] or {}) do if game.tick - t < 3600 then recent[#recent + 1] = t end end
@@ -219,10 +217,9 @@ function M.put(rec, args)
   local mine = own_tags(rec)
   if action == "untag" then
     for _, t in ipairs(mine) do
-      if math.abs(t.position.x - x) <= 1 and math.abs(t.position.y - y) <= 1 then
+      if t.surface == surface and math.abs(t.position.x - x) <= 1 and math.abs(t.position.y - y) <= 1 then
         local at_x, at_y = t.position.x, t.position.y
         t.destroy()
-        own_tags(rec)
         return {removed = {x = at_x, y = at_y}}
       end
     end
@@ -231,8 +228,7 @@ function M.put(rec, args)
   if #mine >= OWN_TAGS then util.fail("You already have " .. OWN_TAGS .. " map tags; untag one first") end
   local tag = force.add_chart_tag(surface, {position = {x = x, y = y}, text = text ~= "" and text or rec.name})
   if not tag then util.fail("That spot isn't charted, so a map tag can't go there") end
-  local list = storage.own_tags[rec.id]
-  list[#list + 1] = tag.tag_number
+  mine[#mine + 1] = tag
   recent[#recent + 1] = game.tick
   return {tagged = {x = x, y = y}, text = tag.text}
 end

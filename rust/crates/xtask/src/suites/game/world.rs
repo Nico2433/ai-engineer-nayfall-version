@@ -754,9 +754,15 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     // Two have been placed; two more, then the fifth is refused.
     for i in 0..2 {
         let r = game
-            .tool("marks", json!({"action": "ping", "x": 40 + i, "y": 40}))
+            .tool("marks", json!({"action": "ping", "x": 40 + i, "y": 40, "text": format!("{}é", "a".repeat(59))}))
             .await?;
         check!("game/marks-put", r.ok, "ping {i}: {}", r.error);
+        check_eq!(
+            "game/marks-put",
+            r.result["text"].clone(),
+            json!("a".repeat(59)),
+            "the cap never cuts a letter in half"
+        );
     }
     let spam = game
         .tool("marks", json!({"action": "ping", "x": 50, "y": 50}))
