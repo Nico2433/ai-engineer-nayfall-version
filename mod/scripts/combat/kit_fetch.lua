@@ -1,6 +1,5 @@
 -- Kit fetch: the chests arm may take from and the plan of what it takes (`fetch_plan`), which chests it visits (memory.take_order).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
-local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
@@ -18,7 +17,6 @@ local roles = kit_roles.roles
 local thrown_score = kit_roles.thrown_score
 local usable_capsules = kit_roles.usable_capsules
 local ROBOTS_MAX = kit_roles.ROBOTS_MAX
-local function memory_of() return memory end
 -- The chests arm may take from: the remembered kit chests first (the gear is kept there, wherever they are), then jobs.allowed_chests (the
 -- owner's role chests and every container within a few tiles of a spot pinged in this request: the several chests at one ping all count).
 local function chests_near(rec)
@@ -26,16 +24,14 @@ local function chests_near(rec)
   local function add(c)
     if c and c.valid and c.unit_number and not seen[c.unit_number] then seen[c.unit_number] = true; out[#out + 1] = c end
   end
-  local mem = memory_of()
-  for _, c in ipairs(mem and mem.chests(rec, "kit") or {}) do add(c) end
+  for _, c in ipairs(memory.chests(rec, "kit")) do add(c) end
   for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do add(c) end
   return out
 end
 M.chests_near = chests_near
 -- The chests remembered as the kit chest (the whole group), for the turret upkeep to take ammo from when the pack is short.
 function M.kit_chests(rec)
-  local mem = memory_of()
-  return mem and mem.chests(rec, "kit") or {}
+  return memory.chests(rec, "kit")
 end
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).

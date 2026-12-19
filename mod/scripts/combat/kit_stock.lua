@@ -217,13 +217,11 @@ function M.give_back(rec, items, origin, tag)
   local steps, left = put_away(rec, items, {first, kit, rest}, tag)
   return steps, left
 end
-local function memory_of() return memory end
 function M.kit_chest(rec) return memory.chest(rec, "kit") end -- (the first; the kit chests are memory.chests(rec, "kit"))
 -- Before combat: the building items carried (anything placeable that isn't kit) go into the `build` chest the engineer remembers, so
 -- the pack has room for the kit. {item, count, x, y} steps; nothing without such a chest.
 function M.swap_steps(rec)
-  local mem = memory_of()
-  local chests = mem and mem.chests(rec, "build") or {}
+  local chests = memory.chests(rec, "build")
   if #chests == 0 then return {} end
   local items = {}
   for _, s in ipairs(rec.entity.get_main_inventory().get_contents()) do
@@ -232,7 +230,7 @@ function M.swap_steps(rec)
   end
   table.sort(items, function(a, b) return a.item < b.item end)
   local steps = {}
-  for _, p in ipairs(mem.store_plan(rec, {chests}, items)) do
+  for _, p in ipairs(memory.store_plan(rec, {chests}, items)) do
     steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = "swap"}
   end
   return steps
@@ -245,17 +243,16 @@ local function swap_back(rec, e)
   if not swapped or game.tick - swapped.tick < 1800 then return false end
   if rec.job or rec.starter or rec.held_order or e.vehicle then return false end
   if #defense.hostile_near(e, 45) > 0 then return false end
-  local mem = memory_of()
   d.swapped = nil
   local steps = {}
-  local kit = mem and mem.chests(rec, "kit") or {}
+  local kit = memory.chests(rec, "kit")
   if #kit > 0 then
     local items = {}
     for _, s in ipairs(e.get_main_inventory().get_contents()) do
       if is_kit(s.name) and H.quality_name(s.quality) == "normal" then items[#items + 1] = {item = s.name, count = s.count} end
     end
     table.sort(items, function(a, b) return a.item < b.item end)
-    for _, p in ipairs(mem.store_plan(rec, {kit}, items)) do
+    for _, p in ipairs(memory.store_plan(rec, {kit}, items)) do
       steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = "swap"}
     end
   end
@@ -263,12 +260,12 @@ local function swap_back(rec, e)
   for _, from in ipairs(swapped.from or {}) do
     steps[#steps + 1] = {action = "take", item = from.item, count = from.count, x = from.x, y = from.y, tag = "swap"}
   end
-  if not swapped.from and mem then
+  if not swapped.from then
     local items = {}
     for item in pairs(swapped.items) do items[#items + 1] = item end
     table.sort(items)
     for _, item in ipairs(items) do
-      for _, st in ipairs(jobs_chests.take_from(mem.chests(rec, "build"), item, swapped.items[item], "swap")) do steps[#steps + 1] = st end
+      for _, st in ipairs(jobs_chests.take_from(memory.chests(rec, "build"), item, swapped.items[item], "swap")) do steps[#steps + 1] = st end
     end
   end
   if #steps == 0 then return false end
@@ -404,16 +401,12 @@ end
 -- Takes a missing raw material from the engineer's own chests (steps: take), quietly.
 local function restock_from_chests(rec, e, k)
   local steps = {}
+  local chests = H.owned(rec, {container = true})
   for _, l in ipairs(k.leaves) do
-    local need = l.want - l.have
-    if need > 0 then
-      for _, c in ipairs(H.owned(rec, {container = true})) do
-        local n = c.get_item_count(l.item)
-        if n > 0 and need > 0 then
-          local take = math.min(n, need)
-          steps[#steps + 1] = {action = "take", item = l.item, count = take, x = c.position.x, y = c.position.y, tag = "kit", group = #steps + 1}
-          need = need - take
-        end
+    if l.want - l.have > 0 then
+      for _, st in ipairs(jobs_chests.take_from(chests, l.item, l.want - l.have, "kit")) do
+        st.group = #steps + 1
+        steps[#steps + 1] = st
       end
     end
   end
@@ -422,11 +415,11 @@ local function restock_from_chests(rec, e, k)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit from my chests"})
   return true
 end
--- Whether enemies are on the engineer (within 40 tiles): a fetch or a restock toward the chests then leads them to the chests, so none starts.
--- The one test the arm/kit fetch and the vehicle lane's top-ups share.
+-- Whether enemies are on the engineer (roaming units within 40 tiles; a quiet nest or worm doesn't count): a fetch or a restock toward the
+-- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and #defense.hostile_near(e, 40) > 0 or false
+  return e and e.valid and #enemies.near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) > 0 or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
@@ -483,7 +476,7 @@ local GIVE_BACK_CLEAR = 3 * 3600  -- ticks since a clear was last sent: two clea
 -- Once the fighting is over (idle for a minute, no enemies within 80 tiles, the base not attacked for five, no clear sent for three), the
 -- combat gear beyond the loadout goes into the kit chest in one trip, by the stow job (the put-back rule: M.surplus is its first half).
 -- A chest with no room, or no chest known, is said once.
-local function give_back(rec, e, d)
+local function give_back_idle(rec, e, d)
   if game.tick - (d.busy_at or 0) < GIVE_BACK_IDLE or game.tick < (d.hoard_next or 0) then return false end
   if d.last and game.tick - d.last.tick < GIVE_BACK_ATTACK then return false end
   if d.clear_target and game.tick - d.clear_target.tick < GIVE_BACK_CLEAR then return false end
@@ -533,7 +526,7 @@ function M.tick(rec, e)
   if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then d.busy_at = game.tick return end
   if game.tick < (d.kit_next or 0) then return end
   d.kit_next = game.tick + PERIOD
-  if give_back(rec, e, d) then return end
+  if give_back_idle(rec, e, d) then return end
   local t = M.targets(rec)
   defense.arm(rec, {surplus = true, quiet = true})
   fill_guns(rec, e, t)

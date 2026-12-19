@@ -296,7 +296,9 @@ function M.designate(rec, entity, role, opts)
   local name = opts.name and opts.name ~= "" and clip(opts.name, MAX_NAME) or nil
   if name then
     for _, other in ipairs(m.chests) do
-      if other ~= c and other.name and key_of(other.name) == key_of(name) then util.fail("Another chest is already called '" .. name .. "'") end
+      -- (A chest `instead` is about to replace may give its name to the new one.)
+      local replaced = opts.instead and other.role == role
+      if other ~= c and not replaced and other.name and key_of(other.name) == key_of(name) then util.fail("Another chest is already called '" .. name .. "'") end
     end
   end
   if opts.instead then

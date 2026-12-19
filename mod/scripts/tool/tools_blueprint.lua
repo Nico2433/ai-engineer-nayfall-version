@@ -14,18 +14,20 @@ tools.blueprint = function(rec, args)
   local action = args.action or (next(args) ~= nil and "build" or "list")
   if action ~= "list" and action ~= "build" then util.fail("action must be list or build") end
   if args.x ~= nil or args.y ~= nil then number_arg(args, "x"); number_arg(args, "y") end
-  local entries, left_out, cut = source.entries(rec)
+  local entries, view, note, cut = source.entries(rec)
+  local listed = rec.blueprint_view
+  rec.blueprint_view = view
   if action == "list" then
     local rows = {}
     for i = 1, math.min(#entries, ROWS) do rows[i] = source.row(entries[i]) end
     return {blueprints = rows, total = #entries,
       more = #entries > ROWS and (#entries - ROWS .. " more not shown: name one to build it") or nil,
-      libraries_not_shared = left_out > 0 and (left_out .. " other players' libraries are not shared with you: only your owner's and those of players allowed to use you are read") or nil,
+      reading = view, libraries = note,
       cut = cut and "the list was cut" or nil,
-      hint = #entries == 0 and "none held, none in the chests you may use, none in the game's library or your owner's: ask your owner to hand you one or put it in a chest you may use"
+      hint = #entries == 0 and "none held, none in the chests you may use, none in the libraries I read: ask for one to be handed to me or put in a chest I may use"
         or "build with name (or pick: its n)"}
   end
-  local entry = source.choose(rec, entries, args)
+  local entry = source.choose(rec, entries, args, listed, view)
   local x, y = tonumber(args.x), tonumber(args.y)
   local at = args.x ~= nil and {x = x, y = y} or nil
   local used

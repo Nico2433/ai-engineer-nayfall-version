@@ -1,7 +1,7 @@
 -- Where the engineer's blueprints come from, read only (nothing here writes or deletes a record, takes an item out of a chest or
 -- changes a blueprint): the items it holds (what it was given or picked up included), the items in the chests it may use
--- (`jobs.allowed_chests`), the game's shared library (`game.blueprints`, the "game blueprints" tab) and the libraries of its owner
--- and of the players allowed to use it (`util.may_use`; the owner's decision: no other player's). Books are walked into, item or
+-- (`jobs.allowed_chests`), the game's shared library (`game.blueprints`, the "game blueprints" tab) and the library of the one who is
+-- asking (`libraries`; the owner's decision 2026-12-19: a person doesn't know another's blueprints). Books are walked into, item or
 -- record, to the blueprints inside. The tool `blueprint` (tools_blueprint.lua) lists and picks from this; blueprint_place.lua
 -- places what was picked.
 --
@@ -12,6 +12,7 @@ local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
+local jobs_policy = require("scripts.job.jobs_policy")
 
 local M = {}
 
@@ -74,26 +75,28 @@ local function stacks(inv, from, list)
   end
 end
 
--- The libraries the engineer may read: the game's shared one, then those of its owner and of each player allowed to use it, by player
--- index. `players` (default every player of the save, connected or not). Returns the list {from, records} and how many other
--- players' libraries were left out.
-function M.libraries(rec, players)
+-- The libraries it reads: the game's shared one and the library of ONE player, the one who is asking (a guest's message: theirs, never the
+-- owner's; the owner's message, or nobody's: the owner's), since a person doesn't know what is in another's library. Who is asking is
+-- jobs_policy.asking; `who` ({player, state}) replaces it (tests). When it isn't certain any more (a guest spoke and it lapsed: 3 minutes, left)
+-- no personal library is read and `note` says so. Returns the list {from, records}, the `view` (a key for "which libraries": the numbers of
+-- a list mean entries of those) and the note.
+function M.libraries(rec, who)
+  local player, state
+  if who then player, state = who.player, who.state else player, state = jobs_policy.asking(rec) end
   local out = {{from = "the game's shared library", records = game.blueprints}}
-  local left_out = 0
-  local all = players
-  if not all then
-    all = {}
-    for _, p in pairs(game.players) do all[#all + 1] = p end
-    table.sort(all, function(a, b) return a.index < b.index end)
+  local note
+  if player then
+    local mine = player.index == rec.owner
+    out[#out + 1] = {from = (mine and "your owner's" or (player.name .. "'s")) .. " library", records = player.blueprints}
+  elseif state == "lapsed" then
+    note = "I don't know whose library to read: the person who asked is no longer here (or asked a while ago). Only the game's shared library is read; ask them to speak to me again"
+  else
+    note = "your owner isn't in the game: only the game's shared library is read"
   end
-  for _, p in ipairs(all) do
-    if p.index == rec.owner or util.may_use(rec, p) then
-      out[#out + 1] = {from = (p.index == rec.owner and "your owner's" or (p.name .. "'s")) .. " library", records = p.blueprints}
-    else
-      left_out = left_out + 1
-    end
-  end
-  return out, left_out
+  local froms = {}
+  for _, lib in ipairs(out) do froms[#froms + 1] = lib.from end
+  local view = table.concat(froms, " and ") .. (state == "lapsed" and " only" or "")
+  return out, view, note
 end
 
 -- The chests it may use (jobs.allowed_chests: those in its memory, a pinged place), nearest first, with the blueprint-ish stacks of
@@ -107,21 +110,21 @@ local function chest_inventories(rec)
   return out
 end
 
--- Everything the engineer can build from or has been asked about, numbered `n` in the order held, chests, shelves. Returns the list,
--- how many libraries were left out, and whether the list was cut at WALK_MAX.
-function M.entries(rec, players)
+-- Everything the engineer can build from or has been asked about, numbered `n` in the order held, chests, shelves. Returns the list, the
+-- view of libraries it came from (`libraries`), the note about them, and whether the list was cut at WALK_MAX.
+function M.entries(rec, who)
   local list = {}
   stacks(rec.entity.get_main_inventory(), "held", list)
   for _, c in ipairs(chest_inventories(rec)) do
     stacks(c.inv, "in the chest at " .. geometry.short_text(c.chest.position), list)
   end
-  local libraries, left_out = M.libraries(rec, players)
+  local libraries, view, note = M.libraries(rec, who)
   for _, lib in ipairs(libraries) do
     local records = lib.records or {}
     for _, i in ipairs(sorted.keys(records)) do walk(records[i], lib.from, {}, list, 1) end
   end
   for i, entry in ipairs(list) do entry.n = i end
-  return list, left_out, #list >= WALK_MAX
+  return list, view, note, #list >= WALK_MAX
 end
 
 -- The words a name is matched on: lowercase, spaces and underscores read alike.
@@ -172,11 +175,25 @@ local function line(e)
 end
 
 -- The blueprint to build for the tool's `name` / `pick`, or no argument: the one held, else the only one there is. Fails saying why not:
--- none found, a planner, a preview, an empty one, or several (the candidates, numbered: call again with `pick`).
-function M.choose(rec, entries, args)
+-- none found, a planner, a preview, an empty one, or several (the candidates, numbered: call again with `pick`). `listed` and `view`: the
+-- libraries of the last list and of now.
+function M.choose(rec, entries, args, listed, view)
+  -- (`pick` numbers entries of the list that was shown: if the libraries read are not the ones that list came from, they may be others.)
+  if args.pick ~= nil and listed and view and listed ~= view then
+    util.fail("The list you picked from was made from other libraries than the ones I read now (" .. view .. " instead of " .. listed ..
+      "), so number " .. args.pick .. " may be another blueprint: call blueprint (action list) again")
+  end
   local found
   if args.name ~= nil or args.pick ~= nil then
     found = match(entries, args.name, args.pick)
+    -- (`pick` is a place in a list made again on every call: with a name too, the entry must still be that one.)
+    if args.pick ~= nil and args.name ~= nil and #found == 1 then
+      local want = plain(args.name)
+      local e = found[1]
+      if not (plain(e.name) == want or plain(table.concat(e.path, " ") .. " " .. e.name):find(want, 1, true)) then
+        util.fail("Number " .. args.pick .. " is now '" .. e.name .. "', not '" .. args.name .. "' (the list changed): call blueprint (action list) again")
+      end
+    end
     if #found == 0 then
       util.fail("No blueprint " .. (args.pick and ("number " .. args.pick) or ("named '" .. tostring(args.name) .. "'")) ..
         " among those you hold, in the chests you may use and in the libraries you may read. Call blueprint (action list) to see what there is")
