@@ -8,6 +8,8 @@ local arms = require("scripts.combat.arms")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
+local clear_edge = require("scripts.combat.clear_edge")
+local standoff = clear_edge.standoff
 local LINK = clear_scan.LINK
 local MARGIN = clear_scan.MARGIN
 local TURRET_CAP = clear_scan.TURRET_CAP
@@ -130,10 +132,6 @@ local function turret_plan(rec, group)
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
     seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
 end
--- How far a vehicle stays from what it shoots at with this gun: well inside its range, past a worm's reach where the gun allows.
-local function standoff(range, reach, min)
-  return math.max(math.min(math.max(range * 0.8, reach + 2), range - 2), (min or 0) + 3, 8)
-end
 -- What of the gun's ammo kinds the vehicle still has (its trunk, the pack, what is in the slot) and why some can't be used here:
 -- {name, n, why}, `why` nil for one that can. A blast that reaches something of ours, or is wider than the distance it would fight
 -- from allows, or an enemy that resists it (when the group is known).
@@ -189,6 +187,11 @@ local function vehicle_gun(rec, group, v, fighting)
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
+      if seconds then
+        -- (It works the group from the outside in: only the spawners' units and the worms that cover the worst edge position reach it.)
+        local _, edge = fight(foes(e, clear_edge.worst_edge(group, ap.range, ap.min_range)), slot.name, rate, mult, threat.resistances(v.prototype))
+        incoming = edge or incoming
+      end
       if not seconds then why = incoming .. " resists " .. slot.name
       elseif not fighting and incoming * seconds / 2 > v.health * 0.6 then why = "the group would wreck the " .. v.name .. " with " .. slot.name
       elseif seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot)) then

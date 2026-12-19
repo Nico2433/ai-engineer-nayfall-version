@@ -237,7 +237,17 @@ local function turret_turns(v)
   return ok and speed ~= nil and speed > 0
 end
 
--- One tick of it. `m` keeps the state between ticks: give it a table of the job's own.
+-- How many of the zones ({x, y, r}: a worm's reach, the room a spawner keeps) hold `p`.
+local function zone_hits(zones, p)
+  local n = 0
+  for _, z in ipairs(zones or {}) do
+    if (p.x - z.x) ^ 2 + (p.y - z.y) ^ 2 < z.r * z.r then n = n + 1 end
+  end
+  return n
+end
+
+-- One tick of it. `m` keeps the state between ticks: give it a table of the job's own (`m.post`: where a spidertron goes instead of
+-- round the target; `m.avoid`: zones a car or tank steers clear of while it circles).
 function M.orbit(rec, m, v, center, radius, away)
   local e = rec.entity
   local p = v.position
@@ -251,7 +261,8 @@ function M.orbit(rec, m, v, center, radius, away)
       if m.slow > 3 then m.side, m.slow = -m.side, 0 end
       local angle = math.atan2(dy, dx) + (away and 0 or m.side * 0.7)
       local r = away and math.max(d, radius) + 10 or radius
-      v.autopilot_destination = {x = center.x + math.cos(angle) * r, y = center.y + math.sin(angle) * r}
+      -- (A `m.post` set by the job: a spot it chose round the outside of a group, not the circle through the middle of it.)
+      v.autopilot_destination = (not away and m.post) or {x = center.x + math.cos(angle) * r, y = center.y + math.sin(angle) * r}
     end
     return
   end
@@ -291,6 +302,7 @@ function M.orbit(rec, m, v, center, radius, away)
       if not blocked(v, near) and not blocked(v, far) then
         local score = c.score
           - 0.8 * math.min(defense.h.burning(fires, near, 2.5) + defense.h.burning(fires, far, 2.5), 3)
+          - 1.5 * math.min(zone_hits(m.avoid, near) + zone_hits(m.avoid, far), 3)
         if not best_score or score > best_score then best, best_score = want + c.off, score end
         if lazy then break end
       end

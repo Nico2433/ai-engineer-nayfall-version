@@ -33,7 +33,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         if !want(name) {
             continue;
         }
-        let f = fight(server, &mut feed, "spidertron", &items, false, &[]).await?;
+        let f = fight(server, &mut feed, "spidertron", &items, false, &[], false).await?;
         check!(
             "defense/vehammo",
             f.left == 0.0,
@@ -65,6 +65,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("rocket", 5)],
             false,
             &[("explosive-rocket", 200)],
+            false,
         )
         .await?;
         check!(
@@ -81,6 +82,31 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             f.used("explosive-rocket")
         );
     }
+    for (name, vehicle, items) in [
+        ("wide-spider", "spidertron", vec![("rocket", 200)]),
+        ("wide-tank", "tank", vec![("cannon-shell", 250)]),
+    ] {
+        if want(name) {
+            let f = fight(server, &mut feed, vehicle, &items, false, &[], true).await?;
+            check!(
+                "defense/vehammo",
+                f.left == 0.0,
+                "{name}: the wide nest falls ({} left): {}",
+                f.left,
+                f.ended
+            );
+            // Worked from the outside in: (before: the spidertron came within 12.6 tiles of a worm or spawner, the tank spent 470-1010 of
+            // 3600-3900 ticks inside the group's hull and went down to 49-79% health).
+            check!(
+                "defense/vehammo",
+                f.hull_ticks <= 150.0 && f.low > 0.6 && (vehicle != "spidertron" || f.mind >= 20.0),
+                "{name}: it stays outside (closest {:.1}, {} ticks inside the hull, lowest health {:.0}%)",
+                f.mind,
+                f.hull_ticks,
+                f.low * 100.0
+            );
+        }
+    }
     if want("spider-unusable") {
         // Only explosive rockets, and a wall of ours beside the spidertron: nothing it may fire. It says what it holds and why not.
         let f = fight(
@@ -90,6 +116,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("explosive-rocket", 60)],
             true,
             &[],
+            false,
         )
         .await?;
         check!(
@@ -107,6 +134,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
             false,
             &[],
+            false,
         )
         .await?;
         check!(
@@ -132,6 +160,8 @@ struct Fight {
     refused: String,
     left: f64,
     low: f64,
+    mind: f64,
+    hull_ticks: f64,
     before: Value,
     after: Value,
 }
@@ -142,6 +172,11 @@ impl Fight {
         self.before[name].as_f64().unwrap_or(0.0) - self.after[name].as_f64().unwrap_or(0.0)
     }
 }
+
+const BIG: &str = "{{'biter-spawner',60,-8},{'biter-spawner',60,8},{'biter-spawner',68,0},{'spitter-spawner',52,0},{'medium-worm-turret',56,-12},{'medium-worm-turret',56,12},{'medium-worm-turret',72,6}}";
+/// Nine spawners and six medium worms over 45 tiles by 45.
+const WIDE: &str = "{{'biter-spawner',62,-18},{'biter-spawner',62,-6},{'biter-spawner',62,6},{'biter-spawner',62,18},{'biter-spawner',78,-12},{'biter-spawner',78,0},{'biter-spawner',78,12},{'spitter-spawner',94,-6},{'biter-spawner',94,6},\
+    {'medium-worm-turret',56,-22},{'medium-worm-turret',56,0},{'medium-worm-turret',56,22},{'medium-worm-turret',86,-20},{'medium-worm-turret',86,20},{'medium-worm-turret',100,0}}";
 
 /// What the engineer and its vehicle hold of each ammo: slots, trunk and pack.
 const HELD: &str = "local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] \
@@ -157,6 +192,7 @@ async fn fight(
     items: &[(&str, u32)],
     wall: bool,
     trunk: &[(&str, u32)],
+    wide: bool,
 ) -> R<Fight> {
     let give: String = items
         .iter()
@@ -172,10 +208,10 @@ async fn fight(
              game.forces.enemy.set_evolution_factor(0.4,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
              e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} e.insert{{name='coal',count=50}} for _,i in ipairs({{{give}}}) do e.insert{{name=i[1],count=i[2]}} end \
              s.create_entity{{name='{vehicle}',position={{4,6}},force='player'}} {wall} \
-             storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',60,-8}},{{'biter-spawner',60,8}},{{'biter-spawner',68,0}},{{'spitter-spawner',52,0}},\
-             {{'medium-worm-turret',56,-12}},{{'medium-worm-turret',56,12}},{{'medium-worm-turret',72,6}}}}) do \
+             storage.nest={{}} for _,n in ipairs({layout}) do \
              storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
              for i=1,12 do s.create_entity{{name=(i%2==0) and 'medium-biter' or 'small-biter',position={{58+i%4*3,-10+i*2}},force='enemy'}} end rcon.print(#storage.nest)",
+            layout = if wide { WIDE } else { BIG },
             wall = if wall { "s.create_entity{name='stone-wall',position={8,8},force='player'}" } else { "" }
         ))
         .await?;
@@ -185,11 +221,24 @@ async fn fight(
     let before = server.lua_json(HELD).await?;
     server
         .lua(
-            "storage.low=1 script.on_nth_tick(1,function() local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] if v and v.valid and v.get_driver() then storage.low=math.min(storage.low,v.health/v.max_health) end end) rcon.print(1)",
+            "storage.low=1 storage.mind=1e9 storage.hull_ticks=0 storage.fight_ticks=0 storage.hull=nil \
+             local function cross(o,a,b) return (a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x) end \
+             local function hull(pts) table.sort(pts,function(a,b) if a.x~=b.x then return a.x<b.x end return a.y<b.y end) local h={} \
+             for _,p in ipairs(pts) do while #h>=2 and cross(h[#h-1],h[#h],p)<=0 do h[#h]=nil end h[#h+1]=p end local t=#h+1 \
+             for i=#pts-1,1,-1 do local p=pts[i] while #h>=t and cross(h[#h-1],h[#h],p)<=0 do h[#h]=nil end h[#h+1]=p end h[#h]=nil return h end \
+             script.on_nth_tick(1,function() local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] if not (v and v.valid and v.get_driver()) then return end \
+             storage.low=math.min(storage.low,v.health/v.max_health) local p=v.position local pts={} local near=1e9 \
+             for _,t in ipairs(storage.nest) do if t.valid then pts[#pts+1]={x=t.position.x,y=t.position.y} local d=math.sqrt((t.position.x-p.x)^2+(t.position.y-p.y)^2) if d<near then near=d end end end \
+             if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 if near<storage.mind then storage.mind=near end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
+             if game.tick%30==0 or not storage.hull then storage.hull=#pts>=3 and hull(pts) or {} end local h=storage.hull local inside=#h>=3 \
+             for i=1,#h do local a,b=h[i],h[i%#h+1] if cross(a,b,p)<0 then inside=false break end end if inside then storage.hull_ticks=storage.hull_ticks+1 end end) rcon.print(1)",
         )
         .await?;
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
-    let started = feed.game.tool("clear", json!({"x": 62, "y": 0})).await?;
+    let started = feed
+        .game
+        .tool("clear", json!({"x": 75, "y": 0, "radius": 60}))
+        .await?;
     println!(
         "clear: ok {} {} {}",
         started.ok, started.error, started.result
@@ -227,7 +276,22 @@ async fn fight(
     )
     .await?;
     let low = num(server, "rcon.print(storage.low)").await?;
-    println!("left {left}, lowest vehicle health {low:.2}, held before {before}, after {after}");
+    let trace = server.lua("rcon.print(math.floor(storage.mind*10)/10 ..' '..storage.hull_ticks..' '..storage.fight_ticks)").await?;
+    if std::env::var("VA_TRACE").is_ok() {
+        println!(
+            "path: {}",
+            server
+                .lua("rcon.print(table.concat(storage.path or {},' | ')) storage.path=nil")
+                .await?
+        );
+    }
+    let nums: Vec<f64> = trace
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    println!(
+        "left {left}, lowest vehicle health {low:.2}, closest to a living nest or worm / ticks inside the hull / ticks fighting: {trace}, held before {before}, after {after}"
+    );
     Ok(Fight {
         ended,
         refused: if started.ok {
@@ -237,6 +301,8 @@ async fn fight(
         },
         left,
         low,
+        mind: nums.first().copied().unwrap_or(0.0),
+        hull_ticks: nums.get(1).copied().unwrap_or(0.0),
         before,
         after,
     })

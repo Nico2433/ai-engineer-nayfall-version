@@ -10,6 +10,7 @@ local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
+local clear_edge = require("scripts.combat.clear_edge")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
@@ -19,7 +20,7 @@ local describe_units = clear_estimate.describe_units
 local outmatched = clear_estimate.outmatched
 local retarget = clear_estimate.retarget
 local roamers = clear_estimate.roamers
-local standoff = clear_estimate.standoff
+local standoff = clear_edge.standoff
 local BASE_RADIUS = clear_scan.BASE_RADIUS
 local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
 local GROUP_TICKS = clear_scan.GROUP_TICKS
@@ -112,7 +113,29 @@ function stages.combat(rec, job)
       v.selected_gun_index = plan.gun
     end
   end
-  vehicle.orbit(rec, job.orbit, v, job.center or e.position, circle(plan, engaged))
+  -- From the outside in: the post is a spot on the outer side of the group, round from where it is (decided every 20 ticks from the
+  -- living group, nothing searched); pressed by biters or hurt it backs out for a little, then comes back.
+  local m = job.orbit
+  if engaged and game.tick >= (m.post_at or 0) then
+    m.post_at = game.tick + 20
+    local mark = job.mark
+    if not mark or game.tick - mark.tick > 120 then job.mark = {tick = game.tick, health = v.health}
+    elseif v.health < mark.health - v.max_health * 0.12 then
+      m.pressed_until, job.mark = game.tick + 150, {tick = game.tick, health = v.health}
+    end
+    local close = 0
+    for _, u in ipairs(job.scan and job.scan.list or {}) do
+      if u.valid and u.type == "unit" and util.distance(u.position, v.position) < 12 then close = close + 1 end
+    end
+    if close >= 3 then m.pressed_until = game.tick + 100 end
+    if v.type == "spider-vehicle" then
+      m.post, m.side = clear_edge.post(job.group, v.position, engaged, plan, m.side or 1, game.tick < (m.pressed_until or 0))
+    else
+      m.avoid = clear_edge.zones(job.group, engaged)
+    end
+  end
+  if not engaged then m.post, m.avoid = nil, nil end
+  vehicle.orbit(rec, m, v, job.center or e.position, circle(plan, engaged), v.type ~= "spider-vehicle" and game.tick < (m.pressed_until or 0))
   -- (Never its own blast on itself: nothing explosive at what is right by it, a spidertron's own aim off with it.)
   local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
   if v.type == "spider-vehicle" and (plan.blast or 0) > 0 and game.tick % 15 == 0 then
