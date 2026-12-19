@@ -167,6 +167,9 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             f.refused
         );
     }
+    if want("atomic-slot2") {
+        atomic_slot2(server, &mut feed).await?;
+    }
     if want("tank-home") {
         // The vehicle comes home with the engineer: after the clear, and after a retreat (its shells taken away a while into the fight).
         for (what, drain) in [("after the clear", false), ("after a retreat", true)] {
@@ -221,6 +224,73 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             f.used("explosive-cannon-shell")
         );
     }
+    Ok(())
+}
+
+/// The atomic rocket from the second gun slot, a submachine gun in the first and hostile units about (the owner's live case, where
+/// "the atomic rocket wasn't fired" four times): `AT_HACK=1` widens the blast like the siege case does, `AT_UNITS=0` leaves the units out.
+async fn atomic_slot2(server: &Server, feed: &mut Feed) -> R<()> {
+    let units = crate::suites::util::env_num("AT_UNITS", 1.0) > 0.0;
+    let near = crate::suites::util::env_num("AT_NEAR", 1.0) > 0.0;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{{name='submachine-gun'}} g[2].set_stack{{name='rocket-launcher'}} \
+             e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='piercing-rounds-magazine',count=50}} e.insert{{name='atomic-bomb',count=2}} e.character_running_speed_modifier=2 \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor'}} local q=e.get_inventory(defines.inventory.character_armor)[1].grid \
+             for i=1,4 do q.put{{name='exoskeleton-equipment'}} end for i=1,3 do q.put{{name='battery-equipment'}} end for _,x in ipairs(q.equipment) do x.energy=x.max_energy end \
+             storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',150,0}},{{'biter-spawner',156,6}},{{'biter-spawner',146,-7}},{{'biter-spawner',158,-4}},{{'medium-worm-turret',152,3}}}}) do \
+               storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
+             if {units} then for i=1,10 do local u=s.create_entity{{name='medium-biter',position={{120+(i%4)*3,-20+(i%3)*4}},force='enemy'}} u.disabled_by_script=true end end \
+             if {near} then for i=1,3 do local u=s.create_entity{{name='medium-biter',position={{93+i*2,-3+i*3}},force='enemy'}} u.disabled_by_script=true end end rcon.print(#storage.nest)"
+        ))
+        .await?;
+    // (The standing kit on, as in the live game: its gun choice runs beside the job.)
+    set_kit(server, true).await?;
+    if std::env::var("AT_HACK").is_ok() {
+        modl(
+            server,
+            "mod('threat').ammo('atomic-bomb').own=70 rcon.print(1)",
+        )
+        .await?;
+    }
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    println!(
+        "atomic-slot2 started: ok {} {} {}",
+        started.ok, started.error, started.result
+    );
+    if !started.ok {
+        return Ok(());
+    }
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let _ = feed
+        .until(server, "the atomic clear", 300.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let out = if feed.count("job_failed") > failed {
+        feed.of("job_failed").last().map(|e| e["data"].clone())
+    } else {
+        feed.of("job_done").last().map(|e| e["data"].clone())
+    };
+    println!("atomic-slot2 ended: {out:?}");
+    check!(
+        "defense/vehammo",
+        out.as_ref()
+            .is_some_and(|o| o["result"]["atomic"]["used"] == json!(true)),
+        "the atomic rocket from the second gun slot, the kit on and hostile units close, is fired: {out:?}"
+    );
+    println!(
+        "atomic-slot2 state: {}",
+        server
+            .lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local a=e.get_inventory(defines.inventory.character_ammo) local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end \
+                  rcon.print('nests left '..n..' pos '..math.floor(e.position.x)..','..math.floor(e.position.y)..' gun '..e.selected_gun_index..' ammo2 '..(a[2].valid_for_read and (a[2].name..a[2].count) or 'none')..' pack atomic '..e.get_item_count('atomic-bomb'))")
+            .await?
+    );
     Ok(())
 }
 

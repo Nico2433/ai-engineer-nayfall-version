@@ -24,6 +24,8 @@ end
 
 function M.defend(rec)
   local e = rec.entity
+  -- A job that holds the gun in hand and the trigger (the atomic rocket waiting to leave the launcher) is not switched away from.
+  if rec.job and rec.job.hold_gun then return end
   -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also
   -- targets by itself). Nothing for it to do with the character's own guns.
   local v = e.vehicle
