@@ -529,23 +529,27 @@ pub fn engineer_color(number: i64) -> Color32 {
     COLORS[(number - 1).rem_euclid(4) as usize]
 }
 
-/// One line of the log: its time dim, its engineer's `#n name (id n):` tag in that engineer's colour, then the line.
+/// One line of the log: its time dim, its engineer's `#n name (id n):` tag in that engineer's colour, then the line. One label, not three in a
+/// row: a long word with no space in it (a tool call's JSON) that doesn't fit beside the time would be drawn to the left of the panel.
 pub fn log_line(ui: &mut Ui, line: &str) {
     let p = crate::model::parts_of(line);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        if !p.stamp.is_empty() {
-            ui.label(RichText::new(p.stamp).monospace().small().color(DIM));
-        }
-        if let Some((number, _, _)) = p.engineer {
-            ui.label(
-                RichText::new(p.label)
-                    .monospace()
-                    .small()
-                    .strong()
-                    .color(engineer_color(number)),
-            );
-        }
-        ui.label(RichText::new(p.rest).monospace().small());
-    });
+    let mut job = egui::text::LayoutJob::default();
+    let mut add = |text: RichText| {
+        text.monospace().small().append_to(
+            &mut job,
+            ui.style(),
+            egui::FontSelection::Default,
+            egui::Align::Center,
+        );
+    };
+    if !p.stamp.is_empty() {
+        add(RichText::new(p.stamp).color(DIM));
+    }
+    if let Some((number, _, _)) = p.engineer {
+        add(RichText::new(p.label)
+            .strong()
+            .color(engineer_color(number)));
+    }
+    add(RichText::new(p.rest));
+    ui.add(egui::Label::new(job).wrap());
 }

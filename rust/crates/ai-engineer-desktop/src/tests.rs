@@ -531,6 +531,48 @@ fn a_log_line_is_taken_apart_into_its_time_its_engineers_tag_and_the_rest() {
     }
 }
 
+/// A tool call's JSON has no spaces: beside the time it must wrap inside the panel, never start to the left of it (a player's screenshot).
+#[test]
+fn a_long_log_line_stays_inside_its_panel() {
+    let steps = r#"{"action":"pick_up","x":217.5,"y":-453.5},"#.repeat(20);
+    for line in [
+        format!(r#"[17:10:12]   tool queue {{"action":"add","args":{{"steps":[{steps}"#),
+        format!("[17:10:12] #1 Nayfall's engineer (id 1):   tool queue {steps}"),
+        "x".repeat(900),
+    ] {
+        for width in [420.0_f32, 1200.0] {
+            let ctx = egui::Context::default();
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 900.0))),
+                ..Default::default()
+            };
+            let mut panel = Rect::NOTHING;
+            let out = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.indent("in", |ui| {
+                        panel = ui.max_rect();
+                        crate::widgets::log_line(ui, &line);
+                    });
+                });
+            });
+            let mut rows = 0;
+            for shape in &out.shapes {
+                if let egui::Shape::Text(t) = &shape.shape {
+                    for row in &t.galley.rows {
+                        let r = row.rect_without_leading_space().translate(t.pos.to_vec2());
+                        rows += 1;
+                        assert!(
+                            r.left() >= panel.left() - 1.0 && r.right() <= panel.right() + 1.0,
+                            "{r:?} leaves {panel:?} at width {width}"
+                        );
+                    }
+                }
+            }
+            assert!(rows >= 2, "the line wraps ({rows} rows at {width})");
+        }
+    }
+}
+
 #[test]
 fn the_log_selector_shows_everything_the_apps_own_lines_or_one_engineers() {
     use crate::model::LogFilter::*;

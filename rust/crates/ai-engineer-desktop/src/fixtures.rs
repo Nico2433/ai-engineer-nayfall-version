@@ -323,7 +323,17 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 password: "fixture".into(),
             });
         }
-        "logs" => ui.page = Page::Logs,
+        "logs" => {
+            ui.page = Page::Logs;
+            // (A tool call of a hundred steps: no space to wrap at.)
+            let steps = r#"{"action":"pick_up","x":217.5,"y":-453.5},"#.repeat(20);
+            for n in 1..=2 {
+                v.logs.push(format!(
+                    r#"[17:10:12]   tool queue {{"action":"add","args":{{"steps":[{steps}]}},"title":"Pick up the machines {n}/2"}}"#
+                ));
+                v.logs.push("[17:10:14]   first words after 23.5s".into());
+            }
+        }
         // Three engineers of one owner, one in each state, with their own lines and the app's in one log.
         "engineers" | "engineers-logs" | "engineers-models" => {
             use ai_engineer::events::{EngineerRow, EngineerState};

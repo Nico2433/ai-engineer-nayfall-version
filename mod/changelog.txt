@@ -16,6 +16,7 @@ Date: 19. 12. 2026
     - Fixed: arming at far chests with a vehicle, it walked all the way back before fitting it.
     - Fixed: the atomic rocket that was never fired (or fired at a lone biter); a crash when hunting loose biters; placing next to a built tile.
     - Windows: the tray's Quit, Show and Start/Stop always work; no more console windows while you play.
+    - Fixed: long lines of the app's log ran out of their panel.
     - The app says which address it waits for and when Factorio needs a restart; signed updates install themselves from this version on.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.78
