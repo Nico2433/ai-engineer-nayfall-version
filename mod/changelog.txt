@@ -12,6 +12,7 @@ Date: 19. 12. 2026
     - Clear: attacks on foot when it can win, and says why when it can't.
     - Frozen planets: knows what would freeze and where heat reaches (Aquilo and modded planets).
     - Local models: long conversations are summarized instead of forgotten; OpenCode gets the right context limit.
+    - OpenCode, Claude Code and Codex: when one stops answering, the log says so after a minute (and why, if it is known) and the engineer gives up after 4 minutes instead of 10.
     - Fixed: labs that run on heat or fuel no longer "need power".
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
