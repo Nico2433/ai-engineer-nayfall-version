@@ -133,7 +133,7 @@ function stages.combat(rec, job)
     if v.type == "spider-vehicle" then
       m.post, m.side = clear_edge.post(job.group, v.position, engaged, plan, m.side or 1, game.tick < (m.pressed_until or 0))
     else
-      m.avoid = clear_edge.zones(job.group, engaged, circle(plan, engaged))
+      m.avoid = clear_edge.zones(job.group, engaged)
     end
   end
   if not engaged then m.post, m.avoid = nil, nil end
