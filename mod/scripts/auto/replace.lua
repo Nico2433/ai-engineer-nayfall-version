@@ -2,6 +2,7 @@
 -- while the engineer is free it gets one (held, crafted or gathered), places it, and fills it with fuel, ammo and
 -- equipment from what it carries. What it can't get is said once and the order stays pending.
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local memory = require("scripts.crew.memory")
 local defense = require("scripts.combat.defense")
@@ -59,7 +60,8 @@ local function busy(rec)
   local e = rec.entity
   if rec.job or rec.starter or rec.held_order or e.crafting_queue_size > 0 then return true end
   if game.tick - ((storage.ai_turn or {})[rec.id] or -1000) < 180 then return true end
-  return e.surface.find_nearest_enemy{position = e.position, max_distance = ENEMY_NEAR, force = e.force} ~= nil
+  -- (Not the engine's find_nearest_enemy: under a one-way cease-fire it sees no one while they attack, tested.)
+  return #enemies.near(e.surface, e.force, e.position, ENEMY_NEAR) > 0
 end
 
 local function step(rec)

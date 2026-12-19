@@ -9,6 +9,7 @@
 -- fastest, so there the buffer is a chunk wider.
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
+local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local M = {}
 
@@ -91,7 +92,7 @@ local function measure(rec, home, last)
   -- Only nests on the revealed map (what a player could know of).
   local nests = {}
   local revealed = revealer(e.force, surface, home)
-  for _, nest in ipairs(surface.find_entities_filtered{type = "unit-spawner", force = "enemy", position = home, radius = NEST_RADIUS}) do
+  for _, nest in ipairs(enemies.near(surface, e.force, home, NEST_RADIUS, {"unit-spawner"})) do
     local cx, cy = chunk_of(nest.position)
     local k = cx .. "," .. cy
     if revealed(cx, cy) then nests[k] = nests[k] or {cx = cx, cy = cy, position = nest.position, key = k} end

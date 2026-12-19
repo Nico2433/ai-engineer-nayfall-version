@@ -269,4 +269,12 @@ function M.player_removed(index)
   end
 end
 
+-- An engineer removed: its lasting map tags come off the map and its records go.
+function M.release(rec)
+  for _, t in ipairs((storage.own_tags or {})[rec.id] or {}) do if t.valid then t.destroy() end end
+  for _, key in ipairs({"own_tags", "mark_ticks"}) do
+    if storage[key] then storage[key][rec.id] = nil end
+  end
+end
+
 return M

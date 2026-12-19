@@ -178,12 +178,12 @@ end
 -- After dying, the engineer comes back at the starting area (the force's spawn point) of the surface it
 -- died on, like a player, never next to the owner (who may be somewhere dangerous). With enemies about (a stomper walked the
 -- base and killed it again at once; a herd at the spawn killed it twenty times in two minutes), a spot really out of their reach NOW:
--- every hostile unit, worm and nest within 250 tiles keeps its own reach (a unit's vision, a worm's range, `enemies.reach`) plus a
+-- every hostile unit, worm and nest within 160 tiles keeps its own reach (a unit's vision, a worm's range, `enemies.reach`) plus a
 -- margin. The spawn itself when it is clear, else the force's own turret with the most room, else the nearest ring round the spawn
 -- (30, 60, 100 tiles) with a point outside every reach, else the point with the most room. Returns the spot, why when it isn't the
 -- spawn, and its margin in tiles.
 local RESPAWN_MARGIN = 10
-local RESPAWN_SCAN = 250
+local RESPAWN_SCAN = 160 -- (the 100-tile ring plus the longest vanilla reach and margin)
 local RINGS = {30, 60, 100}
 function M.safe_respawn_spot(surface, force, spawn)
   local hostile = {}
