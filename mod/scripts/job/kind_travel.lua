@@ -27,23 +27,6 @@ local function platform_by_index(rec, index)
   end
 end
 
--- A temporary stop on the remembered ship's schedule at `location`, and what to put back. Returns the token.
-local function send_ship(p, location)
-  local schedule = p.get_schedule()
-  local token = {current = schedule.current, count = schedule.get_record_count()}
-  local index = schedule.add_record{station = location, temporary = true, wait_conditions = {{type = "time", ticks = 3600}}, index = {schedule_index = token.count + 1}}
-  schedule.go_to_station(index or token.count + 1)
-  token.added = index or token.count + 1
-  return token
-end
-local function restore_ship(p, token)
-  if not (token and p and p.valid) then return end
-  local schedule = p.get_schedule()
-  -- (A temporary record leaves by itself once visited: only what is still there is removed.)
-  if schedule.get_record_count() > token.count then schedule.remove_record({schedule_index = token.added}) end
-  if token.current and token.current <= schedule.get_record_count() then schedule.go_to_station(token.current) end
-end
-
 ---------------------------------------------------------------------------
 -- The pack: nothing but what is equipped goes up (the owner's rule, stricter than the engine's, which lets a character carry anything).
 
@@ -194,11 +177,14 @@ local kind_travel = {
     local t = ship.update(rec)
     if job.stage == "recall" then
       -- (Only for the ship named mine: a temporary stop above this planet.)
-      job.token = job.token or send_ship(carrier, e.surface.planet.name)
+      if carrier.paused and not rec.recall_token then
+        util.fail(carrier.name .. " is paused: I don't unpause a ship. Unpause it (or bring it above " .. e.surface.planet.name .. " yourself) and ask again")
+      end
+      rec.recall_token = rec.recall_token or ship.send(carrier, e.surface.planet.name)
       local at = carrier.space_location
       if at and at.name == e.surface.planet.name then
-        restore_ship(carrier, job.token)
-        job.token = nil
+        ship.restore(e.force, rec.recall_token)
+        rec.recall_token = nil
         job.stage = "store"
       elseif game.tick - job.started > WAIT_TELL and not job.told then
         job.told = true
@@ -278,7 +264,14 @@ local kind_travel = {
       if at and at.name == job.planet then
         job.stage = "descend"
       else
-        if job.fly and not job.token then job.token = send_ship(carrier, job.planet) end
+        if job.fly and not t.token and not job.sent then
+          -- (A paused ship isn't unpaused: it is the owner's.)
+          if carrier.paused then
+            util.fail(carrier.name .. " is paused: I don't unpause a ship. Unpause it (or let it fly by its own schedule) and ask again")
+          end
+          t.token = ship.send(carrier, job.planet)
+          job.sent = true
+        end
         if game.tick - job.started > WAIT_TELL and not job.told then
           job.told = true
           util.emit(rec.id, "travel_waiting", {job = job.describe, note = carrier.name .. " is " .. ship.where(carrier) ..
@@ -314,8 +307,8 @@ local kind_travel = {
         if game.tick - job.hatch > HATCH_WAIT then util.fail(why) end
         return nil
       end
-      restore_ship(carrier, job.token)
-      job.token = nil
+      ship.restore(e.force, t.token)
+      t.token = nil
       job.landing = landing and "the cargo landing pad" or "the spawn"
       job.stage = "pod_down"
       job.describe = "riding the pod down to " .. job.planet

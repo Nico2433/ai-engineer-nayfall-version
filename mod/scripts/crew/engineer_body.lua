@@ -225,6 +225,11 @@ end
 
 function M.respawn(player, rec)
   local surface = rec.died_on and game.surfaces[rec.died_on] or game.surfaces.nauvis or player.surface
+  -- (A death on a platform - a ship's hostile eggs - brings it back on the planet the ship orbits, else nauvis: a platform has no spawn.)
+  if surface and surface.platform then
+    local at = surface.platform.space_location
+    surface = at and game.surfaces[at.name] or game.surfaces.nauvis or player.surface
+  end
   local spawn = player.force.get_spawn_position(surface)
   local at, why = M.safe_respawn_spot(surface, player.force, spawn)
   local out = embody(rec, new_body(surface, player.force, at, player.color))

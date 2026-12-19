@@ -17,7 +17,15 @@ facts are what the feature stands on.
 | Platform deleted with it aboard | The character becomes invalid (`rec.entity.valid` false): handled as a death by the ship (`ship.lost`). |
 | Save and load in the hub | Still in the hub afterwards (test `travel`). |
 
-Not proven: a ship under way (flying) with the engineer aboard; `fly` (the temporary schedule stop) in a real flight; mods' platforms.
+Proven later (test `travel-flight`): a ship that really flies (a minimal platform, a thruster fed by script, hub and thruster made unbreakable and asteroid chunks
+cleared by script because nothing defends it; Nauvis to Vulcanus takes about 8000 ticks) with engineers aboard; **a hub holds several passengers** (three
+characters at once); the game itself makes a planet's surface when the ship arrives there (nothing of ours is needed first); `fly` stopped halfway, the ship's own
+schedule, and `fly` the other way with two engineers leaving at once while the owner edits the schedule: our temporary stop goes, his edit stays; a paused ship is not
+unpaused (it says so); qualities and a spoilable (spoilage kept) go into the chest; the wiki agrees with the owner's rules (a character takes only its worn armor and guns, a
+deleted ship returns the player to the planet it came from). A fresh platform starts paused. Characters inside a hub are not found by `find_entities_filtered`.
+
+Not proven: mods' platforms; a player aboard the same ship (no player in the harness); multiplayer ("travel with Nico"); death rules for players on another planet (the docs
+are silent: the engineer comes back on the planet it died on, with a pistol and two magazines).
 
 Where it lives: `crew/ship.lua` (platforms, silo, `rec.travel`, per-surface build-order state, `leave_hub`, `lost`), `job/kind_travel.lua` (the job),
 `crew/memory.lua` (`ship`, the index grouped by surface), `core/where.lua` (`aboard`), the gates in `tool/tools.lua`, autopilot, tasks, corpse, chart
