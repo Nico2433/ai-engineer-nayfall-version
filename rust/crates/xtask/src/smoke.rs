@@ -8,6 +8,12 @@
 //! the test owner, a message is sent with test_message, and the reply, the terminal's `model` list and the in-game `/ai model` list
 //! are checked; then that config.json ended up secret-free and credentials.json is 0600.
 //!
+//! Then the pairing is lost and made again in the live session (0.2.79): the game releases the app (the mod's unpair as the owner),
+//! and `unpair` typed on the terminal does it too (only that app: a second app paired to another owner stays); each time the app
+//! stays up, says it is no longer paired and prints a new code by itself, the new code pairs again and the engineer is still
+//! there; with `SMOKE_FAKE_MODEL=1` a turn in flight at that moment (the fake model holds its request) is stopped (the app drops the
+//! connection). Before all that, an app whose game isn't up yet names the address it waits for.
+//!
 //! The local server is only sent requests, never started or reconfigured: `SMOKE_LOCAL_URL` (default http://127.0.0.1:8080). Its
 //! key: `SMOKE_LOCAL_KEY_FROM`, a config.json read only for `local.url`/`local.apiKey` (default the owner's
 //! ~/.config/ai-engineer/config.json; "none" for a server without a key), used only when that `local.url` is exactly the URL
@@ -60,6 +66,19 @@ fn app_binary() -> PathBuf {
         })
 }
 
+/// What the fake model is asked to do and has seen: `slow` holds a `/v1/messages` request open (a turn in flight) until it is
+/// switched off; `started` counts such held requests, `aborted` those the app dropped before an answer.
+struct Fake {
+    slow: std::sync::atomic::AtomicBool,
+    started: std::sync::atomic::AtomicUsize,
+    aborted: std::sync::atomic::AtomicUsize,
+}
+static FAKE: Fake = Fake {
+    slow: std::sync::atomic::AtomicBool::new(false),
+    started: std::sync::atomic::AtomicUsize::new(0),
+    aborted: std::sync::atomic::AtomicUsize::new(0),
+};
+
 /// The fake model's one answer, as a Messages API event stream.
 fn fake_stream() -> String {
     let send = |data: Value| {
@@ -103,6 +122,23 @@ async fn fake_answer(mut s: TcpStream) -> Option<()> {
         got.extend_from_slice(&buf[..n]);
     }
     let target = head.split_whitespace().nth(1).unwrap_or("");
+    use std::sync::atomic::Ordering::SeqCst;
+    if target.starts_with("/v1/messages") && FAKE.slow.load(SeqCst) {
+        FAKE.started.fetch_add(1, SeqCst);
+        // Held open: an app that drops the connection (its turn was stopped) reads as end of stream.
+        for _ in 0..600 {
+            if !FAKE.slow.load(SeqCst) {
+                break;
+            }
+            match tokio::time::timeout(Duration::from_millis(100), s.read(&mut buf)).await {
+                Ok(Ok(0)) | Ok(Err(_)) => {
+                    FAKE.aborted.fetch_add(1, SeqCst);
+                    return None;
+                }
+                _ => {}
+            }
+        }
+    }
     let (status, kind, body) = match target.split('?').next().unwrap_or("") {
         "/v1/models" => (
             "200 OK",
@@ -140,6 +176,8 @@ struct Model {
     key: String,
     context: Value,
     model: String,
+    /// The fake model of this process (it can hold a turn open).
+    fake: bool,
 }
 
 async fn find_model() -> R<Model> {
@@ -167,6 +205,7 @@ async fn find_model() -> R<Model> {
         key: String::new(),
         context: json!(32768),
         model: String::new(),
+        fake,
     };
     // Whether the model part runs: the key file's server must be the one contacted (a key is never sent elsewhere).
     if key_from != "none" {
@@ -326,6 +365,97 @@ async fn body(server: &Server, bin: &Path, model: &Model, report: &mut Report) -
     result.and(closed)
 }
 
+/// Waits until `pattern` has been printed at least `n` times (the app's output is only ever read here, never shown).
+async fn seen_count(
+    pattern: &str,
+    n: usize,
+    what: &str,
+    seconds: f64,
+    server: &Server,
+    output: &Arc<Mutex<Vec<u8>>>,
+    app: &Arc<crate::cleanup::Owned>,
+) -> R<()> {
+    let re = Regex::new(pattern).map_err(|e| e.to_string())?;
+    server
+        .until_every(what, seconds, Duration::from_millis(250), async || {
+            if re
+                .find_iter(&String::from_utf8_lossy(&output.lock().unwrap()))
+                .count()
+                >= n
+            {
+                return Ok(Some(()));
+            }
+            if app.has_exited() {
+                return Err("the app exited".into());
+            }
+            Ok(None)
+        })
+        .await
+}
+
+/// Writes `config` as the app's config.json in `home` and starts the real app under a pseudo-terminal, with its own environment:
+/// no inherited app or provider variables (keys, tokens, headers, base URLs), the temporary home, no keyring. Gives the app, its
+/// terminal input and its output (kept in memory only).
+async fn launch(
+    bin: &Path,
+    home: &Path,
+    config: &Value,
+    cleanup: &Cleanup,
+) -> R<(
+    Arc<crate::cleanup::Owned>,
+    tokio::process::ChildStdin,
+    Arc<Mutex<Vec<u8>>>,
+)> {
+    let config_path = home.join("config.json");
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
+    file.open(&config_path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
+        .map_err(|e| e.to_string())?;
+
+    // The app's own environment: no inherited app or provider variables (keys, tokens, headers, base URLs), the temporary home,
+    // no keyring.
+    let inherited = std::env::vars_os().filter(|(k, _)| {
+        let k = k.to_string_lossy();
+        !["AI_ENGINEER_", "ANTHROPIC_", "OPENAI_", "LLAMA_", "OLLAMA_"]
+            .iter()
+            .any(|p| k.starts_with(p))
+    });
+    let quoted = format!("'{}'", bin.to_string_lossy().replace('\'', r"'\''"));
+    let mut command = tokio::process::Command::new("script");
+    command
+        .args(["-qfec", &quoted, "/dev/null"])
+        .env_clear()
+        .envs(inherited)
+        .env("AI_ENGINEER_HOME", home)
+        .env("AI_ENGINEER_NO_KEYRING", "1")
+        .current_dir(root())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let output: Arc<Mutex<Vec<u8>>> = Arc::default();
+    let stdin = child.stdin.take().ok_or("no stdin")?;
+    collect(
+        child.stdout.take().ok_or("no stdout")?,
+        output.clone(),
+        cleanup,
+    );
+    collect(
+        child.stderr.take().ok_or("no stderr")?,
+        output.clone(),
+        cleanup,
+    );
+    let app = cleanup.adopt(child).ok_or("the app exited")?;
+    Ok((app, stdin, output))
+}
+
 async fn checks(
     server: &Server,
     bin: &Path,
@@ -360,52 +490,58 @@ async fn checks(
         "appId": app_id,
     });
     let config_path = home.join("config.json");
-    let mut file = std::fs::OpenOptions::new();
-    file.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
-    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
-    file.open(&config_path)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
-        .map_err(|e| e.to_string())?;
 
-    // The app's own environment: no inherited app or provider variables (keys, tokens, headers, base URLs), the temporary home,
-    // no keyring.
-    let inherited = std::env::vars_os().filter(|(k, _)| {
-        let k = k.to_string_lossy();
-        !["AI_ENGINEER_", "ANTHROPIC_", "OPENAI_", "LLAMA_", "OLLAMA_"]
-            .iter()
-            .any(|p| k.starts_with(p))
-    });
-    let quoted = format!("'{}'", bin.to_string_lossy().replace('\'', r"'\''"));
-    let mut command = tokio::process::Command::new("script");
-    command
-        .args(["-qfec", &quoted, "/dev/null"])
-        .env_clear()
-        .envs(inherited)
-        .env("AI_ENGINEER_HOME", home)
-        .env("AI_ENGINEER_NO_KEYRING", "1")
-        .current_dir(root())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    command.process_group(0);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
-    let output: Arc<Mutex<Vec<u8>>> = Arc::default();
-    let mut stdin = child.stdin.take().ok_or("no stdin")?;
-    collect(
-        child.stdout.take().ok_or("no stdout")?,
-        output.clone(),
-        cleanup,
-    );
-    collect(
-        child.stderr.take().ok_or("no stderr")?,
-        output.clone(),
-        cleanup,
-    );
-    let app = cleanup.adopt(child).ok_or("the app exited")?;
+    // An app whose game isn't up yet names the address it waits for (and the hint about config.ini). It runs alone: one copy of the
+    // app per computer, so it is ended (and its port given back) before the real one starts.
+    report.step = "the waiting line";
+    {
+        let dead = {
+            let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+            l.local_addr().map_err(|e| e.to_string())?.port()
+        };
+        let home2 = exclusive_dir(&std::env::temp_dir(), "aie-smoke")?;
+        let mut waiting = config.clone();
+        waiting["rcon"]["port"] = json!(dead);
+        waiting["appId"] = json!(format!("smoke-{}", uuid::Uuid::new_v4()));
+        let tried = async {
+            let (app2, _input, out2) = launch(bin, &home2, &waiting, cleanup).await?;
+            let re = Regex::new(&format!(
+                r"Waiting for Factorio at 127\.0\.0\.1:{dead}\b[\s\S]*restart Factorio"
+            ))
+            .map_err(|e| e.to_string())?;
+            server
+                .until_every(
+                    "the waiting line",
+                    30.0,
+                    Duration::from_millis(250),
+                    async || {
+                        if re.is_match(&String::from_utf8_lossy(&out2.lock().unwrap())) {
+                            return Ok(Some(()));
+                        }
+                        if app2.has_exited() {
+                            return Err("the app exited".into());
+                        }
+                        Ok(None)
+                    },
+                )
+                .await?;
+            app2.terminate(Duration::from_secs(5)).await?;
+            server
+                .until_every(
+                    "the app's port back",
+                    15.0,
+                    Duration::from_millis(250),
+                    async || Ok((!another_copy_running().await).then_some(())),
+                )
+                .await
+        }
+        .await;
+        let _ = std::fs::remove_dir_all(&home2);
+        tried?;
+        report.ok("the waiting app names host:port and says to restart Factorio after a config.ini change");
+    }
+
+    let (app, mut stdin, output) = launch(bin, home, &config, cleanup).await?;
 
     let seen = async |re: &str, what: &str, seconds: f64| -> R<()> {
         let re = Regex::new(re).map_err(|e| e.to_string())?;
@@ -479,6 +615,157 @@ async fn checks(
     )
     .await?;
     report.ok("`model` on the terminal: grouped, the active model listed: yes (marked active)");
+
+    // The pairing lost and made again in the live session.
+    let codes = || -> Vec<String> {
+        let re = Regex::new(r"/ai-pair (\d{6})").expect("a fixed pattern");
+        re.captures_iter(&String::from_utf8_lossy(&output.lock().unwrap()))
+            .map(|c| c[1].to_string())
+            .collect()
+    };
+    let count = |pattern: &str| -> usize {
+        Regex::new(pattern)
+            .map(|re| {
+                re.find_iter(&String::from_utf8_lossy(&output.lock().unwrap()))
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    let owned = async || -> R<String> {
+        // The engineers of the test owner (ids), as the mod holds them.
+        Ok(server
+            .mod_lua("local o = {} for id, r in pairs(storage.engineers) do if r.owner == 0 then o[#o + 1] = id end end table.sort(o) rcon.print(serpent.line(o, {comment = false}))")
+            .await?
+            .trim()
+            .to_string())
+    };
+    need(aie("test_player", json!({"index": 0, "name": "Owner"})).await?["ok"] == true)?;
+    need(
+        server
+            .raw("smoke-other", "test_pair", json!({"owner": 5}))
+            .await?["ok"]
+            == true,
+    )?;
+    let engineers = owned().await?;
+    need(engineers.contains('{') && engineers != "{}")?;
+    // (The app was paired as the test owner; what releases it, and what it does then, is the same each time.)
+    let mut released = async |report: &mut Report, step: &'static str, how: &str| -> R<()> {
+        report.step = step;
+        let (codes_before, gone_before, paired_before) =
+            (codes(), count("no longer paired"), count("Paired with"));
+        match how {
+            "game" => need(aie("test_unpair", json!({"as": 0})).await?["error"].is_null())?,
+            _ => stdin
+                .write_all(b"unpair\n")
+                .await
+                .map_err(|e| e.to_string())?,
+        }
+        seen_count(
+            "no longer paired",
+            gone_before + 1,
+            "the app says it is no longer paired",
+            20.0,
+            server,
+            &output,
+            &app,
+        )
+        .await?;
+        let fresh = server
+            .until_every(
+                "a new pairing code",
+                20.0,
+                Duration::from_millis(250),
+                async || {
+                    if app.has_exited() {
+                        return Err("the app exited".into());
+                    }
+                    let now = codes();
+                    Ok((now.len() > codes_before.len())
+                        .then(|| now.last().cloned())
+                        .flatten())
+                },
+            )
+            .await?;
+        need(Some(&fresh) != codes_before.last())?;
+        // The game forgot this app (and only this one); the engineers stay with their owner.
+        need(server.game(&app_id).hello().await?["paired"] != true)?;
+        need(server.game("smoke-other").hello().await?["paired"] == true)?;
+        need(owned().await? == engineers)?;
+        // The new code pairs again: the app finds out by itself.
+        need(aie("test_take_code", json!({"as": 0, "code": fresh})).await?["error"].is_null())?;
+        seen_count(
+            "Paired with",
+            paired_before + 1,
+            "paired again",
+            30.0,
+            server,
+            &output,
+            &app,
+        )
+        .await?;
+        need(owned().await? == engineers)?;
+        let roster = server.game(&app_id).roster().await?;
+        need(
+            roster["engineers"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty()),
+        )?;
+        Ok(())
+    };
+
+    // (1) The game releases it, with a turn in flight when the fake model can hold one open.
+    let held = model.fake;
+    let (started, aborted) = (
+        FAKE.started.load(std::sync::atomic::Ordering::SeqCst),
+        FAKE.aborted.load(std::sync::atomic::Ordering::SeqCst),
+    );
+    if held {
+        FAKE.slow.store(true, std::sync::atomic::Ordering::SeqCst);
+        need(aie("test_message", json!({"text": "Say hello slowly."})).await?["ok"] == true)?;
+        report.step = "a turn in flight";
+        server
+            .until_every(
+                "the turn's request",
+                30.0,
+                Duration::from_millis(250),
+                async || {
+                    Ok(
+                        (FAKE.started.load(std::sync::atomic::Ordering::SeqCst) > started)
+                            .then_some(()),
+                    )
+                },
+            )
+            .await?;
+    }
+    let first = released(report, "the game releases the app", "game").await;
+    FAKE.slow.store(false, std::sync::atomic::Ordering::SeqCst);
+    first?;
+    report.ok("the game released the app: it stayed up, said so, printed a new code, paired again with it, the engineer stayed (the other app untouched)");
+    if held {
+        report.step = "the turn in flight is stopped";
+        server
+            .until_every(
+                "the dropped request",
+                10.0,
+                Duration::from_millis(250),
+                async || {
+                    Ok(
+                        (FAKE.aborted.load(std::sync::atomic::Ordering::SeqCst) > aborted)
+                            .then_some(()),
+                    )
+                },
+            )
+            .await?;
+        report.ok("a turn in flight at the release was stopped (the app dropped its request)");
+    } else {
+        report
+            .results
+            .push("skipped: the turn in flight (needs SMOKE_FAKE_MODEL=1)".into());
+    }
+
+    // (2) `unpair` typed on the terminal does the same.
+    released(report, "unpair on the terminal", "terminal").await?;
+    report.ok("`unpair` typed on the terminal released this app only; a new code paired again");
 
     // A message, and the model's reply.
     if !model.model.is_empty() {

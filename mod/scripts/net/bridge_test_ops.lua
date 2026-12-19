@@ -195,6 +195,19 @@ ops.test_pair_code = function(req)
   return {code = code, error = err and plain_error(err) or nil}
 end
 
+-- Test-only: made-up player `as` typing `/ai-pair <code>` as M.pair does it, without the window and the first engineer (a made-up
+-- player has neither): the code is checked and consumed, the app is bound. Its error, if any.
+ops.test_take_code = function(req)
+  test_world("test_take_code")
+  local p = fake_player(req.as)
+  local code, err = link.pair_code(p, req.code, {p})
+  if not code then return {error = plain_error(err)} end
+  local pending = storage.pairing[code]
+  storage.pairing[code] = nil
+  bind(pending.app, p.index)
+  return {}
+end
+
 -- Test-only: made-up player `as` typing `/ai-unpair [name]`: what they were told, and its answer.
 ops.test_unpair = function(req)
   test_world("test_unpair")
