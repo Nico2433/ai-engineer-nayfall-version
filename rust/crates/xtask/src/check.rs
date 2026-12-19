@@ -60,7 +60,8 @@ fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBu
 }
 
 /// Rules the mod's layout and the harness rely on (no Factorio): no hand-written module lookups in the harness, unique file
-/// basenames under mod/scripts (the harness finds a module by its basename), none named like a folder there, and one `require` form.
+/// basenames under mod/scripts (the harness finds a module by its basename), none named like a folder there, one `require` form, and
+/// no merge markers in any tracked file.
 pub fn mod_rules() -> R<()> {
     println!("==> mod layout rules");
     let repo = root();
@@ -216,6 +217,16 @@ pub fn mod_rules() -> R<()> {
                     i + 1
                 ));
             }
+        }
+    }
+    // (e) no conflict markers of a half-done merge, in any tracked text file.
+    let tracked = std::process::Command::new("git")
+        .args(["grep", "-nIE", "^(<{7}|>{7}) "])
+        .current_dir(&repo)
+        .output();
+    if let Ok(out) = tracked {
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            bad.push(format!("merge marker left in {line}"));
         }
     }
     if !bad.is_empty() {
