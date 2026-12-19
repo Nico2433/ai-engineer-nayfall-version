@@ -37,12 +37,29 @@ pub fn kill_group(pid: u32, hard: bool) {
     #[cfg(windows)]
     {
         let _ = hard;
-        let _ = std::process::Command::new("taskkill")
+        let _ = background("taskkill")
             .args(["/pid", &pid.to_string(), "/T", "/F"])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status();
     }
+}
+
+/// CREATE_NO_WINDOW: a console program started by the window app (which has no console to share) opens none of its own.
+#[cfg(windows)]
+const NO_WINDOW: u32 = 0x0800_0000;
+
+/// A background program whose output the app reads or ignores: on Windows it never opens a console window. (Interactive
+/// ones, like a sign-in, are started with a plain `Command` on the person's console.)
+pub fn background(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(NO_WINDOW);
+    }
+    cmd
 }
 
 /// Kills every child still running and removes the private directories (also what the exit hooks do).
@@ -219,7 +236,7 @@ pub fn spawn_group(command: &str, args: &[String], o: &SpawnOptions) -> std::io:
     #[cfg(windows)]
     {
         // CREATE_SUSPENDED | CREATE_NO_WINDOW: it doesn't run a single instruction before it is in the job.
-        cmd.creation_flags(0x0000_0004 | 0x0800_0000);
+        cmd.creation_flags(0x0000_0004 | NO_WINDOW);
     }
     let mut child = cmd.spawn()?;
     let pid = child
