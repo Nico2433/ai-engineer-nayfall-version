@@ -10,6 +10,7 @@
 # env:  MEMORY_MAX=2G   memory cap of the build (systemd-run, when it exists)
 #       JOBS=2          cargo -j
 #       MINISIGN_KEY=   path of your minisign secret key: signs manifest-<target>.json (needs the `minisign` program)
+#       NO_LIMITS=1     build without the systemd-run scope / nice (CI)
 #       SKIP_BUILD=1    package what is already built in target/<target>/release (for re-runs)
 #
 # Output in DIR (default rust/dist):
@@ -44,7 +45,8 @@ VERSION="$(awk '/^\[workspace.package\]/{p=1;next} p&&/^version *=/{gsub(/[" ]/,
 
 # The same limits the repository asks of every local build: memory-capped, lowest priority, -j JOBS.
 limited() {
-  if command -v systemd-run >/dev/null 2>&1; then
+  if [ -n "${NO_LIMITS:-}" ]; then "$@"   # CI runners: no user systemd session, and nothing else shares the machine
+  elif command -v systemd-run >/dev/null 2>&1; then
     timeout 3600 systemd-run --user --scope -q -p MemoryMax="$MEMORY_MAX" -p MemorySwapMax=0 nice -n 19 ionice -c3 "$@"
   else
     timeout 3600 nice -n 19 "$@"

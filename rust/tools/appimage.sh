@@ -7,6 +7,8 @@
 # env:  SKIP_BUILD=1   use what is already built in rust/target/x86_64-unknown-linux-gnu/release
 #       MEMORY_MAX=2G  JOBS=2   (same limits as package.sh)
 #       APPIMAGETOOL=  path of appimagetool (default: the one on PATH)
+#       APPIMAGE_RUNTIME=  a pinned AppImage runtime file for appimagetool's --runtime-file (CI; default: appimagetool's own download)
+#       NO_LIMITS=1    no systemd-run scope / nice (CI)
 # Needs for the last step: appimagetool (https://github.com/AppImage/appimagetool, a single binary) and squashfs-tools
 # (mksquashfs). The AppImage runtime comes from your appimagetool, it is not fetched here.
 # Output in DIR (default rust/dist): AppDir-x86_64/ and, with appimagetool, AI-Engineer-<version>-x86_64.AppImage
@@ -31,7 +33,8 @@ MEMORY_MAX="${MEMORY_MAX:-2G}"; JOBS="${JOBS:-2}"
 "$RUST/tools/sync-version.sh" --check || exit 1   # one version for the mod and the app (docs/release.md)
 VERSION="$(awk '/^\[workspace.package\]/{p=1;next} p&&/^version *=/{gsub(/[" ]/,"",$3);print $3;exit}' "$RUST/Cargo.toml")"
 limited() {
-  if command -v systemd-run >/dev/null 2>&1; then
+  if [ -n "${NO_LIMITS:-}" ]; then "$@"   # CI runners: no user systemd session, and nothing else shares the machine
+  elif command -v systemd-run >/dev/null 2>&1; then
     timeout 3600 systemd-run --user --scope -q -p MemoryMax="$MEMORY_MAX" -p MemorySwapMax=0 nice -n 19 ionice -c3 "$@"
   else timeout 3600 nice -n 19 "$@"; fi
 }
@@ -79,7 +82,7 @@ TOOL="${APPIMAGETOOL:-$(command -v appimagetool || true)}"
 IMG="$OUT/AI-Engineer-$VERSION-x86_64.AppImage"
 if [ -n "$TOOL" ]; then
   rm -f "$IMG"
-  ARCH=x86_64 "$TOOL" "$A" "$IMG"
+  ARCH=x86_64 "$TOOL" ${APPIMAGE_RUNTIME:+--runtime-file "$APPIMAGE_RUNTIME"} "$A" "$IMG"
   echo "Built $IMG"
   # The app's self-update checks this signature (its trusted comment names the version) with the key built into it.
   rm -f "$IMG.minisig"
