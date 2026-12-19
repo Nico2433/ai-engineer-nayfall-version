@@ -79,6 +79,7 @@ pub const MODELS: u16 = 34510;
 pub const OUTPOSTS: u16 = 34600;
 pub const OUTPOSTS_2: u16 = 34620;
 pub const FLUID_LINES: u16 = 34640;
+pub const COLD: u16 = 34660;
 pub const PLANNER: u16 = 34660;
 pub const PLANNER_2: u16 = 34670;
 pub const PLANNER_3: u16 = 34671;

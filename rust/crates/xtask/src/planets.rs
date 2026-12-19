@@ -65,6 +65,33 @@ pub fn case(name: &str) -> Option<PlanetCase> {
             mods: &["any-planet-start", "fulgora-extended-1"],
             startup: aps("fulgora"),
         },
+        // The frozen planets of `test cold` (not in NAMES: `test planets` doesn't run them): Aquilo of Space Age itself, and the owner's
+        // installed mods whose planets set entities_require_heating (Nulla and Nexus, which don't, as a control).
+        "aquilo" => PlanetCase {
+            planet: "aquilo",
+            mods: &[],
+            startup: None,
+        },
+        "paracelsin" => PlanetCase {
+            planet: "paracelsin",
+            mods: &["Paracelsin"],
+            startup: None,
+        },
+        "frozeta" => PlanetCase {
+            planet: "frozeta",
+            mods: &["secretas"],
+            startup: None,
+        },
+        "nulla" => PlanetCase {
+            planet: "nulla",
+            mods: &["nulla"],
+            startup: None,
+        },
+        "nexus" => PlanetCase {
+            planet: "nexus",
+            mods: &["Nexus"],
+            startup: None,
+        },
         _ => return None,
     })
 }
@@ -80,6 +107,8 @@ pub fn options(name: &str, port: u16) -> R<StartOptions> {
         .ok_or_else(|| format!("No planet case {name}; there are {}", NAMES.join(", ")))?;
     let mut o = StartOptions::port(port);
     o.mods = c.mods.iter().map(|m| m.to_string()).collect();
+    // (Space Age itself, for the planets it adds without a mod: Aquilo.)
+    o.space_age = c.planet == "aquilo";
     if let Some((k, v)) = c.startup {
         o.startup.insert(k.into(), StartupValue::Text(v.into()));
     }

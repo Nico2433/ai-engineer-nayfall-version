@@ -178,13 +178,13 @@ local function feeder(surface, force, line, kit, L, fuel_ore, avoid, all)
       for _, d in ipairs(drills) do
         local area = {{d.position.x - 1, d.position.y - 1}, {d.position.x + 1, d.position.y + 1}}
         if surface.count_entities_filtered{area = area, type = "resource"} ~= surface.count_entities_filtered{area = area, name = line.fuel_resource}
-            or not util.can_build(surface, force, drill, d.position, d.dir) or not fluid_line.warm(surface, drill, d.position, d.dir) then
+            or not util.can_place_cold(surface, force, drill, d.position, d.dir) or not fluid_line.warm(surface, drill, d.position, d.dir) then
           ok = false
           if not all then break end
         end
       end
       for _, b in ipairs((ok or all) and belts or {}) do
-        if not util.can_build(surface, force, line.belt, b.position, b.dir) or not fluid_line.warm(surface, line.belt, b.position, b.dir) then
+        if not util.can_place_cold(surface, force, line.belt, b.position, b.dir) or not fluid_line.warm(surface, line.belt, b.position, b.dir) then
           ok = false
           if not all then break end
         end
@@ -227,14 +227,14 @@ local function fits(surface, force, line, kit, L, all)
     end
   end
   for _, d in ipairs(L.drills) do
-    if not util.can_build(surface, force, line.drill, d, L.drill_dir) then ok = false; if not all then return false end end
+    if not util.can_place_cold(surface, force, line.drill, d, L.drill_dir) then ok = false; if not all then return false end end
   end
   for _, p in ipairs(L.belts) do
-    if not util.can_build(surface, force, line.belt, p, L.belt_dir) then ok = false; if not all then return false end end
+    if not util.can_place_cold(surface, force, line.belt, p, L.belt_dir) then ok = false; if not all then return false end end
   end
   local cold = false
   for _, pt in ipairs(parts(line, kit, L)) do
-    if pt[1] ~= line.drill and pt[1] ~= line.belt and not util.can_build(surface, force, pt[1], pt[2], pt[3]) then
+    if pt[1] ~= line.drill and pt[1] ~= line.belt and not util.can_place_cold(surface, force, pt[1], pt[2], pt[3]) then
       ok = false
       if not all then return false end
     end

@@ -326,7 +326,7 @@ function P.init(M, shared)
       end
       local cold = false
       for _, pt in ipairs(L.parts) do
-        if not util.can_build(surface, force, pt[1], pt[2], pt[3]) then return nil, "blocked" end
+        if not util.can_place_cold(surface, force, pt[1], pt[2], pt[3]) then return nil, "blocked" end
         if not fluid_line.warm(surface, pt[1], pt[2], pt[3]) then cold = true end
       end
       if cold then return nil, "cold" end

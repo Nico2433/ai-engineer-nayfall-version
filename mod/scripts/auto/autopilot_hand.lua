@@ -310,7 +310,8 @@ function P.hand_spot(rec, name)
             and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then clear = false end
       end
       if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
-          and can_place(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
+          and util.can_place_cold(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
+        -- (A spot that doesn't stay warm is the fallback `first` below, not a refused one.)
         if not cold or M.site.stays_warm(e.surface, name, p, 0) then return p end
         first = first or p
       end

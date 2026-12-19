@@ -101,9 +101,11 @@ function M.tower_ok() return true end
 -- (site.lua sets warm_ok too: where machines freeze, a machine goes only where it stays warm, site.stays_warm.)
 function M.warm_ok() return true end
 -- `own_tower` (a unit number): a part of that tower's seed loop: its area allows it, and plants there are chopped too.
-function M.can_build(surface, force, name, p, dir, removable, adjacent, own_tower)
+-- `can_place_cold` is the spot check without warmth: a planner that tells "it freezes here" apart from "no room" (belt lines' NO_WARM_SITE,
+-- outposts, fluid lines, farms, the hand machines' fallback spot) asks it and checks warmth itself; `can_build` is it plus warmth, asked
+-- only once the spot is placeable (nearly nothing on a planet where nothing freezes).
+function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own_tower)
   if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
-  if not M.warm_ok(surface, name, p, dir) then return false end
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} then return true end
   local foot = geometry.footprint(prototypes.entity[name], p, dir)
@@ -119,6 +121,10 @@ function M.can_build(surface, force, name, p, dir, removable, adjacent, own_towe
     if not (other.unit_number and removable[other.unit_number]) then return false end
   end
   return true
+end
+
+function M.can_build(surface, force, name, p, dir, removable, adjacent, own_tower)
+  return M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own_tower) and M.warm_ok(surface, name, p, dir)
 end
 
 -- The one marker for a result of what the engineer's script did that a player's character can't do by an action (the API has no build

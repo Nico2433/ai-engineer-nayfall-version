@@ -645,7 +645,7 @@ function P.init(M, shared)
       for _, a in ipairs(avoid) do
         if best.x + 0.5 > a.left_top.x and best.x - 0.5 < a.right_bottom.x and best.y + 0.5 > a.left_top.y and best.y - 0.5 < a.right_bottom.y then blocked = true end
       end
-      if blocked or not util.can_build(surface, force, POLE, best, 0) or not fluid_line.warm(surface, POLE, best, 0) then
+      if blocked or not util.can_place_cold(surface, force, POLE, best, 0) or not fluid_line.warm(surface, POLE, best, 0) then
         bad[best.k] = true
       else
         chosen[#chosen + 1] = {x = best.x, y = best.y}

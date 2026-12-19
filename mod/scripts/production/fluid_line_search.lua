@@ -190,7 +190,7 @@ function P.init(M, shared)
       local e = G and G.can[k]
       if e == nil then
         S.eng = (S.eng or 0) + 1
-        e = util.can_build(ctx.surface, ctx.force, name, p, dir or 0) and true or false
+        e = util.can_place_cold(ctx.surface, ctx.force, name, p, dir or 0) and true or false
         if G then G.can[k] = e end
       end
       R.can[k] = e and not inside_any(p, S.o.avoid) or false

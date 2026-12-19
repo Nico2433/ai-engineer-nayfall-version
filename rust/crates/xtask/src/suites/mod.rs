@@ -6,6 +6,7 @@ use std::pin::Pin;
 pub mod autopilot;
 pub mod bus;
 pub mod bus_turned;
+pub mod cold;
 pub mod combat_dump;
 pub mod corpse;
 pub mod defense;
@@ -53,6 +54,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
     }
     registry! {
         "startup" => startup,
+        "cold" => cold,
         "engineer-ids" => engineer_ids,
         "game" => game,
         "game-agent" => game_agent,

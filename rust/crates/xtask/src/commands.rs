@@ -59,6 +59,10 @@ pub const SUITES: &[Suite] = &[
     ),
     s("planets", "planet mods in the mods folder; PLANET=a,b"),
     s(
+        "cold",
+        "frozen planets (Aquilo, Paracelsin, Frozeta): site.stays_warm against the engine's entity.frozen; PLANET=a,b, SECONDS, COST=1",
+    ),
+    s(
         "planet-goals",
         "planet mods; PLANET, ITEM, MINUTES, SPEED, RATE, IDLE, WALL",
     ),
@@ -103,7 +107,7 @@ mod tests {
 
     #[test]
     fn every_listed_suite_runs_and_names_are_unique() {
-        assert_eq!(SUITES.len(), 32);
+        assert_eq!(SUITES.len(), 33);
         for s in SUITES {
             assert!(crate::suites::ported(s.name).is_some(), "{}", s.name);
         }

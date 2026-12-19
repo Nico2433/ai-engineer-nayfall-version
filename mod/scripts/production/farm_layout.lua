@@ -114,13 +114,13 @@ function P.init(M, shared)
         local cp = {x = ip.x + v[1], y = ip.y + v[2]}
         local dir = inserter_dir(ins, v[1], v[2])
         -- (The chest past the inserter is a farm's output chest: allowed FARM_ADJACENT out, as placing it is.)
-        if util.can_build(surface, force, ins, ip, dir) and util.can_build(surface, force, chest, cp, 0, nil, site.FARM_ADJACENT)
+        if util.can_place_cold(surface, force, ins, ip, dir) and util.can_place_cold(surface, force, chest, cp, 0, nil, site.FARM_ADJACENT)
             and warm(surface, ins, ip, dir) and warm(surface, chest, cp, 0) then
           local pp
           for _, q in ipairs(pole and {k + 1, k - 1} or {}) do
             if not pp and q >= -1 and q <= 1 then
               local c = {x = t.x + v[1] * out + u[1] * q, y = t.y + v[2] * out + u[2] * q}
-              if util.can_build(surface, force, pole, c, 0) and warm(surface, pole, c, 0) then pp = c end
+              if util.can_place_cold(surface, force, pole, c, 0) and warm(surface, pole, c, 0) then pp = c end
             end
           end
           if not pole or pp then return {inserter = ip, dir = dir, chest = cp, pole = pp} end
