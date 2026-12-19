@@ -1,18 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.78
-Date: 18. 12. 2026
+Date: 19. 12. 2026
   Changes:
-    - What you tell an engineer (`/ai <message>` or the window) now also appears in the game chat as "you → engineer: message", to the same players that see its replies there.
-    - A job waiting at a furnace, assembler or drill-fed chest for N items (take with a count, own-stock takes) reads the expensive facts (blocked output, what it is making, whether a drill feeds it) every 10 ticks and at once when a craft finishes or the ready count changes, instead of every tick; enough ready and a stall are still checked every tick. Measured with a 30-plate take: 109 ms to 58 ms over 5760 ticks of waiting, the job ends on the same tick.
-    - Danger: `danger.assess`/`assess_route` look for the engineer's force's enemies (the `is_enemy` test clear uses), not the force named "enemy", so a mod's hostile natives make a spot risky or deadly too; vanilla answers are unchanged.
-    - Fixed: OpenCode failed every turn with "Invalid model reference: DeepSeekV4.1#low" when its model had been saved without a provider (a display name typed in setup or the console): the model is now always the exact `provider/model`; a bare name is looked up in `opencode models` (also in an older config, at start) or refused with a message, and an effort the model has no variant for is dropped once (logged) instead of failing the turn.
-    - App: OpenCode uses the API keys you saved in your own OpenCode: at each turn the app reads your OpenCode database read-only and lends the plain API-key credentials to the app's own OpenCode database (an app-saved key for the same provider wins; OAuth/sign-in credentials are never copied, those need one sign-in for the app; a locked database skips the copy for that turn). Your OpenCode's database is never written.
-    - App: OpenCode's free models work again through the app ("Free usage limit reached" on every turn): OpenCode's gateway refuses a request that offers none of its own tools, and the lock-down left only the game's; `read` is now offered but allowed only on a path that doesn't exist, so nothing can be read (a failed `read` call is ignored, a `read` that worked still stops the run).
-    - Internal (mod): helper copies that differed are one helper each with the behaviour chosen on purpose (`names.clean` for player-given names, `geometry.overlaps` half-open with an optional margin, `geometry.footprint`, `where.home_or_spawn`, one module for coordinate texts); production parts indented.
-    - Internal (app): one writer for files (atomic, owner-only on Linux and Windows), one place for paths, the old TypeScript-era leftovers and spike code removed; the test harness's big suites split by case family (defense, outposts, eval, planets/site), its helpers and ports in one place each; zip entry names that would escape are refused.
-    - App: credentials are `Secret` values that print as `<secret>` in any `{:?}`/`{}`; the app log scrubs bearer values and key shapes; credentials.json, the log and the conversation files are owner-only on Windows too (a protected DACL), and every file the app writes is replaced whole under an unpredictable temporary name.
-    - Fixed (app): a missing home folder is an error, not "." (config and credentials no longer land in the working folder); Windows asks USERPROFILE before HOME; AI_ENGINEER_HOME must be a full path to a real folder of the user's.
-    - Fixed (app): a config.ini that couldn't be written is reported (no "Done", the generated RCON password is not kept) and its backup is owner-only; an RCON server announcing a frame over 16 MiB or under 10 bytes is disconnected instead of buffered; a crashed mod installer no longer blocks the mods folder for ten minutes on Windows.
+    - Your /ai messages also show in the game chat.
+    - Windows: one AI-Engineer-<version>-windows.exe (window, or `cli <command>` for the console), no console window behind it; --help and --version work.
+    - OpenCode: free models work again; your saved OpenCode API keys are used; a model saved without its provider (e.g. "DeepSeekV4.1") is resolved or refused clearly.
+    - Security: keys never appear in logs or debug output; credentials and logs are private to your user on Windows too; safer config.ini edits.
+    - Fixed: Windows updates and running as administrator; danger checks now see modded enemy forces.
+    - Faster waiting at machines; internal clean-up of the mod and the app (shared helpers, smaller files).
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.77
 Date: 18. 12. 2026
