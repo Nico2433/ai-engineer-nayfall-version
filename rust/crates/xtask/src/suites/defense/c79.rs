@@ -1069,6 +1069,7 @@ async fn c79_ride(server: &Server, feed: &mut Feed) -> R<()> {
                  for _,i in ipairs({{{{'energy-shield-equipment',6}},{{'solar-panel-equipment',10}},{{'submachine-gun',1}},{{'firearm-magazine',100}}}}) do c.insert{{name=i[1],count=i[2]}} end \
                  mod('memory').designate(r, c, 'kit') \
                  local v=s.create_entity{{name='{vehicle}',position={{4,92}},force='player'}} if {fuel}>0 then v.insert{{name='coal',count={fuel}}} end \
+                 if '{vehicle}'=='spidertron' then local f=v.get_fuel_inventory() if f then for _,n in ipairs({{'coal','solid-fuel','rocket-fuel','nuclear-fuel','wood'}}) do if f.is_empty() then v.insert{{name=n,count=20}} end end end end \
                  storage.c79_v=v storage.c79_chest=c rcon.print(1)"
             ))
             .await?;

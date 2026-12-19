@@ -408,8 +408,9 @@ function M.fetch_plan(rec, more)
     end
     local okg, guns = pcall(function() return vehicle.prototype.indexed_guns end)
     for _, gun in ipairs(okg and guns or {}) do
+      -- (Ammo with no blast only: what an area one may do near the vehicle is fill_vehicle's to judge, from what is held.)
       local ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(gun.attack_parameters),
-        force = e.force, enemies = {}, e = e, at = vehicle.position, ignore = vehicle}
+        force = e.force, enemies = {}, e = e, at = vehicle.position, ignore = vehicle, filter = function(n) return threat.blast(n) == 0 end}
       -- (What its trunk holds counts as held: the guns are fed from it first.)
       local have = defense.held_for and defense.held_for(rec, vehicle, ammo) or e.get_item_count(ammo)
       if ammo and have < 20 then need(ammo, 20 - have) end
