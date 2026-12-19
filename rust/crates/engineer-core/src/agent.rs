@@ -2,7 +2,13 @@
 //! Anthropic's format, so the requests and the conversation file keep the bytes earlier versions wrote. Lengths use
 //! UTF-16 units (`wire::len`), as those files do.
 use crate::api::{ApiError, MessagesApi, Signal};
+use crate::compaction::{self, Compaction};
+pub use crate::compaction::{local_history, recent_turns};
 use crate::config::*;
+use crate::handoff::HANDOFF_ENTRIES;
+pub use crate::handoff::{
+    Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
+};
 use crate::prompt::*;
 use crate::tips::Tip;
 use crate::tools::Catalog;
@@ -19,7 +25,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 /// Compiles a regex written with JavaScript's ASCII `\b`, `\w`, `\d`.
-fn jsre(pattern: &str, ignore_case: bool) -> Regex {
+pub(crate) fn jsre(pattern: &str, ignore_case: bool) -> Regex {
     let p = pattern
         .replace("\\b", "(?-u:\\b)")
         .replace("\\w", "[A-Za-z0-9_]")
@@ -40,6 +46,7 @@ macro_rules! rx {
         &*R
     }};
 }
+pub(crate) use rx;
 
 /// What the agent reads of the settings: `provider` is "cli" for a coding CLI (never in config.json).
 #[derive(Clone, Debug, Default)]
@@ -103,6 +110,8 @@ pub trait Hooks {
     fn cost(&self, _dollars: f64) {}
     /// How long each response took, and how many tokens it wrote.
     fn timing(&self, _seconds: f64, _output_tokens: u64) {}
+    /// A line for the app's log (never the game's chat).
+    fn log(&self, _line: &str) {}
 }
 
 #[derive(Debug)]
@@ -147,39 +156,6 @@ pub fn format_of(provider: Option<&str>) -> Format {
     }
 }
 
-/// One line of a handed-off conversation: who asked what, what the engineer said, what got done.
-#[derive(Clone, Debug, PartialEq)]
-pub struct HandoffEntry {
-    /// "request" | "reply" | "done"
-    pub kind: String,
-    pub text: String,
-}
-
-impl HandoffEntry {
-    fn new(kind: &str, text: String) -> HandoffEntry {
-        HandoffEntry {
-            kind: kind.into(),
-            text,
-        }
-    }
-    fn to_value(&self) -> Value {
-        json!({"kind": self.kind, "text": self.text})
-    }
-}
-
-/// A player's message as the runner labelled it, and the index of the history message that carries it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Spoken {
-    pub at: usize,
-    pub text: String,
-}
-
-impl Spoken {
-    fn to_value(&self) -> Value {
-        json!({"at": self.at, "text": self.text})
-    }
-}
-
 /// What the runner knows a turn's input holds, from the game's own data.
 #[derive(Clone, Debug, Default)]
 pub struct TurnRecord {
@@ -216,13 +192,9 @@ const LOOKUPS: [&str; 9] = [
     "remind_me",
 ];
 pub const REPLY_EXCERPT: usize = 600;
-const ENTRY_CHARS: usize = 200;
-const HANDOFF_ENTRIES: usize = 60;
-const DONE_SHOWN: usize = 12;
 const HANDOFF_CHARS: i64 = 6000;
 const LOCAL_HANDOFF_CHARS: i64 = 4500;
 const MIN_HANDOFF_CHARS: i64 = 600;
-const CURRENT: &str = "[Current request: act on this]\n";
 
 pub const NUDGE: &str = "[App] You said what you'll do but called no tool, so nothing happened in the game. Call the tool for the first step now (one job), with at most one short sentence.";
 pub const CUT_NUDGE: &str = "[App] Your reasoning ran too long and was cut off. Decide in a few sentences and call one tool now.";
@@ -276,7 +248,7 @@ fn without_thinking(v: &Value) -> Value {
     }
 }
 
-fn message_tokens(message: &Value) -> i64 {
+pub(crate) fn message_tokens(message: &Value) -> i64 {
     tokens(&wire::stringify(&without_thinking(message)))
 }
 
@@ -288,11 +260,11 @@ pub fn blocks_of(message: &Value) -> Vec<Value> {
     }
 }
 
-fn is_user(m: &Value) -> bool {
+pub(crate) fn is_user(m: &Value) -> bool {
     m["role"] == "user"
 }
 
-fn text_of(b: &Value) -> Option<&str> {
+pub(crate) fn text_of(b: &Value) -> Option<&str> {
     (b["type"] == "text").then(|| b["text"].as_str()).flatten()
 }
 
@@ -793,131 +765,6 @@ fn steps_by_hand(input: &Value) -> bool {
     })
 }
 
-/// A turn starts with an input (owner message or events), never with tool results or a nudge.
-fn starts_turn(m: &Value) -> bool {
-    is_user(m)
-        && match &m["content"] {
-            Value::String(_) => true,
-            Value::Array(a) => a.iter().all(|b| {
-                b["type"] == "text" && !b["text"].as_str().unwrap_or("").starts_with("[App]")
-            }),
-            _ => false,
-        }
-}
-
-/// The newest whole turns that fit in `budget` tokens, and always the current turn.
-pub fn recent_turns(messages: &[Value], budget: i64) -> Vec<Value> {
-    let mut start = messages.len();
-    let mut used = 0;
-    for i in (0..messages.len()).rev() {
-        used += message_tokens(&messages[i]);
-        if used > budget && start < messages.len() {
-            break;
-        }
-        if starts_turn(&messages[i]) {
-            start = i;
-        }
-    }
-    messages[start..].to_vec()
-}
-
-fn owner_turn(m: &Value) -> bool {
-    starts_turn(m)
-        && blocks_of(m).iter().any(|b| {
-            text_of(b)
-                .is_some_and(|t| rx!(r"^\[(Your owner says|Player .+ says|Setting)\]").is_match(t))
-        })
-}
-
-/// The text of the newest talk-only reply (no tool call), cut to REPLY_EXCERPT characters.
-fn last_reply_excerpt(messages: &[Value]) -> Option<String> {
-    for m in messages.iter().rev() {
-        if m["role"] != "assistant" {
-            continue;
-        }
-        let blocks = blocks_of(m);
-        if blocks.iter().any(|b| b["type"] == "tool_use") {
-            continue;
-        }
-        let said = blocks
-            .iter()
-            .map(|b| text_of(b).unwrap_or(""))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let said = said.trim();
-        if !said.is_empty() {
-            return Some(if wire::len(said) > REPLY_EXCERPT {
-                format!(
-                    "{}…",
-                    wire::slice(said, 0, Some(REPLY_EXCERPT as isize - 1))
-                )
-            } else {
-                said.to_string()
-            });
-        }
-    }
-    None
-}
-
-/// What a local model is sent: the turns since the owner's last two requests (within `budget` tokens), with earlier
-/// talk-only replies and nudges left out; the current turn is sent whole.
-pub fn local_history(messages: &[Value], budget: i64) -> Vec<Value> {
-    let recent = recent_turns(messages, budget);
-    let owners: Vec<usize> = recent
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| owner_turn(m))
-        .map(|(i, _)| i)
-        .collect();
-    let mut current = recent.len().saturating_sub(1);
-    while current > 0 && !starts_turn(&recent[current]) {
-        current -= 1;
-    }
-    let from = if owners.len() >= 2 {
-        owners[owners.len() - 2]
-    } else {
-        0
-    };
-    let mut out: Vec<Value> = vec![];
-    for (i, message) in recent.iter().enumerate() {
-        if i < from {
-            continue;
-        }
-        let blocks = blocks_of(message);
-        if i < current {
-            if message["role"] == "assistant" && !blocks.iter().any(|b| b["type"] == "tool_use") {
-                continue;
-            }
-            if is_user(message)
-                && blocks
-                    .iter()
-                    .all(|b| text_of(b).is_some_and(|t| t.starts_with("[App]")))
-            {
-                continue;
-            }
-        }
-        // The current turn is the owner's: what they last saw from the engineer comes first, as a bounded excerpt.
-        if i == current && owner_turn(message) && out.last().is_some_and(is_user) {
-            let upto = messages.len() - (recent.len() - current);
-            if let Some(excerpt) = last_reply_excerpt(&messages[..upto]) {
-                out.push(
-                    json!({"role": "assistant", "content": [{"type": "text", "text": excerpt}]}),
-                );
-            }
-        }
-        // Leaving out a reply puts two user messages next to each other: send them as one.
-        if out.last().is_some_and(|p| p["role"] == message["role"]) {
-            let last = out.last_mut().unwrap();
-            let mut merged = blocks_of(last);
-            merged.extend(blocks);
-            last["content"] = Value::Array(merged);
-        } else {
-            out.push(json!({"role": message["role"], "content": blocks}));
-        }
-    }
-    out
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Conversation files, handoff
 
@@ -1023,201 +870,6 @@ pub fn accepts(to: Format, from: Option<Format>, messages: &[Value]) -> bool {
         && (to != Format::Claude || messages.iter().all(|m| results_lead(&blocks_of(m))))
 }
 
-fn clip(text: &str) -> String {
-    let one = rx!(r"\s+").replace_all(text, " ").trim().to_string();
-    if wire::len(&one) > ENTRY_CHARS {
-        format!("{}…", wire::slice(&one, 0, Some(ENTRY_CHARS as isize - 1)))
-    } else {
-        one
-    }
-}
-
-fn speaker_re() -> &'static Regex {
-    rx!(r"^\[(Your owner says|Player ([^\]\n]{1,60}) says)\] ?(?s:(.*))$")
-}
-
-fn request_entry(labelled: &str) -> Option<HandoffEntry> {
-    let said = speaker_re().captures(labelled)?;
-    let body = said.get(3).map(|m| m.as_str()).unwrap_or("");
-    if body.trim().is_empty() {
-        return None;
-    }
-    let who = said
-        .get(2)
-        .map(|p| format!("Player {}", p.as_str()))
-        .unwrap_or_else(|| "Your owner".into());
-    Some(HandoffEntry::new(
-        "request",
-        clip(&format!("{who}: {body}")),
-    ))
-}
-
-/// A finished job or goal as the runner records it from the game's event data: its name only, bounded.
-pub fn completion(kind: &str, data: &Value) -> Option<String> {
-    let name = |v: &Value, max: usize| -> Option<String> {
-        let s = v.as_str()?;
-        Regex::new(&format!(r"^[A-Za-z0-9_.-]{{1,{max}}}$"))
-            .unwrap()
-            .is_match(s)
-            .then(|| s.to_string())
-    };
-    match kind {
-        "job_done" => name(&data["job"], 40).map(|j| format!("job_done: {j}")),
-        "goal_done" => {
-            let goal = name(&data["goal"], 40)?;
-            let item = name(&data["item"], 80)
-                .map(|i| format!(" ({i})"))
-                .unwrap_or_default();
-            Some(format!("goal_done: {goal}{item}"))
-        }
-        _ => None,
-    }
-}
-
-/// Requests in a history saved before `spoken` was kept, read only where the app's own boundaries make the speaker certain.
-fn legacy_requests(text: &str) -> Vec<HandoffEntry> {
-    let labels = rx!(r"\[(?:Your owner says|Player [^\]\n]{1,60} says)\]")
-        .find_iter(text)
-        .count();
-    if labels > 1 || text.split(CURRENT.trim()).count() > 2 {
-        return vec![];
-    }
-    if let Some(mid) =
-        rx!(r"^\[New message(?:: the current request)?\] (\[(?s:.*))$").captures(text)
-    {
-        return request_entry(&mid[1]).into_iter().collect();
-    }
-    let parts: Vec<&str> = text.split("\n\n").collect();
-    let start;
-    if let Some(marked) = parts.iter().rposition(|p| p.starts_with(CURRENT)) {
-        let mut s = marked;
-        while s > 0 && speaker_re().is_match(parts[s - 1]) {
-            s -= 1;
-        }
-        start = s;
-    } else if speaker_re().is_match(parts[0]) {
-        start = 0;
-    } else {
-        return vec![];
-    }
-    let region: Vec<String> = parts[start..]
-        .iter()
-        .map(|p| p.strip_prefix(CURRENT).unwrap_or(p).to_string())
-        .collect();
-    if region.iter().filter(|p| speaker_re().is_match(p)).count() != 1 {
-        return vec![];
-    }
-    request_entry(&region.join("\n\n")).into_iter().collect()
-}
-
-/// A history as handoff lines, oldest first: the players' requests with who made them, the engineer's replies, and the
-/// jobs and goals that finished. Never reasoning, observations, tool calls or results.
-pub fn handoff_entries(
-    messages: &[Value],
-    spoken: Option<&[Spoken]>,
-    spoken_from: Option<usize>,
-    done: &[Spoken],
-) -> Vec<HandoffEntry> {
-    let spoken_from = spoken_from.unwrap_or(if spoken.is_some() { 0 } else { messages.len() });
-    let mut out = vec![];
-    for (i, message) in messages.iter().enumerate() {
-        if i >= spoken_from {
-            for s in spoken.unwrap_or(&[]) {
-                if s.at == i {
-                    out.extend(request_entry(&s.text));
-                }
-            }
-            for d in done {
-                if d.at == i {
-                    out.push(HandoffEntry::new("done", clip(&d.text)));
-                }
-            }
-        }
-        for block in blocks_of(message) {
-            let Some(text) = text_of(&block) else {
-                continue;
-            };
-            if message["role"] == "assistant" {
-                if !text.trim().is_empty() {
-                    out.push(HandoffEntry::new("reply", clip(text)));
-                }
-                continue;
-            }
-            if text.starts_with("[App]") || text.starts_with("[Prior conversation]") {
-                continue;
-            }
-            if i < spoken_from {
-                out.extend(legacy_requests(text));
-            }
-        }
-    }
-    out
-}
-
-/// The handoff as the text a new backend gets before the conversation, marked as a prior conversation, within `chars`
-/// (the oldest lines go first). The same lines always give the same text.
-pub fn handoff_text(entries: &[HandoffEntry], chars: i64) -> String {
-    let render = |list: &[HandoffEntry]| -> String {
-        let last_done = list
-            .iter()
-            .rposition(|e| e.kind == "done")
-            .map(|i| i as isize)
-            .unwrap_or(-1);
-        let section = |title: &str, items: Vec<&HandoffEntry>| -> Vec<String> {
-            if items.is_empty() {
-                vec![]
-            } else {
-                std::iter::once(format!("{title}:"))
-                    .chain(items.iter().map(|e| format!("- {}", e.text)))
-                    .collect()
-            }
-        };
-        let open: Vec<&HandoffEntry> = list
-            .iter()
-            .enumerate()
-            .filter(|(i, e)| e.kind == "request" && *i as isize > last_done)
-            .map(|(_, e)| e)
-            .collect();
-        let mut lines = vec!["[Prior conversation] Your owner switched you to another AI model. This is the app's summary of the conversation before that, not new requests; the game may have changed since, so check it before relying on this.".to_string()];
-        lines.extend(section(
-            "Requests",
-            list.iter()
-                .enumerate()
-                .filter(|(i, e)| e.kind == "request" && *i as isize <= last_done)
-                .map(|(_, e)| e)
-                .collect(),
-        ));
-        lines.extend(section(
-            "What you said",
-            list.iter().filter(|e| e.kind == "reply").collect(),
-        ));
-        let finished: Vec<&HandoffEntry> = list.iter().filter(|e| e.kind == "done").collect();
-        lines.extend(section(
-            "Finished",
-            finished[finished.len().saturating_sub(DONE_SHOWN)..].to_vec(),
-        ));
-        lines.extend(section(
-            "Asked after the last finished job (may still be open)",
-            open,
-        ));
-        lines.join("\n")
-    };
-    let mut list: Vec<HandoffEntry> =
-        entries[entries.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
-    let mut text = render(&list);
-    while !list.is_empty() && wire::len(&text) as i64 > chars {
-        // Older replies go before any request; then the oldest line.
-        let reply = list.iter().position(|e| e.kind == "reply");
-        let drop = match reply {
-            Some(r) if r < list.len() - 1 => r,
-            _ => 0,
-        };
-        list.remove(drop);
-        text = render(&list);
-    }
-    if list.is_empty() { String::new() } else { text }
-}
-
 /// What `Agent::snapshot` keeps.
 #[derive(Clone)]
 pub struct AgentSnapshot {
@@ -1231,6 +883,7 @@ pub struct AgentSnapshot {
     spoken: Vec<Spoken>,
     done: Vec<Spoken>,
     spoken_from: usize,
+    compaction: Compaction,
     messages: Vec<Value>,
 }
 
@@ -1244,6 +897,8 @@ struct State {
     spoken: Vec<Spoken>,
     done: Vec<Spoken>,
     spoken_from: usize,
+    /// What of a long conversation a local model is sent (compaction.rs); the messages themselves stay whole.
+    compaction: Compaction,
     hand_over: bool,
     /// The owner said something is now the engineer's, and no memory call has saved it yet.
     yours: bool,
@@ -1356,6 +1011,8 @@ pub struct Agent {
     /// Set for the one request sent after a local model's reasoning was cut off twice on an open owner request: thinking off.
     no_think: Cell<bool>,
     map_cheats: Cell<bool>,
+    /// The log line of the last time the conversation was shortened, until the turn loop takes it.
+    shortened: RefCell<Option<String>>,
 }
 
 /// A turn that has begun: its input is in the conversation.
@@ -1383,6 +1040,11 @@ struct Prefix {
     thinking: Value,
 }
 
+/// The most tokens a local model is asked to write in one reply: room for reasoning when it thinks.
+pub fn local_output_tokens(context: i64, think: bool) -> i64 {
+    8192.min(context * if think { 3 } else { 1 } / 8)
+}
+
 /// A local request without its messages: the same for every request, so Ollama can reuse it from its cache.
 fn local_prefix(
     local: &LocalModel,
@@ -1394,7 +1056,7 @@ fn local_prefix(
     let think = local.think != Some(false);
     let context = local.context.unwrap_or(LOCAL_CONTEXT);
     // Room for the reasoning too; it can run to a few thousand tokens.
-    let output = 8192.min(context * if think { 3 } else { 1 } / 8);
+    let output = local_output_tokens(context, think);
     Prefix {
         model: local.model.clone().unwrap_or_default(),
         max_tokens: output,
@@ -1451,6 +1113,7 @@ impl Agent {
                 spoken: vec![],
                 done: vec![],
                 spoken_from: 0,
+                compaction: Compaction::default(),
                 hand_over: false,
                 yours: false,
                 one_time: None,
@@ -1473,6 +1136,7 @@ impl Agent {
             job_running: Cell::new(false),
             no_think: Cell::new(false),
             map_cheats: Cell::new(false),
+            shortened: RefCell::new(None),
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
@@ -1581,6 +1245,10 @@ impl Agent {
             }
             None => s.spoken_from = s.messages.len(),
         }
+        s.compaction = object
+            .and_then(|o| o.get("compaction"))
+            .map(|c| Compaction::from_value(c, &s.messages))
+            .unwrap_or_default();
         let stale = fingerprint.as_deref()
             != Some(prompt_fingerprint(config.humor, &self.catalog, &s.world).as_str());
         let has = !s.messages.is_empty();
@@ -1700,6 +1368,7 @@ impl Agent {
             s.spoken.clear();
             s.done.clear();
             s.spoken_from = 0;
+            s.compaction = Compaction::default();
             s.hand_over = false;
             s.one_time = None;
             s.automate = None;
@@ -1799,6 +1468,7 @@ impl Agent {
             spoken: s.spoken.clone(),
             done: s.done.clone(),
             spoken_from: s.spoken_from,
+            compaction: s.compaction,
             messages: s.messages.clone(),
         }
     }
@@ -1818,6 +1488,7 @@ impl Agent {
             s.spoken = state.spoken;
             s.done = state.done;
             s.spoken_from = state.spoken_from;
+            s.compaction = state.compaction;
             s.messages = state.messages;
         }
         if write {
@@ -1841,6 +1512,7 @@ impl Agent {
         s.spoken.clear();
         s.done.clear();
         s.spoken_from = 0;
+        s.compaction = Compaction::default();
         s.format = Some(to);
     }
 
@@ -1873,7 +1545,11 @@ impl Agent {
 
     /// The history as sent: the handoff summary first, when there is one.
     fn with_handoff(&self, messages: Vec<Value>) -> Vec<Value> {
-        let summary = self.handoff_summary();
+        Self::with_summary(messages, self.handoff_summary())
+    }
+
+    /// `messages` with `summary` (when there is one) as the first block of the first user message.
+    fn with_summary(messages: Vec<Value>, summary: String) -> Vec<Value> {
         if summary.is_empty() {
             return messages;
         }
@@ -2084,6 +1760,9 @@ impl Agent {
             }
             let started = std::time::Instant::now();
             let request = self.request();
+            if let Some(line) = self.take_shortened() {
+                hooks.log(&line);
+            }
             let api = self.st.borrow().api.clone();
             let reply = tokio::select! {
                 r = api.create(&request, signal) => r,
@@ -2723,11 +2402,12 @@ impl Agent {
     fn cli_summary(&self, turn_start: usize) -> String {
         let s = self.st.borrow();
         let mut entries = s.handoff.clone();
-        entries.extend(handoff_entries(
+        entries.extend(handoff_entries_with(
             &s.messages[..turn_start.min(s.messages.len())],
             Some(&s.spoken),
             Some(s.spoken_from),
             &s.done,
+            Detail::Full,
         ));
         let from = entries.len().saturating_sub(HANDOFF_ENTRIES);
         handoff_text(&entries[from..], HANDOFF_CHARS)
@@ -2991,13 +2671,56 @@ impl Agent {
             &world,
             self.cheats(),
         ));
-        let budget = (self.local_budget(local) - tokens(&self.handoff_summary())).max(MIN_ROOM / 2);
-        let history = self.with_handoff(local_history(&self.history(), budget));
-        request["messages"] = Value::Array(history);
+        request["messages"] = Value::Array(self.local_messages(local));
         if self.no_think.get() {
             request["thinking"] = json!({"type": "disabled"});
         }
         request
+    }
+
+    /// What a local model is sent: the conversation from the compaction's cut, its older snapshots shortened, after the
+    /// summary of what was cut (or of what a model switch handed over). Passing the high-water mark moves the cut and the
+    /// shortening in one batch, saved with the conversation and logged once; until the next batch the bytes stay put.
+    fn local_messages(&self, local: &LocalModel) -> Vec<Value> {
+        let context = local.context.unwrap_or(LOCAL_CONTEXT);
+        let room = self.local_budget(local);
+        let budget = (room - tokens(&self.handoff_summary())).max(MIN_ROOM / 2);
+        let cap = compaction::summary_chars(context, room) / 3 + 1;
+        let batch = {
+            let s = self.st.borrow();
+            compaction::plan(&s.messages, s.compaction, budget, cap)
+        };
+        if let Some(b) = batch {
+            self.st.borrow_mut().compaction = b.state;
+            *self.shortened.borrow_mut() = Some(format!(
+                "conversation shortened: {} -> {} tokens (older part summarized, nothing deleted)",
+                b.before, b.after
+            ));
+            let _ = self.save();
+        }
+        let cut = {
+            let s = self.st.borrow();
+            compaction::cut_of(&s.messages, s.compaction)
+        };
+        let summary = if cut == 0 {
+            self.handoff_summary()
+        } else {
+            let s = self.st.borrow();
+            let kept = compaction::Kept {
+                handoff: &s.handoff,
+                spoken: &s.spoken,
+                spoken_from: s.spoken_from,
+                done: &s.done,
+            };
+            compaction::shortened_summary(&s.messages, cut, &kept, context, room)
+        };
+        let s = self.st.borrow();
+        Self::with_summary(compaction::window(&s.messages, s.compaction), summary)
+    }
+
+    /// The log line for the conversation having been shortened since the last call, if it was.
+    pub fn take_shortened(&self) -> Option<String> {
+        self.shortened.borrow_mut().take()
     }
 
     /// Loads a local model on this computer's server and caches its prompt and tools; None for other backends.
@@ -3097,6 +2820,9 @@ impl Agent {
         }
         if s.spoken_from != 0 {
             saved.insert("spokenFrom".into(), json!(s.spoken_from));
+        }
+        if let Some(c) = s.compaction.to_value() {
+            saved.insert("compaction".into(), c);
         }
         if !s.cli_sessions.is_empty() {
             saved.insert(

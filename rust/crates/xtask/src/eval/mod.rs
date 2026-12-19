@@ -2,13 +2,18 @@
 //! the Rust app, on scripted owner requests in throwaway planet worlds. Success is read from the game; replies and tool calls from
 //! the app's terminal log. The owner's settings and credential store are only read, and the model server is never started or stopped.
 //!
-//! Selectors: TIER (quick, the default; milestone; milestone2; all), PLANET=a,b, SCENARIO=id,id, MINUTES (15), TURNS (30, only reported),
-//! QUIET (90), SPEED (4, milestone tiers only), AIE_APP_BIN.
+//! Selectors: TIER (quick, the default; milestone; milestone2; memory; all), PLANET=a,b, SCENARIO=id,id, MINUTES (15), TURNS (30, only reported),
+//! QUIET (90), SPEED (4, milestone tiers only), REPEAT (1: each scenario that many times, with its successes counted at the end),
+//! AIE_APP_BIN.
 //!
 //! The milestone tier is the first rung of the milestone ladder (docs/roadmap.md): the planet's first lab input automated, from
 //! one open-ended message. Its game runs at SPEED: every wait the engineer has (walking, crafting, growth, remind_me, goal
 //! verification) is counted in ticks, so only the model's thinking is real time; at 4 the world moves four times as far while
 //! it thinks. The quick tier is never sped up.
+//!
+//! The memory tier (`TIER=memory`, never part of `all`) starts the app on a long synthetic conversation written into its
+//! throwaway home (memory.rs), then sends one live owner request: what the app does with a history that doesn't fit the model's
+//! context. Run it with the app built from this branch and again with `AIE_APP_BIN` at one built from main to compare.
 //! Results: one JSON line per scenario in .local/eval/results.jsonl, app logs in .local/eval/<time>/, a markdown table at the end.
 use crate::cleanup::Cleanup;
 use crate::harness::{Session, with_session};
@@ -30,11 +35,13 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 
 mod app;
 mod checks;
+mod memory;
 mod play;
 mod scenarios;
 
 use app::*;
 use checks::*;
+use memory::Seed;
 use play::*;
 pub(crate) use scenarios::MILESTONE2_SETUP;
 use scenarios::*;
@@ -151,6 +158,7 @@ pub async fn run(local: Local) -> R<()> {
         quiet: number("QUIET", 90.0)?,
         speed: number("SPEED", 4.0)?,
     };
+    let repeat = number("REPEAT", 1.0)?.max(1.0) as usize;
     let (planet_list, ids) = (list("PLANET"), list("SCENARIO"));
     let of_tier = tier(&std::env::var("TIER").unwrap_or_default())?;
     let chosen: Vec<&Scenario> = of_tier
@@ -193,7 +201,7 @@ pub async fn run(local: Local) -> R<()> {
     with_session("eval", async |session: &Session| {
         // (After the lock: whoever held the port before may be the run that just ended.)
         app_port_free().await?;
-        for &scenario in &chosen {
+        for &scenario in chosen.iter().flat_map(|s| std::iter::repeat_n(s, repeat)) {
             let result = one(session, scenario, &local, &caps, &binary, &run_dir).await?;
             append(&results_file, &wire::stringify(&result))?;
             println!(
@@ -224,6 +232,9 @@ pub async fn run(local: Local) -> R<()> {
         wire::num(caps.turns),
         table(&results)
     );
+    if repeat > 1 {
+        println!("\n{}", repeat_table(&results));
+    }
     for r in &results {
         let strings = |k: &str| -> Vec<&str> {
             r[k].as_array()
@@ -340,6 +351,35 @@ mod tests {
             [ids("quick"), ids("milestone"), ids("milestone2")].concat()
         );
         assert!(tier("long").is_err());
+        // The memory tier is its own: not quick, not in all, eight scenarios each with a seeded conversation and a setup.
+        assert_eq!(ids("memory").len(), 8);
+        assert!(
+            ids("memory")
+                .iter()
+                .all(|id| !ids("all").contains(id) && !ids("quick").contains(id))
+        );
+        assert!(
+            tier("memory")
+                .unwrap()
+                .iter()
+                .all(|s| s.seed.is_some() && s.setup.is_some() && s.is_final)
+        );
+    }
+
+    #[test]
+    fn repeats_are_counted_per_scenario() {
+        let r = |id: &str, ok: bool| json!({"scenario": id, "success": ok});
+        let results = [
+            r("a", true),
+            r("b", false),
+            r("a", false),
+            r("b", false),
+            r("a", true),
+        ];
+        assert_eq!(
+            repeat_table(&results),
+            "| scenario | successes |\n|---|---|\n| a | 2/3 |\n| b | 0/2 |"
+        );
     }
 
     #[test]
@@ -400,7 +440,7 @@ mod tests {
     fn every_scenario_has_a_planet_world_and_the_app_gets_no_provider_variables() {
         for s in tier("all").unwrap() {
             assert!(planets::case(s.planet).is_some(), "{}", s.id);
-            if !s.milestone {
+            if !s.milestone && s.seed.is_none() {
                 assert_eq!(s.setup.is_some(), s.message.contains("{gps}"), "{}", s.id);
             }
         }

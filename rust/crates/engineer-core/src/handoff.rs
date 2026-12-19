@@ -1,0 +1,401 @@
+//! The factual summary of a conversation: who asked what, what the engineer said, what finished, what failed and why,
+//! what may still be open. It is the one summarizer: a model switch, a coding CLI's fresh session and the shortening of
+//! a long conversation (`compaction.rs`) all read it. It is built from the messages and the game's own records, never by
+//! asking a model, so the same messages always give the same text.
+use crate::agent::{blocks_of, is_user, jsre, rx, text_of};
+use crate::wire;
+use regex::Regex;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+/// One line of a handed-off conversation: who asked what, what the engineer said, what got done, what failed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HandoffEntry {
+    /// "request" | "reply" | "done" | "failed"
+    pub kind: String,
+    pub text: String,
+}
+
+impl HandoffEntry {
+    pub(crate) fn new(kind: &str, text: String) -> HandoffEntry {
+        HandoffEntry {
+            kind: kind.into(),
+            text,
+        }
+    }
+    pub(crate) fn to_value(&self) -> Value {
+        json!({"kind": self.kind, "text": self.text})
+    }
+}
+
+/// A player's message as the runner labelled it, and the index of the history message that carries it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spoken {
+    pub at: usize,
+    pub text: String,
+}
+
+impl Spoken {
+    pub(crate) fn to_value(&self) -> Value {
+        json!({"at": self.at, "text": self.text})
+    }
+}
+
+const ENTRY_CHARS: usize = 200;
+/// A failed job's reason is what the engineer needs to avoid trying the same again: it gets more room.
+const FAILED_CHARS: usize = 260;
+/// Entries a model switch keeps.
+pub(crate) const HANDOFF_ENTRIES: usize = 60;
+/// Entries a shortened conversation's summary starts from (its size is bounded by characters).
+const SUMMARY_ENTRIES: usize = 200;
+const DONE_SHOWN: usize = 12;
+const FAILED_SHOWN: usize = 8;
+pub(crate) const CURRENT: &str = "[Current request: act on this]\n";
+
+/// How much of a history becomes lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    /// Requests, replies and finished jobs (what a model switch has always handed over).
+    Brief,
+    /// Also what failed and why (job failures, a goal blocked, a tool's error), and the same line seen again counted
+    /// once ("… (x3)") instead of repeated.
+    Full,
+}
+
+/// Why a summary is being given, which words its first line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The owner switched the engineer to another model.
+    Switched,
+    /// The app shortened the conversation to fit the model's context.
+    Shortened,
+}
+
+fn clip_to(text: &str, max: usize) -> String {
+    let one = rx!(r"\s+").replace_all(text, " ").trim().to_string();
+    if wire::len(&one) > max {
+        format!("{}…", wire::slice(&one, 0, Some(max as isize - 1)))
+    } else {
+        one
+    }
+}
+
+fn clip(text: &str) -> String {
+    clip_to(text, ENTRY_CHARS)
+}
+
+fn speaker_re() -> &'static Regex {
+    rx!(r"^\[(Your owner says|Player ([^\]\n]{1,60}) says)\] ?(?s:(.*))$")
+}
+
+fn request_entry(labelled: &str) -> Option<HandoffEntry> {
+    let said = speaker_re().captures(labelled)?;
+    let body = said.get(3).map(|m| m.as_str()).unwrap_or("");
+    if body.trim().is_empty() {
+        return None;
+    }
+    let who = said
+        .get(2)
+        .map(|p| format!("Player {}", p.as_str()))
+        .unwrap_or_else(|| "Your owner".into());
+    Some(HandoffEntry::new(
+        "request",
+        clip(&format!("{who}: {body}")),
+    ))
+}
+
+/// A finished job or goal as the runner records it from the game's event data: its name only, bounded.
+pub fn completion(kind: &str, data: &Value) -> Option<String> {
+    let name = |v: &Value, max: usize| -> Option<String> {
+        let s = v.as_str()?;
+        Regex::new(&format!(r"^[A-Za-z0-9_.-]{{1,{max}}}$"))
+            .unwrap()
+            .is_match(s)
+            .then(|| s.to_string())
+    };
+    match kind {
+        "job_done" => name(&data["job"], 40).map(|j| format!("job_done: {j}")),
+        "goal_done" => {
+            let goal = name(&data["goal"], 40)?;
+            let item = name(&data["item"], 80)
+                .map(|i| format!(" ({i})"))
+                .unwrap_or_default();
+            Some(format!("goal_done: {goal}{item}"))
+        }
+        _ => None,
+    }
+}
+
+/// Requests in a history saved before `spoken` was kept, read only where the app's own boundaries make the speaker certain.
+fn legacy_requests(text: &str) -> Vec<HandoffEntry> {
+    let labels = rx!(r"\[(?:Your owner says|Player [^\]\n]{1,60} says)\]")
+        .find_iter(text)
+        .count();
+    if labels > 1 || text.split(CURRENT.trim()).count() > 2 {
+        return vec![];
+    }
+    if let Some(mid) =
+        rx!(r"^\[New message(?:: the current request)?\] (\[(?s:.*))$").captures(text)
+    {
+        return request_entry(&mid[1]).into_iter().collect();
+    }
+    let parts: Vec<&str> = text.split("\n\n").collect();
+    let start;
+    if let Some(marked) = parts.iter().rposition(|p| p.starts_with(CURRENT)) {
+        let mut s = marked;
+        while s > 0 && speaker_re().is_match(parts[s - 1]) {
+            s -= 1;
+        }
+        start = s;
+    } else if speaker_re().is_match(parts[0]) {
+        start = 0;
+    } else {
+        return vec![];
+    }
+    let region: Vec<String> = parts[start..]
+        .iter()
+        .map(|p| p.strip_prefix(CURRENT).unwrap_or(p).to_string())
+        .collect();
+    if region.iter().filter(|p| speaker_re().is_match(p)).count() != 1 {
+        return vec![];
+    }
+    request_entry(&region.join("\n\n")).into_iter().collect()
+}
+
+/// A job that failed or a goal that got blocked, from a `[Game events]` line.
+fn failure_line(line: &str) -> Option<HandoffEntry> {
+    (line.starts_with("job_failed: ") || line.starts_with("goal_blocked: "))
+        .then(|| HandoffEntry::new("failed", clip_to(line, FAILED_CHARS)))
+}
+
+/// What a tool's error says, for the errors that tell what the game refused (not the app's own refusals of a call).
+fn tool_failure(name: &str, content: &Value) -> Option<HandoffEntry> {
+    let text = match content {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|b| text_of(b))
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => return None,
+    };
+    let app_side = [
+        "Invalid input",
+        "Unknown tool",
+        "Stopped by your owner",
+        "Your tool call was cut off",
+    ];
+    if text.trim().is_empty() || app_side.iter().any(|a| text.starts_with(a)) {
+        return None;
+    }
+    Some(HandoffEntry::new(
+        "failed",
+        clip_to(&format!("{name}: {text}"), FAILED_CHARS),
+    ))
+}
+
+/// The same line seen again is one line, "(x3)", at the place of its last sighting (so a request asked again later
+/// counts as open from then). Only what repeats by nature: requests, finished and failed.
+fn merge_repeats(list: Vec<HandoffEntry>) -> Vec<HandoffEntry> {
+    let mut count: HashMap<(String, String), usize> = HashMap::new();
+    let mut last: HashMap<(String, String), usize> = HashMap::new();
+    for (i, e) in list.iter().enumerate() {
+        if e.kind != "reply" {
+            let key = (e.kind.clone(), e.text.clone());
+            *count.entry(key.clone()).or_default() += 1;
+            last.insert(key, i);
+        }
+    }
+    list.into_iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            if e.kind == "reply" {
+                return Some(e);
+            }
+            let key = (e.kind.clone(), e.text.clone());
+            if last[&key] != i {
+                return None;
+            }
+            let n = count[&key];
+            Some(if n > 1 {
+                HandoffEntry::new(&e.kind, format!("{} (x{n})", e.text))
+            } else {
+                e
+            })
+        })
+        .collect()
+}
+
+/// A history as handoff lines, oldest first: the players' requests with who made them, the engineer's replies, and the
+/// jobs and goals that finished. Never reasoning, observations, tool calls or results.
+pub fn handoff_entries(
+    messages: &[Value],
+    spoken: Option<&[Spoken]>,
+    spoken_from: Option<usize>,
+    done: &[Spoken],
+) -> Vec<HandoffEntry> {
+    handoff_entries_with(messages, spoken, spoken_from, done, Detail::Brief)
+}
+
+/// `handoff_entries` with the choice of how much of the history becomes lines.
+pub fn handoff_entries_with(
+    messages: &[Value],
+    spoken: Option<&[Spoken]>,
+    spoken_from: Option<usize>,
+    done: &[Spoken],
+    detail: Detail,
+) -> Vec<HandoffEntry> {
+    let spoken_from = spoken_from.unwrap_or(if spoken.is_some() { 0 } else { messages.len() });
+    let mut out = vec![];
+    // The tool each call id named, to say what a failed result was for.
+    let mut tools: HashMap<String, String> = HashMap::new();
+    for (i, message) in messages.iter().enumerate() {
+        if i >= spoken_from {
+            for s in spoken.unwrap_or(&[]) {
+                if s.at == i {
+                    out.extend(request_entry(&s.text));
+                }
+            }
+            for d in done {
+                if d.at == i {
+                    out.push(HandoffEntry::new("done", clip(&d.text)));
+                }
+            }
+        }
+        for block in blocks_of(message) {
+            if detail == Detail::Full {
+                if block["type"] == "tool_use" {
+                    if let (Some(id), Some(name)) = (block["id"].as_str(), block["name"].as_str()) {
+                        tools.insert(id.into(), name.into());
+                    }
+                } else if block["type"] == "tool_result"
+                    && block["is_error"] == true
+                    && let Some(name) = block["tool_use_id"].as_str().and_then(|id| tools.get(id))
+                {
+                    out.extend(tool_failure(name, &block["content"]));
+                }
+            }
+            let Some(text) = text_of(&block) else {
+                continue;
+            };
+            if message["role"] == "assistant" {
+                if !text.trim().is_empty() {
+                    out.push(HandoffEntry::new("reply", clip(text)));
+                }
+                continue;
+            }
+            if text.starts_with("[App]") || text.starts_with("[Prior conversation]") {
+                continue;
+            }
+            if detail == Detail::Full && is_user(message) {
+                out.extend(text.lines().filter_map(failure_line));
+            }
+            if i < spoken_from {
+                out.extend(legacy_requests(text));
+            }
+        }
+    }
+    if detail == Detail::Full {
+        merge_repeats(out)
+    } else {
+        out
+    }
+}
+
+fn header(why: Why) -> &'static str {
+    match why {
+        Why::Switched => {
+            "[Prior conversation] Your owner switched you to another AI model. This is the app's summary of the conversation before that, not new requests; the game may have changed since, so check it before relying on this."
+        }
+        Why::Shortened => {
+            "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this."
+        }
+    }
+}
+
+fn render(list: &[HandoffEntry], why: Why) -> String {
+    let last_done = list
+        .iter()
+        .rposition(|e| e.kind == "done")
+        .map(|i| i as isize)
+        .unwrap_or(-1);
+    let section = |title: &str, items: Vec<&HandoffEntry>| -> Vec<String> {
+        if items.is_empty() {
+            vec![]
+        } else {
+            std::iter::once(format!("{title}:"))
+                .chain(items.iter().map(|e| format!("- {}", e.text)))
+                .collect()
+        }
+    };
+    // A shortened conversation's older requests are all past: the live ones are still in the conversation itself, and
+    // a request listed as open would be done again by a small model.
+    let past = why == Why::Shortened;
+    let open: Vec<&HandoffEntry> = list
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| e.kind == "request" && *i as isize > last_done && !past)
+        .map(|(_, e)| e)
+        .collect();
+    let mut lines = vec![header(why).to_string()];
+    lines.extend(section(
+        if past {
+            "Earlier requests (past: handled or dropped; never do one again unless your owner asks again now)"
+        } else {
+            "Requests"
+        },
+        list.iter()
+            .enumerate()
+            .filter(|(i, e)| e.kind == "request" && (past || *i as isize <= last_done))
+            .map(|(_, e)| e)
+            .collect(),
+    ));
+    lines.extend(section(
+        "What you said",
+        list.iter().filter(|e| e.kind == "reply").collect(),
+    ));
+    let finished: Vec<&HandoffEntry> = list.iter().filter(|e| e.kind == "done").collect();
+    lines.extend(section(
+        "Finished",
+        finished[finished.len().saturating_sub(DONE_SHOWN)..].to_vec(),
+    ));
+    let failed: Vec<&HandoffEntry> = list.iter().filter(|e| e.kind == "failed").collect();
+    lines.extend(section(
+        "Failed, and why",
+        failed[failed.len().saturating_sub(FAILED_SHOWN)..].to_vec(),
+    ));
+    lines.extend(section(
+        "Asked after the last finished job (may still be open)",
+        open,
+    ));
+    lines.join("\n")
+}
+
+/// The handoff as the text a new backend gets before the conversation, marked as a prior conversation, within `chars`
+/// (the oldest lines go first). The same lines always give the same text.
+pub fn handoff_text(entries: &[HandoffEntry], chars: i64) -> String {
+    summary_text(entries, chars, Why::Switched)
+}
+
+/// The summary for `why`, within `chars`: older replies go first, then the oldest line.
+pub fn summary_text(entries: &[HandoffEntry], chars: i64, why: Why) -> String {
+    let keep = if why == Why::Switched {
+        HANDOFF_ENTRIES
+    } else {
+        SUMMARY_ENTRIES
+    };
+    let mut list: Vec<HandoffEntry> = entries[entries.len().saturating_sub(keep)..].to_vec();
+    let mut text = render(&list, why);
+    while !list.is_empty() && wire::len(&text) as i64 > chars {
+        // Older replies go before any request; then the oldest line.
+        let reply = list.iter().position(|e| e.kind == "reply");
+        let drop = match reply {
+            Some(r) if r < list.len() - 1 => r,
+            _ => 0,
+        };
+        list.remove(drop);
+        text = render(&list, why);
+    }
+    if list.is_empty() { String::new() } else { text }
+}

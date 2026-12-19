@@ -233,14 +233,7 @@ impl Host {
     }
 }
 
-/// The file key of an engineer's conversation, under (save session, owner, engineer id).
-pub fn engineer_key(session: &str, owner: i64, id: i64) -> String {
-    let session: String = session
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
-    format!("{session}-o{owner}-e{id}")
-}
+pub use engineer_core::paths::engineer_key;
 
 fn session_key(session: &str) -> String {
     session

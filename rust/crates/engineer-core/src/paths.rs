@@ -148,6 +148,15 @@ pub fn data_dir(create: bool) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// The file key of an engineer's conversation, under (save session, owner, engineer id).
+pub fn engineer_key(session: &str, owner: i64, id: i64) -> String {
+    let session: String = session
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    format!("{session}-o{owner}-e{id}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

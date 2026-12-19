@@ -534,6 +534,46 @@ fn opencode_signed_in_or_keyed_runs_keep_the_private_database_home_and_no_creden
     assert!(!child.contains_key("OPENAI_API_KEY"));
 }
 
+fn opencode_models(local: Option<LocalServer>, model: &str) -> (Value, Value) {
+    let plan = launch(&RunSpec {
+        model: Some(model.into()),
+        local,
+        ..spec(CliKind::OpenCode)
+    });
+    let config = opencode_config(&plan);
+    (config["providers"].clone(), config["permissions"].clone())
+}
+
+#[test]
+fn opencode_through_a_local_server_declares_the_models_limits_only_when_they_are_known_and_the_locked_parts_stay_as_they_were()
+ {
+    let server = |limits| LocalServer {
+        url: "http://h/v1".into(),
+        limits,
+        ..Default::default()
+    };
+    let (unknown, locked) = opencode_models(Some(server(None)), "local/m");
+    assert_eq!(unknown["local"]["models"], json!({"m": {}}));
+    // Known: context and output together (OpenCode's schema requires both), nothing else added.
+    let (known, locked_known) = opencode_models(Some(server(Some((32768, 4096)))), "local/m");
+    assert_eq!(
+        known["local"]["models"],
+        json!({"m": {"limit": {"context": 32768, "output": 4096}}})
+    );
+    let mut without = known.clone();
+    without["local"]["models"] = json!({"m": {}});
+    assert_eq!(without, unknown);
+    assert_eq!(locked_known, locked);
+    assert_eq!(
+        locked,
+        json!([{"action": "*", "resource": "*", "effect": "deny"}, {"action": "factorio_*", "resource": "*", "effect": "allow"}, {"action": "read", "resource": "/aie-no-such-folder/*", "effect": "allow"}])
+    );
+    // A hosted model: no provider is written at all, whatever limits a local server might have.
+    let (hosted, locked_hosted) = opencode_models(None, "anthropic/claude-sonnet-5-5");
+    assert!(hosted.is_null());
+    assert_eq!(locked_hosted, locked);
+}
+
 #[test]
 fn opencode_with_a_local_server_the_config_holds_only_the_address_and_model_id_the_key_travels_in_an_environment_variable()
  {
@@ -542,6 +582,7 @@ fn opencode_with_a_local_server_the_config_holds_only_the_address_and_model_id_t
         local: Some(LocalServer {
             url: "http://127.0.0.1:8080/v1".into(),
             key: Some("SENTINEL-KEY".into()),
+            ..Default::default()
         }),
         ..spec(CliKind::OpenCode)
     });
@@ -560,6 +601,7 @@ fn opencode_with_a_local_server_the_config_holds_only_the_address_and_model_id_t
         local: Some(LocalServer {
             url: "http://h/v1".into(),
             key: None,
+            ..Default::default()
         }),
         ..spec(CliKind::OpenCode)
     });

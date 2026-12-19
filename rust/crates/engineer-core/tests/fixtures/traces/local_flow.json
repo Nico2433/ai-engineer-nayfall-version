@@ -6103,6 +6103,10 @@
        "content": [
         {
          "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood."
+        },
+        {
+         "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] hello"
         },
         {
@@ -6882,6 +6886,10 @@
       {
        "role": "user",
        "content": [
+        {
+         "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood."
+        },
         {
          "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] hello"
@@ -7681,6 +7689,10 @@
       {
        "role": "user",
        "content": [
+        {
+         "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
+        },
         {
          "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] how are you doing?"
@@ -8484,6 +8496,10 @@
       {
        "role": "user",
        "content": [
+        {
+         "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
+        },
         {
          "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] how are you doing?"
@@ -9305,6 +9321,10 @@
       {
        "role": "user",
        "content": [
+        {
+         "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
+        },
         {
          "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] how are you doing?"
@@ -10150,6 +10170,10 @@
       {
        "role": "user",
        "content": [
+        {
+         "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
+        },
         {
          "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] how are you doing?"
@@ -11015,6 +11039,10 @@
        "content": [
         {
          "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\n- Your owner: how are you doing?\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood."
+        },
+        {
+         "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] give me 10 iron plates"
         }
        ]
@@ -11816,6 +11844,10 @@
        "content": [
         {
          "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\n- Your owner: how are you doing?\n- Your owner: give me 10 iron plates\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood.\n- Thanks for asking! Doing well.\n- Here are your plates.\n- Okay."
+        },
+        {
+         "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] okay thanks"
         }
        ]
@@ -12591,6 +12623,10 @@
       {
        "role": "user",
        "content": [
+        {
+         "type": "text",
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\n- Your owner: how are you doing?\n- Your owner: give me 10 iron plates\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood.\n- Thanks for asking! Doing well.\n- Here are your plates.\n- Okay."
+        },
         {
          "type": "text",
          "text": "[Setting] Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.\n\n[What you see now]\n{\"done\":\"observe\"}\n\n[Current request: act on this]\n[Your owner says] okay thanks"
