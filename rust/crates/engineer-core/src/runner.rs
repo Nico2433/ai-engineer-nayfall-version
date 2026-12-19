@@ -720,6 +720,15 @@ impl Hooks for RunnerHooks {
         (self.runner.log)(line);
     }
 
+    fn waited(&self, seconds: f64) {
+        self.runner.inner.borrow_mut().awaiting = None;
+        self.turn
+            .turn_seconds
+            .set(self.turn.turn_seconds.get() + seconds);
+        self.runner
+            .note(&format!("  no answer after {}s", to_fixed(seconds, 1)));
+    }
+
     fn cost(&self, amount: f64) {
         self.turn.turn_cost.set(self.turn.turn_cost.get() + amount);
         self.runner.inner.borrow_mut().spent += amount;

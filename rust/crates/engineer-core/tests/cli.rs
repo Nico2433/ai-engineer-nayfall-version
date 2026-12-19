@@ -17,7 +17,7 @@ use engineer_core::cli::resolve::*;
 use engineer_core::config::CliKind;
 use engineer_core::fsx::pid_alive as alive;
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -42,6 +42,10 @@ struct Game {
     call: RefCell<Box<dyn FnMut(&str, &Value) -> McpResult>>,
     said: RefCell<Vec<(String, bool)>>,
     started: RefCell<Vec<f64>>,
+    waited: RefCell<Vec<f64>>,
+    logs: RefCell<Vec<String>>,
+    /// How long a game tool call takes.
+    delay: Cell<Duration>,
 }
 
 impl Game {
@@ -54,6 +58,9 @@ impl Game {
             call: RefCell::new(Box::new(f)),
             said: RefCell::new(vec![]),
             started: RefCell::new(vec![]),
+            waited: RefCell::new(vec![]),
+            logs: RefCell::new(vec![]),
+            delay: Cell::new(Duration::ZERO),
         }
     }
 }
@@ -64,6 +71,10 @@ impl Tools for Game {
         self.tools.clone()
     }
     async fn call(&self, name: &str, args: &Value) -> Result<McpResult, String> {
+        let slow = self.delay.get();
+        if !slow.is_zero() {
+            tokio::time::sleep(slow).await;
+        }
         Ok((self.call.borrow_mut())(name, args))
     }
 }
@@ -75,6 +86,12 @@ impl CliGame for Game {
     }
     fn started(&self, seconds: f64) {
         self.started.borrow_mut().push(seconds);
+    }
+    fn waited(&self, seconds: f64) {
+        self.waited.borrow_mut().push(seconds);
+    }
+    fn log(&self, line: &str) {
+        self.logs.borrow_mut().push(line.to_string());
     }
 }
 
@@ -1384,6 +1401,173 @@ async fn a_run_that_takes_too_long_is_stopped() {
         .await
         .unwrap_err();
         assert!(e.message.contains("longer than"), "{e}");
+    })
+    .await;
+}
+
+fn quick(o: &mut CliOptions) {
+    o.silence = Some(Duration::from_millis(900));
+    o.notice = Some(Duration::from_millis(250));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_cli_that_shows_nothing_is_said_to_wait_in_the_log_then_stopped_long_before_the_turn_is_up()
+ {
+    local(async {
+        let dir = TempDir::new("silence");
+        let game = Game::new();
+        let started = std::time::Instant::now();
+        let e = driver(dir.path(), &[("FAKE_MODE", "silent")], quick)
+            .run(CliRun {
+                // (A session it could resume: a silence is no reason to start over, so it runs once.)
+                session: None,
+                ..run_of(&game, &Signal::new())
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(
+            e.message.contains("showed nothing for") && e.message.contains("was stopped"),
+            "{e}"
+        );
+        assert!(!e.fresh, "no start over");
+        // One clear sentence for the game; the detail stays in the log.
+        assert!(
+            e.chat
+                .as_deref()
+                .is_some_and(|c| c.contains("stopped answering"))
+        );
+        // The log says it waits (about once per notice, not on every look), and what the model's waiting cost is told once.
+        let logs = game.logs.borrow().clone();
+        assert!((1..=3).contains(&logs.len()), "{logs:?}");
+        assert!(
+            logs[0].contains("has shown nothing for") && logs[0].contains("waiting for the model")
+        );
+        let waited = game.waited.borrow().clone();
+        assert_eq!(waited.len(), 1, "{waited:?} {logs:?}");
+        assert!(waited[0] >= 0.8, "{waited:?}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_slow_start_that_answers_in_time_is_a_normal_run_and_a_slow_game_tool_call_isnt_silence()
+{
+    local(async {
+        let dir = TempDir::new("late");
+        // Nothing for 600 ms, then a run: under the limit.
+        let game = Game::new();
+        let outcome = driver(
+            dir.path(),
+            &[("FAKE_MODE", "late"), ("FAKE_DELAY_MS", "600")],
+            quick,
+        )
+        .run(run_of(&game, &Signal::new()))
+        .await
+        .unwrap();
+        assert_eq!(outcome.calls, 1);
+        assert!(game.waited.borrow().is_empty() && game.started.borrow().len() == 1);
+        // A game tool call longer than the whole limit isn't silence: the clock runs only between calls.
+        let slow = Game::new();
+        slow.delay.set(Duration::from_millis(2500));
+        let outcome = driver(dir.path(), &[], quick)
+            .run(run_of(&slow, &Signal::new()))
+            .await
+            .unwrap();
+        assert_eq!(outcome.calls, 1);
+        assert!(slow.logs.borrow().is_empty(), "{:?}", slow.logs.borrow());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_cli_whose_provider_keeps_failing_says_why_in_the_log_and_is_still_stopped_by_the_silence()
+ {
+    local(async {
+        let dir = TempDir::new("retrying");
+        let game = Game::new();
+        let e = driver(dir.path(), &[("FAKE_MODE", "retrying")], quick)
+            .run(run_of(&game, &Signal::new()))
+            .await
+            .unwrap_err();
+        assert!(
+            e.message
+                .contains("It was retrying: overloaded (529), attempt"),
+            "{e}"
+        );
+        let logs = game.logs.borrow().clone();
+        assert!(
+            logs.iter()
+                .any(|l| l.contains("it is retrying, overloaded (529)")),
+            "{logs:?}"
+        );
+    })
+    .await;
+}
+
+#[test]
+fn the_retries_of_opencode_and_claude_code_are_read_as_their_reason_not_as_output() {
+    // As OpenCode 2.6.4 printed them against a stand-in answering 429 (and 503 without retryAfterMs).
+    let line = r#"{"type":"retry","timestamp":1797713238068,"sessionID":"ses_x","messageID":"msg_x","attempt":3,"nextRetryAt":1797713241801,"error":{"type":"provider.rate-limit","message":"stub says 429","status":429,"response":{"body":"{}"},"retryAfterMs":3000}}"#;
+    assert_eq!(
+        parse_line(CliKind::OpenCode, line),
+        vec![
+            CliEvent::Session("ses_x".into()),
+            CliEvent::Retry(
+                "provider.rate-limit (429): stub says 429, attempt 3, next try in 4s".into()
+            )
+        ]
+    );
+    let claude = r#"{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":2000,"error_status":null,"error":"overloaded","session_id":"x"}"#;
+    assert_eq!(
+        parse_line(CliKind::ClaudeCode, claude),
+        vec![CliEvent::Retry("overloaded, attempt 2 of 10".into())]
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_run_stopped_for_silence_counts_its_wait_as_waiting_for_the_model_through_the_agent() {
+    local(async {
+        let (dir, root) = (
+            TempDir::new("agent-silent"),
+            TempDir::new("agent-silent-root"),
+        );
+        let handle: Rc<dyn CliHandle> =
+            Rc::new(driver(root.path(), &[("FAKE_MODE", "silent")], quick));
+        let agent = Agent::new(
+            FakeApi::new(vec![]),
+            cli_config(),
+            dir.path(),
+            "s",
+            catalog(),
+            None,
+            Some(handle),
+        )
+        .unwrap();
+        let hooks = TestHooks::new();
+        let result = agent
+            .run(
+                "[Your owner says] hello",
+                &hooks,
+                &Signal::new(),
+                TurnRecord::default(),
+            )
+            .await;
+        assert!(matches!(result, Err(AgentError::Cli(_))));
+        let waits = hooks.waits.borrow().clone();
+        assert_eq!(waits.len(), 1);
+        assert!(waits[0] >= 0.8, "{waits:?}");
+        assert!(
+            hooks
+                .logs
+                .borrow()
+                .iter()
+                .any(|l| l.contains("has shown nothing"))
+        );
     })
     .await;
 }

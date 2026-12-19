@@ -30,6 +30,15 @@ pub const RATE_LIMIT_CHAT: &str = "OpenCode's free quota is used up. Sign in to 
 /// Added to the log line when OpenCode's free quota ran out (after what OpenCode itself said).
 pub const RATE_LIMIT_HINT: &str = " OpenCode's free quota is used up. Sign in to a provider for OpenCode in Model & keys (for an API key saved in your own OpenCode nothing is needed, a sign-in account needs one sign-in for the app; console: `ai-engineer opencode login`), or use OpenCode with your local server.";
 
+/// A run that has produced no output (and has no game tool call running) for this long is stopped. The CLIs say nothing
+/// while the model works: a reasoning model sends its part only when it is complete (a long think can take a couple of
+/// minutes), so 4 minutes is twice what was seen; through a local server the first prompt has to be read in full first
+/// (a long one takes minutes on a slow card or a CPU), so it gets 6. Both are well under TURN.
+pub const SILENCE: Duration = Duration::from_secs(4 * 60);
+pub const SILENCE_LOCAL: Duration = Duration::from_secs(6 * 60);
+/// After this long without output the app's log says so, and again about as often.
+pub const NOTICE: Duration = Duration::from_secs(60);
+
 /// What the engineer says in the game when its CLI failed.
 pub const CHAT_FAILURE: &str = "The engineer's CLI backend failed (see the app log).";
 
@@ -183,6 +192,77 @@ pub trait CliGame: Tools {
     async fn say(&self, text: &str, progress: bool);
     /// The first output arrived, this many seconds after the start.
     fn started(&self, _seconds: f64) {}
+    /// The run ended without a word of the CLI's: it was waiting for the model this long (game tool calls not counted).
+    fn waited(&self, _seconds: f64) {}
+    /// A line for the app's log (never the game's chat).
+    fn log(&self, _line: &str) {}
+}
+
+/// When a run last showed life, and whether a game tool call of ours is running (time spent there is the game's, not silence).
+struct Activity {
+    last: Cell<Instant>,
+    busy: Cell<u32>,
+    busy_since: Cell<Instant>,
+    busy_total: Cell<Duration>,
+}
+
+impl Activity {
+    fn new() -> Activity {
+        Activity {
+            last: Cell::new(Instant::now()),
+            busy: Cell::new(0),
+            busy_since: Cell::new(Instant::now()),
+            busy_total: Cell::new(Duration::ZERO),
+        }
+    }
+    fn mark(&self) {
+        self.last.set(Instant::now());
+    }
+    /// How long nothing has come, zero while a game tool call runs.
+    fn silent_for(&self) -> Duration {
+        if self.busy.get() > 0 {
+            Duration::ZERO
+        } else {
+            self.last.get().elapsed()
+        }
+    }
+    fn begin_call(&self) {
+        if self.busy.get() == 0 {
+            self.busy_since.set(Instant::now());
+        }
+        self.busy.set(self.busy.get() + 1);
+    }
+    fn end_call(&self) {
+        self.busy.set(self.busy.get() - 1);
+        if self.busy.get() == 0 {
+            self.busy_total
+                .set(self.busy_total.get() + self.busy_since.get().elapsed());
+        }
+        self.mark();
+    }
+}
+
+/// The run's game tools, with their calls counted as the game's time.
+struct Tracked<'a> {
+    game: &'a dyn CliGame,
+    activity: Rc<Activity>,
+}
+
+#[async_trait(?Send)]
+impl Tools for Tracked<'_> {
+    fn tools(&self) -> Vec<serde_json::Value> {
+        self.game.tools()
+    }
+    async fn call(
+        &self,
+        name: &str,
+        args: &serde_json::Value,
+    ) -> Result<super::mcp::McpResult, String> {
+        self.activity.begin_call();
+        let result = self.game.call(name, args).await;
+        self.activity.end_call();
+        result
+    }
 }
 
 #[derive(Clone)]
@@ -229,6 +309,10 @@ pub struct CliOptions {
     #[allow(clippy::type_complexity)]
     pub on_inventory: Option<Rc<dyn Fn(&[String], &[String])>>,
     pub turn: Option<Duration>,
+    /// How long a run may show nothing before it is stopped (default `SILENCE`, `SILENCE_LOCAL` for a local server).
+    pub silence: Option<Duration>,
+    /// How long before the log says it is waiting, and how often after (default `NOTICE`).
+    pub notice: Option<Duration>,
     /// OpenCode: the owner's own OpenCode database, whose saved API keys (never OAuth) are lent to the app's private one at the
     /// start of each turn. None: nothing is lent (tests, a local server).
     pub owner_opencode_db: Option<PathBuf>,
@@ -671,7 +755,12 @@ impl CliDriver {
             }
         };
         // The run's tool server is polled alongside the watch and goes with it.
-        let serving = mcp.serve(run.game);
+        let activity = Rc::new(Activity::new());
+        let tracked = Tracked {
+            game: run.game,
+            activity: activity.clone(),
+        };
+        let serving = mcp.serve(&tracked);
         tokio::pin!(serving);
         let secrets = secret_values(
             &env_for_secrets,
@@ -681,7 +770,7 @@ impl CliDriver {
                 .as_ref()
                 .and_then(|l| l.key.as_ref().map(Secret::expose)),
         );
-        let watching = self.watch(run, group, started, session, secrets);
+        let watching = self.watch(run, group, started, session, secrets, &activity);
         tokio::pin!(watching);
         tokio::select! {
             _ = &mut serving => unreachable!("the tool server never finishes"),
@@ -696,6 +785,7 @@ impl CliDriver {
         started: Instant,
         session: Option<String>,
         secrets: Vec<String>,
+        activity: &Rc<Activity>,
     ) -> Result<CliOutcome, CliError> {
         let pid = group.pid;
         let mut stdout = group.child.stdout.take().unwrap();
@@ -713,7 +803,24 @@ impl CliDriver {
             held: None,
             started,
             pid,
+            activity: activity.clone(),
+            retrying: None,
         };
+        let silence = self
+            .options
+            .silence
+            .unwrap_or(if self.options.local.is_some() {
+                SILENCE_LOCAL
+            } else {
+                SILENCE
+            });
+        let notice = self.options.notice.unwrap_or(NOTICE);
+        let mut ticker = tokio::time::interval(
+            (silence.min(notice) / 4).clamp(Duration::from_millis(10), Duration::from_secs(1)),
+        );
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut silenced: Option<Duration> = None;
+        let mut last_notice: Option<Instant> = None;
         let (mut out_open, mut err_open) = (true, true);
         let mut exit: Option<Option<i32>> = None;
         let mut buffer: Vec<u8> = vec![];
@@ -765,6 +872,31 @@ impl CliDriver {
                     stop_sent = true;
                     stop_pid(pid, Duration::from_secs(2));
                 }
+                _ = ticker.tick(), if !timed_out && !stop_sent && silenced.is_none() => {
+                    let silent = w.activity.silent_for();
+                    if silent >= silence {
+                        silenced = Some(silent);
+                        stop_pid(pid, Duration::from_secs(2));
+                    } else if silent >= notice
+                        && last_notice.is_none_or(|t| t.elapsed() >= notice)
+                    {
+                        last_notice = Some(Instant::now());
+                        let why = w
+                            .retrying
+                            .as_ref()
+                            .map(|r| format!(": it is retrying, {r}"))
+                            .unwrap_or_default();
+                        run.game.log(&redact_with(
+                            &format!(
+                                "{} has shown nothing for {}; waiting for the model{why}",
+                                self.label(),
+                                since(silent)
+                            ),
+                            400,
+                            &secrets,
+                        ));
+                    }
+                }
                 _ = &mut timer, if !timed_out => {
                     timed_out = true;
                     stop_pid(pid, Duration::from_secs(2));
@@ -777,6 +909,15 @@ impl CliDriver {
             w.line(&tail).await;
         }
         let stopped = run.signal.aborted();
+        // The time spent waiting for the model, said once when nothing of its came (a first output says its own).
+        if let Some(silent) = silenced.filter(|_| w.any) {
+            run.game.waited(silent.as_secs_f64());
+        } else if !w.any {
+            let waited = started
+                .elapsed()
+                .saturating_sub(w.activity.busy_total.get());
+            run.game.waited(waited.as_secs_f64());
+        }
         // The last words are the reply, unless the run was cut off.
         if let Some(held) = w.held.take() {
             if !stopped {
@@ -808,6 +949,23 @@ impl CliDriver {
                 ),
                 false,
                 None,
+            ));
+        }
+        if let Some(silent) = silenced {
+            let why = w
+                .retrying
+                .as_ref()
+                .map(|r| format!(" It was retrying: {r}."))
+                .unwrap_or_default();
+            return Err(fail(
+                format!(
+                    "{label} showed nothing for {} and was stopped.{why}",
+                    since(silent)
+                ),
+                false,
+                Some(format!(
+                    "{label} stopped answering, so I stopped it. Try again in a moment; if it keeps happening, check its model or provider (see the app log)."
+                )),
             ));
         }
         if timed_out {
@@ -874,6 +1032,16 @@ impl CliDriver {
     }
 }
 
+/// "2 minutes 5 seconds" for the log.
+fn since(d: Duration) -> String {
+    let s = d.as_secs();
+    if s >= 60 {
+        format!("{} min {} s", s / 60, s % 60)
+    } else {
+        format!("{s} s")
+    }
+}
+
 /// What the reading of one run has seen so far.
 struct Watch<'a, 'b> {
     driver: &'a CliDriver,
@@ -888,6 +1056,9 @@ struct Watch<'a, 'b> {
     held: Option<String>,
     started: Instant,
     pid: u32,
+    activity: Rc<Activity>,
+    /// Why the CLI's provider last failed, while it retries.
+    retrying: Option<String>,
 }
 
 impl Watch<'_, '_> {
@@ -903,7 +1074,20 @@ impl Watch<'_, '_> {
     async fn handle(&mut self, event: CliEvent) {
         let inspecting = self.driver.options.inspect.is_some();
         let seen_output = matches!(event, CliEvent::Text(_) | CliEvent::Tool(_));
+        // (A session id rides on every line of some CLIs, a retry's too: not life either.)
+        if matches!(
+            event,
+            CliEvent::Text(_)
+                | CliEvent::Tool(_)
+                | CliEvent::Inventory { .. }
+                | CliEvent::Done { .. }
+        ) {
+            self.activity.mark();
+            self.retrying = None;
+        }
+        // A retry is the CLI waiting for its provider: not life, but its reason.
         match event {
+            CliEvent::Retry(why) => self.retrying = Some(why),
             CliEvent::Session(id) => self.session_id = Some(id),
             CliEvent::Text(text) => {
                 if let Some(held) = self.held.take() {

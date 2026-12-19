@@ -90,6 +90,8 @@ pub struct TestHooks {
     pub spent: Cell<f64>,
     /// The lines the agent wrote to the app's log.
     pub logs: RefCell<Vec<String>>,
+    /// The seconds of turns that ended with no answer from the model.
+    pub waits: RefCell<Vec<f64>>,
 }
 
 impl TestHooks {
@@ -101,6 +103,7 @@ impl TestHooks {
             handler: RefCell::new(Box::new(|name, _| Ok(ToolResult::Ok(json!({"ok": name}))))),
             spent: Cell::new(0.0),
             logs: RefCell::new(vec![]),
+            waits: RefCell::new(vec![]),
         }
     }
     pub fn with(handler: impl FnMut(&str, &Value) -> ToolOutcome + 'static) -> TestHooks {
@@ -135,6 +138,9 @@ impl Hooks for TestHooks {
     }
     fn log(&self, line: &str) {
         self.logs.borrow_mut().push(line.to_string());
+    }
+    fn waited(&self, seconds: f64) {
+        self.waits.borrow_mut().push(seconds);
     }
 }
 
