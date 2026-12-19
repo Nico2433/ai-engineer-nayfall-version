@@ -223,6 +223,12 @@ function M.fetch_plan(rec, more)
   -- (What fits in the pack: its empty slots, less a few kept free, each item taking the slots its count needs; the first things asked for
   -- - armor, grid, guns - get the room, a long list of supplies for a job gets what is left.)
   local free = 0
+M.chests_near = chests_near
+-- The chests remembered as the kit chest (the whole group), for the turret upkeep to take ammo from when the pack is short.
+function M.kit_chests(rec)
+  local mem = memory_of()
+  return mem and mem.chests(rec, "kit") or {}
+end
   for i = 1, #main do if not main[i].valid_for_read then free = free + 1 end end
   local slots_left, slots_of = math.max(free - 4, 0), {}
   local function need(name, count)

@@ -38,7 +38,9 @@ end
 -- How many magazines each of `n` turrets at `center` gets: what the enemies there (units near it, the attack group) need to be killed
 -- after their resistances, a half again over, shared out, never below the floor (AMMO_START) and never above half a stack (a turret
 -- that is lost takes its stack with it). Returns it and how many enemies it was reckoned for.
-local function ammo_for(e, ammo, turret_entity, center, n)
+-- `wave`: how many more enemies are expected than stand near now (the last attack's attackers over the ones seen): each of them takes
+-- what the average one near takes (or a medium biter's worth of health when none is near).
+local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local item = prototypes.item[ammo]
   local floor_, cap = AMMO_START, math.max(math.floor(item.stack_size / 2), AMMO_START)
   local ap = prototypes.entity[turret_entity].attack_parameters
@@ -51,6 +53,10 @@ local function ammo_for(e, ammo, turret_entity, center, n)
       local per_mag = threat.per_shot(info, threat.resistances(u.prototype), mult) * size
       needed = needed + u.prototype.get_max_health() / math.max(per_mag, 0.1)
     end
+  end
+  if wave and wave > count then
+    local avg = count > 0 and (needed / count) or (75 / math.max(threat.per_shot(info, {}, mult) * size, 0.1))
+    needed = needed + (wave - count) * avg
   end
   local each = math.ceil(needed * 1.5 / math.max(n, 1))
   return math.min(math.max(each, floor_), cap), count

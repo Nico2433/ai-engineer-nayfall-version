@@ -115,10 +115,36 @@ function M.fortify(rec, args)
   local radius = math.floor(math.min(math.max(args.radius or args.default_radius or 8, 3), RADIUS_MAX))
   local want = math.floor(math.min(math.max(args.turrets or 4, 1), TURRET_MAX))
   local main = e.get_main_inventory()
-  local held = function(n) return main.get_item_count(n) end
+  -- What is held, and what the kit chests (and the ones the owner pointed at) hold: the turrets and their ammo are taken from them first
+  -- when the pack lacks them, so none stands empty (`take` steps ahead of the places).
+  local chests = (M.kit and M.kit.chests_near and not args.no_chests) and M.kit.chests_near(rec) or {}
+  local function in_chests(n)
+    local sum = 0
+    for _, c in ipairs(chests) do sum = sum + c.get_item_count({name = n, quality = "normal"}) end
+    return sum
+  end
+  local held = function(n) return main.get_item_count(n) + in_chests(n) end
+  local packed = function(n) return main.get_item_count(n) end
+  local takes, taken = {}, {}
+  -- Take steps for `need` of an item beyond what the pack holds, from the chests in turn; counts what is already asked.
+  local function take_for(item, need)
+    local want = math.max(need - packed(item) - (taken[item] or 0), 0)
+    for _, c in ipairs(chests) do
+      if want <= 0 then break end
+      local n = math.min(want, c.get_item_count({name = item, quality = "normal"}))
+      if n > 0 then
+        takes[#takes + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y, tag = "fortify-take", group = "take-" .. item .. "-" .. #takes}
+        taken[item] = (taken[item] or 0) + n
+        want = want - n
+      end
+    end
+  end
 
   local enemies = threat.enemies(e.surface, e.force, center, 100)
   local theta, threat_text = bearing_to(rec, center)
+  -- (The attack that sent it here: that many enemies are to be shot, however few are in sight now.)
+  local last = rec.defense and rec.defense.last
+  local wave = last and game.tick - last.tick < 10 * 3600 and last.attackers or nil
   local shape_name, shape_why, square_half = layout.choose(e.surface, e.force, center, radius, theta, args.layout, RADIUS_MAX)
   if shape_name == "square" and square_half and args.radius == nil then radius = square_half end
   local shape = layout.shape(shape_name, center, theta, radius)
@@ -274,7 +300,7 @@ function M.fortify(rec, args)
   local ammo, off_ammo
   if not electric then
     local ctx = {e = e, cats = proto_categories(prototypes.entity[turret_entity]), force = e.force, ap = prototypes.entity[turret_entity].attack_parameters,
-      enemies = enemies, turret = turret_entity, full = {AMMO_START * math.max(to_place, 1), AMMO_START}, recipe = true,
+      enemies = enemies, turret = turret_entity, full = {AMMO_START * math.max(to_place, 1), AMMO_START}, recipe = true, holder = {get_item_count = held},
       room = primary_kind and room_of(primary_kind) or nil}
     ammo = arms.supply(ctx)
     if not ammo then
@@ -283,7 +309,7 @@ function M.fortify(rec, args)
       off_ammo = off
     end
   end
-  if ammo then each, enemies_near = ammo_for(e, ammo, turret_entity, center, math.max(want, 1)) end
+  if ammo then each, enemies_near = ammo_for(e, ammo, turret_entity, center, math.max(want, 1), wave) end
   if not ammo and not electric then
     notes[#notes + 1] = off_ammo and ("no ammo for the " .. turret .. " is safe where it stands: " .. off_ammo.ammo .. " would reach " .. off_ammo.hits .. "; they stand empty")
       or "no ammo for the turrets can be made yet: they will stand empty"
@@ -302,6 +328,7 @@ function M.fortify(rec, args)
     end
   end
   local blocked_ammo = {}
+  local need_items = {}
   for si, p in ipairs(spots) do
     -- (One with a narrow arc looks outward.)
     local kind = spot_kind[si] or kinds[1]
@@ -315,20 +342,22 @@ function M.fortify(rec, args)
       facing = util.direction_name(util.facing(prototypes.entity[kind.entity], dx, dy))
     end
     steps[#steps + 1] = {action = "place", item = kind.item, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
+    need_items[kind.item] = (need_items[kind.item] or 0) + 1
     local kind_ammo, kind_each = ammo, each
     if kind.item ~= turret then
       local kcats = proto_categories(prototypes.entity[kind.entity])
-      local kctx = {holder = e, cats = kcats, force = e.force, ap = prototypes.entity[kind.entity].attack_parameters, enemies = enemies, turret = kind.entity,
+      local kctx = {holder = {get_item_count = held}, cats = kcats, force = e.force, ap = prototypes.entity[kind.entity].attack_parameters, enemies = enemies, turret = kind.entity,
         e = e, room = room_of(kind)}
       kctx.least = AMMO_START
       local name, _, _, off = arms.pick(kctx)
       kind_ammo = name
       if not kind_ammo then kctx.least = 1; kind_ammo, _, _, off = arms.pick(kctx) end
       if not kind_ammo and off then blocked_ammo[kind.item] = off end
-      if kind_ammo then kind_each = ammo_for(e, kind_ammo, kind.entity, center, math.max(want, 1)) end
+      if kind_ammo then kind_each = ammo_for(e, kind_ammo, kind.entity, center, math.max(want, 1), wave) end
     end
     if kind_ammo then
       steps[#steps + 1] = {action = "insert", item = kind_ammo, count = kind_each, x = p.x, y = p.y, tag = "ammo", group = #steps}
+      need_items[kind_ammo] = (need_items[kind_ammo] or 0) + kind_each
     end
   end
   for item, off in pairs(blocked_ammo) do
@@ -342,6 +371,7 @@ function M.fortify(rec, args)
       local fits = not arms.too_wide(ammo, arms.blast_room(t.prototype, t.position, arms.neighbours(e.surface, e.force, t.position, (ap_ok and ap and ap.range or 0) + 4, t)))
       if n < each and fits then
         steps[#steps + 1] = {action = "insert", item = ammo, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", group = #steps + 1}
+        need_items[ammo] = (need_items[ammo] or 0) + (each - n)
       end
     end
   end
@@ -391,6 +421,18 @@ function M.fortify(rec, args)
     end
   end
 
+  -- What the pack lacks and a chest holds is taken first.
+  local names = {}
+  for item in pairs(need_items) do names[#names + 1] = item end
+  table.sort(names)
+  for _, item in ipairs(names) do take_for(item, need_items[item]) end
+  if wall_item and wall_count > 0 then take_for(wall_item, wall_count) end
+  if gate_item and gates > 0 then take_for(gate_item, gates) end
+  if #takes > 0 and #steps > 0 then
+    -- (A step's group is the position of the first step of its group: they all move down by the steps put in front.)
+    for _, st in ipairs(steps) do if type(st.group) == "number" then st.group = st.group + #takes end end
+    for i = #takes, 1, -1 do table.insert(steps, 1, takes[i]) end
+  end
   if #steps == 0 then
     util.fail("Nothing to build at " .. serpent.line(util.pos(center)) .. ": " ..
       (#existing >= want and (#existing .. " turret(s) are already within " .. radius .. " tiles and loaded") or
