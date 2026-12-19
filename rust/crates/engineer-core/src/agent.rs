@@ -1040,6 +1040,11 @@ struct Prefix {
     thinking: Value,
 }
 
+/// The most tokens a local model is asked to write in one reply: room for reasoning when it thinks.
+pub fn local_output_tokens(context: i64, think: bool) -> i64 {
+    8192.min(context * if think { 3 } else { 1 } / 8)
+}
+
 /// A local request without its messages: the same for every request, so Ollama can reuse it from its cache.
 fn local_prefix(
     local: &LocalModel,
@@ -1051,7 +1056,7 @@ fn local_prefix(
     let think = local.think != Some(false);
     let context = local.context.unwrap_or(LOCAL_CONTEXT);
     // Room for the reasoning too; it can run to a few thousand tokens.
-    let output = 8192.min(context * if think { 3 } else { 1 } / 8);
+    let output = local_output_tokens(context, think);
     Prefix {
         model: local.model.clone().unwrap_or_default(),
         max_tokens: output,
