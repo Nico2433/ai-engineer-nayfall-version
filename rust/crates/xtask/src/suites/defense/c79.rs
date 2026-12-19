@@ -117,6 +117,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-grid") {
         c79_grid(server, &mut feed).await?;
     }
+    if sub("c79-vehicle") {
+        c79_vehicle(server, &mut feed).await?;
+    }
     Ok(())
 }
 
@@ -688,4 +691,162 @@ async fn c79_grid(server: &Server, feed: &mut Feed) -> R<()> {
         "the old magazines went to the kit chest after arming: {back}"
     );
     Ok(())
+}
+
+/// Item 10: arm fits the grid of a spidertron of ours (beside the chests or 30 tiles away) by the grid planner, never taking out what was
+/// fitted; an `insert` of equipment into it goes into the grid, not the trunk, and says why when it doesn't fit; a spidertron that is
+/// only an item in the pack is no vehicle to equip.
+async fn c79_vehicle(server: &Server, feed: &mut Feed) -> R<()> {
+    // 1 and 2: the spidertron near the chest and 30 tiles from it.
+    for (label, at) in [
+        ("beside the chests", 6.0),
+        ("30 tiles from the chests", -30.0),
+    ] {
+        tidy(server).await?;
+        server
+            .mod_lua(&format!(
+                "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) \
+                 e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+                 local c=s.create_entity{{name='steel-chest',position={{14.5,0.5}},force='player'}} \
+                 for _,i in ipairs({{{{'energy-shield-equipment',6}},{{'solar-panel-equipment',10}},{{'battery-equipment',4}},{{'submachine-gun',1}},{{'firearm-magazine',100}}}}) do c.insert{{name=i[1],count=i[2]}} end \
+                 mod('memory').designate(r, c, 'kit') \
+                 local v=s.create_entity{{name='spidertron',position={{{at},8}},force='player'}} v.grid.put{{name='battery-equipment'}} storage.c79_v=v rcon.print(1)"
+            ))
+            .await?;
+        let done = feed.count("job_done");
+        let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+        println!("c79 vehicle {label}: {}", started["vehicle"]);
+        check!(
+            "defense/c79-vehicle",
+            started["vehicle"]
+                .as_str()
+                .is_some_and(|t| t.contains("spidertron")),
+            "arm names the spidertron it equips ({label}): {started}"
+        );
+        feed.until(server, "the arm job", 240.0, |f| f.count("job_done") > done)
+            .await?;
+        let grid = modj(
+            server,
+            "local v=storage.c79_v local o={} for _,q in ipairs(v.grid.equipment) do o[q.name]=(o[q.name] or 0)+1 end rcon.print(helpers.table_to_json({grid=o,trunk=v.get_inventory(defines.inventory.spider_trunk).get_item_count('energy-shield-equipment')}))",
+        )
+        .await?;
+        println!("c79 vehicle {label}, its grid: {grid}");
+        check!(
+            "defense/c79-vehicle",
+            grid["grid"]["energy-shield-equipment"]
+                .as_i64()
+                .unwrap_or(0)
+                >= 1
+                && grid["grid"]["battery-equipment"].as_i64().unwrap_or(0) >= 1
+                && grid["trunk"].as_i64().unwrap_or(0) == 0,
+            "the spidertron's grid took shields ({label}), what it had (a battery) stays, nothing in the trunk: {grid}"
+        );
+    }
+    // 3 and 4: insert of a shield into the spidertron: into the grid; a grid with no room says why and keeps the item in the pack.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='energy-shield-equipment',count=3}} \
+             local v=s.create_entity{{name='spidertron',position={{4,4}},force='player'}} storage.c79_v=v rcon.print(1)"
+        ))
+        .await?;
+    let res = tool(
+        feed,
+        "insert",
+        json!({"item": "energy-shield-equipment", "count": 2, "x": 4.0, "y": 4.0}),
+    )
+    .await?;
+    println!("c79 vehicle insert: {res}");
+    let putting = |f: &Feed, kind: &str| {
+        f.of(kind).iter().any(|e| {
+            e["data"]["job"]
+                .as_str()
+                .is_some_and(|j| j.contains("putting energy-shield-equipment"))
+        })
+    };
+    feed.until(server, "the insert", 120.0, |f| {
+        putting(f, "job_done") || putting(f, "job_failed")
+    })
+    .await?;
+    println!(
+        "c79 vehicle insert, failed: {:?}",
+        feed.of("job_failed")
+            .iter()
+            .rev()
+            .find(|e| e["data"]["job"]
+                .as_str()
+                .is_some_and(|j| j.contains("putting")))
+            .map(|e| e["data"].to_string())
+    );
+    println!(
+        "c79 vehicle insert, done: {:?}",
+        feed.of("job_done")
+            .iter()
+            .rev()
+            .find(|e| e["data"]["job"]
+                .as_str()
+                .is_some_and(|j| j.contains("putting")))
+            .map(|e| e["data"].to_string())
+    );
+    let after = modj(
+        server,
+        "local v=storage.c79_v local n=0 for _,q in ipairs(v.grid.equipment) do if q.name=='energy-shield-equipment' then n=n+1 end end rcon.print(helpers.table_to_json({grid=n,trunk=v.get_inventory(defines.inventory.spider_trunk).get_item_count('energy-shield-equipment')}))",
+    )
+    .await?;
+    check!(
+        "defense/c79-vehicle",
+        after["grid"].as_i64().unwrap_or(0) == 2 && after["trunk"].as_i64().unwrap_or(0) == 0,
+        "an inserted shield goes into the grid, two of the three asked, none in the trunk: {after}"
+    );
+    server
+        .mod_lua("local v=storage.c79_v local g=v.grid for i=1,400 do if not g.put{name='battery-equipment'} then break end end rcon.print(1)")
+        .await?;
+    let failed = feed.count("job_failed");
+    let _ = tool(
+        feed,
+        "insert",
+        json!({"item": "energy-shield-equipment", "count": 1, "x": 4.0, "y": 4.0}),
+    )
+    .await?;
+    feed.until(server, "the refused insert", 120.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"]["reason"].to_string())
+        .unwrap_or_default();
+    println!("c79 vehicle full grid: {why}");
+    let kept = num_mod(server, "rcon.print(game.surfaces[1].find_entities_filtered{type='character'}[1].get_item_count('energy-shield-equipment'))").await?;
+    check!(
+        "defense/c79-vehicle",
+        why.contains("no room") && why.contains("stays in my pack") && kept == 1.0,
+        "a full grid says so and keeps the shield in the pack, not the trunk: {why} (pack {kept})"
+    );
+    // 5: a spidertron that is only an item in the pack is no vehicle to equip.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='spidertron'}} e.insert{{name='energy-shield-equipment',count=2}} \
+             e.insert{{name='submachine-gun'}} rcon.print(1)"
+        ))
+        .await?;
+    let armed = tool(feed, "defense", json!({"action": "arm"})).await?;
+    check!(
+        "defense/c79-vehicle",
+        armed["vehicle"].is_null(),
+        "a spidertron that isn't placed is no vehicle: {armed}"
+    );
+    Ok(())
+}
+
+/// A number the mod's own Lua printed.
+async fn num_mod(server: &Server, code: &str) -> R<f64> {
+    Ok(server
+        .mod_lua(code)
+        .await?
+        .trim()
+        .parse()
+        .unwrap_or(f64::NAN))
 }

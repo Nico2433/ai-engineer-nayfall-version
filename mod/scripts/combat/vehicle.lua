@@ -126,16 +126,20 @@ local function wanted_from_chests(rec, v)
   return out
 end
 
-local function supply(rec, e, v)
-  local put = {}
+-- Fuel from the pack into an empty burner vehicle; returns what went in, as a line for the result (or nil).
+local function fuel_up(e, v)
   local fuel = v.get_fuel_inventory()
   if fuel and fuel.is_empty() then
     local name = carried_fuel(e, v)
     if name and fuel.can_insert{name = name, count = 1} then
       local n = util.move_items(e.get_main_inventory(), fuel, name, nil, FUEL_FILL)
-      if n > 0 then put[#put + 1] = "fuel " .. name .. " x" .. n end
+      if n > 0 then return "fuel " .. name .. " x" .. n end
     end
   end
+end
+local function supply(rec, e, v)
+  local put = {}
+  put[#put + 1] = fuel_up(e, v)
   -- Every gun of the vehicle gets the best ammo the engineer carries for it (defense.fill_vehicle: the same choice as arm, against the enemies near the vehicle).
   local filled = defense.fill_vehicle(rec, v)
   if filled then
@@ -144,6 +148,15 @@ local function supply(rec, e, v)
   end
   return put
 end
+
+-- What arm uses of this file (looked up at call time through defense, which this file extends): the vehicle it equips - the nearest free one of
+-- the force with an equipment grid, by the same search the drive tool makes - and the fuel it puts in.
+defense.arm_vehicle = function(e)
+  for _, v in ipairs(candidates(e)) do
+    if v.grid then return v end
+  end
+end
+defense.vehicle_fuel = fuel_up
 
 local function brake(v)
   if v.valid and v.type == "car" then

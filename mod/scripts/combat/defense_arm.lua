@@ -26,6 +26,7 @@ local power_note = defense_equipment.power_note
 local power_of = defense_equipment.power_of
 local robots_in = defense_equipment.robots_in
 local fleet = defense_equipment.fleet
+local vehicles_near = defense_equipment.vehicles_near
 local vehicles_with_grid = defense_equipment.vehicles_with_grid
 
 -- (The blast guard and the ammo choice are combat/arms.lua's.)
@@ -305,14 +306,21 @@ function M.arm(rec, args)
     notes[#notes + 1] = power_note(worn.grid, robots_in(main))
   end
   local vehicle_guns = {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 12, force = e.force, type = {"car", "spider-vehicle"}}) do
+  for _, v in ipairs(vehicles_near(e)) do
     local filled = M.fill_vehicle(rec, v, enemies)
-    if filled then vehicle_guns[#vehicle_guns + 1] = {vehicle = v.name .. " at " .. serpent.line(util.pos(v.position)), guns = filled.guns, note = filled.note} end
+    local fuel = M.vehicle_fuel and M.vehicle_fuel(e, v)
+    if filled or fuel then
+      vehicle_guns[#vehicle_guns + 1] = {vehicle = v.name .. " at " .. serpent.line(util.pos(v.position)), guns = filled and filled.guns or nil,
+        note = filled and filled.note or nil, fuel = fuel}
+    end
   end
   for _, v in ipairs(vehicles_with_grid(e)) do
     local fitted, nofit = grid_fill(v.grid, main, true)
+    local why = {}
+    for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
     grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
-      did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(v.grid, robots_in(main))}
+      did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
+      grid = grid_report(v.grid, robots_in(main))}
     notes[#notes + 1] = power_note(v.grid, robots_in(main))
   end
 

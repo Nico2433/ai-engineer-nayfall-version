@@ -310,6 +310,20 @@ function M.fetch_plan(rec, more)
   if armor and e.get_item_count(armor) == 0 then need(armor, 1) end
   local grid = armor and prototypes.item[armor].equipment_grid
   local roboport, port_limit = false, 0
+  local armor_used, armor_within = {}, {}
+  local robots_have = H.robots_in(main)
+  for _, name in ipairs(robot_items()) do robots_have = robots_have + stock(name) end
+  local function can_burn(categories)
+    for name, n in pairs(total) do
+      local it = prototypes.item[name]
+      local ok, cats = pcall(function() return it.fuel_categories end)
+      local burns = false
+      for k, v in pairs(ok and cats or {}) do burns = burns or categories[type(k) == "string" and k or v] == true end
+      if n > 0 and burns and (it.fuel_value or 0) > 0 then return name end
+    end
+    return H.fuel_for(main, categories)
+  end
+  local function remote_ok(name) local r = H.remote_for(name) return r ~= nil and has(r) end
   if grid then
     local width, height = grid.width, grid.height
     local fixed, pool, within = {}, {}, {}
@@ -328,20 +342,7 @@ function M.fetch_plan(rec, more)
     for _, s in ipairs(main.get_contents()) do H.pool_add(pool, s.name, H.quality_name(s.quality), s.count) end
     for name, n in pairs(total) do H.pool_add(pool, name, "normal", n) end
     local used = {}
-    local robots = H.robots_in(main)
-    for _, name in ipairs(robot_items()) do robots = robots + stock(name) end
-    local fuel_held = {get_contents = function() return {} end}
-    local function can_burn(categories)
-      for name, n in pairs(total) do
-        local it = prototypes.item[name]
-        local ok, cats = pcall(function() return it.fuel_categories end)
-        local burns = false
-        for k, v in pairs(ok and cats or {}) do burns = burns or categories[type(k) == "string" and k or v] == true end
-        if n > 0 and burns and (it.fuel_value or 0) > 0 then return name end
-      end
-      return H.fuel_for(main, categories)
-    end
-    local function remote_ok(name) local r = H.remote_for(name) return r ~= nil and has(r) end
+    local robots = robots_have
     for _, p in ipairs(H.plan_grid(width, height, grid.equipment_categories, fixed, pool, robots, function(c) return can_burn(c) ~= nil end, remote_ok)) do
       used[p.c.item] = (used[p.c.item] or 0) + 1
       -- (An on-demand weapon needs its remote in the pack.)
@@ -357,6 +358,53 @@ function M.fetch_plan(rec, more)
     for name in pairs(used) do names[#names + 1] = name end
     table.sort(names)
     for _, name in ipairs(names) do need(name, used[name] - (within[name] or 0) - main.get_item_count(name)) end
+    armor_used, armor_within = used, within
+  end
+
+  -- The vehicle the loadout includes (vehicle.lua's search: the nearest free one of the force with an equipment grid): its grid is planned by
+  -- the same planner as the armor's, round what is fitted (never taken out), from what is left of the pack and the chests after the armor's
+  -- plan; its guns get the ammo they fire. `out.vehicle` says where it stands, so arm walks there.
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
+  local vehicle_info
+  if vehicle then
+    local g = vehicle.grid
+    local fixed, pool, avail, vused = {}, {}, {}, {}
+    for _, q in ipairs(g.equipment) do fixed[#fixed + 1] = q end
+    for _, st in ipairs(main.get_contents()) do if H.quality_name(st.quality) == "normal" then avail[st.name] = (avail[st.name] or 0) + st.count end end
+    for name, n in pairs(total) do avail[name] = (avail[name] or 0) + n end
+    local names = {}
+    for name in pairs(avail) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do H.pool_add(pool, name, "normal", math.max(avail[name] - math.max((armor_used[name] or 0) - (armor_within[name] or 0), 0), 0)) end
+    for _, p in ipairs(H.plan_grid(g.width, g.height, g.prototype.equipment_categories, fixed, pool, robots_have, function(c) return can_burn(c) ~= nil end, remote_ok)) do
+      vused[p.c.item] = (vused[p.c.item] or 0) + 1
+      local remote = H.remote_for(p.c.eq)
+      if remote and e.get_item_count(remote) == 0 then need(remote, 1) end
+    end
+    local vnames = {}
+    for name in pairs(vused) do vnames[#vnames + 1] = name end
+    table.sort(vnames)
+    for _, name in ipairs(vnames) do need(name, vused[name] + math.max((armor_used[name] or 0) - (armor_within[name] or 0), 0) - main.get_item_count(name)) end
+    -- (Fuel for a burner one with none; ammo for each gun that takes some.)
+    local fuel = vehicle.get_fuel_inventory()
+    if fuel and fuel.is_empty() then
+      local okb, burner = pcall(function() return vehicle.prototype.burner_prototype end)
+      local cats = okb and burner and burner.fuel_categories
+      if cats then
+        local set = {}
+        for k, c in pairs(cats) do set[type(k) == "string" and k or c] = true end
+        local f = can_burn(set)
+        if f and e.get_item_count(f) < 20 then need(f, 20 - e.get_item_count(f)) end
+      end
+    end
+    local okg, guns = pcall(function() return vehicle.prototype.indexed_guns end)
+    for _, gun in ipairs(okg and guns or {}) do
+      local ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(gun.attack_parameters),
+        force = e.force, enemies = {}, e = e, at = vehicle.position, ignore = vehicle}
+      if ammo and e.get_item_count(ammo) < 20 then need(ammo, 20 - e.get_item_count(ammo)) end
+    end
+    vehicle_info = {unit = vehicle.unit_number, x = vehicle.position.x, y = vehicle.position.y, name = vehicle.name,
+      grid = #vnames > 0 and vnames or nil}
   end
 
   -- The kit's stock.
@@ -427,6 +475,7 @@ function M.fetch_plan(rec, more)
     end
   end
   out.sized = #sized > 0 and sized or nil
+  out.vehicle = vehicle_info
   return out
 end
 -- The raw materials an emergency craft needs: the leaves (items nothing in hand can make) of the recipes of the turret, its

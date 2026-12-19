@@ -72,7 +72,21 @@ function M.arm_up(rec, args)
       if prototypes.item[st.item].type == "ammo" then spare = true break end
     end
   end
-  if #wants == 0 and #swap == 0 and not spare then
+  -- A vehicle in the loadout (the one arm equips: vehicle.lua's search, the nearest free one of ours with an equipment grid) farther than
+  -- arm's reach from where it ends: it walks there for the fit, the gear fetched for it in hand.
+  local vehicle = wants.vehicle
+  if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then
+    local v = M.arm_vehicle(rec.entity)
+    if v then
+      for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
+        if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, unit = v.unit_number} break end
+      end
+    end
+  end
+  local ends_at = rec.entity.position
+  for _, w in ipairs(wants) do ends_at = {x = w.x, y = w.y} end
+  local trip = vehicle and util.distance(ends_at, vehicle) > 10
+  if #wants == 0 and #swap == 0 and not spare and not trip then
     local result = equip_all(rec, args)
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
     local looked = {}
@@ -100,9 +114,11 @@ function M.arm_up(rec, args)
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
   end
+  if trip then steps[#steps + 1] = {action = "walk_to", x = vehicle.x + 4, y = vehicle.y, tag = "arm"} end
   steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
+  started.vehicle = vehicle and (vehicle.name .. " at " .. serpent.line(util.pos(vehicle)) .. (trip and ": I walk there to fit its grid, load its guns and fuel it" or "")) or nil
   -- Which chests it draws from (the whole group at a ping or of the kit chest counts), by where it walks.
   local used, seen = {}, {}
   for _, w in ipairs(wants) do

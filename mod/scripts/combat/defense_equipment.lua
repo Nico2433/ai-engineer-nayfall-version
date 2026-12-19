@@ -423,8 +423,9 @@ M.refuel = refuel
 -- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
 -- add, what is in stays put; a vehicle's grid is the owner's). Returns the names added, the ones left out of the grid though held,
 -- and the ones taken out. Items leave the inventory only when they went in.
--- `carry`: robots that were in the network of a grid the equipment has just come out of (an armor swap).
-local function grid_fill(grid, inv, keep, carry)
+-- `carry`: robots that were in the network of a grid the equipment has just come out of (an armor swap). `only`: {item = count}: of `inv` only
+-- these items, at most that many, are put in (an `insert` of one kind of equipment into a vehicle's grid).
+local function grid_fill(grid, inv, keep, carry, only)
   local fixed, mine, pool = {}, {}, {}
   for _, q in ipairs(grid.equipment) do
     if keep or not KINDS[q.type] then fixed[#fixed + 1] = q
@@ -433,7 +434,10 @@ local function grid_fill(grid, inv, keep, carry)
       pool_add(pool, q.prototype.take_result and q.prototype.take_result.name or q.name, quality_name(q.quality), 1)
     end
   end
-  for _, s in ipairs(inv.get_contents()) do pool_add(pool, s.name, s.quality, s.count) end
+  for _, s in ipairs(inv.get_contents()) do
+    if not only then pool_add(pool, s.name, s.quality, s.count)
+    elseif only[s.name] then pool_add(pool, s.name, s.quality, math.min(s.count, only[s.name])) end
+  end
   -- (The robots there are: held, in the network, carried over. A roboport already fitted stays while the engineer has any robots at all
   -- or its fitted roboport had them - it is never taken out because they are all in it.)
   local robots = math.max(fleet(grid, inv), carry or 0)
@@ -534,13 +538,22 @@ local function power_note(grid, robots)
   return text
 end
 -- Vehicles of the force that have an equipment grid, near `position`: where the engineer drives or stands beside.
-local function vehicles_with_grid(e)
+-- Vehicles of the force within `radius` (12) of the engineer that nobody else sits in (one another character or player drives is theirs).
+local function vehicles_near(e, radius)
   local out = {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 12, force = e.force,
+  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius or 12, force = e.force,
     type = {"car", "spider-vehicle"}}) do
-    if v.grid then out[#out + 1] = v end
+    local driver = v.get_driver()
+    if not driver or driver == e or (driver.object_name == "LuaPlayer" and driver.character == e) then out[#out + 1] = v end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
+  return out
+end
+local function vehicles_with_grid(e)
+  local out = {}
+  for _, v in ipairs(vehicles_near(e)) do
+    if v.grid then out[#out + 1] = v end
+  end
   return out
 end
 -- What the engineer wears and what is in its grid (observe and arm report it from here).
@@ -556,4 +569,4 @@ end
 ---------------------------------------------------------------------------
 -- arm
 
-return {KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_with_grid = vehicles_with_grid}
+return {KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near, vehicles_with_grid = vehicles_with_grid}
