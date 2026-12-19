@@ -135,6 +135,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-taken") {
         c79_taken(server, &mut feed).await?;
     }
+    if sub("c79-pickup") {
+        c79_pickup(server, &mut feed).await?;
+    }
     if sub("c79-guns") {
         c79_guns(server, &mut feed).await?;
     }
@@ -1445,6 +1448,35 @@ async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
         "defense/c79-guns",
         started.to_string().contains("guns_considered") || result.contains("guns_considered"),
         "the arm says every gun it weighed: {result}"
+    );
+    Ok(())
+}
+
+/// 0.2.80: pick_up on the owner's chest (not placed by the engineer, or holding items) is refused with the way out (take, or force); a take of an
+/// item the chest lacks names the other allowed chest that holds it.
+async fn c79_pickup(server: &Server, feed: &mut Feed) -> R<()> {
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.teleport({{0,0}}) \\
+             local a=s.create_entity{{name='steel-chest',position={{-4.5,4.5}},force='player'}} a.insert{{name='tank',count=1}} \\
+             local b=s.create_entity{{name='steel-chest',position={{-3.5,4.5}},force='player'}} b.insert{{name='spidertron',count=1}} \\
+             mod('memory').designate(r, a, 'kit') rcon.print(1)"
+        ))
+        .await?;
+    let refused = tool(feed, "pick_up", json!({"x": -3.5, "y": 4.5})).await;
+    let text = format!("{refused:?}");
+    check!(
+        "defense/c79-pickup",
+        text.contains("use take") && text.contains("force true"),
+        "pick_up on the owner's chest is refused with take and force as the way out: {text}"
+    );
+    let take = tool(feed, "take", json!({"x": -4.5, "y": 4.5, "item": "spidertron", "count": 1})).await;
+    let text = format!("{take:?}");
+    check!(
+        "defense/c79-pickup",
+        text.contains("(-3.5,4.5)") && text.contains("holds 1"),
+        "a take of what the chest lacks names the chest that holds it: {text}"
     );
     Ok(())
 }

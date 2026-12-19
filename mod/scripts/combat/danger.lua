@@ -107,8 +107,16 @@ function M.assess_route(surface, from, to, force)
 end
 
 -- A readable summary: "deadly: within reach of an enemy medium-worm-turret (20 tiles away)".
+-- (The first two reasons - the nearest things were found first - and how many more: a dozen spawners are no use to read.)
+local SHOWN = 2
 function M.describe(a)
-  return a.level .. (a.reasons and (": " .. table.concat(a.reasons, "; ")) or "") ..
+  local reasons
+  if a.reasons then
+    local shown = {}
+    for i = 1, math.min(#a.reasons, SHOWN) do shown[i] = a.reasons[i] end
+    reasons = table.concat(shown, "; ") .. (#a.reasons > SHOWN and ("; and " .. (#a.reasons - SHOWN) .. " more") or "")
+  end
+  return a.level .. (reasons and (": " .. reasons) or "") ..
     (a.warnings and ("; note: " .. table.concat(a.warnings, "; ")) or "")
 end
 

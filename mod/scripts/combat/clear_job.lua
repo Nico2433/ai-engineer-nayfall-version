@@ -426,6 +426,19 @@ function M.adopt(rec, job, t)
   next_stage(job, "pick")
   return true
 end
+-- What the engineer carries, as one string: the pack's items, its guns and ammo - what a refusal was made with.
+local REFUSED_TICKS = 10 * 3600
+local function gear_key(rec)
+  local e = rec.entity
+  local parts = {}
+  for _, st in ipairs(e.get_main_inventory().get_contents()) do parts[#parts + 1] = st.name .. "=" .. st.count end
+  for _, inv in ipairs({defines.inventory.character_guns, defines.inventory.character_ammo}) do
+    local list = e.get_inventory(inv)
+    for i = 1, #list do if list[i].valid_for_read then parts[#parts + 1] = list[i].name .. "=" .. list[i].count end end
+  end
+  table.sort(parts)
+  return table.concat(parts, ",")
+end
 -- The `clear` tool.
 function M.tool(rec, args)
   local e = rec.entity
@@ -517,6 +530,11 @@ function M.tool(rec, args)
     local ok, plan = pcall(choose, rec, job, found[1])
     if ok and plan then fetch = false end
   end
+  -- The same fight refused with the same gear a moment ago (the refusal is of the fight, not of what was missing): no trip to the chests again.
+  local gear = gear_key(rec)
+  local refused = rec.defense and rec.defense.clear_refused
+  local same_refusal = refused and refused.key == gear and game.tick - refused.tick < REFUSED_TICKS and util.distance(refused, found[1][1].position) < 40
+  if fetch and same_refusal then fetch = false end
   if fetch then
     local arming = defense.arm_up(rec, arm_args)
     -- (Enemies on it: arm_up fetched nothing - no trip to the chests with them behind - and started no arm job; `rec.job` may still be the
@@ -535,6 +553,9 @@ function M.tool(rec, args)
   end
   local plan, why = choose(rec, job, found[1])
   if not plan then
+    rec.defense = rec.defense or {}
+    rec.defense.clear_refused = {key = gear_key(rec), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
+    if same_refusal then why = why .. ". Nothing changed since the last refusal of this fight (same gear): another try goes the same way; it needs other gear, not another trip" end
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
       " nests and worms) can't be beaten with what I have: " .. why)
   end

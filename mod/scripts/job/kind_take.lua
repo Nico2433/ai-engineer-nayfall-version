@@ -1,5 +1,8 @@
 -- Job part, job kind take (items out of a machine or chest).
+local shared = require("scripts.job.jobs_shared")
+local M = shared.facade
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local engineer = require("scripts.crew.engineer")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -94,7 +97,16 @@ local kind_take = {
         table.sort(list)
         holds = #list == 0 and " (it is empty)" or (" (it holds: " .. table.concat(list, ", ", 1, math.min(#list, 12)) .. (#list > 12 and ", ..." or "") .. ")")
       end
-      util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name .. holds ..
+      -- (Another chest of the owner's near that does hold it is named.)
+      local elsewhere = ""
+      if job.item then
+        local other = M.allowed_chests(rec, job.item, job.target.unit_number, true)[1]
+        if other then
+          elsewhere = ". But the " .. other.name .. " at " .. geometry.short_text(other.position) .. " holds " .. other.get_item_count(job.item) ..
+            " of it: take from there"
+        end
+      end
+      util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name .. holds .. elsewhere ..
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
           "(take with that item's name), then it goes on")
         or (job.item and making(job.target, job.item) and (" yet: it's still making the first one; take with a count (item " ..

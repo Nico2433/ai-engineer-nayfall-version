@@ -193,7 +193,15 @@ local function vehicle_gun(rec, group, v, fighting)
         incoming = edge or incoming
       end
       if not seconds then why = incoming .. " resists " .. slot.name
-      elseif not fighting and incoming * seconds / 2 > v.health * 0.6 then why = "the group would wreck the " .. v.name .. " with " .. slot.name
+      elseif not fighting and incoming * seconds / 2 > v.health * 0.6 then
+        -- (Who loses and why, with the numbers: read as "their rockets wreck it", the model changed the ammo and the vehicle and asked four times.)
+        local units, worms = 0, 0
+        for _, f in ipairs(foes(e, group)) do
+          if f.proto.type == "turret" then worms = worms + f.n elseif f.proto.type ~= "unit-spawner" then units = units + f.n end
+        end
+        why = string.format("the group would wreck the %s with %s: the %d units and %d worms there deal it about %d damage a second, it needs about %d seconds to kill them with %s, so it would take about %d of its %d health (refused above 60%%). " ..
+          "It is the group's damage against the %s, not %s: another ammo changes it only if it kills much faster, another vehicle only if it is tougher. What works: artillery in range, turrets (clear without vehicle), or much more gear",
+          v.name, slot.name, units, worms, math.floor(incoming), math.floor(seconds), slot.name, math.floor(incoming * seconds / 2), math.floor(v.health), v.name, slot.name)
       elseif seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot)) then
         why = "not enough " .. slot.name .. " for the " .. v.name .. " (" .. held_text(held_report(rec, v, gun, slot, group)) .. ")"
       elseif not best or seconds < best.seconds then
@@ -744,7 +752,7 @@ local function choose(rec, job, group)
   if job.vehicle_only then
     local plan, no = vehicle_plan(rec, group, job.vehicle_only)
     if plan then plan.method = plan.vehicle.type == "spider-vehicle" and "spidertron" or "vehicle"; return plan end
-    return nil, "with the " .. job.vehicle_only .. ": " .. no
+    return nil, "with the " .. job.vehicle_only .. ": " .. no .. ". Your owner named the " .. job.vehicle_only .. ": tell them this is why it cannot, and do not use another vehicle or way unasked"
   end
   -- (Getting there on foot: turrets and the gun both walk it. A vehicle drives past, or fights.)
   -- Asked to go on foot (`clear` on_foot): that way or the numbers of why not.
