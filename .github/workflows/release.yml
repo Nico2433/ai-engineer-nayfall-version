@@ -211,7 +211,7 @@ jobs:
       - name: Tools on PATH
         run: |
           which -a x86_64-w64-mingw32-gcc windres
-          x86_64-w64-mingw32-gcc --version | head -1; windres --version | head -1; rustc -vV | head -4
+          x86_64-w64-mingw32-gcc --version | head -1; windres --version | head -1; rustc -vV
 
       # Replaces part of the Windows VM run (rust/tools/winvm.sh): the unit tests of the three crates that ship, on the shipped target.
       # TEMP/TMP: the tests make their settings folders under it, and the updater refuses a folder that isn't canonical or that others
