@@ -49,7 +49,7 @@ local function report(job, stopped)
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     by_script = (job.placed > 0 or job.recovered > 0) and "turrets put down and picked up at once by script (no build or mining time)" or nil,
     ammo_used = job.ammo_used, reloaded = job.reloaded, reload_gave_up = job.reload_gave_up, reload_why = job.reload_why, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
-    stopped = stopped, survivors = job.survivors, armed = job.armed,
+    stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
     left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them, or a new clear takes them back; their ammo is theirs") or nil,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
@@ -86,7 +86,7 @@ local function path_threat(rec, job, path, dashing)
     for _, t in ipairs(others) do
       local d = util.distance(p, t.position)
       if d < reach_of(t) + 2 and d < util.distance(e.position, t.position) - 4 then
-        return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first"
+        return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first", t
       end
     end
   end
@@ -164,7 +164,7 @@ local function walk(rec, job, to, check, dashing, radius, loose)
     job.detour = nil
     return false, why
   end
-  local ok, why = walk_raw(rec, job, to, check, dashing, radius, loose)
+  local ok, why, blocker = walk_raw(rec, job, to, check, dashing, radius, loose)
   if why and (job.detours or 0) < DETOURS then
     local via = detour_via(rec, job, to, dashing)
     if via then
@@ -174,6 +174,10 @@ local function walk(rec, job, to, check, dashing, radius, loose)
       return false
     end
   end
+  -- A nest or worm in the way that is not part of the job: the job takes it first (when the estimate allows), from the outside in,
+  -- instead of refusing and leaving the owner to clear the blocker, whose own way is blocked by this one.
+  if why and blocker and M.adopt and M.adopt(rec, job, blocker) then return false end
+  if why and job.blocker_why then why = why .. " - and it can't be taken first: " .. job.blocker_why end
   return ok, why
 end
 -- (The plain walk under it.)
@@ -184,8 +188,8 @@ function walk_raw(rec, job, to, check, dashing, radius, loose)
   local path = sub.walk and sub.walk.path
   if check and path and sub.checked ~= path then
     sub.checked = path
-    local why = path_threat(rec, job, path, dashing)
-    if why then job.current = nil; engineer.halt(rec); return false, why end
+    local why, blocker = path_threat(rec, job, path, dashing)
+    if why then job.current = nil; engineer.halt(rec); return false, why, blocker end
   end
   return false
 end

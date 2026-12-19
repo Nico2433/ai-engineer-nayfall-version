@@ -42,6 +42,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[],
             false,
             false,
+            false,
         )
         .await?;
         check!(
@@ -77,6 +78,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("explosive-rocket", 200)],
             false,
             false,
+            false,
         )
         .await?;
         check!(
@@ -98,7 +100,18 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         ("wide-tank", "tank", vec![("cannon-shell", 250)]),
     ] {
         if want(name) {
-            let f = fight(server, &mut feed, vehicle, &items, false, &[], true, false).await?;
+            let f = fight(
+                server,
+                &mut feed,
+                vehicle,
+                &items,
+                false,
+                &[],
+                true,
+                false,
+                false,
+            )
+            .await?;
             check!(
                 "defense/vehammo",
                 f.left == 0.0,
@@ -107,10 +120,12 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
                 f.ended
             );
             // Worked from the outside in: (before: the spidertron came within 12.6 tiles of a worm or spawner, the tank spent 470-1010 of
-            // 3600-3900 ticks inside the group's hull and went down to 49-79% health).
+            // 3600-3900 ticks inside the group's hull, came within 1.7-4.3 tiles and went down to 49-79% health).
             check!(
                 "defense/vehammo",
-                f.hull_ticks <= 150.0 && f.low > 0.6 && (vehicle != "spidertron" || f.mind >= 20.0),
+                f.hull_ticks <= 150.0
+                    && f.low > 0.6
+                    && f.mind >= if vehicle == "spidertron" { 20.0 } else { 1.0 },
                 "{name}: it stays outside (closest {:.1}, {} ticks inside the hull, lowest health {:.0}%)",
                 f.mind,
                 f.hull_ticks,
@@ -128,6 +143,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[],
             false,
             true,
+            false,
         )
         .await?;
         println!("huge: {} left, ended {}", f.left, f.ended);
@@ -143,6 +159,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[],
             false,
             false,
+            false,
         )
         .await?;
         check!(
@@ -152,6 +169,38 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             f.refused
         );
     }
+    if want("adopt") {
+        adopt(server, &mut feed).await?;
+    }
+    if want("atomic-slot2") {
+        atomic_slot2(server, &mut feed).await?;
+    }
+    if want("tank-home") {
+        // The vehicle comes home with the engineer: after the clear, and after a retreat (its shells taken away a while into the fight).
+        for (what, drain) in [("after the clear", false), ("after a retreat", true)] {
+            let f = fight(
+                server,
+                &mut feed,
+                "tank",
+                &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
+                false,
+                &[],
+                false,
+                false,
+                drain,
+            )
+            .await?;
+            check!(
+                "defense/vehammo",
+                f.home <= 25.0 && f.seated < 0.5 && f.beside <= 10.0,
+                "tank {what}: it is back where it started with the engineer out beside it (vehicle {:.0} tiles from there, engineer {:.0} from it, seated {}): {}",
+                f.home,
+                f.beside,
+                f.seated,
+                f.ended
+            );
+        }
+    }
     if want("tank-mixed") {
         let f = fight(
             server,
@@ -160,6 +209,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
             false,
             &[],
+            false,
             false,
             false,
         )
@@ -182,6 +232,130 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A job narrowed to a point whose way in runs between two other clusters (their worms' reach covers it, no way round): the job takes
+/// the blockers first by itself and everything falls, instead of refusing with "clear it first" for the owner to chase in circles.
+async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health game.speed=1 \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{{'gun-turret',12}},{{'piercing-rounds-magazine',400}},{{'submachine-gun',1}},{{'firearm-magazine',50}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',150,0}},{{'small-worm-turret',146,5}},{{'biter-spawner',100,30}},{{'small-worm-turret',96,26}},{{'biter-spawner',100,-30}},{{'small-worm-turret',96,-26}}}}) do \
+               storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(#storage.nest)"
+        ))
+        .await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = feed
+        .game
+        .tool("clear", json!({"x": 150, "y": 0, "radius": 20}))
+        .await?;
+    println!(
+        "adopt started: ok {} {} {}",
+        started.ok, started.error, started.result
+    );
+    if !started.ok {
+        check!(
+            "defense/vehammo",
+            false,
+            "a narrowed job whose way is blocked starts (or says why): {}",
+            started.error
+        );
+        return Ok(());
+    }
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let _ = feed
+        .until(server, "the adopting clear", 400.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let left = num(
+        server,
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
+    let out = if feed.count("job_failed") > failed {
+        feed.of("job_failed").last().map(|e| e["data"].clone())
+    } else {
+        feed.of("job_done").last().map(|e| e["data"].clone())
+    };
+    println!("adopt ended ({left} left): {out:?}");
+    check!(
+        "defense/vehammo",
+        left == 0.0,
+        "the blockers are taken first and everything falls ({left} left): {out:?}"
+    );
+    Ok(())
+}
+
+/// The atomic rocket from the second gun slot, a submachine gun in the first and hostile units about (the owner's live case, where
+/// "the atomic rocket wasn't fired" four times): `AT_HACK=1` widens the blast like the siege case does, `AT_UNITS=0` leaves the units out.
+async fn atomic_slot2(server: &Server, feed: &mut Feed) -> R<()> {
+    let units = crate::suites::util::env_num("AT_UNITS", 1.0) > 0.0;
+    let near = crate::suites::util::env_num("AT_NEAR", 1.0) > 0.0;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{{name='submachine-gun'}} g[2].set_stack{{name='rocket-launcher'}} \
+             e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='piercing-rounds-magazine',count=50}} e.insert{{name='atomic-bomb',count=2}} e.character_running_speed_modifier=2 \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor'}} local q=e.get_inventory(defines.inventory.character_armor)[1].grid \
+             for i=1,4 do q.put{{name='exoskeleton-equipment'}} end for i=1,3 do q.put{{name='battery-equipment'}} end for _,x in ipairs(q.equipment) do x.energy=x.max_energy end \
+             storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',150,0}},{{'biter-spawner',156,6}},{{'biter-spawner',146,-7}},{{'biter-spawner',158,-4}},{{'medium-worm-turret',152,3}}}}) do \
+               storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
+             if {units} then for i=1,10 do local u=s.create_entity{{name='medium-biter',position={{120+(i%4)*3,-20+(i%3)*4}},force='enemy'}} u.disabled_by_script=true end end \
+             if {near} then for i=1,3 do local u=s.create_entity{{name='medium-biter',position={{93+i*2,-3+i*3}},force='enemy'}} u.disabled_by_script=true end end rcon.print(#storage.nest)"
+        ))
+        .await?;
+    // (The standing kit on, as in the live game: its gun choice runs beside the job.)
+    set_kit(server, true).await?;
+    if std::env::var("AT_HACK").is_ok() {
+        modl(
+            server,
+            "mod('threat').ammo('atomic-bomb').own=70 rcon.print(1)",
+        )
+        .await?;
+    }
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    println!(
+        "atomic-slot2 started: ok {} {} {}",
+        started.ok, started.error, started.result
+    );
+    if !started.ok {
+        return Ok(());
+    }
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let _ = feed
+        .until(server, "the atomic clear", 300.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let out = if feed.count("job_failed") > failed {
+        feed.of("job_failed").last().map(|e| e["data"].clone())
+    } else {
+        feed.of("job_done").last().map(|e| e["data"].clone())
+    };
+    println!("atomic-slot2 ended: {out:?}");
+    check!(
+        "defense/vehammo",
+        out.as_ref()
+            .is_some_and(|o| o["result"]["atomic"]["used"] == json!(true)),
+        "the atomic rocket from the second gun slot, the kit on and hostile units close, is fired: {out:?}"
+    );
+    println!(
+        "atomic-slot2 state: {}",
+        server
+            .lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local a=e.get_inventory(defines.inventory.character_ammo) local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end \
+                  rcon.print('nests left '..n..' pos '..math.floor(e.position.x)..','..math.floor(e.position.y)..' gun '..e.selected_gun_index..' ammo2 '..(a[2].valid_for_read and (a[2].name..a[2].count) or 'none')..' pack atomic '..e.get_item_count('atomic-bomb'))")
+            .await?
+    );
+    Ok(())
+}
+
 struct Fight {
     ended: Value,
     refused: String,
@@ -192,6 +366,9 @@ struct Fight {
     slow: f64,
     stops: f64,
     lost: f64,
+    home: f64,
+    seated: f64,
+    beside: f64,
     before: Value,
     after: Value,
 }
@@ -228,6 +405,7 @@ async fn fight(
     trunk: &[(&str, u32)],
     wide: bool,
     huge: bool,
+    drain: bool,
 ) -> R<Fight> {
     let give: String = items
         .iter()
@@ -265,11 +443,18 @@ async fn fight(
              script.on_nth_tick(1,function() local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] if not (v and v.valid and v.get_driver()) then return end \
              storage.low=math.min(storage.low,v.health/v.max_health) local p=v.position local pts={} local near=1e9 \
              for _,t in ipairs(storage.nest) do if t.valid then pts[#pts+1]={x=t.position.x,y=t.position.y} local d=math.sqrt((t.position.x-p.x)^2+(t.position.y-p.y)^2) if d<near then near=d end end end \
-             if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 local sp=math.abs(v.speed) if sp<0.07 then storage.slow=storage.slow+1 end if sp<0.02 and not storage.was_stopped then storage.stops=storage.stops+1 storage.was_stopped=true elseif sp>=0.04 then storage.was_stopped=false end if near<storage.mind then storage.mind=near end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
+             if game.tick%90==0 and #pts==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) home sp %.2f',game.tick,p.x,p.y,v.speed) end if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 local sp=math.abs(v.speed) if sp<0.07 then storage.slow=storage.slow+1 end if sp<0.02 and not storage.was_stopped then storage.stops=storage.stops+1 storage.was_stopped=true elseif sp>=0.04 then storage.was_stopped=false end if near<storage.mind then storage.mind=near end if near<8 and game.tick%20==0 then storage.close=storage.close or {} if #storage.close<30 then storage.close[#storage.close+1]=string.format('%d (%d,%d) %.1f sp %.2f n=%d',game.tick,p.x,p.y,near,v.speed,#pts) end end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
              if game.tick%30==0 or not storage.hull then storage.hull=#pts>=3 and hull(pts) or {} end local h=storage.hull local inside=#h>=3 \
              for i=1,#h do local a,b=h[i],h[i%#h+1] if cross(a,b,p)<0 then inside=false break end end if inside then storage.hull_ticks=storage.hull_ticks+1 end end) rcon.print(1)",
         )
         .await?;
+    if drain {
+        server
+            .lua("storage.drain_at=game.tick+900 script.on_nth_tick(60,function() if game.tick>=storage.drain_at then script.on_nth_tick(60,nil) \
+                  local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] local c=v.get_driver() if c and c.object_name=='LuaPlayer' then c=c.character end if not c then local ch=game.surfaces[1].find_entities_filtered{type='character'}[1] c=ch end \
+                  for _,n in ipairs{'cannon-shell','explosive-cannon-shell'} do if c then c.remove_item{name=n,count=1000} end v.remove_item{name=n,count=1000} end end end) rcon.print(1)")
+            .await?;
+    }
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let started = feed
         .game
@@ -323,12 +508,26 @@ async fn fight(
     let trace = server.lua("local lost=0 for _,t in ipairs(storage.own or {}) do lost=lost+(t.valid and (t.max_health-t.health) or 1e4) end rcon.print(math.floor(storage.mind*10)/10 ..' '..storage.hull_ticks..' '..storage.fight_ticks..' '..storage.slow..' '..storage.stops..' '..math.floor(lost))").await?;
     if std::env::var("VA_TRACE").is_ok() {
         println!(
+            "close: {}",
+            server
+                .lua("rcon.print(table.concat(storage.close or {},' | ')) storage.close=nil")
+                .await?
+        );
+        println!(
             "path: {}",
             server
                 .lua("rcon.print(table.concat(storage.path or {},' | ')) storage.path=nil")
                 .await?
         );
     }
+    let homed: Vec<f64> = server
+        .lua("local s=game.surfaces[1] local v=s.find_entities_filtered{type={'car','spider-vehicle'}}[1] local c=s.find_entities_filtered{type='character'}[1] \
+              if not (v and c) then rcon.print('1e9 1 1e9') return end local function d(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end \
+              rcon.print(d(v.position,{x=4,y=6})..' '..(c.vehicle and 1 or 0)..' '..d(c.position,v.position))")
+        .await?
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
     let nums: Vec<f64> = trace
         .split_whitespace()
         .filter_map(|v| v.parse().ok())
@@ -350,6 +549,9 @@ async fn fight(
         slow: nums.get(3).copied().unwrap_or(0.0),
         stops: nums.get(4).copied().unwrap_or(0.0),
         lost: nums.get(5).copied().unwrap_or(0.0),
+        home: homed.first().copied().unwrap_or(1e9),
+        seated: homed.get(1).copied().unwrap_or(1.0),
+        beside: homed.get(2).copied().unwrap_or(1e9),
         before,
         after,
     })

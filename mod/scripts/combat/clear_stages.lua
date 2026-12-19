@@ -261,6 +261,7 @@ function stages.board(rec, job)
   end
   if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. v.name, rec) end
   job.full = v.health
+  job.home = job.home or util.pos(v.position)
   job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
   next_stage(job, "combat")
 end

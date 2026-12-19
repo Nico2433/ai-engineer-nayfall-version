@@ -12,6 +12,7 @@ local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_edge = require("scripts.combat.clear_edge")
 local clear_scan = require("scripts.combat.clear_scan")
+local engineer = require("scripts.crew.engineer")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
@@ -55,6 +56,7 @@ local stages = clear_walk.stages
 function stages.drive(rec, job)
   local e, v = rec.entity, job.plan.vehicle
   if not v.valid then return finish(job, "the vehicle is gone", rec) end
+  job.home = job.home or util.pos(v.position)
   job.full = job.full or v.health
   local _, target, td = aim(e, job, v.position, job.plan.range)
   if not target then
@@ -64,7 +66,7 @@ function stages.drive(rec, job)
     return
   end
   if e.vehicle == v and td <= job.plan.range + 12 then
-    job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
+    job.since, job.orbit, job.engaged, job.clearing, job.current = game.tick, {}, nil, nil, nil
     next_stage(job, "combat")
     return
   end
@@ -162,11 +164,36 @@ function stages.leave(rec, job)
     shoot(e, shot, v.position, plan.range)
     return
   end
+  -- Done with this group: another one waits (taken from the seat), or the job is over and the vehicle goes home with the engineer.
+  if not job.leave_why then
+    for _, g in ipairs(job.groups) do
+      if g ~= job.group and #alive(g) > 0 then return next_stage(job, "pick") end
+    end
+  end
+  if job.home and not job.parked then
+    local fuel = v.get_fuel_inventory()
+    job.home_since = job.home_since or game.tick
+    if util.distance(v.position, job.home) <= 20 then job.parked = true
+    elseif fuel and fuel.is_empty() and v.type == "car" then job.parked, job.abandoned = true, "out of fuel"
+    elseif game.tick - job.home_since > 120 * 60 then job.parked, job.abandoned = true, "stuck on the way back"
+    else
+      -- (Straight at it by the same steering that circles a target: round what is in the way, never stopping, no path asked for.)
+      local m = job.orbit
+      m.goal, m.post = job.home, v.type == "spider-vehicle" and job.home or nil
+      vehicle.orbit(rec, m, v, job.home, 30)
+      return
+    end
+  end
   cease(e)
   if v.type == "spider-vehicle" then v.autopilot_destination = nil
   elseif math.abs(v.speed) > 0.01 then
     v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
     return
+  end
+  if job.abandoned then
+    job.left_vehicle = {vehicle = v.name, at = util.pos(v.position), why = job.abandoned, health = math.floor(v.health)}
+  elseif v.health < (job.full or v.health) * 0.4 then
+    job.left_vehicle = {vehicle = v.name, at = util.pos(v.position), why = "wrecked (" .. math.floor(v.health) .. " health left)"}
   end
   v.set_driver(nil)
   if job.leave_why then return finish(job, job.leave_why, rec) end
@@ -361,6 +388,43 @@ defense.job_sizer = function(rec, at)
   local list = targets(rec.entity, at, 60)
   return #list > 0 and M.sizer(rec, list) or nil
 end
+-- Everything of one cluster round `list`: nests and worms within LINK of a member are the cluster's, inside the asked radius or not (a job
+-- narrowed to a radius would else leave a neighbour out, and its own walk would be refused for passing it).
+local function connected(e, list)
+  local seen, out = {}, {}
+  for _, t in ipairs(list) do if not seen[t.unit_number] then seen[t.unit_number] = true; out[#out + 1] = t end end
+  local k = 1
+  while out[k] and #out < 300 do
+    for _, n in ipairs(targets(e, out[k].position, clear_scan.LINK)) do
+      if not seen[n.unit_number] then seen[n.unit_number] = true; out[#out + 1] = n end
+    end
+    k = k + 1
+  end
+  return out
+end
+-- A blocker met on a walk: its cluster is taken first when the estimate says it can be (`clear_walk.walk` asks). True when adopted.
+function M.adopt(rec, job, t)
+  job.adopted = job.adopted or {}
+  if not t.valid or job.adopted[t.unit_number] then return false end
+  job.adopted[t.unit_number] = true
+  local e = rec.entity
+  local known = {}
+  for _, m in ipairs(job.all) do known[m.unit_number] = true end
+  local fresh = {}
+  for _, m in ipairs(connected(e, {t})) do if not known[m.unit_number] then fresh[#fresh + 1] = m end end
+  if #fresh == 0 then return false end
+  local group = groups(fresh, e.position)[1]
+  local ok, plan, why = pcall(choose, rec, job, group)
+  if not (ok and plan) then job.blocker_why = ok and why or tostring(plan) return false end
+  table.insert(job.groups, 1, group)
+  for _, m in ipairs(group) do job.all[#job.all + 1] = m end
+  local spawners = counts(group)
+  job.total, job.spawners, job.followed = job.total + #group, job.spawners + spawners, (job.followed or 0) + 1
+  job.current, job.detour = nil, nil
+  engineer.halt(rec)
+  next_stage(job, "pick")
+  return true
+end
 -- The `clear` tool.
 function M.tool(rec, args)
   local e = rec.entity
@@ -420,6 +484,7 @@ function M.tool(rec, args)
     started.automation = "I hunt them with my own gun, kiting; job_done says how many are left."
     return started
   end
+  list = connected(e, list)
   local found = groups(list, e.position)
   -- (Where arm gets its threat from when it is asked for next: the nest this was sent to.)
   rec.defense = rec.defense or {}
@@ -431,7 +496,15 @@ function M.tool(rec, args)
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
   local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP), sizer = M.sizer(rec, list)}}
+  -- Fetched first only for what the fight needs: when the estimate already passes with what the engineer and its vehicle hold, no trip
+  -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
+  -- for what is missing and judges again.
   local fetch = not (rec.starter or rec.held_order) and (#defense.kit.fetch_plan(rec, arm_args.more) > 0 or #defense.kit.swap_steps(rec) > 0)
+  local skipped = false
+  if fetch then
+    local ok, plan = pcall(choose, rec, job, found[1])
+    if ok and plan then fetch, skipped = false, true end
+  end
   if fetch then
     local arming = defense.arm_up(rec, arm_args)
     job.kind = "clear"
@@ -440,7 +513,7 @@ function M.tool(rec, args)
       fetching = arming.fetching, from_chests = arming.from_chests, fetched_for_the_job = arming.fetched_for_the_job, nearest_nest_tiles = far,
       note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}
   end
-  defense.arm_up(rec, arm_args)
+  defense.arm_up(rec, skipped and {} or arm_args)
   local plan, why = choose(rec, job, found[1])
   if not plan then
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..

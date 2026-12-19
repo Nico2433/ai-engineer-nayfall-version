@@ -202,12 +202,28 @@ function stages.atomic_go(rec, job)
   if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, nil, 1) end
   if not (slot.valid_for_read and slot.name == plan.ammo) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
   job.atomic_count, job.since = slot.count, game.tick
+  job.hold_gun = true -- (engineer.defend and the kit leave the gun in hand and the trigger alone until the rocket is away)
   next_stage(job, "atomic_fire")
 end
 function stages.atomic_fire(rec, job)
   local e, plan = rec.entity, job.plan
   local slot = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
-  if game.tick - job.since > 900 then cease(e) return finish(job, "the atomic rocket wasn't fired", rec) end
+  if game.tick - job.since > 900 then
+    cease(e)
+    job.hold_gun = nil
+    -- (Said as it stood, not "wasn't fired": where, how far from the impact, the gun in hand and what is nearest.)
+    local gun = e.get_inventory(defines.inventory.character_guns)[plan.gun]
+    local nearest
+    for _, u in ipairs(defense.hostile_near(e, plan.range + 5)) do
+      local d = util.distance(e.position, u.position)
+      if not nearest or d < nearest then nearest = d end
+    end
+    local why = string.format("the atomic rocket wasn't fired: %.0f tiles from the impact (the launcher's reach %.0f), gun %s in hand (slot %s, wanted %s), %s in its slot, nearest hostile %s",
+      util.distance(e.position, plan.impact), plan.range, gun.valid_for_read and gun.name or "none", tostring(e.selected_gun_index), tostring(plan.gun),
+      slot.valid_for_read and (slot.name .. " x" .. slot.count) or "nothing", nearest and string.format("%.0f tiles", nearest) or "none")
+    job.no_atomic = why
+    return finish(job, why, rec)
+  end
   local fired = not (slot.valid_for_read and slot.name == plan.ammo) or slot.count < job.atomic_count
   if fired then
     -- (Running this very tick.)
@@ -219,10 +235,19 @@ function stages.atomic_fire(rec, job)
       health_before = e.health, fetched = job.atomic_fetched}
     e.shooting_state = {state = defines.shooting.not_shooting}
     e.walking_state = {walking = true, direction = H.step_toward(e, plan.escape.x - e.position.x, plan.escape.y - e.position.y)}
+    job.hold_gun = nil
     next_stage(job, "atomic_flee")
     return
   end
   e.selected_gun_index = plan.gun
+  -- Within the launcher's reach of the impact (a shot aimed past it isn't fired at all: the walk can stop a tile or two short of the
+  -- spot it was sent to): the last tiles are walked first, and they don't count against the wait.
+  if util.distance(e.position, plan.impact) > plan.range - 0.75 and (job.closing or 0) < 600 then
+    job.closing, job.since = (job.closing or 0) + 1, job.since + 1
+    e.shooting_state = {state = defines.shooting.not_shooting}
+    e.walking_state = {walking = true, direction = H.step_toward(e, plan.impact.x - e.position.x, plan.impact.y - e.position.y)}
+    return
+  end
   e.walking_state = {walking = false}
   e.shooting_state = {state = defines.shooting.shooting_enemies, position = plan.impact}
 end

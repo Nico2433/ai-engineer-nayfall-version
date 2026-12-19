@@ -231,7 +231,8 @@ end
 -- `only`: the vehicle the owner named (its name, or what it called one of its own): no other is considered.
 local function vehicle_plan(rec, group, only)
   local e = rec.entity
-  local list = e.surface.find_entities_filtered{position = e.position, radius = only and 300 or 80, force = e.force, type = {"car", "spider-vehicle"}}
+  -- (A vehicle the owner named is found wherever it stands on the surface; else the ones within 80 tiles.)
+  local list = e.surface.find_entities_filtered{position = (not only) and e.position or nil, radius = (not only) and 80 or nil, force = e.force, type = {"car", "spider-vehicle"}}
   if only then
     local known = memory.vehicle(rec, only)
     local key = only:lower()
@@ -617,9 +618,10 @@ local function atomic_plan(rec, group)
   if not best or best.spawners + best.worms < 2 then return nil, "atomic rocket: no point where it kills at least two nests or worms" end
   -- Nothing of its own near the blast.
   for _, o in ipairs(e.surface.find_entities_filtered{position = best.at, radius = radius + BLAST_MARGIN, force = e.force}) do
-    if o.type ~= "character" and o.type ~= "character-corpse" and o.type ~= "combat-robot" then
-      return nil, "atomic rocket: my " .. o.name .. " at " .. serpent.line(util.pos(o.position)) .. " is inside the blast (" .. math.floor(radius) ..
-        " tiles) and its margin"
+    -- (Other players and engineers are people: never in it. The engineer's own combat robots may be: they follow it, not the impact.)
+    if (o.type ~= "character" or o ~= e) and o.type ~= "character-corpse" and o.type ~= "combat-robot" then
+      return nil, "atomic rocket: my " .. (o.type == "character" and "character (a player or another engineer)" or o.name) .. " at " .. serpent.line(util.pos(o.position)) ..
+        " is inside the blast (" .. math.floor(radius) .. " tiles) and its margin"
     end
   end
   local fire_d = math.max(range - 1.5, 5)
@@ -699,7 +701,9 @@ local function choose(rec, job, group)
   if plan and not blocked then plan.method = "on foot"; return plan end
   why[#why + 1] = plan and blocked or no
   -- The last resort: an atomic rocket, when the legs allow it.
-  local atomic, atomic_no = atomic_plan(rec, group)
+  local atomic, atomic_no
+  if job.no_atomic then atomic_no = "atomic rocket: " .. job.no_atomic
+  else atomic, atomic_no = atomic_plan(rec, group) end
   if atomic and not blocked then atomic.method = "atomic"; atomic.others = table.concat(why, "; "); return atomic end
   why[#why + 1] = atomic and blocked or atomic_no
   return nil, table.concat(why, "; ")
