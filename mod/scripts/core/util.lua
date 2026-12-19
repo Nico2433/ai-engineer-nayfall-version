@@ -27,6 +27,7 @@ M.category = proto.category
 M.categories = proto.categories
 M.crafted_by = proto.crafted_by
 M.drill_target = proto.drill_target
+M.energy_kind = proto.energy_kind
 M.status_name = proto.status_name
 M.settled = proto.settled
 

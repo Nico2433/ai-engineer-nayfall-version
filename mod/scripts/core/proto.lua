@@ -30,6 +30,22 @@ function M.crafted_by(recipe, set)
   end
 end
 
+-- What an entity prototype's energy comes from, read from the prototype: "burner" (fuel), "electric", "heat" (a heat source
+-- reaching it), "fluid", "void" (nothing needed), nil for a building with none. The one place the kinds are told apart.
+function M.energy_kind(proto)
+  if not proto then return nil end
+  local function has(key)
+    local ok, v = pcall(function() return proto[key] end)
+    return ok and v ~= nil and v ~= false
+  end
+  if has("burner_prototype") then return "burner" end
+  if has("electric_energy_source_prototype") then return "electric" end
+  if has("heat_energy_source_prototype") then return "heat" end
+  if has("fluid_energy_source_prototype") then return "fluid" end
+  if has("void_energy_source_prototype") then return "void" end
+  return nil
+end
+
 -- The building a drill drops its output into, or nil when it drops on the ground. drop_target isn't
 -- always set yet for a building placed after the drill, so look at the drop position too.
 function M.drill_target(drill)

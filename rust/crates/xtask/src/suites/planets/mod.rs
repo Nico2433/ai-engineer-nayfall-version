@@ -977,6 +977,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     if name == "obsidiax" {
         println!("  {}", site::check_obsidiax_site(&w).await?);
         println!("  {}", site::check_lava_heat(&w).await?);
+        println!("  {}", site::check_lab_energy(&w).await?);
     }
     if name == "gleba" {
         println!("  {}", late::check_tower_planners(&w).await?);
