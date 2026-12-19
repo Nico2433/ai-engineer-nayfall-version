@@ -266,6 +266,7 @@ async fn body(server: &Server) -> R<()> {
         walk.error
     );
     survive(server, &mut feed).await?;
+    audit(server, &mut feed).await?;
     println!("Corpse test passed.");
     Ok(())
 }
@@ -677,5 +678,135 @@ async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
         again.error
     );
     server.lua("for _, w in pairs(game.surfaces[1].find_entities_filtered{name='stone-wall'}) do w.destroy() end rcon.print(1)").await?;
+    Ok(())
+}
+
+/// The pre-release audit's checks for the core/crew side: two corpses near each other asked for by x, y; an engineer removed with
+/// map tags; an aggressor of one force that isn't another's; and what the engine's own enemy search says under a one-way cease-fire.
+async fn audit(server: &Server, feed: &mut Feed) -> R<()> {
+    perf_cost(server, feed).await?;
+    let clean = "local s=game.surfaces[1] for _, u in pairs(s.find_entities_filtered{type={'unit','character-corpse','turret','unit-spawner','character'}}) do u.destroy() end \
+        local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil rcon.print(1)";
+    mod_ctx(server, clean).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+
+    // Two corpses 3 tiles apart: recover_corpse at x, y takes that one, and the job doesn't end before it (the grab takes the nearest in reach).
+    for (x, n) in [(100, 50), (103, 60)] {
+        server.lua(&format!("local c={ENGINEER} c.teleport({{{x},40}}) c.insert{{name=\"stone-brick\",count={n}}} c.die()")).await?;
+        mod_ctx(server, NO_AUTO).await?;
+        feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    }
+    let jobs_done = feed.count("job_done");
+    let go = feed
+        .game
+        .tool("recover_corpse", json!({"x": 100, "y": 40}))
+        .await?;
+    check!("audit/two", go.ok, "recover_corpse at x, y: {}", go.error);
+    feed.until(server, "the corpse at x, y", 90.0, |f| {
+        f.count("job_done") > jobs_done
+    })
+    .await?;
+    let left = mod_ctx(server, "local r = storage.engineers[0] local o = {} for _, c in ipairs(mod('deaths').corpses(r)) do o[#o+1] = math.floor(c.position.x) end rcon.print(table.concat(o, ','))").await?;
+    check!(
+        "audit/two",
+        !left.trim().split(',').any(|x| x == "100"),
+        "the corpse asked for at x 100 is taken (left: {left})"
+    );
+    mod_ctx(server, clean).await?;
+
+    // An engineer removed with map tags: the tags leave the map and the records go.
+    let tags = super::util::modj(
+        server,
+        "local s = game.surfaces[1] local E = mod('engineer') local rec = E.create(78, s, game.forces.player, {x = 0, y = 30}, {1, 1, 1}, 'Tag test', 772) \
+         local before = #game.forces.player.find_chart_tags(s) \
+         mod('marks').put(rec, {action = 'tag', x = 5, y = 30, text = 'mine'}) \
+         local mid = #game.forces.player.find_chart_tags(s) \
+         assert(mod('roster').remove_engineer(772)) \
+         rcon.print(helpers.table_to_json({before = before, mid = mid, after = #game.forces.player.find_chart_tags(s), own = (storage.own_tags or {})[772] ~= nil, ticks = (storage.mark_ticks or {})[772] ~= nil}))",
+    )
+    .await?;
+    check!(
+        "audit/tags",
+        tags["mid"].as_i64() == Some(tags["before"].as_i64().unwrap_or(-9) + 1)
+            && tags["after"] == tags["before"]
+            && tags["own"] == json!(false)
+            && tags["ticks"] == json!(false),
+        "its tag goes with it, and own_tags and mark_ticks are dropped: {tags}"
+    );
+
+    // An aggressor is one force's: forces at peace with each other, one hits a wall of the first.
+    let ag = super::util::modj(
+        server,
+        "local H = mod('enemies') local A = game.forces.audit_a or game.create_force('audit_a') local B = game.forces.audit_b or game.create_force('audit_b') \
+         local N = game.forces.audit_n or game.create_force('audit_n') \
+         for _, x in ipairs({A, B, N}) do for _, y in ipairs({A, B, N}) do if x ~= y then x.set_cease_fire(y, true) end end end \
+         local before = H.hostile_force(A, N) H.note_aggressor(A, N) \
+         rcon.print(helpers.table_to_json({before = before, a = H.hostile_force(A, N), b = H.hostile_force(B, N), listed_a = #H.forces(A), listed_b = #H.forces(B)})) \
+         storage.aggressors = nil",
+    )
+    .await?;
+    check!(
+        "audit/aggressor",
+        ag["before"] == json!(false)
+            && ag["a"] == json!(true)
+            && ag["b"] == json!(false)
+            && ag["listed_a"].as_i64() > ag["listed_b"].as_i64(),
+        "what attacked force A is hostile to A and not to B: {ag}"
+    );
+
+    // What the engine's own enemy search does under a one-way cease-fire (our side holds fire, the biters still attack).
+    let eng = super::util::modj(
+        server,
+        "local s = game.surfaces[1] local P = game.forces.player local u = s.create_entity{name = 'small-biter', position = {30, 60}, force = 'enemy'} \
+         u.commandable.set_command{type = defines.command.stop, ticks_to_wait = 3600 * 60} \
+         local at = {x = 30, y = 50} local plain = s.find_nearest_enemy{position = at, max_distance = 50, force = P} ~= nil \
+         P.set_cease_fire('enemy', true) \
+         local one_way = s.find_nearest_enemy{position = at, max_distance = 50, force = P} ~= nil \
+         local units = #s.find_enemy_units(at, 50, P) \
+         P.set_cease_fire('enemy', false) u.destroy() \
+         rcon.print(helpers.table_to_json({plain = plain, one_way = one_way, units = units}))",
+    )
+    .await?;
+    println!("engine enemy search, one-way cease-fire: {eng}");
+    check!(
+        "audit/engine",
+        eng["plain"] == json!(true) && eng["one_way"] == json!(false) && eng["units"] == json!(1),
+        "under a one-way cease-fire the engine's find_nearest_enemy sees no one (enemies.near is used instead), find_enemy_units still does: {eng}"
+    );
+    Ok(())
+}
+
+/// What the idle slots cost a tick with eight corpses and 60 hostile units about (printed, not asserted: it depends on the host): the corpse
+/// check (30-tick slot) with nothing due and with every corpse due, the deaths slot, and the respawn spot with the spawn inside their reach.
+async fn perf_cost(server: &Server, feed: &mut Feed) -> R<()> {
+    let clean = "local s=game.surfaces[1] for _, u in pairs(s.find_entities_filtered{type={'unit','character-corpse','turret','unit-spawner','character'}}) do u.destroy() end \
+        local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil rcon.print(1)";
+    mod_ctx(server, clean).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    let out = mod_ctx(
+        server,
+        "local s = game.surfaces[1] local r = storage.engineers[0] local C, D, E = mod('corpse'), mod('deaths'), mod('engineer') \
+         local function stand(p) local c = s.create_entity{name = 'character', position = p, force = 'player'} c.insert{name = 'stone-brick', count = 50} c.die() \
+           return s.find_entities_filtered{type = 'character-corpse', position = p, radius = 3}[1] end \
+         r.corpses = {} \
+         for i = 1, 8 do local c = stand({x = 80 + i * 25, y = -90 + i * 20}) r.corpses[i] = {entity = c, position = {x = c.position.x, y = c.position.y}, surface = s.name, tick = game.tick, items = 50, gear = {}} end \
+         for i = 0, 59 do local a = i * 0.7 local d = i < 30 and (8 + i) or (160 + (i - 30) * 3) \
+           local u = s.create_entity{name = 'behemoth-biter', position = {x = d * math.cos(a), y = d * math.sin(a)}, force = 'enemy'} \
+           if u then u.commandable.set_command{type = defines.command.stop, ticks_to_wait = 3600 * 60} end end \
+         local function time(f, n) local acc = helpers.create_profiler(true) for _ = 1, n do local p = helpers.create_profiler() f() p.stop() acc.add(p) end return acc end \
+         local n = 100 \
+         for _, c in ipairs(r.corpses) do c.next_check = game.tick + 600000 end \
+         local none = time(function() C.tick() end, n) \
+         local all = time(function() for _, c in ipairs(r.corpses) do c.next_check = 0 end C.tick() end, n) \
+         r.deaths = {fold = {count = 3, first = 0, last = game.tick, told = 0, told_count = 3}} \
+         local slot = time(function() D.tick() end, n) \
+         local spot = time(function() E.safe_respawn_spot(s, game.forces.player, {x = 0, y = 0}) end, 20) \
+         r.corpses = nil r.deaths = nil \
+         rcon.print({'', 'ms per call over ', n, ' (20 for the spot): corpse tick, nothing due ', none, ' | every corpse due ', all, ' | deaths slot ', slot, ' | respawn spot ', spot})",
+    )
+    .await?;
+    println!("PERF {out}");
+    mod_ctx(server, clean).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     Ok(())
 }
