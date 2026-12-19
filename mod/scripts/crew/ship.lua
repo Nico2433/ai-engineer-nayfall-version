@@ -131,6 +131,7 @@ end
 
 -- Its build-order state (rec.auto: home, plans, fails) is kept per surface: a base's home and ore plan are coordinates of that planet.
 function M.switch_surface(rec, from, to)
+  rec.auto_at = to
   if from == to then return end
   rec.auto_by_surface = rec.auto_by_surface or {}
   rec.auto_by_surface[from] = rec.auto
@@ -145,10 +146,10 @@ function M.update(rec)
   if not (t and e and e.valid) then return nil end
   if e.cargo_pod then t.stage = "pod" return t end
   local surface = e.surface
-  if surface.name ~= t.at then
-    M.switch_surface(rec, t.at, surface.name)
-    t.at = surface.name
+  if surface.name ~= (rec.auto_at or t.at) then
+    M.switch_surface(rec, rec.auto_at or t.at, surface.name)
   end
+  t.at = surface.name
   if surface.platform then
     -- (In the hub, as a player is: `LuaControl.hub`. Beside it only if a trip failed half way: "outside".)
     t.stage = e.hub and "aboard" or "outside"
@@ -201,6 +202,7 @@ function M.lost(rec)
     util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The ship " .. tostring(t.name) .. " was lost with the engineer aboard: nothing it was doing is done."})
   end
   if rec.auto_by_surface and rec.auto_by_surface[t.from] then rec.auto, rec.auto_by_surface[t.from] = rec.auto_by_surface[t.from], nil end
+  rec.auto_at = t.from
   util.emit(rec.id, "engineer_died", {cause = "its ship " .. tostring(t.name) .. " was deleted or destroyed with it aboard",
     note = "Everything it carried was lost with the platform (no corpse). It respawns on " .. tostring(t.from) .. " where it left from."})
   return true
@@ -212,6 +214,11 @@ function M.sweep()
     local rec = storage.engineers[id]
     if rec.travel then
       if rec.entity and rec.entity.valid then M.update(rec) else M.lost(rec) end
+    elseif rec.entity and rec.entity.valid and not rec.entity.cargo_pod then
+      -- Any other change of surface (the owner's, a script's, a test's) also takes its build-order state along: coordinates of one planet mean nothing on another.
+      local at = rec.entity.surface.name
+      if rec.auto_at and rec.auto_at ~= at then M.switch_surface(rec, rec.auto_at, at) end
+      rec.auto_at = at
     end
   end
 end

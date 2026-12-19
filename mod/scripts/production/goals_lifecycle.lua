@@ -242,7 +242,8 @@ function P.init(M, shared)
     while book.replan_cursor <= #book.list and done < REPLAN_PER_CALL do
       local goal = book.list[book.replan_cursor]
       book.replan_cursor = book.replan_cursor + 1
-      if replannable(goal) and (not goal.force or goal.force == rec.entity.force.name) then
+      -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
+      if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == rec.entity.force.name) then
         replan(rec, book, goal)
         done = done + 1
         -- (The list may have shrunk by one: the new goal added at its end is dropped, the old one kept in place.)

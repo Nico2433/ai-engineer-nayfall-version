@@ -635,7 +635,7 @@ defense.ride_vehicle = function(rec, e, name)
   local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(e, name)
   for _, v in ipairs(list) do
     local driver = v.get_driver()
-    if util.distance(v.position, e.position) <= 20 and (not driver or driver == e) then
+    if v.surface == e.surface and util.distance(v.position, e.position) <= 20 and (not driver or driver == e) then
       local fuel = v.get_fuel_inventory()
       if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end
     end

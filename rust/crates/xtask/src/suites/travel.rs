@@ -399,6 +399,23 @@ async fn part_two(server: &Server) -> R<()> {
         "and nauvis' home came through the save"
     );
 
+    // What the app asks of a game with the engineer aboard (a platform's surface has no planet, no resources): the world notes and the tips answer.
+    let world = server.game("travel").world(json!({})).await?;
+    check!(
+        T,
+        world["brief"].is_string() && world["world_rev"].is_number(),
+        "the world op answers aboard: {world}"
+    );
+    let poll_surface = m(server, "rcon.print(helpers.table_to_json({s = mod('util').first_engineer(0) and storage.engineers[mod('util').first_engineer(0)].entity.surface.name}))").await?;
+    check!(
+        T,
+        poll_surface["s"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("platform")),
+        "the poll's surface is the platform's, so the app asks for the world again: {poll_surface}"
+    );
+    server.game("travel").tips(None).await?;
+
     // An enemy at the spawn: said before dropping, and the job stays up in the hub; only `force` goes (and never a deadly place).
     server
         .lua("local s=game.surfaces[1] local p=s.find_non_colliding_position('medium-worm-turret',{14,14},20,1) local w=s.create_entity{name='medium-worm-turret',position=p,force='enemy'} w.disabled_by_script=true rcon.print(w.valid)")
@@ -618,6 +635,26 @@ async fn part_two(server: &Server) -> R<()> {
             && back["surface"] == json!("nauvis")
             && back["travel"] == json!(false),
         "it comes back on nauvis, where it left from: {back}"
+    );
+
+    // Any other change of surface also takes the build-order state along (a script moved it; its home on the first surface stays there).
+    server
+        .lua("game.create_surface('aux') rcon.print(1)")
+        .await?;
+    m(server, &format!("{REC}.auto = {{home = {{x = 5, y = 6}}, fails = {{}}, skip = {{}}, skipped = {{}}}} mod('ship').sweep() rcon.print('{{}}')")).await?;
+    server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] e.teleport({0,0}, game.surfaces.aux) rcon.print(1)").await?;
+    let moved = m(server, &format!("mod('ship').sweep() local r = {REC} rcon.print(helpers.table_to_json({{here = r.auto and r.auto.home, kept = r.auto_by_surface.nauvis.home, text = mod('memory').text(r)}}))")).await?;
+    check!(
+        T,
+        moved["here"].is_null() && moved["kept"]["x"] == json!(5),
+        "on another surface its home is its own (none yet) and nauvis' is kept: {moved}"
+    );
+    server.lua("local e=game.surfaces.aux.find_entities_filtered{type='character'}[1] e.teleport({0,0}, game.surfaces[1]) rcon.print(1)").await?;
+    let back = m(server, &format!("mod('ship').sweep() local r = {REC} rcon.print(helpers.table_to_json({{here = r.auto and r.auto.home}}))")).await?;
+    check!(
+        T,
+        back["here"]["x"] == json!(5),
+        "and back on nauvis it is back: {back}"
     );
     Ok(())
 }
