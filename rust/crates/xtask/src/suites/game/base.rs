@@ -912,9 +912,10 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "{}",
         "30 picked up, the other 70 left on the ground"
     );
+    // (A normal chest left in the pack by the lines before is what build_site builds from first - held_stack prefers a normal stack, by design - so the pack is emptied of those too.)
     // The shared build_site: the held stack's quality goes into the entity and comes out of the inventory (a quality mod's `uncommon`
     // when the world has it, else normal), and the build hooks of a player's build (rec.built, jobs.on_placed) run.
-    let built = parse(&cmd(r###"local q = prototypes.quality["uncommon"] and "uncommon" or "normal" e.teleport({200.5, 60.5}) e.remove_item{name = "wooden-chest", count = 100000, quality = q} e.insert{name = "wooden-chest", count = 2, quality = q} local F = mod("jobs") local was, hit = F.on_placed, 0 F.on_placed = function() hit = hit + 1 end local b = mod("build_site") local p = b.place(rec, {name = "wooden-chest", position = {203.5, 60.5}}) F.on_placed = was local left = e.get_item_count({name = "wooden-chest", quality = q}) rcon.print(helpers.table_to_json({q = q, placed = p and p.quality.name, left = left, built = p and rec.built[p.unit_number] == p, hook = hit})) if p then p.destroy() end e.remove_item{name = "wooden-chest", count = 100000, quality = q}"###).await?)?;
+    let built = parse(&cmd(r###"local q = prototypes.quality["uncommon"] and "uncommon" or "normal" e.teleport({200.5, 60.5}) e.remove_item{name = "wooden-chest", count = 100000, quality = q} e.remove_item{name = "wooden-chest", count = 100000} e.insert{name = "wooden-chest", count = 2, quality = q} local F = mod("jobs") local was, hit = F.on_placed, 0 F.on_placed = function() hit = hit + 1 end local b = mod("build_site") local p = b.place(rec, {name = "wooden-chest", position = {203.5, 60.5}}) F.on_placed = was local left = e.get_item_count({name = "wooden-chest", quality = q}) rcon.print(helpers.table_to_json({q = q, placed = p and p.quality.name, left = left, built = p and rec.built[p.unit_number] == p, hook = hit})) if p then p.destroy() end e.remove_item{name = "wooden-chest", count = 100000, quality = q}"###).await?)?;
     println!("build_site: {built}");
     check!(
         "game/items-state",

@@ -540,7 +540,7 @@ pub(super) async fn clear(server: &Server) -> R<()> {
     println!("clear foot refused: {}", refused.error);
     check!(
         "defense/clear",
-        !refused.ok && refused.error.contains("health, shield and healing"),
+        !refused.ok && refused.error.contains("damage over") && refused.error.contains("0 healing"),
         "on foot without healing: refused with the numbers: {}",
         refused.error
     );

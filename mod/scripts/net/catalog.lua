@@ -253,8 +253,8 @@ M.list = {
   },
   job {
     name = "clear",
-    short_description = "Destroy the enemy nests and worms: round x, y (radius, default 32), else near the base (radius 200); polluted true: the ones your pollution reaches. It picks the way itself (artillery, loaded turrets placed and picked up again, a spidertron), fetches the gear from your chests first (don't arm or take by hand) and refuses with what is missing. job_done says what was cleared.",
-    description = "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron, car or tank of yours, else on foot (one nest with small worms at most), else an atomic rocket as the last resort (fired from the launcher's reach, only when the run away passes the blast). A siege replaces the turret creep when worms out-range it: a fortified position outside every reach, sniping with the longest-range gun, worms then nests; the result's estimate compares both. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first.",
+    short_description = "Destroy the enemy nests and worms: round x, y (radius, default 32), else near the base (radius 200); polluted true: the ones your pollution reaches. on_foot true: only on foot, taking the targets one at a time from the edge with its own guns (explosive rockets from beyond their blast), unless the estimate says it can't survive it (the refusal gives the numbers). Else it picks the way itself (artillery, loaded turrets placed and picked up again, a spidertron), fetches the gear from your chests first (don't arm or take by hand) and refuses with what is missing. job_done says what was cleared.",
+    description = "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron, car or tank of yours, else on foot (when the estimate of its health, shield, healing, armor and range says it comes out), else an atomic rocket as the last resort (fired from the launcher's reach, only when the run away passes the blast). A siege replaces the turret creep when worms out-range it: a fortified position outside every reach, sniping with the longest-range gun, worms then nests; the result's estimate compares both. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first.",
     input_schema = object({
       x = coordinate(),
       y = coordinate(),
@@ -262,6 +262,7 @@ M.list = {
       radius = int(8, 500, "Default 32 round x, y; 200 near the base"),
       polluted = {type = "boolean"},
       vehicle = item_name(),
+      on_foot = {type = "boolean"},
     }),
   },
   job {

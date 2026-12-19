@@ -275,50 +275,119 @@ local function vehicle_plan(rec, group, only)
   if best and #others > 1 then best.why = best.vehicle.name .. " chosen (" .. table.concat(others, "; ") .. ")" end
   return best, why
 end
--- The smallest worm there is (the shortest reach among turret-type enemies' prototypes).
-local function smallest_worm()
-  local least
-  for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "turret"}}) do
-    local ap = p.attack_parameters
-    if ap and ap.range and (not least or ap.range < least) then least = ap.range end
-  end
-  return least or 0
-end
--- On foot: only one nest, with at most two of the smallest worms, and only when what it wears, carries and can eat covers the damage.
-local function foot_plan(rec, group)
+-- On foot (what it wears, carries and can eat against what the group does to it), judged by the estimate and not by a rule on the
+-- worms' size: one target at a time from the group's edge (the nearest to where it stands, then the nearest to that one: along the
+-- edge), each shot from `range - 3` outside it, only the worms whose reach covers that spot hurting it meanwhile, plus the closing
+-- in under a worm that out-ranges the gun, and what the nests send (units: half their bites land before they die). Area ammo
+-- (explosive rockets) counts when the spot is beyond its blast and margin; the other gun takes over when something comes close.
+-- `explicit`: the owner asked for it on foot - then it goes unless the estimate is hopeless (more than it can take), else only when
+-- the damage stays under 60% of what it can take. FOOT_FUDGE: measured fights (defense vehammo foot-*) against the prediction.
+local TUNE = {foot_fudge = 2.5} -- (the test sets 1.0 to measure the model alone; `vehammo` foot-*)
+local FOOT_FUDGE_NOTE = 2.5 -- (measured: lone medium and big worms cost 2.0-2.3 times the ideal-shooting figure; every other set-up less)
+local function foot_plan(rec, group, explicit)
   local e = rec.entity
-  local spawners, worms = counts(group)
-  local least = smallest_worm()
-  for _, t in ipairs(group) do
-    if worm_range(t) > least then return nil, "on foot: not against the " .. t.name .. " (small worms at most)" end
-  end
-  if spawners > 1 or worms > 2 then return nil, "on foot: only one nest with a small worm or two, this group is bigger" end
+  local list = alive(group)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
-  local shield = armor.valid_for_read and armor.grid and armor.grid.shield or 0
+  -- (The grid of the character, not the armor stack's: the stack's reads no shield. A shield takes the damage before the armor's
+  -- resistances do, so what it absorbs is counted unresisted.)
+  local shield = e.grid and e.grid.max_shield or 0 -- (its full charge: it recharges between fights, and may have been spent a moment ago)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local speed = math.max(e.character_running_speed, 0.05)
   local best, why = nil, "on foot: no loaded gun"
+  local units = {}
+  for _, f in ipairs(foes(e, list)) do if f.proto.type == "unit" then units[#units + 1] = f end end
+  -- (Which of its guns takes over from an area one when something comes close: any loaded one that blasts nothing.)
+  local alt
+  for i = 1, #guns do
+    if guns[i].valid_for_read and slots[i].valid_for_read and threat.blast(slots[i].name) == 0 then alt = alt or i end
+  end
   for i = 1, #guns do
     local gun, slot = guns[i], slots[i]
-    if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
-      local ap = gun.prototype.attack_parameters
+    local blast = (gun.valid_for_read and slot.valid_for_read) and threat.blast(slot.name) or 0
+    local ap = gun.valid_for_read and gun.prototype.attack_parameters
+    local reach = (ap and slot.valid_for_read) and (ap.range or 0) * (threat.ammo(slot.name).range_mod or 1) or 0
+    if gun.valid_for_read and slot.valid_for_read and blast > 8 then
+      why = "on foot: " .. slot.name .. " blasts " .. math.floor(blast) .. " tiles: the atomic rocket's own plan fires it, not a fight on foot"
+    elseif gun.valid_for_read and slot.valid_for_read and blast > 0 and reach - 3 < blast + arms.BLAST_MARGIN then
+      why = "on foot: " .. slot.name .. "'s blast (" .. math.floor(blast) .. " tiles and " .. arms.BLAST_MARGIN .. " of margin) reaches the spot " .. gun.name ..
+        " shoots from (" .. math.floor(reach - 3) .. " tiles from the target)"
+    elseif gun.valid_for_read and slot.valid_for_read then
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
-      local seconds, incoming, blasts = fight(foes(e, group), slot.name, rate, mult, resist, true)
-      if seconds then
-        -- (What the nest spawns meanwhile takes its share of the shots, as with turrets.)
-        local busy = keeping_up(e, group, slot.name, rate, mult)
+      local stand_d = reach - 3
+      local pos, left, total, worms_cost, worms_raw, bad = {x = e.position.x, y = e.position.y}, {}, 0, 0, 0, nil
+      local covered = 0
+      for _, t in ipairs(list) do left[#left + 1] = t end
+      while #left > 0 and not bad do
+        local k, kd = 1, nil
+        for j, t in ipairs(left) do
+          local d = util.distance(pos, t.position)
+          if not kd or d < kd then k, kd = j, d end
+        end
+        local t = table.remove(left, k)
+        local secs, mine = fight({{proto = t.prototype, n = 1}}, slot.name, rate, mult, resist, true)
+        local _, mine_raw = fight({{proto = t.prototype, n = 1}}, slot.name, rate, mult, {}, true)
+        if not secs then bad = mine .. " resists " .. slot.name
+        else
+          -- Where it stands for this one: stand_d out from it on the side it came from.
+          local dx, dy = pos.x - t.position.x, pos.y - t.position.y
+          local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+          local stand = {x = t.position.x + dx / len * math.min(stand_d, len), y = t.position.y + dy / len * math.min(stand_d, len)}
+          local dps, dps_raw, depth = 0, 0, 0
+          for _, w in ipairs(left) do
+            if w.type == "turret" and util.distance(stand, w.position) <= worm_range(w) + 1 then
+              local _, wd = fight({{proto = w.prototype, n = 1}}, slot.name, rate, mult, resist, true)
+              local _, wr = fight({{proto = w.prototype, n = 1}}, slot.name, rate, mult, {}, true)
+              dps, dps_raw = dps + (wd or 0), dps_raw + (wr or 0)
+              depth = math.max(depth, worm_range(w) - util.distance(stand, w.position))
+              covered = covered + 1
+            end
+          end
+          -- (The one it shoots at, if it is a worm that reaches the spot, and the way in under whoever out-ranges the gun.)
+          if t.type == "turret" and worm_range(t) >= stand_d - 1 then
+            dps, dps_raw = dps + (mine or 0), dps_raw + (mine_raw or 0)
+            depth = math.max(depth, worm_range(t) - stand_d)
+          end
+          local exposed = secs + math.max(depth, 0) / (speed * 60)
+          worms_cost, worms_raw = worms_cost + dps * exposed, worms_raw + dps_raw * exposed
+          total = total + secs
+        end
+        pos = {x = t.position.x, y = t.position.y}
+      end
+      if bad then why = "on foot: " .. bad
+      else
+        local useconds, uincoming, ublasts, uraw = 0, 0, 0, 0
+        if #units > 0 then
+          useconds, uincoming, ublasts = fight(units, slot.name, rate, mult, resist, true)
+          local _, raw = fight(units, slot.name, rate, mult, {}, true)
+          uraw = raw or 0
+        end
+        local seconds = total
+        local busy = keeping_up(e, list, slot.name, rate, mult)
         seconds = seconds / math.max(1 - busy, 0.01)
         -- (On foot it shoots what comes before it bites: half their deaths happen by it.)
-        local cost = incoming * seconds / 2 + blasts / 2
-        local budget = e.health + shield + healing(e, seconds)
+        local resisted = worms_cost + (uincoming or 0) * seconds / 2 + (ublasts or 0) / 2
+        local raw = worms_raw + uraw * seconds / 2 + (ublasts or 0) / 2
+        local absorbed = math.min(shield, raw)
+        local cost = (absorbed + resisted * (raw > 0 and (raw - absorbed) / raw or 0)) * TUNE.foot_fudge
+        local healed = healing(e, seconds)
+        local budget = e.health + shield + healed
         local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
-        if busy >= 0.7 then why = "on foot: the nest spawns faster than " .. gun.name .. " kills"
-        elseif cost * MARGIN > budget * 0.6 then
-          why = "on foot: about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing"
+        local numbers = string.format("about %d damage over %.0f s (%d worm reaches over the spot, units %.0f a second) against %d health, %d shield and %d healing",
+          math.floor(cost), seconds, covered, uincoming or 0, math.floor(e.health), math.floor(shield), math.floor(healed))
+        local limit = explicit and budget or budget * 0.6 / MARGIN
+        if busy >= 0.7 then why = "on foot: the nests spawn faster than " .. gun.name .. " kills"
+        elseif cost > limit then
+          why = "on foot: " .. numbers .. (explicit and ": more than it can take. " or " (not asked for on foot, so under 60% of what it can take): ") ..
+            string.format("what would make it possible: %d more health, shield or healing (better armor or shields), or a gun that reaches past the worms (%d tiles)",
+              math.ceil(cost - limit), math.floor(reach))
         elseif rounds < seconds * rate * 1.5 then why = "on foot: not enough " .. slot.name
-        elseif not best or seconds < best.seconds then best = {gun = i, range = ap.range, ammo = slot.name, seconds = seconds} end
-      else why = "on foot: " .. incoming .. " resists " .. slot.name end
+        elseif not best or cost < best.expected then
+          best = {gun = i, range = reach, ammo = slot.name, seconds = seconds, blast = blast, alt = blast > 0 and alt or nil, expected = cost, budget = budget,
+            estimate = {method = "on foot", gun = gun.name, ammo = slot.name, expected_damage = math.floor(cost), seconds = math.floor(seconds), budget = math.floor(budget), numbers = numbers}}
+        end
+      end
     end
   end
   return best, why
@@ -663,6 +732,12 @@ local function choose(rec, job, group)
     return nil, "with the " .. job.vehicle_only .. ": " .. no
   end
   -- (Getting there on foot: turrets and the gun both walk it. A vehicle drives past, or fights.)
+  -- Asked to go on foot (`clear` on_foot): that way or the numbers of why not.
+  if job.foot_only then
+    local plan, no = foot_plan(rec, group, true)
+    if plan then plan.method = "on foot"; return plan end
+    return nil, no
+  end
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   why[#why + 1] = job.artillery_why or "no loaded artillery in range"
@@ -697,7 +772,7 @@ local function choose(rec, job, group)
     if plan then plan.method = plan.vehicle.type == "spider-vehicle" and "spidertron" or "vehicle"; return plan end
     why[#why + 1] = no
   end
-  plan, no = foot_plan(rec, group)
+  plan, no = foot_plan(rec, group, false)
   if plan and not blocked then plan.method = "on foot"; return plan end
   why[#why + 1] = plan and blocked or no
   -- The last resort: an atomic rocket, when the legs allow it.
@@ -712,4 +787,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
