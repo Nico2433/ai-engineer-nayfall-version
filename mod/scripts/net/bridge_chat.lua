@@ -11,6 +11,7 @@ local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
 local marks = require("scripts.crew.marks")
 local roster = require("scripts.crew.roster")
+local memory = require("scripts.crew.memory")
 local link = require("scripts.net.bridge_app")
 local ai_turn = link.ai_turn
 local models = require("scripts.net.bridge_models")
@@ -100,6 +101,19 @@ function M.help(player)
   elseif not gui.show_here(player, "AI Engineer", help) then player.print(help) end
 end
 
+-- Stop means stop: the job and what waits for it, the queue (also between two tasks), the goals and the autopilot. Anyone who may use the engineer
+-- may stop it (owner's decision, 2026-12-19: a friend can halt it when it does harm); the owner is told when it wasn't them.
+local function stop_all(id, player)
+  local rec = engineer.get(id)
+  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec) end
+  tasks.act(id, "pause")
+  if M.keep_busy(id) then M.switch_busy(id, false) end
+  gui.said(id, player, "stop")
+  util.emit(id, "stop", {})
+  local owned = storage.engineers[id]
+  if owned.owner ~= player.index then memory.told(owned, player.name, "stopped me: my job, queue, goals and autopilot are paused") end
+end
+
 -- Called from /ai and the chat panel; returns an error message for the player, or nil.
 function M.player_says(player, text, target)
   text = (text or ""):match("^%s*(.-)%s*$")
@@ -134,7 +148,7 @@ function M.player_says(player, text, target)
   end
   if #text > MAX_MESSAGE then return {"ai-engineer-chat.message-long", tostring(MAX_MESSAGE)} end
   -- Who it is for: the engineer the player selected (checked now: the settings, the blacklist and assignments change), their own
-  -- first one, else the nearest they may talk to. `own`: it is theirs; stop, clear, autopilot, its name and the model stay its owner's.
+  -- first one, else the nearest they may talk to. `own`: it is theirs; clear, autopilot, its name and the model stay its owner's.
   local sel, own = roster.selected(player)
   if target then
     -- From a window: for the engineer it displays, never redirected. One the player may not use (any more) gets nothing.
@@ -146,7 +160,8 @@ function M.player_says(player, text, target)
   local supply = lower_text == "supply" or lower_text:match("^supply%s+off$") or lower_text:match("^supply%s+%[gps=")
   if sel and not own then
     local lower_word = text:lower()
-    if lower_word == "stop" or lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
+    if lower_word == "stop" then stop_all(sel, player) return nil end
+    if lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
       or text:match("^[Nn][Aa][Mm][Ee]%s") then
       return {"ai-engineer-roster.owner-only-do", (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name, roster.label(storage.engineers[sel])}
     end
@@ -193,16 +208,7 @@ function M.player_says(player, text, target)
     M.set_keep_busy(player, not M.keep_busy(mine))
     return nil
   end
-  if text:lower() == "stop" then
-    local rec = engineer.get(mine)
-    if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec) end
-    tasks.act(mine, "pause") -- the queue too, also between two tasks
-    -- Stop means stop: the build order and goals too.
-    if M.keep_busy(mine) then M.set_keep_busy(player, false) end
-    gui.said(mine, player, "stop")
-    util.emit(mine, "stop", {})
-    return nil
-  end
+  if text:lower() == "stop" then stop_all(mine, player) return nil end
   if text:lower() == "clear" then
     M.clear(player)
     return nil
@@ -295,13 +301,19 @@ local function set_busy(id, on)
   if rec then autopilot.reset(rec, on) end
 end
 
+-- Autopilot of engineer `id` on or off, its owner's window following.
+function M.switch_busy(id, on)
+  set_busy(id, on)
+  local owner = locate.owner_player(storage.engineers[id])
+  if owner and util.owned_selected(owner.index) == id then gui.set_keep_busy(owner, on) end
+  gui.log(id, "AI Engineer", on and {"ai-engineer-chat.autopilot-on"} or {"ai-engineer-chat.autopilot-off"})
+end
+
 function M.set_keep_busy(player, on, id)
   id = id or util.owned_selected(player.index)
   local owned = id and storage.engineers[id]
   if not (owned and owned.owner == player.index) then return end
-  set_busy(id, on)
-  gui.set_keep_busy(player, on)
-  gui.log(id, "AI Engineer", on and {"ai-engineer-chat.autopilot-on"} or {"ai-engineer-chat.autopilot-off"})
+  M.switch_busy(id, on)
 end
 
 M.set_busy = set_busy

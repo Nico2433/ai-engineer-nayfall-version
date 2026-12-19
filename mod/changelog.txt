@@ -6,6 +6,7 @@ Date: 19. 12. 2026
     - Travel: it remembers which ship is its own, can send it somewhere and puts its schedule back; its home, plans and memory are kept per planet.
     - Blueprints: builds one it holds, finds in its chests, or that is in the game's shared library or the library of whoever asks.
     - Multiplayer: anyone allowed to talk to an engineer can also set its chests, vehicles, places, ship and standing orders; the owner is told, and taking the permission away stops their orders.
+    - Multiplayer: anyone allowed to talk to an engineer can stop it (typed or with the button); the owner is told.
     - Several chests per role (kit, ammo, building, storage), all of them used.
     - Any vehicle a player can drive remotely comes when called, not only spidertrons.
     - Clear: attacks on foot when it can win, and says why when it can't.

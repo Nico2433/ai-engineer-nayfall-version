@@ -4,7 +4,7 @@ local locate = require("scripts.core.where")
 local M = {}
 
 local PANEL = "aie_panel"
-local LAYOUT = 16 -- bump when the element tree changes; panels from older versions are rebuilt
+local LAYOUT = 17 -- bump when the element tree changes; panels from older versions are rebuilt
 local LOG_LIMIT = 100
 local NOTE_MAX = 300 -- characters of an app log line (tool calls carry their whole JSON input)
 local ROW_HEIGHT = 28

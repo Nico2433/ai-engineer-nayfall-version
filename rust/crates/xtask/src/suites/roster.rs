@@ -300,7 +300,7 @@ async fn body(server: &Server) -> R<()> {
         vec![json!("Cy")],
         "Cy's message reached the engineer, by name"
     );
-    for word in ["stop", "clear", "autopilot", "name Zed"] {
+    for word in ["clear", "autopilot", "name Zed"] {
         check_match!(
             "roster/guest",
             error_of(&say(server, 9, word).await?),
@@ -340,6 +340,42 @@ async fn body(server: &Server) -> R<()> {
         events(server, one, "stop").await?.len() + events(server, one, "reset").await?.len(),
         0,
         "no stop or clear reached it"
+    );
+    // Stop is for whoever may use it (owner's decision, 2026-12-19): the job, the queue, the goals and the autopilot end, and the owner reads who did it.
+    let busy = format!("rcon.print(tostring((storage.keep_busy or {{}})[{one}] == true))");
+    server
+        .mod_lua(&format!(
+            "storage.keep_busy = storage.keep_busy or {{}} storage.keep_busy[{one}] = true rcon.print(1)"
+        ))
+        .await?;
+    check_eq!(
+        "roster/guest",
+        error_of(&say(server, 9, "stop").await?),
+        "",
+        "an allowed guest may stop it"
+    );
+    check_eq!(
+        "roster/guest",
+        events(server, one, "stop").await?.len(),
+        1,
+        "the stop reached the engineer"
+    );
+    check_eq!(
+        "roster/guest",
+        server.mod_lua(&busy).await?.trim(),
+        "false",
+        "its autopilot is off"
+    );
+    let told = server
+        .mod_lua(&format!(
+            "local out = 'no' for _, l in ipairs(storage.chat_log[{one}] or {{}}) do if type(l.text) == 'string' and l.text:find('Cy stopped me', 1, true) then out = 'yes' end end rcon.print(out)"
+        ))
+        .await?;
+    check_eq!(
+        "roster/guest",
+        told.trim(),
+        "yes",
+        "the owner's chat says who stopped it"
     );
     check_eq!(
         "roster/guest",
@@ -447,8 +483,14 @@ async fn body(server: &Server) -> R<()> {
     check_match!(
         "roster/bob",
         error_of(&say(server, 7, "stop").await?),
-        "^owner-only-do\\|Anna",
-        "stop addresses the engineer he selected: not his"
+        "^$",
+        "an allowed guest may stop the engineer he selected"
+    );
+    check_eq!(
+        "roster/bob",
+        events(server, two, "stop").await?.len(),
+        1,
+        "#2 was stopped"
     );
     check_eq!(
         "roster/bob",
@@ -505,6 +547,14 @@ async fn body(server: &Server) -> R<()> {
         events(server, one, "message").await?.len(),
         before,
         "nothing sent"
+    );
+    let stops = events(server, one, "stop").await?.len();
+    say(server, 9, "stop").await?;
+    check_eq!(
+        "roster/revoke",
+        events(server, one, "stop").await?.len(),
+        stops,
+        "nor may Cy stop it any more"
     );
     check_eq!(
         "roster/revoke",

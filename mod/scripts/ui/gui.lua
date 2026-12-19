@@ -1,8 +1,8 @@
 -- The chat panel: a small movable window with an engineer's conversation and an input.
 -- Each player's window is their own (player.gui). An engineer has one conversation (storage.chat_log[engineer id]),
 -- shared by its owner and every player the map settings let talk to it (guests, see guest_of), each line
--- with its speaker's name; nobody else ever sees it. Only the owner has its controls (autopilot, cost, stop,
--- new chat, the tasks panel's buttons). A window shows one engineer: a guest's (storage.chat_guest[player] = its id),
+-- with its speaker's name; nobody else ever sees it. Only the owner has its controls (autopilot, cost, new
+-- chat, the tasks panel's buttons); whoever may use it has Stop. A window shows one engineer: a guest's (storage.chat_guest[player] = its id),
 -- else the player's own first one.
 local models = require("scripts.ui.gui_models")
 local window = require("scripts.ui.gui_window")

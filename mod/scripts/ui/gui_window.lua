@@ -278,10 +278,8 @@ build = function(player, location)
   field.style.margin = 0
   size_button(row.add{type = "button", name = "aie_send", caption = {"ai-engineer-gui.send"}, style = "green_button",
     tooltip = {"ai-engineer-gui.send-tooltip"}})
-  if not guest then
-    size_button(row.add{type = "button", name = "aie_stop", caption = {"ai-engineer-gui.stop"}, style = "red_button",
-      tooltip = {"ai-engineer-gui.stop-tooltip"}})
-  end
+  size_button(row.add{type = "button", name = "aie_stop", caption = {"ai-engineer-gui.stop"}, style = "red_button",
+    tooltip = {"ai-engineer-gui.stop-tooltip"}})
   -- Your messages and the engineer's replies always scroll to the bottom; the rest only while following.
   local switches = row.add{type = "flow", name = "switches", direction = "horizontal"}
   switches.style.horizontal_spacing = 0

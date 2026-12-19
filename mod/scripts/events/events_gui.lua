@@ -49,8 +49,8 @@ script.on_event(defines.events.on_gui_click, function(event)
       if err then player.print(err) end
     end
   elseif element.name == "aie_stop" then
-    local id = mine()
-    if id then bridge.player_says(player, "stop", id) end
+    -- (Anyone who may use the engineer may stop it.)
+    if current() then bridge.player_says(player, "stop", shown) end
   elseif element.name == "aie_size" then
     gui.cycle_size(player, event.button == defines.mouse_button_type.right and -1 or 1)
   elseif element.name == "aie_follow" then
