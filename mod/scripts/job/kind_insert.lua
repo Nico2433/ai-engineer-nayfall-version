@@ -147,6 +147,14 @@ function M.insert_tick(rec, job)
   do
     if not gathered(rec, job) then return nil end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
+    -- Equipment for a building or vehicle with an equipment grid goes into the grid, by the grid plan (defense.lua's hook), never into its
+    -- trunk: a shield "inserted" into a spidertron ended in its inventory.
+    -- (A gun item into a car or spidertron: its guns are built in, so it is refused with that said, not put in the trunk.)
+    local proto = prototypes.item[job.item]
+    if M.insert_equipment and ((job.target.grid and proto.place_as_equipment_result)
+        or (proto.type == "gun" and (job.target.type == "car" or job.target.type == "spider-vehicle"))) then
+      return M.insert_equipment(rec, job)
+    end
     local done = job.done or 0
     local have = e.get_item_count(job.item)
     local count = math.min(job.count and (job.count - done) or have, have)

@@ -1,6 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -49,7 +50,7 @@ local function report(job, stopped)
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     by_script = (job.placed > 0 or job.recovered > 0) and "turrets put down and picked up at once by script (no build or mining time)" or nil,
     ammo_used = job.ammo_used, reloaded = job.reloaded, reload_gave_up = job.reload_gave_up, reload_why = job.reload_why, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
-    stopped = stopped, survivors = job.survivors, armed = job.armed,
+    stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
     left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them, or a new clear takes them back; their ammo is theirs") or nil,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
@@ -86,7 +87,7 @@ local function path_threat(rec, job, path, dashing)
     for _, t in ipairs(others) do
       local d = util.distance(p, t.position)
       if d < reach_of(t) + 2 and d < util.distance(e.position, t.position) - 4 then
-        return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first"
+        return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first", t
       end
     end
   end
@@ -145,11 +146,13 @@ local function detour_via(rec, job, to, dashing)
 end
 M.detour_via = detour_via
 local DETOURS = 6
-local walk_raw
+local walk_raw, safe_spot
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
 -- when there is no way round.
 local function walk(rec, job, to, check, dashing, radius, loose)
+  -- (A walk to a spot the job never set - the safe one of a hunt - goes to one found now, kept for the job.)
+  if not to then to = safe_spot(rec, job); job.safe = job.safe or to end
   local d = job.detour
   if d and util.distance(d.to, to) > 2 then d, job.detour = nil, nil end
   if d then
@@ -164,7 +167,7 @@ local function walk(rec, job, to, check, dashing, radius, loose)
     job.detour = nil
     return false, why
   end
-  local ok, why = walk_raw(rec, job, to, check, dashing, radius, loose)
+  local ok, why, blocker = walk_raw(rec, job, to, check, dashing, radius, loose)
   if why and (job.detours or 0) < DETOURS then
     local via = detour_via(rec, job, to, dashing)
     if via then
@@ -174,6 +177,10 @@ local function walk(rec, job, to, check, dashing, radius, loose)
       return false
     end
   end
+  -- A nest or worm in the way that is not part of the job: the job takes it first (when the estimate allows), from the outside in,
+  -- instead of refusing and leaving the owner to clear the blocker, whose own way is blocked by this one.
+  if why and blocker and M.adopt and M.adopt(rec, job, blocker) then return false end
+  if why and blocker and job.blocker_why then why = why .. " - and it can't be taken first: " .. job.blocker_why end
   return ok, why
 end
 -- (The plain walk under it.)
@@ -184,8 +191,8 @@ function walk_raw(rec, job, to, check, dashing, radius, loose)
   local path = sub.walk and sub.walk.path
   if check and path and sub.checked ~= path then
     sub.checked = path
-    local why = path_threat(rec, job, path, dashing)
-    if why then job.current = nil; engineer.halt(rec); return false, why end
+    local why, blocker = path_threat(rec, job, path, dashing)
+    if why then job.current = nil; engineer.halt(rec); return false, why, blocker end
   end
   return false
 end
@@ -197,6 +204,27 @@ local function away(from, toward, distance)
   local len = math.sqrt(x * x + y * y)
   if len < 0.1 then x, y, len = -1, 0, 1 end
   return {x = from.x + x / len * distance, y = from.y + y / len * distance}
+end
+-- A spot to fall back to when the job has none (a hunt of loose units has no nest group to take a side of): 40 tiles from the middle of the
+-- hostiles near, away from them; bent toward home when the way home also leads away from them (never toward them: they would follow it
+-- to the chests). Where `ground` finds room to stand.
+function safe_spot(rec, job)
+  local e = rec.entity
+  local cx, cy, n = 0, 0, 0
+  for _, u in ipairs(defense.hostile_near(e, 60)) do
+    if u.type ~= "unit-spawner" and u.type ~= "turret" then cx, cy, n = cx + u.position.x, cy + u.position.y, n + 1 end
+  end
+  local from = n > 0 and {x = cx / n, y = cy / n} or e.position
+  local dir = away(from, e.position, 1)
+  local ux, uy = dir.x - from.x, dir.y - from.y
+  local home = locate.home(rec)
+  if home then
+    local hx, hy = home.x - e.position.x, home.y - e.position.y
+    local hl = math.sqrt(hx * hx + hy * hy)
+    if hl > 1 and (hx * ux + hy * uy) / hl > 0.3 then ux, uy = ux + hx / hl, uy + hy / hl end
+  end
+  local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
+  return ground(e, {x = e.position.x + ux / len * 40, y = e.position.y + uy / len * 40})
 end
 local function place(rec, job, plan)
   local e = rec.entity
@@ -273,4 +301,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {HUNT_RADIUS = HUNT_RADIUS, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}
+return {HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}

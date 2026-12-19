@@ -12,6 +12,7 @@ local pollution = require("scripts.auto.pollution")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
 local director = require("scripts.ui.director")
+local marks = require("scripts.crew.marks")
 local M = {}
 
 local MAX_NAME = 30
@@ -236,6 +237,7 @@ function M.remove_engineer(id, forced)
   rec.remind, rec.starter, rec.held_order = nil, nil, nil
   -- Whoever films it is let go first (a viewer in spectator mode gets their character back).
   director.engineer_removed(id)
+  marks.release(rec)
   -- Its marks in the world and on the map.
   for _, key in ipairs({"label", "marker", "marker_name"}) do
     if rec[key] and rec[key].valid then rec[key].destroy() end

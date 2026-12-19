@@ -3,6 +3,8 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local danger = require("scripts.combat.danger")
+local deaths = require("scripts.crew.deaths")
+local enemies = require("scripts.core.enemies")
 
 local P = {}
 
@@ -119,7 +121,7 @@ local function step_walk(rec, walk)
     walk.last = {x = e.position.x, y = e.position.y}
     -- Sooner with enemies about: standing against a cliff while they come is what killed it.
     local limit = STUCK_TICKS
-    if walk.stuck > 0 and e.surface.count_entities_filtered{position = e.position, radius = 30, force = "enemy", type = {"unit", "spider-unit", "segmented-unit"}, limit = 1} > 0 then
+    if walk.stuck > 0 and #enemies.near(e.surface, e.force, e.position, 30, enemies.ROAMING_TYPES) > 0 then
       limit = STUCK_TICKS / 4
     end
     if walk.stuck >= limit then
@@ -154,8 +156,8 @@ local function check_safe(rec, position)
   -- a corpse 38 tiles from a quiet spawner that the owner called safe.
   local a = danger.assess(rec.entity.surface, position, rec.entity.force)
   if a.level == "deadly" then
-    local c = rec.corpse
-    local near = c and c.entity and c.entity.valid and c.entity.surface == rec.entity.surface and util.distance(c.entity.position, position) <= CORPSE_NEAR
+    local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
+    local near = c and c.entity.surface == rec.entity.surface
     util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")" ..
       (near and ". That's where your corpse is: recover_corpse goes in and out for it by itself (force true if the owner asked to try)" or ""))
   end

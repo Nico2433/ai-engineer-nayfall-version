@@ -3,6 +3,7 @@ local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local tools = require("scripts.tool.tools")
 local memory = require("scripts.crew.memory")
+local deaths = require("scripts.crew.deaths")
 local catalog = require("scripts.net.catalog")
 local world = require("scripts.knowledge.world")
 local gui = require("scripts.ui.gui")
@@ -99,7 +100,7 @@ ops.poll = function(req)
   local ks, kr = autopilot.keep_busy_state(id, rec)
   -- Tools with nothing to do right now, by id (the app hides them from a local model between turns): recover_corpse
   -- when this engineer has no corpse record. With no engineer there is nothing to say (unknown: offered).
-  local unavailable = rec and rec.entity and rec.entity.valid and not rec.corpse and {"recover_corpse"} or nil
+  local unavailable = rec and rec.entity and rec.entity.valid and not deaths.any(rec) and {"recover_corpse"} or nil
   -- (Events dropped after the cursor because the engineer's stream is bounded: the app is told, util.emit.)
   local overflow = ((storage.event_lost or {})[id] or 0) > after or nil
   return {memory = rec and memory.text(rec) or nil, pairing = pairing_of(req.app), overflow = overflow, clear_generation = (storage.engineers[id] or {}).chat_gen or 0,

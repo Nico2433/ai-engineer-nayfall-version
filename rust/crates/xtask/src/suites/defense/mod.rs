@@ -16,6 +16,7 @@ mod acid;
 mod arm;
 mod arms;
 mod attacks;
+mod c79;
 mod capsules;
 mod clear;
 mod combatfix;
@@ -27,12 +28,14 @@ mod natives;
 mod perf;
 mod siege;
 mod targets;
+mod vehammo;
 mod vehicle;
 
 use acid::*;
 use arm::*;
 use arms::*;
 use attacks::*;
+use c79::*;
 use capsules::*;
 use clear::*;
 use combatfix::*;
@@ -44,14 +47,23 @@ use natives::*;
 use perf::*;
 use siege::*;
 use targets::*;
+use vehammo::*;
 use vehicle::*;
 
 pub async fn run() -> R<()> {
     with_session("defense", async |session: &Session| {
         if std::env::var("CASE").map_or(true, |v| !matches!(v.trim(), "perf" | "perfchart")) {
-            session
-                .server(StartOptions::port(ports::DEFENSE_BODY), body)
-                .await?;
+            let mut o = StartOptions::port(ports::DEFENSE_BODY);
+            // (A measurement against another release of the mod: `KITE_REF=v0.2.76 CASE=kitetrace`.)
+            if let Ok(reference) = std::env::var("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            session.server(o, body).await?;
         }
         if wanted("loadout") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
@@ -76,6 +88,20 @@ pub async fn run() -> R<()> {
             session
                 .server(StartOptions::port(ports::DEFENSE_CAPSULES), capsules)
                 .await?;
+        }
+        // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
+        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "vehammo")) {
+            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
+            // (`KITE_REF=<commit>` runs the same case against the mod of another commit, for before-and-after numbers.)
+            if let Ok(reference) = std::env::var("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            session.server(o, vehammo).await?;
         }
         if wanted("clear") {
             session
@@ -213,6 +239,29 @@ pub async fn run() -> R<()> {
             o.fixture_mods = vec![narrow_turret_mod()];
             session.server(o, combatfix).await?;
         }
+        if [
+            "c79",
+            "c79-robots",
+            "c79-blast",
+            "c79-set",
+            "c79-layout",
+            "c79-ammo",
+            "c79-grid",
+            "c79-vehicle",
+            "c79-drive",
+            "c79-ride",
+            "c79-hoard",
+            "c79-hunt",
+            "c79-taken",
+            "c79-audit",
+        ]
+        .iter()
+        .any(|c| wanted(c))
+        {
+            let mut o = StartOptions::port(ports::DEFENSE_C79);
+            o.fixture_mods = vec![c79_fixture_mod()];
+            session.server(o, c79).await?;
+        }
         if wanted("arms") {
             session
                 .server(StartOptions::port(ports::DEFENSE_SLOTS), arms)
@@ -309,6 +358,8 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("artillery") {
         artillery(server, &mut feed).await?;
+        artillery_plan(server, &mut feed).await?;
+        artillery_chests(server, &mut feed).await?;
     }
     if wanted("vehicle") {
         vehicle(server, &mut feed).await?;
@@ -331,6 +382,9 @@ async fn body(server: &Server) -> R<()> {
     if wanted("kiting") {
         kiting(server).await?;
         chased(server).await?;
+    }
+    if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "kitetrace")) {
+        kite_trace(server).await?;
     }
     if wanted("vweapons") {
         vehicle_weapons(server, &mut feed).await?;

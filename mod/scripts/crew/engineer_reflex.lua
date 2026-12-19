@@ -1,5 +1,6 @@
 -- Its own defence: aiming at the nearest biter, a vehicle's gun reach (hooks set by defense/kit/capsule are read through the facade).
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
 function M.init(facade) F = facade end
@@ -24,6 +25,8 @@ end
 
 function M.defend(rec)
   local e = rec.entity
+  -- A job that holds the gun in hand and the trigger (the atomic rocket waiting to leave the launcher) is not switched away from.
+  if rec.job and rec.job.hold_gun then return end
   -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also
   -- targets by itself). Nothing for it to do with the character's own guns.
   local v = e.vehicle
@@ -34,7 +37,7 @@ function M.defend(rec)
       local best_d
       for _, enemy in ipairs(e.surface.find_entities_filtered{position = v.position, radius = range, type = {"unit", "spider-unit", "segmented-unit"}}) do
         local d = util.distance(v.position, enemy.position)
-        if enemy.force ~= e.force and e.force.is_enemy(enemy.force) and (not best_d or d < best_d) then target, best_d = enemy, d end
+        if enemies.hostile(e.force, enemy) and (not best_d or d < best_d) then target, best_d = enemy, d end
       end
       if target and F.shoot_guard and not F.shoot_guard(rec, ammo_name, target.position) then target = nil end
     end
@@ -64,7 +67,7 @@ function M.defend(rec)
     if rec.job and rec.job.kind == "evade" then types[#types + 1] = "turret" end
     for _, enemy in ipairs(e.surface.find_entities_filtered{position = e.position, radius = range, type = types}) do
       local d = util.distance(e.position, enemy.position)
-      if enemy.force ~= e.force and e.force.is_enemy(enemy.force) and (not best_d or d < best_d) then target, best_d = enemy, d end
+      if enemies.hostile(e.force, enemy) and (not best_d or d < best_d) then target, best_d = enemy, d end
     end
     -- The priority target (kit.engage) when the gun in hand is the one picked for it and reaches it.
     local eng = rec.engage
@@ -78,6 +81,8 @@ function M.defend(rec)
   if target then
     e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
     rec.shooting, rec.aim = true, {x = target.position.x, y = target.position.y}
+    -- (defense_reaction.lua: it keeps its distance from the first shot on, not only after the first hit.)
+    if F.engaged then F.engaged(rec, target) end
   elseif rec.shooting then
     e.shooting_state = {state = defines.shooting.not_shooting}
     rec.shooting, rec.aim = nil, nil

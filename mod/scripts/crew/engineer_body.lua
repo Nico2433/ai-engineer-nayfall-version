@@ -4,6 +4,7 @@ local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
+local deaths = require("scripts.crew.deaths")
 local M = {}
 
 -- Identity (docs/plans/multi-engineer.md): `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
@@ -175,44 +176,51 @@ end
 
 
 -- After dying, the engineer comes back at the starting area (the force's spawn point) of the surface it
--- died on, like a player, never next to the owner (who may be somewhere dangerous). With enemies roaming there (a stomper walked the
--- base and killed it again at once), a safer spot: beside the force's own turrets farthest from them, else the point of a ring round the
--- spawn farthest from them. Returns the spot and, when it isn't the spawn, why.
-local RESPAWN_DANGER = 35
-local ENEMY_TYPES = enemies.HOSTILE_TYPES
+-- died on, like a player, never next to the owner (who may be somewhere dangerous). With enemies about (a stomper walked the
+-- base and killed it again at once; a herd at the spawn killed it twenty times in two minutes), a spot really out of their reach NOW:
+-- every hostile unit, worm and nest within 160 tiles keeps its own reach (a unit's vision, a worm's range, `enemies.reach`) plus a
+-- margin. The spawn itself when it is clear, else the force's own turret with the most room, else the nearest ring round the spawn
+-- (30, 60, 100 tiles) with a point outside every reach, else the point with the most room. Returns the spot, why when it isn't the
+-- spawn, and its margin in tiles.
+local RESPAWN_MARGIN = 10
+local RESPAWN_SCAN = 160 -- (the 100-tile ring plus the longest vanilla reach and margin)
+local RINGS = {30, 60, 100}
 function M.safe_respawn_spot(surface, force, spawn)
   local hostile = {}
-  for _, en in ipairs(surface.find_entities_filtered{position = spawn, radius = 120, type = ENEMY_TYPES}) do
-    if en.force ~= force and force.is_enemy(en.force) then hostile[#hostile + 1] = en.position end
+  for _, en in ipairs(enemies.near(surface, force, spawn, RESPAWN_SCAN)) do
+    hostile[#hostile + 1] = {position = en.position, reach = enemies.reach(en, RESPAWN_MARGIN)}
   end
-  local function room(p)
-    local best
+  -- Tiles outside the nearest enemy's reach (negative: inside one).
+  local function margin(p)
+    local best = math.huge
     for _, h in ipairs(hostile) do
-      local d = util.distance(p, h)
-      if not best or d < best then best = d end
+      local m = util.distance(p, h.position) - h.reach
+      if m < best then best = m end
     end
-    return best or math.huge
+    return best
   end
-  if room(spawn) >= RESPAWN_DANGER then return spawn end
-  local best, best_room, why
+  local here = margin(spawn)
+  if here >= 0 then return spawn, nil, here end
+  local best, best_m, why
   for _, t in ipairs(surface.find_entities_filtered{position = spawn, radius = 120, force = force, type = {"ammo-turret", "electric-turret", "fluid-turret"}}) do
-    local r = room(t.position)
-    if r > RESPAWN_DANGER and (not best_room or r > best_room) then best, best_room, why = t.position, r, "beside its turret" end
+    local m = margin(t.position)
+    if m >= 0 and (not best_m or m > best_m) then best, best_m, why = t.position, m, "beside its turret" end
   end
-  if not best then
-    for _, radius in ipairs({30, 60}) do
-      for k = 0, 11 do
-        local a = k * math.pi / 6
-        local p = {x = spawn.x + radius * math.cos(a), y = spawn.y + radius * math.sin(a)}
-        local r = room(p)
-        if surface.can_place_entity{name = "character", position = p} and (not best_room or r > best_room) then
-          best, best_room, why = p, r, "away from them"
-        end
+  if best then return best, why, best_m end
+  local fallback, fallback_m = spawn, here
+  for _, radius in ipairs(RINGS) do
+    for k = 0, 15 do
+      local a = k * math.pi / 8
+      local p = {x = spawn.x + radius * math.cos(a), y = spawn.y + radius * math.sin(a)}
+      local m = margin(p)
+      if surface.can_place_entity{name = "character", position = p} then
+        if m >= 0 and (not best_m or m > best_m) then best, best_m, why = p, m, "away from them" end
+        if m > fallback_m then fallback, fallback_m = p, m end
       end
     end
+    if best then return best, why, best_m end
   end
-  if not best then return spawn end
-  return best, why
+  return fallback, fallback ~= spawn and "as far from them as there is room" or nil, fallback_m
 end
 
 function M.respawn(player, rec)
@@ -226,7 +234,8 @@ function M.respawn(player, rec)
 end
 
 -- Every engineer without a body whose owner is connected comes back (`lookup`: game.get_player; a test passes a stand-in). Whatever the
--- player is in (character, remote view, map editor, god, spectator, cutscene): the body is made at the starting area, never by the player.
+-- player is in (character, remote view, map editor, god, spectator, cutscene): the body is made at the starting area, never by the
+-- player. A comeback in the middle of a fight (`deaths.folding`) isn't told as an event of its own: `deaths.tick` tells it all once.
 function M.respawn_dead(lookup)
   local n = 0
   for _, id in ipairs(util.engineer_order()) do
@@ -235,8 +244,10 @@ function M.respawn_dead(lookup)
       local player = rec.owner > 0 and lookup(rec.owner) or nil
       if player and player.connected then
         M.respawn(player, rec)
-        util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position), note = rec.respawn_note})
-        if rec.respawn_note then gui.note(rec.id, rec.respawn_note) end
+        if not deaths.folding(rec) then
+          util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position), note = rec.respawn_note})
+          if rec.respawn_note then gui.note(rec.id, rec.respawn_note) end
+        end
         n = n + 1
       end
     end

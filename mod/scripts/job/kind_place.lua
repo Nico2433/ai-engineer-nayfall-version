@@ -24,8 +24,9 @@ local kind_place = {
     if not item then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     if not item.place_result then util.fail("'" .. tostring(args.item) .. "' can't be placed") end
     -- The same building already there: say so first (before walking all the way), so it's used, not rebuilt.
+    -- (At the tile the item snaps to: with whole-number coordinates the neighbouring tile's building is not "there".)
     local existing = rec.entity.surface.find_entities_filtered{name = item.place_result.name,
-      position = {x = args.x, y = args.y}, radius = 0.9}[1]
+      position = snapped(item.place_result, {x = args.x, y = args.y}, util.direction_arg(args.direction)), radius = 0.5}[1]
     if existing then
       util.fail("A " .. existing.name .. " is already at " .. serpent.line(util.pos(existing.position)) ..
         ". Use that one (insert fuel or ingredients, take its output) or pick another spot")
@@ -294,6 +295,9 @@ local kind_place = {
       end
     end
     if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
+    -- (An artillery turret: how far it fires by itself and by hand, from its prototype and the force's research; set by defense_artillery.)
+    local range = placed.type == "artillery-turret" and M.range_note and M.range_note(placed)
+    if range then note = (note and (note .. ". ") or "") .. range end
     -- Where machines freeze (Obsidiax): said when no heat source reaches it.
     if site.needs_heat(e.surface, placed.prototype) and
         not site.warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then

@@ -7,6 +7,7 @@ local bridge = require("scripts.net.bridge")
 local autopilot = require("scripts.auto.autopilot")
 local director = require("scripts.ui.director")
 local corpse = require("scripts.crew.corpse")
+local deaths = require("scripts.crew.deaths")
 local tasks = require("scripts.job.tasks")
 local compat = require("scripts.compat.loader")
 local base_supply = require("scripts.production.base_supply")
@@ -39,6 +40,7 @@ end
 local function respawn()
   for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
   engineer.respawn_dead(game.get_player)
+  deaths.tick()
 end
 M.SLOTS = {
   {period = 30, offset = 0, run = keep_busy},

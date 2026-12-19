@@ -52,9 +52,16 @@ local kind_steps = {
       job.watched_since = game.tick
     elseif game.tick - job.watched_since > STEP_TICKS then
       local walk = job.current and (job.current.gather or job.current).walk
-      step_failure(job, "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
+      local why = "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. serpent.line(util.pos(walk.target))) or "") ..
-        (e.crafting_queue_size > 0 and (", " .. e.crafting_queue_size .. " crafts queued") or "") .. ")")
+        (e.crafting_queue_size > 0 and (", " .. e.crafting_queue_size .. " crafts queued") or "") .. ")"
+      if job.tolerant and job.current then
+        -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)
+        skip_step(job, job.steps[job.index], why)
+        engineer.halt(rec)
+      else
+        step_failure(job, why)
+      end
     end
     if not job.current then
       local step = job.steps[job.index + 1]
@@ -69,8 +76,8 @@ local kind_steps = {
         if job.tolerant and M.defense_result then return M.defense_result(rec, job) end
         return {steps_done = #job.steps, results = job.results}
       end
-      -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool.
-      local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip") and step.action)
+      -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool; "ride" and "equip" from arm's.
+      local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip" or step.action == "ride") and step.action)
       -- An item still being hand-crafted: wait for it instead of failing.
       if (kind == "place" or kind == "insert" or kind == "give") and type(step.item) == "string" and prototypes.item[step.item]
         and e.get_item_count(step.item) == 0 and e.crafting_queue_size > 0 then return nil end

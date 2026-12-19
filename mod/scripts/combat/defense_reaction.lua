@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
+local engineer = require("scripts.crew.engineer")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.combat.threat")
 local locate = require("scripts.core.where")
@@ -18,16 +19,11 @@ local owned = defense_ammo.owned
 local HIT_TOLD = 600       -- ticks between engineer_attacked events
 local REACT_QUIET = 180    -- no hostile within range this long: it is over
 local REACT_LIMIT = 3600   -- and never longer than a minute
-local HOSTILE_TYPES = enemies.HOSTILE_TYPES
+local CALM = 600           -- after a reaction that began before any hit, this long before the next one may
+local MAX_TURN = math.rad(50) -- the most its heading turns in one decision (5 ticks)
 -- Hostile things within `radius` of the engineer: any force that is an enemy of its own (the `enemy` force, a mod's natives, a
 -- player's), by type, never by name.
-local function hostile_near(e, radius)
-  local out = {}
-  for _, en in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, type = HOSTILE_TYPES}) do
-    if en.force ~= e.force and e.force.is_enemy(en.force) then out[#out + 1] = en end
-  end
-  return out
-end
+local function hostile_near(e, radius) return enemies.near(e.surface, e.force, e.position, radius) end
 M.hostile_near = hostile_near
 local function armed(e)
   local i = e.selected_gun_index or 1
@@ -47,12 +43,23 @@ local function refuge(rec)
   if best then return best, "its loaded turrets" end
   return locate.home_or_spawn(rec), "home"
 end
--- An enemy that shoots from afar or doesn't move: keeping the distance works against it however fast it is.
 local RANGED = 4
+-- (A prototype's attack range by name: prototype data only, rebuilt as it is asked, never saved.)
+local ranges = {}
+local function range_of(en)
+  local r = ranges[en.name]
+  if r == nil then
+    local ok, ap = pcall(function() return en.prototype.attack_parameters end)
+    r = ok and ap ~= nil and (ap.range or 0) or false
+    ranges[en.name] = r
+  end
+  return r
+end
+-- An enemy that shoots from afar or doesn't move: keeping the distance works against it however fast it is.
 local function ranged(en)
   if en.type == "turret" then return true end
-  local ok, ap = pcall(function() return en.prototype.attack_parameters end)
-  return ok and ap ~= nil and (ap.range or 0) >= RANGED
+  local r = range_of(en)
+  return r and r >= RANGED or false
 end
 -- A melee enemy that walks faster than the engineer does now (armor and exoskeletons count): it can't be kept away from.
 local function outruns(e, en)
@@ -87,8 +94,7 @@ end
 -- "fighting" on the move.
 -- Whether `en` can hit the engineer where it stands (its own reach plus a little).
 local function reaches_me(e, en)
-  local ok, ap = pcall(function() return en.prototype.attack_parameters end)
-  return util.distance(e.position, en.position) <= (ok and ap and ap.range or 0) + 2
+  return util.distance(e.position, en.position) <= (range_of(en) or 0) + 2
 end
 -- What the selected gun reaches.
 local function gun_reach(e)
@@ -102,8 +108,7 @@ local function stance(rec, hostile)
   local hurt_at = 0.35
   for _, en in ipairs(list) do
     if en.type == "turret" then
-      local ok, ap = pcall(function() return en.prototype.attack_parameters end)
-      if ok and ap and (ap.range or 0) > gun_reach(e) then hurt_at = 0.6 end
+      if (range_of(en) or 0) > gun_reach(e) then hurt_at = 0.6 end
     end
   end
   if not armed(e) or e.health < e.max_health * hurt_at or #list > 8 then return "retreating" end
@@ -121,10 +126,9 @@ local STEP_DIRS = {{0, "east"}, {45, "southeast"}, {90, "south"}, {135, "southwe
 -- cloud's own damaging action (data-final-fixes.lua).
 local function hazards_at(surface, position, radius)
   local list = surface.find_entities_filtered{type = "fire", position = position, radius = radius}
-  local data = prototypes.mod_data["ai-engineer-clouds"]
-  if data then
+  if prototypes.mod_data["ai-engineer-clouds"] then
     for _, c in ipairs(surface.find_entities_filtered{type = "smoke-with-trigger", position = position, radius = radius + 6}) do
-      local info = data.data[c.name]
+      local info = threat.cloud(c.name)
       if info and info.harm then list[#list + 1] = {position = c.position, radius = (info.radius or 3) + 1} end
     end
   end
@@ -147,25 +151,55 @@ local function burning(list, position, within)
   end
   return n
 end
--- The best of the eight directions toward (dx, dy) whose next step is ground to stand on, keeping off burning ground (the
--- step ahead and the one after); standing in it already, the way out matters more than the way wanted.
-local function step_toward(e, dx, dy, fires)
+-- The eight directions as the walk can take them: whether the step ahead is ground to stand on, and what burning ground costs on
+-- it (the step ahead and the one after); standing in it already, the way out matters more than the way wanted. One probe is eight
+-- searches of the ground, so a fight takes one every 10 ticks and chooses from it every 5 (`choose`).
+local function probe(e, fires)
   fires = fires or hazards(e)
   local inside = burning(fires, e.position, 1.6) > 0
-  local want_angle = math.atan2(dy, dx)
-  local best, best_score
-  for _, d in ipairs(STEP_DIRS) do
+  local out = {}
+  for i, d in ipairs(STEP_DIRS) do
     local a = math.rad(d[1])
     local target = {x = e.position.x + math.cos(a) * 1.6, y = e.position.y + math.sin(a) * 1.6}
     local free = e.surface.find_non_colliding_position("character", target, 0.5, 0.25)
+    local entry = {a = a, dir = defines.direction[d[2]], free = false, cost = 0}
     if free and util.distance(free, target) < 0.5 then
       local on = burning(fires, target, 1.6)
       local beyond = burning(fires, {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}, 1.6)
-      local score = math.cos(a - want_angle) - (inside and 2 or 1.5) * math.min(on, 3) - (inside and 1 or 0.5) * math.min(beyond, 3)
-      if not best_score or score > best_score then best, best_score = defines.direction[d[2]], score end
+      entry.free, entry.cost = true, (inside and 2 or 1.5) * math.min(on, 3) + (inside and 1 or 0.5) * math.min(beyond, 3)
+    end
+    out[i] = entry
+  end
+  return out
+end
+local function wrap(a)
+  while a > math.pi do a = a - 2 * math.pi end
+  while a <= -math.pi do a = a + 2 * math.pi end
+  return a
+end
+-- The best of the probed directions toward the angle `want`; and, when that angle falls between it and the next free one, that
+-- neighbour with the share of the ticks to walk it (a player's heading is no eight-way snap: alternating the two gives the angle).
+local function choose(dirs, want)
+  local best, best_score
+  for i, d in ipairs(dirs) do
+    if d.free then
+      local score = math.cos(d.a - want) - d.cost
+      if not best_score or score > best_score then best, best_score = i, score end
     end
   end
-  return best
+  if not best then return nil end
+  local delta = wrap(want - dirs[best].a)
+  if math.abs(delta) > 0.05 and math.abs(delta) <= math.pi / 4 + 0.1 then
+    local next = (best - 1 + (delta > 0 and 1 or -1)) % 8 + 1
+    if dirs[next].free and dirs[next].cost <= dirs[best].cost + 0.25 then
+      return dirs[best].dir, dirs[next].dir, math.min(1, math.abs(delta) / (math.pi / 4))
+    end
+  end
+  return dirs[best].dir
+end
+-- The best of the eight directions toward (dx, dy) whose next step is ground to stand on, keeping off burning ground.
+local function step_toward(e, dx, dy, fires)
+  return (choose(probe(e, fires), math.atan2(dy, dx)))
 end
 local function nearest_of(e, list)
   local best, best_d
@@ -179,8 +213,10 @@ end
 -- acid is slow and aimed where one stands, so it goes across the line of fire, changing side now and then; it leans away when they
 -- close in and toward them when they are out of the gun's reach, so it holds about 85% of that reach, and never walks into the
 -- puddles the acid leaves.
-function M.kite(rec, hostile)
+-- (As a vector, for the evade job's smooth heading; `M.kite` below snaps it to a direction for the callers that walk in eight.)
+local function kite_vector(rec, hostile, fires)
   local e = rec.entity
+  rec.defense = rec.defense or {}
   local list = attackers(hostile)
   local nearest, nd = nearest_of(e, list)
   if not nearest then return nil end
@@ -192,8 +228,8 @@ function M.kite(rec, hostile)
   local theirs = 0
   for _, en in ipairs(list) do
     if en.type ~= "turret" then
-      local ok, ap = pcall(function() return en.prototype.attack_parameters end)
-      if ok and ap and (ap.range or 0) >= RANGED then theirs = math.max(theirs, ap.range) end
+      local r = range_of(en)
+      if r and r >= RANGED then theirs = math.max(theirs, r) end
     end
   end
   local outrange = theirs > 0 and theirs + 1.5 <= reach - 0.3
@@ -202,7 +238,7 @@ function M.kite(rec, hostile)
   local len = math.sqrt(ax * ax + ay * ay)
   if len < 0.01 then ax, ay, len = 1, 0, 1 end
   ax, ay = ax / len, ay / len
-  local fires = hazards(e)
+  fires = fires or hazards(e)
   local side = (math.floor(game.tick / 100) % 2 == 0) and 1 or -1
   local radial = 0
   if nd < want - (outrange and 0.5 or 2) then radial = 1 elseif nd > reach - 0.5 then radial = -1 end
@@ -210,14 +246,21 @@ function M.kite(rec, hostile)
   local dx, dy = -ay * side + ax * radial * out, ax * side + ay * radial * out
   if radial > 0 then
     -- (Backing off leans toward its loaded turrets or home.)
-    local to = refuge(rec)
+    local d = rec.defense
+    if not (d.refuge and game.tick - d.refuge.tick < 30) then d.refuge = {tick = game.tick, at = (refuge(rec))} end
+    local to = d.refuge.at
     local rx, ry = to.x - e.position.x, to.y - e.position.y
     local rl = math.sqrt(rx * rx + ry * ry)
     if rl > 8 then dx, dy = dx + 0.4 * rx / rl, dy + 0.4 * ry / rl end
   end
   rec.defense.kite = burning(fires, e.position, 1.6) > 0 and "leaving the puddle" or radial > 0 and "backing away" or
     radial < 0 and "closing to range" or "strafing"
-  return step_toward(e, dx, dy, fires)
+  return dx, dy
+end
+function M.kite(rec, hostile)
+  local dx, dy = kite_vector(rec, hostile)
+  if not dx then return nil end
+  return step_toward(rec.entity, dx, dy)
 end
 -- Places up to two of the turrets it carries beside itself, on the enemy's side, each loaded: what a player does from the cursor
 -- (the item is used up, the spot is checked like any placement).
@@ -250,6 +293,29 @@ local function drop_turrets(rec, toward)
   end
   return placed
 end
+-- Before the first hit: the engineer's own defence (engineer.defend, every 15 ticks) found `target` within its gun's reach. What a
+-- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
+-- (the running job set aside and resumed after), unless nothing can be gained by moving: enemies that outrun it with no turret to
+-- fall back to ("standing"), a clear job (it has its own movement), a vehicle (it drives), a reaction just ended.
+function M.engaged(rec, target)
+  local e = rec.entity
+  local job = rec.job
+  if e.vehicle or rec.fall_back or (job and (job.kind == "evade" or job.kind == "clear")) then return end
+  local d = rec.defense or {}
+  if game.tick < (d.calm_until or 0) then return end
+  if target.type == "turret" or target.type == "unit-spawner" then return end
+  local hostile = hostile_near(e, 32)
+  local now = stance(rec, hostile)
+  if now == "standing" then return end
+  rec.defense = d
+  if d.kit_on == nil then d.kit_on = true end
+  local aside = job
+  jobs.log(rec, "evade", aside)
+  rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now, early = true,
+    describe = target.name .. " in reach: keeping the distance (" .. now .. ")"}
+  engineer.halt(rec)
+end
+engineer.engaged = M.engaged
 jobs.kinds.evade = {
   start = function(_, args) return args end,
   tick = function(rec, job)
@@ -268,57 +334,88 @@ jobs.kinds.evade = {
       if job.from then M.combat_drive(rec, job.orbit, v, job.from, 40, true) end
       return nil
     end
-    -- Movement and fire are set every tick (a script character keeps neither by itself); what to do is decided every 10.
-    if game.tick % 5 == 0 then
-      local hostile = hostile_near(e, 40)
+    -- Movement and fire are set every tick (a script character keeps neither by itself); what to do is decided every 5 ticks from
+    -- a snapshot of the hostile things taken every 10 (the same list, read live, in between), and the heading between decisions
+    -- is only arithmetic: no search runs on a tick that decides nothing.
+    local now = game.tick
+    if now - (job.decided or -5) >= 5 then
+      job.decided = now
+      local full = now - (job.snapped or -10) >= 10
+      local hostile
+      if full then
+        hostile = hostile_near(e, 40)
+        job.snap, job.snapped = hostile, now
+      else
+        hostile = {}
+        for _, en in ipairs(job.snap) do if en.valid then hostile[#hostile + 1] = en end end
+      end
       local list = attackers(hostile)
-      if #list > 0 then job.last_seen = game.tick end
-      if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
+      if #list > 0 then job.last_seen = now end
+      if now - (job.last_seen or job.started) > REACT_QUIET or now - job.started > REACT_LIMIT then
+        (rec.defense or {}).calm_until = now + CALM
         return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped}
       end
-      job.stance = job.keep or stance(rec, hostile)
-      job.move, job.to = nil, nil
+      local fires = hazards(e)
+      local inside = burning(fires, e.position, 1.6) > 0
+      if full or not job.stance then job.stance = job.keep or stance(rec, hostile) end
       if job.stance == "fighting" then
-        job.move = M.kite(rec, hostile)
-      elseif job.stance == "to turrets" or job.stance == "retreating" then
-        local turret, d = loaded_turret(rec, 60)
-        if not turret and job.stance == "to turrets" and not job.dropped then
-          local nearest = nearest_of(e, list)
-          job.dropped = drop_turrets(rec, nearest and nearest.position)
-        elseif turret or job.stance == "retreating" then
-          local at, where = refuge(rec)
-          -- (Home or the turrets on the threat's own side are no way out: away from it, then.)
-          local near = nearest_of(e, list)
-          if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or util.distance(at, near.position) < 30) then
-            local dx, dy = e.position.x - near.position.x, e.position.y - near.position.y
-            local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
-            at, where = {x = e.position.x + dx / len * 40, y = e.position.y + dy / len * 40}, "away from them (home is on their side)"
+        rec.defense = rec.defense or {}
+        local dx, dy = kite_vector(rec, hostile, fires)
+        if dx then
+          -- (Turning is bounded, so changing side or backing off is an arc, not a flip; in a puddle the way out can't wait.)
+          local want = math.atan2(dy, dx)
+          if job.heading and not inside then
+            local turn = wrap(want - job.heading)
+            want = job.heading + math.max(-MAX_TURN, math.min(MAX_TURN, turn))
           end
-          job.to = where
-          if util.distance(e.position, at) > (turret and 3.5 or 6) then
-            job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
-          end
+          job.heading = want
+          if inside or full or not job.probe then job.probe = probe(e, fires) end
+          job.move, job.alt, job.frac = choose(job.probe, want)
+        else
+          job.move, job.alt, job.frac, job.heading = nil, nil, nil, nil
         end
-        -- (Spit keeps coming where it stands: there too, it doesn't stand; but out of its reach there is nothing to dodge.)
-        if not job.move then
-          for _, en in ipairs(list) do
-            if ranged(en) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
+      elseif full then
+        job.move, job.alt, job.frac, job.heading, job.to = nil, nil, nil, nil, nil
+        if job.stance == "to turrets" or job.stance == "retreating" then
+          local turret, d = loaded_turret(rec, 60)
+          if not turret and job.stance == "to turrets" and not job.dropped then
+            local nearest = nearest_of(e, list)
+            job.dropped = drop_turrets(rec, nearest and nearest.position)
+          elseif turret or job.stance == "retreating" then
+            local at, where = refuge(rec)
+            -- (Home or the turrets on the threat's own side are no way out: away from it, then.)
+            local near = nearest_of(e, list)
+            if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or util.distance(at, near.position) < 30) then
+              local dx, dy = e.position.x - near.position.x, e.position.y - near.position.y
+              local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+              at, where = {x = e.position.x + dx / len * 40, y = e.position.y + dy / len * 40}, "away from them (home is on their side)"
+            end
+            job.to = where
+            if util.distance(e.position, at) > (turret and 3.5 or 6) then
+              job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
+            end
+          end
+          -- (Spit keeps coming where it stands: there too, it doesn't stand; but out of its reach there is nothing to dodge.)
+          if not job.move then
+            for _, en in ipairs(list) do
+              if ranged(en) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
+            end
           end
         end
       end
+      -- (The last one dead, its acid still burns: out of it all the same.)
+      if not job.move and inside then job.move = step_toward(e, 1, 0, fires) end
+      -- Firing slows the walk (the gun's own movement slow-down): in a puddle, or with acid stuck on it, getting out comes first.
+      job.escaping = (e.stickers ~= nil and #e.stickers > 0) or inside
     end
-    -- (The last one dead, its acid still burns: out of it all the same.)
-    if not job.move and game.tick % 5 == 0 then
-      local fires = hazards(e)
-      if burning(fires, e.position, 1.6) > 0 then job.move = step_toward(e, 1, 0, fires) end
-    end
-    if job.move then e.walking_state = {walking = true, direction = job.move}
+    if job.move then
+      local direction = job.move
+      if job.alt then
+        job.acc = (job.acc or 0) + job.frac
+        if job.acc >= 1 then job.acc, direction = job.acc - 1, job.alt end
+      end
+      e.walking_state = {walking = true, direction = direction}
     else e.walking_state = {walking = false} end
-    -- Firing slows the walk (the gun's own movement slow-down): in a puddle, or with acid stuck on it, getting out comes first.
-    if game.tick % 5 == 0 then
-      local stuck = e.stickers ~= nil and #e.stickers > 0
-      job.escaping = stuck or burning(hazards(e), e.position, 1.6) > 0
-    end
     if job.escaping and job.move then e.shooting_state = {state = defines.shooting.not_shooting}
     elseif rec.shooting and rec.aim then e.shooting_state = {state = defines.shooting.shooting_enemies, position = rec.aim} end
     return nil

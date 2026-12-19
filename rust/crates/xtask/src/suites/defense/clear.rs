@@ -115,7 +115,8 @@ pub(super) async fn clear(server: &Server) -> R<()> {
         dirty.error
     );
 
-    // The path walked, not the straight line: a lake bends the way past a worm, and that is refused.
+    // The path walked, not the straight line: a lake bends the way past a worm, and that is refused (a worm too big to take first; a small one is
+    // taken first by the job itself: `vehammo` adopt).
     server
         .lua(&stage("{'gun-turret',12},{'piercing-rounds-magazine',200},{'submachine-gun',1},{'firearm-magazine',100}"))
         .await?;
@@ -126,7 +127,7 @@ pub(super) async fn clear(server: &Server) -> R<()> {
     };
     server.lua(&lake("water")).await?;
     server
-        .lua("for _,y in ipairs({36,-62}) do game.surfaces[1].create_entity{name='small-worm-turret',position={22,y},force='enemy'} end rcon.print(1)")
+        .lua("for _,y in ipairs({36,-62}) do game.surfaces[1].create_entity{name='behemoth-worm-turret',position={22,y},force='enemy'} end rcon.print(1)")
         .await?;
     let failed = feed.count("job_failed");
     tool(&feed, "clear", json!({"x": 60, "y": 0, "radius": 16})).await?;
@@ -142,8 +143,9 @@ pub(super) async fn clear(server: &Server) -> R<()> {
     println!("clear path: {why}");
     check!(
         "defense/clear",
-        why.contains("passes within reach of the small-worm-turret at {x = 22"),
-        "the walked path is checked: {why}"
+        why.contains("passes within reach of the behemoth-worm-turret at {x = 22")
+            && why.contains("taken first"),
+        "the walked path is checked, and a blocker that can't be beaten first is said: {why}"
     );
     server.lua(&lake("grass-1")).await?;
 

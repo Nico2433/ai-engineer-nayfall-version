@@ -33,13 +33,31 @@ local function turret_ctx(holder, t, need)
   if not (ok and ap) then return nil end
   local inv = t.get_inventory(defines.inventory.turret_ammo)
   local slot = inv and inv[1]
+  -- (`room`: the widest blast that fits where it stands - its dead zone's edge less its neighbours: arms.blast_room.)
   return {cats = arms.categories(ap), holder = holder, least = need, force = t.force, ap = ap, turret = t.name,
-    enemies = threat.enemies(t.surface, t.force, t.position, 60), loaded = slot and slot.valid_for_read and slot.name or nil, keep_held = true}
+    enemies = threat.enemies(t.surface, t.force, t.position, 60), loaded = slot and slot.valid_for_read and slot.name or nil, keep_held = true,
+    room = arms.blast_room(t.prototype, t.position, arms.neighbours(t.surface, t.force, t.position, (ap.range or 0) + 4, t))}
 end
 local function reload_ammo(holder, t, need)
   local ctx = turret_ctx(holder, t, need) or {cats = arms.turret_categories(t), holder = holder, least = need, keep_held = true}
   local name, _, have = arms.pick(ctx)
   return name, have, ctx.ap and ctx or nil
+end
+-- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
+-- low get what they need from the pack at once, no walking - at most three a pass, the emptiest first. Returns how many were loaded.
+local function fight_topup(e, low)
+  local sorted = {}
+  for _, l in ipairs(low) do sorted[#sorted + 1] = l end
+  table.sort(sorted, function(a, b) if a.n ~= b.n then return a.n < b.n end return a.t.unit_number < b.t.unit_number end)
+  local given = 0
+  for _, l in ipairs(sorted) do
+    if given >= 3 then break end
+    if util.distance(e.position, l.t.position) <= e.reach_distance and #hostile_near(l.t, 35) > 0 then
+      local name, have = reload_ammo(e, l.t, 1)
+      if name and have and have > 0 and util.move_from(e, l.t, name, nil, math.min(l.fill - l.n, have)) > 0 then given = given + 1 end
+    end
+  end
+  return given
 end
 local function upkeep(rec, e)
   local turrets = owned(rec, TURRET_TYPES)
@@ -49,6 +67,14 @@ local function upkeep(rec, e)
   if #turrets == 0 and #arty == 0 then d.short, d.low = nil, nil; return end
   local low = {}
   for _, t in ipairs(turrets) do
+    -- Ammo whose blast reaches the turret or what stands round it is taken out (into the pack, or left where it lies if the pack is
+    -- full): the turret then counts as empty, and is loaded with the ammo that fits.
+    local unsafe = arms.turret_unsafe_ammo(t)
+    if unsafe then
+      local inv = t.get_inventory(defines.inventory.turret_ammo)
+      local stack = inv[unsafe.slot]
+      if stack.valid_for_read then util.move_stack(stack, e.get_main_inventory()) end
+    end
     local n = ammo_count(t)
     if n < AMMO_LOW then low[#low + 1] = {t = t, n = n, fill = AMMO_FILL} end
   end
@@ -58,6 +84,7 @@ local function upkeep(rec, e)
   end
   d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
   if #low == 0 then d.short = nil; return end
+  if rec.job then fight_topup(e, low) end
   -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
   -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
   local job = rec.job
@@ -86,6 +113,8 @@ local function upkeep(rec, e)
   local steps, loaded_by, need_craft = {}, {}, {}
   local chests = {}
   for _, c in ipairs(owned(rec, {container = true})) do chests[#chests + 1] = c end
+  -- (The kit chest too: ammo for the turrets is kept there.)
+  for _, c in ipairs(M.kit and M.kit.kit_chests and M.kit.kit_chests(rec) or {}) do chests[#chests + 1] = c end
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind
@@ -135,6 +164,16 @@ local function upkeep(rec, e)
       note = "Bring or make ammo (firearm-magazine) and I load the turrets again by myself."})
   end
 end
+-- Whether a gun of the engineer is empty with ammo for it in the pack - looked at again only after it has moved (where it stood area ammo was kept
+-- out beside own buildings, and nothing changes while it stays), or after a minute.
+function M.slots_to_fill(rec, e)
+  local d = rec.defense or {}
+  rec.defense = d
+  local p, last = e.position, d.slot_probe
+  if last and util.distance(last, p) < 3 and game.tick - last.tick < 3600 then return false end
+  d.slot_probe = {x = p.x, y = p.y, tick = game.tick}
+  return arms.slot_unloaded(e)
+end
 function M.tick()
   local keep = storage.keep_busy or {}
   for _, id in ipairs(util.engineer_order()) do
@@ -143,6 +182,12 @@ function M.tick()
     -- (Keep-busy on Nauvis already keeps its turrets loaded: autopilot's defend.)
     if e and e.valid and not (keep[id] and autopilot.route(rec) == "vanilla") then upkeep(rec, e) end
     if e and e.valid then repairs(rec, e) end
+    -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
+    -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
+    -- (Not while a job holds the gun in hand with its rocket loaded - clear's atomic fire: unloading it would read as "fired".)
+    if e and e.valid and M.kit and not (rec.job and rec.job.hold_gun) and (#hostile_near(e, 45) > 0 or M.slots_to_fill(rec, e)) then
+      M.kit.fill_ammo(rec, e, M.kit.targets(rec))
+    end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end
   end
 end
@@ -151,4 +196,4 @@ M.UPKEEP_TICKS = UPKEEP_TICKS
 ---------------------------------------------------------------------------
 -- Artillery
 
-return {reload_ammo = reload_ammo}
+return {fight_topup = fight_topup, reload_ammo = reload_ammo}

@@ -18,6 +18,7 @@ local reach_of = clear_scan.reach_of
 local away = clear_walk.away
 local finish = clear_walk.finish
 local ground = clear_walk.ground
+local safe_spot = clear_walk.safe_spot
 local move = clear_walk.move
 local next_stage = clear_walk.next_stage
 local place = clear_walk.place
@@ -41,6 +42,9 @@ function stages.pick(rec, job)
   end
   local plan, why = choose(rec, job, group)
   if not plan then return finish(job, why) end
+  -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
+  local seat = rec.entity.vehicle
+  if seat and seat.valid and plan.vehicle ~= seat then seat.set_driver(nil) end
   job.group, job.plan, job.since = group, plan, game.tick
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
@@ -130,6 +134,8 @@ local function hurt(rec, job)
   local e = rec.entity
   if e.health >= e.max_health * 0.35 then return false end
   job.flee_why = "I was getting badly hurt going in: better armor, artillery or a tank"
+  -- (A hunt of loose units has no safe spot of a nest group's: one is found away from the hostiles near.)
+  job.safe = job.safe or safe_spot(rec, job)
   next_stage(job, "flee")
   return true
 end
@@ -252,10 +258,13 @@ end
 function stages.board(rec, job)
   local e, v = rec.entity, job.plan.vehicle
   if not v.valid then return finish(job, "the spidertron is gone", rec) end
-  if not walk(rec, job, v.position) then return end
-  v.set_driver(e)
+  if e.vehicle ~= v then
+    if not walk(rec, job, v.position) then return end
+    v.set_driver(e)
+  end
   if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. v.name, rec) end
   job.full = v.health
+  job.home = job.home or util.pos(v.position)
   job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
   next_stage(job, "combat")
 end

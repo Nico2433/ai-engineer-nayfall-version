@@ -14,10 +14,12 @@ M.HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spaw
 -- and a pistol can't win that fight.
 M.NEST_CLEARANCE = 40
 
--- Positions of enemy nests and worms within `radius` of `position`.
-function M.enemy_bases(surface, position, radius)
+-- Positions of enemy nests and worms within `radius` of `position`: those of the forces hostile to `force` (nil: the vanilla enemy).
+function M.enemy_bases(surface, position, radius, force)
   local bases = {}
-  for _, entity in ipairs(surface.find_entities_filtered{position = position, radius = radius, force = "enemy",
+  local hostile = M.forces(force)
+  if #hostile == 0 then return bases end
+  for _, entity in ipairs(surface.find_entities_filtered{position = position, radius = radius, force = hostile,
     type = M.BASE_TYPES}) do
     bases[#bases + 1] = {name = entity.name, position = entity.position}
   end
@@ -29,6 +31,92 @@ function M.base_near(bases, position)
   for _, base in ipairs(bases) do
     if geometry.distance(base.position, position) < M.NEST_CLEARANCE then return base end
   end
+end
+
+-- Who is hostile: THE rule every module reads (observe, threat, clear, defense, danger, the respawn spot, the corpse trip).
+-- `ours` (a LuaForce) is hostile to `other` when it is at war with it OR `other` is at war with it: Factorio's cease-fire is one
+-- way (`player.set_cease_fire("enemy", true)` stops OUR side, the biters still attack, so `ours.is_enemy(other)` says no while
+-- they kill the engineer), and also when `other` has attacked something of `ours` (`note_aggressor`, recorded from a real attack):
+-- anything that attacks counts from then on, whatever its force. Neutral (trees, rocks) and friends never are. What `other`
+-- did to another force says nothing about this one: `storage.aggressors[ours.name][other.name]`.
+function M.hostile_force(ours, other)
+  if other == ours or other.name == "neutral" or ours.get_friend(other) then return false end
+  if ours.is_enemy(other) or other.is_enemy(ours) then return true end
+  local mine = (storage.aggressors or {})[ours.name]
+  return mine ~= nil and mine[other.name] ~= nil
+end
+
+function M.hostile(force, entity) return M.hostile_force(force, entity.force) end
+
+-- `other` attacked something of `ours`'s: hostile to `ours` from now on (until it becomes a friend).
+function M.note_aggressor(ours, other)
+  if other == ours or other.name == "neutral" or ours.get_friend(other) then return end
+  storage.aggressors = storage.aggressors or {}
+  local mine = storage.aggressors[ours.name] or {}
+  storage.aggressors[ours.name] = mine
+  mine[other.name] = mine[other.name] or game.tick
+end
+
+-- The names of the forces hostile to `force`, sorted (one answer in every game); nil `force` (nobody to ask) is the vanilla enemy
+-- force. Used as the `force` filter of a search, so no entity needs its own test, and an empty list means nothing to search for.
+function M.forces(force)
+  if not force then return {"enemy"} end
+  local out = {}
+  for name, other in pairs(game.forces) do
+    if M.hostile_force(force, other) then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
+-- The hostile entities of `types` within `radius` of `position`.
+function M.near(surface, force, position, radius, types)
+  local hostile = M.forces(force)
+  if #hostile == 0 then return {} end
+  return surface.find_entities_filtered{position = position, radius = radius, force = hostile, type = types or M.HOSTILE_TYPES}
+end
+
+-- Hostile roaming units within `margin` of the straight line from `from` to `to`: how many, and the first found (in no order).
+-- The line is searched in segments of about 2 margins, each a circle, not the whole bounding box of a diagonal.
+function M.near_route(surface, force, from, to, margin)
+  local hostile = M.forces(force)
+  if #hostile == 0 then return 0 end
+  local dx, dy = to.x - from.x, to.y - from.y
+  local len = math.sqrt(dx * dx + dy * dy)
+  local step = margin * 2
+  local steps = math.max(1, math.ceil(len / step))
+  local n, first, seen = 0, nil, {}
+  for i = 0, steps do
+    local t = i / steps
+    local at = {x = from.x + dx * t, y = from.y + dy * t}
+    for _, e in ipairs(surface.find_entities_filtered{position = at, radius = step / 2 + margin, force = hostile, type = M.ROAMING_TYPES}) do
+      if not seen[e.unit_number] then
+        seen[e.unit_number] = true
+        local u = len > 0 and math.max(0, math.min(1, ((e.position.x - from.x) * dx + (e.position.y - from.y) * dy) / (len * len))) or 0
+        local px, py = from.x + dx * u - e.position.x, from.y + dy * u - e.position.y
+        if px * px + py * py <= margin * margin then
+          n = n + 1
+          first = first or e
+        end
+      end
+    end
+  end
+  return n, first
+end
+
+-- How far an enemy's units or weapons reach a body: a unit's vision (it chases from there), a worm's range, else NEST_CLEARANCE;
+-- plus a margin. From the prototype, so modded enemies count.
+function M.reach(entity, margin)
+  local proto = entity.prototype
+  local r
+  if entity.type == "turret" then
+    local ap = proto.attack_parameters
+    r = ap and ap.range or nil
+  elseif entity.type ~= "unit-spawner" then
+    local ok, v = pcall(function() return proto.vision_distance end)
+    r = ok and v or nil
+  end
+  return (r or M.NEST_CLEARANCE) + (margin or 8)
 end
 
 return M

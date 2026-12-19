@@ -20,11 +20,8 @@ local LEVELS = {safe = 0, risky = 1, deadly = 2}
 -- How far an enemy nest's or worm's defenders reach: a worm's attack range plus a margin (read from its
 -- prototype, so modded worms count), and NEST_CLEARANCE for nests and anything without a range.
 local function reach(entity)
-  if entity.type == "turret" then
-    local attack = entity.prototype.attack_parameters
-    if attack and attack.range then return attack.range + WORM_MARGIN end
-  end
-  return util.NEST_CLEARANCE
+  if entity.type == "unit-spawner" then return util.NEST_CLEARANCE end
+  return enemies.reach(entity, WORM_MARGIN)
 end
 
 -- Remembered where the engineer died (`cause` is what killed it, if known).
@@ -44,21 +41,9 @@ local function recent_deaths(surface, position)
   return n
 end
 
--- The forces `force` is at war with (the test clear and the reflexes use: `is_enemy`), so a mod's hostile natives count as
--- vanilla's "enemy" does. Nil `force` (nobody to ask) is the vanilla enemy force. Sorted by name: one answer in every game.
-local function enemy_forces(force)
-  if not force then return {"enemy"} end
-  local out = {}
-  for name, other in pairs(game.forces) do
-    if other ~= force and force.is_enemy(other) then out[#out + 1] = name end
-  end
-  table.sort(out)
-  return out
-end
-
 -- {level = "safe" | "risky" | "deadly", reasons = {...}} for the engineer of `force` standing at `position`.
 function M.assess(surface, position, force)
-  local hostile = enemy_forces(force)
+  local hostile = enemies.forces(force)
   if #hostile == 0 then return {level = "safe"} end
   local level, reasons = 0, {}
   local function worse(to, why)

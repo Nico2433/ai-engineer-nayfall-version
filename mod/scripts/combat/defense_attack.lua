@@ -23,7 +23,8 @@ function M.note_attack(entity)
       local d = rec.defense or {}
       rec.defense = d
       if d.kit_on == nil then d.kit_on = true end
-      d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name}
+      d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name,
+        attackers = #entity.surface.find_enemy_units(entity.position, 40, entity.force)}
       if game.tick - (d.told or -ATTACK_TOLD) >= ATTACK_TOLD then
         d.told = game.tick
         local turrets = owned(rec, TURRET_TYPES)
@@ -31,7 +32,7 @@ function M.note_attack(entity)
         for _, t in ipairs(turrets) do if ammo_count(t) > 0 then loaded = loaded + 1 end end
         local guns = e.get_inventory(defines.inventory.character_guns)
         util.emit(rec.id, "base_attacked", {position = util.pos(entity.position), what = entity.name,
-          attackers = #entity.surface.find_enemy_units(entity.position, 40, entity.force),
+          attackers = d.last.attackers,
           turrets = #turrets, turrets_loaded = loaded, armed = guns and not guns.is_empty() or false,
           note = "Call fortify (urgent true, x, y) to arm and put loaded turrets there, or without urgent for a bigger ring."})
       end

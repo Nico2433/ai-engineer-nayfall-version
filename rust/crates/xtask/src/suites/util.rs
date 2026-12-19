@@ -239,6 +239,18 @@ pub fn parity_catalog() -> R<Value> {
                     "text": {"type": "string", "maxLength": 60}
                 });
             }
+            // All of its own corpses, or the one at x, y.
+            Some("recover_corpse") => {
+                tool["short_description"] = json!(
+                    "Go back for the engineer's own corpses, the most valuable first, and take everything they hold. It does this itself after respawning when safe; otherwise the call says why and your owner decides. x, y: only the corpse there. force: only when your owner said to try despite danger (get armed first). forget: stop going back by itself."
+                );
+                tool["description"] = json!(
+                    "Go back for the engineer's own corpses after it died and take back everything they carried: all of them one after another, the most valuable first (observe lists them), or only the one at x, y. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back by itself (a call without forget still finds them). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."
+                );
+                let coordinate = json!({"type": "number", "minimum": -1000000, "maximum": 1000000});
+                tool["input_schema"]["properties"]["x"] = coordinate.clone();
+                tool["input_schema"]["properties"]["y"] = coordinate;
+            }
             // Whoever asked, or an engineer by id or name (the person resolver: `player` or `engineer`).
             Some("come_to_me") => {
                 tool["short_description"] = json!(

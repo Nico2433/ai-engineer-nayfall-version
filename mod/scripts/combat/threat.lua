@@ -15,6 +15,13 @@ M.MIN_AREA = 1.5 -- a damaging area narrower than this hits what it is aimed at
 
 local walk
 
+-- What the mod knows of a smoke cloud entity's own damaging action (data-final-fixes.lua: mod-data `ai-engineer-clouds`): {harm, radius,
+-- duration}, or nil.
+function M.cloud(name)
+  local data = prototypes.mod_data["ai-engineer-clouds"]
+  return data and data.data[name] or nil
+end
+
 local function blank() return {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}, areas = {}, stickers = {}} end
 
 -- A periodic damage (a fire, a cloud, a sticker): counted per second on what stays in it, not per shot.
@@ -57,8 +64,7 @@ local function created(name, acc, radius, scatter, safe, depth, seen, times)
     for k in pairs(inside.stickers) do acc.stickers[k] = true end
     if inside.slow then acc.slow = math.min(acc.slow or 1, inside.slow) end
     acc.radius, acc.own = math.max(acc.radius, inside.radius), math.max(acc.own, inside.own)
-    local data = prototypes.mod_data["ai-engineer-clouds"]
-    local cloud = data and data.data[name]
+    local cloud = M.cloud(name)
     local widest = 0
     for _, a in ipairs(inside.areas) do widest = math.max(widest, a.radius) end
     acc.cloud = {radius = widest, duration = cloud and cloud.duration or 1200}
@@ -293,16 +299,14 @@ local ENEMY_TYPES = enemies.HOSTILE_TYPES
 function M.enemies(surface, force, center, radius)
   local by = {}
   local list = {}
-  for _, e in ipairs(surface.find_entities_filtered{position = center, radius = radius or 120, type = ENEMY_TYPES}) do
-    if e.force ~= force and force.is_enemy(e.force) then
-      local entry = by[e.name]
-      if not entry then
-        entry = M.entry(e.prototype, 0)
-        by[e.name] = entry
-        list[#list + 1] = entry
-      end
-      entry.weight = entry.weight + 1
+  for _, e in ipairs(enemies.near(surface, force, center, radius or 120, ENEMY_TYPES)) do
+    local entry = by[e.name]
+    if not entry then
+      entry = M.entry(e.prototype, 0)
+      by[e.name] = entry
+      list[#list + 1] = entry
     end
+    entry.weight = entry.weight + 1
   end
   table.sort(list, function(a, b) return a.name < b.name end)
   return list
