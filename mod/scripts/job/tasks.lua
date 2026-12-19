@@ -3,6 +3,7 @@
 -- next turn; a failed task pauses the queue and wakes the AI, and so does the queue running out.
 -- A direct job (the owner's or the AI's) puts the running task back at the front; stop pauses the queue.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local names = require("scripts.core.names")
 local jobs = require("scripts.job.jobs")
 local catalog = require("scripts.net.catalog")
@@ -136,7 +137,7 @@ function M.tick()
     local q = (storage.tasks or {})[eid]
     local rec = q and storage.engineers[eid]
     local e = rec and rec.entity
-    if q and not q.paused and e and e.valid and not rec.starter and not rec.held_order and (not rec.job or rec.job.auto) then
+    if q and not q.paused and e and e.valid and not locate.aboard(rec) and not rec.starter and not rec.held_order and (not rec.job or rec.job.auto) then
       for _, t in ipairs(q.list) do
         if t.status == "queued" then
           local before = rec.job

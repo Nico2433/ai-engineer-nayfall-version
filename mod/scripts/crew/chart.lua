@@ -1,6 +1,7 @@
 -- The engineer reveals the map around itself like a player's character does. A character with no player behind it charts nothing (only
 -- radars do), so where no radar reaches the map stayed dark. Every 30 ticks (control.lua) each engineer asks for a chart of the square
 -- RADIUS tiles round it when it has moved MOVE tiles since the last one, or every REFRESH ticks standing still (what the game generates
+local locate = require("scripts.core.where")
 -- there is charted a moment later: AGAIN ticks after land was asked to be generated). The game queues the charting itself, so the cost
 -- is one call per engineer per MOVE tiles walked. The map setting `ai-engineer-chart-around-engineers` (default on) turns it off.
 -- It asks for the land within GEN chunks to be generated (the engineer has no player to make the game do that).
@@ -46,7 +47,10 @@ end
 
 function M.tick()
   if not M.on() then return end
-  for _, id in ipairs(util.engineer_order()) do step(storage.engineers[id]) end
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if not locate.aboard(rec) then step(rec) end
+  end
 end
 
 return M

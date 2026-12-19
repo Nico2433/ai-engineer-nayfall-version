@@ -1,6 +1,7 @@
 -- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
@@ -179,6 +180,7 @@ function M.tick()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
+    if e and locate.aboard(rec) then e = nil end -- (no ground to work: nothing is placed, loaded or crafted until it lands)
     -- (Keep-busy on Nauvis already keeps its turrets loaded: autopilot's defend.)
     if e and e.valid and not (keep[id] and autopilot.route(rec) == "vanilla") then upkeep(rec, e) end
     if e and e.valid then repairs(rec, e) end

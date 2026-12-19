@@ -16,6 +16,7 @@ local chart = require("scripts.crew.chart")
 local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local replace = require("scripts.auto.replace")
+local ship = require("scripts.crew.ship")
 
 local M = {}
 
@@ -39,6 +40,7 @@ end
 -- goals change without the queue changing), each engineer's, for its owner and its guests, even with the owner offline.
 local function respawn()
   for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
+  ship.sweep() -- (a trip with nobody running it; a platform deleted with the engineer aboard, before it respawns)
   engineer.respawn_dead(game.get_player)
   deaths.tick()
 end

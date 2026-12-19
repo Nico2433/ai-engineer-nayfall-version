@@ -4,7 +4,7 @@ local catalog = require("scripts.net.catalog")
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
-require("scripts.core.where")
+local locate = require("scripts.core.where")
 require("scripts.core.containers")
 require("scripts.combat.danger")
 local engineer = require("scripts.crew.engineer")
@@ -61,8 +61,12 @@ end
 
 -- Tools that move the engineer, use its hands or its inventory: refused while it builds the drills for
 -- an order (rec.starter). Small models went on placing drills and hand-smelting meanwhile, undoing it.
-local BUSY_WITH_ORDER = {craft = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
+local BUSY_WITH_ORDER = {craft = true, travel = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
   pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true, blueprint = true, fortify = true, drive = true, clear = true}
+
+-- What works aboard (in a pod, on a platform): looking, remembering, stopping, and the trip itself.
+local ABOARD_OK = {travel = true, stop = true, observe = true, memory = true, inventory = true, remind_me = true, marks = true, recipes = true,
+  items = true, plan = true}
 
 -- The arguments each tool (or steps action) documents as an item, entity or recipe name, with the prototype
 -- kinds each takes: only these are read as natural names (never goal ids, player names, notes or search text),
@@ -82,6 +86,14 @@ local function dispatch(id, name, args)
   local handler = tools[name]
   if not handler then util.fail("Unknown tool " .. tostring(name)) end
   local rec = engineer.require(id)
+  -- In a cargo pod or on a space platform there is no ground to work: only these (and what asks, not works) run. `travel` brings it down.
+  if locate.aboard(rec) and not ABOARD_OK[name] then
+    local t = rec.travel
+    local platform = rec.entity.surface.platform
+    util.fail(t and t.stage == "pod" and "I'm in a cargo pod: nothing works until it lands. Only stop, observe, memory, inventory and remind_me do." or
+      ("I'm aboard " .. tostring(platform and platform.name or (t and t.name) or "a ship") .. " in the hub: no ground to work on. Only travel (to go down), stop, observe, memory, inventory " ..
+        "and remind_me work here"))
+  end
   local st = rec.starter
   if st and BUSY_WITH_ORDER[name] then
     util.fail("You're still building the drills for your " .. st.order.kind .. " of " .. tostring(st.order.args.count) ..

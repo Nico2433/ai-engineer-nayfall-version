@@ -359,7 +359,7 @@ function M.tick()
     local keep_busy = (storage.keep_busy or {})[eid] == true
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
-    if (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then
+    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then
         local s = state(rec)

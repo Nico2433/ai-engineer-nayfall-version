@@ -178,7 +178,7 @@ local function person(rec, key, giving)
     end
     local e = other.entity
     if not (e and e.valid) then return nil, label, "is dead and waits to respawn" end
-    if e.surface ~= rec.entity.surface then return nil, label, "is on another surface" end
+    if e.surface ~= rec.entity.surface then return nil, label, "is on " .. e.surface.name .. " (I can travel there if you want me to; I don't go by myself)" end
     return e, label
   end
   local player
@@ -193,6 +193,10 @@ local function person(rec, key, giving)
   end
   local character = M.present(rec, player)
   if character then return character, key end
+  local there = player and player.connected and (player.character or player)
+  if there and there.valid then
+    return nil, key, "is on " .. there.surface.name .. " (I can travel there if you want me to; I don't go by myself)"
+  end
   return nil, key, (player and not player.connected) and "isn't connected" or "isn't here (not in the game, or on another surface)"
 end
 

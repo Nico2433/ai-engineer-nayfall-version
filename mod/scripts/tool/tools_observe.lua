@@ -17,6 +17,7 @@ local defense = require("scripts.combat.defense")
 local vehicle = require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
 local memory = require("scripts.crew.memory")
+local ship = require("scripts.crew.ship")
 local deaths = require("scripts.crew.deaths")
 local stash = require("scripts.auto.stash")
 local common = require("scripts.tool.tools_common")
@@ -465,6 +466,18 @@ tools.memory = function(rec, args)
   if action == "vehicle" then
     local v = memory.set_vehicle(rec, memory.vehicle_at(rec, spot()), args.name)
     return {remembered = v.label, id = v.id, vehicle = v.entity_name, position = util.pos(v.entity.position)}
+  end
+  if action == "ship" then
+    -- The ship it travels on: the owner names it. With no name, the ships there are and which is remembered.
+    if type(args.name) ~= "string" then
+      local mine = ship.remembered(rec)
+      return {remembered = mine and mine.name or nil, ships = ship.list(rec),
+        note = "Many ships can't carry a passenger (no hub to land in, no thrusters): only your owner says which is yours."}
+    end
+    local p, why = ship.find(rec, args.name)
+    if not p then util.fail(why) end
+    memory.set_ship(rec, p)
+    return {remembered = "ship " .. p.name, where = ship.where(p)}
   end
   if action == "place" then
     if type(args.name) ~= "string" then util.fail("place needs name") end

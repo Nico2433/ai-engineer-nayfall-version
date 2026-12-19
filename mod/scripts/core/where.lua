@@ -22,4 +22,12 @@ function M.owner_player(rec)
   return rec and rec.owner > 0 and game.get_player(rec.owner) or nil
 end
 
+-- Whether the engineer is away from any planet's ground: in a cargo pod, or on a space platform. Jobs of the build order, goals, the task queue,
+-- corpse trips, upkeep and the tools that work on the ground wait until it is back on a planet (crew/ship.lua keeps `rec.travel`).
+function M.aboard(rec)
+  if rec.travel then return true end
+  local e = rec.entity
+  return e ~= nil and e.valid and e.surface.platform ~= nil
+end
+
 return M

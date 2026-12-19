@@ -1,0 +1,24 @@
+# The engineer travelling by rocket (post 0.2.79)
+
+Proven in the engine (Factorio 2.1, Space Age) with a script-owned `character` that has NO player. A disposable probe did this; its
+facts are what the feature stands on.
+
+| Question | Answer |
+|---|---|
+| Can it ride silo → platform? | Yes: `rocket-silo.launch_rocket(destination, character)` puts it in the pod (`c.cargo_pod`). Returns false when no rocket is ready. |
+| Same entity on arrival? | Yes: same `unit_number`, inventory, armor with its grid, `valid` all the way, `flight_height` 0. It changes surface at the pod's transition (about 700 ticks up, 700 down at normal speed). |
+| Pod to the hub (`{type = station, station = hub}`) | It ends **inside the hub** (`c.hub`, position 0,0), like a player. Same-surface `teleport`, `walking_state` and `pod.set_passenger` do nothing for it there. |
+| Pod to a surface position on the platform | It stands and walks on the platform (`c.hub` nil). The feature does not use this: the owner's rule is "in the hub, never walking about". |
+| Way out of the hub | A player has `LuaPlayer.land_on_planet`; a character has no such action. By script, in one tick: make a pod at the hub (`hub.create_cargo_pod()`), `teleport` to another surface and back beside the hub, `pod.set_passenger(c)`, then `pod.cargo_pod_destination`. It is never seen outside; a failed `set_passenger` leaves it beside the hub ("outside") and a pod to the hub station puts it back (proven). |
+| Down | `cargo_pod_destination = {type = surface, surface, position}`: lands near the position (no landing pad needed); `{type = station, station = cargo-landing-pad}`: lands beside the pad. Same entity. |
+| Hatches | `hub.create_cargo_pod()` returns nil when no hatch is free (a hub with 6 hatches gave 2 pods at once). |
+| `force.unlock_travel_to_space_platforms` | Only gates players/UI: `launch_rocket` with a character works with it false. The feature honours it as a rule. |
+| Inventory | The engine lets a character carry anything (50 plates and power armor arrived intact). The owner's rule is stricter (a player takes only what is equipped): the feature empties the pack, ammo slots and trash into chests first. |
+| Platform deleted with it aboard | The character becomes invalid (`rec.entity.valid` false): handled as a death by the ship (`ship.lost`). |
+| Save and load in the hub | Still in the hub afterwards (test `travel`). |
+
+Not proven: a ship under way (flying) with the engineer aboard; `fly` (the temporary schedule stop) in a real flight; mods' platforms.
+
+Where it lives: `crew/ship.lua` (platforms, silo, `rec.travel`, per-surface build-order state, `leave_hub`, `lost`), `job/kind_travel.lua` (the job),
+`crew/memory.lua` (`ship`, the index grouped by surface), `core/where.lua` (`aboard`), the gates in `tool/tools.lua`, autopilot, tasks, corpse, chart
+and the defense upkeep. Test: `cargo xtask test travel`.
