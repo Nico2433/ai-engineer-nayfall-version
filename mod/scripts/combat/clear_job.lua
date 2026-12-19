@@ -495,7 +495,8 @@ function M.tool(rec, args)
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
-  local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP), sizer = M.sizer(rec, list)}}
+  -- (`vehicle`: the one the owner named, so arm rides that one to far chests: defense_status.arm_up.)
+  local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP), sizer = M.sizer(rec, list)}, vehicle = args.vehicle}
   -- Fetched first only for what the fight needs: when the estimate already passes with what the engineer and its vehicle hold, no trip
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.
@@ -507,13 +508,17 @@ function M.tool(rec, args)
   end
   if fetch then
     local arming = defense.arm_up(rec, arm_args)
-    job.kind = "clear"
-    rec.job.then_job = job
-    return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
-      fetching = arming.fetching, from_chests = arming.from_chests, fetched_for_the_job = arming.fetched_for_the_job, nearest_nest_tiles = far,
-      note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}
+    -- (Enemies on it: arm_up fetched nothing - no trip to the chests with them behind - and started no job; the fight is judged with what it carries.)
+    if rec.job then
+      job.kind = "clear"
+      rec.job.then_job = job
+      return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
+        fetching = arming.fetching, from_chests = arming.from_chests, fetched_for_the_job = arming.fetched_for_the_job, nearest_nest_tiles = far,
+        ride = arming.ride, note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}
+    end
+    skipped = true
   end
-  defense.arm_up(rec, skipped and {} or arm_args)
+  if not skipped or not fetch then defense.arm_up(rec, skipped and {} or arm_args) end
   local plan, why = choose(rec, job, found[1])
   if not plan then
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..

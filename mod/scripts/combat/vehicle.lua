@@ -498,6 +498,13 @@ jobs.kinds.drive = {
     local v = job.vehicle
     if not v.valid then util.fail("The vehicle is gone") end
     if job.remote then return M.remote_tick(rec, job, v) end
+    -- (A gun left empty - area ammo kept out beside the buildings at the start - is loaded once the vehicle is clear of them: fill_vehicle judges.)
+    if game.tick % 120 == 0 and e.vehicle == v then
+      local slots = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+      for i = 1, slots and #slots or 0 do
+        if not slots[i].valid_for_read then defense.fill_vehicle(rec, v) break end
+      end
+    end
     local ok, result = pcall(function()
       if job.stage == "fetch" then
         local w = job.fetch[1]
@@ -621,9 +628,13 @@ jobs.kinds.ride = {
 }
 -- The vehicle arm rides to far chests, if there is one: a free one of ours within 20 tiles of the engineer, that can move (a burner one with
 -- fuel in it or fuel carried that it burns; a spidertron needs none). nil: it walks.
-defense.ride_vehicle = function(rec, e)
-  for _, v in ipairs(candidates(e)) do
-    if util.distance(v.position, e.position) <= 20 then
+defense.ride_vehicle = function(rec, e, name)
+  -- (One the owner named - by what they call it or by its kind - and no other: if that one isn't at hand it walks.)
+  local known = name and memory.vehicle(rec, name)
+  local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(e, name)
+  for _, v in ipairs(list) do
+    local driver = v.get_driver()
+    if util.distance(v.position, e.position) <= 20 and (not driver or driver == e) then
       local fuel = v.get_fuel_inventory()
       if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end
     end

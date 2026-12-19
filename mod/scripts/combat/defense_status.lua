@@ -82,7 +82,7 @@ function M.arm_up(rec, args)
   local ride
   if #wants > 0 and M.ride_vehicle and util.distance(rec.entity.position, wants[1]) > RIDE_MIN and not rec.entity.vehicle
     and not (rec.starter or rec.held_order) then
-    ride = M.ride_vehicle(rec, rec.entity)
+    ride = M.ride_vehicle(rec, rec.entity, args.vehicle)
   end
   local vehicle = wants.vehicle
   if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then

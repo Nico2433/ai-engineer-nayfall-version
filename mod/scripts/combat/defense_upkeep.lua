@@ -174,7 +174,8 @@ function M.tick()
     if e and e.valid and not (keep[id] and autopilot.route(rec) == "vanilla") then upkeep(rec, e) end
     if e and e.valid then repairs(rec, e) end
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
-    if e and e.valid and M.kit and #hostile_near(e, 45) > 0 then M.kit.fill_ammo(rec, e, M.kit.targets(rec)) end
+    -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
+    if e and e.valid and M.kit and (#hostile_near(e, 45) > 0 or arms.slot_unloaded(e)) then M.kit.fill_ammo(rec, e, M.kit.targets(rec)) end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end
   end
 end

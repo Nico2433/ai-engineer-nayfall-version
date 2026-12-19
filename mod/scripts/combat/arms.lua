@@ -195,6 +195,21 @@ function M.turret_room(name)
   end
   return room_cache[name] or nil
 end
+-- Whether a gun of the engineer has nothing loaded though its pack holds ammo of its kind (it was kept out beside own buildings, or never put in).
+function M.slot_unloaded(e)
+  local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()
+  for i = 1, #guns do
+    if guns[i].valid_for_read and not ammo[i].valid_for_read then
+      local cats = M.categories(guns[i].prototype.attack_parameters)
+      for _, st in ipairs(main.get_contents()) do
+        local item = prototypes.item[st.name]
+        local ok, cat = pcall(function() return item.type == "ammo" and item.ammo_category and item.ammo_category.name end)
+        if ok and cat and cats[cat] then return true end
+      end
+    end
+  end
+  return false
+end
 -- Ammo loaded in a standing turret that blows beyond its room (its body, neighbours and walls round it): {ammo, room} or nil.
 function M.turret_unsafe_ammo(t)
   local inv = t.get_inventory(defines.inventory.turret_ammo)
