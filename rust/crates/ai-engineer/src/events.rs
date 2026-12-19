@@ -9,6 +9,11 @@ pub enum Event {
     Log(String),
     /// Looking for the game's RCON.
     Connecting,
+    /// The game can't be reached at `target` (host:port) yet; `stale`: Factorio still listens on 127.0.0.1, not there.
+    Waiting {
+        target: String,
+        stale: Option<String>,
+    },
     Connected {
         host: String,
         port: i64,

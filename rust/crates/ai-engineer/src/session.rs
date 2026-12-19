@@ -9,7 +9,7 @@ use engineer_core::config::{Config, ConfigOptions, config_path_text, data_dir};
 use engineer_core::detect::{DetectionSource, ModelCatalog};
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
-use engineer_core::rcon::{Rcon, RconOptions};
+use engineer_core::rcon::{Rcon, RconOptions, stale_listener, waiting_line};
 use engineer_core::runner::{Backend, ProfileSwitcher};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -256,6 +256,7 @@ impl Shell {
 async fn connect(config: &Config) -> Result<Rcon, String> {
     let r = config.rcon.as_ref().expect("settings have RCON");
     let mut warned = false;
+    let mut told_stale = false;
     emit(Event::Connecting);
     loop {
         let mut rcon = Rcon::new(RconOptions::new(
@@ -277,11 +278,25 @@ async fn connect(config: &Config) -> Result<Rcon, String> {
                     return Err("Factorio rejected the RCON password. Restart the app with --setup and enter the right one.".into());
                 }
                 if !warned {
-                    log(
-                        "Waiting for Factorio... host a multiplayer game (it can be private) so RCON is open.",
-                    );
+                    log(&waiting_line(&r.host, r.port as u16));
+                    emit(Event::Waiting {
+                        target: format!("{}:{}", r.host, r.port),
+                        stale: None,
+                    });
                 }
                 warned = true;
+                // (Factorio was started before config.ini named this address: say so once, precisely.)
+                if !told_stale && let Some(line) = stale_listener(&r.host, r.port as u16).await {
+                    log(&format!(
+                        "Waiting for Factorio at {}:{}. {line}",
+                        r.host, r.port
+                    ));
+                    emit(Event::Waiting {
+                        target: format!("{}:{}", r.host, r.port),
+                        stale: Some(line),
+                    });
+                    told_stale = true;
+                }
                 tokio::time::sleep(Duration::from_secs(3)).await;
             }
         }

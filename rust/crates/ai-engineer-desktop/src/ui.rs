@@ -1090,6 +1090,7 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
                 ui.label(RichText::new(format!("Factorio settings found ({})", f.source)).strong());
                 label_small(ui, &f.path);
                 ui.label(format!("RCON is on at {}:{}", f.host, f.port));
+                label_small(ui, engineer_core::rcon::RESTART_HINT);
                 ui.horizontal(|ui| {
                     if button(ui, "Use these").clicked() {
                         st.game.host = f.host.clone();
