@@ -13,6 +13,7 @@ Date: 19. 12. 2026
     - Fortify: turrets that never hit themselves, a range of turrets from near to far, closed walls, shape by the attack.
     - Arming: better construction robots, the roboport stays, what you took on purpose is kept, leftovers go back to the chest after a fight.
     - Survival: remembers all its corpses, respawns away from enemies, doesn't walk into them for its things.
+    - Fixed: arming at far chests with a vehicle, it walked all the way back before fitting it.
     - Fixed: the atomic rocket that was never fired (or fired at a lone biter); a crash when hunting loose biters; placing next to a built tile.
     - Windows: the tray's Quit, Show and Start/Stop always work; no more console windows while you play.
     - The app says which address it waits for and when Factorio needs a restart; signed updates install themselves from this version on.

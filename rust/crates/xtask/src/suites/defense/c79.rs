@@ -1169,7 +1169,10 @@ async fn c79_hoard(server: &Server, feed: &mut Feed) -> R<()> {
     server
         .until("the gear going back", 240.0, async || {
             let now = modj(server, &counts(names)).await?;
-            Ok((now["atomic-bomb"]["chest"].as_i64().unwrap_or(0) >= 40).then_some(now))
+            // (One put after another, in the items' order: the turrets go in last.)
+            Ok((now["atomic-bomb"]["chest"].as_i64().unwrap_or(0) >= 40
+                && now["gun-turret"]["chest"].as_i64().unwrap_or(0) > 0)
+                .then_some(now))
         })
         .await?;
     let after = modj(server, &counts(names)).await?;
