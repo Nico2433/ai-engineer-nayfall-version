@@ -65,8 +65,13 @@ function M.arm_up(rec, args)
   local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
   -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
   -- it to: still a job, the equip step puts it back.)
-  local spare = #wants == 0 and #swap == 0 and not (rec.starter or rec.held_order) and #M.kit.surplus(rec) > 0
-    and (M.kit.kit_chest(rec) or jobs.allowed_chests(rec, nil, nil, true)[1])
+  local spare = false
+  if #wants == 0 and #swap == 0 and not (rec.starter or rec.held_order) and (M.kit.kit_chest(rec) or jobs.allowed_chests(rec, nil, nil, true)[1]) then
+    -- (Ammo only: guns, armor and equipment held may be what a vehicle or the next step of this very arm is about to use.)
+    for _, st in ipairs(M.kit.surplus(rec)) do
+      if prototypes.item[st.item].type == "ammo" then spare = true break end
+    end
+  end
   if #wants == 0 and #swap == 0 and not spare then
     local result = equip_all(rec, args)
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).

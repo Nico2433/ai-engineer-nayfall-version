@@ -23,7 +23,7 @@ port.robot_limit, port.construction_radius = 60, 25
 local port_item = table.deepcopy(data.raw.item["personal-roboport-equipment"])
 port_item.name, port_item.place_as_equipment_result = "c79-big-roboport-equipment", "c79-big-roboport-equipment"
 data:extend{port, port_item}
--- Rocket ammo: a small blast (radius 4) and one with a blast of radius 24 that does five times the damage.
+-- Rocket ammo: a small blast (radius 4) and one with a blast of radius 20 that does five times the damage.
 local function rocket(name, radius, factor)
   local proj = table.deepcopy(data.raw.projectile["explosive-rocket"])
   proj.name = name .. "-projectile"
@@ -46,7 +46,7 @@ local function rocket(name, radius, factor)
   data:extend{proj, ammo}
 end
 rocket("c79-small-blast", 4, 1)
-rocket("c79-huge-blast", 24, 5)
+rocket("c79-huge-blast", 20, 5)
 local function turret(name, range, min_range, category)
   local t = table.deepcopy(data.raw["ammo-turret"]["gun-turret"])
   t.name = name
@@ -209,23 +209,27 @@ async fn c79_blast(server: &Server, _feed: &mut Feed) -> R<()> {
             && v[5] >= 20.0,
         "the room is the dead zone's edge, less a neighbour inside it, nothing with one in the firing band, little for a plain turret: {room}"
     );
-    // The choice: both held, the huge one does five times the damage and wins while it fits, never where it doesn't.
+    // The choice: both held, the huge one does five times the damage and wins while its blast (and the margin) fits, never where it doesn't.
     let pick = modl(
         server,
         "local A=mod('arms') local T=mod('threat') local p=prototypes.entity['c79-rocket-turret'] local e=storage.engineers[0].entity \
+         local bs,bh=T.blast('c79-small-blast')+A.BLAST_MARGIN,T.blast('c79-huge-blast')+A.BLAST_MARGIN \
          local function pick(room) return tostring((A.pick{cats=A.categories(p.attack_parameters),holder={get_item_count=function() return 100 end},force=e.force,ap=p.attack_parameters,enemies={},turret=p.name,room=room})) end \
-         rcon.print(pick(nil)..' '..pick(5)..' '..pick(22))",
+         rcon.print(pick(bs-0.1)..' '..pick(bs)..' '..pick(bh-0.1)..' '..pick(bh))",
     )
     .await?;
     println!("c79 blast pick: {pick}");
     let picks: Vec<&str> = pick.split_whitespace().collect();
     check!(
         "defense/c79-blast",
-        picks.len() == 3
-            && picks[0] == "c79-huge-blast"
-            && picks[1] == "nil"
-            && picks[2] == "c79-small-blast",
-        "the dead zone alone leaves room for the huge blast; none fits in 5, only the small in 22: {pick}"
+        picks
+            == [
+                "nil",
+                "c79-small-blast",
+                "c79-small-blast",
+                "c79-huge-blast"
+            ],
+        "no ammo fits below the small blast and the margin, only the small one below the huge one's, the huge one (five times the damage) once it fits: {pick}"
     );
     // A standing rocket turret, 14 tiles from another one and a wall: loaded with the huge ammo, the upkeep takes it out and loads the small.
     server
