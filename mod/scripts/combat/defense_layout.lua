@@ -85,10 +85,10 @@ function M.points(shape, r, n)
   return out
 end
 
--- The tiles of a wall that closes the shape at size `rw` (the shape's own curve, one tile apart): {x, y, away} nearest the threat
--- first (`away`: the angle from it, 0 .. pi), so a wall that can't be had in full stands first where the enemies come. A ring and a square
+-- The tiles of a wall that closes the shape at size `rw` (the shape's own curve, one tile apart): {x, y, away} in the order round the loop
+-- (`away`: the angle from the threat, 0 .. pi). A ring and a square
 -- close all the way round; a line is its front with short returns at both ends.
-function M.wall_tiles(shape, rw)
+function M.wall_loop(shape, rw)
   local out, seen, c = {}, {}, shape.center
   local function add(x, y)
     local p = {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5}
@@ -123,6 +123,11 @@ function M.wall_tiles(shape, rw)
       end
     end
   end
+  return out
+end
+-- The same, nearest the threat first (the wall that can't be had in full stands first where the enemies come).
+function M.wall_tiles(shape, rw)
+  local out = M.wall_loop(shape, rw)
   table.sort(out, function(a, b)
     if a.away ~= b.away then return a.away < b.away end
     if a.x ~= b.x then return a.x < b.x end
