@@ -14,6 +14,7 @@ use std::cell::Cell;
 use std::time::Duration;
 
 mod base;
+mod blueprints;
 mod fluid;
 mod planner;
 mod tools;
@@ -147,6 +148,7 @@ async fn body(server: &Server) -> R<()> {
     world::prepare_and_protocol(&ctx).await?;
     planner::run(&ctx).await?;
     tools::run(&ctx).await?;
+    blueprints::run(&ctx).await?;
     base::run(&ctx).await?;
     respawn_in_any_controller(&ctx).await?;
     owner_presence_and_sources(&ctx).await?;

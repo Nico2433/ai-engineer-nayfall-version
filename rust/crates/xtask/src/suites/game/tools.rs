@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
 
-const JOB: &[&str] = &["job_done", "job_failed"];
-const POSITION: &str = r###"local e=game.surfaces[1].find_entities_filtered{type="character"}[1] rcon.print(e.position.x..","..e.position.y)"###;
+pub(super) const JOB: &[&str] = &["job_done", "job_failed"];
+pub(super) const POSITION: &str = r###"local e=game.surfaces[1].find_entities_filtered{type="character"}[1] rcon.print(e.position.x..","..e.position.y)"###;
 const JOBS: &str =
     r###"local jobs = mod('jobs') local rec for _,r in pairs(storage.engineers) do rec=r end "###;
 const MODULES: &str = r###"local J, T = mod('jobs'), mod('tools') "###;
@@ -18,7 +18,7 @@ fn find<'a>(list: &'a Value, key: &str, value: &str) -> Option<&'a Value> {
     list.as_array()?.iter().find(|v| v[key] == value)
 }
 
-fn parsed(s: &str) -> R<Value> {
+pub(super) fn parsed(s: &str) -> R<Value> {
     serde_json::from_str(s).map_err(|e| format!("invalid JSON ({e}): {s}"))
 }
 
@@ -46,14 +46,20 @@ fn coords(case: &str, note: &str, re: &str, what: &str) -> R<(String, String)> {
     Ok((m[1].into(), m[2].into()))
 }
 
-async fn refused(c: &Ctx<'_>, case: &str, tool: &str, args: Value, re: &str) -> R<String> {
+pub(super) async fn refused(
+    c: &Ctx<'_>,
+    case: &str,
+    tool: &str,
+    args: Value,
+    re: &str,
+) -> R<String> {
     let r = c.game.tool(tool, args).await?;
     check!(case, !r.ok, "{tool} should be refused");
     check_match!(case, r.error, re, "{tool} refusal");
     Ok(r.error)
 }
 
-async fn done(c: &Ctx<'_>, case: &str, ms: u64) -> R<Value> {
+pub(super) async fn done(c: &Ctx<'_>, case: &str, ms: u64) -> R<Value> {
     let event = c.wait_for(JOB, ms).await?;
     check_eq!(case, event["kind"], json!("job_done"), "{}", event["data"]);
     Ok(event)

@@ -38,6 +38,7 @@ require("scripts.tool.tools_recipes")
 require("scripts.tool.tools_research")
 require("scripts.tool.tools_goal")
 require("scripts.tool.tools_action")
+require("scripts.tool.tools_blueprint")
 require("scripts.tool.tools_combat")
 require("scripts.tool.tools_cheat")
 local M = {}
@@ -61,7 +62,7 @@ end
 -- Tools that move the engineer, use its hands or its inventory: refused while it builds the drills for
 -- an order (rec.starter). Small models went on placing drills and hand-smelting meanwhile, undoing it.
 local BUSY_WITH_ORDER = {craft = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
-  pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true, fortify = true, drive = true, clear = true}
+  pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true, blueprint = true, fortify = true, drive = true, clear = true}
 
 -- The arguments each tool (or steps action) documents as an item, entity or recipe name, with the prototype
 -- kinds each takes: only these are read as natural names (never goal ids, player names, notes or search text),
