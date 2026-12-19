@@ -71,6 +71,13 @@ Chosen by the owner for 0.2.80 (2026-12-19):
 - A tank keeps its distance from nests (its minimum still drops to about 2 tiles in some runs).
   - Tried in 0.2.80 and dropped (`vehammo` `wide-tank`, 5 runs each, 9 spawners and 6 medium worms): the cause of the approaches is that `vehicle.orbit`'s loop stops at the first heading whose box is free whenever nothing burns, so the zone penalties (`m.avoid`) never decide anything, and the tank turns a circle of about 11 tiles at full speed (radius = speed / (2 pi rotation_speed)) while looking 9 tiles ahead. (a) Applying the penalties alone: 10-13 of the 15 nests left standing after 11000-18000 ticks, health down to 40%, 1-2 own buildings lost, the tank circles outside its gun's range. (b) Looking a turning circle ahead, hard room round spawners and worms, speed limited to the room (`fd7ca8a8`): minimum distance 3.4 to 7.4 tiles instead of 3.4, none inside the hull, but fights twice as long (6500-8300 ticks against 3500-5500, once 19000 with a nest left), so the biters destroyed the loaded turret in every run. (c) Penalties of 3 and 6 per zone, or a forced break-out from any reach: the tank wandered outside its range or was wrecked (`clear` case g). Not repeated; a fix needs a route (waypoints round the group, followed at a speed that can turn them) and not steering by headings. `drive`'s path-following has the same speed-against-turning-circle cause (commit 9535accb on remotedrive).
 
+Left open by 0.2.80 (found in its audits and tests):
+
+- Who asked is told by the newest chat message, not by the turn being answered: when the owner speaks right after a guest, what the guest asked to remember is kept as the owner's and nobody is told (queued tasks keep their asker). The app knows which message each turn answers; it would have to send it with every tool call.
+- A goal asked for at a place the owner pointed at (a farm's tower) but called without x, y takes the nearest one instead (Qwen, 1 of 7 wood farms): the request's points could stand in for the missing coordinates.
+- `clear` by turret creep stops when every turret it put down is destroyed, with more turrets in the pack.
+- Not tried: an engineer travelling with a real player aboard, modded platforms, following somebody onto a ship.
+
 Before every release (owner, 2026-12-19): an audit of what changed since the last tag for duplicated logic, dead code, module ownership and size (codemap, ~800 lines), and cost per tick; fixed before the final test run.
 
 Measure first ([performance.md](performance.md)); record the before and after.
