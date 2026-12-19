@@ -1,6 +1,8 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
+local deaths = require("scripts.crew.deaths")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
@@ -48,14 +50,18 @@ function M.real_attack(entity, event)
   local cause = event.cause
   if cause and cause.valid then
     local force = cause.force
-    if not (force and entity.force.is_enemy(force)) then return false end
-    local ok, ap = pcall(attack_params_of, cause)
+    if not force then return false end
     local t = cause.type
+    -- A unit, worm or spawner of any force that hits something of ours is hostile from then on (`enemies.note_aggressor`), even
+    -- where the rest of the tools had it at cease-fire.
+    if t == "unit" or t == "spider-unit" or t == "segmented-unit" or t == "turret" or t == "unit-spawner" then enemies.note_aggressor(entity.force, force) end
+    if not enemies.hostile_force(entity.force, force) then return false end
+    local ok, ap = pcall(attack_params_of, cause)
     return (ok and ap ~= nil) or t == "unit-spawner" or t == "character" or t == "car" or t == "spider-vehicle" or t == "unit"
       or t == "spider-unit" or t == "segmented-unit" or t == "turret"
   end
   local attacker = event.force
-  if not (attacker and entity.force.is_enemy(attacker)) then return false end
+  if not (attacker and enemies.hostile_force(entity.force, attacker)) then return false end
   return entity.surface.find_nearest_enemy{position = entity.position, max_distance = ATTACK_NEAR, force = entity.force} ~= nil
 end
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the enemy test `is_enemy`).
@@ -93,11 +99,12 @@ function M.engineer_hit(character, event)
           end
           needs = #want > 0 and ("To hold here I need: " .. table.concat(want, "; ")) or "Turrets are loaded nearby: it is more than they and I hold; more turrets or better ammo."
         end
-        util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = d.hit.position, health = math.floor(e.health),
+        -- (In a fight that keeps killing it, the one report of deaths.tick says it all: no wake per hit.)
+        if not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = d.hit.position, health = math.floor(e.health),
           max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
           note = ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
             ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",
-            retreating = "Too weak or outnumbered: falling back."})[now] .. " The current job waits and goes on afterwards. Call defense arm if unarmed."})
+            retreating = "Too weak or outnumbered: falling back."})[now] .. " The current job waits and goes on afterwards. Call defense arm if unarmed."}) end
       end
     end
   end

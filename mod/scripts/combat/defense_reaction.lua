@@ -24,7 +24,7 @@ local HOSTILE_TYPES = enemies.HOSTILE_TYPES
 local function hostile_near(e, radius)
   local out = {}
   for _, en in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, type = HOSTILE_TYPES}) do
-    if en.force ~= e.force and e.force.is_enemy(en.force) then out[#out + 1] = en end
+    if enemies.hostile(e.force, en) then out[#out + 1] = en end
   end
   return out
 end

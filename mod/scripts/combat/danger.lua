@@ -44,13 +44,13 @@ local function recent_deaths(surface, position)
   return n
 end
 
--- The forces `force` is at war with (the test clear and the reflexes use: `is_enemy`), so a mod's hostile natives count as
+-- The forces hostile to `force` (`enemies.hostile_force`, the one rule: war either way, or one that attacked), so a mod's hostile natives count as
 -- vanilla's "enemy" does. Nil `force` (nobody to ask) is the vanilla enemy force. Sorted by name: one answer in every game.
 local function enemy_forces(force)
   if not force then return {"enemy"} end
   local out = {}
   for name, other in pairs(game.forces) do
-    if other ~= force and force.is_enemy(other) then out[#out + 1] = name end
+    if enemies.hostile_force(force, other) then out[#out + 1] = name end
   end
   table.sort(out)
   return out
