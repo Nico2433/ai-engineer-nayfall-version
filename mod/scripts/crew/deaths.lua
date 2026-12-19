@@ -111,11 +111,11 @@ function M.find(rec, c)
   for _, e in ipairs(rec.corpses or {}) do if e.entity == c then return e end end
 end
 
--- Its own corpse within `radius` of `position` (the nearest), or nil.
-function M.at(rec, position, radius)
+-- Its own corpse within `radius` of `position` (the nearest, on `surface` when given), or nil.
+function M.at(rec, position, radius, surface)
   local best, best_d
   for _, c in ipairs(rec.corpses or {}) do
-    if c.entity and c.entity.valid then
+    if c.entity and c.entity.valid and (not surface or c.entity.surface == surface) then
       local d = util.distance(c.entity.position, position)
       if d <= radius and (not best_d or d < best_d) then best, best_d = c, d end
     end
@@ -161,7 +161,7 @@ function M.folding(rec)
 end
 
 -- Every couple of seconds: the folded deaths told in ONE event (kind engineer_died, with `count`), once the fight has been quiet for
--- a while or has gone on for long; a quiet fight is closed.
+-- a while or has gone on for long; a told fight is closed after WINDOW with no death.
 function M.tick()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
@@ -177,7 +177,8 @@ function M.tick()
             "unfinished: do not report it as done. It does not go for a corpse by itself while hostile units are near it. Don't send " ..
             "it back into the fight with a pistol: arm it, get help, or wait until they leave (recover_corpse takes its corpses once the way is clear)."})
       end
-      if quiet and f.count <= f.told_count then rec.deaths.fold = nil end
+      -- (Closed only once WINDOW has passed: a death within it after the report still joins this fight and isn't a wake of its own.)
+      if f.count <= f.told_count and game.tick - f.last > M.WINDOW then rec.deaths.fold = nil end
     end
   end
 end

@@ -39,35 +39,44 @@ function M.post_died(event)
   end
 end
 
--- Why the way to `c` isn't safe now, or nil: danger's route assessment, or hostile units near the corpse or the way.
+-- Why the way to `c` isn't safe now, or nil: hostile units near the corpse or the way first (short segments of the route), and only
+-- when there are none danger's own assessment of the route.
 local function unsafe(e, c)
-  local a = danger.assess_route(e.surface, e.position, c.entity.position, e.force)
   local n = enemies.near_route(e.surface, e.force, e.position, c.entity.position, ENEMY_NEAR)
   -- (Danger's own count calls a few roaming units risky only, and looks 30 tiles; a herd 40 tiles off the corpse is no way in either.)
   if n > 0 then return {level = "deadly", reasons = {n .. " hostile units near the corpse or on the way (within " .. ENEMY_NEAR .. " tiles)"}} end
+  local a = danger.assess_route(e.surface, e.position, c.entity.position, e.force)
   if a.level ~= "safe" then return a end
 end
 
+-- Whether one of the corpses is due a check (no inventory is read to know).
+local function due(rec)
+  if rec.corpse then return true end -- (an older save's single record: `deaths.corpses` takes it in)
+  for _, c in ipairs(rec.corpses or {}) do
+    if c.entity and c.entity.valid and game.tick >= (c.next_check or 0) then return true end
+  end
+  return false
+end
+
 -- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe: the most valuable
--- corpse whose way is clear; the others wait for the next time.
+-- corpse that is due, one a pass (one route assessment at most); the others wait for the next time.
 function M.tick()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
-    if e and e.valid and not rec.job and not rec.corpse_forgotten and deaths.any(rec) then
+    if e and e.valid and not rec.job and not rec.corpse_forgotten and due(rec) then
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
-      local first = true
-      for _, c in ipairs(list) do
+      for i, c in ipairs(list) do
         if game.tick >= (c.next_check or 0) then
           local a = unsafe(e, c)
           if not a then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
             if ok then
               tell(rec, "Going back for my corpse at " .. serpent.line(c.position) .. " (" .. c.items .. " items) to get my things back.")
-              break
+            else
+              c.next_check = game.tick + RECHECK
+              log("corpse recovery didn't start: " .. tostring(err))
             end
-            c.next_check = game.tick + RECHECK
-            log("corpse recovery didn't start: " .. tostring(err))
           else
             c.next_check = game.tick + RECHECK
             if not c.warned then
@@ -75,11 +84,11 @@ function M.tick()
               tell(rec, "My corpse at " .. serpent.line(c.position) .. " has my things, but getting there is " ..
                 danger.describe(a) .. ". I'll leave it for now; tell me if I should arm myself and try.")
               -- (Told to the app for the best one only, and not at all in the middle of a fight: deaths.tick tells that once.)
-              if first and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a)}) end
+              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a)}) end
             end
           end
+          break
         end
-        first = false
       end
     end
   end
