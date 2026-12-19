@@ -12,6 +12,7 @@ local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_edge = require("scripts.combat.clear_edge")
 local clear_scan = require("scripts.combat.clear_scan")
+local engineer = require("scripts.crew.engineer")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
@@ -387,6 +388,43 @@ defense.job_sizer = function(rec, at)
   local list = targets(rec.entity, at, 60)
   return #list > 0 and M.sizer(rec, list) or nil
 end
+-- Everything of one cluster round `list`: nests and worms within LINK of a member are the cluster's, inside the asked radius or not (a job
+-- narrowed to a radius would else leave a neighbour out, and its own walk would be refused for passing it).
+local function connected(e, list)
+  local seen, out = {}, {}
+  for _, t in ipairs(list) do if not seen[t.unit_number] then seen[t.unit_number] = true; out[#out + 1] = t end end
+  local k = 1
+  while out[k] and #out < 300 do
+    for _, n in ipairs(targets(e, out[k].position, clear_scan.LINK)) do
+      if not seen[n.unit_number] then seen[n.unit_number] = true; out[#out + 1] = n end
+    end
+    k = k + 1
+  end
+  return out
+end
+-- A blocker met on a walk: its cluster is taken first when the estimate says it can be (`clear_walk.walk` asks). True when adopted.
+function M.adopt(rec, job, t)
+  job.adopted = job.adopted or {}
+  if not t.valid or job.adopted[t.unit_number] then return false end
+  job.adopted[t.unit_number] = true
+  local e = rec.entity
+  local known = {}
+  for _, m in ipairs(job.all) do known[m.unit_number] = true end
+  local fresh = {}
+  for _, m in ipairs(connected(e, {t})) do if not known[m.unit_number] then fresh[#fresh + 1] = m end end
+  if #fresh == 0 then return false end
+  local group = groups(fresh, e.position)[1]
+  local ok, plan, why = pcall(choose, rec, job, group)
+  if not (ok and plan) then job.blocker_why = ok and why or tostring(plan) return false end
+  table.insert(job.groups, 1, group)
+  for _, m in ipairs(group) do job.all[#job.all + 1] = m end
+  local spawners = counts(group)
+  job.total, job.spawners, job.followed = job.total + #group, job.spawners + spawners, (job.followed or 0) + 1
+  job.current, job.detour = nil, nil
+  engineer.halt(rec)
+  next_stage(job, "pick")
+  return true
+end
 -- The `clear` tool.
 function M.tool(rec, args)
   local e = rec.entity
@@ -446,6 +484,7 @@ function M.tool(rec, args)
     started.automation = "I hunt them with my own gun, kiting; job_done says how many are left."
     return started
   end
+  list = connected(e, list)
   local found = groups(list, e.position)
   -- (Where arm gets its threat from when it is asked for next: the nest this was sent to.)
   rec.defense = rec.defense or {}

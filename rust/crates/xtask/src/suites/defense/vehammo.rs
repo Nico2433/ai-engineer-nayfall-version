@@ -167,6 +167,9 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             f.refused
         );
     }
+    if want("adopt") {
+        adopt(server, &mut feed).await?;
+    }
     if want("atomic-slot2") {
         atomic_slot2(server, &mut feed).await?;
     }
@@ -224,6 +227,63 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             f.used("explosive-cannon-shell")
         );
     }
+    Ok(())
+}
+
+/// A job narrowed to a point whose way in runs between two other clusters (their worms' reach covers it, no way round): the job takes
+/// the blockers first by itself and everything falls, instead of refusing with "clear it first" for the owner to chase in circles.
+async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health game.speed=1 \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{{'gun-turret',12}},{{'piercing-rounds-magazine',400}},{{'submachine-gun',1}},{{'firearm-magazine',50}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',150,0}},{{'small-worm-turret',146,5}},{{'biter-spawner',100,30}},{{'small-worm-turret',96,26}},{{'biter-spawner',100,-30}},{{'small-worm-turret',96,-26}}}}) do \
+               storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(#storage.nest)"
+        ))
+        .await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = feed
+        .game
+        .tool("clear", json!({"x": 150, "y": 0, "radius": 20}))
+        .await?;
+    println!(
+        "adopt started: ok {} {} {}",
+        started.ok, started.error, started.result
+    );
+    if !started.ok {
+        check!(
+            "defense/vehammo",
+            false,
+            "a narrowed job whose way is blocked starts (or says why): {}",
+            started.error
+        );
+        return Ok(());
+    }
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let _ = feed
+        .until(server, "the adopting clear", 400.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let left = num(
+        server,
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
+    let out = if feed.count("job_failed") > failed {
+        feed.of("job_failed").last().map(|e| e["data"].clone())
+    } else {
+        feed.of("job_done").last().map(|e| e["data"].clone())
+    };
+    println!("adopt ended ({left} left): {out:?}");
+    check!(
+        "defense/vehammo",
+        left == 0.0,
+        "the blockers are taken first and everything falls ({left} left): {out:?}"
+    );
     Ok(())
 }
 
