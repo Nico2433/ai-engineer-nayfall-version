@@ -723,13 +723,10 @@ async fn peat_drill_and_science_rate(world: &World<'_>) -> R<String> {
         r#"local mid={x=(a.position.x+b.position.x)/2,y=(a.position.y+b.position.y)/2} for _,i in pairs(s.find_entities_filtered{type="inserter",position=mid,radius=0.4}) do "#,
         r#"if i.pickup_target==a and i.drop_target==b then local fi=i.get_fuel_inventory() rcon.print("linked fuel="..(fi and fi.get_item_count() or "electric")) return end end end end end rcon.print("")"#,
     ));
-    let mut link = String::new();
     let wait = Patience::new(world, 40.0).await?;
-    loop {
+    let mut link = world.lua(&linked).await?;
+    while link.is_empty() && wait.more().await? {
         link = world.lua(&linked).await?;
-        if !link.is_empty() || !wait.more().await? {
-            break;
-        }
     }
     check_match!(
         CASE,

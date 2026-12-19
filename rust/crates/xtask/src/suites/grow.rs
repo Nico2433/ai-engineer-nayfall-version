@@ -4,12 +4,12 @@
 //! adds two furnaces to a column and makes its field longer to match; a copper drill whose ore is used up is picked up and replaced
 //! further up its line. Its jobs are carried out by script too.
 use super::util::list;
+use crate::case::number;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
-use std::time::Duration;
 
 pub async fn run() -> R<()> {
     with_server("grow", StartOptions::port(ports::GROW), body).await
@@ -95,10 +95,17 @@ async fn grow(server: &Server) -> R<Vec<String>> {
     Ok(done)
 }
 
-/// Runs the game for `seconds` (real time, at the game speed set below), sampling the furnaces as keep-busy does.
+/// Runs the game for `seconds` at speed 20 (1200 ticks each, however long the PC takes over them: counted in real seconds, a busy PC
+/// gave the lines a fifth of the time they need), sampling the furnaces as keep-busy does.
 async fn run_for(server: &Server, seconds: u32) -> R<()> {
-    for _ in 0..seconds {
-        tokio::time::sleep(Duration::from_secs(1)).await;
+    let tick = async || -> R<f64> { Ok(number(&server.lua("rcon.print(game.tick)").await?)) };
+    let from = tick().await?;
+    for n in 1..=seconds {
+        server
+            .until("the game going on", 120.0, async || {
+                Ok((tick().await? >= from + f64::from(n) * 1200.0).then_some(()))
+            })
+            .await?;
         m(server, &format!("{MODS}ap.smelting_sample(rec) rcon.print(st.grow_samples and st.grow_samples.samples or 0)")).await?;
     }
     Ok(())
