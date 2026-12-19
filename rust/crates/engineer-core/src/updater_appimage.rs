@@ -67,12 +67,20 @@ pub fn running_single_file() -> Option<(PathBuf, SingleFile)> {
     None
 }
 
-/// Whether `exe` is a one-file Windows install: a `.exe` whose folder holds no bundle record.
+/// Whether `exe` is a one-file Windows install: an `AI-Engineer...exe` (the release's name, or "AI Engineer.exe" renamed by hand)
+/// whose folder holds no bundle record. A test program or a program of some other name is never taken for one.
 pub fn windows_single_exe(exe: &Path) -> bool {
     let is_exe = exe
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    let name = exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let ours = name.starts_with("ai-engineer") || name.starts_with("ai engineer");
     is_exe
+        && ours
         && exe
             .parent()
             .is_some_and(|d| !d.join("bundle.json").exists())
