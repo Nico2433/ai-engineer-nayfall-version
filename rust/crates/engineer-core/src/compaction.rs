@@ -2,8 +2,9 @@
 //! its own side and a coding CLI keeps its own session, see docs/decisions.md).
 //!
 //! The saved conversation never loses a message. What is *sent* is derived from it and two numbers (`Compaction`),
-//! which move only in batches, so the bytes of everything already sent stay the same from request to request and a
-//! server's prompt cache (llama.cpp's prefix reuse) keeps working:
+//! which move in batches, and the start of what is sent also moves at each new owner request (`live_from`: older requests
+//! are only in the summary), so within one request the bytes of everything already sent stay the same from request to request
+//! and a server's prompt cache (llama.cpp's prefix reuse) keeps working:
 //!
 //! * `cut`: the messages before it (a turn start) are not sent; `handoff.rs` summarizes them in one block before the rest.
 //! * `slim`: in what is sent, the world snapshots of messages before it that a newer one replaced (`[What you see
