@@ -334,11 +334,15 @@ local function guns_in_reach(e, target)
 end
 jobs.kinds.volley = {
   start = function(rec, args)
-    return {target = args.target, item = args.item, manual = args.manual, since = game.tick, next_flare = 0, flares = 0, hold = args.hold, at = args.at,
+    return {target = args.target, item = args.item, manual = args.manual, began = game.tick, next_flare = 0, flares = 0, hold = args.hold, at = args.at,
       held = args.held, describe = "firing artillery at " .. serpent.line(util.pos(args.target))}
   end,
   tick = function(rec, job)
     local e = rec.entity
+    -- (Not `since`: jobs.resume wipes that name on a job with an item and a target - a volley set aside by an evade came back without it and
+    -- failed on the clock. Jobs saved by 0.2.80 still carry `since`, or nothing: both read.)
+    job.began = job.began or job.since or game.tick
+    job.next_flare, job.flares = job.next_flare or 0, job.flares or 0
     -- After the last flare: staying to hold the gun, looked at once a second.
     if job.holding then
       if game.tick % 60 ~= 0 then return nil end
@@ -373,7 +377,7 @@ jobs.kinds.volley = {
       return r
     end
     if #left == 0 then return done("everything round the target is destroyed") end
-    if game.tick - job.since > VOLLEY_TICKS then return done("time ran out") end
+    if game.tick - job.began > VOLLEY_TICKS then return done("time ran out") end
     if job.item then top_up(rec, guns, job.item, 1e9) end
     local loaded = 0
     for _, g in ipairs(guns) do loaded = loaded + ammo_count(g) end
