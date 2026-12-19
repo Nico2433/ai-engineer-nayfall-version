@@ -17,6 +17,7 @@ local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
 local outmatched = clear_estimate.outmatched
+local retarget = clear_estimate.retarget
 local roamers = clear_estimate.roamers
 local standoff = clear_estimate.standoff
 local BASE_RADIUS = clear_scan.BASE_RADIUS
@@ -105,8 +106,10 @@ function stages.combat(rec, job)
     v.selected_gun_index = plan.gun
     local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
     if not inv[plan.gun].valid_for_read then
-      defense.fill_vehicle(rec, v, {})
-      if not inv[plan.gun].valid_for_read then return leave("the " .. v.name .. " ran out of " .. plan.ammo) end
+      -- (The best safe kind of all it holds, trunk and pack, against what is there; the plan follows the ammo it ends with.)
+      local ok, held = retarget(rec, job, v)
+      if not ok then return leave("the " .. v.name .. " ran out of " .. plan.ammo .. "; still held: " .. held) end
+      v.selected_gun_index = plan.gun
     end
   end
   vehicle.orbit(rec, job.orbit, v, job.center or e.position, circle(plan, engaged))

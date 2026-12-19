@@ -9,6 +9,7 @@ Date: 19. 12. 2026
     - Fortify/fight: turrets are loaded for the attack that came (not the floor), from the kit chest when the pack has no ammo; in a fight the engineer's guns and the turrets in its reach are topped up from the pack.
     - Arm: a fitted personal roboport is never taken out because the robots are all inside it or an armor was swapped; weaker magazines left from before go back to the kit chest too, not only what was fetched.
     - Combat: the engineer keeps its distance from the first shot, not only after the first hit, and walks smoothly (heading turns in arcs, no stop between decisions); the reaction costs about a third per tick.
+    - Vehicles in a clear: the guns are refilled from the vehicle's own trunk and the pack with the best safe ammo of everything held (a spidertron's own legs no longer count as buildings its blast would hit), the fight goes on with the next kind when one runs out, and a refusal names what it holds and why it can't be used.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.78
 Date: 19. 12. 2026

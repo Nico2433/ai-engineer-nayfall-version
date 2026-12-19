@@ -131,7 +131,8 @@ end
 function M.own_near(e, position, radius, ignore)
   local best, best_d
   for _, ent in ipairs(e.surface.find_entities_filtered{position = position, radius = radius, force = e.force}) do
-    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
+    -- (A spidertron's legs are entities of their own: parts of the vehicle, which counts as the one thing, never as a neighbour.)
+    if ent ~= e and ent ~= ignore and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" and ent.type ~= "spider-leg" then
       local d = util.distance(position, ent.position)
       if not best_d or d < best_d or (d == best_d and ent.unit_number and best.unit_number and ent.unit_number < best.unit_number) then best, best_d = ent, d end
     end

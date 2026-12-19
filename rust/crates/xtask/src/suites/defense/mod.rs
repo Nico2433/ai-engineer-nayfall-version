@@ -28,6 +28,7 @@ mod natives;
 mod perf;
 mod siege;
 mod targets;
+mod vehammo;
 mod vehicle;
 
 use acid::*;
@@ -46,6 +47,7 @@ use natives::*;
 use perf::*;
 use siege::*;
 use targets::*;
+use vehammo::*;
 use vehicle::*;
 
 pub async fn run() -> R<()> {
@@ -85,6 +87,12 @@ pub async fn run() -> R<()> {
         if wanted("capsules") {
             session
                 .server(StartOptions::port(ports::DEFENSE_CAPSULES), capsules)
+                .await?;
+        }
+        // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
+        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "vehammo")) {
+            session
+                .server(StartOptions::port(ports::DEFENSE_CLEAR), vehammo)
                 .await?;
         }
         if wanted("clear") {
