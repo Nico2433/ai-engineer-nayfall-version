@@ -1,6 +1,7 @@
 -- Kit roles: prototype scans for guns, capsules and robots, the three weapon roles, select, engage and the guns' ammo fill.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
@@ -59,8 +60,7 @@ end
 local function roboport_score(name)
   local eq = prototypes.item[name].place_as_equipment_result
   local ok, lp = pcall(function() return eq and eq.logistic_parameters end)
-  lp = ok and lp or {}
-  return (lp.robot_limit or 0) * (1 + (lp.construction_radius or 0) / 50)
+  return defense.roboport_worth(ok and lp or {})
 end
 local function thrown_items()
   if not cache.thrown then
@@ -390,11 +390,9 @@ function M.select(rec)
   for _, s in ipairs(loaded) do if s.range > widest then widest = s.range end end
   local nearest, nd
   local near_count = 0
-  for _, en in ipairs(e.surface.find_entities_filtered{position = e.position, radius = widest + 2, type = {"unit", "spider-unit", "segmented-unit"}}) do
-    if en.force ~= e.force and e.force.is_enemy(en.force) then
-      local d = util.distance(e.position, en.position)
-      if not nd or d < nd then nearest, nd = en, d end
-    end
+  for _, en in ipairs(enemies.near(e.surface, e.force, e.position, widest + 2, enemies.ROAMING_TYPES)) do
+    local d = util.distance(e.position, en.position)
+    if not nd or d < nd then nearest, nd = en, d end
   end
   local short, long, area
   for _, s in ipairs(loaded) do
@@ -406,9 +404,7 @@ function M.select(rec)
   end
   local pick_slot
   if nearest then
-    for _, en in ipairs(e.surface.find_entities_filtered{position = nearest.position, radius = 6, type = {"unit", "spider-unit", "segmented-unit"}}) do
-      if en.force ~= e.force and e.force.is_enemy(en.force) then near_count = near_count + 1 end
-    end
+    near_count = #enemies.near(e.surface, e.force, nearest.position, 6, enemies.ROAMING_TYPES)
     local blast = area and threat.blast(area.ammo) or 0
     if area and near_count >= 3 and nd <= area.range and (blast == 0 or (nd > blast + arms.BLAST_MARGIN and arms.own_near(e, nearest.position, blast + arms.BLAST_MARGIN) == nil
       and arms.own_near(e, e.position, blast + arms.BLAST_MARGIN) == nil)) then
@@ -474,8 +470,8 @@ function M.engage(rec)
   local resist = armor_resistances(e)
   local best, best_score
   local scored = {}
-  for _, en in ipairs(e.surface.find_entities_filtered{position = e.position, radius = widest, type = {"unit", "spider-unit", "segmented-unit"}}) do
-    if en.force ~= e.force and e.force.is_enemy(en.force) then
+  for _, en in ipairs(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES)) do
+    do
       local d = util.distance(e.position, en.position)
       local proto = en.prototype
       local ok, ap = pcall(function() return proto.attack_parameters end)
@@ -532,7 +528,7 @@ end
 -- and never past what is held. Area ammo comes out with something of ours in its blast. Nothing is crafted or swapped: this is what a
 -- fight tops up between shots (defense_upkeep), and the last step of fill_guns.
 local function fill_ammo(rec, e, t)
-  local enemies
+  local seen
   t = t or {ammo = 100}
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
@@ -544,8 +540,8 @@ local function fill_ammo(rec, e, t)
       arms.unload_unsafe(e, slot, main, e.position)
       local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
         enemies = function()
-          enemies = enemies or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
-          return enemies
+          seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
+          return seen
         end}
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
       if name and not slot.valid_for_read then
@@ -561,7 +557,6 @@ end
 M.fill_ammo = fill_ammo
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
 local function fill_guns(rec, e, t)
-  local enemies
   t = t or {ammo = 100}
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)

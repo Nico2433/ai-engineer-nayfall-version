@@ -1,6 +1,7 @@
 -- Defense helpers: the ammo/turret numbers and timings, owned buildings, hand-crafting (the choices themselves are arms.lua's).
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
 local threat = require("scripts.combat.threat")
@@ -47,12 +48,10 @@ local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local mult = threat.shot_stats(e.force, ap, ammo, turret_entity).mult
   local info, size = threat.ammo(ammo), math.max(item.magazine_size or 1, 1)
   local needed, count = 0, 0
-  for _, u in ipairs(e.surface.find_entities_filtered{position = center, radius = 50, type = {"unit", "spider-unit", "segmented-unit"}}) do
-    if u.force ~= e.force and e.force.is_enemy(u.force) then
-      count = count + 1
-      local per_mag = threat.per_shot(info, threat.resistances(u.prototype), mult) * size
-      needed = needed + u.prototype.get_max_health() / math.max(per_mag, 0.1)
-    end
+  for _, u in ipairs(enemies.near(e.surface, e.force, center, 50, enemies.ROAMING_TYPES)) do
+    count = count + 1
+    local per_mag = threat.per_shot(info, threat.resistances(u.prototype), mult) * size
+    needed = needed + u.prototype.get_max_health() / math.max(per_mag, 0.1)
   end
   if wave and wave > count then
     local avg = count > 0 and (needed / count) or (75 / math.max(threat.per_shot(info, {}, mult) * size, 0.1))

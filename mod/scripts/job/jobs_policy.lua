@@ -188,10 +188,6 @@ local function person(rec, key, giving)
   return nil, key, (player and not player.connected) and "isn't connected" or "isn't here (not in the game, or on another surface)"
 end
 
-local function receiver(rec, key, giving)
-  return (person(rec, key, giving))
-end
-
 P.HAND_MAX = HAND_MAX
 P.INSERT_BATCH = INSERT_BATCH
 P.by_build_order = by_build_order
@@ -201,7 +197,6 @@ P.home_of = home_of
 P.person = person
 P.person_arg = person_arg
 P.engineer_key = engineer_key
-P.receiver = receiver
 P.short_note = short_note
 P.too_much_by_hand = too_much_by_hand
 
