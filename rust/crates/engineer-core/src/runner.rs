@@ -1863,12 +1863,13 @@ impl Runner {
         let begun = if resume {
             self.agent.begin_resume()
         } else {
-            self.agent.begin(
+            self.agent.begin_at(
                 &input,
                 TurnRecord {
                     spoken: messages.clone(),
                     done: events.iter().filter_map(|e| e.done.clone()).collect(),
                 },
+                Some(self.inner.borrow().last_tick).filter(|t| *t > 0),
             )
         };
         let start = match begun {

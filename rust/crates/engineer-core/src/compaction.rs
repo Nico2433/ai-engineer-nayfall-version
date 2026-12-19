@@ -439,6 +439,77 @@ pub fn in_turn(
     (used, batch)
 }
 
+/// A stretch of the conversation that didn't happen: an older save of the game was loaded after it (messages `from..to`, the
+/// loaded save being at game tick `tick`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Older {
+    pub from: usize,
+    pub to: usize,
+    pub tick: i64,
+}
+
+impl Older {
+    pub fn to_value(self) -> Value {
+        json!({"from": self.from, "to": self.to, "tick": self.tick})
+    }
+
+    pub fn from_value(v: &Value, len: usize) -> Option<Older> {
+        let at = |k: &str| v.get(k).filter(|x| wire::is_integer(x))?.as_i64();
+        let (from, to, tick) = (at("from")?, at("to")?, at("tick")?);
+        (0 <= from && from <= to && to as usize <= len).then_some(Older {
+            from: from as usize,
+            to: to as usize,
+            tick,
+        })
+    }
+}
+
+/// What stands in the place of what happened after an older save was loaded.
+pub const DIDNT_HAPPEN: &str = "(this didn't happen: an older save of the game was loaded afterwards)";
+
+/// The first message of the turns that came after game tick `tick`: `ticks` is (the message a turn began at, the tick it began at).
+pub fn first_after(ticks: &[(usize, i64)], tick: i64) -> Option<usize> {
+    ticks.iter().find(|(_, t)| *t > tick).map(|(at, _)| *at)
+}
+
+/// `messages` with the stretches in `older` made empty of what they said happened: every text, call result and call's
+/// input is a plain "didn't happen" (a call keeps its result and its id, so pairs stay exact), no result is an error, no
+/// look, memory, event, failure or request of it is left. The same messages and stretches always give the same bytes.
+pub fn voided(messages: &[Value], older: &[Older]) -> Vec<Value> {
+    let mut out = messages.to_vec();
+    for o in older {
+        for m in out.iter_mut().take(o.to).skip(o.from) {
+            let Some(blocks) = m["content"].as_array() else {
+                continue;
+            };
+            let blocks: Vec<Value> = blocks
+                .iter()
+                .map(|b| match b["type"].as_str() {
+                    Some("text") => json!({"type": "text", "text": DIDNT_HAPPEN}),
+                    Some("tool_result") => {
+                        json!({"type": "tool_result", "tool_use_id": b["tool_use_id"], "content": DIDNT_HAPPEN})
+                    }
+                    Some("tool_use") => {
+                        json!({"type": "tool_use", "id": b["id"], "name": b["name"], "input": {}})
+                    }
+                    _ => b.clone(),
+                })
+                .collect();
+            m["content"] = Value::Array(blocks);
+        }
+    }
+    out
+}
+
+/// The records (`Spoken`: requests, finished jobs) of the messages outside every stretch of `older`.
+pub fn outside(records: &[Spoken], older: &[Older]) -> Vec<Spoken> {
+    records
+        .iter()
+        .filter(|r| !older.iter().any(|o| o.from <= r.at && r.at < o.to))
+        .cloned()
+        .collect()
+}
+
 /// What the app knows of a conversation besides its messages, for the summary of what was cut.
 pub struct Kept<'a> {
     /// The lines a model switch handed over earlier.

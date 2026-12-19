@@ -993,3 +993,111 @@ fn a_small_room_is_told_with_its_numbers_and_what_helps() {
     // Not a local model: nothing to say.
     assert!(h.agent(claude_cfg()).small_room().is_none());
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// An older save was loaded
+
+/// Turns at ticks 1000, 2000, 3000 (an owner request, a call that failed with its reason, a finished job each) and then a turn
+/// at tick 1500: the game went back.
+fn rewound() -> (Harness, Agent) {
+    let h = Harness::new(&Synth::new());
+    let (mut messages, mut spoken, mut done, mut ticks) = (vec![], vec![], vec![], vec![]);
+    for (i, tick) in [1000, 2000, 3000].into_iter().enumerate() {
+        let n = i + 1;
+        let at = messages.len();
+        ticks.push(json!([at, tick]));
+        spoken.push(json!({"at": at, "text": format!("[Your owner says] request number {n}")}));
+        done.push(json!({"at": at, "text": format!("job_done: job{n}")}));
+        messages.push(user(&format!(
+            "[Memory] (saved)\nrole: notes\n\n[What you see now]\n{{\"look\":{n}}}\n\n[Current request: act on this]\n[Your owner says] request number {n}"
+        )));
+        messages.push(tool_use(&format!("t{n}"), "place", json!({"x": n})));
+        messages.push(tool_result(&format!("t{n}"), &format!("No ore for drill number {n}"), true));
+        messages.push(assistant(&format!("Finished number {n}.")));
+    }
+    let saved = json!({"format": "plain", "fingerprint": prompt_fingerprint(None, &catalog(), ""), "messages": messages, "spoken": spoken, "done": done, "ticks": ticks});
+    std::fs::write(h.dir.join("s.json"), saved.to_string()).unwrap();
+    let agent = h.agent(local_cfg(65536));
+    (h, agent)
+}
+
+#[test]
+fn a_turn_at_an_earlier_tick_says_an_older_save_was_loaded_and_what_followed_the_tick_is_neither_sent_nor_summarized() {
+    let (h, agent) = rewound();
+    assert!(agent.take_older().is_none());
+    // Tick 1500: turn 1 (tick 1000) happened, turns 2 and 3 didn't.
+    let before = agent.history_len();
+    agent
+        .begin_at(
+            "[Your owner says] arm yourself with the chests",
+            TurnRecord {
+                spoken: vec!["[Your owner says] arm yourself with the chests".into()],
+                ..Default::default()
+            },
+            Some(1500),
+        )
+        .unwrap();
+    let log = agent.take_older().expect("the owner's log says it");
+    assert!(log.contains("older save was loaded (tick 1500") && log.contains("reached 3000"), "{log}");
+    // The model's input says it plainly.
+    let last = agent.history().last().unwrap().clone();
+    let text = last["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("[Older save] An older save of the game was loaded (game tick 1500; you had reached tick 3000)"));
+    assert!(text.contains("didn't happen") && text.contains("Trust only what you see now"));
+    assert!(text.ends_with("[Your owner says] arm yourself with the chests"));
+    // The file keeps every message and the stretch is in it, surviving a restart.
+    let saved = h.file();
+    assert_eq!(saved["messages"].as_array().unwrap().len(), before + 1);
+    assert_eq!(saved["older"], json!([{"from": 4, "to": before, "tick": 1500}]));
+    let again = h.agent(local_cfg(65536));
+    let request = again.request();
+    let sent = rendered(&[request["messages"].clone()]);
+    // Turn 1 is whole; turns 2 and 3 (their request, failure and finished job) are not in what is sent.
+    assert!(sent.contains("request number 1") && sent.contains("No ore for drill number 1"));
+    for gone in ["request number 2", "request number 3", "No ore for drill number 2", "No ore for drill number 3", "Finished number 3"] {
+        assert!(!sent.contains(gone), "{gone} should not be sent");
+    }
+    assert!(sent.contains("didn't happen: an older save"));
+    assert!(accepts(Format::Plain, Some(Format::Plain), request["messages"].as_array().unwrap()));
+    // And not in a summary of what was cut or handed to a CLI.
+    let summary = compaction::shortened_summary(
+        &compaction::voided(&again.history(), &[Older { from: 4, to: before, tick: 1500 }]),
+        again.history_len(),
+        &compaction::Kept { handoff: &[], spoken: &[], spoken_from: 0, done: &[] },
+        65536,
+        20_000,
+    );
+    assert!(!summary.contains("number 2") && !summary.contains("drill number 3"), "{summary}");
+}
+
+#[test]
+fn ticks_that_keep_growing_are_not_an_older_save_and_a_second_older_save_is_judged_by_the_new_turns() {
+    let (_h, agent) = rewound();
+    agent.begin_at("[Your owner says] go on", TurnRecord::default(), Some(3500)).unwrap();
+    assert!(agent.take_older().is_none());
+    // A few ticks back (a hiccup of the clock) isn't one either.
+    agent.begin_at("[Your owner says] again", TurnRecord::default(), Some(3490)).unwrap();
+    assert!(agent.take_older().is_none());
+    agent.begin_at("[Your owner says] back", TurnRecord::default(), Some(1500)).unwrap();
+    assert!(agent.take_older().is_some());
+    // The new turns go on from 1500; the stale ticks of what didn't happen aren't compared with.
+    agent.begin_at("[Your owner says] later", TurnRecord::default(), Some(1800)).unwrap();
+    assert!(agent.take_older().is_none());
+}
+
+#[test]
+fn voiding_keeps_every_call_with_its_result_and_never_marks_a_result_as_an_error() {
+    let m = vec![
+        user("[Memory] x\n\n[Your owner says] a"),
+        tool_use("t1", "place", json!({"x": 1})),
+        tool_result("t1", "boom", true),
+        assistant("done"),
+        user("[Your owner says] b"),
+    ];
+    let v = compaction::voided(&m, &[Older { from: 0, to: 4, tick: 5 }]);
+    assert_eq!(v.len(), m.len());
+    assert!(accepts(Format::Plain, Some(Format::Plain), &v));
+    assert_eq!(v[2]["content"][0].get("is_error"), None);
+    assert_eq!(v[4], m[4]);
+    assert_eq!(v, compaction::voided(&m, &[Older { from: 0, to: 4, tick: 5 }]));
+}

@@ -2,7 +2,7 @@
 //! Anthropic's format, so the requests and the conversation file keep the bytes earlier versions wrote. Lengths use
 //! UTF-16 units (`wire::len`), as those files do.
 use crate::api::{ApiError, MessagesApi, Signal};
-use crate::compaction::{self, Compaction};
+use crate::compaction::{self, Compaction, Older};
 pub use crate::compaction::{local_history, recent_turns};
 use crate::config::*;
 use crate::handoff::HANDOFF_ENTRIES;
@@ -174,6 +174,11 @@ pub const MIN_ROOM: i64 = 4000;
 /// ~2,500 each: a newer replaces an older, but the older is sent until the turn is shortened) and about 1,000 for calls and
 /// replies. With less room than this a turn can't finish.
 pub const ROOM_TURN: i64 = 8000;
+
+/// Game ticks a turn may begin before the last one's without that being an older save.
+const OLDER_SLACK: i64 = 30;
+/// Turn ticks kept in the saved conversation (the newest).
+const TICKS_KEPT: usize = 600;
 
 /// 6000 as "6,000".
 pub fn thousands(n: i64) -> String {
@@ -904,6 +909,8 @@ pub struct AgentSnapshot {
     done: Vec<Spoken>,
     spoken_from: usize,
     compaction: Compaction,
+    ticks: Vec<(usize, i64)>,
+    older: Vec<Older>,
     messages: Vec<Value>,
 }
 
@@ -919,6 +926,10 @@ struct State {
     spoken_from: usize,
     /// What of a long conversation a local model is sent (compaction.rs); the messages themselves stay whole.
     compaction: Compaction,
+    /// The game tick each turn began at (the message it began with, the tick), newest last, to tell an older save was loaded.
+    ticks: Vec<(usize, i64)>,
+    /// Stretches that didn't happen because an older save was loaded after them (never sent, never summarized; kept in the file).
+    older: Vec<Older>,
     hand_over: bool,
     /// The owner said something is now the engineer's, and no memory call has saved it yet.
     yours: bool,
@@ -1033,6 +1044,8 @@ pub struct Agent {
     map_cheats: Cell<bool>,
     /// The log line of the last time the conversation was shortened, until the turn loop takes it.
     shortened: RefCell<Option<String>>,
+    /// The log line for an older save having been noticed, until the turn loop takes it.
+    older_log: RefCell<Option<String>>,
 }
 
 /// A turn that has begun: its input is in the conversation.
@@ -1144,6 +1157,8 @@ impl Agent {
                 done: vec![],
                 spoken_from: 0,
                 compaction: Compaction::default(),
+                ticks: vec![],
+                older: vec![],
                 hand_over: false,
                 yours: false,
                 one_time: None,
@@ -1167,6 +1182,7 @@ impl Agent {
             no_think: Cell::new(false),
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
+            older_log: RefCell::new(None),
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
@@ -1275,6 +1291,24 @@ impl Agent {
             }
             None => s.spoken_from = s.messages.len(),
         }
+        s.ticks = object
+            .and_then(|o| o.get("ticks"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|p| {
+                        let p = p.as_array()?;
+                        Some((p.first()?.as_u64()? as usize, p.get(1)?.as_i64()?))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let len = s.messages.len();
+        s.older = object
+            .and_then(|o| o.get("older"))
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|v| Older::from_value(v, len)).collect())
+            .unwrap_or_default();
         s.compaction = object
             .and_then(|o| o.get("compaction"))
             .map(|c| Compaction::from_value(c, &s.messages))
@@ -1399,6 +1433,8 @@ impl Agent {
             s.done.clear();
             s.spoken_from = 0;
             s.compaction = Compaction::default();
+            s.ticks.clear();
+            s.older.clear();
             s.hand_over = false;
             s.one_time = None;
             s.automate = None;
@@ -1506,6 +1542,8 @@ impl Agent {
             done: s.done.clone(),
             spoken_from: s.spoken_from,
             compaction: s.compaction,
+            ticks: s.ticks.clone(),
+            older: s.older.clone(),
             messages: s.messages.clone(),
         }
     }
@@ -1526,6 +1564,8 @@ impl Agent {
             s.done = state.done;
             s.spoken_from = state.spoken_from;
             s.compaction = state.compaction;
+            s.ticks = state.ticks;
+            s.older = state.older;
             s.messages = state.messages;
         }
         if write {
@@ -1550,6 +1590,8 @@ impl Agent {
         s.done.clear();
         s.spoken_from = 0;
         s.compaction = Compaction::default();
+        s.ticks.clear();
+        s.older.clear();
         s.format = Some(to);
     }
 
@@ -1623,7 +1665,43 @@ impl Agent {
     /// The synchronous start of a turn (what `run` does before its first await): the turn's records and its input
     /// appended to the conversation. The runner calls it, then notes that the conversation has the input.
     pub fn begin(&self, input: &str, record: TurnRecord) -> Result<TurnStart, String> {
+        self.begin_at(input, record, None)
+    }
+
+    /// `begin`, knowing the game tick the turn begins at. A tick lower than the last turn's means an older save of the game was
+    /// loaded: what the conversation holds from the first turn after that tick didn't happen. The turn's input says so in
+    /// one plain paragraph, the stretch is kept out of what is sent and summarized, and the owner's log says so; the saved
+    /// messages keep everything.
+    pub fn begin_at(
+        &self,
+        input: &str,
+        record: TurnRecord,
+        tick: Option<i64>,
+    ) -> Result<TurnStart, String> {
         let turn_start = self.history_len();
+        let mut text = input.to_string();
+        if let Some(now) = tick {
+            let mut s = self.st.borrow_mut();
+            let last = s.ticks.last().map(|(_, t)| *t);
+            if let Some(last) = last.filter(|l| now + OLDER_SLACK < *l)
+                && let Some(from) = compaction::first_after(&s.ticks, now)
+            {
+                s.older.push(Older {
+                    from,
+                    to: turn_start,
+                    tick: now,
+                });
+                // (The turns that came after it left no tick to compare with: the next older save is judged by the new ones.)
+                s.ticks.retain(|(at, _)| *at < from);
+                text = format!(
+                    "[Older save] An older save of the game was loaded (game tick {now}; you had reached tick {last}). Everything you did, saw or were asked after tick {now} didn't happen, and those turns are left out below. Trust only what you see now, and do what your owner asks from here.\n\n{input}"
+                );
+                *self.older_log.borrow_mut() = Some(format!(
+                    "an older save was loaded (tick {now}, the conversation had reached {last}): its later turns are left out of what the model is sent, the file keeps them"
+                ));
+            }
+            s.ticks.push((turn_start, now));
+        }
         {
             let mut s = self.st.borrow_mut();
             for text in &record.spoken {
@@ -1639,11 +1717,16 @@ impl Agent {
                 });
             }
         }
-        self.append(json!({"role": "user", "content": [{"type": "text", "text": input}]}))?;
+        self.append(json!({"role": "user", "content": [{"type": "text", "text": text}]}))?;
         Ok(TurnStart {
             input: input.to_string(),
             turn_start,
         })
+    }
+
+    /// The log line for an older save having been noticed at the turn's start, if one was.
+    pub fn take_older(&self) -> Option<String> {
+        self.older_log.borrow_mut().take()
     }
 
     /// The input of a turn cut off before its first response: the history ends with it, alone (one text block).
@@ -1797,6 +1880,9 @@ impl Agent {
             }
             let started = std::time::Instant::now();
             let request = self.request();
+            if let Some(line) = self.take_older() {
+                hooks.log(&line);
+            }
             if let Some(line) = self.take_shortened() {
                 hooks.log(&line);
             }
@@ -2452,12 +2538,17 @@ impl Agent {
     /// The summary of the conversation before this turn, for a CLI session that starts fresh.
     fn cli_summary(&self, turn_start: usize) -> String {
         let s = self.st.borrow();
+        let messages = compaction::voided(&s.messages, &s.older);
+        let (spoken, done) = (
+            compaction::outside(&s.spoken, &s.older),
+            compaction::outside(&s.done, &s.older),
+        );
         let mut entries = s.handoff.clone();
         entries.extend(handoff_entries_with(
-            &s.messages[..turn_start.min(s.messages.len())],
-            Some(&s.spoken),
+            &messages[..turn_start.min(messages.len())],
+            Some(&spoken),
             Some(s.spoken_from),
-            &s.done,
+            &done,
             Detail::Full,
         ));
         let from = entries.len().saturating_sub(HANDOFF_ENTRIES);
@@ -2737,10 +2828,16 @@ impl Agent {
         let room = self.local_budget(local);
         let budget = (room - tokens(&self.handoff_summary())).max(MIN_ROOM / 2);
         let cap = compaction::summary_chars(context, room) / 3 + 1;
-        let batch = {
+        // What didn't happen (an older save was loaded after it) is neither sent nor summarized.
+        let (messages, spoken, done) = {
             let s = self.st.borrow();
-            compaction::plan(&s.messages, s.compaction, budget, cap)
+            (
+                compaction::voided(&s.messages, &s.older),
+                compaction::outside(&s.spoken, &s.older),
+                compaction::outside(&s.done, &s.older),
+            )
         };
+        let batch = compaction::plan(&messages, self.st.borrow().compaction, budget, cap);
         if let Some(b) = batch {
             self.st.borrow_mut().compaction = b.state;
             *self.shortened.borrow_mut() = Some(format!(
@@ -2749,24 +2846,21 @@ impl Agent {
             ));
             let _ = self.save();
         }
-        let cut = {
-            let s = self.st.borrow();
-            compaction::cut_of(&s.messages, s.compaction)
-        };
+        let state = self.st.borrow().compaction;
+        let cut = compaction::cut_of(&messages, state);
         let summary = if cut == 0 {
             self.handoff_summary()
         } else {
             let s = self.st.borrow();
             let kept = compaction::Kept {
                 handoff: &s.handoff,
-                spoken: &s.spoken,
+                spoken: &spoken,
                 spoken_from: s.spoken_from,
-                done: &s.done,
+                done: &done,
             };
-            compaction::shortened_summary(&s.messages, cut, &kept, context, room)
+            compaction::shortened_summary(&messages, cut, &kept, context, room)
         };
-        let s = self.st.borrow();
-        Self::with_summary(compaction::window(&s.messages, s.compaction), summary)
+        Self::with_summary(compaction::window(&messages, state), summary)
     }
 
     /// The log line for the conversation having been shortened since the last call, if it was.
@@ -2895,6 +2989,19 @@ impl Agent {
         }
         if let Some(c) = s.compaction.to_value() {
             saved.insert("compaction".into(), c);
+        }
+        if !s.ticks.is_empty() {
+            let from = s.ticks.len().saturating_sub(TICKS_KEPT);
+            saved.insert(
+                "ticks".into(),
+                Value::Array(s.ticks[from..].iter().map(|(a, t)| json!([a, t])).collect()),
+            );
+        }
+        if !s.older.is_empty() {
+            saved.insert(
+                "older".into(),
+                Value::Array(s.older.iter().map(|o| o.to_value()).collect()),
+            );
         }
         if !s.cli_sessions.is_empty() {
             saved.insert(
