@@ -5,7 +5,7 @@ local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local arms = require("scripts.combat.arms")
-local memory = require("scripts.crew.memory")
+local vehicle = require("scripts.combat.vehicle")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_edge = require("scripts.combat.clear_edge")
@@ -234,12 +234,8 @@ local function vehicle_plan(rec, group, only)
   -- (A vehicle the owner named is found wherever it stands on the surface; else the ones within 80 tiles.)
   local list = e.surface.find_entities_filtered{position = (not only) and e.position or nil, radius = (not only) and 80 or nil, force = e.force, type = {"car", "spider-vehicle"}}
   if only then
-    local known = memory.vehicle(rec, only)
-    local key = only:lower()
     local keep = {}
-    for _, v in ipairs(list) do
-      if (known and known.entity == v) or v.name:lower():find(key, 1, true) then keep[#keep + 1] = v end
-    end
+    for _, v in ipairs(list) do if vehicle.is_named(rec, v, only) then keep[#keep + 1] = v end end
     list = keep
   end
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
