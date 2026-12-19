@@ -51,9 +51,17 @@ use vehicle::*;
 pub async fn run() -> R<()> {
     with_session("defense", async |session: &Session| {
         if std::env::var("CASE").map_or(true, |v| !matches!(v.trim(), "perf" | "perfchart")) {
-            session
-                .server(StartOptions::port(ports::DEFENSE_BODY), body)
-                .await?;
+            let mut o = StartOptions::port(ports::DEFENSE_BODY);
+            // (A measurement against another release of the mod: `KITE_REF=v0.2.76 CASE=kitetrace`.)
+            if let Ok(reference) = std::env::var("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            session.server(o, body).await?;
         }
         if wanted("loadout") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
@@ -349,6 +357,9 @@ async fn body(server: &Server) -> R<()> {
     if wanted("kiting") {
         kiting(server).await?;
         chased(server).await?;
+    }
+    if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "kitetrace")) {
+        kite_trace(server).await?;
     }
     if wanted("vweapons") {
         vehicle_weapons(server, &mut feed).await?;
