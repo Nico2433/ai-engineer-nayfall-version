@@ -15,6 +15,8 @@ local function flat(x0,y0,x1,y1) for _,o in pairs(s.find_entities_filtered{area=
 local LAYOUT = {smelter = function() local l = {{"stone-furnace",105,105},{"assembling-machine-1",109.5,105.5,0,"iron-gear-wheel"},{"wooden-chest",106.5,102.5}} for x=104,110 do l[#l+1]={"transport-belt",x+0.5,108.5,defines.direction.east} end return l end,
   chests = function() return {{"stone-furnace",105,105},{"wooden-chest",106.5,102.5},{"steel-chest",108.5,102.5}} end,
   belts20 = function() local l = {} for y=104.5,106.5 do for x=100.5,119.5 do l[#l+1]={"transport-belt",x,y,defines.direction.east} end end return l end,
+  rails = function() return {{"straight-rail",105,105,0},{"straight-rail",105,107,0},{"straight-rail",105,109,0}} end,
+  railchest = function() return {{"straight-rail",105,105,0},{"straight-rail",105,107,0},{"wooden-chest",107.5,104.5}} end,
   one = function() return {{"stone-furnace",105,105}} end,
   row5 = function() local l = {} for x=104.5,108.5 do l[#l+1]={"transport-belt",x,104.5,defines.direction.east} end return l end,
   wires = function() return {{"small-lamp",105.5,105.5},{"constant-combinator",107.5,105.5}} end}
@@ -83,6 +85,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     nothing_to_build(c).await?;
     existing(c).await?;
     beside(c).await?;
+    rails(c).await?;
     wires(c).await?;
     c.lua(&format!(r#"game.surfaces[1].find_entities_filtered{{type="character"}}[1].teleport({{{}}}) rcon.print(1)"#, before.trim())).await?;
     Ok(())
@@ -729,11 +732,102 @@ async fn beside(c: &Ctx<'_>) -> R<()> {
     // The prediction held for every paste above.
     check_eq!(
         case,
-        c.modlua("rcon.print(tostring(storage.blueprint_snap_off))")
+        c.modlua("rcon.print(tostring(storage.blueprint_snap_off == nil or next(storage.blueprint_snap_off) == nil))")
             .await?
             .trim(),
-        "nil",
+        "true",
         "the snap model never missed"
     );
+    Ok(())
+}
+
+const RAILS: &str = r###"give({["rail"]=40,["wooden-chest"]=2,["transport-belt"]=12})"###;
+
+/// Rails snap to a 2-tile grid: the prediction is the game's (every shape, turn and position compared with a real paste), a rail
+/// blueprint goes beside rails and over none, overlapping one is refused; a wrong prediction (forced) is remembered for that kind of
+/// content only (the old whole-save flag is dropped), and the table stays small.
+async fn rails(c: &Ctx<'_>) -> R<()> {
+    let case = "game/blueprint-rails";
+    setup(c, &format!(r###"strip() make("Rails", inv, "rails") make("RailChest", inv, "railchest") {RAILS} {SITE}"###)).await?;
+    let compared = lua(
+        c,
+        r###"local P = mod("blueprint_place") local bad, n = {}, 0
+        for i = 1, #inv do local st = inv[i]
+          if st.valid_for_read and st.is_blueprint then
+            for turns = 0, 3 do for _, pos in ipairs({{150,120},{150.5,120.5},{151,121},{152,122},{153,123},{151.5,121.5},{154.3,125.8}}) do
+              local at = P.predicted({ref = st}, {x = pos[1], y = pos[2]}, turns)
+              if not at then bad[#bad+1] = st.label .. " no prediction" else
+                local want = {} for _, q in ipairs(at) do want[q.name .. "@" .. q.x .. "," .. q.y] = true end
+                local g = st.build_blueprint{surface = s, force = "player", position = {x = pos[1], y = pos[2]}, direction = turns * 4}
+                for _, x in ipairs(g) do n = n + 1 if not want[x.ghost_name .. "@" .. x.position.x .. "," .. x.position.y] then bad[#bad+1] = st.label .. " d" .. turns .. " " .. pos[1] .. "," .. pos[2] .. " " .. x.ghost_name .. "@" .. x.position.x .. "," .. x.position.y end x.destroy() end
+              end
+            end end
+          end
+        end
+        rcon.print(helpers.table_to_json({bad = bad, checked = n}))"###,
+    )
+    .await?;
+    check!(
+        case,
+        compared["bad"] == json!({}) && compared["checked"].as_i64().is_some_and(|n| n > 100),
+        "every rail paste landed where predicted: {compared}"
+    );
+    // Beside rails (touching, then two tiles on) and over some.
+    let first = c
+        .tool("blueprint", json!({"name":"rails","x":150,"y":120}))
+        .await?;
+    check_eq!(
+        case,
+        first["blueprint"]["ghosts"],
+        json!(3),
+        "three rails: {first}"
+    );
+    done(c, case, 120_000).await?;
+    let beside = c
+        .tool("blueprint", json!({"name":"rails","x":153,"y":120}))
+        .await?;
+    check_eq!(
+        case,
+        beside["blueprint"]["ghosts"],
+        json!(3),
+        "rails beside rails: {beside}"
+    );
+    done(c, case, 120_000).await?;
+    let said = refused(
+        c,
+        case,
+        "blueprint",
+        json!({"name":"rails","x":151,"y":124}),
+        r"has 1 of its entities already standing there: straight-rail at .*I didn't paste",
+    )
+    .await?;
+    let state = lua(c, r###"rcon.print(helpers.table_to_json({rails = s.count_entities_filtered{name="straight-rail",area={{130,100},{175,140}}}, ghosts = ghosts(130,100,175,140)}))"###).await?;
+    check_eq!(
+        case,
+        state,
+        json!({"rails": 6, "ghosts": 0}),
+        "nothing placed or changed: {said}"
+    );
+    // A wrong prediction, forced, is remembered for that kind of content only; the old flag is dropped.
+    setup(c, &format!(r###"strip() make("Rails", inv, "rails") make("Row", inv, "row5") {RAILS} {SITE} mod("blueprint_place").predict_shift = 1 storage.blueprint_snap_off = true"###)).await?;
+    c.tool("blueprint", json!({"name":"rails","x":150,"y":120}))
+        .await?;
+    done(c, case, 120_000).await?;
+    let missed = lua(c, r###"mod("blueprint_place").predict_shift = nil local P = mod("blueprint_place") local o = {} for i = 1, #inv do local st = inv[i] if st.valid_for_read and st.is_blueprint then o[st.label] = P.predicted({ref = st}, {x = 150, y = 120}, 0) ~= nil end end local keys = {} for k in pairs(storage.blueprint_snap_off) do keys[#keys+1] = k end rcon.print(helpers.table_to_json({predicts = o, missed = keys}))"###).await?;
+    check_eq!(
+        case,
+        missed,
+        json!({"predicts": {"Rails": false, "Row": true}, "missed": ["straight-rail"]}),
+        "only the rail blueprint is careful now"
+    );
+    // The table doesn't grow without limit: the oldest go first.
+    let cap = lua(c, r###"storage.blueprint_snap_off = {} local P = mod("blueprint_place") for i = 1, 32 do storage.blueprint_snap_off["old" .. i] = i end P.note_miss("newest") local n = 0 for _ in pairs(storage.blueprint_snap_off) do n = n + 1 end rcon.print(helpers.table_to_json({n = n, newest = storage.blueprint_snap_off["newest"] ~= nil, oldest_gone = storage.blueprint_snap_off["old1"] == nil}))"###).await?;
+    check_eq!(
+        case,
+        cap,
+        json!({"n": 32, "newest": true, "oldest_gone": true}),
+        "bounded"
+    );
+    setup(c, "storage.blueprint_snap_off = nil").await?;
     Ok(())
 }
