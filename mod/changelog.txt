@@ -2,7 +2,7 @@
 Version: 0.2.79
 Date: 19. 12. 2026
   Changes:
-    - Artillery: `defense artillery fire x, y` with no gun in reach takes a turret and shells in one trip, places it inside the longer manual range away from the enemies, tops it up and fires until the nests are down; guns holding too few shells are topped up; results give both ranges.
+    - Artillery: `defense artillery fire x, y` with no gun in reach takes a turret and shells in one trip, places it by the base when the longer manual range reaches from there (else as far from the enemies as that range allows), tops it up and fires until the nests are down; guns holding too few shells are topped up; results give both ranges.
     - Kit: construction robots are chosen by what they do (speed, load, range on a charge), not first by name, and as many are fetched as the fitted roboports keep; the roboport that keeps the most robots is fitted.
     - Turrets never load ammo whose blast would reach them or their neighbours: the room is the turret's minimum range (or contact) less the turrets and walls inside it; ammo already loaded that doesn't fit is taken out.
     - Fortify: the turrets cover [0, longest reach] - a turret with no minimum range in front, the long one (with a dead zone) behind; the automatic artillery range (not the manual one) can replace the long ones.

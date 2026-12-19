@@ -353,6 +353,7 @@ async fn body(server: &Server) -> R<()> {
     if wanted("artillery") {
         artillery(server, &mut feed).await?;
         artillery_plan(server, &mut feed).await?;
+        artillery_chests(server, &mut feed).await?;
     }
     if wanted("vehicle") {
         vehicle(server, &mut feed).await?;

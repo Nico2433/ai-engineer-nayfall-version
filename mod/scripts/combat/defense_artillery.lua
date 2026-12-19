@@ -158,13 +158,21 @@ local function turret_on_hand(total)
   end
 end
 -- Spots round `target` from the outer range inwards, the base's side first. Each must take the turret and be safe (danger.assess).
-local SPOT_STEP, ANGLE_STEP, ASSESS_MAX = 10, 20, 12
+local SPOT_STEP, ANGLE_STEP, ASSESS_MAX, BASE_SEARCH = 10, 20, 12, 24
 local function emplacement(rec, target, proto)
   local e = rec.entity
   local auto, manual = proto_ranges(proto, e.force)
   local margin = math.max(8, manual * 0.08)
   local base = locate.home(rec)
   local toward = math.atan2(base.y - target.y, base.x - target.x)
+  -- At the base when it reaches from there (the manual range includes the margin): no trip, the chests and the base's own defences by it, and a
+  -- gun left alone close to a nest draws its biters (a friend's gun placed 57 tiles from a nest was gone after its first shells).
+  if util.distance(base, target) <= manual - margin then
+    local at = e.surface.find_non_colliding_position(proto.name, base, BASE_SEARCH, 2)
+    if at and util.distance(at, target) <= manual - margin and danger.assess(e.surface, at, e.force).level == "safe" then
+      return at, auto, manual, util.distance(at, target), true
+    end
+  end
   local assessed = 0
   local inner = math.max(auto * 0.6, 20)
   local d = manual - margin
@@ -195,7 +203,7 @@ local function plan_emplacement(rec, target, args)
   if not shell then
     util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. " and there are no artillery shells in the pack or in the chests you gave me")
   end
-  local at, auto, manual = emplacement(rec, target, proto)
+  local at, auto, manual, _, at_base = emplacement(rec, target, proto)
   if not at then
     util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. ", and no free, safe spot lies within the manual range (" .. math.floor(manual) ..
       " tiles, automatic " .. math.floor(auto) .. ") of it, outside the reach of the worms and nests there. Clear them another way or aim elsewhere")
@@ -220,7 +228,7 @@ local function plan_emplacement(rec, target, args)
   return {started = "taking " .. turret_item .. " and " .. carry .. " " .. shell .. " in one trip, placing the gun at " .. serpent.line(util.pos(at)) ..
     " and firing at " .. serpent.line(util.pos(target)),
     placed_at = util.pos(at), distance_to_target = math.floor(distance), range = {auto = math.floor(auto), manual = math.floor(manual)},
-    mode = manual_needed and "manual" or "auto", shells_carried = carry, shells_estimated_needed = needed,
+    mode = manual_needed and "manual" or "auto", at_base = at_base or nil, shells_carried = carry, shells_estimated_needed = needed,
     note = "job_done says what was destroyed. Hitting nests sends biters to the gun and to me: fortify around the gun if you want it held (I don't build it unasked)."}
 end
 

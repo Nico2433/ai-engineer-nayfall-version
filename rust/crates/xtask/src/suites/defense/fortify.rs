@@ -676,16 +676,16 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     let case = "defense/artillery-plan";
     server
         .lua(&format!(
-            "local s=game.surfaces[1] for _,a in ipairs(s.find_entities_filtered{{type={{'artillery-turret','unit-spawner','turret'}}}}) do a.destroy() end \
+            "local s=game.surfaces[1] s.request_to_generate_chunks({{410,0}},3) s.force_generate_chunk_requests() for _,a in ipairs(s.find_entities_filtered{{type={{'artillery-turret','unit-spawner','turret'}}}}) do a.destroy() end \
              local e={E} e.clear_items_inside() e.teleport({{0,0}}) \
-             local n=s.create_entity{{name='biter-spawner',position={{150,0}},force='enemy'}} n.disabled_by_script=true storage.arty_nest=n rcon.print(1)"
+             local n=s.create_entity{{name='biter-spawner',position={{400,0}},force='enemy'}} n.disabled_by_script=true storage.arty_nest=n rcon.print(1)"
         ))
         .await?;
     let nothing = feed
         .game
         .tool(
             "defense",
-            json!({"action": "artillery", "mode": "fire", "x": 150, "y": 0}),
+            json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0}),
         )
         .await?;
     check!(
@@ -703,7 +703,7 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
         .game
         .tool(
             "defense",
-            json!({"action": "artillery", "mode": "fire", "x": 150, "y": 0}),
+            json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0}),
         )
         .await?;
     check!(
@@ -721,7 +721,7 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     let first = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": 150, "y": 0}),
+        json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0}),
     )
     .await?;
     println!("artillery plan: {first}");
@@ -739,25 +739,26 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     );
     check!(
         case,
+        first["at_base"] == json!(true)
+            && at["x"].as_f64().unwrap_or(999.0).abs() < 30.0
+            && at["y"].as_f64().unwrap_or(999.0).abs() < 30.0,
+        "the target is within the manual range from the base: the gun stands by the base, no trip: {first}"
+    );
+    check!(
+        case,
         first["shells_carried"].as_f64().unwrap_or(0.0) >= 2.0
             && first["note"]
                 .as_str()
                 .is_some_and(|n| n.contains("fortify")),
         "shells for the targets, and fortify suggested: {first}"
     );
-    let steps = modj(
-        server,
-        "local r = storage.engineers[mod('util').first_engineer(0)] rcon.print(helpers.table_to_json({n = r.job and r.job.steps and #r.job.steps or -1, d = r.job and r.job.describe}))",
-    )
-    .await?;
-    check_eq!(
-        case,
-        steps["n"],
-        json!(1),
-        "the job is the placing alone, with nothing to fetch: {steps}"
-    );
     // Start over with a worm at that spot: the new place is out of its reach.
     tool(feed, "stop", json!({})).await?;
+    modl(
+        server,
+        &format!("for _,a in ipairs(game.surfaces[1].find_entities_filtered{{type='artillery-turret'}}) do a.destroy() end local e={E} e.clear_items_inside() e.insert{{name='artillery-turret',count=1}} e.insert{{name='artillery-shell',count=30}} rcon.print(1)"),
+    )
+    .await?;
     let made = modl(
         server,
         &format!(
@@ -770,9 +771,10 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     let second = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": 150, "y": 0}),
+        json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0}),
     )
     .await?;
+    println!("second plan: {second}");
     let spot = &second["placed_at"];
     let w = modj(
         server,
@@ -829,37 +831,221 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
         1.0,
         "the gun is in manual mode (the target was past its automatic range)"
     );
-    // A gun holding 1 shell, the fire needing more: topped up from the pack first.
-    let cap = num(
+    Ok(())
+}
+
+/// Where artillery gets its turret and shells: both in a chest with the pack empty is ONE visit (every take at that chest, the full
+/// estimated shell count in the pack before it leaves), then placed, loaded, fired; shells split over two chests are gathered in the same
+/// trip; a gun in reach holding 1 shell is topped up first.
+pub(super) async fn artillery_chests(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/artillery-chests";
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let setup = |chests: &str| {
+        format!(
+            "local s=game.surfaces[1] s.request_to_generate_chunks({{410,0}},3) s.force_generate_chunk_requests() for _,a in ipairs(s.find_entities_filtered{{type={{'artillery-turret','artillery-wagon','unit-spawner','turret','container','straight-rail'}}}}) do a.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{60,60}}) local r=storage.engineers[mod('util').first_engineer(0)] r.auto=r.auto or {{}} r.auto.home={{x=0,y=0}} \
+             for i,p in ipairs({{{{400,0}},{{408,0}},{{400,8}},{{408,8}}}}) do local n=s.create_entity{{name='biter-spawner',position=s.find_non_colliding_position('biter-spawner',p,6,1) or p,force='enemy'}} n.disabled_by_script=true end \
+             for _,p in ipairs({{{{404,4}},{{404,-6}}}}) do local w=s.create_entity{{name='big-worm-turret',position=s.find_non_colliding_position('big-worm-turret',p,6,1) or p,force='enemy'}} w.disabled_by_script=true end \
+             {chests} rcon.print(1)"
+        )
+    };
+    // One chest with both.
+    modl(
         server,
-        &format!(
-            "local s=game.surfaces[1] local a=s.find_entities_filtered{{type='artillery-turret'}}[1] local e={E} e.insert{{name='artillery-shell',count=20}} \
-             local inv=a.get_inventory(defines.inventory.turret_ammo) inv.clear() a.insert{{name='artillery-shell',count=1}} \
-             local n=s.create_entity{{name='biter-spawner',position={{a.position.x+100,a.position.y}},force='enemy'}} n.disabled_by_script=true storage.arty_nest=n \
-             rcon.print(inv.get_insertable_count('artillery-shell'))"
-        ),
+        &setup("local c=s.create_entity{name='steel-chest',position={7.5,7.5},force='player'} c.insert{name='artillery-turret',count=1} c.insert{name='artillery-shell',count=80}"),
     )
     .await?;
-    if cap > 0.0 {
-        let top = tool(
-            feed,
-            "defense",
-            json!({"action": "artillery", "mode": "fire", "x": num(server, "rcon.print(storage.arty_nest.position.x)").await?, "y": num(server, "rcon.print(storage.arty_nest.position.y)").await?}),
-        )
-        .await;
-        match top {
-            Ok(t) => check!(
-                case,
-                t["started"].as_str().is_some_and(|x| x.contains("loading"))
-                    || t["flares"].is_number(),
-                "a gun with 1 shell is topped up (or already enough): {t}"
-            ),
-            Err(e) => check!(case, false, "top-up fire failed: {e}"),
-        }
-    } else {
-        println!(
-            "artillery top-up: the gun holds 1 shell at most here: the top-up case isn't applicable"
-        );
-    }
+    ping_at(server, 7.5, 7.5).await?;
+    let done = feed.count("job_done") + feed.count("job_failed");
+    let started = tool(
+        feed,
+        "defense",
+        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0}),
+    )
+    .await?;
+    println!("artillery chest trip: {started}");
+    let carried = started["shells_carried"].as_f64().unwrap_or(0.0);
+    check!(
+        case,
+        carried >= 6.0,
+        "the targets need more than a couple of shells (worms and spawners): {started}"
+    );
+    let plan = modj(
+        server,
+        "local r = storage.engineers[mod('util').first_engineer(0)] local o = {} for _, st in ipairs(r.job.steps) do o[#o + 1] = {action = st.action, item = st.item, count = st.count or 0, x = st.x, y = st.y} end rcon.print(helpers.table_to_json({steps = o}))",
+    )
+    .await?;
+    let steps = plan["steps"].as_array().cloned().unwrap_or_default();
+    let takes: Vec<&Value> = steps
+        .iter()
+        .filter(|s| s["action"] == json!("take"))
+        .collect();
+    check!(
+        case,
+        takes.len() == 2
+            && takes
+                .iter()
+                .all(|t| t["x"] == json!(7.5) && t["y"] == json!(7.5))
+            && steps.last().is_some_and(|s| s["action"] == json!("place"))
+            && steps.len() == 3,
+        "one visit: every take at the one chest, then the placing: {steps:?}"
+    );
+    let shells_taken: f64 = takes
+        .iter()
+        .filter(|t| t["item"] == json!("artillery-shell"))
+        .map(|t| t["count"].as_f64().unwrap_or(0.0))
+        .sum();
+    check_eq!(
+        case,
+        shells_taken,
+        carried,
+        "the whole estimated count is taken at that visit"
+    );
+    // In the pack before it leaves for the gun's place.
+    let before_place = feed_until_place(server).await?;
+    check_eq!(
+        case,
+        before_place["shells"].as_f64().unwrap_or(-1.0),
+        carried,
+        "all the shells are in the pack when it starts to place: {before_place}"
+    );
+    check_eq!(
+        case,
+        before_place["turrets"].clone(),
+        json!(1),
+        "and the turret"
+    );
+    feed.until(server, "the volley to end", 600.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    check_eq!(
+        case,
+        feed.count("job_failed"),
+        0,
+        "no failure: {}",
+        feed.kinds()
+    );
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("artillery chest volley: {result}");
+    check!(
+        case,
+        result["flares"].as_f64().unwrap_or(0.0) >= 1.0 && result["targets_left"] == json!(0),
+        "placed, loaded and fired until the nests and worms are down: {result}"
+    );
+
+    // The shells split over two chests: gathered in the same trip.
+    modl(
+        server,
+        &setup("local c=s.create_entity{name='steel-chest',position={7.5,7.5},force='player'} c.insert{name='artillery-turret',count=1} c.insert{name='artillery-shell',count=4} local d=s.create_entity{name='steel-chest',position={11.5,7.5},force='player'} d.insert{name='artillery-shell',count=80}"),
+    )
+    .await?;
+    ping_at(server, 9.5, 7.5).await?;
+    let done = feed.count("job_done") + feed.count("job_failed");
+    let split = tool(
+        feed,
+        "defense",
+        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0}),
+    )
+    .await?;
+    let carried = split["shells_carried"].as_f64().unwrap_or(0.0);
+    check!(
+        case,
+        carried > 4.0,
+        "more than the first chest holds is needed: {split}"
+    );
+    let before_place = feed_until_place(server).await?;
+    check_eq!(
+        case,
+        before_place["shells"].as_f64().unwrap_or(-1.0),
+        carried,
+        "the shells of both chests are in the pack before it leaves them: {before_place}"
+    );
+    feed.until(server, "the second volley to end", 600.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    check_eq!(
+        case,
+        feed.count("job_failed"),
+        0,
+        "no failure: {}",
+        feed.kinds()
+    );
+
+    // A gun in reach holding 1 shell with more needed: its shells before and after the loading.
+    modl(
+        server,
+        &setup("local c=s.create_entity{name='steel-chest',position={7.5,7.5},force='player'} c.insert{name='artillery-shell',count=60} local a=s.create_entity{name='artillery-turret',position={-30.5,20.5},force='player'} a.insert{name='artillery-shell',count=1} a.artillery_auto_targeting=false storage.arty_gun=a"),
+    )
+    .await?;
+    ping_at(server, 7.5, 7.5).await?;
+    let before = modj(
+        server,
+        "rcon.print(helpers.table_to_json({n = storage.arty_gun.get_item_count('artillery-shell')}))",
+    )
+    .await?["n"]
+        .as_f64()
+        .unwrap_or(-1.0);
+    check_eq!(case, before, 1.0, "the gun holds one shell");
+    let done = feed.count("job_done") + feed.count("job_failed");
+    let top = tool(
+        feed,
+        "defense",
+        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0}),
+    )
+    .await?;
+    println!("artillery top-up: {top}");
+    check!(
+        case,
+        top["started"]
+            .as_str()
+            .is_some_and(|t| t.contains("loading")),
+        "a gun that reaches with too few shells is loaded first: {top}"
+    );
+    feed.until(server, "the top-up", 300.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    check_eq!(
+        case,
+        feed.count("job_failed"),
+        0,
+        "no failure: {}",
+        feed.kinds()
+    );
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("artillery top-up done: {result}");
+    let after = result["shells_in_the_artillery"].as_f64().unwrap_or(0.0);
+    check!(
+        case,
+        after > before + 5.0,
+        "the gun holds {after} shells after the loading, from {before}: {result}"
+    );
+
+    server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())
+}
+
+/// Polls (the game at normal speed) until the pack holds the turret and shells both: what it holds then, which is all it takes in the visits.
+async fn feed_until_place(server: &Server) -> R<Value> {
+    server
+        .until("the turret and shells in the pack", 120.0, async || {
+            let v = modj(
+                server,
+                "local r = storage.engineers[mod('util').first_engineer(0)] local j = r.job local st = j and j.steps and j.steps[j.index] \
+                 rcon.print(helpers.table_to_json({shells = r.entity.get_item_count('artillery-shell'), turrets = r.entity.get_item_count('artillery-turret'), step = st and st.action, took = j and j.index}))",
+            )
+            .await?;
+            Ok((v["turrets"] == json!(1) && v["shells"].as_f64().unwrap_or(0.0) > 0.0).then_some(v))
+        })
+        .await
 }
