@@ -1082,7 +1082,17 @@ async fn c79_ride(server: &Server, feed: &mut Feed) -> R<()> {
                  storage.c79_v=v storage.c79_chest=c rcon.print(1)"
             ))
             .await?;
-        let done = feed.count("job_done");
+        let arming = |f: &Feed| {
+            f.of("job_done")
+                .iter()
+                .filter(|e| {
+                    e["data"]["job"]
+                        .as_str()
+                        .is_some_and(|j| j.contains("arming myself"))
+                })
+                .count()
+        };
+        let done = arming(feed);
         let started = tool(feed, "defense", json!({"action": "arm"})).await?;
         println!("c79 ride, {label}: {}", started["ride"]);
         check!(
@@ -1090,7 +1100,8 @@ async fn c79_ride(server: &Server, feed: &mut Feed) -> R<()> {
             started["ride"].is_string() == rides,
             "{label}: rides {rides}: {started}"
         );
-        feed.until(server, "the arm job", 300.0, |f| f.count("job_done") > done)
+        // (The arm's own job_done: a late one of an earlier case - the far tank's drive - must not end the wait before the vehicle is fitted.)
+        feed.until(server, "the arm job", 300.0, |f| arming(f) > done)
             .await?;
         let state = modj(
             server,
