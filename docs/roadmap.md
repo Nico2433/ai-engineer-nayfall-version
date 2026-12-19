@@ -61,7 +61,16 @@ Known gaps from the upstream docs worth considering:
 
 ## Improvements and optimizations
 
-None chosen yet. Measure first ([performance.md](performance.md)); record the before and after.
+Chosen by the owner for 0.2.80 (2026-12-19):
+
+- Conversation auto-compaction: repeated world snapshots dropped, older turns kept as a factual summary (branch `compact`).
+- Build from a blueprint item the engineer holds or is given (`LuaItemCommon.build_blueprint` places the ghosts, `build_ghosts` builds them).
+- Several kit chests per engineer, all used when arming and storing.
+- Drive cars and tanks remotely, as a player does from the map (prototype `allow_remote_driving`; `riding_state` can be set on the car itself).
+- Attack on foot judged by the estimate instead of refusing every worm above the smallest.
+- A tank keeps its distance from nests (its minimum still drops to about 2 tiles in some runs).
+
+Measure first ([performance.md](performance.md)); record the before and after.
 
 ## Last: optimization (expected to take a while)
 
