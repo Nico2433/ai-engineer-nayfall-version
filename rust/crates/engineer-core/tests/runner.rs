@@ -1432,7 +1432,7 @@ async fn the_memory_is_in_every_turns_input_cut_at_a_line_when_it_is_long() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn only_the_owners_own_message_sets_orders_and_chests_in_memory_a_note_is_free() {
+async fn anyone_who_may_talk_to_it_sets_memory_but_an_order_needs_a_message_this_turn() {
     local(async {
         let uses = |action: &str| {
             reply(
@@ -1448,30 +1448,38 @@ async fn only_the_owners_own_message_sets_orders_and_chests_in_memory_a_note_is_
         let responses = vec![
             uses("order"),
             end("ok"),
-            uses("note"),
-            end("ok"),
             uses("chest"),
             end("ok"),
+            uses("note"),
+            end("ok"),
             uses("order"),
+            end("ok"),
+            uses("forget"),
             end("ok"),
         ];
         let t = build_with(responses, claude(), TempDir::new("runner"), None, tools);
         t.tick().await;
-        // Another player asks: refused, but a fact of the engineer's own is kept.
+        // Another player (allowed to talk to it: the game drops the rest) asks for an order and for a chest: both are passed on to the game,
+        // which checks who is asking and tells the owner.
         t.game
             .push("message", json!({"text": "no poison", "from": "Bob"}));
-        t.turn().await;
-        assert_eq!(t.game.called("memory"), 0);
-        t.game
-            .push("message", json!({"text": "the nest is gone", "from": "Bob"}));
         t.turn().await;
         assert_eq!(t.game.called("memory"), 1);
         t.game
             .push("message", json!({"text": "this chest is yours", "from": "Bob"}));
         t.turn().await;
-        assert_eq!(t.game.called("memory"), 1);
-        t.say("never use poison near the north wall").await;
         assert_eq!(t.game.called("memory"), 2);
+        // A fact of its own needs no message.
+        t.game.push("job_done", json!({"job": "x", "result": {}}));
+        t.turn().await;
+        assert_eq!(t.game.called("memory"), 3);
+        // An order or a forget without anybody's message in the turn is the model's own idea: refused.
+        t.game.push("job_done", json!({"job": "y", "result": {}}));
+        t.turn().await;
+        assert_eq!(t.game.called("memory"), 3);
+        t.game.push("job_done", json!({"job": "z", "result": {}}));
+        t.turn().await;
+        assert_eq!(t.game.called("memory"), 3);
     })
     .await;
 }

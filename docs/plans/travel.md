@@ -30,3 +30,10 @@ are silent: the engineer comes back on the planet it died on, with a pistol and 
 Where it lives: `crew/ship.lua` (platforms, silo, `rec.travel`, per-surface build-order state, `leave_hub`, `lost`), `job/kind_travel.lua` (the job),
 `crew/memory.lua` (`ship`, the index grouped by surface), `core/where.lua` (`aboard`), the gates in `tool/tools.lua`, autopilot, tasks, corpse, chart
 and the defense upkeep. Test: `cargo xtask test travel`.
+
+## Who may ask (owner's decision, 2026-12-19)
+
+Whoever may talk to the engineer (`util.may_use`; the blacklist wins) may send it on a trip, name its ship, use `fly` and set what it remembers; the owner is told
+in one line when a guest does (`memory.told`). `fly` still moves only the ship remembered as the engineer's, one claim a ship (`storage.ship_claims`), and the
+schedule is put back (our stop is known by its wait: 3600 or, for a ship called down, 36000 ticks plus the engineer's id). A paused ship is never unpaused. Landing: another pod
+in the air, or someone standing where the pod would come down, makes it wait in the hub (a pod killed an engineer in a first test); after landing it steps aside.

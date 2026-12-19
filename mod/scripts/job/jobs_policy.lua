@@ -92,17 +92,7 @@ local ASKER_WORDS = {me = true, you = true, player = true}
 
 -- The guest whose message the AI is answering, by name; nil: the owner. bridge_chat sets `rec.speaker` on a guest's message and clears it on
 -- the owner's, so it can't outlive the owner speaking; it also lapses after SPEAKER_TICKS, when they left or may no longer use the engineer.
-local SPEAKER_TICKS = 3 * 3600
--- Who is asking, certain or not: (player, "owner") when the owner spoke last or nobody did (the player is nil with no owner in the game),
--- (player, "guest") for a guest still here and allowed, (nil, "lapsed") when a guest spoke and no longer counts (3 minutes, left, not allowed).
--- Callers that need the person (a library to read) tell "lapsed" from "owner"; `asker` is the guest's name or nil.
-local function asking(rec)
-  local s = rec.speaker
-  if not s then return locate.owner_player(rec), "owner" end
-  local p = util.find_player(s.index)
-  if game.tick - s.tick <= SPEAKER_TICKS and p and p.connected and p.index ~= rec.owner and util.may_use(rec, p) then return p, "guest" end
-  return nil, "lapsed"
-end
+local asking = util.asking -- (core/access.lua: owner, guest or lapsed)
 local function asker(rec)
   local p, state = asking(rec)
   return state == "guest" and p.name or nil

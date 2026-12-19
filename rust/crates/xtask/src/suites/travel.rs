@@ -593,6 +593,234 @@ async fn part_two(server: &Server) -> R<()> {
         "beside the pad ({near} tiles): {pad}"
     );
 
+    // ---- One rule for everything it remembers and every trip: whoever may talk to it (Gil, allowed by the setting) may send it, name its ship and
+    // give it chests, vehicles, places and orders, forget the owner's; the owner is told each time and every entry says who. Revoked, his messages
+    // no longer reach it and what he set stays; a third player's ping is never used; nobody answerable (lapsed) sets nothing.
+    server
+        .raw(
+            "travel",
+            "test_player",
+            json!({"index": 301, "name": "Gil", "x": 3, "y": 3}),
+        )
+        .await?;
+    server
+        .raw(
+            "travel",
+            "test_player",
+            json!({"index": 302, "name": "Hal", "x": 4, "y": 4}),
+        )
+        .await?;
+    m(
+        server,
+        "settings.global['ai-engineer-access'] = {value = 'everyone'} rcon.print('{}')",
+    )
+    .await?;
+    let says = |who: i64| {
+        format!(
+            "local r = {REC} r.speaker = {{index = {who}, tick = game.tick}} rcon.print('{{}}')"
+        )
+    };
+    // Pings: Gil's at a chest, Hal's at another, the owner's at a third.
+    server
+        .lua("local s=game.surfaces[1] for i,p in ipairs({{10.5,10.5},{14.5,10.5},{18.5,10.5}}) do local c=s.create_entity{name='steel-chest',position=p,force='player'} end rcon.print(1)")
+        .await?;
+    m(
+        server,
+        &format!("storage.pings = storage.pings or {{}} local r = {REC} storage.pings[r.id] = {{{{x = 10.5, y = 10.5, surface = 'nauvis', tick = game.tick, by = 'Gil', index = 301, force = 'player'}}, {{x = 14.5, y = 10.5, surface = 'nauvis', tick = game.tick, by = 'Hal', index = 302, force = 'player'}}, {{x = 18.5, y = 10.5, surface = 'nauvis', tick = game.tick, by = 'owner', index = 0, force = 'player'}}}} rcon.print('{{}}')"),
+    )
+    .await?;
+    m(server, &says(301)).await?;
+    let used = m(server, &format!("local p = mod('marks').recalled({REC}) local xs = {{}} for _, q in ipairs(p) do xs[#xs + 1] = q.x end rcon.print(helpers.table_to_json({{xs = xs}}))")).await?;
+    check_eq!(
+        T,
+        used["xs"].clone(),
+        json!([10.5]),
+        "asked by Gil: his own earlier ping only, never Hal's or the owner's"
+    );
+    let chest = tool(
+        server,
+        "memory",
+        json!({"action": "chest", "x": 10.5, "y": 10.5, "role": "storage"}),
+    )
+    .await?;
+    check!(T, chest.0, "Gil saved the chest he pinged: {}", chest.2);
+    let car = server.lua("local c=game.surfaces[1].create_entity{name='car',position={22,10},force='player'} rcon.print(c.valid)").await?;
+    let _ = car;
+    let v = tool(
+        server,
+        "memory",
+        json!({"action": "vehicle", "x": 22, "y": 10, "name": "Gil's car"}),
+    )
+    .await?;
+    check!(T, v.0, "Gil named a vehicle: {}", v.2);
+    let o = tool(
+        server,
+        "memory",
+        json!({"action": "order", "text": "never use poison"}),
+    )
+    .await?;
+    check!(T, o.0, "Gil gave an order: {}", o.2);
+    let place = tool(
+        server,
+        "memory",
+        json!({"action": "place", "name": "gils spot", "x": 5, "y": 5}),
+    )
+    .await?;
+    check!(T, place.0, "and a place: {}", place.2);
+    let ship_by = tool(
+        server,
+        "memory",
+        json!({"action": "ship", "name": "Probe Ship"}),
+    )
+    .await?;
+    check!(T, ship_by.0, "and the ship: {}", ship_by.2);
+    let list = tool(server, "memory", json!({"action": "list"})).await?;
+    let l = list.1;
+    check!(
+        T,
+        l["chests"][1]["by"] == json!("Gil")
+            && l["vehicles"][0]["by"] == json!("Gil")
+            && l["orders"][0]["by"] == json!("Gil")
+            && l["places"][0]["by"] == json!("Gil")
+            && l["ship_by"] == json!("Gil"),
+        "the list says who set each: {l}"
+    );
+    let text = m(
+        server,
+        &format!("rcon.print(helpers.table_to_json({{t = mod('memory').text({REC})}}))"),
+    )
+    .await?;
+    check!(
+        T,
+        text["t"]
+            .as_str()
+            .is_some_and(|t| t.contains("never use poison (by Gil)")
+                && t.contains("the owner's win if two contradict")),
+        "an order by a guest shows his name in the index, and that the owner's wins: {text}"
+    );
+    let log = m(server, &format!("local o = {{}} for _, l in ipairs(storage.chat_log[{REC}.id] or {{}}) do if (l.text or ''):find('^Gil ') then o[#o + 1] = l.text end end rcon.print(helpers.table_to_json({{lines = o}}))")).await?;
+    let lines = log["lines"].as_array().cloned().unwrap_or_default();
+    check!(
+        T,
+        lines.len() >= 5
+            && lines
+                .iter()
+                .any(|l| l.as_str().is_some_and(|t| t.contains("standing order"))),
+        "the owner is told each time, in the game: {lines:?}"
+    );
+    // The owner's order forgotten by the guest; the owner's own words are not announced.
+    m(server, &format!("local r = {REC} r.speaker = nil mod('memory').add(r, 'order', 'keep 50 repair packs') rcon.print('{{}}')")).await?;
+    let id = m(server, &format!("local l = mod('memory').list({REC}) local id for _, o in ipairs(l.orders) do if o.text:find('repair') then id = o.id end end rcon.print(helpers.table_to_json({{id = id}}))")).await?["id"].clone();
+    m(server, &says(301)).await?;
+    let gone = tool(server, "memory", json!({"action": "forget", "id": id})).await?;
+    check!(T, gone.0, "Gil forgot the owner's order: {}", gone.2);
+    // Not announced: a note of its own, and the owner's own memory calls.
+    m(
+        server,
+        &format!("local r = {REC} r.speaker = nil rcon.print('{{}}')"),
+    )
+    .await?;
+    let before = m(
+        server,
+        &format!(
+            "rcon.print(helpers.table_to_json({{n = #(storage.chat_log[{REC}.id] or {{}})}}))"
+        ),
+    )
+    .await?["n"]
+        .as_i64()
+        .unwrap_or(0);
+    tool(
+        server,
+        "memory",
+        json!({"action": "place", "name": "owners spot", "x": 6, "y": 6}),
+    )
+    .await?;
+    let after = m(
+        server,
+        &format!(
+            "rcon.print(helpers.table_to_json({{n = #(storage.chat_log[{REC}.id] or {{}})}}))"
+        ),
+    )
+    .await?["n"]
+        .as_i64()
+        .unwrap_or(0);
+    check_eq!(
+        T,
+        after,
+        before,
+        "the owner's own calls say nothing to the owner"
+    );
+    // Gil travels: the ship is above Nauvis; the owner is told.
+    silo_ready(server).await?;
+    m(server, &says(301)).await?;
+    let n = count_ends(server).await?;
+    let trip = tool(server, "travel", json!({"to": "Probe Ship"})).await?;
+    check!(T, trip.0, "an allowed guest sends it: {}", trip.2);
+    let told_trip = m(server, &format!("local o = {{}} for _, l in ipairs(storage.chat_log[{REC}.id] or {{}}) do if (l.text or ''):find('sent me to') then o[#o + 1] = l.text end end rcon.print(helpers.table_to_json({{lines = o}}))")).await?;
+    check!(
+        T,
+        told_trip["lines"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|x| x
+                .as_str()
+                .is_some_and(|t| t.starts_with("Gil sent me to Probe Ship")))),
+        "and the owner is told: {told_trip}"
+    );
+    let e = job_ends(server, "Gil's trip up", n).await?;
+    check!(
+        T,
+        e["failed"].as_array().is_some_and(Vec::is_empty),
+        "it went: {e}"
+    );
+    // Revoked: his messages don't reach it (the game drops them: bridge_chat), and if his word is still what it answers, nothing is set or sent.
+    m(
+        server,
+        "settings.global['ai-engineer-access'] = {value = 'owner'} rcon.print('{}')",
+    )
+    .await?;
+    let refused_travel = tool(server, "travel", json!({"to": "nauvis"})).await?;
+    check!(
+        T,
+        !refused_travel.0 && refused_travel.2.contains("Nobody I can answer"),
+        "a guest who may not talk to it any more can't send it: {}",
+        refused_travel.2
+    );
+    let refused_set = tool(
+        server,
+        "memory",
+        json!({"action": "order", "text": "build a wall"}),
+    )
+    .await?;
+    check!(
+        T,
+        !refused_set.0 && refused_set.2.contains("Nobody I can answer"),
+        "nor give an order: {}",
+        refused_set.2
+    );
+    let kept = tool(server, "memory", json!({"action": "list"})).await?.1;
+    check!(
+        T,
+        kept["chests"][1]["by"] == json!("Gil")
+            && kept["orders"]
+                .as_array()
+                .is_some_and(|o| o.iter().any(|x| x["by"] == json!("Gil"))),
+        "what he set stays: {kept}"
+    );
+    // The owner brings it down again.
+    m(
+        server,
+        &format!("local r = {REC} r.speaker = nil rcon.print('{{}}')"),
+    )
+    .await?;
+    let n = count_ends(server).await?;
+    tool(server, "travel", json!({"to": "nauvis"})).await?;
+    let e = job_ends(server, "the trip down", n).await?;
+    check!(
+        T,
+        e["failed"].as_array().is_some_and(Vec::is_empty),
+        "the owner's trip down: {e}"
+    );
+
     // The ship deleted with it aboard: a death, said as it is, and it comes back where it left.
     silo_ready(server).await?;
     let n = count_ends(server).await?;

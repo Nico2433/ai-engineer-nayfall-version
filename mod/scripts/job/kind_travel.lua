@@ -13,8 +13,6 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade -- (the jobs facade: `allowed_chests` is read from it at call time)
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
-local jobs_policy = require("scripts.job.jobs_policy")
-local locate = require("scripts.core.where")
 
 local P = {}
 
@@ -107,11 +105,11 @@ local kind_travel = {
   start = function(rec, args)
     local e = rec.entity
     local force = e.force
-    -- A trip strips the pack and moves the engineer's work to another place: only its owner decides it (a guest may go on talking and following).
-    local _, who = jobs_policy.asking(rec)
-    if who ~= "owner" then
-      local owner = locate.owner_player(rec)
-      util.fail("Only my owner can send me off this planet (a trip empties my pack and moves my work): ask " .. (owner and owner.name or "my owner"))
+    -- Whoever may talk to the engineer may send it (the owner is told when a guest does): but only the one who is asking now. When that one can't be
+    -- answered any more it doesn't start a trip by itself.
+    local by, who = util.asker_name(rec)
+    if who == "lapsed" then
+      util.fail("Nobody I can answer is asking me to travel now (the one who asked left, or may not talk to me any more): ask again")
     end
     if not force.unlock_travel_to_space_platforms then
       util.fail("Your force hasn't unlocked travelling to space platforms yet: nobody can ride a rocket up")
@@ -163,6 +161,7 @@ local kind_travel = {
     local job = {kind_of = kind, fly = args.fly or nil, force = args.force or nil, ship = carrier.index, ship_name = carrier.name,
       planet = kind == "planet" and target.name or nil, stage = aboard and "wait_ship" or "store", started = game.tick}
     job.describe = "travelling to " .. target.name
+    job.by = by
     job.warnings = ship.warnings(rec, kind == "planet" and target or nil)
     if not aboard then
       -- The ship has to be where the rocket goes: above this planet.
@@ -187,6 +186,7 @@ local kind_travel = {
           "Give me a chest with room (memory action chest) or empty my pack; I don't drop things on the ground")
       end
     end
+    memory.told(rec, by, "sent me to " .. target.name .. " on the ship " .. carrier.name .. (args.fly and ", flying it there" or ""))
     return job
   end,
   tick = function(rec, job)

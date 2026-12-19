@@ -88,7 +88,7 @@ The engineer keeps a short memory in your save:
 - **Chests by role:** "this chest is yours for storage" (`kit`, `build`, `storage`, `ammo`). It stores surplus in the storage chest, builds from the build chest, and swaps its building items for its kit before a fight.
 - **Places:** "this is the iron outpost". Tools accept place names; places tied to a goal follow it if it moves. `home` and `base` are always known.
 - **Vehicles:** "this tank is yours", "move your tank to the iron outpost", and "if your tank breaks, build a new one".
-- **Your standing orders**, shown to the model every turn. Only you set them; the engineer's own notes are capped and expire.
+- **Your standing orders**, shown to the model every turn. Anyone who may talk to the engineer may give one (you are told, and it shows who); the engineer's own notes are capped and expire.
 
 Gone chests and vehicles are dropped with a note in chat.
 

@@ -18,7 +18,6 @@ local vehicle = require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
-local jobs_policy = require("scripts.job.jobs_policy")
 local deaths = require("scripts.crew.deaths")
 local stash = require("scripts.auto.stash")
 local common = require("scripts.tool.tools_common")
@@ -433,7 +432,10 @@ tools.marks = function(rec, args)
   return marks.put(rec, args)
 end
 
--- The engineer's memory (memory.lua). The app refuses what only the owner may set.
+-- The engineer's memory (memory.lua). Whoever may talk to it may set, change and forget what it remembers (chests, vehicles, places, ships, orders):
+-- the remedy for misuse is taking the permission away, so the owner is told in one line who did what (memory.told) and every entry keeps `by`. The
+-- app only makes sure an order or a forget follows somebody's message in the same turn. A note of its own is free. When nobody who can be
+-- answered is asking ("lapsed": the guest left, or isn't allowed any more) it sets nothing.
 tools.memory = function(rec, args)
   local action = args.action or "list"
   local function spot()
@@ -445,11 +447,18 @@ tools.memory = function(rec, args)
     if args.name == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
     return memory.get(rec, args.name or args.role, args.id)
   end
+  local sets = action == "chest" or action == "vehicle" or action == "place" or action == "order" or action == "forget"
+    or (action == "ship" and type(args.name) == "string")
+  local by, state = util.asker_name(rec)
+  if sets and state == "lapsed" then
+    util.fail("Nobody I can answer is asking me now (the one who asked left, or may not talk to me any more): wait for their next message")
+  end
   if action == "chest" then
     local at = spot()
-    if not at then util.fail("chest needs x, y: the chest your owner pointed at") end
+    if not at then util.fail("chest needs x, y: the chest that was pointed at") end
     local chest = memory.chest_at(rec, at)
-    local c = memory.designate(rec, chest, args.role, {name = args.name, instead = args.instead == true})
+    local c = memory.designate(rec, chest, args.role, {name = args.name, instead = args.instead == true, by = by})
+    memory.told(rec, by, "gave me the " .. chest.name .. " at " .. serpent.line(util.pos(chest.position)) .. " as my " .. c.role .. " chest")
     local same = memory.count(rec, c.role)
     local out = {remembered = c.role .. " chest", id = c.id, name = c.name, chest = chest.name, position = util.pos(chest.position),
       contents = util.contents(chest.get_inventory(defines.inventory.chest)),
@@ -465,43 +474,43 @@ tools.memory = function(rec, args)
     return out
   end
   if action == "vehicle" then
-    local v = memory.set_vehicle(rec, memory.vehicle_at(rec, spot()), args.name)
+    local v = memory.set_vehicle(rec, memory.vehicle_at(rec, spot()), args.name, by)
+    memory.told(rec, by, "gave me the " .. v.entity_name .. " \"" .. v.label .. "\"")
     return {remembered = v.label, id = v.id, vehicle = v.entity_name, position = util.pos(v.entity.position)}
   end
   if action == "ship" then
-    -- The ship it travels on: the owner names it. With no name, the ships there are and which is remembered.
+    -- The ship it travels on. With no name, the ships there are and which is remembered.
     if type(args.name) ~= "string" then
       local mine = ship.remembered(rec)
       return {remembered = mine and mine.name or nil, ships = ship.list(rec),
-        note = "Many ships can't carry a passenger (no hub to land in, no thrusters): only your owner says which is yours."}
-    end
-    -- (Which ship it travels on is the owner's to say, as the trip itself is.)
-    local _, who = jobs_policy.asking(rec)
-    if who ~= "owner" then
-      local owner = locate.owner_player(rec)
-      util.fail("Only my owner says which ship I travel on: ask " .. (owner and owner.name or "my owner"))
+        note = "Many ships can't carry a passenger (no hub to land in, no thrusters): never pick one yourself; the one who asks says which is yours."}
     end
     local p, why = ship.find(rec, args.name)
     if not p then util.fail(why) end
-    memory.set_ship(rec, p)
+    memory.set_ship(rec, p, by)
+    memory.told(rec, by, "named " .. p.name .. " as the ship I travel on")
     return {remembered = "ship " .. p.name, where = ship.where(p)}
   end
   if action == "place" then
     if type(args.name) ~= "string" then util.fail("place needs name") end
-    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name)
+    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by)
+    memory.told(rec, by, "named a place \"" .. p.name .. "\" at " .. serpent.line(util.pos(p)))
     return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
   end
   if action == "order" or action == "note" then
-    local e = memory.add(rec, action, args.text, args.name, args.replace)
+    -- (An order keeps who gave it; a note is the engineer's own.)
+    local e = memory.add(rec, action, args.text, args.name, args.replace, action == "order" and by or nil)
+    if action == "order" then memory.told(rec, by, "gave me a standing order: " .. e.text) end
     return {remembered = e.text, id = e.id}
   end
   if action == "forget" then
     local at = spot()
     if args.id == nil and args.name == nil and not at then util.fail("forget needs id (from the list), name, or x, y (a chest)") end
     if not memory.forget(rec, args.id, args.name, at) then util.fail("Nothing remembered with that id, name or position; see memory action list") end
+    memory.told(rec, by, "made me forget " .. (args.name and ("\"" .. args.name .. "\"") or (args.id and ("entry #" .. args.id)) or ("the chest at " .. serpent.line(at))))
     return {forgotten = args.id or args.name or at}
   end
-  util.fail("action must be list, get, chest, vehicle, place, order, note or forget")
+  util.fail("action must be list, get, chest, vehicle, place, order, note, ship or forget")
 end
 
 tools.inventory = function(rec)

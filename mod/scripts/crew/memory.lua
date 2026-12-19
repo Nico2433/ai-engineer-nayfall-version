@@ -1,6 +1,6 @@
 -- The engineer's memory (the owner's idea): what it should remember between conversations, kept in its record
 -- (rec.memory: per engineer, saved with the game, removed with the engineer). Chests the owner designated by
--- role, its vehicles, named places, the owner's standing orders and the engineer's own notes. The app shows
+-- role, its vehicles, named places, the ship it travels on, the standing orders it was given and the engineer's own notes. The app shows
 -- `M.text` to the model at every turn; the `memory` tool edits it.
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
@@ -68,7 +68,7 @@ local function render(m, rec)
   local elsewhere = {}
   for _, e in ipairs(m.entries) do
     if e.kind == "order" then
-      orders[#orders + 1] = "- #" .. e.id .. " " .. e.text .. (e.pending and
+      orders[#orders + 1] = "- #" .. e.id .. " " .. e.text .. (e.by and (" (by " .. e.by .. ")") or "") .. (e.pending and
         (" (replacing " .. (e.pending.label or e.pending.name) .. (e.pending.missing and (": " .. e.pending.missing) or "") .. ")") or "")
     else
       notes[#notes + 1] = "- #" .. e.id .. " " .. e.text
@@ -113,7 +113,9 @@ local function render(m, rec)
   local left = 0
   local function build()
     local lines = {}
-    for _, section in ipairs({{"Owner's standing orders (follow them):", orders}, {"Yours (details: memory get <name>):", chests, vehicles, places},
+    local guests = false
+  for _, e in ipairs(m.entries) do if e.kind == "order" and e.by then guests = true end end
+  for _, section in ipairs({{guests and "Standing orders (follow them; the owner's win if two contradict):" or "Standing orders (follow them):", orders}, {"Yours (details: memory get <name>):", chests, vehicles, places},
         {"On another planet or platform (not reachable from here):", elsewhere}, {"Your notes:", notes}}) do
       local head = false
       for k = 2, #section do
@@ -170,6 +172,12 @@ local function add_entry(rec, kind, text, key)
   m.entries[#m.entries + 1] = e
   changed(rec)
   return e
+end
+
+-- One line in the game for the owner when somebody else (`by`: a guest's name) set, changed or forgot something the engineer remembers or sent it
+-- on a trip; the engineer's window shows it to whoever watches. Nothing for the owner's own words.
+function M.told(rec, by, text)
+  if by then gui.log(rec.id, rec.name or "Engineer", by .. " " .. text) end
 end
 
 -- What the owner is told in the window when something of theirs stops being valid.
@@ -338,6 +346,7 @@ function M.designate(rec, entity, role, opts)
     m.chests[#m.chests + 1] = c
   end
   c.role = role
+  c.by = opts.by
   c.name = name or c.name
   changed(rec)
   return c
@@ -459,9 +468,9 @@ function M.migrate()
 end
 
 -- The ship it travels on: a platform by index and name (`ship.find` chose it); `M.ship_text` (set by crew/ship.lua) tells where it is.
-function M.set_ship(rec, platform)
+function M.set_ship(rec, platform, by)
   local m = store(rec)
-  m.ship = {index = platform.index, name = platform.name}
+  m.ship = {index = platform.index, name = platform.name, by = by}
   changed(rec)
   return m.ship
 end
@@ -484,7 +493,7 @@ local function new_vehicle(m, entity)
 end
 
 -- A vehicle the owner gave the engineer, under the name they call it.
-function M.set_vehicle(rec, entity, label)
+function M.set_vehicle(rec, entity, label, by)
   M.prune(rec)
   local m = store(rec)
   local v = vehicle_entry(m, entity)
@@ -493,6 +502,7 @@ function M.set_vehicle(rec, entity, label)
     v = new_vehicle(m, entity)
   end
   v.label = clip(label and label ~= "" and label or entity.name, MAX_NAME)
+  v.by = by
   changed(rec)
   return v
 end
@@ -564,13 +574,13 @@ local function place_index(m, name)
   end
 end
 
-function M.set_place(rec, name, position, surface)
+function M.set_place(rec, name, position, surface, by)
   name = clip(name, MAX_NAME)
   if name == "" then util.fail("place needs a name") end
   local m = store(rec)
   local i = place_index(m, name)
   if not i and #m.places >= MAX.places then util.fail("You already remember " .. #m.places .. " places: forget one first") end
-  local p = {id = i and m.places[i].id or new_id(m), name = name, x = position.x, y = position.y, surface = surface}
+  local p = {id = i and m.places[i].id or new_id(m), name = name, x = position.x, y = position.y, surface = surface, by = by}
   -- What it stands for: the goal working nearest, else the ore there.
   local near
   for _, goal in ipairs(goals.list(rec.id)) do
@@ -617,7 +627,7 @@ end
 
 -- An order of the owner's or a note of the engineer's. A note about `subject` (or the spot its text names)
 -- replaces the earlier one about it.
-function M.add(rec, kind, text, subject, replace)
+function M.add(rec, kind, text, subject, replace, by)
   text = clip(text, MAX_TEXT)
   if text == "" then util.fail(kind .. " needs text") end
   local key
@@ -631,6 +641,7 @@ function M.add(rec, kind, text, subject, replace)
     if not vehicle then util.fail("Remember the vehicle first (memory action vehicle), then give the order with its name") end
   end
   local e = add_entry(rec, kind, text, key)
+  e.by = by
   if vehicle then
     e.vehicle, e.replace = vehicle.id, replace
     changed(rec)
@@ -713,26 +724,27 @@ function M.list(rec)
   if not m then return out end
   for _, role in ipairs(ROLE_ORDER) do
     for _, c in ipairs(m.chests) do
-      if c.role == role then out.chests[#out.chests + 1] = {id = c.id, role = role, name = c.name, position = util.pos(c), surface = c.entity.valid and c.entity.surface.name or nil} end
+      if c.role == role then out.chests[#out.chests + 1] = {id = c.id, role = role, name = c.name, by = c.by, position = util.pos(c), surface = c.entity.valid and c.entity.surface.name or nil} end
     end
   end
   for _, v in ipairs(m.vehicles) do
-    out.vehicles[#out.vehicles + 1] = {id = v.id, name = v.label, vehicle = v.entity_name, position = util.pos(v.entity.position), surface = v.entity.surface.name}
+    out.vehicles[#out.vehicles + 1] = {id = v.id, name = v.label, by = v.by, vehicle = v.entity_name, position = util.pos(v.entity.position), surface = v.entity.surface.name}
   end
   for _, p in ipairs(m.places) do
-    out.places[#out.places + 1] = {id = p.id, name = p.name, position = util.pos(p), surface = p.surface, invalid = p.gone}
+    out.places[#out.places + 1] = {id = p.id, name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone}
   end
   for _, e in ipairs(m.entries) do
     local to = e.kind == "order" and out.orders or out.notes
-    to[#to + 1] = {id = e.id, text = e.text}
+    to[#to + 1] = {id = e.id, text = e.text, by = e.by}
   end
   out.ship = m.ship and m.ship.name or nil
+  out.ship_by = m.ship and m.ship.by or nil
   return out
 end
 
 local function vehicle_details(v)
   local e = v.entity
-  local out = {name = v.label, vehicle = e.name, position = util.pos(e.position), surface = e.surface.name,
+  local out = {name = v.label, by = v.by, vehicle = e.name, position = util.pos(e.position), surface = e.surface.name,
     health = math.floor(e.health) .. "/" .. math.floor(e.max_health), fuel = util.contents(e.get_fuel_inventory()),
     ammo = util.contents(e.get_inventory(defines.inventory.car_ammo) or e.get_inventory(defines.inventory.spider_ammo)),
     trunk = util.contents(e.get_inventory(defines.inventory.car_trunk) or e.get_inventory(defines.inventory.spider_trunk)),
@@ -752,7 +764,7 @@ function M.get(rec, name, id)
   if not m then util.fail("Nothing remembered yet") end
   local key = name and key_of(tostring(name):gsub("^chest%s+", ""):gsub("%s+chest$", ""))
   local function chest_details(c)
-    return {chest = c.entity.name, role = c.role, name = c.name, id = c.id, position = util.pos(c), surface = c.entity.surface.name,
+    return {chest = c.entity.name, role = c.role, name = c.name, id = c.id, by = c.by, position = util.pos(c), surface = c.entity.surface.name,
       contents = util.contents(c.entity.get_inventory(defines.inventory.chest))}
   end
   local of_role = {}
@@ -772,12 +784,12 @@ function M.get(rec, name, id)
     if p.id == id or (key and key_of(p.name) == key) then
       local link = p.link
       local goal = link and link.goal and goals.get(rec.id, link.goal)
-      return {name = p.name, position = util.pos(p), surface = p.surface, invalid = p.gone,
+      return {name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone,
         goal = goal and {id = goal.id, item = goal.item, status = goal.status} or nil, ore = link and link.ore or nil}
     end
   end
   for _, e in ipairs(m.entries) do
-    if e.id == id then return {[e.kind] = e.text, id = e.id} end
+    if e.id == id then return {[e.kind] = e.text, id = e.id, by = e.by} end
   end
   util.fail("Nothing remembered called '" .. tostring(name or id) .. "'; see memory action list")
 end

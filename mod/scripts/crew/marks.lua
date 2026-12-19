@@ -55,7 +55,7 @@ end
 -- still on it and still allowed to talk to the engineer.
 local function still_ok(rec, e, p)
   if not (e and e.valid) or e.force.name ~= p.force or e.surface.name ~= p.surface then return false end
-  local player = p.index > 0 and game.get_player(p.index) or nil
+  local player = p.index > 0 and util.find_player(p.index) or nil -- (util.find_player also finds the tests' made-up players)
   if not player then return p.index == rec.owner end -- (the test owner 0, or a player gone from the save)
   return player.force.name == p.force and util.may_use(rec, player)
 end
@@ -245,14 +245,18 @@ function M.current(id)
   return out
 end
 
--- The owner's own pings of the last RECALL ticks, newest first, whether or not they belong to the current request: "that chest" an owner
--- names later still means the one they pointed at. Only the owner's (never another player's) and only ones still valid (M.still_ok).
+-- The pings of whoever is ASKING (the owner, or the guest whose message it is answering: util.asking) of the last RECALL ticks, newest first, whether
+-- or not they belong to the current request: "that chest" said later still means the one they pointed at. Never a third player's, none when the one
+-- who asked can no longer be told ("lapsed"), and only ones still valid (M.still_ok).
 local RECALL = 5 * 60 * 60
 function M.recalled(rec)
   local out = {}
   local e = rec.entity
+  local who, state = util.asking(rec)
+  local index = state == "owner" and rec.owner or (state == "guest" and who.index) or nil
+  if not index then return out end
   for _, p in ipairs((storage.pings or {})[rec.id] or {}) do
-    if p.index == rec.owner and game.tick - p.tick <= RECALL and still_ok(rec, e, p) then
+    if p.index == index and game.tick - p.tick <= RECALL and still_ok(rec, e, p) then
       out[#out + 1] = {x = p.x, y = p.y, surface = p.surface, tick = p.tick, by = p.by, index = p.index}
     end
   end

@@ -559,7 +559,25 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     let n14 = ends(server, 14).await?;
     let n15 = ends(server, 15).await?;
+    // (An allowed guest, Gil, asks #14 to fly the ship it names as its own to Vulcanus: the owner is told who.)
+    server
+        .raw(
+            "flight",
+            "test_player",
+            json!({"index": 301, "name": "Gil", "x": 3, "y": 3}),
+        )
+        .await?;
+    m(server, "settings.global['ai-engineer-access'] = {value = 'everyone'} storage.engineers[14].speaker = {index = 301, tick = game.tick} rcon.print('{}')").await?;
     ok_call(server, 14, "travel", json!({"to": "vulcanus", "fly": true})).await?;
+    let told = m(server, "local o = {} for _, l in ipairs(storage.chat_log[14] or {}) do if (l.text or ''):find('^Gil ') then o[#o + 1] = l.text end end rcon.print(helpers.table_to_json({lines = o}))").await?;
+    check!(
+        T,
+        told["lines"].as_array().is_some_and(|l| l.iter().any(|x| x
+            .as_str()
+            .is_some_and(|t| t.contains("sent me to vulcanus") && t.contains("flying it there")))),
+        "a guest who may talk to it made it fly, and the owner is told: {told}"
+    );
+    m(server, "storage.engineers[14].speaker = nil settings.global['ai-engineer-access'] = {value = 'owner'} rcon.print('{}')").await?;
     server
         .until("our stop for Vulcanus", 60.0, async || {
             let r = schedule(server).await?;
