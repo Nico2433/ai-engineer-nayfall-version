@@ -30,6 +30,7 @@ mod perf;
 mod remote;
 mod siege;
 mod targets;
+mod artyhold;
 mod vehammo;
 mod vehicle;
 
@@ -51,6 +52,7 @@ use perf::*;
 use remote::*;
 use siege::*;
 use targets::*;
+use artyhold::*;
 use vehammo::*;
 use vehicle::*;
 
@@ -110,6 +112,12 @@ pub async fn run() -> R<()> {
         if wanted("capsules") {
             session
                 .server(StartOptions::port(ports::DEFENSE_CAPSULES), capsules)
+                .await?;
+        }
+        // (Opt-in, written and not run yet: a gun that shells nests is held, `CASE=artyhold`.)
+        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "artyhold")) {
+            session
+                .server(StartOptions::port(ports::DEFENSE_CLEAR), artyhold)
                 .await?;
         }
         // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)

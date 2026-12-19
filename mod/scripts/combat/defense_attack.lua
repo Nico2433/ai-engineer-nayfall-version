@@ -12,6 +12,24 @@ local owned = defense_ammo.owned
 local function nearest_enemy(e, position, distance)
   return e.surface.find_nearest_enemy{position = position, max_distance = distance or 400, force = e.force}
 end
+-- What is attacking the base or its guns now, in one sentence, or nil. A clear or a far trip is not started into it (tools.lua asks):
+-- the last attack on something of ours within the last 10 s, or enemy units close to the engineer.
+local ATTACK_RECENT, ATTACK_UNITS = 600, 60
+function M.attack_now(rec)
+  local e = rec.entity
+  if not (e and e.valid) then return nil end
+  local last = rec.defense and rec.defense.last
+  if last and game.tick - last.tick < ATTACK_RECENT and (last.attackers or 0) > 0 then
+    return string.format("your base is under attack: %d enemies at %s (they hit a %s %d s ago)", last.attackers,
+      serpent.line({x = math.floor(last.position.x), y = math.floor(last.position.y)}), tostring(last.what), math.floor((game.tick - last.tick) / 60))
+  end
+  local near = e.surface.find_enemy_units(e.position, ATTACK_UNITS, e.force)
+  if #near > 0 then
+    local first = near[1]
+    return string.format("%d enemy units are within %d tiles of me (the nearest, a %s, at %s)", #near, ATTACK_UNITS, first.name,
+      serpent.line({x = math.floor(first.position.x), y = math.floor(first.position.y)}))
+  end
+end
 -- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
 function M.note_attack(entity)
   if not (entity and entity.valid and entity.force) then return end

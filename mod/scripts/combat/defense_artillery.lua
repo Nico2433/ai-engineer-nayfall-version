@@ -156,6 +156,34 @@ local function turret_on_hand(total)
 end
 -- Spots round `target` from the outer range inwards, the base's side first. Each must take the turret and be safe (danger.assess).
 local SPOT_STEP, ANGLE_STEP, ASSESS_MAX, BASE_SEARCH = 10, 20, 12, 24
+-- How many units the nests round `target` can send at the gun that shells them: each spawner's own count.
+local function units_sendable(e, target)
+  local n = 0
+  for _, s in ipairs(enemies_of.near(e.surface, e.force, target, 60, {"unit-spawner"})) do n = n + (s.prototype.max_count_of_owned_units or 7) end
+  return n
+end
+-- A free, safe spot between the base and the target (the enemies' side), clear of everything of ours, within `reach` of the target and
+-- not closer than 60 tiles to it: tried at growing distances from the base and a little to either side.
+local CLUTTER = 25
+local function enemy_side(rec, target, proto, base, reach)
+  local e = rec.entity
+  local dist = util.distance(base, target)
+  if dist < 100 then return nil end
+  local ux, uy = (target.x - base.x) / dist, (target.y - base.y) / dist
+  for _, s in ipairs({45, 70, 100, 140, 200}) do
+    if s <= dist - 60 then
+      for _, turn in ipairs({0, 0.3, -0.3, 0.6, -0.6}) do
+        local c, sn = math.cos(turn), math.sin(turn)
+        local p = {x = base.x + (ux * c - uy * sn) * s, y = base.y + (ux * sn + uy * c) * s}
+        if e.surface.is_chunk_generated({x = math.floor(p.x / 32), y = math.floor(p.y / 32)}) then
+          local at = e.surface.find_non_colliding_position(proto.name, p, 6, 2)
+          if at and util.distance(at, target) <= reach and not own_near(e, at, CLUTTER) and danger.assess(e.surface, at, e.force).level == "safe" then return at end
+        end
+      end
+    end
+  end
+  return nil
+end
 local function emplacement(rec, target, proto)
   local e = rec.entity
   local auto, manual = proto_ranges(proto, e.force)
@@ -164,12 +192,21 @@ local function emplacement(rec, target, proto)
   local toward = math.atan2(base.y - target.y, base.x - target.x)
   -- At the base when it reaches from there (the manual range includes the margin): no trip, the chests and the base's own defences by it, and a
   -- gun left alone close to a nest draws its biters (a friend's gun placed 57 tiles from a nest was gone after its first shells).
+  local by_base
   if util.distance(base, target) <= manual - margin then
     local at = e.surface.find_non_colliding_position(proto.name, base, BASE_SEARCH, 2)
     if at and util.distance(at, target) <= manual - margin and danger.assess(e.surface, at, e.force).level == "safe" then
-      return at, auto, manual, util.distance(at, target), true
+      -- A gun that will draw an attack (nests with units to send) doesn't go up beside the owner's chests and machines when a free, safe spot
+      -- on the enemies' side, still within manual range, does as well: the counterattack meets the gun and its turrets, not the base.
+      if not (units_sendable(e, target) > 0 and own_near(e, at, CLUTTER)) then
+        return at, auto, manual, util.distance(at, target), true
+      end
+      by_base = at
+      local out = enemy_side(rec, target, proto, base, manual - margin)
+      if out then return out, auto, manual, util.distance(out, target), false end
     end
   end
+  if by_base then return by_base, auto, manual, util.distance(by_base, target), true end
   local assessed = 0
   local inner = math.max(auto * 0.6, 20)
   local d = manual - margin
@@ -187,6 +224,52 @@ local function emplacement(rec, target, proto)
     d = d - SPOT_STEP
   end
   return nil, auto, manual
+end
+---------------------------------------------------------------------------
+-- Holding the gun: shelling nests draws their units to the gun, so turrets go up round it before the first shot (fortify's own code, sized
+-- by the units the nests can send), and the engineer stays to hold it until the counterattack is over or none comes.
+local HOLD_TICKS, QUIET_TICKS, PER_TURRET, HOLD_MIN, HOLD_MAX, DEFENDED = 5 * 3600, 900, 12, 4, 16, 25
+-- Loaded turrets of ours within DEFENDED tiles of `at` (a battery that already has them isn't built round again).
+local function loaded_turrets_near(e, at)
+  local n = 0
+  for _, t in ipairs(e.surface.find_entities_filtered{position = at, radius = DEFENDED, force = e.force, type = "ammo-turret"}) do
+    if ammo_count(t) > 0 then n = n + 1 end
+  end
+  return n
+end
+-- How many turrets could be had for the hold now (held, in the chests the owner gave, or craftable) and why none when none: with the ammo
+-- they would need.
+local function turrets_to_hold_with(rec, total, at, target)
+  local e = rec.entity
+  local expect = {enemies = threat.enemies(e.surface, e.force, target, 100)}
+  local item = arms.item_for(e.force, "ammo-turret", total, e, at, expect)
+  if not item then return 0, "no turret is held or can be made" end
+  local recipe = e.force.recipes[item]
+  local n = total(item) + ((recipe and recipe.enabled) and e.get_craftable_count(item) or 0)
+  local placed = prototypes.item[item].place_result
+  if placed and placed.type == "ammo-turret" then
+    local ammo = arms.supply{e = e, cats = arms.proto_categories(placed), force = e.force, ap = placed.attack_parameters, enemies = expect.enemies,
+      turret = placed.name, full = defense_ammo.AMMO_START, recipe = true, holder = {get_item_count = total}}
+    if not ammo then return 0, "no ammo for the " .. item .. " is held or can be made" end
+  end
+  return n
+end
+-- What the hold needs for a gun at `at` firing at `target`: {turrets, units, have} - nil when it is off (hold false), nothing can come
+-- (no spawner to send units) or the gun is already defended. Refuses (util.fail) when too little can be had and `force` isn't set.
+local function hold_check(rec, at, target, args, total)
+  if args.hold == false then return nil end
+  local e = rec.entity
+  local units = units_sendable(e, target)
+  if units == 0 then return nil end
+  local wanted = math.max(HOLD_MIN, math.min(HOLD_MAX, math.ceil(units / PER_TURRET)))
+  if loaded_turrets_near(e, at) >= math.ceil(wanted / 2) then return nil end
+  local have, why = turrets_to_hold_with(rec, total, at, target)
+  local least = math.max(2, math.ceil(wanted / 3))
+  if have < least and not args.force then
+    util.fail(string.format("Not fired: I couldn't hold the gun. The nests there can send about %d units (%d turrets would answer them, %d at the least) and I can build %d%s. " ..
+      "Bring turrets and ammo to your chests, or call again with force true to fire anyway, or hold false.", units, wanted, least, have, why and (" (" .. why .. ")") or ""))
+  end
+  return {turrets = wanted, units = units, have = have}
 end
 local function plan_emplacement(rec, target, args)
   local e = rec.entity
@@ -206,6 +289,7 @@ local function plan_emplacement(rec, target, args)
       " tiles, automatic " .. math.floor(auto) .. ") of it, outside the reach of the worms and nests there. Clear them another way or aim elsewhere")
   end
   at = {x = math.floor(at.x) + 0.5, y = math.floor(at.y) + 0.5}
+  local hold = hold_check(rec, at, target, args, total)
   local needed = shells_needed(rec, target, shell, proto.name)
   -- (One trip: the turret and the shells together; what the pack has no room for stays where it is, and the pack has to hold the turret.)
   local main = e.get_main_inventory()
@@ -221,12 +305,14 @@ local function plan_emplacement(rec, target, args)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty",
     describe = "setting up artillery at " .. serpent.line(util.pos(at)) .. " to fire at " .. serpent.line(util.pos(target))})
   rec.job.then_fire = {x = target.x, y = target.y, count = args.count, volley = true, item = shell, manual = manual_needed,
-    at = at, turret = proto.name}
+    at = at, turret = proto.name, hold = hold, force = args.force}
   return {started = "taking " .. turret_item .. " and " .. carry .. " " .. shell .. " in one trip, placing the gun at " .. serpent.line(util.pos(at)) ..
     " and firing at " .. serpent.line(util.pos(target)),
     placed_at = util.pos(at), distance_to_target = math.floor(distance), range = {auto = math.floor(auto), manual = math.floor(manual)},
     mode = manual_needed and "manual" or "auto", at_base = at_base or nil, shells_carried = carry, shells_estimated_needed = needed,
-    note = "job_done says what was destroyed. Hitting nests sends biters to the gun and to me: fortify around the gun if you want it held (I don't build it unasked)."}
+    hold = hold and ("turrets go up round the gun first (" .. hold.turrets .. " for the " .. hold.units .. " units the nests can send), then I stay to hold it") or
+      (args.hold == false and "not held (hold false)" or nil),
+    note = "job_done says what was destroyed and how the hold went. Hitting nests sends their units to the gun and to me."}
 end
 
 -- The volley: a flare every VOLLEY_GAP ticks at the next nest or worm still standing round the target, the guns topped up from the
@@ -248,11 +334,23 @@ local function guns_in_reach(e, target)
 end
 jobs.kinds.volley = {
   start = function(rec, args)
-    return {target = args.target, item = args.item, manual = args.manual, since = game.tick, next_flare = 0, flares = 0,
-      describe = "firing artillery at " .. serpent.line(util.pos(args.target))}
+    return {target = args.target, item = args.item, manual = args.manual, since = game.tick, next_flare = 0, flares = 0, hold = args.hold, at = args.at,
+      held = args.held, describe = "firing artillery at " .. serpent.line(util.pos(args.target))}
   end,
   tick = function(rec, job)
     local e = rec.entity
+    -- After the last flare: staying to hold the gun, looked at once a second.
+    if job.holding then
+      if game.tick % 60 ~= 0 then return nil end
+      local h = job.holding
+      if #e.surface.find_enemy_units(job.at, 60, e.force) > 0 then h.quiet_from, h.seen = game.tick, (h.seen or 0) + 1 end
+      local quiet = game.tick >= h.quiet_from + QUIET_TICKS
+      if not (quiet or game.tick - h.since >= HOLD_TICKS) then return nil end
+      local r = h.report
+      r.hold = {held_for_seconds = math.floor((game.tick - h.since) / 60), counterattack = (h.seen or 0) > 0 and "it came and was met" or "none came",
+        ended = quiet and "no enemy near the gun for 15 s" or "time limit (5 minutes)", turrets_loaded_round_it = loaded_turrets_near(e, job.at)}
+      return r
+    end
     if game.tick < job.next_flare then return nil end
     local guns = guns_in_reach(e, job.target)
     if #guns == 0 then util.fail("The artillery that reached " .. serpent.line(util.pos(job.target)) .. " is gone") end
@@ -262,14 +360,24 @@ jobs.kinds.volley = {
       local shells = 0
       for _, g in ipairs(guns) do shells = shells + ammo_count(g) end
       return {flares = job.flares, targets_left = #left, shells_in_the_guns = shells, shells_in_my_pack = job.item and e.get_item_count(job.item) or nil,
-        ended = why, note = #left > 0 and "Some nests or worms still stand; ask again for more shells or another way." or "Everything round the target is destroyed."}
+        ended = why, held = job.held, note = #left > 0 and "Some nests or worms still stand; ask again for more shells or another way." or "Everything round the target is destroyed."}
     end
-    if #left == 0 then return report("everything round the target is destroyed") end
-    if game.tick - job.since > VOLLEY_TICKS then return report("time ran out") end
+    -- (With the gun to hold, the job goes on after the last flare: `done` instead of ending.)
+    local function done(why)
+      local r = report(why)
+      if job.hold and job.at then
+        job.holding = {since = game.tick, quiet_from = game.tick, report = r}
+        job.describe = "holding the artillery at " .. serpent.line(util.pos(job.at))
+        return nil
+      end
+      return r
+    end
+    if #left == 0 then return done("everything round the target is destroyed") end
+    if game.tick - job.since > VOLLEY_TICKS then return done("time ran out") end
     if job.item then top_up(rec, guns, job.item, 1e9) end
     local loaded = 0
     for _, g in ipairs(guns) do loaded = loaded + ammo_count(g) end
-    if loaded == 0 then return report("the shells ran out") end
+    if loaded == 0 then return done("the shells ran out") end
     job.aim = (job.aim or 0) % #left + 1
     local ok, result = pcall(M.artillery, rec, {mode = "fire", x = left[job.aim].position.x, y = left[job.aim].position.y})
     if not ok then util.fail(type(result) == "table" and result.message or tostring(result)) end
@@ -287,7 +395,27 @@ function M.start_volley(rec, fire, job)
       (first and (": " .. tostring(first.action) .. " failed: " .. tostring(first.why):sub(1, 200)) or "")})
     return
   end
-  jobs.start(rec, "volley", {target = {x = fire.x, y = fire.y}, item = fire.item, manual = fire.manual})
+  local at = fire.at or guns[1].position
+  -- The turrets first (fortify), then this again from its finish with `fire.held` set.
+  if fire.hold and not fire.hold_started then
+    fire.hold_started = true
+    local ok, res = pcall(M.fortify, rec, {x = at.x, y = at.y, turrets = fire.hold.turrets, walls = false})
+    if ok then
+      rec.job.then_fire = fire
+      return
+    end
+    local why = tostring(type(res) == "table" and res.message or res)
+    if not why:find("already within", 1, true) then fire.held = {not_built = why:sub(1, 200)} end
+  end
+  -- Held by nothing and not forced: not fired, said so.
+  if fire.hold and fire.held and (fire.held.not_built or (fire.held.turrets_loaded or 0) == 0) and not fire.force then
+    util.emit(rec.id, "job_failed", {job = "firing artillery at " .. serpent.line(util.pos(fire)),
+      reason = "Not fired: no turret could be put up round the gun (" .. tostring(fire.held.not_built or "none loaded") .. "). The gun stands at " ..
+        serpent.line(util.pos(at)) .. "; give me turrets and ammo, or call defense artillery with force true."})
+    return
+  end
+  jobs.start(rec, "volley", {target = {x = fire.x, y = fire.y}, item = fire.item, manual = fire.manual, hold = fire.hold ~= nil and fire.held ~= nil or nil,
+    at = {x = at.x, y = at.y}, held = fire.held})
 end
 function M.artillery(rec, args)
   local e = rec.entity
@@ -370,6 +498,23 @@ function M.artillery(rec, args)
       local d = util.distance(a.position, target)
       if d <= manual and ammo_count(a) > 0 then reaching = reaching + 1
       elseif ammo_count(a) > 0 then loaded_far = math.min(loaded_far or d, d) end
+    end
+    -- Guns that reach and will draw an attack: turrets round them first (fortify's code), the volley after, the engineer holding (hold false: not).
+    if args.from_tool and reaching > 0 and args.hold ~= false then
+      local gun
+      for _, a in ipairs(guns_in_reach(e, target)) do if ammo_count(a) > 0 then gun = a break end end
+      local chests, total = holdings(rec)
+      local hold = gun and hold_check(rec, gun.position, target, args, total)
+      if hold then
+        local fire = {x = target.x, y = target.y, count = args.count, volley = true, manual = args.mode == "manual" or util.distance(gun.position, target) > ranges(gun),
+          item = shell_choice(rec, arms.turret_categories(gun), total), at = {x = gun.position.x, y = gun.position.y}, hold = hold, force = args.force}
+        M.start_volley(rec, fire, nil)
+        out.started = "turrets go up round the gun at " .. serpent.line(util.pos(gun.position)) .. " first (" .. hold.turrets .. " for the " .. hold.units ..
+          " units the nests can send), then it fires, and I stay to hold it"
+        out.hold = hold
+        out.note = "job_done says what was destroyed and how the hold went."
+        return out
+      end
     end
     -- Guns that reach but hold fewer shells than the fire needs are topped up first (once: the finish of that job fires without `from_tool`).
     local loading, why

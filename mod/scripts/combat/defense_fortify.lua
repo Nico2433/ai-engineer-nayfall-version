@@ -15,7 +15,7 @@ local AMMO_START = defense_ammo.AMMO_START
 local RADIUS_MAX = defense_ammo.RADIUS_MAX
 local RING_SLACK = defense_ammo.RING_SLACK
 local SPACE_FOR_SPLASH = defense_ammo.SPACE_FOR_SPLASH
-local TURRET_MAX = defense_ammo.TURRET_MAX
+local TURRET_CAP, ENEMIES_PER_TURRET = 16, 12 -- (the most it asks for, and how many expected enemies one turret answers)
 local WALL_GAP = defense_ammo.WALL_GAP
 local WALL_MAX = defense_ammo.WALL_MAX
 local ammo_count = defense_ammo.ammo_count
@@ -111,7 +111,7 @@ function M.fortify(rec, args)
   local e = rec.entity
   local center = {x = args.x, y = args.y}
   local radius = math.floor(math.min(math.max(args.radius or args.default_radius or 8, 3), RADIUS_MAX))
-  local want = math.floor(math.min(math.max(args.turrets or 4, 1), TURRET_MAX))
+  local want = math.floor(math.min(math.max(args.turrets or 4, 1), TURRET_CAP))
   local main = e.get_main_inventory()
   -- What is held, and what the kit chests (and the ones the owner pointed at) hold: the turrets and their ammo are taken from them first
   -- when the pack lacks them, so none stands empty (`take` steps ahead of the places).
@@ -139,6 +139,16 @@ function M.fortify(rec, args)
   -- (The attack that sent it here: that many enemies are to be shot, however few are in sight now.)
   local last = rec.defense and rec.defense.last
   local wave = last and game.tick - last.tick < 10 * 3600 and last.attackers or nil
+  -- Not asked for a number: as many as the enemies expected call for (the ones in sight, or the attack that sent it here), not the default
+  -- four (of which the ones already standing take their share: three new ones against two hundred attackers was this).
+  if args.turrets == nil then
+    local seen = 0
+    for _, en in ipairs(enemies) do seen = seen + (en.weight or 1) end
+    local expected = math.max(wave or 0, seen)
+    want = math.floor(math.min(math.max(math.ceil(expected / ENEMIES_PER_TURRET), want), TURRET_CAP))
+  end
+  -- (A ring that takes that many: about three tiles of it for each.)
+  if args.radius == nil and want > 8 then radius = math.min(math.max(radius, math.ceil(want * 3 / (2 * math.pi))), RADIUS_MAX) end
   local shape_name, shape_why, square_half = layout.choose(e.surface, e.force, center, radius, theta, args.layout, RADIUS_MAX)
   if shape_name == "square" and square_half and args.radius == nil then radius = square_half end
   local shape = layout.shape(shape_name, center, theta, radius)
@@ -514,6 +524,14 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   local d = rec.defense or {}
   rec.defense = d
   if job.defense == "arm" then d.arm_done = game.tick end
+  -- The turrets round a gun are up (or were not): the volley it waited for starts, with how the hold went.
+  if job.defense == "fortify" and job.then_fire then
+    local fire = job.then_fire
+    local r = ok and jobs.defense_result(rec, job) or {}
+    fire.held = {turrets_loaded = r.turrets_loaded or 0, ammo_put_in = r.ammo_put_in, skipped = r.skipped_total, not_built = (not ok) and "the fortify job failed" or nil}
+    M.start_volley(rec, fire, job)
+    return true
+  end
   if job.defense == "arty" then
     local n = 0
     for _, a in ipairs(M.artillery_of(rec.entity)) do n = n + ammo_count(a) end
