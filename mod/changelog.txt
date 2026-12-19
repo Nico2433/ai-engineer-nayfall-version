@@ -1,4 +1,18 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.80
+Date: 19. 12. 2026
+  Changes:
+    - Travel: the engineer rides a rocket up to its ship and drops to other planets with the same limits as a player (armor and guns only; its pack stays in your chests).
+    - Travel: it remembers which ship is its own, can send it somewhere and puts its schedule back; its home, plans and memory are kept per planet.
+    - Blueprints: builds one it holds, finds in its chests, or that is in the game's shared library or the library of whoever asks.
+    - Multiplayer: anyone allowed to talk to an engineer can also set its chests, vehicles, places, ship and standing orders; the owner is told, and taking the permission away stops their orders.
+    - Several chests per role (kit, ammo, building, storage), all of them used.
+    - Any vehicle a player can drive remotely comes when called, not only spidertrons.
+    - Clear: attacks on foot when it can win, and says why when it can't.
+    - Frozen planets: knows what would freeze and where heat reaches (Aquilo and modded planets).
+    - Local models: long conversations are summarized instead of forgotten; OpenCode gets the right context limit.
+    - Fixed: labs that run on heat or fuel no longer "need power".
+---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026
   Changes:
