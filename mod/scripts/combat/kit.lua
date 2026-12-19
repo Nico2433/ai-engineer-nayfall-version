@@ -22,6 +22,7 @@ require("scripts.combat.storm")
 require("scripts.crew.memory")
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
+local kit_fetch = require("scripts.combat.kit_fetch")
 local kit_stock = require("scripts.combat.kit_stock")
 
 defense.kit = M
