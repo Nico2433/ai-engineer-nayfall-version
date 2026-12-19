@@ -97,7 +97,7 @@ async fn ship_state(server: &Server) -> R<Value> {
     server
         .lua_json(
             "local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Flyer' then p=x end end local names={} for k,v in pairs(defines.space_platform_state) do names[v]=k end \
-             rcon.print(helpers.table_to_json({state=names[p.state], at=p.space_location and p.space_location.name or '', conn=p.space_connection and p.space_connection.name or '', tick=game.tick}))",
+             rcon.print(helpers.table_to_json({state=names[p.state], at=p.space_location and p.space_location.name or '', conn=p.space_connection and p.space_connection.name or '', way=p.distance or 0, tick=game.tick}))",
         )
         .await
 }
@@ -513,7 +513,11 @@ async fn body(server: &Server) -> R<()> {
             100.0,
             async || {
                 let s = ship_state(server).await?;
-                Ok((s["conn"] == json!("nauvis-vulcanus")).then_some(()))
+                // (Well on its way: sent back to Nauvis while still beside it, it is there at once and the engineer is in its pod before the
+                // trip is cancelled.)
+                Ok((s["conn"] == json!("nauvis-vulcanus")
+                    && s["way"].as_f64().is_some_and(|w| w > 0.1))
+                .then_some(()))
             },
         )
         .await?;
