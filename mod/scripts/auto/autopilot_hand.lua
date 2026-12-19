@@ -311,7 +311,7 @@ function P.hand_spot(rec, name)
       end
       if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
           and can_place(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
-        if not cold or cells.stays_warm(e.surface, name, p, 0) then return p end
+        if not cold or M.site.stays_warm(e.surface, name, p, 0) then return p end
         first = first or p
       end
     end
@@ -329,11 +329,15 @@ function P.burner_lab(rec, w, name)
   local proto = prototypes.entity[name]
   local item = proto.items_to_place_this and proto.items_to_place_this[1]
   if not item then return nil, name .. " can't be placed", true end
-  local fuel_item = goals.fuel_item(e.surface, e.force)
-  if not M.reach.burns(proto.burner_prototype, fuel_item) then
-    fuel_item = M.reach.fuel_for(proto, e.surface, e.force, M.search_center(rec))
+  -- (Only a burner lab needs fuel; a heat or void one is warmed or needs nothing: its spot is what matters, hand_spot.)
+  local fuel_item
+  if util.energy_kind(proto) == "burner" then
+    fuel_item = goals.fuel_item(e.surface, e.force)
+    if not M.reach.burns(proto.burner_prototype, fuel_item) then
+      fuel_item = M.reach.fuel_for(proto, e.surface, e.force, M.search_center(rec))
+    end
+    if not fuel_item then return nil, name .. " needs fuel; none obtainable here", true end
   end
-  if not fuel_item then return nil, name .. " needs fuel; none obtainable here", true end
   -- (A lab standing on the spot counts only when it's the engineer's own: someone else's is left alone.)
   local spot = s.burner_lab
   local there = spot and spot.name == name and e.surface.find_entities_filtered{name = name, position = {spot.x, spot.y}, radius = 0.5}[1]
@@ -344,9 +348,9 @@ function P.burner_lab(rec, w, name)
     spot = {x = p.x, y = p.y, name = name}
     s.burner_lab = spot
   end
-  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, {{fuel_item, 5}}, "lab")
+  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, fuel_item and {{fuel_item, 5}} or nil, "lab")
   if not steps then return action, waiting end
-  steps[#steps + 1] = {action = "insert", item = fuel_item, count = 5, x = spot.x, y = spot.y}
+  if fuel_item then steps[#steps + 1] = {action = "insert", item = fuel_item, count = 5, x = spot.x, y = spot.y} end
   return {kind = "steps", describe = "building a " .. name .. " near home", args = {steps = steps}}
 end
 H.burner_lab = M.burner_lab

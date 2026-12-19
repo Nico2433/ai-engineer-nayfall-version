@@ -9,10 +9,12 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
 
+mod keepbusy;
 mod lava;
 mod science;
 mod tower;
 
+pub(crate) use keepbusy::*;
 pub(crate) use lava::*;
 pub(crate) use science::*;
 pub(crate) use tower::*;

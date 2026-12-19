@@ -299,8 +299,7 @@ local kind_place = {
     local range = placed.type == "artillery-turret" and M.range_note and M.range_note(placed)
     if range then note = (note and (note .. ". ") or "") .. range end
     -- Where machines freeze (Obsidiax): said when no heat source reaches it.
-    if site.needs_heat(e.surface, placed.prototype) and
-        not site.warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then
+    if not site.stays_warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then
       note = (note and (note .. ". ") or "") .. "It needs heat here and no heat source reaches it, so it will freeze" ..
         site.heat_help(e.surface, placed.position) .. ". An ordinary furnace or boiler doesn't heat nearby buildings" ..
         (#site.heaters() == 0 and "; build a heat source such as a heating tower" or "")
