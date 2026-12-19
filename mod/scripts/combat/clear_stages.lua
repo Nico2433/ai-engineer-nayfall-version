@@ -18,6 +18,7 @@ local reach_of = clear_scan.reach_of
 local away = clear_walk.away
 local finish = clear_walk.finish
 local ground = clear_walk.ground
+local safe_spot = clear_walk.safe_spot
 local move = clear_walk.move
 local next_stage = clear_walk.next_stage
 local place = clear_walk.place
@@ -133,6 +134,8 @@ local function hurt(rec, job)
   local e = rec.entity
   if e.health >= e.max_health * 0.35 then return false end
   job.flee_why = "I was getting badly hurt going in: better armor, artillery or a tank"
+  -- (A hunt of loose units has no safe spot of a nest group's: one is found away from the hostiles near.)
+  job.safe = job.safe or safe_spot(rec, job)
   next_stage(job, "flee")
   return true
 end

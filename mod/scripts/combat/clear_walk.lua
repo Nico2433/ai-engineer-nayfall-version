@@ -1,6 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -145,11 +146,13 @@ local function detour_via(rec, job, to, dashing)
 end
 M.detour_via = detour_via
 local DETOURS = 6
-local walk_raw
+local walk_raw, safe_spot
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
 -- when there is no way round.
 local function walk(rec, job, to, check, dashing, radius, loose)
+  -- (A walk to a spot the job never set - the safe one of a hunt - goes to one found now, kept for the job.)
+  if not to then to = safe_spot(rec, job); job.safe = job.safe or to end
   local d = job.detour
   if d and util.distance(d.to, to) > 2 then d, job.detour = nil, nil end
   if d then
@@ -201,6 +204,27 @@ local function away(from, toward, distance)
   local len = math.sqrt(x * x + y * y)
   if len < 0.1 then x, y, len = -1, 0, 1 end
   return {x = from.x + x / len * distance, y = from.y + y / len * distance}
+end
+-- A spot to fall back to when the job has none (a hunt of loose units has no nest group to take a side of): 40 tiles from the middle of the
+-- hostiles near, away from them; bent toward home when the way home also leads away from them (never toward them: they would follow it
+-- to the chests). Where `ground` finds room to stand.
+function safe_spot(rec, job)
+  local e = rec.entity
+  local cx, cy, n = 0, 0, 0
+  for _, u in ipairs(defense.hostile_near(e, 60)) do
+    if u.type ~= "unit-spawner" and u.type ~= "turret" then cx, cy, n = cx + u.position.x, cy + u.position.y, n + 1 end
+  end
+  local from = n > 0 and {x = cx / n, y = cy / n} or e.position
+  local dir = away(from, e.position, 1)
+  local ux, uy = dir.x - from.x, dir.y - from.y
+  local home = locate.home(rec)
+  if home then
+    local hx, hy = home.x - e.position.x, home.y - e.position.y
+    local hl = math.sqrt(hx * hx + hy * hy)
+    if hl > 1 and (hx * ux + hy * uy) / hl > 0.3 then ux, uy = ux + hx / hl, uy + hy / hl end
+  end
+  local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
+  return ground(e, {x = e.position.x + ux / len * 40, y = e.position.y + uy / len * 40})
 end
 local function place(rec, job, plan)
   local e = rec.entity
@@ -277,4 +301,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {HUNT_RADIUS = HUNT_RADIUS, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}
+return {HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}

@@ -129,6 +129,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-hoard") {
         c79_hoard(server, &mut feed).await?;
     }
+    if sub("c79-hunt") {
+        c79_hunt(server, &mut feed).await?;
+    }
     Ok(())
 }
 
@@ -1174,6 +1177,42 @@ async fn c79_hoard(server: &Server, feed: &mut Feed) -> R<()> {
         "defense/c79-hoard",
         gift["atomic-bomb"]["pack"].as_i64().unwrap_or(0) == 40,
         "gear a standing order names stays with it: {gift}"
+    );
+    Ok(())
+}
+
+/// Item 15: a hunt of loose enemy units (no nest, so no safe spot of a nest group's) in which the engineer gets badly hurt falls back to a
+/// spot of its own and ends saying so, with no Lua error ("attempt to index local 'to'").
+async fn c79_hunt(server: &Server, feed: &mut Feed) -> R<()> {
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() e.teleport({{0,0}}) \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=40}} \
+             for i=1,4 do local b=s.create_entity{{name='small-biter',position={{30+i,i}},force='enemy'}} b.disabled_by_script=true end rcon.print(1)"
+        ))
+        .await?;
+    let before = feed.count("job_failed") + feed.count("job_done");
+    let started = tool(feed, "clear", json!({"x": 30.0, "y": 0.0, "radius": 30})).await;
+    println!("c79 hunt: {started:?}");
+    server
+        .mod_lua(&format!(
+            "local e={E} e.health=e.max_health*0.2 rcon.print(1)"
+        ))
+        .await?;
+    feed.until(server, "the hunt ending", 240.0, |f| {
+        f.count("job_failed") + f.count("job_done") > before
+    })
+    .await?;
+    let failed = feed.of("job_failed").last().map(|e| e["data"].to_string());
+    let ended = failed
+        .or_else(|| feed.of("job_done").last().map(|e| e["data"].to_string()))
+        .unwrap_or_default();
+    println!("c79 hunt, ended: {ended}");
+    check!(
+        "defense/c79-hunt",
+        ended.contains("badly hurt") && !ended.contains("scripts/"),
+        "a hunt that gets badly hurt falls back to a spot of its own and says so, with no Lua error: {ended}"
     );
     Ok(())
 }
