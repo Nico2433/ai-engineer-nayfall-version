@@ -64,7 +64,7 @@ Known gaps from the upstream docs worth considering:
 Chosen by the owner for 0.2.80 (2026-12-19):
 
 - Conversation auto-compaction: repeated world snapshots dropped, older turns kept as a factual summary (branch `compact`).
-- Build from a blueprint item the engineer holds or is given (`LuaItemCommon.build_blueprint` places the ghosts, `build_ghosts` builds them).
+- Build from a blueprint item the engineer holds or is given (`LuaItemCommon.build_blueprint` places the ghosts, `build_ghosts` builds them), and by name from the game's blueprint library (`LuaPlayer.blueprints`, `LuaGameScript.blueprints`: `LuaRecord`), books included; only the libraries of the owner and players allowed to use the engineer.
 - Several kit chests per engineer, all used when arming and storing.
 - Drive cars and tanks remotely, as a player does from the map (prototype `allow_remote_driving`; `riding_state` can be set on the car itself).
 - Attack on foot judged by the estimate instead of refusing every worm above the smallest.
