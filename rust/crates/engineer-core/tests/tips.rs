@@ -38,11 +38,19 @@ fn no_tips_errors_and_a_wrong_count() {
             .unwrap_err()
             .contains("1 texts for 2 tips")
     );
-    assert!(
-        parse_tips("Unknown command \"aie\".")
-            .unwrap_err()
-            .contains("isn't enabled")
-    );
+    // Factorio's own words for a command it doesn't have, in some of its languages (data/core/locale, `unknown-command`).
+    for unknown in [
+        "Unknown command \"aie\".",
+        "Comando \"aie\" desconocido. Escribe /h o /help para obtener ayuda sobre comandos.",
+        "「aie」是未知指令。輸入 /h 或 /help 可查看指令的更多說明。",
+        "Nežinoma komanda – „aie“. Rašykite – „/h“ ar „/help“",
+        "\"aie\"は未知のコマンドです。 /h または /help でコマンドを確認してください。",
+    ] {
+        let e = parse_tips(unknown).unwrap_err();
+        assert!(e.contains("mod isn't loaded"), "{unknown}: {e}");
+    }
+    let other = parse_tips("something else").unwrap_err();
+    assert!(other.contains("Unexpected reply"), "{other}");
 }
 
 #[test]

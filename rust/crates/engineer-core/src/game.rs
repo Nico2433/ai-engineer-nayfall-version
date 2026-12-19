@@ -9,6 +9,25 @@ use crate::wire;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
+/// What the app says when the game answers but has no `/aie` command.
+pub const NO_MOD: &str = "the AI Engineer mod isn't loaded in this game. Install it (Settings > Factorio mod), enable \"AI Engineer (Nayfall version)\" in Factorio's Mods list, restart Factorio and load the save again";
+
+/// Why a reply isn't the mod's JSON. Factorio answers an unknown command in the game's language ("Comando \"aie\" desconocido..."), always
+/// naming the command and never as JSON, which the mod's replies always are.
+pub fn bad_reply(text: &str) -> String {
+    let named = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w == "aie");
+    if named && !text.trim_start().starts_with('{') {
+        NO_MOD.to_string()
+    } else {
+        format!(
+            "Unexpected reply from Factorio: {}",
+            wire::slice(text, 0, Some(200))
+        )
+    }
+}
+
 /// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/net/bridge.lua.
 pub const PROTOCOL: i64 = 8;
 
@@ -356,16 +375,7 @@ impl RconGame {
         scope: Option<&std::cell::Cell<bool>>,
     ) -> Result<Value, String> {
         let text = self.raw(op, payload, scope).await?;
-        wire::parse(&text).map_err(|_| {
-            if text.contains("Unknown command") {
-                "The AI Engineer mod isn't enabled in this game".to_string()
-            } else {
-                format!(
-                    "Unexpected reply from Factorio: {}",
-                    wire::slice(&text, 0, Some(200))
-                )
-            }
-        })
+        wire::parse(&text).map_err(|_| bad_reply(&text))
     }
 
     /// An app-scope call (with the pairing generation when one is held).

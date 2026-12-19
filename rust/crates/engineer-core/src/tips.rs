@@ -44,16 +44,7 @@ fn img_name(value: &str) -> String {
 pub fn parse_tips(reply: &str) -> Result<Vec<Tip>, String> {
     let cut = reply.find('\n');
     let head = &reply[..cut.unwrap_or(reply.len())];
-    let header: Value = wire::parse(head).map_err(|_| {
-        if reply.contains("Unknown command") {
-            "The AI Engineer mod isn't enabled in this game".to_string()
-        } else {
-            format!(
-                "Unexpected reply from Factorio: {}",
-                wire::slice(reply, 0, Some(200))
-            )
-        }
-    })?;
+    let header: Value = wire::parse(head).map_err(|_| crate::game::bad_reply(reply))?;
     if header["ok"] != Value::Bool(true) {
         let e = header["error"]
             .as_str()

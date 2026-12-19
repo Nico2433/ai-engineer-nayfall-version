@@ -83,16 +83,7 @@ impl Game {
             ))
             .await
             .map_err(|e| e.0)?;
-        engineer_core::wire::parse(&text).map_err(|_| {
-            if text.contains("Unknown command") {
-                "The AI Engineer mod isn't enabled in this game".to_string()
-            } else {
-                format!(
-                    "Unexpected reply from Factorio: {}",
-                    text.chars().take(200).collect::<String>()
-                )
-            }
-        })
+        engineer_core::wire::parse(&text).map_err(|_| engineer_core::game::bad_reply(&text))
     }
 
     async fn scoped(&self, op: &str, payload: &Map<String, Value>) -> R<Map<String, Value>> {

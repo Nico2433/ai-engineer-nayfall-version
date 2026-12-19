@@ -252,8 +252,8 @@ impl Shell {
     }
 }
 
-/// Connects to the game's RCON, waiting for it to open. Err: the password was rejected (nothing to wait for).
-async fn connect(config: &Config) -> Result<Rcon, String> {
+/// Connects to the game's RCON, waiting for it to open (`quiet`: trying again a game that has no mod, already said). Err: the password was rejected (nothing to wait for).
+async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
     let r = config.rcon.as_ref().expect("settings have RCON");
     let mut warned = false;
     let mut told_stale = false;
@@ -266,7 +266,9 @@ async fn connect(config: &Config) -> Result<Rcon, String> {
         ));
         match rcon.connect().await {
             Ok(()) => {
-                log(&format!("Connected to Factorio at {}:{}", r.host, r.port));
+                if !quiet {
+                    log(&format!("Connected to Factorio at {}:{}", r.host, r.port));
+                }
                 emit(Event::Connected {
                     host: r.host.clone(),
                     port: r.port,
@@ -430,8 +432,10 @@ pub async fn run_until_fatal(
             }
         });
     }
+    // (A game without the mod answers at once, every time: said once, then asked quietly until it has it or something else happens.)
+    let mut no_mod = false;
     loop {
-        let rcon = match connect(&shell.config).await {
+        let rcon = match connect(&shell.config, no_mod).await {
             Ok(r) => r,
             Err(fatal) => return fatal,
         };
@@ -445,9 +449,15 @@ pub async fn run_until_fatal(
                 emit(Event::Unpaired);
             }
             Err(Ended::Lost(e)) => {
-                log(&format!("Lost the game connection: {e}"));
+                let again = no_mod;
+                no_mod = e.contains(engineer_core::game::NO_MOD);
+                if no_mod && !again {
+                    log(&format!("Connected, but {e}."));
+                } else if !no_mod {
+                    log(&format!("Lost the game connection: {e}"));
+                }
                 emit(Event::Disconnected(e));
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::time::sleep(Duration::from_secs(if no_mod { 5 } else { 2 })).await;
             }
         }
     }

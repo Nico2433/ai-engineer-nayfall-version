@@ -276,7 +276,11 @@ impl ViewState {
                 self.pairing_code = None;
                 self.error = Some(Banner {
                     time: now.into(),
-                    text: format!("Lost the game connection: {why}. Trying again."),
+                    text: if why.contains(engineer_core::game::NO_MOD) {
+                        format!("Connected to Factorio, but {why}.")
+                    } else {
+                        format!("Lost the game connection: {why}. Trying again.")
+                    },
                 });
             }
             Event::PairingCode(code) => self.pairing_code = Some(code.clone()),
