@@ -71,7 +71,8 @@ end
 -- "Store what you don't need": everything in the pack that is combat gear it doesn't use now - spare guns, armor and grid equipment,
 -- ammo no gun or turret it holds fires, capsules but the best kind, a remote with no equipment for it - goes into a chest in one job:
 -- the owner's storage chest, else the chests at a ping (nearest), else the nearest container of its own. What is equipped, the kit's
--- stock (turrets, repair packs, healing, robots, walls, the best capsule, ammo its guns and turrets fire) and every item that is no
+-- stock (turrets, repair packs, healing, robots, walls, the best capsule, the best ammo its guns and turrets fire - the weaker kinds of
+-- the same category go, whoever put them there: the owner's hand gives no exception) and every item that is no
 -- combat gear (materials goals and building need) stay. Said: what went where.
 -- The gear in the pack the plan doesn't keep: guns, armor and grid equipment, ammo nothing it holds fires, remotes with no equipment for
 -- them, capsules but the best kind. {item, count} each. What is equipped, the kit's stock and the materials aren't in it.
@@ -89,6 +90,25 @@ function M.surplus(rec)
     local okp, ap = pcall(function() return placed and placed.attack_parameters end)
     if placed and okp and ap and ap.ammo_categories then for c in pairs(arms.categories(ap)) do fired[c] = true end end
   end
+  -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, and the best for each turret held (arms.pick, the
+  -- one choice): the rest of a kind a gun or turret fires - the weaker magazines left from before - goes back too.
+  local keep_ammo = {}
+  do
+    local slots = e.get_inventory(defines.inventory.character_ammo)
+    for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
+    local r = roles(e)
+    for _, key in ipairs({"general", "area", "priority", "backup"}) do
+      if r[key] and r[key].ammo then keep_ammo[r[key].ammo] = true end
+    end
+    for _, s in ipairs(main.get_contents()) do
+      local placed = prototypes.item[s.name].place_result
+      local okp, ap = pcall(function() return placed and placed.attack_parameters end)
+      if placed and okp and ap and ap.ammo_categories and placed.type == "ammo-turret" then
+        local best = arms.pick{holder = e, cats = arms.categories(ap), force = e.force, ap = ap, turret = placed.name, enemies = {}, e = e, at = e.position}
+        if best then keep_ammo[best] = true end
+      end
+    end
+  end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local grid = armor.valid_for_read and armor.grid
   local best_capsule, best_score = nil, -1
@@ -103,7 +123,7 @@ function M.surplus(rec)
     elseif it.place_as_equipment_result then drop = true
     elseif it.type == "ammo" then
       local okc, cat = pcall(function() return it.ammo_category and it.ammo_category.name end)
-      drop = not (okc and cat and fired[cat])
+      drop = not (okc and cat and fired[cat] and keep_ammo[s.name])
     elseif it.type == "capsule" then
       local okc, ca = pcall(function() return it.capsule_action end)
       if okc and ca and ca.type == "equipment-remote" then
@@ -203,6 +223,12 @@ local function chests_near(rec)
   for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do add(c) end
   return out
 end
+M.chests_near = chests_near
+-- The chests remembered as the kit chest (the whole group), for the turret upkeep to take ammo from when the pack is short.
+function M.kit_chests(rec)
+  local mem = memory_of()
+  return mem and mem.chests(rec, "kit") or {}
+end
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).
 -- `more`: {turrets, turret_ammo} a job wants beyond the standing stock (`clear`).
@@ -223,12 +249,6 @@ function M.fetch_plan(rec, more)
   -- (What fits in the pack: its empty slots, less a few kept free, each item taking the slots its count needs; the first things asked for
   -- - armor, grid, guns - get the room, a long list of supplies for a job gets what is left.)
   local free = 0
-M.chests_near = chests_near
--- The chests remembered as the kit chest (the whole group), for the turret upkeep to take ammo from when the pack is short.
-function M.kit_chests(rec)
-  local mem = memory_of()
-  return mem and mem.chests(rec, "kit") or {}
-end
   for i = 1, #main do if not main[i].valid_for_read then free = free + 1 end end
   local slots_left, slots_of = math.max(free - 4, 0), {}
   local function need(name, count)
@@ -461,6 +481,11 @@ local function inventory(rec, e)
     for _, q in ipairs(armor.grid.equipment) do if q.type == "roboport-equipment" then worn_port = true end end
   end
   k.worn_roboport = worn_port
+  if worn_port then
+    local limit = 0
+    for _, q in ipairs(armor.grid.equipment) do if q.type == "roboport-equipment" then limit = limit + robot_limit(q.prototype) end end
+    k.robots.want = math.max(t.robots, math.min(limit, ROBOTS_MAX))
+  end
   if worn_port then k.roboport.have = 1 end
   if not worn_port and k.roboport.have == 0 then k.robots.want = 0 end
   -- Ammo for the turrets it carries: the best ammo of the turret's category.
@@ -487,11 +512,6 @@ local function inventory(rec, e)
     if prototypes.item[name] then k.leaves[#k.leaves + 1] = {item = name, have = e.get_item_count(name), want = qty} end
   end
   table.sort(k.leaves, function(a, b) return a.item < b.item end)
-  if worn_port then
-    local limit = 0
-    for _, q in ipairs(armor.grid.equipment) do if q.type == "roboport-equipment" then limit = limit + robot_limit(q.prototype) end end
-    k.robots.want = math.max(t.robots, math.min(limit, ROBOTS_MAX))
-  end
   return k
 end
 local function deficits(k)

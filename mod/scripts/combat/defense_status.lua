@@ -63,7 +63,11 @@ end
 function M.arm_up(rec, args)
   local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
   local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
-  if #wants == 0 and #swap == 0 then
+  -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
+  -- it to: still a job, the equip step puts it back.)
+  local spare = #wants == 0 and #swap == 0 and not (rec.starter or rec.held_order) and #M.kit.surplus(rec) > 0
+    and (M.kit.kit_chest(rec) or jobs.allowed_chests(rec, nil, nil, true)[1])
+  if #wants == 0 and #swap == 0 and not spare then
     local result = equip_all(rec, args)
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
     local looked = {}

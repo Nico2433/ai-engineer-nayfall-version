@@ -34,6 +34,21 @@ local function robots_in(inv)
   end
   return n
 end
+-- The construction robots there are for a roboport to charge: the ones in `inv` and the ones its network already has (stationed in the
+-- roboport or flying about: the logistic network of `grid`'s owner), so a roboport that took them all in is not taken for one with
+-- nothing to do.
+local function fleet(grid, inv)
+  local n = robots_in(inv)
+  local ok, owner = pcall(function() return grid.entity_owner end)
+  if ok and owner and owner.valid then
+    local okn, net = pcall(function() return owner.logistic_network end)
+    if okn and net then
+      local okc, c = pcall(function() return net.all_construction_robots end)
+      if okc and type(c) == "number" then n = n + c end
+    end
+  end
+  return n
+end
 -- What a prototype makes (`gen`, W), draws all through a fight (`use`: constant consumers, weapons at their rate of fire, a share of a
 -- shield's recharge) and draws on top of that in bursts (`peak`: the rest of the recharge, the robots it really has to charge), and
 -- how strong it is for its size.
@@ -79,6 +94,10 @@ local function facts(eq, robots)
   elseif kind == "battery" then worth = f.buffer
   elseif kind == "shield" then worth = eq.get_shield()
   elseif kind == "movement" then worth = eq.get_movement_bonus()
+  elseif kind == "roboport" then
+    -- (A roboport is worth the robots it keeps that there are to fill it, over the radius it works in: not the power it draws.)
+    local lp = read(eq, "logistic_parameters") or {}
+    worth = math.min(lp.robot_limit or 0, math.max(robots or 0, 1)) * (1 + (lp.construction_radius or 0) / 50)
   else worth = f.use + f.peak end
   f.worth = worth / (f.w * f.h)
   return f
@@ -94,10 +113,6 @@ local function power_of(grid_equipment, robots)
       gen, use, peak, buffer = gen + f.gen, use + f.use, peak + f.peak, buffer + f.buffer
     end
   end
-  elseif kind == "roboport" then
-    -- (A roboport is worth the robots it keeps that there are to fill it, over the radius it works in: not the power it draws.)
-    local lp = read(eq, "logistic_parameters") or {}
-    worth = math.min(lp.robot_limit or 0, math.max(robots or 0, 1)) * (1 + (lp.construction_radius or 0) / 50)
   return gen, use, peak, buffer
 end
 -- Where each of `items` ({w, h}) goes beside what `taken` already covers, or nil: the biggest first, each at the first free place,
@@ -408,7 +423,8 @@ M.refuel = refuel
 -- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
 -- add, what is in stays put; a vehicle's grid is the owner's). Returns the names added, the ones left out of the grid though held,
 -- and the ones taken out. Items leave the inventory only when they went in.
-local function grid_fill(grid, inv, keep)
+-- `carry`: robots that were in the network of a grid the equipment has just come out of (an armor swap).
+local function grid_fill(grid, inv, keep, carry)
   local fixed, mine, pool = {}, {}, {}
   for _, q in ipairs(grid.equipment) do
     if keep or not KINDS[q.type] then fixed[#fixed + 1] = q
@@ -418,7 +434,13 @@ local function grid_fill(grid, inv, keep)
     end
   end
   for _, s in ipairs(inv.get_contents()) do pool_add(pool, s.name, s.quality, s.count) end
-  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots_in(inv), M.fuel_in(inv),
+  -- (The robots there are: held, in the network, carried over. A roboport already fitted stays while the engineer has any robots at all
+  -- or its fitted roboport had them - it is never taken out because they are all in it.)
+  local robots = math.max(fleet(grid, inv), carry or 0)
+  if robots == 0 then
+    for _, q in ipairs(mine) do if KINDS[q.type] == "roboport" then robots = 1 end end
+  end
+  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots, M.fuel_in(inv),
     function(name) local r = remote_for(name) return r ~= nil and inv.get_item_count(r) > 0 end)
   local before, after = {}, {}
   for _, q in ipairs(mine) do
@@ -534,4 +556,4 @@ end
 ---------------------------------------------------------------------------
 -- arm
 
-return {KINDS = KINDS, fuel_for = fuel_for, grid_fill = grid_fill, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_with_grid = vehicles_with_grid}
+return {KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_with_grid = vehicles_with_grid}

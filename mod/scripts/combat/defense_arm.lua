@@ -25,6 +25,7 @@ local grid_why = defense_equipment.grid_why
 local power_note = defense_equipment.power_note
 local power_of = defense_equipment.power_of
 local robots_in = defense_equipment.robots_in
+local fleet = defense_equipment.fleet
 local vehicles_with_grid = defense_equipment.vehicles_with_grid
 
 -- (The blast guard and the ammo choice are combat/arms.lua's.)
@@ -87,9 +88,10 @@ function M.wear_best(rec)
   local equipped = worn.valid_for_read and worn.grid and #worn.grid.equipment > 0
   if equipped and (grid_cells(best.name) == 0 or main.count_empty_stacks() <= #worn.grid.equipment) then return nil end
   local name = best.name
+  local carried = equipped and fleet(worn.grid, main) or 0
   strip_grid(worn, main)
   if worn.valid_for_read then worn.swap_stack(best) else worn.transfer_stack(best) end
-  if equipped and worn.grid then grid_fill(worn.grid, main) end
+  if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
   local player = locate.owner_player(rec)
   if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
   return name
@@ -267,6 +269,7 @@ function M.arm(rec, args)
 
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]
+  local carried = 0
   local best_armor, best = nil, worn.valid_for_read and armor_value(worn.name, incoming) or -1
   for _, a in ipairs(items_of_type("armor")) do
     local s = armor_value(a, incoming)
@@ -275,7 +278,8 @@ function M.arm(rec, args)
   if best_armor then
     local stack = main.find_item_stack(best_armor)
     if stack then
-      -- (The equipment of the armor coming off goes into the new one's plan.)
+      -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
+      carried = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0
       strip_grid(worn, main)
       if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
     end
@@ -290,7 +294,7 @@ function M.arm(rec, args)
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
   local notes = {}
   if worn.valid_for_read and worn.grid then
-    local fitted, nofit, removed, plan = grid_fill(worn.grid, main)
+    local fitted, nofit, removed, plan = grid_fill(worn.grid, main, nil, carried)
     local why = grid_why(plan)
     grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil,
       taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
