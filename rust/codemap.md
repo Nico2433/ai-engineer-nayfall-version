@@ -75,7 +75,7 @@ The helper app and its developer tooling: a Cargo workspace (`Cargo.toml`, toolc
 | `worker.rs` | The core on its own thread: runs the session, does what the window asks, reports back over a channel. |
 | `wizard.rs`, `openai.rs` | The first-run wizard and the OpenAI-compatible form shared with Model & keys. |
 | `widgets.rs`, `theme.rs`, `icon.rs` | Cards, toggles and buttons with accessibility and focus; the dark theme; the app icon. |
-| `tray.rs` | Tray menu (Show, Start/Stop, Quit): `ksni` on Linux, `tray-icon` on Windows (menu clicks and the icon's double click are read by `Tray::poll`, also while the window is closed: `tray::idle` dispatches the tray's messages). |
+| `tray.rs` | Tray menu (Show, Start/Stop, Quit): `ksni` on Linux, `tray-icon` on Windows (menu clicks and the icon's double click are read by `Tray::poll`, also while the window is closed: `tray::idle` dispatches the tray's messages). Clicks are taken where they arrive (tray handlers) and a waker forces the frame the click needs (`RedrawWindow` UPDATENOW) or arms the Quit watchdog; a minimized window is restored through the OS for a pending command (and gets a frame every 2 s so the worker's updates are read). |
 | `quit.rs` | Quit's bounded end: `DEADLINE` watchdog that ends the process, `STOP_WAIT` for the core to stop turns and kill children. |
 | `fixtures.rs`, `tests.rs` | Synthetic states for scripted captures; the window without a window (every fixture at both sizes, keyboard). |
 
