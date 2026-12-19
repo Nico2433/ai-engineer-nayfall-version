@@ -52,6 +52,7 @@ pub const DEFENSE_LAYERS_GUN: u16 = 34471;
 pub const DEFENSE_SPACING: u16 = 34472;
 pub const MEMORY_2: u16 = 34472;
 pub const DEFENSE_COMBATFIX: u16 = 34473;
+pub const DEFENSE_C79: u16 = 34474;
 pub const DEFENSE_PERF: u16 = 34475;
 pub const DEFENSE_PERFCHART: u16 = 34476;
 pub const DEFENSE_SLOTS: u16 = 34477;

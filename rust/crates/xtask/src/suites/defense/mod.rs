@@ -16,6 +16,7 @@ mod acid;
 mod arm;
 mod arms;
 mod attacks;
+mod c79;
 mod capsules;
 mod clear;
 mod combatfix;
@@ -33,6 +34,7 @@ use acid::*;
 use arm::*;
 use arms::*;
 use attacks::*;
+use c79::*;
 use capsules::*;
 use clear::*;
 use combatfix::*;
@@ -212,6 +214,22 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_COMBATFIX);
             o.fixture_mods = vec![narrow_turret_mod()];
             session.server(o, combatfix).await?;
+        }
+        if [
+            "c79",
+            "c79-robots",
+            "c79-blast",
+            "c79-set",
+            "c79-layout",
+            "c79-ammo",
+            "c79-grid",
+        ]
+        .iter()
+        .any(|c| wanted(c))
+        {
+            let mut o = StartOptions::port(ports::DEFENSE_C79);
+            o.fixture_mods = vec![c79_fixture_mod()];
+            session.server(o, c79).await?;
         }
         if wanted("arms") {
             session
