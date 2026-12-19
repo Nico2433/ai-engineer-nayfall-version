@@ -257,10 +257,11 @@ end
 -- What the hold needs for a gun at `at` firing at `target`: {turrets, units, have} - nil when it is off (hold false), nothing can come
 -- (no spawner to send units) or the gun is already defended. Refuses (util.fail) when too little can be had and `force` isn't set.
 local function hold_check(rec, at, target, args, total)
-  if args.hold == false then return nil end
   local e = rec.entity
   local units = units_sendable(e, target)
-  if units == 0 then return nil end
+  -- (Remembered whatever the hold: a fortification built later is sized by what these nests can send - defense_expect.)
+  if units > 0 then rec.defense = rec.defense or {}; rec.defense.shelled = {x = target.x, y = target.y, tick = game.tick, units = units} end
+  if args.hold == false or units == 0 then return nil end
   local wanted = math.max(HOLD_MIN, math.min(HOLD_MAX, math.ceil(units / PER_TURRET)))
   if loaded_turrets_near(e, at) >= math.ceil(wanted / 2) then return nil end
   local have, why = turrets_to_hold_with(rec, total, at, target)

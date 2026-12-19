@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local M = require("scripts.combat.defense_shared")
+local defense_expect = require("scripts.combat.defense_expect")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local ATTACK_TOLD = defense_ammo.ATTACK_TOLD
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
@@ -43,6 +44,11 @@ function M.note_attack(entity)
       if d.kit_on == nil then d.kit_on = true end
       d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name,
         attackers = #entity.surface.find_enemy_units(entity.position, 40, entity.force)}
+      -- The worst attack, remembered by its count and kinds (what a fortification is sized by, half an hour on: defense_expect).
+      local worst = d.worst
+      if d.last.attackers > 0 and (not worst or d.last.attackers > worst.attackers or game.tick - worst.tick > defense_expect.RECALL_TICKS) then
+        d.worst = {attackers = d.last.attackers, tick = game.tick, kinds = defense_expect.kinds_near(entity.surface, entity.force, entity.position, 40)}
+      end
       if game.tick - (d.told or -ATTACK_TOLD) >= ATTACK_TOLD then
         d.told = game.tick
         local turrets = owned(rec, TURRET_TYPES)
