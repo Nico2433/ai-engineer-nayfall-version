@@ -11,11 +11,20 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local layout = require("scripts.combat.defense_layout")
+local defense_expect = require("scripts.combat.defense_expect")
+local walls = require("scripts.combat.defense_walls")
+local cover = require("scripts.combat.defense_cover")
+local enemies_of = require("scripts.core.enemies")
 local AMMO_START = defense_ammo.AMMO_START
 local RADIUS_MAX = defense_ammo.RADIUS_MAX
 local RING_SLACK = defense_ammo.RING_SLACK
 local SPACE_FOR_SPLASH = defense_ammo.SPACE_FOR_SPLASH
-local TURRET_CAP, ENEMIES_PER_TURRET = 16, 12 -- (the most it asks for, and how many expected enemies one turret answers)
+local TURRET_CAP = 16 -- the most turrets one call asks for
+local MIN_SIZE = 6 -- the smallest shape worth building
+local JOIN_TICKS, JOIN_NEAR = 3600 * 60, 20 -- a fortify within this long and this far of an earlier one joins it
+local SHRINK = {0.8, 0.65, 0.5} -- the sizes tried, as shares of the one asked, when the walls or turrets can't hold it
+-- How far from the center the turrets of a shape stand: a square's corners are 1.42 times its half-side out, and a spot may drift RING_SLACK.
+local function shape_reach(shape_name, radius) return (shape_name == "square" and radius * 1.45 or radius) + RING_SLACK + 1 end
 local WALL_GAP = defense_ammo.WALL_GAP
 local WALL_MAX = defense_ammo.WALL_MAX
 local ammo_count = defense_ammo.ammo_count
@@ -111,7 +120,7 @@ function M.fortify(rec, args)
   local e = rec.entity
   local center = {x = args.x, y = args.y}
   local radius = math.floor(math.min(math.max(args.radius or args.default_radius or 8, 3), RADIUS_MAX))
-  local want = math.floor(math.min(math.max(args.turrets or 4, 1), TURRET_CAP))
+  local want = args.turrets and math.floor(math.min(math.max(args.turrets, 1), TURRET_CAP)) or nil -- (nil: sized by the wave, below)
   local main = e.get_main_inventory()
   -- What is held, and what the kit chests (and the ones the owner pointed at) hold: the turrets and their ammo are taken from them first
   -- when the pack lacks them, so none stands empty (`take` steps ahead of the places).
@@ -139,18 +148,26 @@ function M.fortify(rec, args)
   -- (The attack that sent it here: that many enemies are to be shot, however few are in sight now.)
   local last = rec.defense and rec.defense.last
   local wave = last and game.tick - last.tick < 10 * 3600 and last.attackers or nil
-  -- Not asked for a number: as many as the enemies expected call for (the ones in sight, or the attack that sent it here), not the default
-  -- four (of which the ones already standing take their share: three new ones against two hundred attackers was this).
-  if args.turrets == nil then
-    local seen = 0
-    for _, en in ipairs(enemies) do seen = seen + (en.weight or 1) end
-    local expected = math.max(wave or 0, seen)
-    want = math.floor(math.min(math.max(math.ceil(expected / ENEMIES_PER_TURRET), want), TURRET_CAP))
+  -- What it answers: the largest of what is in sight, the worst attack remembered, the nests just shelled or round it (defense_expect).
+  -- The ammo is sized by that count, and the turrets are judged against the kinds in it as well as the worms and nests in sight.
+  local expected = defense_expect.wave(rec, center)
+  wave = math.max(wave or 0, expected.n)
+  do
+    local merged = {}
+    for _, en in ipairs(enemies) do
+      local proto = prototypes.entity[en.name]
+      if not (proto and enemies_of.is_roaming(proto.type)) then merged[#merged + 1] = en end
+    end
+    for _, en in ipairs(expected.entries) do merged[#merged + 1] = en end
+    enemies = merged
   end
-  -- (A ring that takes that many: about three tiles of it for each.)
-  if args.radius == nil and want > 8 then radius = math.min(math.max(radius, math.ceil(want * 3 / (2 * math.pi))), RADIUS_MAX) end
-  local shape_name, shape_why, square_half = layout.choose(e.surface, e.force, center, radius, theta, args.layout, RADIUS_MAX)
-  if shape_name == "square" and square_half and args.radius == nil then radius = square_half end
+  -- A second fortify of the same place joins what stands (its size and shape) instead of drawing a second, bigger ring.
+  local before = rec.defense and rec.defense.fortify
+  local joins = before and args.radius == nil and args.layout == nil and game.tick - before.tick < JOIN_TICKS and util.distance(before, center) <= JOIN_NEAR
+  if joins then radius = before.radius end
+  local shape_name, shape_why, square_half = layout.choose(e.surface, e.force, center, radius, theta, args.layout or (joins and before.shape) or nil, RADIUS_MAX)
+  if shape_name == "square" and square_half and args.radius == nil and not joins then radius = square_half end
+  if joins then shape_why = "joins the " .. before.shape .. " of size " .. before.radius .. " that stands here" end
   local shape = layout.shape(shape_name, center, theta, radius)
   local expect = {enemies = enemies, bearing = theta}
   local turret, turret_why = item_for(e.force, "ammo-turret", held, e, center, expect)
@@ -175,15 +192,16 @@ function M.fortify(rec, args)
   -- own reach lets the neighbours still cover each other's front; against melee-only enemies the ring stays tight.
   local splash = threat.splash(enemies)
   local spacing
-  if splash > 0 and want > 1 then
+  local want_est = want or 4
+  if splash > 0 and want_est > 1 then
     local need = 2 * splash + 2
     local ap_ok, tap = pcall(function() return prototypes.entity[turret_entity].attack_parameters end)
     local reach = ap_ok and tap and tap.range or 18
     local widest = math.min(RADIUS_MAX, math.max(radius, math.floor(reach * 0.6)))
-    local wanted = math.ceil(want * need / (2 * math.pi))
+    local wanted = math.ceil(want_est * need / (2 * math.pi))
     local fixed = args.radius ~= nil
     if not fixed and SPACE_FOR_SPLASH then radius = math.min(math.max(radius, wanted), widest) end
-    local apart = 2 * math.pi * radius / want
+    local apart = 2 * math.pi * radius / want_est
     spacing = {splash_radius = math.floor(splash * 10) / 10, wanted_apart = math.floor(need * 10) / 10, apart = math.floor(apart * 10) / 10, radius = radius,
       why = apart >= need and ("the turrets stand " .. math.floor(apart) .. " tiles apart, a splash (radius " .. math.floor(splash) .. ") covers one") or
         ("the turrets stand " .. math.floor(apart) .. " tiles apart; a splash of radius " .. math.floor(splash) .. " would want " .. math.floor(need) ..
@@ -220,17 +238,79 @@ function M.fortify(rec, args)
   end
   table.sort(kinds, function(a, b) if a.tough ~= b.tough then return a.tough > b.tough end return a.item < b.item end)
   local existing = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{type = "ammo-turret", force = e.force, position = center, radius = radius + RING_SLACK + 1}) do
+  for _, t in ipairs(e.surface.find_entities_filtered{type = "ammo-turret", force = e.force, position = center, radius = shape_reach(shape_name, radius)}) do
     existing[#existing + 1] = t
   end
   table.sort(existing, function(a, b) return a.unit_number < b.unit_number end)
-  local to_place = math.max(want - #existing, 0)
   local can = 0
   for _, k in ipairs(kinds) do can = can + k.count end
   local notes = {}
-  if to_place > can then
-    notes[#notes + 1] = "only " .. can .. " of " .. to_place .. " new turret(s) can be afforded now (" .. why_not(e, turret) .. ")"
-    to_place = can
+
+  -- How many turrets, where, how big a shape: by the wave. Every stretch of the wall under the fire of two turrets (the wave's attacked
+  -- side: as many as the walls need to hold until they have killed it, defense_expect.solve), by their real reach (defense_cover); with
+  -- less than that in hand a smaller shape that closes round what matters (the gun, the chests, a vehicle), never a thin spread.
+  local turret_proto = prototypes.entity[turret_entity]
+  local turret_ap = turret_proto.attack_parameters
+  local wall_item = args.walls ~= false and item_for(e.force, "wall", held, e) or nil
+  local wall_place = wall_item and prototypes.item[wall_item].place_result
+  local wall_proto = wall_place and prototypes.entity[wall_place.name] or nil
+  local walls_afford = wall_item and math.min(can_have(wall_item), WALL_MAX) or 0
+  local best_ammo = turret_proto.type ~= "electric-turret" and arms.pick{cats = proto_categories(turret_proto), count = can_have, force = e.force,
+    ap = turret_ap, enemies = enemies, turret = turret_entity, holder = false} or nil
+  local dps = threat.value_vs(e.force, turret_ap, best_ammo, expected.entries, turret_entity)
+  local k_max = math.max(math.min(can + #existing, 10), 2)
+  local solved, layers_short
+  if expected.n > 0 and wall_proto then solved, layers_short = defense_expect.solve(expected, wall_proto, dps, 3, k_max) end
+  local front_need = solved and solved.turrets or (expected.n > 0 and k_max or 2)
+  local layers = args.layers and math.floor(math.min(math.max(args.layers, 1), defense_expect.MAX_LAYERS))
+    or (solved and solved.layers) or ((expected.n > 0 and wall_proto) and defense_expect.MAX_LAYERS or 1)
+  local function metric(p)
+    local dx, dy = p.x - center.x, p.y - center.y
+    if shape_name == "square" then return math.max(math.abs(dx), math.abs(dy)) end
+    return math.sqrt(dx * dx + dy * dy)
+  end
+  local r_min = MIN_SIZE
+  for _, ent in ipairs(e.surface.find_entities_filtered{position = center, radius = radius * 1.5 + 2, force = e.force,
+    type = {"artillery-turret", "artillery-wagon", "car", "spider-vehicle"}}) do r_min = math.max(r_min, math.ceil(metric(ent.position)) + 2) end
+  for _, c in ipairs(chests) do
+    if c.valid and util.distance(c.position, center) <= radius * 1.5 + 2 then r_min = math.max(r_min, math.ceil(metric(c.position)) + 2) end
+  end
+  r_min = math.min(r_min, radius)
+  local standing = {}
+  for _, t in ipairs(existing) do standing[#standing + 1] = {x = t.position.x, y = t.position.y} end
+  local reach_t = math.max((turret_ap and turret_ap.range or 18) - 1, 4)
+  local function evaluate(r, cap)
+    local sh = layout.shape(shape_name, center, theta, r)
+    sh.radius = r
+    return sh, cover.plan(sh, r, r + WALL_GAP, reach_t, front_need, standing, cap)
+  end
+  local existing_walls = e.surface.count_entities_filtered{type = {"wall", "gate"}, force = e.force, position = center, radius = shape_reach(shape_name, radius) + WALL_GAP + 2}
+  local sizes = {radius}
+  if args.radius == nil and not joins then
+    for _, f in ipairs(SHRINK) do
+      local r = math.floor(radius * f)
+      if r >= r_min and r < sizes[#sizes] then sizes[#sizes + 1] = r end
+    end
+  end
+  local plan
+  for _, r in ipairs(sizes) do
+    local sh, pl = evaluate(r, can)
+    shape, plan, radius = sh, pl, r
+    local closure = #layout.wall_loop(sh, r + WALL_GAP)
+    if pl.met and (not wall_item or closure <= walls_afford + existing_walls) then break end
+  end
+  local _, full = evaluate(radius, cover.TURRETS)
+  local chosen = plan.chosen
+  local to_place = math.min(#chosen, can, want and math.max(want - #existing, 0) or #chosen)
+  for i = #chosen, to_place + 1, -1 do chosen[i] = nil end
+  want = #existing + to_place
+  if radius ~= sizes[1] then
+    notes[#notes + 1] = "not enough to hold the size asked: a smaller " .. shape_name .. " (size " .. radius .. " instead of " .. sizes[1] ..
+      ") that closes round the gun, the chests and the vehicles"
+  end
+  if not (plan.met and plan.count >= full.count) then
+    notes[#notes + 1] = "holds with " .. want .. " turret(s) of the " .. full.count .. " the wave calls for (" .. math.max(full.count - want, 0) ..
+      " missing: " .. why_not(e, turret) .. "); the attacked side first, none spread thin"
   end
 
   local planned, steps, skipped_plan = {}, {}, {}
@@ -246,9 +326,6 @@ function M.fortify(rec, args)
   -- count among the wanted). With several kinds they are taken from the one nearest the threat round to the one farthest from it: the
   -- front kinds first, the ones with a minimum range last, and pulled in toward the center (the band behind), so what they cannot hit
   -- close up is covered by the front ones.
-  local pts = layout.points(shape, radius, math.max(want, 1))
-  local chosen = {}
-  for i = 1, to_place do chosen[i] = pts[i] end
   local mixed = #back_kinds > 0 and #front_kinds > 0 and to_place >= 2
   local layered = #kinds >= 2 and to_place >= 2
   if layered then
@@ -314,6 +391,18 @@ function M.fortify(rec, args)
     end
   end
   if ammo then each, enemies_near = ammo_for(e, ammo, turret_entity, center, math.max(want, 1), wave) end
+  -- The best ammo held (the supply above wants as many of ONE kind as there are turrets, so a few of a better kind lost to plenty of a
+  -- weaker one) goes to the turrets of the attacked side as far as it goes, the rest get the plenty.
+  local premium, premium_n, premium_each, premium_used = nil, 0, 0, 0
+  if ammo and not electric then
+    local name = arms.pick{cats = proto_categories(prototypes.entity[turret_entity]), count = held, force = e.force, ap = prototypes.entity[turret_entity].attack_parameters,
+      enemies = enemies, turret = turret_entity, room = primary_kind and room_of(primary_kind) or nil, holder = false}
+    if name and name ~= ammo and held(name) > 0 then
+      premium = name
+      premium_each = ammo_for(e, name, turret_entity, center, math.max(want, 1), wave)
+      premium_n = math.floor(held(name) / math.max(premium_each, 1))
+    end
+  end
   if not ammo and not electric then
     notes[#notes + 1] = off_ammo and ("no ammo for the " .. turret .. " is safe where it stands: " .. off_ammo.ammo .. " would reach " .. off_ammo.hits .. "; they stand empty")
       or "no ammo for the turrets can be made yet: they will stand empty"
@@ -348,6 +437,7 @@ function M.fortify(rec, args)
     steps[#steps + 1] = {action = "place", item = kind.item, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
     need_items[kind.item] = (need_items[kind.item] or 0) + 1
     local kind_ammo, kind_each = ammo, each
+    if premium and kind.item == turret and premium_used < premium_n then kind_ammo, kind_each, premium_used = premium, premium_each, premium_used + 1 end
     if kind.item ~= turret then
       local kcats = proto_categories(prototypes.entity[kind.entity])
       local kctx = {holder = {get_item_count = held}, cats = kcats, force = e.force, ap = prototypes.entity[kind.entity].attack_parameters, enemies = enemies, turret = kind.entity,
@@ -380,48 +470,90 @@ function M.fortify(rec, args)
     end
   end
 
-  -- Walls: they close the shape all the way round (a line: its front, with returns), a few tiles outside the turrets, as many as can be
-  -- had now - the ones where the enemies come first. A gate at the back (the farthest tile from the threat) when one can be had, else
-  -- that tile is left open for the engineer, the owner and vehicles to get through.
-  local wall_item = args.walls ~= false and item_for(e.force, "wall", held, e) or nil
+  -- Walls: they close the shape all the way round (a line: its front, with returns), a few tiles outside the turrets, the line first and the
+  -- attacked side first, then thickened outward (`layers`, by the wave: defense_expect). A tile with something in the way is bridged (the
+  -- line goes round it, defense_walls); a gate at the back (the farthest tile from the threat) when one can be had, else that tile is
+  -- left open for the engineer, the owner and vehicles to get through. The line is checked once for leaks and "closes" says what it found.
   local wall_count, gates, wall_needed = 0, 0, 0
   local gate_item
+  local wall_report
   if wall_item then
-    local wall_entity = prototypes.item[wall_item].place_result.name
+    local wall_entity = wall_place.name
     local afford = can_have(wall_item)
     local rw = radius + WALL_GAP
-    local tiles = layout.wall_tiles(shape, rw)
     local gate_tile
-    if shape_name ~= "line" and #tiles > 8 then gate_tile = tiles[#tiles] end
+    if shape_name ~= "line" then
+      local loop = layout.wall_loop(shape, rw)
+      if #loop > 8 then for _, t in ipairs(loop) do if not gate_tile or t.away > gate_tile.away then gate_tile = t end end end
+    end
     local g = item_for(e.force, "gate", held, e)
     if g and gate_tile and can_have(g) > 0 then gate_item = g end
-    wall_needed = #tiles - (gate_tile and 1 or 0)
-    local proto = prototypes.entity[wall_entity]
+    local unit_name = expected.biggest and expected.biggest.name or next(prototypes.get_entity_filtered{{filter = "type", type = "unit"}})
+    local ctx = {surface = e.surface, force = e.force, wall = wall_entity, unit = prototypes.entity[unit_name]}
+    local wp = walls.plan(ctx, shape, rw, layers, gate_tile)
+    wall_needed = wp.need
     local n = math.min(afford, WALL_MAX)
+    local built, open = {}, {}
+    for _, o in ipairs(wp.open) do open[#open + 1] = o end
     if n > 0 then
-      for _, p in ipairs(tiles) do
-        if p == gate_tile then
-          if gate_item then
-            local gate_entity = prototypes.item[gate_item].place_result.name
-            if not overlaps(p, prototypes.entity[gate_entity], planned) and util.can_build(e.surface, e.force, gate_entity, p, 0) then
-              local ang = math.atan2(p.y - center.y, p.x - center.x)
-              local horizontal = math.abs(math.sin(ang)) > 0.7 or (shape_name == "square" and math.abs(p.y - center.y) > math.abs(p.x - center.x))
-              steps[#steps + 1] = {action = "place", item = gate_item, x = p.x, y = p.y, direction = horizontal and "east" or "north", tag = "gate", group = #steps + 1}
-              gates = gates + 1
-            end
-          end
-        elseif wall_count < n and not overlaps(p, proto, planned) and util.can_build(e.surface, e.force, wall_entity, p, 0) then
+      for _, p in ipairs(wp.tiles) do
+        if wall_count >= n then
+          if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "no wall left to put there (" .. why_not(e, wall_item) .. ")"} end
+        elseif overlaps(p, wall_proto, planned) then
+          if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "a turret of this plan stands there"} end
+        else
           steps[#steps + 1] = {action = "place", item = wall_item, x = p.x, y = p.y, tag = "wall", group = #steps + 1}
           wall_count = wall_count + 1
+          built[#built + 1] = {x = p.x, y = p.y}
+        end
+      end
+      if gate_tile and gate_item then
+        local gate_entity = prototypes.item[gate_item].place_result.name
+        if not overlaps(gate_tile, prototypes.entity[gate_entity], planned) and util.can_build(e.surface, e.force, gate_entity, gate_tile, 0) then
+          local ang = math.atan2(gate_tile.y - center.y, gate_tile.x - center.x)
+          local horizontal = math.abs(math.sin(ang)) > 0.7 or (shape_name == "square" and math.abs(gate_tile.y - center.y) > math.abs(gate_tile.x - center.x))
+          steps[#steps + 1] = {action = "place", item = gate_item, x = gate_tile.x, y = gate_tile.y, direction = horizontal and "east" or "north", tag = "gate", group = #steps + 1}
+          gates = gates + 1
+          built[#built + 1] = {x = gate_tile.x, y = gate_tile.y}
         end
       end
       if not theta then notes[#notes + 1] = "no enemy nearby to face: the wall starts on the north side" end
-      if wall_count < wall_needed then
-        notes[#notes + 1] = "walls: " .. wall_count .. " of the " .. wall_needed .. " tiles that close the " .. shape_name .. " can be had now (" .. why_not(e, wall_item) .. "); they stand where the enemies come first"
-      end
       if gate_tile and not gate_item then notes[#notes + 1] = "no gate to be had: one tile at the back is left open for me to get through" end
     elseif afford == 0 then
       notes[#notes + 1] = "no walls: none held and " .. why_not(e, wall_item)
+    end
+    -- The check, once: what the walls that will stand leave open (water, cliffs and what units can't cross count as closed).
+    local leaks = n > 0 and walls.leaks(ctx, shape, rw, layers, built, (gate_tile and not gate_item) and gate_tile or nil) or {}
+    local gaps = {}
+    for _, o in ipairs(open) do gaps[#gaps + 1] = {at = util.pos(o), why = o.why} end
+    for _, l in ipairs(leaks) do
+      local known
+      for _, g in ipairs(gaps) do if math.abs(g.at.x - l.x) <= 3 and math.abs(g.at.y - l.y) <= 3 then known = true break end end
+      if not known then gaps[#gaps + 1] = {at = util.pos(l), why = "open: the flood fill got through here"} end
+    end
+    local shown = {}
+    for i = 1, math.min(#gaps, 5) do shown[i] = gaps[i] end
+    wall_report = {item = wall_item, count = wall_count, of = wall_needed, layers = layers, gates = gates > 0 and gates or nil, bridged = wp.detours > 0 and wp.detours or nil,
+      closes = (#gaps == 0 and n > 0) and (shape_name ~= "line" and "all the way round" or "its front") or nil,
+      open = #gaps > 0 and shown or nil, open_total = #gaps > 5 and #gaps or nil}
+    if #gaps > 0 and n > 0 then
+      notes[#notes + 1] = "the wall does NOT close: " .. #gaps .. " open stretch(es), the first at " .. serpent.line(shown[1].at) .. " (" .. shown[1].why .. ")"
+    end
+    if wall_count < wall_needed and n > 0 then
+      notes[#notes + 1] = "walls: " .. wall_count .. " of the " .. wall_needed .. " tiles that close the " .. shape_name .. " can be had now (" .. why_not(e, wall_item) .. "); they stand in one stretch where the enemies come first"
+    end
+  end
+  -- Thickness, from the wave: how long a tile lasts against its melee units against how long the turrets in reach need to kill it.
+  local thickness
+  if wall_item and expected.n > 0 then
+    local life = defense_expect.wall_life(wall_proto, expected)
+    local kill = defense_expect.kill_time(expected, dps, front_need)
+    thickness = {layers = layers, expected = expected.n, largest = expected.biggest and expected.biggest.name or nil, from = expected.text,
+      wall_tile_lasts_s = life ~= math.huge and math.floor(life) or nil, turrets_need_s = math.floor(kill), turrets_in_reach = front_need,
+      holds = solved ~= nil, says = string.format("thickness %d: about %d %s expected%s", layers, expected.n, expected.biggest and expected.biggest.name or "enemies",
+        solved and "" or (layers_short and (" - " .. layers_short .. " layers would be needed, so more turrets are the answer") or ""))}
+    if solved and solved.ranged and solved.ranged > 0 then
+      thickness.ranged = "of them " .. math.floor(solved.ranged) .. " shoot or spit over a wall: what stops those is turrets that out-range them, and more of them"
     end
   end
 
@@ -447,13 +579,16 @@ function M.fortify(rec, args)
     (wall_count > 0 and (", " .. wall_count .. " " .. wall_item) or "")
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "fortify", describe = describe})
   rec.defense = rec.defense or {}
-  rec.defense.fortify = {x = center.x, y = center.y, radius = radius, tick = game.tick, turrets = want, shape = shape_name}
+  rec.defense.fortify = {x = center.x, y = center.y, radius = radius, tick = game.tick, turrets = want, shape = shape_name, reach = shape_reach(shape_name, radius)}
   started.center, started.radius = util.pos(center), radius
   started.layout = {shape = shape_name, why = shape_why, facing_threat = theta and true or false}
   started.turrets = {item = turret, spots = (function() local o = {} for i, p in ipairs(spots) do o[i] = util.pos(p) end return o end)(),
     already = #existing > 0 and #existing or nil, ammo = ammo, ammo_each = ammo and each or nil,
+    best_ammo = premium and {ammo = premium, turrets = premium_used, each = premium_each} or nil,
     ammo_for = ammo and (enemies_near > 0 and ("about " .. enemies_near .. " enemies near") or "no enemy near: the floor") or nil}
-  started.walls = wall_item and {item = wall_item, count = wall_count, of = wall_needed, gates = gates > 0 and gates or nil, closes = shape_name ~= "line" and "all the way round" or "its front"} or nil
+  started.walls = wall_report
+  started.thickness = thickness
+  started.expected = {enemies = expected.n, from = expected.text}
   started.facing = theta and threat_text or nil
   started.turret_choice = turret_why
   started.spacing = spacing
@@ -512,7 +647,7 @@ jobs.defense_result = function(rec, job)
   if f and job.defense == "fortify" then
     local list = {}
     for _, t in ipairs(rec.entity.surface.find_entities_filtered{type = "ammo-turret", force = rec.entity.force,
-      position = {x = f.x, y = f.y}, radius = f.radius + RING_SLACK + 1}) do
+      position = {x = f.x, y = f.y}, radius = f.reach or (f.radius + RING_SLACK + 1)}) do
       list[#list + 1] = {at = util.pos(t.position), ammo = ammo_count(t)}
     end
     table.sort(list, function(a, b) if a.at.x ~= b.at.x then return a.at.x < b.at.x end return a.at.y < b.at.y end)

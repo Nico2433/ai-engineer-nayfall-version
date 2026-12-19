@@ -61,7 +61,11 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
     println!("artyhold ended: {ended}");
     check!(
         "defense/artyhold",
-        ended["result"]["held"]["turrets_loaded"].as_i64().unwrap_or(0) >= 3 && ended["result"]["hold"].is_object(),
+        ended["result"]["held"]["turrets_loaded"]
+            .as_i64()
+            .unwrap_or(0)
+            >= 3
+            && ended["result"]["hold"].is_object(),
         "turrets stood loaded round the gun before it fired, and the hold is reported: {ended}"
     );
     let near = num(
@@ -70,7 +74,11 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
          local n=0 for _,t in ipairs(s.find_entities_filtered{type='ammo-turret',position=g.position,radius=25}) do if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then n=n+1 end end rcon.print(n)",
     )
     .await?;
-    check!("defense/artyhold", near >= 3.0, "loaded turrets within 25 tiles of the gun: {near}");
+    check!(
+        "defense/artyhold",
+        near >= 3.0,
+        "loaded turrets within 25 tiles of the gun: {near}"
+    );
     let apart = num(
         server,
         "local s=game.surfaces[1] local g=s.find_entities_filtered{type='artillery-turret'}[1] local c=storage.chest if not (g and c and c.valid) then rcon.print(-1) return end \
@@ -85,15 +93,24 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
 
     // 2. Too little to hold it (no turret in the pack): refused, nothing placed; force fires anyway.
     server
-        .lua(&stage("{'artillery-turret',1},{'artillery-shell',60},{'submachine-gun',1}"))
+        .lua(&stage(
+            "{'artillery-turret',1},{'artillery-shell',60},{'submachine-gun',1}",
+        ))
         .await?;
     server.lua(NESTS).await?;
     let refused = feed
         .game
-        .tool("defense", json!({"action": "artillery", "mode": "fire", "x": 300, "y": 0}))
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 300, "y": 0}),
+        )
         .await?;
     println!("artyhold refused: {}", refused.error);
-    let placed = num(server, "rcon.print(#game.surfaces[1].find_entities_filtered{type='artillery-turret'})").await?;
+    let placed = num(
+        server,
+        "rcon.print(#game.surfaces[1].find_entities_filtered{type='artillery-turret'})",
+    )
+    .await?;
     check!(
         "defense/artyhold",
         !refused.ok && refused.error.contains("couldn't hold") && placed == 0.0,
@@ -102,14 +119,24 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
     );
     let forced = feed
         .game
-        .tool("defense", json!({"action": "artillery", "mode": "fire", "x": 300, "y": 0, "force": true}))
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 300, "y": 0, "force": true}),
+        )
         .await?;
-    check!("defense/artyhold", forced.ok, "force fires anyway: {}", forced.error);
+    check!(
+        "defense/artyhold",
+        forced.ok,
+        "force fires anyway: {}",
+        forced.error
+    );
     feed.game.tool("stop", json!({})).await?;
 
     // 3. fortify urgent against a known crowd: as many as are at hand and worth it, not the default four.
     server
-        .lua(&stage("{'gun-turret',12},{'firearm-magazine',500},{'submachine-gun',1}"))
+        .lua(&stage(
+            "{'gun-turret',12},{'firearm-magazine',500},{'submachine-gun',1}",
+        ))
         .await?;
     server
         .lua("local s=game.surfaces[1] for i=1,150 do local u=s.create_entity{name='small-biter',position={40+(i%10)*2,-20+math.floor(i/10)*2},force='enemy'} u.disabled_by_script=true end rcon.print(1)")
@@ -118,8 +145,13 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
         .game
         .tool("fortify", json!({"x": 0, "y": 0, "urgent": true}))
         .await?;
-    let spots = urgent.result["turrets"]["spots"].as_array().map_or(0, |a| a.len());
-    println!("artyhold urgent: {spots} spots, ammo each {}", urgent.result["turrets"]["ammo_each"]);
+    let spots = urgent.result["turrets"]["spots"]
+        .as_array()
+        .map_or(0, |a| a.len());
+    println!(
+        "artyhold urgent: {spots} spots, ammo each {}",
+        urgent.result["turrets"]["ammo_each"]
+    );
     check!(
         "defense/artyhold",
         urgent.ok && spots >= 8,
@@ -130,7 +162,9 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
     feed.game.tool("stop", json!({})).await?;
 
     // 4. A clear is not started into an attack: units near the engineer; force goes ahead.
-    server.lua(&stage("{'submachine-gun',1},{'firearm-magazine',100}")).await?;
+    server
+        .lua(&stage("{'submachine-gun',1},{'firearm-magazine',100}"))
+        .await?;
     server.lua(NESTS).await?;
     server
         .lua("local s=game.surfaces[1] for i=1,4 do local u=s.create_entity{name='medium-biter',position={20+i,0},force='enemy'} u.disabled_by_script=true end rcon.print(1)")
@@ -142,7 +176,10 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
         "a clear is refused with what is attacking and where: {}",
         into.error
     );
-    let forced = feed.game.tool("clear", json!({"x": 300, "y": 0, "force": true})).await?;
+    let forced = feed
+        .game
+        .tool("clear", json!({"x": 300, "y": 0, "force": true}))
+        .await?;
     check!(
         "defense/artyhold",
         !forced.error.contains("enemy units are within"),

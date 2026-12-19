@@ -8,6 +8,10 @@ local M = {}
 -- and all of them.
 M.ROAMING_TYPES = {"unit", "spider-unit", "segmented-unit"}
 M.BASE_TYPES = {"unit-spawner", "turret"}
+-- Whether an entity type is one that roams (a unit of any kind), by ROAMING_TYPES.
+local ROAMING = {}
+for _, t in ipairs(M.ROAMING_TYPES) do ROAMING[t] = true end
+function M.is_roaming(entity_type) return ROAMING[entity_type] == true end
 M.HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
 
 -- The unit a spawner is most likely to send at this evolution: the one of its result units with the most weight there.

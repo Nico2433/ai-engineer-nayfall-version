@@ -8,7 +8,7 @@ local threat = require("scripts.combat.threat")
 local layout = require("scripts.combat.defense_layout")
 local M = {}
 
-local MAX_DETOUR, MAX_MINES, MAX_LEAKS = 4, 12, 4
+local MAX_DETOUR, MAX_LEAKS = 4, 4
 local SKIP = {unit = true, character = true, corpse = true, ["entity-ghost"] = true, resource = true, ["item-on-ground"] = true,
   ["construction-robot"] = true, ["logistic-robot"] = true, ["combat-robot"] = true, ["tile-ghost"] = true, ["highlight-box"] = true}
 
@@ -65,7 +65,7 @@ local function stair(a, b)
   return out
 end
 
--- Plans the wall that closes `shape` at size `rw`: {tiles = [{x, y, kind = "wall"|"mine", layer, away}] in the order to build (the line
+-- Plans the wall that closes `shape` at size `rw`: {tiles = [{x, y, layer, away}] in the order to build (the line
 -- first, the attacked side first, then each layer out), open = [{x, y, why}], need = how many walls the closed line takes, detours,
 -- mines, existing (own walls already in the line), by_tile = key -> state}. `gate`: the loop tile left for the gate (counts as closed).
 -- `layers`: how many in all; the outer ones are placed where they can be (the line is what closes).
@@ -76,15 +76,15 @@ function M.plan(ctx, shape, rw, layers, gate)
   for i, p in ipairs(loop) do
     if gate and p.x == gate.x and p.y == gate.y then states[i] = "gate" else states[i], ents[i] = M.state(ctx, p) end
   end
-  local result = {tiles = {}, open = {}, need = 0, detours = 0, mines = 0, existing = 0, by_tile = {}}
+  local result = {tiles = {}, open = {}, need = 0, detours = 0, existing = 0, by_tile = {}}
   local placed = {} -- key -> true: tiles already in the line (planned or standing)
-  local function put(p, kind, layer, away)
+  local function put(p, layer, away)
     local x, y = tile_of(p)
     local k = key(x, y)
     if placed[k] then return end
     placed[k] = true
-    result.tiles[#result.tiles + 1] = {x = p.x, y = p.y, kind = kind, layer = layer, away = away}
-    if kind == "wall" then result.need = result.need + 1 end
+    result.tiles[#result.tiles + 1] = {x = p.x, y = p.y, layer = layer, away = away}
+    if layer == 1 then result.need = result.need + 1 end
   end
   local function good(s) return s == "free" or s == "wall" or s == "solid" or s == "nature" or s == "gate" end
   for i, p in ipairs(loop) do
@@ -94,18 +94,17 @@ function M.plan(ctx, shape, rw, layers, gate)
     elseif s == "solid" or s == "gate" then placed[key(x, y)] = true
     end
   end
-  -- Each tile in turn: free ones are walls; a tree is cut first (up to MAX_MINES); runs of tiles that can't take one are bridged.
-  local function bad(s) return s == "blocked" or (s == "nature" and result.mines >= MAX_MINES) end
+  -- Each tile in turn: free ones are walls (a tree or rock is cleared by the place step); runs of tiles that can't take one are bridged.
+  local function bad(s) return s == "blocked" end
   local i = 1
   while i <= n do
     local p, s = loop[i], states[i]
     if s == "free" then
-      put(p, "wall", 1, p.away)
+      put(p, 1, p.away)
       i = i + 1
-    elseif s == "nature" and result.mines < MAX_MINES then
-      result.mines = result.mines + 1
-      result.tiles[#result.tiles + 1] = {x = p.x, y = p.y, kind = "mine", layer = 1, away = p.away}
-      put(p, "wall", 1, p.away)
+    elseif s == "nature" then
+      -- (A tree or rock in the way is cleared by the place step itself: the character mines it, as for any building.)
+      put(p, 1, p.away)
       i = i + 1
     elseif bad(s) then
       local len = 0
@@ -139,7 +138,7 @@ function M.plan(ctx, shape, rw, layers, gate)
           elseif not (st == "wall" or st == "solid") then ok = false break end
         end
         if ok and #free <= 6 * len + 12 then
-          for _, t in ipairs(free) do put(t, "wall", 1, p.away) end
+          for _, t in ipairs(free) do put(t, 1, p.away) end
           result.detours = result.detours + 1
           bridged = true
           break
@@ -161,15 +160,14 @@ function M.plan(ctx, shape, rw, layers, gate)
   for l = 2, layers do
     local ring = layout.wall_loop(shape, rw + (l - 1))
     for _, p in ipairs(ring) do
-      if M.state(ctx, p) == "free" then put(p, "wall", l, p.away) end
+      if M.state(ctx, p) == "free" then put(p, l, p.away) end
     end
   end
   table.sort(result.tiles, function(a, b)
     if a.layer ~= b.layer then return a.layer < b.layer end
     if a.away ~= b.away then return a.away < b.away end
     if a.x ~= b.x then return a.x < b.x end
-    if a.y ~= b.y then return a.y < b.y end
-    return a.kind == "mine" and b.kind ~= "mine"
+    return a.y < b.y
   end)
   return result
 end

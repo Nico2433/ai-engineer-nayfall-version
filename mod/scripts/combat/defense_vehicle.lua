@@ -190,7 +190,7 @@ jobs.kinds.repair = {
       if ent.valid and ent.health < ent.max_health then queue[#queue + 1] = ent end
     end
     table.sort(queue, function(a, b) return a.unit_number < b.unit_number end)
-    d.repairs = nil
+    d.repairs, d.repairs_n = nil, nil
     if #queue == 0 then util.fail("Nothing of yours is damaged that I know of") end
     return {queue = queue, restored = 0, used = 0, packs = 0, defense = "repair", describe = "repairing " .. #queue .. " damaged building(s)"}
   end,

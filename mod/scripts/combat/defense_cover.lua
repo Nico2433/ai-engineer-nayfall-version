@@ -3,7 +3,6 @@
 -- not from an even spread (one at each corner of a square 38 tiles across, each fighting alone). Geometry only: a bounded greedy choice
 -- (at most 48 candidate places, 90 samples of the wall, 24 turrets), no searches of the world. (A part of scripts.combat.defense used by
 -- defense_fortify.)
-local util = require("scripts.core.util")
 local layout = require("scripts.combat.defense_layout")
 local M = {}
 
@@ -37,12 +36,20 @@ function M.plan(shape, radius, rw, reach, front, existing, cap)
   local cover = {}
   for i, s in ipairs(samp) do
     local c = 0
-    for _, t in ipairs(existing) do if util.distance(s, t) <= reach then c = c + 1 end end
+    for _, t in ipairs(existing) do if (s.x - t.x) ^ 2 + (s.y - t.y) ^ 2 <= reach * reach then c = c + 1 end end
     cover[i] = c
   end
   local n_cand = math.max(12, math.min(M.CANDIDATES, math.ceil(2 * #samp)))
   local cands = layout.points(shape, radius, n_cand)
-  for _, c in ipairs(cands) do c.away = away_of(shape, c) end
+  -- (Which stretches each place reaches, worked out once: squared distances, no square roots.)
+  local r2 = reach * reach
+  for _, c in ipairs(cands) do
+    c.away = away_of(shape, c)
+    c.reaches = {}
+    for i, s in ipairs(samp) do
+      if (c.x - s.x) ^ 2 + (c.y - s.y) ^ 2 <= r2 then c.reaches[#c.reaches + 1] = i end
+    end
+  end
   local chosen, used = {}, {}
   cap = math.min(cap or M.TURRETS, M.TURRETS)
   while #chosen < cap do
@@ -50,9 +57,9 @@ function M.plan(shape, radius, rw, reach, front, existing, cap)
     for ci, c in ipairs(cands) do
       if not used[ci] then
         local gain = 0
-        for i, s in ipairs(samp) do
+        for _, i in ipairs(c.reaches) do
           local lack = samp[i].need - cover[i]
-          if lack > 0 and util.distance(c, s) <= reach then gain = gain + math.min(lack, 1) * (1 + (s.need > 2 and 1 or 0)) end
+          if lack > 0 then gain = gain + (samp[i].need > 2 and 2 or 1) end
         end
         -- (The attacked side first among equals.)
         gain = gain - c.away * 1e-3
@@ -62,9 +69,7 @@ function M.plan(shape, radius, rw, reach, front, existing, cap)
     if not best then break end
     used[best] = true
     chosen[#chosen + 1] = {x = cands[best].x, y = cands[best].y}
-    for i, s in ipairs(samp) do
-      if util.distance(cands[best], s) <= reach then cover[i] = cover[i] + 1 end
-    end
+    for _, i in ipairs(cands[best].reaches) do cover[i] = cover[i] + 1 end
   end
   local short = 0
   for i, s in ipairs(samp) do short = short + math.max(s.need - cover[i], 0) end

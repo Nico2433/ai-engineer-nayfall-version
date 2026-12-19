@@ -95,8 +95,8 @@ script.on_event(defines.events.on_entity_damaged, function(event)
         if rec.entity == entity then jobs.grab_corpse(rec) end
       end
       defense.engineer_hit(entity, event)
-    elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event)
-    else defense.note_attack(entity) end
+    elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event) defense.mark_damaged(entity)
+    else defense.note_attack(entity) defense.mark_damaged(entity) end
   elseif entity.type == "character" and storm.stormy(entity.surface) then
     local source = (event.source and event.source.valid and event.source) or (event.cause and event.cause.valid and event.cause) or nil
     if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end

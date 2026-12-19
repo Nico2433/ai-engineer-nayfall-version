@@ -7,7 +7,6 @@ local threat = require("scripts.combat.threat")
 local enemies_of = require("scripts.core.enemies")
 local M = {}
 
-local MOBILE = {unit = true, ["spider-unit"] = true, ["segmented-unit"] = true}
 M.RECALL_TICKS = 30 * 3600 -- an attack or a shelling counts for half an hour
 local NEST_REACH, NEST_SHARE, NEST_CAP = 150, 0.25, 400 -- nests within this reach count a quarter of what they can send, up to the cap
 M.FRONT = 3        -- melee units that can stand at one wall tile at once
@@ -27,7 +26,7 @@ function M.wave(rec, center)
   local d = rec.defense or {}
   local evolution = game.forces.enemy.get_evolution_factor(e.surface)
   local by, seen_n = {}, 0
-  local function mobile(name) local p = prototypes.entity[name] return p and MOBILE[p.type] and p or nil end
+  local function mobile(name) local p = prototypes.entity[name] return p and enemies_of.is_roaming(p.type) and p or nil end
   for _, en in ipairs(threat.enemies(e.surface, e.force, center, 100)) do
     if mobile(en.name) then by[en.name] = (by[en.name] or 0) + en.weight; seen_n = seen_n + en.weight end
   end

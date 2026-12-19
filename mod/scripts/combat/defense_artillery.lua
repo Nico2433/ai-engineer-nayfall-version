@@ -404,7 +404,7 @@ function M.start_volley(rec, fire, job)
   -- The turrets first (fortify), then this again from its finish with `fire.held` set.
   if fire.hold and not fire.hold_started then
     fire.hold_started = true
-    local ok, res = pcall(M.fortify, rec, {x = at.x, y = at.y, turrets = fire.hold.turrets, walls = false})
+    local ok, res = pcall(M.fortify, rec, {x = at.x, y = at.y, walls = true})
     if ok then
       rec.job.then_fire = fire
       return
