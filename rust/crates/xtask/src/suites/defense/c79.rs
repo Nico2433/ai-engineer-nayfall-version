@@ -132,6 +132,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-hunt") {
         c79_hunt(server, &mut feed).await?;
     }
+    if sub("c79-taken") {
+        c79_taken(server, &mut feed).await?;
+    }
     Ok(())
 }
 
@@ -1213,6 +1216,61 @@ async fn c79_hunt(server: &Server, feed: &mut Feed) -> R<()> {
         "defense/c79-hunt",
         ended.contains("badly hurt") && !ended.contains("scripts/"),
         "a hunt that gets badly hurt falls back to a spot of its own and says so, with no Lua error: {ended}"
+    );
+    Ok(())
+}
+
+/// Item 16: gear the model took on purpose (a `take` with no tag of arm's or the kit's) isn't given back by an arm that follows; a launcher
+/// whose bombs are too big to fire here stays in the pack, and the result says when it would be used.
+async fn c79_taken(server: &Server, feed: &mut Feed) -> R<()> {
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) r.defense=r.defense or {{}} r.defense.taken=nil \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='pistol'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=2}} \
+             local c=s.create_entity{{name='steel-chest',position={{14.5,0.5}},force='player'}} c.insert{{name='atomic-bomb',count=80}} c.insert{{name='rocket-launcher',count=2}} \
+             mod('memory').designate(r, c, 'kit') storage.c79_chest=c rcon.print(1)"
+        ))
+        .await?;
+    let done = feed.count("job_done");
+    let _ = tool(
+        feed,
+        "steps",
+        json!({"steps": [
+            {"action": "take", "item": "atomic-bomb", "count": 40, "x": 14.5, "y": 0.5},
+            {"action": "take", "item": "rocket-launcher", "count": 1, "x": 14.5, "y": 0.5}
+        ]}),
+    )
+    .await?;
+    feed.until(server, "the takes", 120.0, |f| f.count("job_done") > done)
+        .await?;
+    let done = feed.count("job_done");
+    let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+    if started["started"].is_string() {
+        feed.until(server, "the arm", 240.0, |f| f.count("job_done") > done)
+            .await?;
+    }
+    let after = modj(
+        server,
+        &format!("local e={E} local c=storage.c79_chest rcon.print(helpers.table_to_json({{pack_bombs=e.get_item_count('atomic-bomb'),pack_launcher=e.get_item_count('rocket-launcher'),chest_bombs=c.get_item_count('atomic-bomb'),chest_launcher=c.get_item_count('rocket-launcher')}}))"),
+    )
+    .await?;
+    println!("c79 taken: {after}");
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].to_string())
+        .unwrap_or_default();
+    check!(
+        "defense/c79-taken",
+        after["pack_bombs"].as_i64() == Some(40)
+            && after["pack_launcher"].as_i64().unwrap_or(0) >= 1,
+        "what was taken on purpose stays with the engineer after an arm: {after}"
+    );
+    check!(
+        "defense/c79-taken",
+        result.contains("long_shot") || started.to_string().contains("long_shot"),
+        "the arm says the launcher with the big bombs is kept for a long shot: {result}"
     );
     Ok(())
 }

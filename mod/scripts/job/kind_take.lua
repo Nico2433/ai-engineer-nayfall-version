@@ -49,7 +49,10 @@ local kind_take = {
       util.fail("take from a chest needs count: how many " .. args.item .. " (observe shows what it holds), e.g. " ..
         string.format(example, args.item, tostring(args.x), tostring(args.y)))
     end
-    return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name}
+    -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
+    -- while. The ones of arm, the kit, fortify and the like carry a tag.)
+    return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
+      on_purpose = args.tag == nil or nil}
   end,
   tick = function(rec, job)
     local e = rec.entity
@@ -98,6 +101,11 @@ local kind_take = {
           job.item .. ", count N) waits for N"))
         or (job.item and short_input(job.target, job.item) and ": " .. short_input(job.target, job.item) .. ", nothing is being made")
         or ". take moves items out of a building; to put items in, use insert"))
+    end
+    if job.on_purpose then
+      rec.defense = rec.defense or {}
+      rec.defense.taken = rec.defense.taken or {}
+      for _, t in ipairs(taken) do rec.defense.taken[t.name] = game.tick end
     end
     local you_have = job.item and e.get_item_count(job.item) or nil
     local blocked = job.item and output_blocked(job.target, job.item)

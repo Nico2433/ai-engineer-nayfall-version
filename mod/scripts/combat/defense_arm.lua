@@ -197,8 +197,14 @@ function M.arm(rec, args)
   for _, g in ipairs(items_of_type("gun")) do
     if g == current or main.get_item_count(g) > 0 then
       local ap = prototypes.item[g].attack_parameters
-      local name, v = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
+      local name, v, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
       local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
+      -- (A gun is worth the rounds it has: a handful of bullets in a pistol don't beat a launcher with a stack of rockets: below 30 rounds
+      -- its worth shrinks in proportion.)
+      if name then
+        local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
+        value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
+      end
       value = value + gun_rank(g) * 1e-6
       if not best_value or value > best_value then held_gun, best_value = g, value end
     end
@@ -324,8 +330,29 @@ function M.arm(rec, args)
     notes[#notes + 1] = power_note(v.grid, robots_in(main))
   end
 
+  -- Area guns held in the pack with ammo whose blast is too big to fire near anything of ours (or at all in a short fight): kept for a long
+  -- shot, and said when they would be used.
+  local long_shot = {}
+  for _, g in ipairs(items_of_type("gun")) do
+    if main.get_item_count(g) > 0 then
+      local cats = categories_of(prototypes.item[g].attack_parameters)
+      for _, st in ipairs(main.get_contents()) do
+        local item = prototypes.item[st.name]
+        local okc, cat = pcall(function() return item.type == "ammo" and item.ammo_category and item.ammo_category.name end)
+        local radius = okc and cat and cats[cat] and threat.blast(st.name) or 0
+        if radius > 0 then
+          long_shot[#long_shot + 1] = g .. " with " .. st.name .. " x" .. st.count .. ": blast " .. math.floor(radius) .. " tiles, so it stays in the pack; I fire it only " ..
+            "from a spot with nothing of mine within " .. math.floor(radius + BLAST_MARGIN) .. " tiles of the target and my own place (a long shot)"
+        end
+      end
+    end
+  end
   local now = M.equipment(rec)
+  if worn.valid_for_read and worn.grid and #worn.grid.equipment == 0 then
+    notes[#notes + 1] = "the armor's grid is empty: no equipment for it is in my pack"
+  end
   return {
+    long_shot = #long_shot > 0 and long_shot or nil,
     equipped = {weapons = weapons_text(e), armor = now and now.armor or nil},
     reasoning = reasoning(enemies, chosen, chosen_v or 0, alt, alt_v or 0, now and now.armor, kept_off,
       M.kit and M.kit.priority_line(e, enemies, why_there) or nil),

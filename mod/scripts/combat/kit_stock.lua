@@ -76,6 +76,12 @@ end
 -- combat gear (materials goals and building need) stay. Said: what went where.
 -- The gear in the pack the plan doesn't keep: guns, armor and grid equipment, ammo nothing it holds fires, remotes with no equipment for
 -- them, capsules but the best kind. {item, count} each. What is equipped, the kit's stock and the materials aren't in it.
+-- How long gear taken on purpose (a take of the model's or the owner's own, no tag) is left alone: arm and the idle give-back don't return it.
+local TAKEN_KEEP = 10 * 3600
+local function taken_on_purpose(rec, name)
+  local at = rec.defense and rec.defense.taken and rec.defense.taken[name]
+  return at ~= nil and game.tick - at < TAKEN_KEEP
+end
 function M.surplus(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
@@ -134,7 +140,7 @@ function M.surplus(rec)
         drop = s.name ~= best_capsule
       end
     end
-    if drop then steps[#steps + 1] = {item = s.name, count = s.count} end
+    if drop and not taken_on_purpose(rec, s.name) then steps[#steps + 1] = {item = s.name, count = s.count} end
   end
   return steps
 end
@@ -687,7 +693,8 @@ function M.hoard(rec)
     if not ordered(rec, st.item) then out[#out + 1] = st; seen[st.item] = true end
   end
   for _, st in ipairs(main.get_contents()) do
-    if not seen[st.name] and keep[st.name] and H.quality_name(st.quality) == "normal" and st.count > keep[st.name] and not ordered(rec, st.name) then
+    if not seen[st.name] and keep[st.name] and H.quality_name(st.quality) == "normal" and st.count > keep[st.name] and not ordered(rec, st.name)
+      and not taken_on_purpose(rec, st.name) then
       out[#out + 1] = {item = st.name, count = st.count - keep[st.name]}
     end
   end
