@@ -306,8 +306,10 @@ local function foot_plan(rec, group, explicit)
     local gun, slot = guns[i], slots[i]
     local blast = (gun.valid_for_read and slot.valid_for_read) and threat.blast(slot.name) or 0
     local ap = gun.valid_for_read and gun.prototype.attack_parameters
-    local reach = ap and (ap.range or 0) * (threat.ammo(slot.name).range_mod or 1) or 0
-    if gun.valid_for_read and slot.valid_for_read and blast > 0 and reach - 3 < blast + arms.BLAST_MARGIN then
+    local reach = (ap and slot.valid_for_read) and (ap.range or 0) * (threat.ammo(slot.name).range_mod or 1) or 0
+    if gun.valid_for_read and slot.valid_for_read and blast > 8 then
+      why = "on foot: " .. slot.name .. " blasts " .. math.floor(blast) .. " tiles: the atomic rocket's own plan fires it, not a fight on foot"
+    elseif gun.valid_for_read and slot.valid_for_read and blast > 0 and reach - 3 < blast + arms.BLAST_MARGIN then
       why = "on foot: " .. slot.name .. "'s blast (" .. math.floor(blast) .. " tiles and " .. arms.BLAST_MARGIN .. " of margin) reaches the spot " .. gun.name ..
         " shoots from (" .. math.floor(reach - 3) .. " tiles from the target)"
     elseif gun.valid_for_read and slot.valid_for_read then

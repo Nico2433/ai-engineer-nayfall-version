@@ -313,6 +313,11 @@ local function turret_turns(v)
   return ok and speed ~= nil and speed > 0
 end
 
+-- How fast a wheeled vehicle can still turn a circle of `radius` tiles (the turning circle at speed v is v / (2 pi * rotation_speed)), and
+-- the turning radius at speed `speed`: what steering has to respect, here and in the path-following of `drive`.
+function M.speed_for(v, radius) return radius * 2 * math.pi * math.max(v.prototype.rotation_speed or 0.0035, 0.001) end
+function M.turn_radius(v, speed) return math.abs(speed) / (2 * math.pi * math.max(v.prototype.rotation_speed or 0.0035, 0.001)) end
+
 -- How many of the zones ({x, y, r}: a worm's reach, the room a spawner keeps) hold `p`.
 local function zone_hits(zones, p)
   local n = 0
@@ -320,6 +325,23 @@ local function zone_hits(zones, p)
     if (p.x - z.x) ^ 2 + (p.y - z.y) ^ 2 < z.r * z.r then n = n + 1 end
   end
   return n
+end
+
+-- How far along the way `(ux, uy)` from `p` the first zone holds the point, within `reach` tiles: the first of any, and the first of the
+-- hard ones (a zone with `hard`: the room round a spawner; the others are a worm's reach, which is only steered from where it can be).
+local function zone_run(zones, p, ux, uy, reach)
+  local any, hard
+  for d = 2.5, reach, 2.5 do
+    local x, y = p.x + ux * d, p.y + uy * d
+    for _, z in ipairs(zones) do
+      if (x - z.x) ^ 2 + (y - z.y) ^ 2 < z.r * z.r then
+        any = any or d
+        if z.hard then hard = hard or d end
+      end
+    end
+    if hard then break end
+  end
+  return any, hard
 end
 
 -- One tick of it. `m` keeps the state between ticks: give it a table of the job's own (`m.post`: where a spidertron goes instead of
@@ -366,28 +388,37 @@ function M.orbit(rec, m, v, center, radius, away)
     local want = math.atan2(wx, -wy) / (2 * math.pi)
     local ahead = math.max(4, math.abs(v.speed) * 45)
     local fires = defense.h.hazards(e)
-    local best, best_score
+    -- How far it can still turn: the radius of its tightest turn at this speed. The zones are looked for that far (and a few tiles
+    -- more) along every heading, so it sees them in time to go round, and it only goes as fast as the room before the nearest allows.
+    local turn = M.turn_radius(v, v.speed)
+    local reach = math.max(ahead, 2.6 * turn)
     local cands = {}
     for i, off in ipairs(OFFSETS) do
       local a = (want + off) * 2 * math.pi
       local ax, ay = math.sin(a), -math.cos(a)
-      cands[i] = {off = off, i = i, ax = ax, ay = ay, score = math.cos(off * 2 * math.pi) + 0.3 * (ax * hx + ay * hy)}
+      local near = {x = p.x + ax * ahead / 2, y = p.y + ay * ahead / 2}
+      local far = {x = p.x + ax * ahead, y = p.y + ay * ahead}
+      local score = math.cos(off * 2 * math.pi) + 0.3 * (ax * hx + ay * hy)
+        - 0.8 * math.min(defense.h.burning(fires, near, 2.5) + defense.h.burning(fires, far, 2.5), 3)
+      -- (The first zone along it, and how soon: sooner is worse; out of the one it is in, the longest free run is best.)
+      local any, hit
+      if m.avoid and not away then
+        any, hit = zone_run(m.avoid, p, ax, ay, reach)
+        if hit then score = score - 4 * (1 - hit / reach) end
+        if any then score = score - 0.5 * (1 - any / reach) end
+      end
+      cands[i] = {off = off, i = i, ax = ax, ay = ay, score = score, hit = hit}
     end
-    -- (With nothing burning the score is what ranks them: the best one that isn't blocked is the first of them in that order, so
-    -- the others' boxes aren't searched. Fires only ever take from a score, so then every one is judged.)
-    local lazy = #fires == 0
-    if lazy then table.sort(cands, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.i < b.i end) end
+    table.sort(cands, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.i < b.i end)
+    local best, vmax
     for _, c in ipairs(cands) do
-      local near = {x = p.x + c.ax * ahead / 2, y = p.y + c.ay * ahead / 2}
-      local far = {x = p.x + c.ax * ahead, y = p.y + c.ay * ahead}
       if not M.swept(v, p, c.ax, c.ay, ahead) then
-        local score = c.score
-          - 0.8 * math.min(defense.h.burning(fires, near, 2.5) + defense.h.burning(fires, far, 2.5), 3)
-          - 1.5 * math.min(zone_hits(m.avoid, near) + zone_hits(m.avoid, far), 3)
-        if not best_score or score > best_score then best, best_score = want + c.off, score end
-        if lazy then break end
+        best = want + c.off
+        if c.hit then vmax = math.max(M.speed_for(v, c.hit / 1.4), 0.08) end
+        break
       end
     end
+    m.vmax = vmax
     m.want = best
     if math.abs(v.speed) < 0.03 then m.slow = (m.slow or 0) + 1 else m.slow = 0 end
     -- Blocked ahead, or not getting anywhere: back out and go round the other way.
@@ -402,10 +433,13 @@ function M.orbit(rec, m, v, center, radius, away)
   end
   local diff = (((m.want or v.orientation) - v.orientation + 0.5) % 1) - 0.5
   -- As fast as it can still turn that circle in.
-  local top = math.max(radius * 2 * math.pi * (v.prototype.rotation_speed or 0.01) * 0.8, 0.08)
-  v.riding_state = {
-    acceleration = (away or m.goal or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
-    direction = diff > 0.02 and right or diff < -0.02 and left or straight}
+  local top = math.max(M.speed_for(v, radius) * 0.8, 0.08)
+  local acceleration = (away or m.goal or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing
+  -- (Too fast for the room it has before a zone it has to turn from: off the throttle, and brakes when well over.)
+  if m.vmax and not away and math.abs(v.speed) > m.vmax then
+    acceleration = math.abs(v.speed) > m.vmax * 1.2 and defines.riding.acceleration.braking or defines.riding.acceleration.nothing
+  end
+  v.riding_state = {acceleration = acceleration, direction = diff > 0.02 and right or diff < -0.02 and left or straight}
 end
 defense.combat_drive = M.orbit
 

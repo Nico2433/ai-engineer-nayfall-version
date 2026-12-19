@@ -34,10 +34,19 @@ end
 
 -- What a car or tank keeps out of while it circles `engaged`: the reach of every other worm and the room round every other spawner,
 -- as {x, y, r}.
-function M.zones(group, engaged)
+function M.zones(group, engaged, radius)
   local out = {}
   for _, t in ipairs(alive(group)) do
-    if t ~= engaged then out[#out + 1] = {x = t.position.x, y = t.position.y, r = t.type == "turret" and worm_range(t) + 2 or SPAWNER_CLEAR} end
+    if t ~= engaged then
+      local p = t.position
+      -- (The room round every one of them is hard: nothing there but to break out. A worm's reach is a soft zone, only steered from, and
+      -- only where it can be kept out of while it stays `radius` from the engaged one: its far point from the zone's middle is out.)
+      out[#out + 1] = {x = p.x, y = p.y, r = SPAWNER_CLEAR, hard = true}
+      if t.type == "turret" then
+        local r = worm_range(t) + 2
+        if util.distance(p, engaged.position) + (radius or 0) >= r then out[#out + 1] = {x = p.x, y = p.y, r = r} end
+      end
+    end
   end
   return out
 end
