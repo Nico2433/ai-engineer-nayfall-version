@@ -25,7 +25,7 @@ A run started by hand (Actions > release > Run workflow) on a branch only does c
    ```sh
    mkdir -p ~/.minisign && minisign -G -E -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # use a password
    ```
-   The public key is the second line of the `.pub` file (starts with `RW`). Put it into `UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs` (it is empty on purpose until you do), commit, push. The secret key stays on your disk too (backup it offline): CI holds a copy only as an environment secret.
+   The public key is the second line of the `.pub` file (starts with `RW`). Put it into `UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs` (done on 2026-12-19, for releases after 0.2.78), commit, push. The secret key stays on your disk too (backup it offline): CI holds a copy only as an environment secret.
 2. **The signing environment** (Settings > Environments > New environment `release-signing`):
    - *Required reviewers*: you. (Untick "Prevent self-review" if you are the only one, or the job can never be approved.)
    - *Deployment branches and tags*: "Selected branches and tags", add the tag rule `v*` (and nothing else).
@@ -66,8 +66,8 @@ If it goes wrong: a failed run before sign leaves at most a draft (fix, delete t
 ## 1. Create the update keys (owner, once)
 
 The app verifies a minisign signature on each release's manifest with a public key built into the binary
-(`UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs`). In the source it is **empty on purpose**: an app built like
-that refuses all updates ("no update key built in").
+(`UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs`). It holds this fork's key since 2026-12-19, so
+0.2.78 and older refuse updates and the first version with it is installed by hand. An app built with an empty key refuses all updates ("no update key built in").
 
 ```sh
 minisign -G -E -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # asks for a password: use one; -E = Ed25519, which the app verifies (minisign 2.x defaults to SLH-DSA)

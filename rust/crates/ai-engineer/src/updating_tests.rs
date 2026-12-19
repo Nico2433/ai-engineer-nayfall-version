@@ -71,9 +71,10 @@ fn release_newer() -> Hooks<'static> {
 #[test]
 fn apply_is_refused_with_the_reason_where_it_cannot_work() {
     let (opts, layout) = setup("apply", false);
-    // The built-in key is a placeholder: refused before anything is downloaded.
+    // A build with no key (a fork that hasn't made its own): refused before anything is downloaded.
     let h = Hooks {
         layout: Some(Ok(layout.clone())),
+        key: Some(String::new()),
         port: FREE,
         ..release_newer()
     };
