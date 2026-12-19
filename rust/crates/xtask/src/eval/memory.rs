@@ -295,11 +295,9 @@ pub(super) fn history(
         match seed {
             Seed::TalkOnly => b.talk(n, request, look),
             Seed::Views => {
-                // Several looks around in one episode: each older one is superseded by the next.
+                // Many looks around, each after something changed (the job ended): older ones are superseded by newer ones,
+                // and nothing in the history shows a look repeated with nothing changed, which a model would copy.
                 b.owner(n, request, look);
-                for k in 0..3 {
-                    b.round("observe", json!({"radius": 16 + k}), &format!("{{\"seen\":{n},\"pass\":{k},\"trees\":12,\"ore\":[\"iron\",\"copper\"]}}"), false);
-                }
                 b.round(
                     "mine",
                     json!({"name": "iron-ore", "count": 20}),
@@ -308,6 +306,12 @@ pub(super) fn history(
                 );
                 b.messages.push(say("Started it."));
                 b.finished(n, "mine", look / 2);
+                b.round(
+                    "observe",
+                    json!({"radius": 16}),
+                    &format!("{{\"seen\":{n},\"trees\":12,\"ore\":[\"iron\",\"copper\"]}}"),
+                    false,
+                );
                 b.messages.push(say("Done."));
             }
             _ => b.chore(n, request, look),
