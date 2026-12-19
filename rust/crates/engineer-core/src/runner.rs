@@ -687,18 +687,13 @@ impl Hooks for RunnerHooks {
         if catalog.cheat_names.contains(name) && !r.inner.borrow().owner_asked_last {
             return Ok(ToolResult::Err("Cheats only work on your owner's requests, and the latest request is from another player. Do it the normal way.".into()));
         }
-        // What the engineer remembers on the owner's word is only theirs to set: a note of its own is the exception.
+        // What the engineer remembers is set on a person's word: anyone who may talk to it (the game checks who is asking and tells the owner when
+        // it isn't them). An order or a forget needs somebody's message in this very turn, so the model never makes one up or drops one by itself;
+        // a note of its own is the exception.
         if name == "memory" {
             let action = input["action"].as_str().unwrap_or("list");
-            let asked = r.inner.borrow().owner_asked_last;
-            let spoke = self.turn.owner_spoke.get();
-            let refused = match action {
-                "list" | "get" | "note" => false,
-                "order" | "forget" => !(asked && spoke),
-                _ => !asked,
-            };
-            if refused {
-                return Ok(ToolResult::Err("Not saved: only your owner can tell you to remember or forget that, in their own message. Do it when they ask; a fact you learned goes in action note.".into()));
+            if matches!(action, "order" | "forget") && !self.turn.owner_spoke.get() {
+                return Ok(ToolResult::Err("Not saved: an order or a forget has to be asked for in somebody's message this turn, not made on your own. A fact you learned goes in action note.".into()));
             }
         }
         let result = r.game.tool(name, input).await?;

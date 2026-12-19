@@ -74,6 +74,9 @@ function M.add(id, tool, args, title, by)
   if title == "" then title = tool end
   local t = {id = q.next_id, tool = tool, args = type(args) == "table" and args or {}, title = title, by = by or "ai",
     status = "queued", created = game.tick}
+  -- (Coordinates of the planet it stands on now: the task is held, not run, while the engineer is on another.)
+  local rec = storage.engineers[id]
+  t.surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil
   q.next_id = q.next_id + 1
   q.list[#q.list + 1] = t
   M.changed(id)
@@ -139,7 +142,7 @@ function M.tick()
     local e = rec and rec.entity
     if q and not q.paused and e and e.valid and not locate.aboard(rec) and not rec.starter and not rec.held_order and (not rec.job or rec.job.auto) then
       for _, t in ipairs(q.list) do
-        if t.status == "queued" then
+        if t.status == "queued" and (not t.surface or t.surface == e.surface.name) then
           local before = rec.job
           local ok, err = pcall(M.run_tool, eid, t.tool, t.args)
           if ok and rec.job and rec.job ~= before then

@@ -52,7 +52,8 @@ function M.clear_direct(rec)
 end
 
 function M.direct_supply(rec, player, x, y, surface)
-  if player.index ~= rec.owner then return "Only the owner can direct a pickup." end
+  -- (Anyone who may talk to it, as for everything it is asked: the owner, an assigned or allowed player; the blacklist wins.)
+  if not util.may_use(rec, player) then return "You can't direct this engineer." end
   if not x then M.clear_direct(rec); return "Supply pickup off." end
   local st = rec.starter
   local job = rec.held_order or rec.job
@@ -91,7 +92,7 @@ function M.direct_supply(rec, player, x, y, surface)
     end
   end
   if mine and holder ~= mine then mine.direct = nil end
-  holder.direct = {chest = chest, item = args.item, destination = destination, owner = player.index}
+  holder.direct = {chest = chest, item = args.item, destination = destination, owner = rec.owner, by = player.index}
   return "One pickup of " .. args.item .. " from the marked chest for this order."
 end
 
@@ -163,7 +164,7 @@ local kind_order_supply = {
 -- The one source rule for what the engineer may take from containers when it needs an item (insert, give, fuel, and defense's arm fetch),
 -- besides its own buildings (which the setting's own tier already covers): the chests the owner gave a role in memory (kit,
 -- build, storage, ammo); and every container of the force within PING_CHEST_RADIUS of a spot the owner pinged in the current request
--- (marks.current) or, for the arming and combat callers (`recall`) when the request has none, the owner's own pings of the last five minutes (marks.recalled), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
+-- (marks.current) or, for the arming and combat callers (`recall`) when the request has none, the asker's own pings of the last five minutes (marks.recalled), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
 -- base's production otherwise. `item`: only those holding it; `exclude`: a unit number left out. Nearest first.
 local PING_CHEST_RADIUS = 4
 

@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
+local ship = require("scripts.crew.ship")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
@@ -181,7 +182,7 @@ function M.tick()
     local rec = storage.engineers[id]
     local e = rec.entity
     -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
-    if e and (locate.aboard(rec) or (rec.job and rec.job.kind == "travel")) then e = nil end
+    if e and (locate.aboard(rec) or ship.traveling(rec)) then e = nil end
     -- (Keep-busy on Nauvis already keeps its turrets loaded: autopilot's defend.)
     if e and e.valid and not (keep[id] and autopilot.route(rec) == "vanilla") then upkeep(rec, e) end
     if e and e.valid then repairs(rec, e) end

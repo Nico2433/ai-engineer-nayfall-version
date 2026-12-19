@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local names = require("scripts.core.names")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
+local ship = require("scripts.crew.ship")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
 local pollution = require("scripts.auto.pollution")
@@ -226,6 +227,7 @@ function M.remove_engineer(id, forced)
   if not rec then return nil, 0 end
   local e = rec.entity
   local carried, spilled = 0, 0
+  ship.release(rec) -- (a schedule stop it asked for on a ship goes with it)
   if e and e.valid then
     jobs.cancel(rec)
     local summary, stuck = hand_back(rec, forced)

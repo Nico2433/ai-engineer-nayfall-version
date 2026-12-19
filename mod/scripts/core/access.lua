@@ -1,5 +1,6 @@
 -- Who may talk to, use or select an engineer, and app ownership (split from util.lua).
 local event_queue = require("scripts.core.event_queue")
+local locate = require("scripts.core.where")
 
 local M = {}
 
@@ -67,6 +68,25 @@ function M.find_player(text)
   local p = game.get_player(tostring(text))
   if not p and number and number >= 1 then p = game.get_player(number) end
   return p
+end
+
+-- Who is asking, certain or not: (player, "owner") when the owner spoke last or nobody did (the player is nil with no owner in the game),
+-- (player, "guest") for a guest still here and allowed (`may_use`: assigned, whitelisted or everyone by the setting; the blacklist wins), (nil, "lapsed")
+-- when a guest spoke and no longer counts (3 minutes, left, not allowed any more). `rec.speaker` is set by a guest's message and cleared by the
+-- owner's (bridge_chat), so it can't outlive the owner speaking. Callers that need the person tell "lapsed" from "owner".
+M.SPEAKER_TICKS = 3 * 3600
+function M.asking(rec)
+  local s = rec.speaker
+  if not s then return locate.owner_player(rec), "owner" end
+  local p = M.find_player(s.index)
+  if game.tick - s.tick <= M.SPEAKER_TICKS and p and p.connected and p.index ~= rec.owner and M.may_use(rec, p) then return p, "guest" end
+  return nil, "lapsed"
+end
+
+-- The guest's name when a guest asks (nil for the owner), and who it is: "owner", "guest" or "lapsed".
+function M.asker_name(rec)
+  local p, state = M.asking(rec)
+  return state == "guest" and p.name or nil, state
 end
 
 -- The engineers `rec` can mean by a name or an id: same force, never itself, with a body, in id order (the same on every peer).

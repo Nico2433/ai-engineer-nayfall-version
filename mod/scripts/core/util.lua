@@ -54,6 +54,8 @@ M.owns_app = access.owns_app
 M.owned_selected = access.owned_selected
 M.find_player = access.find_player
 M.find_engineer = access.find_engineer
+M.asking = access.asking
+M.asker_name = access.asker_name
 M.people_text = access.people_text
 
 M.suggest = names.suggest

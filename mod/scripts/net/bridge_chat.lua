@@ -146,9 +146,21 @@ function M.player_says(player, text, target)
   local supply = lower_text == "supply" or lower_text:match("^supply%s+off$") or lower_text:match("^supply%s+%[gps=")
   if sel and not own then
     local lower_word = text:lower()
-    if supply or lower_word == "stop" or lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
+    if lower_word == "stop" or lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
       or text:match("^[Nn][Aa][Mm][Ee]%s") then
       return {"ai-engineer-roster.owner-only-do", (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name, roster.label(storage.engineers[sel])}
+    end
+    if supply then
+      -- (A guest points the engineer's pending order at a chest as its owner does: jobs.direct_supply checks they may use it.)
+      local x, y, surface
+      if not lower_text:match("^supply%s+off$") then
+        local inner = text:match("^%S+%s+%[[Gg][Pp][Ss]=([^%]]+)%]$")
+        if inner then x, y, surface = marks.parse(inner) end
+        if not x or math.abs(x) > 1000000 or math.abs(y) > 1000000 then return {"ai-engineer-chat.supply-usage"} end
+      end
+      local line = jobs.direct_supply(storage.engineers[sel], player, x, y, surface or player.surface.name)
+      if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
+      return nil
     end
     local id = sel
     local name = engineer_name(id)

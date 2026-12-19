@@ -32,6 +32,11 @@ const REVISIONS: &[(&str, &str)] = &[
         "if a request is unclear, ask a short question.",
         " A prerequisite is only a step: continue to their latest request unless they stop or replace it.",
     ),
+    // Whoever may talk to it may set what it remembers (owner's decision 2026-12-19).
+    (
+        "but your owner's requests come first.",
+        " Whoever may talk to you may also give you chests, vehicles, places, the ship you travel on and standing orders (the owner's win if two contradict).",
+    ),
 ];
 
 /// Only Nauvis had the obsolete bare-take example.

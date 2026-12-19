@@ -7,6 +7,7 @@ local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
 local defense = require("scripts.combat.defense")
 local storm = require("scripts.combat.storm")
+local ship = require("scripts.crew.ship")
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
@@ -25,6 +26,8 @@ script.on_event(defines.events.on_entity_died, function(event)
       local dropped = rec.job
       jobs.release(dropped)
       rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
+      -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
+      ship.died(rec)
       local cause = event.cause and event.cause.valid and event.cause.name or nil
       corpse.died(rec, entity, cause)
       -- A death soon after another is one fight: told once, with a count, by deaths.tick (not a wake per death).

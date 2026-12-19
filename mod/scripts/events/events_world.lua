@@ -7,6 +7,7 @@ local goals = require("scripts.production.goals")
 local farm = require("scripts.production.farm")
 local base_supply = require("scripts.production.base_supply")
 local gui = require("scripts.ui.gui")
+local ship = require("scripts.crew.ship")
 
 -- Using the base switched off: its cache and scans go at once. (Switched on, an order still collecting the
 -- old way keeps only the engineer's own buildings from then on: jobs' `collected`.)
@@ -44,6 +45,10 @@ script.on_event(defines.events.on_research_reversed, function(event)
 end)
 
 -- A deleted or cleared surface's cached world facts go (its map is gone or new).
+script.on_event(defines.events.on_pre_surface_deleted, function(event)
+  local surface = game.get_surface(event.surface_index)
+  if surface then ship.forget_surface(surface.name) end -- (what the engineers kept per surface)
+end)
 script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
   world.forget_surface(event.surface_index)
   autopilot.milestones.forget_surface(event.surface_index)
