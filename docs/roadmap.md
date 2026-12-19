@@ -66,9 +66,11 @@ Chosen by the owner for 0.2.80 (2026-12-19):
 - Conversation auto-compaction: repeated world snapshots dropped, older turns kept as a factual summary (branch `compact`).
 - Build from a blueprint item the engineer holds or is given (`LuaItemCommon.build_blueprint` places the ghosts, `build_ghosts` builds them), and by name from the game's blueprint library (`LuaPlayer.blueprints`, `LuaGameScript.blueprints`: `LuaRecord`), books included; the game's shared shelf, and of the players' own shelves only the owner's and those of players allowed to use the engineer (owner's decision).
 - Several kit chests per engineer, all used when arming and storing.
-- Drive cars and tanks remotely, as a player does from the map (prototype `allow_remote_driving`; `riding_state` can be set on the car itself).
+- Drive any vehicle remotely that a player could from the map: every car, tank or modded vehicle whose prototype says `allow_remote_driving` (2.1: the base tank, spidertron and locomotive; not the base car; Krastorio 2, AAI and Muluna vehicles do). The runtime API doesn't expose it, so data-final-fixes publishes it as `mod-data`, like the clouds and chains; `riding_state` can be set on the car itself. No name lists. A vehicle without it: the engineer gets in.
 - Attack on foot judged by the estimate instead of refusing every worm above the smallest.
 - A tank keeps its distance from nests (its minimum still drops to about 2 tiles in some runs).
+
+Before every release (owner, 2026-12-19): an audit of what changed since the last tag for duplicated logic, dead code, module ownership and size (codemap, ~800 lines), and cost per tick; fixed before the final test run.
 
 Measure first ([performance.md](performance.md)); record the before and after.
 
