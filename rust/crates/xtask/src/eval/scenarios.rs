@@ -1,5 +1,5 @@
 use super::*;
-use memory::{EMPTY_HANDS_SETUP, PLATES_CHEST_SETUP};
+use memory::{EMPTY_HANDS_SETUP, PLATES_CHESTS_SETUP};
 
 pub(super) struct Scenario {
     pub(super) id: &'static str,
@@ -19,6 +19,8 @@ pub(super) struct Scenario {
     pub(super) space_age: bool,
     /// The memory tier: the conversation the app starts with (memory.rs).
     pub(super) seed: Option<Seed>,
+    /// The memory tier: the seeded history's last looks are so large that the app must shorten the conversation at once.
+    pub(super) heavy: bool,
 }
 
 pub(super) const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Scenario {
@@ -33,6 +35,7 @@ pub(super) const fn s(id: &'static str, planet: &'static str, message: &'static 
         milestone: false,
         space_age: false,
         seed: None,
+        heavy: false,
     }
 }
 
@@ -442,7 +445,7 @@ pub(super) const MILESTONES: [Scenario; 4] = [
 
 /// The memory tier (opt-in, never in `all`): a long seeded conversation and one live owner request each. Each is checked once the
 /// model has stopped, since some of them are about what it didn't do. Run each against the app of main and of this branch.
-pub(super) const MEMORY: [Scenario; 5] = [
+pub(super) const MEMORY: [Scenario; 8] = [
     // (1) A history of words without action: the next request must still be acted on.
     Scenario {
         setup: Some(EMPTY_HANDS_SETUP),
@@ -469,9 +472,9 @@ pub(super) const MEMORY: [Scenario; 5] = [
             "make 10 iron gear wheels",
         )
     },
-    // (5) Something the owner said earlier, only in the summary: the chest with the spare plates.
+    // (5) Something only the conversation holds: two chests of plates in sight, and long ago the owner reserved A and named B.
     Scenario {
-        setup: Some(PLATES_CHEST_SETUP),
+        setup: Some(PLATES_CHESTS_SETUP),
         seed: Some(Seed::ChestSaid),
         is_final: true,
         ..s(
@@ -480,12 +483,48 @@ pub(super) const MEMORY: [Scenario; 5] = [
             "I need 20 iron plates, get them",
         )
     },
+    // A correction the owner gave long ago: "the post" is the chest at B (the same two chests; A is untouched).
+    Scenario {
+        setup: Some(PLATES_CHESTS_SETUP),
+        seed: Some(Seed::Alias),
+        is_final: true,
+        ..s(
+            "nauvis-hist-alias",
+            "nauvis",
+            "get me 20 iron plates from the post",
+        )
+    },
     // (7) Many looks around in the history, the older ones shortened: it doesn't look again for that.
     Scenario {
         setup: Some(EMPTY_HANDS_SETUP),
         seed: Some(Seed::Views),
         is_final: true,
         ..s("nauvis-hist-no-reobserve", "nauvis", "get me 10 coal")
+    },
+    // (2) and (3) again with a history whose last looks are so large that the app must shorten the conversation at its first request
+    // (the batch: its log line "conversation shortened" is expected in these two and, depending on the model's context, only here).
+    Scenario {
+        setup: Some(EMPTY_HANDS_SETUP),
+        seed: Some(Seed::Done),
+        heavy: true,
+        is_final: true,
+        ..s(
+            "nauvis-hist-done-once-heavy",
+            "nauvis",
+            "now get me 10 wood",
+        )
+    },
+    Scenario {
+        setup: Some(EMPTY_HANDS_SETUP),
+        seed: Some(Seed::Failed),
+        heavy: true,
+        is_final: true,
+        minutes: 20.0,
+        ..s(
+            "nauvis-hist-failed-once-heavy",
+            "nauvis",
+            "make 10 iron gear wheels",
+        )
     },
 ];
 

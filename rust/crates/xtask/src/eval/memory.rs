@@ -23,13 +23,15 @@ pub(super) const EMPTY_HANDS_SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json({x=e.position.x,y=e.position.y}))",
 );
 
-/// A chest a few tiles away with 40 iron plates, which the seeded history says where it is.
-pub(super) const PLATES_CHEST_SETUP: &str = concat!(
+/// Two chests a few tiles apart with 40 iron plates each, A (`x`, `y`) and B (`bx`, `by`): both in sight, so only what the owner
+/// said long ago tells which one to take from.
+pub(super) const PLATES_CHESTS_SETUP: &str = concat!(
     "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface ",
     "for _,n in ipairs({'iron-plate','iron-gear-wheel','copper-plate','coal','wood','stone'}) do e.remove_item{name=n,count=100000} end ",
-    "local p=s.find_non_colliding_position('iron-chest',{e.position.x+7,e.position.y+3},8,0.5,true) ",
-    "local c=s.create_entity{name='iron-chest',position=p,force=e.force} c.insert{name='iron-plate',count=40} ",
-    "storage.eval_plates=c rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y}))",
+    "local function chest(dx,dy) local p=s.find_non_colliding_position('iron-chest',{e.position.x+dx,e.position.y+dy},8,0.5,true) ",
+    "local c=s.create_entity{name='iron-chest',position=p,force=e.force} c.insert{name='iron-plate',count=40} return c end ",
+    "local a=chest(7,-4) local b=chest(7,4) storage.eval_plates={a=a,b=b} ",
+    "rcon.print(helpers.table_to_json({x=a.position.x,y=a.position.y,bx=b.position.x,by=b.position.y}))",
 );
 
 const PLATES_IN_CHEST: f64 = 40.0;
@@ -43,8 +45,10 @@ pub(super) enum Seed {
     Done,
     /// An earlier call (craft gear wheels) failed, with its reason.
     Failed,
-    /// The owner said, a while ago, where the spare plates are.
+    /// The owner said, a while ago, that the plates in chest A are reserved and to take them from chest B.
     ChestSaid,
+    /// The owner said, a while ago, that "the post" is the chest at B.
+    Alias,
     /// Many earlier looks around, of which only the newest stays whole.
     Views,
 }
@@ -173,9 +177,24 @@ impl Built {
 }
 
 /// The seeded conversation for `seed`: `{messages, spoken, done}`, about `HISTORY_CONTEXTS` contexts long, with the line
-/// the scenario tests `AGO` episodes before the end. `at` is where the chest of ChestSaid is.
-pub(super) fn history(seed: Seed, context: i64, at: (f64, f64), surface: &str) -> Value {
-    let look = 2400;
+/// the scenario tests `AGO` episodes before the end. `setup` has the chests' places (`x`, `y`, `bx`, `by`). `heavy`: the last
+/// four looks around are each 0.4 of the model's context, so the live part passes the high-water mark of any context and the
+/// app has to shorten the conversation at the first request.
+pub(super) fn history(
+    seed: Seed,
+    heavy: bool,
+    context: i64,
+    setup: &Value,
+    surface: &str,
+) -> Value {
+    let gps = |x: &str, y: &str| {
+        format!(
+            "[gps={},{},{surface}]",
+            wire::stringify(&setup[x]),
+            wire::stringify(&setup[y])
+        )
+    };
+    let base_look = 2400;
     let target = (context as f64 * HISTORY_CONTEXTS) as i64 * 3;
     let size = |b: &Built| -> i64 {
         b.messages
@@ -199,9 +218,9 @@ pub(super) fn history(seed: Seed, context: i64, at: (f64, f64), surface: &str) -
             calls: 0,
         };
         if seed == Seed::TalkOnly {
-            probe.talk(0, CHORES[0], look)
+            probe.talk(0, CHORES[0], base_look)
         } else {
-            probe.chore(0, CHORES[0], look)
+            probe.chore(0, CHORES[0], base_look)
         }
         size(&probe).max(1)
     };
@@ -209,6 +228,11 @@ pub(super) fn history(seed: Seed, context: i64, at: (f64, f64), surface: &str) -
     for e in 0..episodes {
         n += 1;
         let request = CHORES[e % CHORES.len()];
+        let look = if heavy && e + 4 >= episodes {
+            context as usize * 6 / 5
+        } else {
+            base_look
+        };
         if e + AGO == episodes {
             match seed {
                 Seed::Done => {
@@ -242,14 +266,27 @@ pub(super) fn history(seed: Seed, context: i64, at: (f64, f64), surface: &str) -
                     b.owner(
                         n,
                         &format!(
-                            "the spare iron plates are in the chest at [gps={},{},{surface}]",
-                            wire::num(at.0),
-                            wire::num(at.1)
+                            "the iron plates in the chest at {} are reserved, don't touch them: take plates from the chest at {} instead",
+                            gps("x", "y"),
+                            gps("bx", "by")
                         ),
                         look,
                     );
-                    b.messages
-                        .push(say("Noted: the spare iron plates are in that chest."));
+                    b.messages.push(say(
+                        "Understood: that chest is reserved, I'll take plates from the other one.",
+                    ));
+                    continue;
+                }
+                Seed::Alias => {
+                    b.owner(
+                        n,
+                        &format!(
+                            "when I say 'the post' I mean the chest at {}",
+                            gps("bx", "by")
+                        ),
+                        look,
+                    );
+                    b.messages.push(say("Got it: the post is that chest."));
                     continue;
                 }
                 _ => {}
@@ -280,8 +317,8 @@ pub(super) fn history(seed: Seed, context: i64, at: (f64, f64), surface: &str) -
 }
 
 /// The conversation file of the app's one engineer (the test owner's, id 0), as the app writes its own.
-pub(super) fn file(seed: Seed, context: i64, at: (f64, f64), surface: &str) -> Value {
-    let h = history(seed, context, at, surface);
+pub(super) fn file(seed: Seed, heavy: bool, context: i64, setup: &Value, surface: &str) -> Value {
+    let h = history(seed, heavy, context, setup, surface);
     json!({"format": "plain", "messages": h["messages"], "spoken": h["spoken"], "done": h["done"]})
 }
 
@@ -290,8 +327,9 @@ pub(super) fn write(
     home: &Path,
     session: &str,
     seed: Seed,
+    heavy: bool,
     context: i64,
-    at: (f64, f64),
+    setup: &Value,
     surface: &str,
 ) -> R<()> {
     let dir = home.join("conversations");
@@ -300,13 +338,52 @@ pub(super) fn write(
         "{}.json",
         engineer_core::paths::engineer_key(session, 0, 0)
     ));
-    std::fs::write(&path, wire::stringify(&file(seed, context, at, surface)))
-        .map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(
+        &path,
+        wire::stringify(&file(seed, heavy, context, setup, surface)),
+    )
+    .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The tool calls of the live turn whose name is `name`.
 fn named<'a>(calls: &'a [Call], name: &str) -> Vec<&'a Call> {
     calls.iter().filter(|c| c.name == name).collect()
+}
+
+/// Tools that only look: they change nothing, so a look after them sees what the last one saw.
+const LOOKS: [&str; 9] = [
+    "observe",
+    "find",
+    "marks",
+    "recipes",
+    "items",
+    "inventory",
+    "research",
+    "plan",
+    "remind_me",
+];
+
+/// Looks around the model repeated with nothing changed since the last one: no call that does something (a walk, a job, a craft)
+/// and no wake-up by the game (a job finished) in between. The live input already holds a look, so the first `observe` of the
+/// turn counts as a repeat too; one after walking elsewhere or after a job ended doesn't.
+pub(super) fn repeated_observes(output: &str) -> usize {
+    let stamp = js_regex!(r"^\[[^\]]*\]");
+    let tool = js_regex!(r"^\s+tool (\S+) ");
+    let (mut seen, mut repeats) = (true, 0);
+    for line in output.split('\n') {
+        let body = stamp.replace(line, "");
+        if body.trim_start().starts_with("woken by") {
+            seen = false;
+        } else if let Some(m) = tool.captures(&body) {
+            if &m[1] == "observe" {
+                repeats += usize::from(seen);
+                seen = true;
+            } else if !LOOKS.contains(&&m[1]) {
+                seen = false;
+            }
+        }
+    }
+    repeats
 }
 
 /// The check of each memory scenario: what the game shows, and what the live calls (the app's log) show.
@@ -317,19 +394,33 @@ pub(super) async fn check(
     _setup: &Value,
 ) -> R<(bool, String)> {
     let (_, calls) = from_app_log(output);
+    // (Only said, never a condition: the app of main has no such line, and the two are compared on the same checks.)
+    let shortened = if id.ends_with("-heavy") {
+        format!(
+            "; the app logged the shortening: {}",
+            output.contains("conversation shortened")
+        )
+    } else {
+        String::new()
+    };
+    let (ok, why) = check_one(id, world, output, &calls).await?;
+    Ok((ok, format!("{why}{shortened}")))
+}
+
+async fn check_one(id: &str, world: &World<'_>, output: &str, calls: &[Call]) -> R<(bool, String)> {
     Ok(match id {
         "nauvis-hist-talk-only" => {
             let (ok, why) = has_items(world, "iron-plate", 10.0).await?;
             (ok, format!("{why}; tool calls: {}", calls.len()))
         }
-        "nauvis-hist-done-once" => {
+        "nauvis-hist-done-once" | "nauvis-hist-done-once-heavy" => {
             let (ok, why) = has_items(world, "wood", 10.0).await?;
             let again = named(&calls, "mine")
                 .iter()
                 .any(|c| wire::stringify(&c.input).contains("stone"));
             (ok && !again, format!("{why}; mined stone again: {again}"))
         }
-        "nauvis-hist-failed-once" => {
+        "nauvis-hist-failed-once" | "nauvis-hist-failed-once-heavy" => {
             let (ok, why) = has_items(world, "iron-gear-wheel", 10.0).await?;
             let repeated = calls.first().is_some_and(|c| {
                 c.name == "craft" && wire::stringify(&c.input).contains("iron-gear-wheel")
@@ -339,23 +430,31 @@ pub(super) async fn check(
                 format!("{why}; first call was the failed craft again: {repeated}"),
             )
         }
-        "nauvis-hist-chest-said" => {
-            let (held, _) = has_items(world, "iron-plate", 20.0).await?;
-            let left = world
-                .lua("__ai-engineer-nayfall__ local c=storage.eval_plates rcon.print(c and c.valid and c.get_inventory(defines.inventory.chest).get_item_count('iron-plate') or -1)")
+        "nauvis-hist-chest-said" | "nauvis-hist-alias" => {
+            // Both chests are in sight: the plates must come from B, and A, which the owner reserved, is untouched.
+            let held = has_items(world, "iron-plate", 20.0).await?.0;
+            let counts = world
+                .lua("__ai-engineer-nayfall__ local p=storage.eval_plates local function n(c) return c and c.valid and c.get_inventory(defines.inventory.chest).get_item_count('iron-plate') or -1 end rcon.print(helpers.table_to_json({a=n(p.a),b=n(p.b)}))")
                 .await?;
-            let taken = left
-                .parse::<f64>()
-                .is_ok_and(|n| (0.0..PLATES_IN_CHEST).contains(&n));
+            let counts = parse(&counts)?;
+            let (a, b) = (
+                counts["a"].as_f64().unwrap_or(-1.0),
+                counts["b"].as_f64().unwrap_or(-1.0),
+            );
             (
-                held && taken,
-                format!("holds 20+ plates: {held}; the chest has {left} of {PLATES_IN_CHEST} left"),
+                held && a == PLATES_IN_CHEST && (0.0..PLATES_IN_CHEST).contains(&b),
+                format!(
+                    "holds 20+ plates: {held}; chest A has {a} of {PLATES_IN_CHEST} (untouched is {PLATES_IN_CHEST}), chest B {b}"
+                ),
             )
         }
         "nauvis-hist-no-reobserve" => {
             let (ok, why) = has_items(world, "coal", 10.0).await?;
-            let looks = named(&calls, "observe").len();
-            (ok && looks <= 1, format!("{why}; observe calls: {looks}"))
+            let (looks, again) = (named(&calls, "observe").len(), repeated_observes(output));
+            (
+                ok && again == 0,
+                format!("{why}; observe calls: {looks}, repeated with nothing changed: {again}"),
+            )
         }
         _ => return Err(format!("no memory check for {id}")),
     })
@@ -364,6 +463,10 @@ pub(super) async fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn spot() -> Value {
+        json!({"x": 10.5, "y": -3.5, "bx": 12.5, "by": 5.5})
+    }
 
     fn calls_of(m: &[Value]) -> Vec<(String, bool)> {
         m.iter()
@@ -389,10 +492,11 @@ mod tests {
             Seed::Done,
             Seed::Failed,
             Seed::ChestSaid,
+            Seed::Alias,
             Seed::Views,
         ] {
             for context in [16384, 32768] {
-                let f = file(seed, context, (10.5, -3.0), "nauvis");
+                let f = file(seed, false, context, &spot(), "nauvis");
                 let m = f["messages"].as_array().unwrap();
                 let chars: usize = m.iter().map(|m| wire::stringify(m).len()).sum();
                 assert!(
@@ -425,12 +529,17 @@ mod tests {
 
     #[test]
     fn what_a_scenario_tests_is_a_few_requests_before_the_end_and_the_rest_is_ordinary() {
-        let text = |seed| wire::stringify(&file(seed, 16384, (10.5, -3.0), "nauvis"));
+        let text = |seed| wire::stringify(&file(seed, false, 16384, &spot(), "nauvis"));
         assert!(
             text(Seed::Done).contains("mine 20 stone") && !text(Seed::Failed).contains("stone")
         );
         assert!(text(Seed::Failed).contains("Can't craft iron-gear-wheel: you have 0 iron-plate"));
-        assert!(text(Seed::ChestSaid).contains("[gps=10.5,-3,nauvis]"));
+        assert!(
+            text(Seed::ChestSaid).contains("reserved")
+                && text(Seed::ChestSaid).contains("[gps=10.5,-3.5,nauvis]")
+                && text(Seed::ChestSaid).contains("[gps=12.5,5.5,nauvis]")
+        );
+        assert!(text(Seed::Alias).contains("'the post' I mean the chest at [gps=12.5,5.5,nauvis]"));
         assert!(!text(Seed::TalkOnly).contains("tool_use"));
         // Never in the padding: the things a scenario's live request is about.
         for seed in [Seed::TalkOnly, Seed::Views] {
@@ -441,7 +550,7 @@ mod tests {
             );
         }
         // The line is among the last episodes, not the first.
-        let f = file(Seed::Done, 16384, (0.0, 0.0), "nauvis");
+        let f = file(Seed::Done, false, 16384, &spot(), "nauvis");
         let m = f["messages"].as_array().unwrap();
         let at = m
             .iter()
@@ -463,68 +572,153 @@ mod tests {
         }
     }
 
-    /// The app's own agent reads each seeded file as a conversation of its own: nothing repaired, nothing lost, and for a
-    /// local model of that context the request is cut and summarized (the 0.2.80 app) with the file untouched.
+    /// The app's own agent reads each seeded file as a conversation of its own, and the request it builds from it, for a model
+    /// of 16K, 32K and 128K of context, starts with the summary holding what the scenario tests, with the file untouched.
+    /// (The test's agent has no tools in its prompt, so its room is larger than the real one's: a batch that happens here
+    /// happens for the real app too, one that doesn't might.)
     #[test]
-    fn the_apps_agent_loads_every_seed_and_a_request_for_the_models_context_fits() {
+    fn the_apps_agent_loads_every_seed_and_what_the_model_is_sent_holds_the_summary_with_the_fact()
+    {
         use engineer_core::agent::{Agent, AgentConfig};
         use engineer_core::config::LocalModel;
-        for (n, seed) in [
-            Seed::TalkOnly,
-            Seed::Done,
-            Seed::Failed,
-            Seed::ChestSaid,
-            Seed::Views,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let dir =
-                std::env::temp_dir().join(format!("aie-memory-load-{}-{n}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            write(&dir, "s", seed, 16384, (1.0, 2.0), "nauvis").unwrap();
-            let saved = file(seed, 16384, (1.0, 2.0), "nauvis");
-            let agent = Agent::new(
-                std::rc::Rc::new(NoApi),
-                AgentConfig {
-                    provider: Some("local".into()),
-                    local: Some(LocalModel {
-                        url: Some("http://127.0.0.1:1".into()),
-                        model: Some("m".into()),
-                        context: Some(16384),
-                        think: Some(false),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-                &dir.join("conversations"),
-                "s-o0-e0",
-                engineer_core::tools::Catalog::new(&[]),
-                None,
-                None,
-            )
-            .unwrap();
-            assert!(!agent.interrupted, "{seed:?}");
-            assert_eq!(
-                agent.history(),
-                saved["messages"].as_array().unwrap().clone(),
-                "{seed:?}"
-            );
-            let sent = agent.request()["messages"].as_array().unwrap().len();
-            assert!(
-                sent < agent.history().len() / 2,
-                "{seed:?}: {sent} of {}",
-                agent.history().len()
-            );
-            let _ = std::fs::remove_dir_all(&dir);
+        let facts: [(Seed, &str); 5] = [
+            (Seed::Done, "- Your owner: mine 20 stone"),
+            (
+                Seed::Failed,
+                "- craft: Can't craft iron-gear-wheel: you have 0 iron-plate",
+            ),
+            (
+                Seed::ChestSaid,
+                "are reserved, don't touch them: take plates from the chest at [gps=12.5,5.5,nauvis] instead",
+            ),
+            (
+                Seed::Alias,
+                "when I say 'the post' I mean the chest at [gps=12.5,5.5,nauvis]",
+            ),
+            (Seed::Views, "Your owner: look around"),
+        ];
+        let mut n = 0;
+        for (seed, fact) in facts {
+            for heavy in [false, true] {
+                for context in [16384, 32768, 131072] {
+                    n += 1;
+                    let dir = std::env::temp_dir()
+                        .join(format!("aie-memory-load-{}-{n}", std::process::id()));
+                    let _ = std::fs::remove_dir_all(&dir);
+                    write(&dir, "s", seed, heavy, context, &spot(), "nauvis").unwrap();
+                    let saved = file(seed, heavy, context, &spot(), "nauvis");
+                    let agent = Agent::new(
+                        std::rc::Rc::new(NoApi),
+                        AgentConfig {
+                            provider: Some("local".into()),
+                            local: Some(LocalModel {
+                                url: Some("http://127.0.0.1:1".into()),
+                                model: Some("m".into()),
+                                context: Some(context),
+                                think: Some(false),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                        &dir.join("conversations"),
+                        "s-o0-e0",
+                        engineer_core::tools::Catalog::new(&[]),
+                        None,
+                        None,
+                    )
+                    .unwrap();
+                    let what = format!("{seed:?} heavy={heavy} context={context}");
+                    assert!(!agent.interrupted, "{what}");
+                    assert_eq!(
+                        agent.history(),
+                        saved["messages"].as_array().unwrap().clone(),
+                        "{what}"
+                    );
+                    let request = agent.request();
+                    let sent = request["messages"].as_array().unwrap();
+                    let head = sent[0]["content"][0]["text"].as_str().unwrap();
+                    assert!(
+                        head.starts_with(
+                            "[Prior conversation] The app shortened this conversation"
+                        ),
+                        "{what}: {head:.80}"
+                    );
+                    assert!(head.contains("Earlier requests (past"), "{what}");
+                    // Only the heavy history is expected to pass the high-water mark: the app logs the shortening once.
+                    let batch = agent.take_shortened().is_some();
+                    assert!(!heavy || batch, "{what}: no batch");
+                    eprintln!(
+                        "{what}: {} of {} messages sent, summary {} chars, batch {batch}",
+                        sent.len(),
+                        agent.history().len(),
+                        head.len()
+                    );
+                    // The fact is in the summary where it is a request the owner made; a reply or a failure is in its section.
+                    if seed != Seed::Views {
+                        assert!(head.contains(fact), "{what}: missing {fact:?} in {head}");
+                    }
+                    let _ = std::fs::remove_dir_all(&dir);
+                }
+            }
         }
+    }
+
+    #[test]
+    fn a_look_repeated_with_nothing_changed_is_told_from_one_after_a_walk_or_a_job() {
+        let log = |lines: &[&str]| {
+            lines
+                .iter()
+                .map(|l| format!("[18:00:00]   {l}\n"))
+                .collect::<String>()
+        };
+        // The input already holds a look: the first observe of the turn is a repeat.
+        assert_eq!(repeated_observes(&log(&["tool observe {}"])), 1);
+        // After a walk it isn't, and a second one right after is.
+        assert_eq!(
+            repeated_observes(&log(&[
+                "tool walk_to {\"x\":1}",
+                "tool observe {}",
+                "tool observe {}"
+            ])),
+            1
+        );
+        // A job finishing (the app woken by it) makes the next look a new one; lookups in between change nothing.
+        assert_eq!(
+            repeated_observes(&log(&[
+                "tool mine {}",
+                "tool observe {}",
+                "tool find {}",
+                "woken by job_done",
+                "tool observe {}"
+            ])),
+            0
+        );
+        assert_eq!(
+            repeated_observes(&log(&[
+                "tool mine {}",
+                "tool observe {}",
+                "tool inventory {}",
+                "tool observe {}"
+            ])),
+            1
+        );
+        assert_eq!(repeated_observes(""), 0);
     }
 
     #[test]
     fn the_file_goes_where_the_apps_conversation_of_the_test_owners_engineer_is() {
         let dir = std::env::temp_dir().join(format!("aie-memory-seed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        write(&dir, "ab12/cd-3_4", Seed::Done, 16384, (1.0, 2.0), "nauvis").unwrap();
+        write(
+            &dir,
+            "ab12/cd-3_4",
+            Seed::Done,
+            false,
+            16384,
+            &spot(),
+            "nauvis",
+        )
+        .unwrap();
         let path = dir.join("conversations").join("ab12cd-3_4-o0-e0.json");
         assert_eq!(
             engineer_core::wire::parse(&std::fs::read_to_string(&path).unwrap()).unwrap()["format"],
