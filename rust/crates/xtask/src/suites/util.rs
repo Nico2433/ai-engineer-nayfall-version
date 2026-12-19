@@ -223,6 +223,22 @@ pub fn parity_catalog() -> R<Value> {
                     .ok_or("walk_to schema")?
                     .remove("required");
             }
+            // Places its own pings and tags too (marks.lua).
+            Some("marks") => {
+                tool["short_description"] = json!(
+                    r#"Recent map pings and map tags near you. To show a place (what you found: ore, nest, chest) or when asked to mark one: action ping (x, y or place, short text; players and engineers of your force see it), tag (lasting map tag), untag (yours only). List when a player says "here" or pinged a spot."#
+                );
+                tool["description"] = json!(
+                    r#"Map pings and map tags: recent pings from players you listen to and from other engineers (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says "here" or "there", pinged a spot, or names a map tag. To show a place on the map, only when asked to mark or show it or to point out something you found (an ore patch, a nest, a chest) instead of just giving coordinates: action ping (a ping like a player's, with x, y or place, and a short text; a few a minute), tag (a lasting map tag), untag (removes a tag you put)."#
+                );
+                let coordinate = json!({"type": "number", "minimum": -1000000, "maximum": 1000000});
+                tool["input_schema"]["properties"] = json!({
+                    "action": {"type": "string", "enum": ["list", "ping", "tag", "untag"]},
+                    "x": coordinate, "y": coordinate,
+                    "place": {"type": "string", "minLength": 1, "maxLength": 100},
+                    "text": {"type": "string", "maxLength": 60}
+                });
+            }
             // Whoever asked, or an engineer by id or name (the person resolver: `player` or `engineer`).
             Some("come_to_me") => {
                 tool["short_description"] = json!(
