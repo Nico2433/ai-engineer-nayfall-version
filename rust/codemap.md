@@ -20,8 +20,8 @@ The helper app and its developer tooling: a Cargo workspace (`Cargo.toml`, toolc
 | `lib.rs` | Module list of the core. |
 | `agent.rs` | Prompts, persistent history, model requests and tool rounds; messages stay Anthropic-format JSON; offered tools are chosen per turn for local models (`hidden_tools_now`). |
 | `runner.rs` | Connects one paired engineer to its agent: polls the game, builds each turn's input (events, `[Memory]`, world lines), runs turns, idle nudges and the resume window (`AUTO_TURNS`, `RESUME_TICKS`). |
-| `game.rs` | The `/aie` protocol 8: poll items, the `Game` trait, `RconGame` (app scope) and `ScopedGame` (engineer scope), `PROTOCOL`, `protocol_mismatch`. |
-| `rcon.rs` | Minimal Source RCON client. |
+| `game.rs` | The `/aie` protocol 8: poll items, the `Game` trait, `RconGame` (app scope) and `ScopedGame` (engineer scope), `PROTOCOL`, `protocol_mismatch`, `unpair`, `is_not_paired`, `new_pairing_code` (the one place codes are made, OS randomness). |
+| `rcon.rs` | Minimal Source RCON client; the waiting line with the address tried, `RESTART_HINT` and `stale_listener` (Factorio still on 127.0.0.1 after config.ini named another own address: TCP connect only). |
 | `tools.rs` | The mod's tool catalog as the app holds it and its input validation. |
 | `prompt.rs` | Builders of the system prompt, the world and tips parts. |
 | `tips.rs` | The planet's Tips and Tricks: parsing the mod's reply and fitting it into a prompt. |

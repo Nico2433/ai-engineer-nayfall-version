@@ -42,6 +42,7 @@ M.set_keep_busy = chat.set_keep_busy
 M.owns_app = link.owns_app
 M.player_removed = link.player_removed
 M.pair = link.pair
+M.unpair = link.unpair
 M.choose_model = models.choose_model
 M.pick_model = models.pick_model
 M.model_said = models.model_said

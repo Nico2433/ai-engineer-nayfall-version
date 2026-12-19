@@ -1,4 +1,4 @@
--- The app's ops: hello, pair, roster, poll, say, log, status, tool, world, tools, tips.
+-- The app's ops: hello, pair, unpair, roster, poll, say, log, status, tool, world, tools, tips.
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local tools = require("scripts.tool.tools")
@@ -30,12 +30,22 @@ end
 
 ops.pair = function(req)
   if type(req.code) ~= "string" or not req.code:match("^%d%d%d%d%d%d$") then util.fail("Bad pairing code") end
-  storage.pairing[req.code] = {app = req.app, tick = game.tick}
-  -- Admins (a hosted game's host is one) can pair without seeing the app's terminal.
-  for _, p in pairs(game.connected_players) do
-    if p.admin then p.print({"ai-engineer-chat.pair-waiting"}) end
+  -- (One code per app: a new one replaces the one not taken yet.)
+  for code, pending in pairs(storage.pairing) do
+    if pending.app == req.app then storage.pairing[code] = nil end
   end
+  storage.pairing[req.code] = {app = req.app, tick = game.tick}
+  -- The host alone in the game may take the app without typing its code (link.pair_code says when).
+  local present = game.connected_players
+  if #present == 1 and present[1].admin then present[1].print({"ai-engineer-chat.pair-waiting"}) end
   return {waiting = true}
+end
+
+-- The app lets go of its own pairing (the person at its PC needn't be a game admin): only this app is released, its
+-- owner's engineers stay in the world. Added in 0.2.79 without a protocol bump: an older mod answers "Unknown request".
+ops.unpair = function(req)
+  link.release(req.app, "ai-engineer-chat.unpaired-by-app")
+  return {released = true}
 end
 
 -- The app's engineers (app scope, protocol 7): the owner's roster in creation order, the revision it is at (moves when an

@@ -79,6 +79,10 @@ local function unbind(app)
     if own then own.request, own.pending = nil, nil end
   end
   storage.apps[app] = nil
+  -- (Its codes not taken yet go too: a released app asks for a new one.)
+  for code, pending in pairs(storage.pairing) do
+    if pending.app == app then storage.pairing[code] = nil end
+  end
   if storage.models then storage.models[app] = nil end
   if storage.app_pairing then storage.app_pairing[app] = nil end
 end
@@ -103,36 +107,79 @@ function M.player_removed(index)
   roster.player_removed(index)
 end
 
--- The only app waiting to pair, for an admin's `/ai-pair` without a code (an app started in the background,
--- whose terminal nobody sees). Nil when none or several are waiting.
+-- The only app waiting to pair (its code), and how many wait: nil when none or several are.
 local function only_waiting()
-  local found
+  local found, count = nil, 0
   for code, pending in pairs(storage.pairing) do
     if game.tick - pending.tick <= PAIRING_TICKS then
-      if found then return nil end
-      found = code
+      found, count = code, count + 1
     end
   end
-  return found
+  return count == 1 and found or nil, count
+end
+
+-- Wrong codes a player may try in one code window: a six-digit code isn't to be found by trying them all.
+local MAX_WRONG_CODES = 5
+
+-- The code `/ai-pair [code]` takes, or the message that says why not. With no code, only an admin who is the only player
+-- connected and only one app waiting: with others around, the waiting app may be someone else's (taking it would hand them
+-- this player's engineer and the app owner's models). `present`: the connected players (default: the game's).
+function M.pair_code(player, code, present)
+  present = present or game.connected_players
+  if not code then
+    if not (player.admin and #present == 1 and present[1].index == player.index) then return nil, {"ai-engineer-chat.pair-need-code"} end
+    local waiting, count = only_waiting()
+    if not waiting then return nil, {count > 1 and "ai-engineer-chat.pair-need-code" or "ai-engineer-chat.pair-none-waiting"} end
+    return waiting
+  end
+  storage.pair_fails = storage.pair_fails or {}
+  local fails = storage.pair_fails[player.index]
+  if fails and game.tick - fails.tick > PAIRING_TICKS then fails = nil end
+  if fails and fails.count >= MAX_WRONG_CODES then return nil, {"ai-engineer-chat.pair-locked"} end
+  local pending = storage.pairing[code]
+  if not pending or game.tick - pending.tick > PAIRING_TICKS then
+    storage.pair_fails[player.index] = {count = (fails and fails.count or 0) + 1, tick = fails and fails.tick or game.tick}
+    return nil, {"ai-engineer-chat.pair-invalid"}
+  end
+  storage.pair_fails[player.index] = nil
+  return code
 end
 
 function M.pair(player, code)
-  if not code and player.admin then
-    code = only_waiting()
-    if not code then return {"ai-engineer-chat.pair-none-waiting"} end
-  end
-  local pending = storage.pairing[code or ""]
-  if not pending or game.tick - pending.tick > PAIRING_TICKS then
-    return {"ai-engineer-chat.pair-invalid"}
-  end
-  storage.pairing[code] = nil
+  local taken, err = M.pair_code(player, code)
+  if not taken then return err end
+  local pending = storage.pairing[taken]
+  storage.pairing[taken] = nil
   -- One app per owner: drop any older pairing for this player (and stale model data).
   bind(pending.app, player.index)
   if not own_engineer(player) then engineer.spawn(player) end
   local id = util.first_engineer(player.index)
   gui.open(player)
   gui.log(id, "AI Engineer", {"ai-engineer-chat.paired"})
+  player.print({"ai-engineer-chat.paired-uses-app"})
   util.emit(id, "paired", {})
+  return nil
+end
+
+-- Lets go of `app` (only that one); its owner is told why (a locale key). Engineers stay in the world with their owner.
+local function release(app, reason)
+  local owner = storage.apps[app]
+  unbind(app)
+  local player = owner and locate.player_of(owner)
+  if player and player.valid then player.print({reason}) end
+end
+
+-- `/ai-unpair [player]`: the player's own app; an admin may name another player. Its answer (nil: done).
+function M.unpair(player, name)
+  local target = player
+  if name and name ~= "" then
+    target = util.find_player(name)
+    if not target then return {"ai-engineer-chat.unpair-unknown", name} end
+    if target.index ~= player.index and not player.admin then return {"ai-engineer-chat.unpair-admin-only"} end
+  end
+  local app = app_of(target.index)
+  if not app then return {"ai-engineer-chat.unpair-none", target.name} end
+  release(app, target.index == player.index and "ai-engineer-chat.unpaired" or "ai-engineer-chat.unpaired-by-admin")
   return nil
 end
 
@@ -155,6 +202,7 @@ M.pairing_of = pairing_of
 M.unbind = unbind
 M.bind = bind
 M.only_waiting = only_waiting
+M.release = release
 M.named_surface = named_surface
 M.own_engineer = own_engineer
 M.PROTOCOL = PROTOCOL

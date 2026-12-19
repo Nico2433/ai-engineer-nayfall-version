@@ -91,6 +91,7 @@ fn events_move_the_state_and_the_status_says_what_to_do_next() {
         "10:00",
     );
     assert!(v.next_step().contains("Getting a pairing code"));
+    assert!(v.waiting.is_none(), "connected: nothing is waited for");
     v.apply(&Event::PairingCode("123456".into()), "10:00");
     assert!(v.next_step().contains("/ai-pair 123456"));
     v.apply(
@@ -109,6 +110,20 @@ fn events_move_the_state_and_the_status_says_what_to_do_next() {
     assert_eq!(v.doing.as_deref(), Some("Mining coal"));
     v.apply(&Event::Doing(String::new()), "10:02");
     assert_eq!(v.doing, None);
+    // Let go by the game or by the Unpair button: no owner, no engineers, no error, and the new code shows by itself.
+    v.apply(&Event::Unpaired, "10:02");
+    assert!(v.paired.is_none() && v.pairing_code.is_none() && v.error.is_none());
+    assert!(v.next_step().contains("Getting a pairing code"));
+    v.apply(&Event::PairingCode("654321".into()), "10:02");
+    assert_eq!(v.pairing_code.as_deref(), Some("654321"));
+    assert!(v.next_step().contains("/ai-pair 654321"));
+    v.apply(
+        &Event::Paired {
+            owner: "Alex".into(),
+            save: "s".into(),
+        },
+        "10:02",
+    );
     // A lost connection says so, un-pairs and waits; a fatal one stops the run with its reason.
     v.apply(&Event::Disconnected("broken pipe".into()), "10:03");
     assert!(
@@ -588,4 +603,38 @@ fn the_logs_page_draws_for_each_selection_without_running_past_the_window() {
     st.log_filter = LogFilter::Engineer(99);
     frame(&ctx, &mut st, &view, vec2(900.0, 600.0), vec![]);
     assert_eq!(st.log_filter, LogFilter::All);
+}
+
+#[test]
+fn waiting_for_the_game_names_the_address_tried_and_the_restart_hint_or_the_precise_cause() {
+    let (mut v, _) = fixture("stopped").unwrap();
+    v.apply(&Event::Connecting, "10:00");
+    v.apply(
+        &Event::Waiting {
+            target: "10.1.2.3:27015".into(),
+            stale: None,
+        },
+        "10:00",
+    );
+    let say = v.next_step();
+    assert!(
+        say.contains("10.1.2.3:27015") && say.contains("restart Factorio"),
+        "{say}"
+    );
+    v.apply(
+        &Event::Waiting {
+            target: "10.1.2.3:27015".into(),
+            stale: Some("Factorio is still listening on 127.0.0.1:27015, not on 10.1.2.3:27015: restart it so it reads the new address.".into()),
+        },
+        "10:00",
+    );
+    assert!(v.next_step().contains("still listening on 127.0.0.1:27015"));
+    v.apply(
+        &Event::Connected {
+            host: "10.1.2.3".into(),
+            port: 27015,
+        },
+        "10:01",
+    );
+    assert!(v.waiting.is_none());
 }

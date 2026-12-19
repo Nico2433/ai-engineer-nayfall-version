@@ -9,6 +9,11 @@ pub enum Event {
     Log(String),
     /// Looking for the game's RCON.
     Connecting,
+    /// The game can't be reached at `target` (host:port) yet; `stale`: Factorio still listens on 127.0.0.1, not there.
+    Waiting {
+        target: String,
+        stale: Option<String>,
+    },
     Connected {
         host: String,
         port: i64,
@@ -17,6 +22,8 @@ pub enum Event {
     Disconnected(String),
     /// The code to type in Factorio to pair.
     PairingCode(String),
+    /// The game let this app go (in game, or the owner's Unpair): no engineers; a new code follows by itself.
+    Unpaired,
     Paired {
         owner: String,
         save: String,
@@ -141,7 +148,7 @@ pub fn console_sink(event: &Event) {
             engineer_core::applog::append(&ConfigOptions::default(), &text);
         }
         Event::PairingCode(code) => println!(
-            "\n  In Factorio, type:   /ai-pair {code}   (an admin, like the game's host, can type just /ai-pair)\n"
+            "\n  In Factorio, type:   /ai-pair {code}   (the host can type just /ai-pair while alone in the game)\n"
         ),
         _ => {}
     }

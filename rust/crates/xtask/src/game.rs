@@ -15,7 +15,7 @@ pub const HARNESS_PROTOCOL: i64 = 8;
 const ENGINEER_OPS: [&str; 8] = [
     "poll", "tool", "world", "tips", "say", "status", "log", "model",
 ];
-const APP_OPS: [&str; 2] = ["roster", "models"];
+const APP_OPS: [&str; 3] = ["roster", "models", "unpair"];
 
 /// What `tool` answers: a failure is a result for the AI, not an error.
 #[derive(Debug, Clone)]

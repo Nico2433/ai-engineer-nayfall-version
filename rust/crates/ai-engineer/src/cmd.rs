@@ -373,6 +373,7 @@ pub async fn run_with(
         ["logs", rest @ ..] => app::logs(rest, opts),
         ["activity", rest @ ..] => app::activity(rest, opts),
         ["pair", rest @ ..] => app::pair(rest, opts, hooks).await,
+        ["unpair", rest @ ..] => app::unpair(rest, opts, hooks).await,
         ["stop"] => app::stop(opts, hooks),
         ["mod", rest @ ..] => app::mod_cmd(rest, hooks),
         [h] if HELP_FLAGS.contains(h) => ok(usage()),

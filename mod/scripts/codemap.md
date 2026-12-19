@@ -21,10 +21,10 @@ Files sit in folders under `mod/scripts/` and are required as `scripts.<folder>.
 | File | Role and entry points |
 |---|---|
 | `net/bridge.lua` | Application/mod protocol, pairing, messages, permissions, and options. `handle`, `player_says`, `push_message`, `pair`, `clear`, `set_keep_busy`; the app's models (`storage.models[app]`, protocol 5): `choose_model` (the one owner-only handler for `/ai model [name]` and the window's list, `model_said`), the `models` op, poll's `model_request` until acknowledged, `player_removed`. Models belong to engineers (protocol 8): `choose_model/pick_model/model_said(…, id)` (`/ai model [default|all] …`), `request_model`, the `models` (catalog, `default`) and `model` (an engineer's own) ops, `migrate_models`. Dispatches RCON operations to `tools`. |
-| `net/bridge_app.lua` | Part of bridge: pairing and ownership (`owner_of`, `scoped`, `app_of`, `bind`/`unbind`, `pair`, `player_removed`, `named_surface`), `PROTOCOL`, and the one `ops` table the op files fill. |
+| `net/bridge_app.lua` | Part of bridge: pairing and ownership (`owner_of`, `scoped`, `app_of`, `bind`/`unbind`, `pair`, `pair_code` (the code a `/ai-pair` takes: no-code rule and wrong-code limit), `unpair`/`release`, `player_removed`, `named_surface`), `PROTOCOL`, and the one `ops` table the op files fill. |
 | `net/bridge_models.lua` | Part of bridge: the app's models (`choose_model`, `pick_model`, `model_said`, `migrate_models`, the `models` and `model` ops; sets `gui.models_of`). |
 | `net/bridge_chat.lua` | Part of bridge: what players say and see (`player_says`, `help`, `clear`, `rename`, `tasks_view`/`refresh_tasks`, keep-busy). |
-| `net/bridge_ops.lua` | Part of bridge: the app's ops (`hello`, `pair`, `roster`, `poll`, `say`, `log`, `status`, `tool`, `world`, `tools`, `tips`). |
+| `net/bridge_ops.lua` | Part of bridge: the app's ops (`hello`, `pair`, `unpair`, `roster`, `poll`, `say`, `log`, `status`, `tool`, `world`, `tools`, `tips`). |
 | `net/bridge_test_ops.lua` | Part of bridge: the test-only `test_*` ops (loaded at start, each refuses outside a test world). |
 | `net/catalog.lua` | The tool catalog the model sees: names, descriptions, JSON schemas and `job`/`cheat` flags, returned by the `tools` op. |
 | `tool/tools.lua` | Tool handlers; refuses to load unless they match `catalog.lua` one to one. `run(owner,name,args)` checks that the engineer exists, blocks interference with orders, and dispatches the handler. |
@@ -185,7 +185,8 @@ The application sends `/aie <json>` (protocol 8, [docs/protocol-8.md](../../docs
 | Operation `op` | Arguments besides `app` | Result / effect |
 |---|---|---|
 | `hello` | None. | `protocol`, mod version, session, tick, pairing (and its generation), owner, `cheats_allowed`. |
-| `pair` | `code`: six digits. | Registers a pairing request; the player confirms with `/ai-pair`. Expires after ten minutes of game time. |
+| `pair` | `code`: six digits. | Registers a pairing request (replacing the app's earlier one); the player confirms with `/ai-pair <code>`. Expires after ten minutes of game time. |
+| `unpair` | App scope. | Releases only this app's pairing (0.2.79, no protocol bump). The owner's engineers stay. |
 | `roster` | App scope. | The owner's engineers (`id`, `number`, `name`, per-engineer model fields), `revision`, `default_model`, `default_request`, `models_known`, session and tick. |
 | `poll` | Engineer scope: `engineer`, `after`, `thinking`, `cheats`, `build_after`. | That engineer's events after `after` (at most 100 kept, `overflow`), crafting and autopilot state, `unavailable_tools`, the `[Memory]` text (`memory.text`), `world_rev`; log lines after `build_after`. Updates permissions from the supplied booleans: these are not cumulative options. |
 | `tool` | `name`, `args`. | Executes a tool; wraps its return value in `result`. Requires pairing. |
@@ -205,7 +206,7 @@ Pairing maintains a single application per owner and creates the engineer if mis
 Local actions:
 
 * `/ai <message>` goes through `bridge.player_says` (the message is echoed in the game chat as "you → engineer: text" to those who see its replies; the reply comes in the game chat); `/ai` alone only says how to talk and where the window is (the shortcut-bar button or Ctrl+Shift+E, `bridge.toggle_window`). Messages are limited to 2000 characters. `/ai supply [gps=x,y,surface]` directs one pickup from a plain chest for the current give/insert/gathering job (owner only).
-* `/ai-pair <code>` confirms pairing.
+* `/ai-pair <code>` confirms pairing (no code: only an admin alone in the game, one app waiting). `/ai-unpair [player]` lets a pairing go.
 * `stop` and recognized variants for stopping following are processed locally; `stop` also pauses goals. Do not confuse this flow with the `stop` tool, which cancels a job/order but does not cancel all goals.
 * `clear` starts a new conversation and stops the engineer; it does not reset the game or delete the factory.
 * The autopilot checkbox updates `keep_busy` and reinitializes the relevant parts of the planner.
