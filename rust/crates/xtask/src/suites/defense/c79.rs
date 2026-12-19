@@ -127,7 +127,7 @@ pub(super) async fn c79(server: &Server) -> R<()> {
         c79_ride(server, &mut feed).await?;
     }
     if sub("c79-hoard") {
-        c79_hoard(server, &mut feed).await?;
+        c79_hoard(server).await?;
     }
     if sub("c79-hunt") {
         c79_hunt(server, &mut feed).await?;
@@ -1143,7 +1143,7 @@ async fn c79_ride(server: &Server, feed: &mut Feed) -> R<()> {
 
 /// Item 14: once the fighting is over the combat gear beyond the loadout goes back to the kit chest in one trip and the loadout stays; not
 /// between two clears in a row, not with enemies near; what a standing order names stays.
-async fn c79_hoard(server: &Server, feed: &mut Feed) -> R<()> {
+async fn c79_hoard(server: &Server) -> R<()> {
     let stock_with = |extra: &str| {
         format!(
             "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) r.defense=r.defense or {{}} local d=r.defense d.kit_on=true d.kit_next=0 d.hoard_next=0 d.busy_at=game.tick-5000 d.last=nil d.clear_target=nil \
