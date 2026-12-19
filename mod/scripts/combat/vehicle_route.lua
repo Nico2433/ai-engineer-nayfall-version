@@ -43,7 +43,7 @@ local function request_path(rec, job, v, target)
   if not walk.no_margin and not walk.wide_off then
     local near = 0
     for _, ent in ipairs(v.surface.find_entities_filtered{position = v.position, radius = 14, force = v.force}) do
-      if ent ~= v and ent ~= rec.entity and ent.is_entity_with_health and threat.collides(proto, ent.prototype) then near = near + 1 end
+      if ent ~= v and ent ~= v.get_driver() and ent.is_entity_with_health and threat.collides(proto, ent.prototype) then near = near + 1 end
     end
     if near >= 3 then m = MARGIN * 3; walk.wide = true end
   end
@@ -61,7 +61,7 @@ local function steer(v, job, walk, rec, target)
   if game.tick % 10 == 0 then
     local nearest
     for _, ent in ipairs(v.surface.find_entities_filtered{position = pos, radius = 8, force = v.force}) do
-      if ent ~= v and ent ~= rec.entity and ent.valid and ent.is_entity_with_health and threat.collides(v.prototype, ent.prototype) then
+      if ent ~= v and ent ~= v.get_driver() and ent.valid and ent.is_entity_with_health and threat.collides(v.prototype, ent.prototype) then
         local d = util.distance(pos, ent.position)
         if not nearest or d < nearest then nearest = d end
       end
@@ -94,7 +94,7 @@ end
 -- One tick of taking the car or tank `v` toward `target` along a path for its own size, its walk kept in `job.current.walk` (where the
 -- pathfinder's answer is delivered: jobs_walking.path_finished). Fails when there is no path or it can't get on; nil while it goes.
 function M.follow(rec, job, v, target)
-  job.current = job.current or {walk = {target = target, radius = M.ARRIVE, strict = true}}
+  if not (job.current and job.current.walk) then job.current = {walk = {target = target, radius = M.ARRIVE, strict = true}} end
   local walk = job.current.walk
   if walk.no_path and walk.wide and not walk.wide_off then
     walk.wide_off, walk.wide, walk.no_path = true, nil, nil

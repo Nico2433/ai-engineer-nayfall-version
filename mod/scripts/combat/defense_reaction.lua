@@ -309,8 +309,7 @@ function M.engaged(rec, target)
   if now == "standing" then return end
   rec.defense = d
   if d.kit_on == nil then d.kit_on = true end
-  local aside = job
-  jobs.log(rec, "evade", aside)
+  local aside = jobs.set_aside(rec, "evade")
   rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now, early = true,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"}
   engineer.halt(rec)

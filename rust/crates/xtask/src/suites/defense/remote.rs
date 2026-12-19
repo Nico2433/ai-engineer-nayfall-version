@@ -496,6 +496,93 @@ pub(super) async fn remote(server: &Server) -> R<()> {
         })
         .await?;
 
+    // 7c. The engineer attacked during a remote trip: the job is set aside, the tank stops, the trip resumes and ends.
+    server.lua(SCRUB).await?;
+    server.lua("local k=game.surfaces[1].create_entity{name='tank',position={-100,0},force='player'} k.insert{name='coal',count=30} storage.rt=k rcon.print(1)").await?;
+    let before = jobs_so_far(&feed);
+    tool(&feed, "drive", json!({"here": true, "vehicle": "tank"})).await?;
+    server
+        .until("the tank under way", 60.0, async || {
+            Ok((num(server, "rcon.print(math.abs(storage.rt.speed))").await? > 0.08).then_some(()))
+        })
+        .await?;
+    server.mod_lua(&format!("local e={E} local s=e.surface local b=s.create_entity{{name='small-biter',position={{e.position.x+6,e.position.y}},force='enemy'}} b.commandable.set_command{{type=defines.command.stop}} storage.biter=b e.damage(1,b.force,'physical',b) rcon.print(1)")).await?;
+    server
+        .until("the tank stopped while aside", 60.0, async || {
+            Ok(
+                (num(server, "rcon.print(math.abs(storage.rt.speed))").await? < 0.005)
+                    .then_some(()),
+            )
+        })
+        .await?;
+    check!("defense/remote", num_mod(server, "rcon.print(storage.engineers[0].job and storage.engineers[0].job.kind=='evade' and 1 or 0)").await? == 1.0, "the engineer's job was set aside for an evade");
+    let x0 = num(server, "rcon.print(storage.rt.position.x)").await?;
+    server
+        .mod_lua("storage.biter.destroy() rcon.print(1)")
+        .await?;
+    let ev = ended(server, &mut feed, "the trip resumed", 400.0, before).await?;
+    check!(
+        "defense/remote",
+        ev["kind"] == json!("job_done")
+            && num(server, "rcon.print(storage.rt.position.x)").await? > x0 + 5.0,
+        "the trip resumed after the attack and ended: {ev}"
+    );
+
+    // 7d. A ride step that times out while the tank is being called lets the tank go.
+    server.lua(SCRUB).await?;
+    server.lua("local k=game.surfaces[1].create_entity{name='tank',position={-120,0},force='player'} k.insert{name='coal',count=30} storage.rt=k rcon.print(1)").await?;
+    modl(server, "local r=storage.engineers[0] mod('jobs').start(r,'steps',{steps={{action='ride',x=60,y=60,vehicle='tank'}},tolerant=true}) rcon.print(1)").await?;
+    server
+        .until("the tank being called", 60.0, async || {
+            Ok((num(server, "rcon.print(math.abs(storage.rt.speed))").await? > 0.08).then_some(()))
+        })
+        .await?;
+    modl(server, "local r=storage.engineers[0] r.job.watched=r.job.index r.job.watched_since=game.tick-11000 rcon.print(1)").await?;
+    server
+        .until("the tank let go", 60.0, async || {
+            Ok(
+                (num(server, "rcon.print(math.abs(storage.rt.speed))").await? < 0.005)
+                    .then_some(()),
+            )
+        })
+        .await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] mod('jobs').cancel(r) rcon.print(1)",
+    )
+    .await?;
+
+    // 7e. The engineer on foot in the way of the car: it doesn't run into it.
+    server.lua(SCRUB).await?;
+    server.lua(&format!("local e={E} e.teleport({{-40,0}}) local k=game.surfaces[1].create_entity{{name='tank',position={{-110,0}},force='player'}} k.insert{{name='coal',count=30}} storage.rt=k rcon.print(1)")).await?;
+    server.mod_lua("storage.near=99 storage.rt=game.surfaces[1].find_entities_filtered{name='tank'}[1] rcon.print(1)").await?;
+    server.mod_lua(&format!("script.on_nth_tick(5,function() local k=storage.rt if not (k and k.valid) then return end local e={E} local d=math.sqrt((k.position.x-e.position.x)^2+(k.position.y-e.position.y)^2) if d<storage.near then storage.near=d end end) rcon.print(1)")).await?;
+    tool(
+        &feed,
+        "drive",
+        json!({"x": 0, "y": 0, "vehicle": "tank", "remote": true}),
+    )
+    .await?;
+    let t = num_mod(server, "rcon.print(game.tick)").await?;
+    server
+        .until("a while by it", 60.0, async || {
+            Ok((num_mod(server, "rcon.print(game.tick)").await? > t + 2400.0).then_some(()))
+        })
+        .await?;
+    let near = num_mod(server, "rcon.print(storage.near)").await?;
+    let hp = num(
+        server,
+        &format!("local e={E} rcon.print(e.health-e.max_health)"),
+    )
+    .await?;
+    println!("engineer in the way: closest {near:.1} tiles, health change {hp}");
+    check!(
+        "defense/remote",
+        hp >= 0.0 && near > 2.0,
+        "the car stopped short of the engineer standing in its way (closest {near:.1}, health {hp})"
+    );
+    tool(&feed, "stop", json!({})).await?;
+
     // 8. The arm's ride: a tank 60 tiles away is brought to the engineer first (beats walking to it), then rides to the chests' spot; a
     // base car as far is not called (no remote driving): the ride finds none and the engineer walks.
     server.lua(SCRUB).await?;
@@ -511,6 +598,7 @@ pub(super) async fn remote(server: &Server) -> R<()> {
         "tank none",
         "the ride takes the far tank (callable) and not the far car (it would have to be walked to)"
     );
+    feed.poll().await?;
     let before = jobs_so_far(&feed);
     modl(server, "local r=storage.engineers[0] local J=mod('jobs') J.start(r,'ride',{x=60,y=60,vehicle='tank'}) rcon.print(1)").await?;
     server

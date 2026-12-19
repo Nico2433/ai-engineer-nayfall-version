@@ -54,6 +54,13 @@ local function candidates(e, name)
   return out
 end
 
+-- Whether `v` is the vehicle `name` means: the one the owner remembers under it (memory), else its exact prototype name. The one rule
+-- for drive, the arm's ride and clear (clear matched part of a name while ride needed it whole).
+function M.is_named(rec, v, name)
+  local known = memory.vehicle(rec, name)
+  return (known and known.entity == v) or v.name == name
+end
+
 -- The vehicle a drive takes: one within SEARCH of the engineer (`candidates`); else the one remembered by id or name (memory) wherever it
 -- stands on the surface, else the nearest free one of its kind anywhere on the surface - which the engineer walks to (or, called by remote,
 -- that walks to it). nil when the surface has none.

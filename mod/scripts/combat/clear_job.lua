@@ -6,7 +6,6 @@ local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local vehicle = require("scripts.combat.vehicle")
-local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -430,12 +429,10 @@ function M.tool(rec, args)
   local e = rec.entity
   -- A vehicle named that is not there (destroyed, mined: the owner's tank was) is said before anything is fetched or started.
   if type(args.vehicle) == "string" then
-    local key = args.vehicle:lower()
-    local known = memory.vehicle(rec, args.vehicle)
     local have, names = false, {}
     for _, v in ipairs(e.surface.find_entities_filtered{force = e.force, type = {"car", "spider-vehicle"}}) do
       names[#names + 1] = v.name .. " at " .. serpent.line(util.pos(v.position))
-      if (known and known.entity == v) or v.name:lower():find(key, 1, true) then have = true end
+      if vehicle.is_named(rec, v, args.vehicle) then have = true end
     end
     if not have then
       util.fail("No vehicle of yours called " .. args.vehicle .. " exists on this surface (it was destroyed or mined) - nothing was fetched or started. " ..

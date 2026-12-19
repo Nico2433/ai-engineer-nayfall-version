@@ -11,6 +11,7 @@ local route = require("scripts.combat.vehicle_route")
 local M = {}
 
 local EVERY, STUCK = 120, 5      -- a spidertron's progress is looked at every 120 ticks; this many looks without moving is stuck
+local AHEAD = 100            -- tiles of the way looked at for enemies while it goes
 local DANGER_EVERY = 600         -- ticks between looks at what stands on the rest of the way
 
 -- What a player has for a spidertron without a recipe: the remote (a shortcut that gives it, once its technology is researched). The
@@ -88,6 +89,13 @@ function M.release(job)
   if v.type == "spider-vehicle" then v.autopilot_destination = nil else route.brake(v) end
 end
 
+-- The point on the straight way from `from` to `to` at most AHEAD tiles on.
+function M.ahead(from, to)
+  local d = util.distance(from, to)
+  if d <= AHEAD then return to end
+  return {x = from.x + (to.x - from.x) * AHEAD / d, y = from.y + (to.y - from.y) * AHEAD / d}
+end
+
 -- One tick of the remote's trip to `target` (the job's own, or the engineer's place while the vehicle is called to it): nil while it
 -- goes, the result when it has arrived, a failure - truthfully - when someone sits in it, it has no fuel left, enemies stand on the
 -- way, it can't get on (water, cliffs: no progress for a spidertron's five looks, a car's own stuck checks) or it is gone.
@@ -116,7 +124,8 @@ function M.tick(rec, job, v, target)
   job.looked = job.looked or game.tick
   if game.tick - job.looked >= DANGER_EVERY then
     job.looked = game.tick
-    local a = danger.assess_route(v.surface, v.position, target, v.force)
+    -- (Only the next AHEAD tiles: the whole way was judged at the start; what is far off is judged when it comes near.)
+    local a = danger.assess_route(v.surface, v.position, M.ahead(v.position, target), v.force)
     if a.level == "deadly" then
       M.release(job)
       util.fail("The " .. v.name .. " stopped at " .. serpent.line(util.pos(v.position)) .. ": the rest of the way is too dangerous (" .. danger.describe(a) .. ")")
