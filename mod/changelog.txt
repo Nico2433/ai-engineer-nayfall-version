@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.79
+Date: 19. 12. 2026
+  Changes:
+    - Combat: the engineer keeps its distance from the first shot, not only after the first hit, and walks smoothly (heading turns in arcs, no stop between decisions); the reaction costs about a third per tick.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.78
 Date: 19. 12. 2026
   Changes:

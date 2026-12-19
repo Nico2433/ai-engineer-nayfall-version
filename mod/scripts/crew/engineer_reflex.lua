@@ -78,6 +78,8 @@ function M.defend(rec)
   if target then
     e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
     rec.shooting, rec.aim = true, {x = target.position.x, y = target.position.y}
+    -- (defense_reaction.lua: it keeps its distance from the first shot on, not only after the first hit.)
+    if F.engaged then F.engaged(rec, target) end
   elseif rec.shooting then
     e.shooting_state = {state = defines.shooting.not_shooting}
     rec.shooting, rec.aim = nil, nil
