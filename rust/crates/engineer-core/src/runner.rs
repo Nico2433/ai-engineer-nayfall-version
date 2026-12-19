@@ -76,6 +76,11 @@ pub trait ProfileSwitcher {
     fn detection_ready(&self) -> bool {
         true
     }
+    /// The saved settings of the model in use changed on disk (Save in Model & keys) and are taken now: the name of the active
+    /// profile after that. None: nothing changed.
+    fn reload(&self) -> Option<String> {
+        None
+    }
 }
 
 /// At most this many models are published per provider, and this many in all.

@@ -1268,6 +1268,45 @@ impl Profiles {
         valid.then_some(p)
     }
 
+    /// Takes the saved settings of the local and OpenAI-compatible models (address, model, context, thinking) when they differ
+    /// from the ones held: Save in Model & keys only writes config.json, and a running session keeps what it started with. Keys and
+    /// the rest are left as they are. The active profile's name afterwards when something changed.
+    pub fn reload_saved(&self) -> Option<String> {
+        let disk = load_config(&ConfigOptions {
+            read_only: true,
+            slots: Some(vec![]),
+            ..self.options.clone()
+        })
+        .ok()??;
+        let mut config = self.config.borrow_mut();
+        let mut changed = disk.provider != config.provider;
+        config.provider = disk.provider.clone();
+        // (The saved profiles carry their own copy of these settings.)
+        if config.profiles != disk.profiles {
+            config.profiles = disk.profiles.clone();
+            changed = true;
+        }
+        for (mine, theirs) in [
+            (&mut config.local, &disk.local),
+            (&mut config.openai, &disk.openai),
+        ] {
+            if let (Some(m), Some(d)) = (mine.as_mut(), theirs.as_ref()) {
+                let differs = (&m.url, &m.model, &m.context, &m.think, &m.local_api, &m.effort)
+                    != (&d.url, &d.model, &d.context, &d.think, &d.local_api, &d.effort);
+                if differs {
+                    m.url = d.url.clone();
+                    m.model = d.model.clone();
+                    m.context = d.context;
+                    m.think = d.think;
+                    m.local_api = d.local_api;
+                    m.effort = d.effort.clone();
+                    changed = true;
+                }
+            }
+        }
+        changed.then(|| active_name(&config))
+    }
+
     /// The active profile's backend (at start).
     pub fn current(&self) -> Result<Ready, String> {
         self.prepare_sync(&self.active())
@@ -1383,6 +1422,9 @@ impl ProfileSwitcher for ProfileSwitch {
     fn detection_ready(&self) -> bool {
         self.profiles.detection_ready()
     }
+    fn reload(&self) -> Option<String> {
+        self.profiles.reload_saved()
+    }
 }
 
 #[cfg(test)]
@@ -1446,5 +1488,51 @@ mod local_limits_tests {
             ),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod reload_saved_tests {
+    use super::*;
+
+    fn file(context: i64, think: bool, model: &str) -> String {
+        format!(
+            r#"{{"provider":"local","local":{{"url":"http://127.0.0.1:9/v1","model":"{model}","context":{context},"think":{think}}},"apiKey":"","model":"sonnet","effort":"medium","humor":1,"rcon":{{"host":"127.0.0.1","port":1,"password":"x"}},"appId":"a"}}"#
+        )
+    }
+
+    #[test]
+    fn what_model_and_keys_saved_meanwhile_is_taken_once_and_nothing_else_is_touched() {
+        let dir = std::env::temp_dir().join(format!("aie-reload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = ConfigOptions {
+            data_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        std::fs::write(dir.join("config.json"), file(32768, true, "m")).unwrap();
+        let config = load_config(&ConfigOptions {
+            read_only: true,
+            slots: Some(vec![]),
+            ..options.clone()
+        })
+        .unwrap()
+        .unwrap();
+        let profiles = Profiles::new(config, options);
+        // Nothing changed: nothing to do.
+        assert_eq!(profiles.reload_saved(), None);
+        // Save in Model & keys: a larger context and no thinking.
+        std::fs::write(dir.join("config.json"), file(65536, false, "m")).unwrap();
+        let name = profiles.reload_saved().expect("changed");
+        assert_eq!(name, profiles.active());
+        let held = profiles.config.borrow().local.clone().unwrap();
+        assert_eq!((held.context, held.think), (Some(65536), Some(false)));
+        // Taken: the same file again changes nothing.
+        assert_eq!(profiles.reload_saved(), None);
+        // Another model on the server is another profile name.
+        std::fs::write(dir.join("config.json"), file(65536, false, "other")).unwrap();
+        let other = profiles.reload_saved().expect("changed");
+        assert_ne!(other, name);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
