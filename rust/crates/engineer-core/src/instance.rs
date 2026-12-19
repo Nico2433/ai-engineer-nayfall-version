@@ -35,6 +35,11 @@ impl InstanceGuard {
         self.show.swap(false, Ordering::SeqCst)
     }
 
+    /// The show request's flag itself, to look at (not clear) while the guard stays where it is.
+    pub fn show_flag(&self) -> Arc<AtomicBool> {
+        self.show.clone()
+    }
+
     /// The flag itself, for a task that watches it while the guard stays where it is.
     pub fn requested_flag(&self) -> Arc<AtomicBool> {
         self.requested.clone()

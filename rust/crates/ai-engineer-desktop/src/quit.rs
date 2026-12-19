@@ -35,6 +35,7 @@ pub fn arm() {
             "Quit took more than {} s: ending the process now.",
             DEADLINE.as_secs()
         ));
+        crate::finish();
         std::process::exit(0);
     });
 }
