@@ -120,6 +120,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-vehicle") {
         c79_vehicle(server, &mut feed).await?;
     }
+    if sub("c79-drive") {
+        c79_drive(server, &mut feed).await?;
+    }
     Ok(())
 }
 
@@ -849,4 +852,178 @@ async fn num_mod(server: &Server, code: &str) -> R<f64> {
         .trim()
         .parse()
         .unwrap_or(f64::NAN))
+}
+
+/// Items 12 and 13: an empty spidertron is called (remote) from 100+ tiles and over water, an occupied one and a tank are refused; a vehicle
+/// 86+ tiles away is walked to; a tank leaving from right below a row of chests breaks none of them.
+async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
+    // The tank under the kit chests drives north through them without touching one.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() e.teleport({{3,10}}) \
+             for i=0,4 do s.create_entity{{name='steel-chest',position={{-3.5+i,4.5}},force='player'}} end \
+             local t=s.create_entity{{name='tank',position={{3,8.5}},force='player',direction=defines.direction.north}} t.insert{{name='coal',count=50}} storage.c79_t=t rcon.print(1)"
+        ))
+        .await?;
+    let done = feed.count("job_done") + feed.count("job_failed");
+    let res = tool(
+        feed,
+        "drive",
+        json!({"x": -15.0, "y": -80.0, "vehicle": "tank"}),
+    )
+    .await?;
+    println!("c79 tank: {res}");
+    feed.until(server, "the tank drive", 240.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    let chests = num(
+        server,
+        "rcon.print(game.surfaces[1].count_entities_filtered{name='steel-chest',force='player'})",
+    )
+    .await?;
+    check!(
+        "defense/c79-drive",
+        chests == 5.0,
+        "the tank left from under the chests without destroying one: {chests} of 5 stand"
+    );
+
+    // An empty spidertron 95 tiles away is called to the engineer by remote (no remote item, nobody in it).
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() e.teleport({{0,0}}) \
+             local v=s.create_entity{{name='spidertron',position={{95,0}},force='player'}} storage.c79_v=v rcon.print(1)"
+        ))
+        .await?;
+    let res = tool(
+        feed,
+        "drive",
+        json!({"remote": true, "here": true, "vehicle": "spidertron"}),
+    )
+    .await?;
+    println!("c79 remote: {res}");
+    let putting = |f: &Feed, kind: &str| {
+        f.of(kind).iter().any(|e| {
+            e["data"]["job"]
+                .as_str()
+                .is_some_and(|j| j.contains("by remote"))
+        })
+    };
+    feed.until(server, "the spidertron called", 300.0, |f| {
+        putting(f, "job_done") || putting(f, "job_failed")
+    })
+    .await?;
+    println!(
+        "c79 remote, events: done {:?} failed {:?}",
+        feed.of("job_done").last().map(|e| e["data"].to_string()),
+        feed.of("job_failed").last().map(|e| e["data"].to_string())
+    );
+    let near = num_mod(
+        server,
+        &format!("local v=storage.c79_v local e={E} rcon.print(math.floor(((v.position.x-e.position.x)^2+(v.position.y-e.position.y)^2)^0.5))"),
+    )
+    .await?;
+    check!(
+        "defense/c79-drive",
+        putting(feed, "job_done") && near <= 8.0,
+        "the empty spidertron walked to the engineer by itself: {near} tiles away"
+    );
+    // A lake across its way: it stops at the shore, and the job says so (it fails, never "arrived").
+    server
+        .mod_lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.teleport({{-60,0}}) local t={{}} for x=-40,-20 do for y=-120,120 do t[#t+1]={{name='water',position={{x,y}}}} end end s.set_tiles(t) \
+             storage.c79_v.teleport({{20,0}}) rcon.print(1)"
+        ))
+        .await?;
+    let failed = feed.count("job_failed");
+    let _ = tool(
+        feed,
+        "drive",
+        json!({"remote": true, "here": true, "vehicle": "spidertron"}),
+    )
+    .await?;
+    feed.until(server, "the lake", 300.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"]["reason"].to_string())
+        .unwrap_or_default();
+    println!("c79 remote, lake: {why}");
+    check!(
+        "defense/c79-drive",
+        why.contains("stuck at") && why.contains("tiles from"),
+        "stopped by a lake it says it is stuck, where and how far from the target: {why}"
+    );
+    server
+        .mod_lua(&format!(
+            "local e={E} storage.c79_v.teleport({{-58,5}}) local t={{}} for x=-40,-20 do for y=-120,120 do t[#t+1]={{name='grass-1',position={{x,y}}}} end end game.surfaces[1].set_tiles(t) rcon.print(1)"
+        ))
+        .await?;
+    // Occupied: refused, naming who. A tank: refused, it must be driven.
+    server
+        .mod_lua(&format!(
+            "local s=game.surfaces[1] local v=storage.c79_v local c=s.create_entity{{name='character',position={{v.position.x+3,v.position.y}},force='player'}} v.set_driver(c) rcon.print(1)"
+        ))
+        .await?;
+    let refused = tool(
+        feed,
+        "drive",
+        json!({"remote": true, "x": 10.0, "y": 10.0, "vehicle": "spidertron"}),
+    )
+    .await;
+    println!("c79 remote, occupied: {refused:?}");
+    check!(
+        "defense/c79-drive",
+        refused
+            .as_ref()
+            .is_err_and(|m| m.contains("in it") || m.contains("driving")),
+        "an occupied spidertron is refused: {refused:?}"
+    );
+    server
+        .mod_lua(&format!(
+            "local s=game.surfaces[1] storage.c79_v.set_driver(nil) local t=s.create_entity{{name='tank',position={{-20,20}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    let tank = tool(
+        feed,
+        "drive",
+        json!({"remote": true, "x": 10.0, "y": 10.0, "vehicle": "tank"}),
+    )
+    .await;
+    println!("c79 remote, tank: {tank:?}");
+    // A tank 150 tiles away is found (no 80-tile limit) and walked to.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() e.teleport({{0,-80}}) local t=s.create_entity{{name='tank',position={{0,70}},force='player'}} t.insert{{name='coal',count=50}} storage.c79_t=t rcon.print(1)"
+        ))
+        .await?;
+    let done = feed.count("job_done");
+    let res = tool(
+        feed,
+        "drive",
+        json!({"x": 10.0, "y": -80.0, "vehicle": "tank"}),
+    )
+    .await;
+    println!("c79 far tank: {res:?}");
+    check!(
+        "defense/c79-drive",
+        res.is_ok(),
+        "a tank 150 tiles away is found and walked to, not refused for its distance: {res:?}"
+    );
+    feed.until(server, "the far tank", 300.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    check!(
+        "defense/c79-drive",
+        tank.as_ref().is_err_and(|m| m.contains("must be driven")),
+        "a tank has no remote: {tank:?}"
+    );
+    Ok(())
 }

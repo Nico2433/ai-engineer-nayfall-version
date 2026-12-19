@@ -119,6 +119,7 @@ Files sit in folders under `mod/scripts/` and are required as `scripts.<folder>.
 | `combat/defense_vehicle.lua` | Part of `defense`: `ride_hit`, `vehicle_hit`, repair job (`jobs.kinds.repair`), `fill_vehicle`, target filters, `jobs.on_fall_back`, `attack_state`. |
 | `combat/defense_fortify.lua` | Part of `defense`: `fortify` (the shape's spots, the turret set `arms.turret_set`, ammo by `arms` with the blast room, take steps from the kit chests, the closed wall), `jobs.defense_result`, `jobs.on_defense_finished`. |
 | `combat/defense_layout.lua` | Part of `defense`: the shapes of a fortification (ring, square, line): `choose` (by the enemy direction, the ground and the base), the turret points and the wall tiles of each. |
+| `combat/vehicle.lua` (also) | `find_vehicle` (near, remembered, or anywhere on the surface), `remote_locked` (the technology that locks the spidertron remote), `remote_tick` (a spidertron called by `drive remote`), `defense.arm_vehicle`/`vehicle_fuel` for arm. |
 | `combat/defense_vehicle.lua` (also) | `jobs.insert_equipment` (equipment inserted into a vehicle with a grid goes into the grid; `why_unfitted`). |
 | `combat/defense_upkeep.lua` | Part of `defense`: ammo upkeep (`tick`, `reload_ammo`; turrets with ammo that doesn't fit their room are unloaded; `fight_topup` loads the nearly dry turrets in reach during a fight; the engineer's guns are topped up while enemies are near). |
 | `combat/defense_artillery.lua` | Part of `defense`: artillery reach, shells, flares, `artillery`. |

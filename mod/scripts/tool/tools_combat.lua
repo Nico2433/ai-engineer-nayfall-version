@@ -29,6 +29,12 @@ jobs.kinds.drive.start = function(rec, args)
 end
 
 tools.drive = function(rec, args)
+  -- `here`: bring it to me (a point 4 tiles off, so it doesn't stand on the engineer).
+  if args.here and args.x == nil and args.y == nil then
+    local p = rec.entity.position
+    args = copies.shallow(args)
+    args.x, args.y = p.x + 4, p.y
+  end
   local going = args.x ~= nil or args.y ~= nil
   -- (Without a name it's vehicle.lua's choice, as before: the seat it's in, else the nearest. A name alone: get in.)
   local known = args.vehicle and (going or true) and memory.vehicle(rec, args.vehicle)
@@ -41,21 +47,15 @@ tools.drive = function(rec, args)
   end
   number_arg(args, "x"); number_arg(args, "y")
   local v, e = known.entity, rec.entity
-  local far = math.floor(util.distance(v.position, e.position))
   local driver = v.get_driver()
   if v.surface ~= e.surface then util.fail("Your " .. known.entity_name .. " is on " .. v.surface.name .. "; you're on " .. e.surface.name) end
   if driver and driver ~= e and driver ~= v then util.fail("Someone else is driving your " .. known.entity_name) end
-  -- A spidertron walks there by itself (its autopilot needs no driver), unless the engineer rides it.
-  if v.type == "spider-vehicle" and e.vehicle ~= v and args.leave ~= false then
-    local at = {x = args.x, y = args.y}
-    local a = danger.assess(v.surface, at, e.force)
-    if a.level == "deadly" then util.fail("That spot is too dangerous (" .. danger.describe(a) .. "); pick another") end
-    v.autopilot_destination = at
-    memory.drove(rec, v)
-    return {sent = known.entity_name, to = util.pos(at), note = "It walks there by itself (no job_done comes): tell your owner it's on its way."}
-  end
-  if e.vehicle ~= v and far > 80 then
-    util.fail("Your " .. known.entity_name .. " is at " .. serpent.line(util.pos(v.position)) .. ", " .. far .. " tiles away: walk_to it first")
+  -- A spidertron nobody is in walks there by itself (no driver needed: what a player's remote does, no item needed), as a job that ends
+  -- when it arrives or fails truthfully; unless the engineer rides it (leave false).
+  if v.type == "spider-vehicle" and e.vehicle ~= v and args.leave ~= false and not driver then
+    local copy = copies.shallow(args)
+    copy.vehicle, copy.remembered, copy.remote = known.entity_name, known.id, true
+    return vehicle.drive(rec, copy)
   end
   if e.vehicle and e.vehicle ~= v then vehicle.leave_now(rec) end
   local copy = copies.shallow(args)

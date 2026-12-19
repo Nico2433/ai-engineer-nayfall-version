@@ -265,14 +265,16 @@ M.list = {
   },
   job {
     name = "drive",
-    short_description = "Drive a car, tank or spidertron of yours (within 80 tiles) to x, y: you walk to it, get in, fuel it and drive; you get out on arrival (leave false to stay in). leave true alone: get out now. vehicle: its name.",
-    description = "Drive a vehicle of yours (a car, a tank or a spidertron within 80 tiles that nobody is driving) to x, y: you walk to it, get in, put fuel and ammo you carry into it, drive and get out on arrival (leave false to stay in it). vehicle: pick one by its name. leave true with no x and y: get out of the vehicle now. A car or tank follows a path made for its own size and fails when there is none; a spidertron walks straight over anything. Trains are not driven.",
+    short_description = "Drive a car, tank or spidertron of yours to x, y: you walk to it (anywhere on the surface), get in, fuel it and drive; you get out on arrival (leave false to stay in). remote true: an empty spidertron walks there by itself, nobody gets in and no remote item is needed (here true: to you). leave true alone: get out now. vehicle: its name.",
+    description = "Drive a vehicle of yours (a car, a tank or a spidertron that nobody is driving, anywhere on the surface: the one remembered by that name, else the nearest) to x, y: you walk to it, get in, put fuel and ammo you carry into it, drive and get out on arrival (leave false to stay in it). vehicle: pick one by its name. remote true: for a spidertron only, nothing needs you in it - it walks to x, y by itself (here true: to where you stand) and the job ends when it arrives, or fails saying why (someone got in, stuck at water or a cliff, gone); no remote item is needed (a player gets it free from the shortcut bar once the spidertron technology is researched, and says so if that is missing). A car or tank has no remote: it must be driven. leave true with no x and y: get out of the vehicle now. A car or tank follows a path made for its own size and fails when there is none; a spidertron walks straight over anything. Trains are not driven.",
     input_schema = object({
       x = coordinate(),
       y = coordinate(),
       place = item_name(),
       vehicle = item_name(),
       leave = {type = "boolean"},
+      remote = {type = "boolean"},
+      here = {type = "boolean"},
     }),
   },
   {
