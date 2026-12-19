@@ -155,6 +155,7 @@ function M.update(rec)
     t.stage = e.hub and "aboard" or "outside"
     return t
   end
+  M.restore(e.force, t.token)
   rec.travel = nil
   return nil, "landed"
 end
@@ -208,13 +209,59 @@ function M.lost(rec)
   return true
 end
 
+-- `fly`: a temporary stop at `location` on the schedule of the ship the owner named as the engineer's, and the ship sent to it. Returns what it
+-- changed (kept in `rec.travel.token`, or `rec.recall_token` before boarding): the record is found again by what it is, never by its index,
+-- because the owner may edit the schedule meanwhile. The caller refuses a paused ship (it is told, not unpaused).
+function M.send(p, location)
+  local schedule = p.get_schedule()
+  local records = schedule.get_records() or {}
+  local at = schedule.current
+  local index = #records + 1
+  schedule.add_record{station = location, temporary = true, wait_conditions = {{type = "time", ticks = 3600}}, index = {schedule_index = index}}
+  schedule.go_to_station(index)
+  return {ship = p.index, station = location, current = at, current_station = records[at] and records[at].station}
+end
+
+-- Puts the schedule back: our temporary stop leaves (if the game hasn't already taken it off), the ship goes back to the stop it was heading to,
+-- when that stop is still the same one; whatever else the owner changed stays.
+function M.restore(force, token)
+  if not token then return end
+  for _, p in ipairs(M.platforms(force)) do
+    if p.index == token.ship then
+      local schedule = p.get_schedule()
+      local records = schedule.get_records() or {}
+      for i = #records, 1, -1 do
+        if records[i].temporary and records[i].station == token.station then schedule.remove_record({schedule_index = i}) break end
+      end
+      records = schedule.get_records() or {}
+      if token.current and records[token.current] and records[token.current].station == token.current_station then
+        schedule.go_to_station(token.current)
+      end
+      return
+    end
+  end
+end
+
 -- Every couple of seconds (events_ticks): trips nobody is running a job for still end right (a stopped job in a pod), and a lost platform is noticed.
 function M.sweep()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.travel then
-      if rec.entity and rec.entity.valid then M.update(rec) else M.lost(rec) end
+      if rec.entity and rec.entity.valid then
+        M.update(rec)
+        -- (A trip that ended without finishing - stopped, failed - puts the ship's schedule back.)
+        if rec.travel and rec.travel.token and not (rec.job and rec.job.kind == "travel") then
+          M.restore(rec.entity.force, rec.travel.token)
+          rec.travel.token = nil
+        end
+      else
+        M.lost(rec)
+      end
     elseif rec.entity and rec.entity.valid and not rec.entity.cargo_pod then
+      if rec.recall_token and not (rec.job and rec.job.kind == "travel") then
+        M.restore(rec.entity.force, rec.recall_token)
+        rec.recall_token = nil
+      end
       -- Any other change of surface (the owner's, a script's, a test's) also takes its build-order state along: coordinates of one planet mean nothing on another.
       local at = rec.entity.surface.name
       if rec.auto_at and rec.auto_at ~= at then M.switch_surface(rec, rec.auto_at, at) end

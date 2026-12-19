@@ -38,6 +38,7 @@ pub mod startup;
 pub mod stash;
 pub mod tasks;
 pub mod travel;
+pub mod travel_flight;
 pub mod util;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
@@ -85,6 +86,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "reload" => reload,
         "memory" => memory,
         "tasks" => tasks,
+        "travel-flight" => travel_flight,
         "travel" => travel,
     }
 }

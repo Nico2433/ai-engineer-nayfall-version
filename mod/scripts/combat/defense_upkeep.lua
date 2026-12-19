@@ -180,7 +180,8 @@ function M.tick()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
-    if e and locate.aboard(rec) then e = nil end -- (no ground to work: nothing is placed, loaded or crafted until it lands)
+    -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
+    if e and (locate.aboard(rec) or (rec.job and rec.job.kind == "travel")) then e = nil end
     -- (Keep-busy on Nauvis already keeps its turrets loaded: autopilot's defend.)
     if e and e.valid and not (keep[id] and autopilot.route(rec) == "vanilla") then upkeep(rec, e) end
     if e and e.valid then repairs(rec, e) end
