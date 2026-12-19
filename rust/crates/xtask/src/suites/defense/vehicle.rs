@@ -297,7 +297,7 @@ pub(super) async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
     // The spidertron.
     server
         .lua(&format!(
-            "local s=game.surfaces[1] storage.tank.set_driver(nil) local e={E} e.teleport({{150,-140}}) storage.spider=s.create_entity{{name='spidertron',position={{154,-140}},force='player'}} rcon.print(1)"
+            "local s=game.surfaces[1] storage.tank.set_driver(nil) storage.tank.destroy() local e={E} e.teleport({{150,-140}}) storage.spider=s.create_entity{{name='spidertron',position={{154,-140}},force='player'}} rcon.print(1)"
         ))
         .await?;
     let done = feed.count("job_done");

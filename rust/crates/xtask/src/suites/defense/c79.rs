@@ -75,7 +75,7 @@ async fn tidy(server: &Server) -> R<()> {
             "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
              for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
              s.set_tiles((function() local t={{}} for x=-60,59 do for y=-60,59 do t[#t+1]={{name='grass-1',position={{x,y}}}} end end return t end)()) \
-             e.clear_items_inside() e.teleport({{0,0}}) rcon.print(1)"
+             if e.vehicle then e.vehicle.set_driver(nil) end e.clear_items_inside() e.teleport({{0,0}}) rcon.print(1)"
         ))
         .await?;
     server
@@ -998,7 +998,7 @@ async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
     );
     server
         .mod_lua(&format!(
-            "local s=game.surfaces[1] storage.c79_v.set_driver(nil) local t=s.create_entity{{name='tank',position={{-20,20}},force='player'}} rcon.print(1)"
+            "local s=game.surfaces[1] storage.c79_v.set_driver(nil) for _,c in ipairs(s.find_entities_filtered{{type='character'}}) do if c ~= storage.engineers[0].entity then c.destroy() end end local t=s.create_entity{{name='tank',position={{-20,20}},force='player'}} rcon.print(1)"
         ))
         .await?;
     let tank = tool(
