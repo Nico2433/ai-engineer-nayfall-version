@@ -389,7 +389,10 @@ pub fn plan(
         .unwrap_or(current);
     let next = Compaction { cut, slim };
     let after = sent_tokens(messages, next, summary_tokens);
-    (after < before).then_some(Batch {
+    // A batch changes what is sent from its start (a log line, a save, the server's cache): only for a real gain, a tenth of
+    // the room, unless the request is over the room. (A current turn that alone stays above the mark would otherwise
+    // be shortened by every new look.)
+    (after < before && (before - after >= budget / 10 || before > budget)).then_some(Batch {
         state: next,
         before,
         after,

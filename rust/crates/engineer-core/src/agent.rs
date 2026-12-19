@@ -1045,6 +1045,16 @@ pub fn local_output_tokens(context: i64, think: bool) -> i64 {
     8192.min(context * if think { 3 } else { 1 } / 8)
 }
 
+/// The context a local or OpenAI-compatible profile declares (None for any other backend or when it isn't set).
+fn context_of(config: &AgentConfig) -> Option<i64> {
+    match config.provider.as_deref() {
+        Some("local") => config.local.as_ref(),
+        Some("openai") => config.openai.as_ref(),
+        _ => None,
+    }?
+    .context
+}
+
 /// A local request without its messages: the same for every request, so Ollama can reuse it from its cache.
 fn local_prefix(
     local: &LocalModel,
@@ -1428,6 +1438,13 @@ impl Agent {
             }
             {
                 let mut s = self.st.borrow_mut();
+                // A model with at least twice the context doesn't keep the smaller one's cut (the summary and the live
+                // part stay; the batches decide again for its own room).
+                if let (Some(was), Some(now)) = (context_of(&s.config), context_of(&config))
+                    && now >= was * 2
+                {
+                    s.compaction.cut = 0;
+                }
                 s.api = api;
                 s.config = config;
                 s.cli = cli;

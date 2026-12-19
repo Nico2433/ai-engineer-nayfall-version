@@ -813,3 +813,52 @@ fn the_summary_and_slimming_are_built_from_the_messages_alone() {
     let brief = handoff_entries_with(&s.messages, Some(&s.spoken), Some(0), &s.done, Detail::Full);
     assert!(brief.iter().any(|e| e.kind == "failed"));
 }
+
+#[test]
+fn a_current_turn_that_alone_stays_above_the_mark_isnt_shortened_again_for_a_small_gain() {
+    let budget = 14_000;
+    let cap = 400;
+    let mut s = Synth::new();
+    s.episode("first", 9000);
+    s.episode("second", 9000);
+    s.owner_asks("third, with a very large look", 26_000);
+    let n = s.messages.len();
+    let first =
+        compaction::plan(&s.messages, Compaction::default(), budget, cap).expect("the first batch");
+    assert!(first.before - first.after >= budget / 10);
+    // The turn goes on, each look a little larger: shortening the one before gains less than a tenth of the room (two of them would).
+    let mut state = first.state;
+    for k in 0..2 {
+        s.round(
+            "observe",
+            json!({"radius": 16 + k}),
+            &filler("observed", k, 2000),
+            false,
+        );
+        assert!(
+            compaction::plan(&s.messages, state, budget, cap).is_none(),
+            "a batch after {} messages of the turn",
+            s.messages.len() - n
+        );
+        state = first.state;
+    }
+}
+
+#[test]
+fn a_model_with_twice_the_context_doesnt_keep_the_smaller_ones_cut_but_a_slightly_larger_one_does()
+{
+    let s = long_conversation(12);
+    for (context, keeps) in [(65536, false), (24576, true)] {
+        let h = Harness::new(&s);
+        let agent = h.agent(local_cfg(16384));
+        let _ = agent.request();
+        let cut = h.file()["compaction"]["cut"].as_u64().unwrap();
+        assert!(cut > 0);
+        agent
+            .switch_backend(FakeApi::new(vec![]), local_cfg(context), None)
+            .unwrap();
+        let saved = h.file()["compaction"]["cut"].as_u64().unwrap_or(0);
+        assert_eq!(saved == cut, keeps, "{context}: {saved} vs {cut}");
+        assert_eq!(h.file()["messages"], json!(s.messages));
+    }
+}

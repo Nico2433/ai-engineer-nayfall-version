@@ -775,17 +775,19 @@ fn as_active(config: &Config, p: &StoredProfile, api_key: Option<&str>) -> Confi
     next
 }
 
-/// A profile's key: the one in memory when it's the active one's, else read now from the credentials module under its
-/// endpoint's binding. Errors when the settings expect one that can't be read, or Claude has none. `None`: no key.
 /// Whether `url` is the address of the local model the config describes (a trailing `/v1` doesn't matter).
 fn same_server(config: &Config, url: &str) -> bool {
     let same = |a: &str| trim_url(a).trim_end_matches("/v1").to_string();
     endpoint_of(config, Slot::Local).is_some_and(|e| same(&e) == same(url))
 }
 
-/// The context and reply size of the local model at `url`, only when the config states that model's context.
-fn local_limits(config: &Config, url: &str) -> Option<(i64, i64)> {
-    let local = config.local.as_ref().filter(|_| same_server(config, url))?;
+/// The context and reply size of the local model `model` (its id on the server) at `url`, only when the config states
+/// that model's context: another model on the same server may have another context.
+fn local_limits(config: &Config, url: &str, model: &str) -> Option<(i64, i64)> {
+    let local = config
+        .local
+        .as_ref()
+        .filter(|l| same_server(config, url) && l.model.as_deref() == Some(model))?;
     let context = local.context.filter(|c| *c > 0)?;
     Some((
         context,
@@ -793,6 +795,8 @@ fn local_limits(config: &Config, url: &str) -> Option<(i64, i64)> {
     ))
 }
 
+/// A profile's key: the one in memory when it's the active one's, else read now from the credentials module under its
+/// endpoint's binding. Errors when the settings expect one that can't be read, or Claude has none. `None`: no key.
 pub fn profile_key(
     config: &Config,
     p: &Profile,
@@ -919,14 +923,17 @@ pub fn create_backend_in(
             let driver = crate::cli::driver::CliDriver::new(
                 profile.backend,
                 crate::cli::driver::CliOptions {
-                    model,
+                    model: model.clone(),
                     command: Some(found.path.clone()),
                     effort: profile.effort.clone(),
                     local: profile.opencode_local.as_ref().map(|l| {
                         crate::cli::backends::LocalServer {
                             url: l.url.clone(),
                             key: key.map(Secret::from),
-                            limits: local_limits(base, &l.url),
+                            limits: model
+                                .as_deref()
+                                .and_then(|m| m.strip_prefix("local/"))
+                                .and_then(|m| local_limits(base, &l.url, m)),
                         }
                     }),
                     // The owner's saved OpenCode API keys are lent to the app's own OpenCode (a local server needs none).
@@ -1399,25 +1406,45 @@ mod local_limits_tests {
     fn a_servers_limits_come_from_its_configured_context_and_the_apps_reply_size() {
         // Thinking on (the default): room for the reasoning, 3/8 of the context up to 8192.
         let c = config("http://h:8080", Some(16384), None);
-        assert_eq!(local_limits(&c, "http://h:8080/v1"), Some((16384, 6144)));
+        assert_eq!(
+            local_limits(&c, "http://h:8080/v1", "m"),
+            Some((16384, 6144))
+        );
         let c = config("http://h:8080/v1", Some(131072), Some(false));
-        assert_eq!(local_limits(&c, "http://h:8080"), Some((131072, 8192)));
+        assert_eq!(local_limits(&c, "http://h:8080", "m"), Some((131072, 8192)));
     }
 
     #[test]
     fn nothing_is_declared_when_the_context_is_unknown_or_the_server_is_another() {
         assert_eq!(
-            local_limits(&config("http://h:8080", None, None), "http://h:8080"),
+            local_limits(&config("http://h:8080", None, None), "http://h:8080", "m"),
             None
         );
         assert_eq!(
-            local_limits(&config("http://h:8080", Some(0), None), "http://h:8080"),
+            local_limits(
+                &config("http://h:8080", Some(0), None),
+                "http://h:8080",
+                "m"
+            ),
             None
         );
         assert_eq!(
-            local_limits(&config("http://h:8080", Some(8192), None), "http://other:1"),
+            local_limits(
+                &config("http://h:8080", Some(8192), None),
+                "http://other:1",
+                "m"
+            ),
             None
         );
-        assert_eq!(local_limits(&Config::default(), "http://h:8080"), None);
+        assert_eq!(local_limits(&Config::default(), "http://h:8080", "m"), None);
+        // Another model on the same server: its context isn't the configured one's.
+        assert_eq!(
+            local_limits(
+                &config("http://h:8080", Some(8192), None),
+                "http://h:8080",
+                "other"
+            ),
+            None
+        );
     }
 }
