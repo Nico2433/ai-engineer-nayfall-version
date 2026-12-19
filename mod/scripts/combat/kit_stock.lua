@@ -426,7 +426,7 @@ function M.fetch_plan(rec, more)
       local have = defense.held_for and defense.held_for(rec, vehicle, ammo) or e.get_item_count(ammo)
       if ammo and have < 20 then need(ammo, 20 - have) end
     end
-    vehicle_info = {unit = vehicle.unit_number, x = vehicle.position.x, y = vehicle.position.y, name = vehicle.name,
+    vehicle_info = {entity = vehicle, x = vehicle.position.x, y = vehicle.position.y, name = vehicle.name,
       grid = #vnames > 0 and vnames or nil}
   end
 
