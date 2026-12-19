@@ -338,12 +338,16 @@ function stages.fight(rec, job)
   -- would reach something of ours: engineer.shoot_guard.)
   local gun, range = plan.gun, plan.range
   if (plan.blast or 0) > 0 and plan.alt then
-    for _, u in ipairs(defense.hostile_near(e, plan.blast + 6)) do
-      if u.type ~= "unit-spawner" and u.type ~= "turret" then
-        gun = plan.alt
-        range = e.get_inventory(defines.inventory.character_guns)[gun].prototype.attack_parameters.range
-        break
+    -- (Looked for every 5 ticks, and the answer kept between: a surface search every tick for something a unit takes seconds to change.)
+    if game.tick >= (job.close_at or 0) then
+      job.close_at, job.close = game.tick + 5, false
+      for _, u in ipairs(defense.hostile_near(e, plan.blast + 6)) do
+        if u.type ~= "unit-spawner" and u.type ~= "turret" then job.close = true break end
       end
+    end
+    if job.close then
+      gun = plan.alt
+      range = e.get_inventory(defines.inventory.character_guns)[gun].prototype.attack_parameters.range
     end
   end
   e.selected_gun_index = gun

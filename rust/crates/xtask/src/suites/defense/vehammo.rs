@@ -196,6 +196,9 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             }
         }
     }
+    if only.is_some() && want("foot-300") {
+        foot_cost(server).await?;
+    }
     if want("adopt") {
         adopt(server, &mut feed).await?;
     }
@@ -418,6 +421,21 @@ const SETUPS: &[Foot] = &[
         targets: "{'behemoth-worm-turret',60,0}",
     },
 ];
+
+/// What the on-foot estimate costs for a group of about 300 nests and worms: `choose` with `foot_only`, timed. `CASE=vehammo VA=foot-300`.
+async fn foot_cost(server: &Server) -> R<()> {
+    server.lua(&format!("local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+        e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) g[1].set_stack{{name='submachine-gun'}} a[1].set_stack{{name='piercing-rounds-magazine',count=200}} \
+        storage.nest={{}} for i=0,299 do local n=(i%3==0) and 'biter-spawner' or ((i%3==1) and 'small-worm-turret' or 'medium-worm-turret') storage.nest[#storage.nest+1]=s.create_entity{{name=n,position={{60+(i%20)*9,-80+math.floor(i/20)*11}},force='enemy'}} end rcon.print(#storage.nest)")).await?;
+    let out = modl(
+        server,
+        "local est=mod('clear_estimate') local rec=storage.engineers[0] local group={} for _,t in ipairs(rec.entity.surface.find_entities_filtered{force='enemy',type={'unit-spawner','turret'}}) do group[#group+1]=t end \
+         local p=helpers.create_profiler() local plan,why=est.choose(rec,{foot_only=true,groups={group},all=group},group) p.stop() rcon.print({'',tostring(#group),' targets: ',p,' ',tostring(plan and 'plan' or string.sub(tostring(why),1,160))})",
+    )
+    .await?;
+    println!("foot-300: {out}");
+    Ok(())
+}
 
 /// A job narrowed to a point whose way in runs between two other clusters (their worms' reach covers it, no way round): the job takes
 /// the blockers first by itself and everything falls, instead of refusing with "clear it first" for the owner to chase in circles.

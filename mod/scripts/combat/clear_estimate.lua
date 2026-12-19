@@ -281,9 +281,9 @@ end
 -- in under a worm that out-ranges the gun, and what the nests send (units: half their bites land before they die). Area ammo
 -- (explosive rockets) counts when the spot is beyond its blast and margin; the other gun takes over when something comes close.
 -- `explicit`: the owner asked for it on foot - then it goes unless the estimate is hopeless (more than it can take), else only when
--- the damage stays under 60% of what it can take. FOOT_FUDGE: measured fights (defense vehammo foot-*) against the prediction.
+-- the damage stays under 60% of what it can take. `tune.foot_fudge` (2.5): measured fights (defense vehammo foot-*) against the prediction - lone medium and big worms cost
+-- 2.0-2.3 times the ideal-shooting figure, every other set-up less.
 local TUNE = {foot_fudge = 2.5} -- (the test sets 1.0 to measure the model alone; `vehammo` foot-*)
-local FOOT_FUDGE_NOTE = 2.5 -- (measured: lone medium and big worms cost 2.0-2.3 times the ideal-shooting figure; every other set-up less)
 local function foot_plan(rec, group, explicit)
   local e = rec.entity
   local list = alive(group)
@@ -319,15 +319,30 @@ local function foot_plan(rec, group, explicit)
       local pos, left, total, worms_cost, worms_raw, bad = {x = e.position.x, y = e.position.y}, {}, 0, 0, 0, nil
       local covered = 0
       for _, t in ipairs(list) do left[#left + 1] = t end
-      while #left > 0 and not bad do
+      -- (A group of hundreds: the per-prototype figures are worked out once, and the count stops as soon as the worms alone are more
+      -- than it could take with every healing item it holds - the verdict is the same, the rest of the sum would only be longer.)
+      local memo = {}
+      local function figures(proto)
+        local f = memo[proto.name]
+        if not f then
+          local secs, res = fight({{proto = proto, n = 1}}, slot.name, rate, mult, resist, true)
+          local _, raw = fight({{proto = proto, n = 1}}, slot.name, rate, mult, {}, true)
+          f = {secs = secs, res = res, raw = raw}
+          memo[proto.name] = f
+        end
+        return f
+      end
+      local ceiling = (e.health + shield + healing(e, 1e6)) * (explicit and 1 or 0.6 / MARGIN)
+      local stopped
+      while #left > 0 and not bad and not stopped do
         local k, kd = 1, nil
         for j, t in ipairs(left) do
           local d = util.distance(pos, t.position)
           if not kd or d < kd then k, kd = j, d end
         end
         local t = table.remove(left, k)
-        local secs, mine = fight({{proto = t.prototype, n = 1}}, slot.name, rate, mult, resist, true)
-        local _, mine_raw = fight({{proto = t.prototype, n = 1}}, slot.name, rate, mult, {}, true)
+        local own = figures(t.prototype)
+        local secs, mine, mine_raw = own.secs, own.res, own.raw
         if not secs then bad = mine .. " resists " .. slot.name
         else
           -- Where it stands for this one: stand_d out from it on the side it came from.
@@ -337,9 +352,8 @@ local function foot_plan(rec, group, explicit)
           local dps, dps_raw, depth = 0, 0, 0
           for _, w in ipairs(left) do
             if w.type == "turret" and util.distance(stand, w.position) <= worm_range(w) + 1 then
-              local _, wd = fight({{proto = w.prototype, n = 1}}, slot.name, rate, mult, resist, true)
-              local _, wr = fight({{proto = w.prototype, n = 1}}, slot.name, rate, mult, {}, true)
-              dps, dps_raw = dps + (wd or 0), dps_raw + (wr or 0)
+              local wf = figures(w.prototype)
+              dps, dps_raw = dps + (wf.res or 0), dps_raw + (wf.raw or 0)
               depth = math.max(depth, worm_range(w) - util.distance(stand, w.position))
               covered = covered + 1
             end
@@ -352,6 +366,7 @@ local function foot_plan(rec, group, explicit)
           local exposed = secs + math.max(depth, 0) / (speed * 60)
           worms_cost, worms_raw = worms_cost + dps * exposed, worms_raw + dps_raw * exposed
           total = total + secs
+          if worms_cost * TUNE.foot_fudge > ceiling then stopped = true end
         end
         pos = {x = t.position.x, y = t.position.y}
       end
@@ -376,6 +391,7 @@ local function foot_plan(rec, group, explicit)
         local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
         local numbers = string.format("about %d damage over %.0f s (%d worm reaches over the spot, units %.0f a second) against %d health, %d shield and %d healing",
           math.floor(cost), seconds, covered, uincoming or 0, math.floor(e.health), math.floor(shield), math.floor(healed))
+        if stopped then numbers = numbers .. string.format(" (counted only %d of %d targets: already over)", #list - #left, #list) end
         local limit = explicit and budget or budget * 0.6 / MARGIN
         if busy >= 0.7 then why = "on foot: the nests spawn faster than " .. gun.name .. " kills"
         elseif cost > limit then
