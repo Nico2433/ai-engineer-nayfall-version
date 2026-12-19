@@ -8,6 +8,7 @@ Date: 19. 12. 2026
     - Fortify: the wall closes all the way round (a ring or a square; a line: its front), the enemies' side first; the shape (ring, square, line) is chosen by the enemy direction, the ground and the base, or by `layout`, and said with the reason.
     - Fortify/fight: turrets are loaded for the attack that came (not the floor), from the kit chest when the pack has no ammo; in a fight the engineer's guns and the turrets in its reach are topped up from the pack.
     - Arm: a fitted personal roboport is never taken out because the robots are all inside it or an armor was swapped; weaker magazines left from before go back to the kit chest too, not only what was fetched.
+    - Spidertron/tank: equipment inserted into a vehicle goes into its equipment grid (not the trunk) and the result says what fitted or why not; arm fits the vehicle's grid and guns wherever it stands (it walks there) and never takes out what was fitted; its built-in gun items can't be inserted (said).
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.78
 Date: 19. 12. 2026
