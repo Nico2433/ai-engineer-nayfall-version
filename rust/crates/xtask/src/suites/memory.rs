@@ -675,9 +675,25 @@ async fn several_chests(server: &Server, app: &Game) -> R<()> {
     );
     memory(
         app,
-        json!({"action": "chest", "x": 18, "y": 0, "role": "kit", "instead": true}),
+        json!({"action": "chest", "x": 22, "y": 0, "role": "kit", "name": "solo", "instead": true}),
     )
     .await?;
+    // (The replaced chest's own name may go to the new one.)
+    memory(
+        app,
+        json!({"action": "chest", "x": 18, "y": 0, "role": "kit", "name": "solo", "instead": true}),
+    )
+    .await?;
+    check_eq!(
+        case,
+        json_of(
+            server,
+            "{n = #M.chests(rec, 'kit'), x = M.chest(rec, 'kit').position.x}"
+        )
+        .await?,
+        json!({"n": 1, "x": 18.5}),
+        "instead with the old name"
+    );
 
     // An old save's cached text (one line a chest) is rendered again on load.
     lua(

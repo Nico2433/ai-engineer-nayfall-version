@@ -76,20 +76,67 @@ local function in_the_way(surface, name, position, dir)
   return "ground it can't stand on (" .. surface.get_tile(position.x, position.y).name .. ")"
 end
 
+-- Where a paste at `position` can land its entities: a box round the blueprint, wider by the grid when it snaps absolutely (it then lands on
+-- the grid, not where asked).
+local function paste_area(entry, info, position)
+  local ref = entry.ref
+  local margin = 3
+  local absolute = ref.blueprint_absolute_snapping
+  if absolute then
+    local grid = ref.blueprint_snap_to_grid
+    margin = margin + math.max(grid and grid.x or 0, grid and grid.y or 0, 2)
+  end
+  return geometry.box_around(position, math.max(info.width or 8, info.height or 8) / 2 + margin), absolute
+end
+
+-- The buildings in the paste area that pasting could change: those of a kind the blueprint holds (same name, or the same fast-replace group
+-- as one of its entities). A paste over them rewrites their recipe, direction and settings, or marks an upgrade, so then nothing is pasted.
+-- Returns the list (nil when none) and the text for the failure.
+local function standing(surface, entry, area)
+  local expected = entry.ref.get_blueprint_entities() or {}
+  local names, groups = {}, {}
+  for _, en in ipairs(expected) do
+    names[en.name] = true
+    local proto = prototypes.entity[en.name]
+    if proto and proto.fast_replaceable_group then groups[proto.fast_replaceable_group] = true end
+  end
+  local found, by = {}, {}
+  for _, o in ipairs(surface.find_entities_filtered{area = area, type = IGNORED, invert = true}) do
+    local group = o.prototype.fast_replaceable_group
+    if names[o.name] or (group and groups[group]) then
+      found[#found + 1] = o
+      by[o.name] = by[o.name] or {n = 0, at = o.position}
+      by[o.name].n = by[o.name].n + 1
+    end
+  end
+  if #found == 0 then return nil end
+  local list = {}
+  for name, v in pairs(by) do list[#list + 1] = {name = name, n = v.n, at = v.at} end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  local shown = {}
+  for i = 1, math.min(#list, 4) do
+    shown[i] = list[i].name .. (list[i].n > 1 and (" x" .. list[i].n) or (" at " .. geometry.short_text(list[i].at)))
+  end
+  local text = (#found >= #expected and "looks already built there: " or ("has " .. #found .. " of its entities already standing there: ")) ..
+    table.concat(shown, ", ") .. (#list > #shown and (" and " .. (#list - #shown) .. " more kinds") or "") ..
+    "; pasting over them could change their recipe, direction or settings, so I didn't paste"
+  return found, text
+end
+
 -- Why the game placed nothing: a forced paste (what can be built is built, and nature in the way is marked for deconstruction) is
 -- made, undone at once (its ghosts destroyed, the marks it made cancelled), and read against the blueprint's own entities to name
 -- the ones that don't fit and what is there. Without a fit (nothing placed even forced: the same blueprint's ghosts or buildings
--- already stand there, or all of it is blocked) it says what the place holds. Returns text and a list of blockers.
+-- already stand there, or all of it is blocked) it says what the place holds. Returns text and a list of blockers. Never made for an
+-- absolute-snapped blueprint (it could land outside what is looked at); `standing` has already refused a place with buildings it could change.
 local function why_blocked(rec, entry, info, position, direction)
   local e = rec.entity
   local surface, force = e.surface, e.force
   local ref = entry.ref
   local dir = direction and geometry.direction_arg(direction) or defines.direction.north
-  local reach_box = math.max(info.width or 8, info.height or 8) / 2 + 3
-  local area = geometry.box_around(position, reach_box)
+  local area, absolute = paste_area(entry, info, position)
   local marked = {}
   for _, o in ipairs(surface.find_entities_filtered{area = area, to_be_deconstructed = true}) do marked[o.name .. "@" .. o.position.x .. "," .. o.position.y] = true end
-  local ghosts = ref.build_blueprint{surface = surface, force = force, position = position, direction = dir,
+  local ghosts = absolute and {} or ref.build_blueprint{surface = surface, force = force, position = position, direction = dir,
     build_mode = defines.build_mode.forced}
   local placed, placed_keys = {}, {}
   for _, g in ipairs(ghosts) do
@@ -125,8 +172,7 @@ local function why_blocked(rec, entry, info, position, direction)
         local ox, oy = turn(turns, en.position.x, en.position.y)
         local at = {x = ox + fit[1], y = oy + fit[2]}
         if not placed_keys[key(en.name, at.x, at.y)] then
-          blockers[#blockers + 1] = {entity = en.name, at = {x = at.x, y = at.y},
-            blocked_by = in_the_way(surface, en.name, at, ((((en.direction or 0) / 4) + turns) % 4))}
+          blockers[#blockers + 1] = {entity = en.name, at = {x = at.x, y = at.y}, dir = (((en.direction or 0) / 4) + turns) % 4}
         end
       end
     end
@@ -143,6 +189,7 @@ local function why_blocked(rec, entry, info, position, direction)
     local shown = {}
     for i = 1, math.min(#blockers, BLOCKERS_SHOWN) do
       local b = blockers[i]
+      b.blocked_by = in_the_way(surface, b.entity, b.at, b.dir) -- (only the ones shown are looked up)
       shown[i] = b.entity .. " at " .. geometry.short_text(b.at) .. " (" .. b.blocked_by .. ")"
     end
     return "doesn't fit there: " .. #blockers .. " of its " .. #expected .. " entities can't be placed: " .. table.concat(shown, "; ") ..
@@ -169,6 +216,9 @@ end
 function M.place(rec, entry, info, position, direction)
   local e = rec.entity
   local dir = direction and geometry.direction_arg(direction) or nil
+  local area = paste_area(entry, info, position)
+  local found, why = standing(e.surface, entry, area)
+  if found then return nil, why, {} end
   local ghosts = entry.ref.build_blueprint{surface = e.surface, force = e.force, position = position, direction = dir, raise_built = true}
   local valid = {}
   for _, g in ipairs(ghosts) do if g.valid then valid[#valid + 1] = g end end

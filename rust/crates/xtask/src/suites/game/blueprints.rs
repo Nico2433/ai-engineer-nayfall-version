@@ -75,6 +75,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     blocked(c).await?;
     materials(c).await?;
     nothing_to_build(c).await?;
+    existing(c).await?;
     wires(c).await?;
     c.lua(&format!(r#"game.surfaces[1].find_entities_filtered{{type="character"}}[1].teleport({{{}}}) rcon.print(1)"#, before.trim())).await?;
     Ok(())
@@ -338,12 +339,11 @@ async fn shelves(c: &Ctx<'_>) -> R<()> {
         "preview",
         "a preview says so: {list}"
     );
-    check!(
+    check_eq!(
         case,
-        list["libraries_not_shared"]
-            .as_str()
-            .is_some_and(|s| s.starts_with("2 other players")),
-        "and that two libraries are not shared: {list}"
+        list["reading"],
+        json!("the game's shared library"),
+        "the list says which libraries it came from: {list}"
     );
     refused(
         c,
@@ -362,26 +362,51 @@ async fn shelves(c: &Ctx<'_>) -> R<()> {
         json!(10),
         "built from the shelf: {r}"
     );
-    // Whose shelves are read: the game's, the owner's, a player the owner assigned; not a stranger's, not a blacklisted one's even if assigned.
+    // Whose shelves are read: the game's and the library of the one who asks. A guest's own, never the owner's; the owner's own, never
+    // the guest's; with nobody certain (a guest spoke and it lapsed) neither.
     let who = lua(
         c,
         r###"local S = mod("blueprint_source") local real = S.kept
         local function p(i, n) return {index=i, name=n, blueprints={}} end
-        storage.grants = storage.grants or {} storage.grants[rec.id] = {[5]=true, [7]=true}
-        local old = settings.global["ai-engineer-blacklist"].value settings.global["ai-engineer-blacklist"] = {value="Banned"}
-        local libs, left_out = real(rec, {p(rec.owner,"Owner"), p(5,"Friend"), p(6,"Stranger"), p(7,"Banned")})
-        settings.global["ai-engineer-blacklist"] = {value=old} storage.grants[rec.id] = nil
-        local from = {} for _,l in ipairs(libs) do from[#from+1] = l.from end
+        local function froms(w) local libs, view, note = real(rec, w) local f = {} for _,l in ipairs(libs) do f[#f+1] = l.from end return {from=f, view=view, note=note ~= nil} end
+        local out = {guest = froms({player=p(5,"Friend"), state="guest"}), owner = froms({player=p(rec.owner,"Owner"), state="owner"}), lapsed = froms({state="lapsed"})}
+        local P = mod("jobs_policy")
+        rec.speaker = {index = 999, tick = game.tick} local _, st = P.asking(rec) out.speaker_gone = st
+        rec.speaker = nil local _, st2 = P.asking(rec) out.nobody = st2
         S.libraries = real S.kept = nil storage.test_bp_inv.destroy() storage.test_bp_inv = nil
-        rcon.print(helpers.table_to_json({from=from, left_out=left_out}))"###,
+        rcon.print(helpers.table_to_json(out))"###,
     )
     .await?;
     check_eq!(
         case,
         who,
-        json!({"from":["the game's shared library","your owner's library","Friend's library"],"left_out":2}),
-        "the owner's and an assigned player's libraries are read, a stranger's and a blacklisted player's are not"
+        json!({
+            "guest": {"from":["the game's shared library","Friend's library"],"view":"the game's shared library and Friend's library","note":false},
+            "owner": {"from":["the game's shared library","your owner's library"],"view":"the game's shared library and your owner's library","note":false},
+            "lapsed": {"from":["the game's shared library"],"view":"the game's shared library only","note":true},
+            "speaker_gone":"lapsed","nobody":"owner"}),
+        "the guest sees theirs and not the owner's, the owner theirs and not the guest's, nobody certain only the shared one"
     );
+    // A list made for one reader, then `pick` when another is reading: refused, listed again.
+    setup(
+        c,
+        &format!(r###"strip() make("Smelter", inv, "smelter") {SMELTER} {SITE}"###),
+    )
+    .await?;
+    c.tool("blueprint", json!({})).await?;
+    setup(c, "rec.speaker = {index = 999, tick = game.tick}").await?;
+    refused(
+        c,
+        case,
+        "blueprint",
+        json!({"pick":1,"x":150,"y":120}),
+        "made from other libraries than the ones I read now",
+    )
+    .await?;
+    setup(c, "rec.speaker = nil").await?;
+    c.tool("blueprint", json!({"pick":1,"x":150,"y":120}))
+        .await?;
+    done(c, case, 180_000).await?;
     Ok(())
 }
 
@@ -576,6 +601,49 @@ async fn wires(c: &Ctx<'_>) -> R<()> {
         wired,
         json!({"wires":1,"to_the_combinator":true}),
         "the red wire between the two came with the ghosts"
+    );
+    Ok(())
+}
+
+/// A blueprint is never pasted over buildings it could change: a blocked place with an assembler of another recipe and a belt facing
+/// another way keeps both (nothing placed, nothing marked, the wall stands) and the answer says what already stands; `pick` with a
+/// name that no longer fits is refused.
+async fn existing(c: &Ctx<'_>) -> R<()> {
+    let case = "game/blueprint-existing";
+    setup(
+        c,
+        &format!(r###"strip() make("Smelter", inv, "smelter") {SMELTER} {SITE}"###),
+    )
+    .await?;
+    refused(
+        c,
+        case,
+        "blueprint",
+        json!({"pick":1,"name":"nothing like it","x":150,"y":120}),
+        "Number 1 is now 'Smelter', not 'nothing like it'",
+    )
+    .await?;
+    c.tool("blueprint", json!({"x":150,"y":120})).await?;
+    done(c, case, 180_000).await?;
+    // Another recipe, one belt turned, one belt replaced by a wall.
+    setup(
+        c,
+        r###"local a=s.find_entities_filtered{name="assembling-machine-1",area={{140,110},{160,130}}}[1] a.set_recipe("copper-cable")
+        local belts=s.find_entities_filtered{name="transport-belt",area={{140,110},{160,130}}} table.sort(belts,function(p,q) return p.position.x<q.position.x end)
+        belts[1].direction=defines.direction.south local at=belts[3].position belts[3].destroy() s.create_entity{name="stone-wall",position=at,force="player"}"###,
+    )
+    .await?;
+    let said = refused(c, case, "blueprint", json!({"x":150,"y":120}), r"assembling-machine-1 at .*pasting over them could change their recipe, direction or settings, so I didn't paste\. Nothing was placed").await?;
+    let state = lua(
+        c,
+        r###"local a=s.find_entities_filtered{name="assembling-machine-1",area={{140,110},{160,130}}}[1] local south=0 for _,b in pairs(s.find_entities_filtered{name="transport-belt",area={{140,110},{160,130}}}) do if b.direction==defines.direction.south then south=south+1 end end local marked=0 for _,o in pairs(s.find_entities_filtered{area={{130,100},{175,140}}}) do if o.to_be_deconstructed() then marked=marked+1 end end rcon.print(helpers.table_to_json({recipe=a.get_recipe().name, south=south, belts=s.count_entities_filtered{name="transport-belt",area={{140,110},{160,130}}}, wall=s.count_entities_filtered{name="stone-wall",area={{140,110},{160,130}}}, ghosts=ghosts(130,100,175,140), marked=marked}))"###,
+    )
+    .await?;
+    check_eq!(
+        case,
+        state,
+        json!({"recipe":"copper-cable","south":1,"belts":6,"wall":1,"ghosts":0,"marked":0}),
+        "nothing of it changed: {said}"
     );
     Ok(())
 }
