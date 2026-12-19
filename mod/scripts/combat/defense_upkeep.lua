@@ -74,7 +74,6 @@ local function upkeep(rec, e)
       local inv = t.get_inventory(defines.inventory.turret_ammo)
       local stack = inv[unsafe.slot]
       if stack.valid_for_read then util.move_stack(stack, e.get_main_inventory()) end
-      d.unsafe_unloaded = {tick = game.tick, ammo = unsafe.ammo, room = unsafe.room}
     end
     local n = ammo_count(t)
     if n < AMMO_LOW then low[#low + 1] = {t = t, n = n, fill = AMMO_FILL} end
@@ -85,7 +84,7 @@ local function upkeep(rec, e)
   end
   d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
   if #low == 0 then d.short = nil; return end
-  if rec.job and fight_topup(e, low) > 0 then d.fight_topup = game.tick end
+  if rec.job then fight_topup(e, low) end
   -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
   -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
   local job = rec.job
@@ -165,6 +164,16 @@ local function upkeep(rec, e)
       note = "Bring or make ammo (firearm-magazine) and I load the turrets again by myself."})
   end
 end
+-- Whether a gun of the engineer is empty with ammo for it in the pack - looked at again only after it has moved (where it stood area ammo was kept
+-- out beside own buildings, and nothing changes while it stays), or after a minute.
+function M.slots_to_fill(rec, e)
+  local d = rec.defense or {}
+  rec.defense = d
+  local p, last = e.position, d.slot_probe
+  if last and util.distance(last, p) < 3 and game.tick - last.tick < 3600 then return false end
+  d.slot_probe = {x = p.x, y = p.y, tick = game.tick}
+  return arms.slot_unloaded(e)
+end
 function M.tick()
   local keep = storage.keep_busy or {}
   for _, id in ipairs(util.engineer_order()) do
@@ -175,7 +184,10 @@ function M.tick()
     if e and e.valid then repairs(rec, e) end
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
-    if e and e.valid and M.kit and (#hostile_near(e, 45) > 0 or arms.slot_unloaded(e)) then M.kit.fill_ammo(rec, e, M.kit.targets(rec)) end
+    -- (Not while a job holds the gun in hand with its rocket loaded - clear's atomic fire: unloading it would read as "fired".)
+    if e and e.valid and M.kit and not (rec.job and rec.job.hold_gun) and (#hostile_near(e, 45) > 0 or M.slots_to_fill(rec, e)) then
+      M.kit.fill_ammo(rec, e, M.kit.targets(rec))
+    end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end
   end
 end

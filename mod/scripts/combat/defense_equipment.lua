@@ -95,12 +95,15 @@ local function facts(eq, robots)
   elseif kind == "shield" then worth = eq.get_shield()
   elseif kind == "movement" then worth = eq.get_movement_bonus()
   elseif kind == "roboport" then
-    -- (A roboport is worth the robots it keeps that there are to fill it, over the radius it works in: not the power it draws.)
-    local lp = read(eq, "logistic_parameters") or {}
-    worth = math.min(lp.robot_limit or 0, math.max(robots or 0, 1)) * (1 + (lp.construction_radius or 0) / 50)
+    worth = M.roboport_worth(read(eq, "logistic_parameters") or {}, robots)
   else worth = f.use + f.peak end
   f.worth = worth / (f.w * f.h)
   return f
+end
+-- What a roboport (its `logistic_parameters`) is worth: the robots it keeps that there are to fill it (`robots`; nil: as many as it keeps), over
+-- the radius it works in - not the power it draws. The one figure the grid plan and the kit's choice of a roboport item rank by.
+function M.roboport_worth(lp, robots)
+  return math.min(lp.robot_limit or 0, robots and math.max(robots, 1) or math.huge) * (1 + (lp.construction_radius or 0) / 50)
 end
 local function power_of(grid_equipment, robots)
   local gen, use, peak, buffer = 0, 0, 0, 0

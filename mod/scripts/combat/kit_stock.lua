@@ -76,6 +76,14 @@ end
 -- combat gear (materials goals and building need) stay. Said: what went where.
 -- The gear in the pack the plan doesn't keep: guns, armor and grid equipment, ammo nothing it holds fires, remotes with no equipment for
 -- them, capsules but the best kind. {item, count} each. What is equipped, the kit's stock and the materials aren't in it.
+-- The best kind of thrown capsule the engineer holds (by thrown_score; kit_roles.pick over the held ones), or nil.
+function M.best_capsule(e)
+  local held = {}
+  for _, n in ipairs(usable_capsules(e)) do
+    if e.get_item_count(n) > 0 then held[#held + 1] = n end
+  end
+  return pick(e, held, function(n) return thrown_score(n, e) end)
+end
 -- How long gear taken on purpose (a take of the model's or the owner's own, no tag) is left alone: arm and the idle give-back don't return it.
 local TAKEN_KEEP = 10 * 3600
 local function taken_on_purpose(rec, name)
@@ -117,10 +125,7 @@ function M.surplus(rec)
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local grid = armor.valid_for_read and armor.grid
-  local best_capsule, best_score = nil, -1
-  for _, n in ipairs(usable_capsules(e)) do
-    if e.get_item_count(n) > 0 and thrown_score(n, e) > best_score then best_capsule, best_score = n, thrown_score(n, e) end
-  end
+  local best_capsule = M.best_capsule(e)
   local steps = {}
   for _, s in ipairs(main.get_contents()) do
     local it = prototypes.item[s.name]
@@ -288,7 +293,7 @@ function M.fetch_plan(rec, more)
   local seen = threat.enemies(e.surface, e.force, at, 150)
   M.note_priority(e, seen)
   -- (A nest there: turrets and their ammo come along, what the clear that will follow needs.)
-  if not more and #e.surface.find_entities_filtered{position = at, radius = 60, type = enemies.BASE_TYPES, force = "enemy", limit = 1} > 0 then
+  if not more and #enemies.near(e.surface, e.force, at, 60, enemies.BASE_TYPES) > 0 then
     more = {turrets = 12, turret_ammo = 10, sizer = defense.job_sizer and defense.job_sizer(rec, at) or nil}
   end
   local sizer = more and more.sizer
@@ -677,11 +682,7 @@ function M.hoard(rec)
       turret = proto.name, enemies = {}, e = e, at = e.position}
     keep_add(ammo, t.turrets * t.turret_ammo)
   end
-  local capsule, cscore
-  for _, n in ipairs(usable_capsules(e)) do
-    if e.get_item_count(n) > 0 and (not cscore or thrown_score(n, e) > cscore) then capsule, cscore = n, thrown_score(n, e) end
-  end
-  keep_add(capsule, t.capsules)
+  keep_add(M.best_capsule(e), t.capsules)
   local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
   local okg, guns = pcall(function() return vehicle and vehicle.prototype.indexed_guns end)
   for _, gun in ipairs(okg and guns or {}) do

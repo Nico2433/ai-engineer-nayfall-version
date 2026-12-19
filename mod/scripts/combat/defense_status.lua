@@ -62,9 +62,15 @@ local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by i
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
 function M.arm_up(rec, args)
-  -- (Not while enemies are on it: a trip to the chests would lead them there; it arms with what it carries.)
+  -- `held_only` (a caller that starts its own job at once: clear) and enemies within 40 tiles (a trip to the chests, a swap, a give-back or a
+  -- walk to a vehicle would lead them there): no fetch, swap, give-back, ride or vehicle trip - straight to equipping with what is carried.
   local chased = M.kit.chased(rec)
-  local wants = not (rec.starter or rec.held_order or chased) and M.kit.fetch_plan(rec, args.more) or {}
+  if args.held_only or chased then
+    local result = equip_all(rec, args)
+    if chased and not args.held_only then result.not_fetched = "enemies within 40 tiles: no trip to the chests with them behind" end
+    return result
+  end
+  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
   local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
   -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
   -- it to: still a job, the equip step puts it back.)

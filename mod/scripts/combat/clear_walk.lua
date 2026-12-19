@@ -180,7 +180,7 @@ local function walk(rec, job, to, check, dashing, radius, loose)
   -- A nest or worm in the way that is not part of the job: the job takes it first (when the estimate allows), from the outside in,
   -- instead of refusing and leaving the owner to clear the blocker, whose own way is blocked by this one.
   if why and blocker and M.adopt and M.adopt(rec, job, blocker) then return false end
-  if why and job.blocker_why then why = why .. " - and it can't be taken first: " .. job.blocker_why end
+  if why and blocker and job.blocker_why then why = why .. " - and it can't be taken first: " .. job.blocker_why end
   return ok, why
 end
 -- (The plain walk under it.)

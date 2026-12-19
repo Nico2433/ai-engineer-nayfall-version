@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
+local jobs_chests = require("scripts.job.jobs_chests")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
@@ -52,13 +53,9 @@ local function holdings(rec)
 end
 -- Steps that take `need` of `item` into the pack: what the pack lacks, from the chests in turn.
 local function take_steps(chests, item, have, need, steps)
-  local left = need - math.min(have, need)
-  for _, c in ipairs(chests) do
-    local n = math.min(c.get_item_count(item), left)
-    if n > 0 then
-      steps[#steps + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y, tag = "shells", group = #steps + 1}
-      left = left - n
-    end
+  for _, st in ipairs(jobs_chests.take_from(chests, item, need - math.min(have, need), "shells")) do
+    st.group = #steps + 1
+    steps[#steps + 1] = st
   end
 end
 -- Shells it takes to destroy the nests and worms round `target` (units die of the blast and aren't counted): each one's health over what
@@ -99,8 +96,8 @@ local function top_up(rec, guns, item, to)
   return put
 end
 
--- Artillery that reaches `target` and has no shells: a steps job takes shells from the pack and the chests the owner gave (jobs.allowed_chests)
--- and puts them into each of those turrets, then fires (on_defense_finished). nil when there is nothing to load or no shells to be had.
+-- Artillery that reaches `target` and holds fewer shells than the fire needs: a steps job takes shells from the pack and the chests the owner gave
+-- (jobs.allowed_chests) and tops each of those guns up, then fires (on_defense_finished). nil when there is nothing to load or no shells to be had.
 local SHELLS_EACH = 10
 -- Guns holding fewer than they should are topped up, not only empty ones: each up to what the fire needs (at least SHELLS_EACH), as far as
 -- the gun takes them (its ammo inventory says, not the prototype: a gun takes more than its one slot's stack by hand).
@@ -237,10 +234,7 @@ end
 -- ranges), as `clear`'s artillery stage fires.
 local VOLLEY_GAP, VOLLEY_TICKS, VOLLEY_AREA = 420, 3 * 3600, 14
 local function standing(e, target)
-  local out = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{position = target, radius = VOLLEY_AREA, type = enemies_of.BASE_TYPES}) do
-    if t.force ~= e.force and e.force.is_enemy(t.force) then out[#out + 1] = t end
-  end
+  local out = enemies_of.near(e.surface, e.force, target, VOLLEY_AREA, enemies_of.BASE_TYPES)
   table.sort(out, function(a, b) return util.distance(a.position, target) < util.distance(b.position, target) end)
   return out
 end
@@ -254,7 +248,7 @@ local function guns_in_reach(e, target)
 end
 jobs.kinds.volley = {
   start = function(rec, args)
-    return {target = args.target, item = args.item, manual = args.manual, since = game.tick, next_flare = 0, flares = 0, shells_start = args.shells_start,
+    return {target = args.target, item = args.item, manual = args.manual, since = game.tick, next_flare = 0, flares = 0,
       describe = "firing artillery at " .. serpent.line(util.pos(args.target))}
   end,
   tick = function(rec, job)
@@ -287,15 +281,13 @@ jobs.kinds.volley = {
 -- Started by the arty job's finish (defense_fortify): `then_fire` as plan_emplacement made it.
 function M.start_volley(rec, fire, job)
   local guns = guns_in_reach(rec.entity, fire)
-  local shells = 0
-  for _, g in ipairs(guns) do shells = shells + ammo_count(g) end
   if #guns == 0 then
     local first = job and job.skipped and job.skipped[1]
     util.emit(rec.id, "job_failed", {job = job and job.describe, reason = "No artillery stands within range of " .. serpent.line(util.pos(fire)) ..
       (first and (": " .. tostring(first.action) .. " failed: " .. tostring(first.why):sub(1, 200)) or "")})
     return
   end
-  jobs.start(rec, "volley", {target = {x = fire.x, y = fire.y}, item = fire.item, manual = fire.manual, shells_start = shells})
+  jobs.start(rec, "volley", {target = {x = fire.x, y = fire.y}, item = fire.item, manual = fire.manual})
 end
 function M.artillery(rec, args)
   local e = rec.entity

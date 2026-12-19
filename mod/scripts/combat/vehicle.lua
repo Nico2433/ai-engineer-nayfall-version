@@ -282,7 +282,7 @@ end
 local OFFSETS = {0, -1 / 12, 1 / 12, -1 / 6, 1 / 6, -0.28, 0.28} -- (turns, off the way wanted)
 
 -- Whether the vehicle's box at `p` meets a building, tree, rock or ground it can't drive on. Biters it just runs over. Things of its
--- own force keep a wider berth (`margin`, default 1.5 tiles round the box): no building of ours is ever scraped. Shared with `drive`.
+-- own force keep a wider berth (`margin`, default 1.5 tiles round the box): no building of ours is ever scraped. (M.swept sweeps it along a way.)
 local function blocked(v, p, margin)
   local box = v.prototype.collision_box
   local half = math.max(box.right_bottom.x, box.right_bottom.y) + 0.3
@@ -299,7 +299,6 @@ local function blocked(v, p, margin)
   end
   return false
 end
-M.blocked = blocked
 -- How far along the way `(ux, uy)` (a unit vector) from `p` the vehicle's box is first blocked, within `distance` tiles: nil when the
 -- whole way is free. The box is swept every 2.5 tiles, so what lies in the stopping distance and to the box's sides is seen.
 function M.swept(v, p, ux, uy, distance)
