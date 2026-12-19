@@ -1,0 +1,389 @@
+# Release pipeline: a `v*` tag builds everything and leaves a DRAFT GitHub release (the app ignores drafts). The `sign` job then
+# waits for the owner's approval (environment `release-signing`: required reviewer, secrets MINISIGN_SECRET_KEY and
+# MINISIGN_PASSWORD), signs the update files with rust/tools/sign-release.sh and publishes the release; `portal` uploads the mod to the
+# Factorio mod portal. The signing key exists only in that environment's secrets. See docs/release.md.
+#
+# workflow_dispatch (a branch run from the Actions tab) runs check/linux/windows only: it never creates a release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  AI_ENGINEER_NO_KEYRING: "1" # tests must not touch a desktop keyring
+  XTASK_NO_LIMITS: "1" # no systemd-run scope on a runner
+  NO_LIMITS: "1" # package.sh / appimage.sh: same
+  JOBS: "4"
+  # appimagetool 1.9.1 and the type2 runtime 20251108 (both immutable release assets), checked by SHA-256 before use.
+  APPIMAGETOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+  APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+  APPIMAGE_RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+  APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version (mod/info.json is the source) and tag
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mod/info.json | head -1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::mod/info.json has no x.y.z version"; exit 1; }
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match mod/info.json version $version (expected v$version)"; exit 1
+          fi
+          grep -q "^Version: $version$" mod/changelog.txt \
+            || { echo "::error::mod/changelog.txt has no 'Version: $version' entry"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Update public key
+        shell: bash
+        run: |
+          if grep -Eq 'pub const UPDATE_PUBLIC_KEY: &str = "";' rust/crates/engineer-core/src/updater.rs; then
+            echo "::warning title=UPDATE_PUBLIC_KEY is empty::Builds from this tag refuse every update (\"no update key built in\"). Put the minisign public key in rust/crates/engineer-core/src/updater.rs before the first real release."
+          fi
+
+      - name: Rust toolchain (rust/rust-toolchain.toml)
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' rust/rust-toolchain.toml)"
+          [[ -n "$channel" ]] || { echo "::error::no channel in rust/rust-toolchain.toml"; exit 1; }
+          rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy --no-self-update
+          cd rust && rustc --version && cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          key: check
+
+      # `cargo xtask check` is the repository's gate and needs no Factorio, model or credentials: version sync, mod layout rules,
+      # fmt, cargo check (all targets) and the workspace tests (serial).
+      - name: cargo xtask check
+        working-directory: rust
+        run: cargo xtask check
+
+      # Informational: the repository's own gate (`cargo xtask check`) doesn't run clippy, and clippy isn't clean today
+      # (a type_complexity error in ai-engineer-desktop), so it can't block a release yet. Make it blocking once it is clean.
+      - name: cargo clippy (not blocking)
+        continue-on-error: true
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings
+
+  linux:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          key: linux-release
+
+      - name: Mod zip
+        working-directory: rust
+        run: cargo xtask mod package
+
+      - name: Linux bundle and update manifest (unsigned)
+        run: rust/tools/package.sh x86_64-unknown-linux-gnu
+
+      - name: appimagetool and runtime (pinned, SHA-256 checked)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/appimage"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$RUNNER_TEMP/appimage/appimagetool" "$APPIMAGETOOL_URL"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$RUNNER_TEMP/appimage/runtime-x86_64" "$APPIMAGE_RUNTIME_URL"
+          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimage/appimagetool" | sha256sum -c -
+          echo "$APPIMAGE_RUNTIME_SHA256  $RUNNER_TEMP/appimage/runtime-x86_64" | sha256sum -c -
+          chmod 755 "$RUNNER_TEMP/appimage/appimagetool"
+
+      - name: AppImage (unsigned)
+        env:
+          SKIP_BUILD: "1" # package.sh just built the same binaries
+          APPIMAGE_EXTRACT_AND_RUN: "1" # no FUSE on the runner
+        run: |
+          set -euo pipefail
+          APPIMAGETOOL="$RUNNER_TEMP/appimage/appimagetool" APPIMAGE_RUNTIME="$RUNNER_TEMP/appimage/runtime-x86_64" \
+            rust/tools/appimage.sh
+
+      - name: Collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=ci-out/linux
+          mkdir -p "$out/files" "$out/embed"
+          cp "rust/dist/AI-Engineer-$VERSION-x86_64.AppImage" "$out/files/"
+          cp "dist/ai-engineer-nayfall_$VERSION.zip" "$out/files/"
+          # The update manifest and the files it names (the signature comes later, from the owner's PC); the sums are rebuilt in `release`.
+          for f in rust/dist/release/*; do
+            [[ "$(basename "$f")" == SHA256SUMS.txt ]] || cp "$f" "$out/files/"
+          done
+          # What must embed the mod zip (checked in `release`, next to the Windows file).
+          for f in rust/dist/AppDir-x86_64/usr/bin/* rust/dist/bundle-x86_64-unknown-linux-gnu/ai-engineer*; do
+            cp "$f" "$out/embed/$(basename "$(dirname "$f")")-$(basename "$f")"
+          done
+          ls -l "$out/files" "$out/embed"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: ci-out/linux
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      WIN_TARGET: x86_64-pc-windows-gnu # what the updater calls Windows (updater.rs current_target)
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain (GNU target, as rust-toolchain.toml)
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --target "$WIN_TARGET" --no-self-update
+
+      # .cargo/config.toml links this target with x86_64-w64-mingw32-gcc; icon and version resource need windres (embed-resource).
+      - name: MinGW-w64 (MSYS2 on the runner)
+        run: |
+          set -euo pipefail
+          /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+          echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          key: windows-gnu
+
+      - name: Tools on PATH
+        run: |
+          x86_64-w64-mingw32-gcc --version | head -1
+          windres --version | head -1
+
+      # Replaces part of the Windows VM run (rust/tools/winvm.sh): the unit tests of the three crates that ship, on the shipped target.
+      - name: Tests (engineer-core, ai-engineer, ai-engineer-desktop)
+        working-directory: rust
+        run: |
+          cargo test --locked -j 4 --target "$WIN_TARGET" -p engineer-core -p ai-engineer -p ai-engineer-desktop -- --test-threads=1
+
+      - name: Build the Windows program file
+        working-directory: rust
+        run: cargo build --release --locked -j 4 --target "$WIN_TARGET" -p ai-engineer-desktop
+
+      - name: Collect (AI-Engineer-<version>-windows.exe)
+        run: |
+          set -euo pipefail
+          exe="rust/target/$WIN_TARGET/release/ai-engineer-desktop.exe"
+          [[ -f "$exe" ]] || { echo "::error::$exe wasn't built"; exit 1; }
+          mkdir -p ci-out/windows/files ci-out/windows/embed
+          cp "$exe" "ci-out/windows/files/AI-Engineer-$VERSION-windows.exe"
+          cp "$exe" ci-out/windows/embed/windows-AI-Engineer.exe
+          ls -l ci-out/windows/files
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: ci-out/windows
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [check, linux, windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the draft release
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ci-in
+
+      - name: Every binary embeds the same mod zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - "ci-in/linux/files/ai-engineer-nayfall_$VERSION.zip" ci-in/linux/embed ci-in/windows/embed <<'EOF'
+          import glob, sys
+          zipf, dirs = sys.argv[1], sys.argv[2:]
+          z = open(zipf, "rb").read()
+          bins = [b for d in dirs for b in glob.glob(d + "/*")]
+          bad = [b for b in bins if z not in open(b, "rb").read()]
+          if len(bins) < 4 or bad:
+              sys.exit("these don't embed " + zipf + ": " + ", ".join(bad or ["(too few binaries found: %d)" % len(bins)]))
+          print(f"{len(bins)} binaries embed {zipf}")
+          EOF
+
+      - name: Release files, SHA256SUMS.txt and notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-files
+          cp ci-in/linux/files/* ci-in/windows/files/* release-files/
+          chmod 755 "release-files/AI-Engineer-$VERSION-x86_64.AppImage"
+          # The manifest names (and sizes, and hashes) must be what was built.
+          python3 -I - release-files "$VERSION" <<'EOF'
+          import glob, hashlib, json, os, sys
+          d, v = sys.argv[1:3]
+          ms = glob.glob(d + "/manifest-*.json")
+          if len(ms) != 1:
+              sys.exit(f"expected one manifest, found {ms}")
+          m = json.load(open(ms[0]))
+          assert m["version"] == v, (m["version"], v)
+          assert m["target"] == "x86_64-unknown-linux-gnu", m["target"]
+          for f in m["files"]:
+              p = os.path.join(d, f["asset"])
+              b = open(p, "rb").read()
+              assert hashlib.sha256(b).hexdigest() == f["sha256"] and len(b) == f["size"], f["asset"]
+          print("manifest ok:", os.path.basename(ms[0]), len(m["files"]), "files")
+          EOF
+          (cd release-files && sha256sum -- * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt . && cat SHA256SUMS.txt)
+          # Release notes: the changelog section, then the install lines (as rust/tools/release.sh).
+          mod="$(sed -n 's/^[[:space:]]*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mod/info.json | head -1)"
+          awk -v v="$VERSION" '/^Version: /{on=($2==v); next} on && /^-{10,}/{exit} on && !/^Date:|^  Changes:/{sub(/^    - /,"- "); print}' \
+            mod/changelog.txt > notes.md
+          [[ -s notes.md ]] || { echo "::error::empty changelog section for $VERSION"; exit 1; }
+          {
+            printf '\n%s\n' '**Install:** run the AppImage (Linux) or the Windows .exe (one file; `<file> cli <args>` is the console), then install the mod from the app'
+            printf '%s\n' "(Settings → Factorio mod, or \`ai-engineer mod install\`). The mod is also on the Factorio mod portal as \`$mod\`."
+          } >> notes.md
+          cat notes.md
+
+      - name: Draft release
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A re-run replaces an earlier DRAFT of this tag; a published release is never touched.
+          if state="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            [[ "$state" == true ]] || { echo "::error::release $TAG is already published"; exit 1; }
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" --draft --verify-tag --title "AI Engineer (Nayfall version) $VERSION" \
+            --notes-file notes.md release-files/*
+          echo "Draft $TAG created. Next, on the owner's PC: MINISIGN_KEY=... rust/tools/sign-release.sh $TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  # Waits here for the required reviewer (Settings > Environments > release-signing). Only then are the environment's secrets
+  # handed to the job. Nothing from the build jobs runs here: it signs what the draft holds, after checking every hash.
+  sign:
+    needs: [check, release]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release-signing
+    permissions:
+      contents: write # upload the .minisig files, publish the release
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # origin/main and the tag: sign-release.sh compares their versions
+          persist-credentials: false
+
+      - name: Signing key into a private temp file
+        env:
+          KEY_CONTENT: ${{ secrets.MINISIGN_SECRET_KEY }}
+        shell: bash
+        run: |
+          set +x
+          set -euo pipefail
+          [[ -n "$KEY_CONTENT" ]] || { echo "::error title=MINISIGN_SECRET_KEY missing::Add it as a secret of the release-signing environment (docs/release.md)"; exit 1; }
+          umask 077
+          key="$RUNNER_TEMP/minisign-update.key"
+          printf '%s\n' "$KEY_CONTENT" > "$key"
+          echo "MINISIGN_KEY=$key" >> "$GITHUB_ENV"
+          # Not a secret key at all? Then say so without printing it.
+          [[ "$(head -c 19 "$key")" == "untrusted comment: " ]] || { echo "::error::MINISIGN_SECRET_KEY isn't a minisign secret key file"; exit 1; }
+
+      - name: minisign (the distribution's package)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign
+          minisign -v
+
+      - name: Verify, sign, upload and publish
+        env:
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+          NO_FETCH: "1"
+        shell: bash
+        run: |
+          set +x
+          set -euo pipefail
+          rust/tools/sign-release.sh --yes "$TAG"
+
+      - name: Remove the key file
+        if: always()
+        shell: bash
+        run: shred -u "$MINISIGN_KEY" 2>/dev/null || rm -f "$MINISIGN_KEY"
+
+  # A publish made with the workflow token starts no other workflow, so the mod portal upload is called from here.
+  portal:
+    needs: sign
+    permissions:
+      contents: read
+    uses: ./.github/workflows/portal.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      FACTORIO_PORTAL_KEY: ${{ secrets.FACTORIO_PORTAL_KEY }}
