@@ -491,7 +491,8 @@ function M.tool(rec, args)
   rec.defense.clear_target = {x = found[1][1].position.x, y = found[1][1].position.y, tick = game.tick}
   local spawners, worms = counts(list)
   local job = {groups = found, all = list, total = #list, spawners = spawners, stage = "pick", methods = {}, placed = 0, recovered = 0, lost = 0,
-    ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil}
+    ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil,
+    foot_only = args.on_foot == true or nil}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
