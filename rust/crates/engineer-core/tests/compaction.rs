@@ -7,7 +7,7 @@ use common::TempDir;
 use common::fakes::*;
 use engineer_core::agent::*;
 use engineer_core::api::Signal;
-use engineer_core::compaction::{self, Compaction, Kept};
+use engineer_core::compaction::{self, Compaction, Kept, Older};
 use engineer_core::config::LocalModel;
 use engineer_core::handoff::{Detail, Why, summary_text};
 use serde_json::{Value, json};
