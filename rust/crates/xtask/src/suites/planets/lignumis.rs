@@ -201,7 +201,7 @@ pub(super) async fn check_stone_effort(w: &World<'_>) -> R<String> {
 }
 
 // `supply [gps=...]` (the owner's live report: gathering peat for fuel ignored a chest of peat they pointed at). An automatic mine of
-// a named item (here the AI's own mine job) takes exactly what it is short of from the marked plain chest; a guest is refused. The
+// a named item (here the AI's own mine job) takes exactly what it is short of from the marked plain chest; only a player who may use the engineer directs it. The
 // engineer starts with no peat source within 32 tiles, so it can't mine any before the command arrives.
 pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
     let case = "planets/supply";
@@ -247,28 +247,44 @@ pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
     let body = async {
         // (The made-up players stand on Nauvis, so the mark names the surface.)
         let command = format!("supply [gps={},{},{}]", at["x"], at["y"], w.surface);
-        let guest = say(5, &command).await?;
-        check_match!(
+        let pickup = re("^One pickup of peat")?;
+        let accepted = |r: &Value| {
+            falsy(&r["error"])
+                && list(&r["lines"])
+                    .iter()
+                    .any(|l| pickup.is_match(l.as_str().unwrap_or("")))
+        };
+        // A player who may not use the engineer changes nothing.
+        w.lua(&format!(
+            "{ai}storage.grants[0] = {{}} rcon.print('revoked')"
+        ))
+        .await?;
+        let r = raw(
+            "test_say",
+            json!({"as": 5, "text": command, "window": 0}),
+        )
+        .await?;
+        check!(
             case,
-            guest["error"].as_str().unwrap_or(""),
-            "owner-only-do",
-            "a guest is refused ({guest})"
+            !accepted(&r),
+            "a player without permission is refused ({r})"
         );
         check_eq!(
             case,
             state().await?,
             json!({"peat": 50, "wood": 7, "held": held, "mining": true, "direct": false}),
-            "the guest changed nothing"
+            "the refused player changed nothing"
         );
-        let said = say(0, &command).await?;
-        let pickup = re("^One pickup of peat")?;
+        // An allowed guest directs it as its owner does (owner's decision, 2026-12-19).
+        w.lua(&format!(
+            "{ai}storage.grants[0] = {{[5] = true}} rcon.print('allowed')"
+        ))
+        .await?;
+        let said = say(5, &command).await?;
         check!(
             case,
-            falsy(&said["error"])
-                && list(&said["lines"])
-                    .iter()
-                    .any(|l| pickup.is_match(l.as_str().unwrap_or(""))),
-            "the owner's pickup is accepted ({said})"
+            accepted(&said),
+            "an allowed guest's pickup is accepted ({said})"
         );
         let mut now = state().await?;
         w.lua("game.speed = 10").await?;
