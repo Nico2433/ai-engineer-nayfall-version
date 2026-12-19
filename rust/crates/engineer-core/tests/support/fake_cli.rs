@@ -207,6 +207,23 @@ fn main() {
         );
         sleep_long();
     }
+    if mode == "late" {
+        // The model is slow to start: nothing for FAKE_DELAY_MS, then an ordinary run.
+        let ms: u64 = env("FAKE_DELAY_MS")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(500);
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    if mode == "retrying" {
+        // The provider keeps failing: the CLI says so (Claude Code's api_retry) and never gets an answer.
+        for attempt in 1..=600 {
+            out(
+                json!({"type": "system", "subtype": "api_retry", "attempt": attempt, "max_retries": 600, "retry_delay_ms": 100, "error_status": 529, "error": "overloaded", "session_id": session}),
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        sleep_long();
+    }
     if mode == "silent" {
         // Never reads or answers: exits only when told to.
         sleep_long();

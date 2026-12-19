@@ -112,6 +112,8 @@ pub trait Hooks {
     fn timing(&self, _seconds: f64, _output_tokens: u64) {}
     /// A line for the app's log (never the game's chat).
     fn log(&self, _line: &str) {}
+    /// A turn ended with no answer, after waiting for the model this long.
+    fn waited(&self, _seconds: f64) {}
 }
 
 #[derive(Debug)]
@@ -3044,6 +3046,12 @@ impl crate::cli::driver::CliGame for CliTurn<'_> {
     }
     fn started(&self, seconds: f64) {
         self.hooks.timing(seconds, 0);
+    }
+    fn waited(&self, seconds: f64) {
+        self.hooks.waited(seconds);
+    }
+    fn log(&self, line: &str) {
+        self.hooks.log(line);
     }
 }
 

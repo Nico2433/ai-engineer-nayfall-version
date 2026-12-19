@@ -512,6 +512,8 @@ pub enum CliEvent {
         names: Vec<String>,
         servers: Vec<String>,
     },
+    /// The CLI says its provider failed and it will try again: why (it is still waiting for the model; no output).
+    Retry(String),
     Done {
         error: Option<String>,
         limited: Option<bool>,
@@ -578,6 +580,19 @@ fn claude_events(e: &Value) -> Vec<CliEvent> {
                 });
             }
         }
+    }
+    // (Documented: `system/api_retry`, one before each retry of a failed API request.)
+    if e["type"] == "system" && e["subtype"] == "api_retry" {
+        let status = e["error_status"]
+            .as_i64()
+            .map(|s| format!(" ({s})"))
+            .unwrap_or_default();
+        out.push(CliEvent::Retry(format!(
+            "{}{status}, attempt {} of {}",
+            s(&e["error"]),
+            e["attempt"],
+            e["max_retries"]
+        )));
     }
     if e["type"] == "result" {
         if let Some(id) = e["session_id"].as_str() {
@@ -704,6 +719,26 @@ fn opencode_events(e: &Value) -> Vec<CliEvent> {
                 "OpenCode used its own tool {name}"
             ))),
         }
+    }
+    // Its own retries with a backoff (a rate limit, an overloaded provider), said as they happen: seen with a local stand-in
+    // answering 429 and 503 (OpenCode 2.6.4): {type:"retry", attempt, nextRetryAt, error:{type, message, status, retryAfterMs?}}.
+    if kind == "retry" {
+        let error = &e["error"];
+        let status = error["status"]
+            .as_i64()
+            .map(|s| format!(" ({s})"))
+            .unwrap_or_default();
+        let wait = e["nextRetryAt"]
+            .as_i64()
+            .zip(e["timestamp"].as_i64())
+            .map(|(next, now)| format!(", next try in {}s", ((next - now).max(0) + 500) / 1000))
+            .unwrap_or_default();
+        out.push(CliEvent::Retry(format!(
+            "{}{status}: {}, attempt {}{wait}",
+            s(&error["type"]),
+            s(&error["message"]),
+            e["attempt"]
+        )));
     }
     if kind == "step_finish" && part["reason"] != "tool-calls" {
         out.push(CliEvent::Done {
