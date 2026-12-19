@@ -157,7 +157,8 @@ function M.vehicle_hit(entity, event)
   local driver = cause.get_driver()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    if rec.entity and rec.entity.valid and driver == rec.entity and entity.force == rec.entity.force and entity.unit_number then
+    local sent = rec.job and rec.job.remote and rec.job.vehicle == cause -- (a vehicle it sent by remote has no driver)
+    if rec.entity and rec.entity.valid and (driver == rec.entity or sent) and entity.force == rec.entity.force and entity.unit_number then
       local d = rec.defense or {}
       rec.defense = d
       d.repairs = d.repairs or {}

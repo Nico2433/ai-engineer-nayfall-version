@@ -71,6 +71,10 @@ M.kinds = kinds -- (tests: test:game times the ghost job's ticks)
 -- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
 -- cancelled, replaced, the engineer dead.
 function M.release(job)
+  -- (A kind that left something going - a remote-driven car keeps its last riding_state - stops it; a steps job's current one too.)
+  local kind = job and job.kind and kinds[job.kind]
+  if kind and kind.release then kind.release(job) end
+  if job and type(job.current) == "table" and job.current.kind then M.release(job.current) end
   local list = job and job.siege and job.siege.filtered
   if not list then return end
   for _, t in ipairs(list) do

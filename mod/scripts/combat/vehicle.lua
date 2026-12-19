@@ -1,4 +1,5 @@
--- The `drive` tool: the engineer gets into a car, tank or spidertron of its force and takes it to a point.
+-- The `drive` tool: the engineer gets into a car, tank or spidertron of its force and takes it to a point - or, when the vehicle's
+-- prototype allows remote driving and nobody is in it, sends it there without getting in (vehicle_remote.lua).
 --
 -- What the game allows (Factorio 2.1 runtime API): `LuaEntity.set_driver` puts any character (a player-less one too) in a vehicle;
 -- a car or tank is steered by script through `riding_state` (acceleration and direction, set every tick here from a path the
@@ -13,16 +14,15 @@ local arms = require("scripts.combat.arms")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local memory = require("scripts.crew.memory")
+local route = require("scripts.combat.vehicle_route")
+local remote = require("scripts.combat.vehicle_remote")
 local M = {}
+local ARRIVE, brake = route.ARRIVE, route.brake
 
 local SEARCH = 80            -- tiles around the engineer where it looks for a vehicle
-local ARRIVE = 4             -- a vehicle this close to the target has arrived
-local WAYPOINT = 5           -- a car takes the next waypoint at this distance
-local STUCK_EVERY = 60       -- ticks between progress checks
-local REVERSE_TICKS = 90
-local MAX_REPATHS = 4
-local MARGIN = 0.8          -- tiles kept clear round the vehicle's box on the route (dropped when no route has it)
 local BOARD_REACH = 40   -- a vehicle this near is boarded without a judgement of the ground
+local REMOTE_FROM = 8    -- a vehicle this near the engineer isn't sent by remote on its own: the engineer stands where its path starts
+local RIDE_NEAR = 20     -- the arm's ride takes a vehicle this near as it stands; a farther one that can be called is brought
 local FUEL_FILL = 20
 local AMMO_FILL = 20
 local KINDS = {"car", "spider-vehicle"}
@@ -78,28 +78,14 @@ local function find_vehicle(rec, e, name, remembered)
   return far[1]
 end
 
--- What a player has for a spidertron without a recipe: the remote (a shortcut that gives it, once its technology is researched). The
--- technology that still locks it for this force, or nil when it is free to have.
-local function remote_locked(force)
-  local ok, shortcuts = pcall(function() return prototypes.shortcut end)
-  if not (ok and shortcuts) then return nil end
-  local names = {}
-  for name in pairs(shortcuts) do names[#names + 1] = name end
-  table.sort(names)
-  for _, name in ipairs(names) do
-    local sc = shortcuts[name]
-    local oki, item = pcall(function() return sc.item_to_spawn end)
-    local iname = oki and item and (type(item) == "string" and item or item.name) or nil
-    local proto = iname and prototypes.item[iname]
-    if proto and proto.type == "spidertron-remote" then
-      local okt, tech = pcall(function() return sc.technology_to_unlock end)
-      local tname = okt and tech and (type(tech) == "string" and tech or tech.name) or nil
-      local okl, locked = pcall(function() return sc.unavailable_until_unlocked end)
-      if tname and okl and locked and force.technologies[tname] and not force.technologies[tname].researched then return tname end
-      return nil
-    end
-  end
-  return nil
+-- Whether `v` goes to the point by remote (nobody gets in) rather than driven from the seat: asked for (`remote` true; false is the seat),
+-- else when the engineer isn't in it and isn't to stay in it (`leave` false), it stands more than REMOTE_FROM tiles off (beside it the
+-- engineer is in the way of its first step and just gets in) and it can be sent (vehicle_remote.refusal: remote driving allowed by its
+-- prototype, empty, fuelled, ours, on this surface). The arm's ride and `enter` are always from the seat.
+function M.by_remote(rec, v, args)
+  if args.remote ~= nil then return args.remote == true end
+  return not (args.enter or args.ride) and args.leave ~= false and rec.entity.vehicle ~= v
+    and util.distance(rec.entity.position, v.position) > REMOTE_FROM and remote.refusal(rec, v) == nil
 end
 
 -- Fuel from the pack into an empty burner vehicle; ammo into its gun slots. Returns what was put in, for the result.
@@ -206,69 +192,6 @@ defense.arm_vehicle = function(e)
   end
 end
 defense.vehicle_fuel = fuel_up
-
-local function brake(v)
-  if v.valid and v.type == "car" then
-    v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
-  end
-end
-
-local function request_path(rec, job, v)
-  local walk = job.current.walk
-  walk.path, walk.index, walk.no_path = nil, 1, nil
-  local proto = v.prototype
-  -- (A margin round the box keeps the route off the walls of its own buildings; with none possible the plain box is tried. What the
-  -- vehicle drives over, like a transport belt, isn't an obstacle to the pathfinder at all: it reads the collision masks.)
-  local box = proto.collision_box
-  local m = walk.no_margin and 0 or MARGIN
-  -- Inside a base (several of its own buildings round the vehicle) the route keeps a wide berth first, then the usual margin.
-  if not walk.no_margin and not walk.wide_off then
-    local near = 0
-    for _, ent in ipairs(v.surface.find_entities_filtered{position = v.position, radius = 14, force = v.force}) do
-      if ent ~= v and ent ~= rec.entity and ent.is_entity_with_health and threat.collides(proto, ent.prototype) then near = near + 1 end
-    end
-    if near >= 3 then m = MARGIN * 3; walk.wide = true end
-  end
-  local padded = {left_top = {x = box.left_top.x - m, y = box.left_top.y - m}, right_bottom = {x = box.right_bottom.x + m, y = box.right_bottom.y + m}}
-  walk.request = rec.entity.surface.request_path{bounding_box = padded, collision_mask = proto.collision_mask,
-    start = v.position, goal = job.target, force = rec.entity.force, radius = ARRIVE - 0.5, entity_to_ignore = v,
-    can_open_gates = true, pathfind_flags = {cache = false}}
-  storage.path_requests[walk.request] = rec
-end
-
--- One tick of steering toward the next waypoint (a car or tank).
-local function steer(v, job, walk, rec)
-  local pos = v.position
-  -- Slows near what it would hit: own things whose collision layers meet the vehicle's, read from the prototypes every 10 ticks.
-  if game.tick % 10 == 0 then
-    local nearest
-    for _, ent in ipairs(v.surface.find_entities_filtered{position = pos, radius = 8, force = v.force}) do
-      if ent ~= v and ent ~= rec.entity and ent.valid and ent.is_entity_with_health and threat.collides(v.prototype, ent.prototype) then
-        local d = util.distance(pos, ent.position)
-        if not nearest or d < nearest then nearest = d end
-      end
-    end
-    job.obstacle = nearest
-  end
-  local wp = walk.path[walk.index]
-  while wp and util.distance(pos, wp.position) < WAYPOINT do
-    walk.index = walk.index + 1
-    wp = walk.path[walk.index]
-  end
-  local aim = wp and wp.position or job.target
-  local heading = (math.atan2(aim.x - pos.x, -(aim.y - pos.y)) / (2 * math.pi)) % 1
-  local diff = ((heading - v.orientation + 0.5) % 1) - 0.5
-  local direction = defines.riding.direction.straight
-  if diff > 0.015 then direction = defines.riding.direction.right elseif diff < -0.015 then direction = defines.riding.direction.left end
-  local acceleration = defines.riding.acceleration.accelerating
-  local speed = math.abs(v.speed)
-  if (util.distance(pos, job.target) < 16 and speed > 0.12) or (math.abs(diff) > 0.3 and speed > 0.1)
-    or (job.obstacle and job.obstacle < 14 and speed > 0.03 + 0.009 * job.obstacle) then
-    acceleration = defines.riding.acceleration.braking
-  end
-  job.last_direction = direction
-  v.riding_state = {acceleration = acceleration, direction = direction}
-end
 
 local function leave(rec, v)
   if v and v.valid and v.get_driver() == rec.entity then v.set_driver(nil) end
@@ -410,35 +333,7 @@ function M.orbit(rec, m, v, center, radius, away)
 end
 defense.combat_drive = M.orbit
 
--- The remote's job: the empty spidertron walks by itself; done when it is there, failed - truthfully - when someone sits in it, it can't get on
--- (water, cliffs: no progress for ten seconds' worth of checks) or is gone.
-local REMOTE_EVERY, REMOTE_STUCK = 120, 5
-function M.remote_tick(rec, job, v)
-  local e = rec.entity
-  local driver = v.get_driver()
-  if driver and driver ~= e then
-    v.autopilot_destination = nil
-    util.fail("Someone (" .. (driver.name or driver.type) .. ") got into the " .. v.name .. ": it stopped at " .. serpent.line(util.pos(v.position)))
-  end
-  local d = util.distance(v.position, job.target)
-  if d <= ARRIVE then
-    v.autopilot_destination = nil
-    return {arrived = true, vehicle = v.name, position = util.pos(v.position), by = "remote (nobody in it, no remote item needed)"}
-  end
-  if not v.autopilot_destination then v.autopilot_destination = job.target end
-  if game.tick - (job.checked or game.tick) >= REMOTE_EVERY then
-    job.checked = game.tick
-    if job.last and util.distance(job.last, v.position) < 1 then job.stuck = (job.stuck or 0) + 1 else job.stuck = 0 end
-    job.last = {x = v.position.x, y = v.position.y}
-    if job.stuck >= REMOTE_STUCK then
-      v.autopilot_destination = nil
-      util.fail("The " .. v.name .. " is stuck at " .. serpent.line(util.pos(v.position)) .. ", " .. math.floor(d) .. " tiles from " .. serpent.line(util.pos(job.target)) ..
-        " (water, cliffs or something in the way): it didn't get on for " .. math.floor(REMOTE_STUCK * REMOTE_EVERY / 60) .. " seconds")
-    end
-  end
-  job.checked = job.checked or game.tick
-  return nil
-end
+M.remote_tick = remote.tick
 
 jobs.kinds.drive = {
   start = function(rec, args)
@@ -454,21 +349,12 @@ jobs.kinds.drive = {
           "on this surface that nobody is driving. Place one first")
       end
     end
-    -- Called by remote: a spidertron that nobody sits in walks to the point by its autopilot - what a player's remote does, which no item
-    -- is needed for here (the shortcut gives it free once its technology is researched). A car or tank has no remote.
-    if args.remote then
-      if v.type ~= "spider-vehicle" then
-        util.fail("The " .. v.name .. " is a " .. (v.type == "car" and "car or tank" or v.type) .. ": it must be driven (call drive without remote and I get in). Only a spidertron walks by a remote")
-      end
-      local driver = v.get_driver()
-      if driver then
-        util.fail("The " .. v.name .. " at " .. serpent.line(util.pos(v.position)) .. " has " .. (driver == e and "me" or ("someone (" .. (driver.name or driver.type) .. ")")) .. " in it: a remote only moves an empty one. Get out first or call drive without remote")
-      end
-      local locked = remote_locked(e.force)
-      if locked then util.fail("A player has the spidertron remote free once " .. locked .. " is researched; it isn't, so no remote exists to call the " .. v.name .. " with") end
-      return {target = target, vehicle = v, remote = true, leave = false, stage = "remote",
-        describe = "calling the " .. v.name .. " to " .. serpent.line({args.x, args.y}) .. " by remote (nobody in it)"}
-    end
+    -- Called by remote: a vehicle that nobody sits in and whose prototype allows remote driving goes to the point by itself - what a
+    -- player does from the map, with no remote item needed here (the spidertron's shortcut gives it free once its technology is
+    -- researched). One that doesn't allow it (the base car) is driven from the seat.
+    if M.by_remote(rec, v, args) then return remote.start(rec, v, target) end
+    -- A vehicle of ours farther off that could be called is brought to the engineer first (the arm's ride): `call`, then the ride.
+    local called = args.ride and util.distance(e.position, v.position) > RIDE_NEAR and e.vehicle ~= v and remote.refusal(rec, v) == nil
     local fuel = v.get_fuel_inventory()
     if fuel and fuel.is_empty() and v.type == "car" then
       if not carried_fuel(e, v) then
@@ -482,7 +368,7 @@ jobs.kinds.drive = {
     end
     -- Fuel and ammo the chests hold that it needs: fetched first (walking to each, taking what it needs).
     local fetch = wanted_from_chests(rec, v)
-    if #fetch > 0 and not args.enter then
+    if #fetch > 0 and not (args.enter or called) then
       return {target = target, vehicle = v, leave = args.leave ~= false, stage = "fetch", fetch = fetch,
         describe = "driving the " .. v.name .. " to " .. serpent.line({args.x, args.y}) .. " (fetching fuel and ammo first)"}
     end
@@ -490,14 +376,21 @@ jobs.kinds.drive = {
       return {target = {x = v.position.x, y = v.position.y}, vehicle = v, leave = false, stage = e.vehicle == v and "drive" or "approach",
         describe = "getting into the " .. v.name}
     end
+    if called then
+      remote.start(rec, v, util.pos(e.position))
+      return {target = target, vehicle = v, leave = args.leave ~= false, stage = "call", call_to = util.pos(e.position),
+        describe = "calling the " .. v.name .. " to me by remote, then driving it to " .. serpent.line({args.x, args.y})}
+    end
     return {target = target, vehicle = v, leave = args.leave ~= false, stage = e.vehicle == v and "drive" or "approach",
       describe = "driving the " .. v.name .. " to " .. serpent.line({args.x, args.y})}
   end,
+  -- (What a remote trip left moving - a car keeps its last riding_state - stops when the job ends, however it ends.)
+  release = remote.release,
   tick = function(rec, job)
     local e = rec.entity
     local v = job.vehicle
     if not v.valid then util.fail("The vehicle is gone") end
-    if job.remote then return M.remote_tick(rec, job, v) end
+    if job.remote then return remote.tick(rec, job, v) end
     -- (A gun left empty - area ammo kept out beside the buildings at the start - is loaded once the vehicle is clear of them: fill_vehicle judges.)
     if game.tick % 120 == 0 and e.vehicle == v then
       local slots = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
@@ -506,6 +399,13 @@ jobs.kinds.drive = {
       end
     end
     local ok, result = pcall(function()
+      if job.stage == "call" then
+        if remote.tick(rec, job, v, job.call_to) then
+          remote.reset(job)
+          job.stage = "approach"
+        end
+        return nil
+      end
       if job.stage == "fetch" then
         local w = job.fetch[1]
         if not w then job.stage = e.vehicle == v and "drive" or "approach" return nil end
@@ -542,8 +442,6 @@ jobs.kinds.drive = {
         return nil
       end
       if v.get_driver() ~= e then util.fail("The engineer is no longer in the " .. v.name) end
-      job.current = job.current or {walk = {target = job.target, radius = ARRIVE, strict = true}}
-      local walk = job.current.walk
       local d = util.distance(v.position, job.target)
       if d <= ARRIVE then
         if v.type == "spider-vehicle" then
@@ -564,47 +462,7 @@ jobs.kinds.drive = {
         return nil
       end
       -- A car or tank: a path for its own size, then steered along it; stuck means back up and ask again.
-      if walk.no_path and walk.wide and not walk.wide_off then
-        walk.wide_off, walk.wide, walk.no_path = true, nil, nil
-        request_path(rec, job, v)
-        return nil
-      end
-      if walk.no_path and not walk.no_margin then
-        walk.no_margin, walk.no_path = true, nil
-        job.margin_dropped = true
-        request_path(rec, job, v)
-        return nil
-      end
-      if walk.no_path then util.fail("No path for the " .. v.name .. " to " .. serpent.line(util.pos(job.target)) .. " (water, cliffs or trees in the way)") end
-      if not walk.path then
-        brake(v)
-        if not walk.request and game.tick >= (walk.retry_at or 0) then request_path(rec, job, v) end
-        return nil
-      end
-      if job.reverse_until and game.tick < job.reverse_until then
-        local opposite = job.last_direction == defines.riding.direction.left and defines.riding.direction.right or defines.riding.direction.left
-        v.riding_state = {acceleration = defines.riding.acceleration.reversing, direction = opposite}
-        return nil
-      end
-      job.reverse_until = nil
-      steer(v, job, walk, rec)
-      walk.checked = walk.checked or game.tick
-      if game.tick - walk.checked >= STUCK_EVERY then
-        walk.checked = game.tick
-        if walk.last and util.distance(walk.last, v.position) < 0.5 then
-          walk.stuck = (walk.stuck or 0) + 1
-        else
-          walk.stuck = 0
-        end
-        walk.last = {x = v.position.x, y = v.position.y}
-        if walk.stuck >= 2 then
-          walk.stuck, walk.repaths = 0, (walk.repaths or 0) + 1
-          if walk.repaths > MAX_REPATHS then util.fail("Stuck: the " .. v.name .. " can't get on toward " .. serpent.line(util.pos(job.target))) end
-          job.reverse_until = game.tick + REVERSE_TICKS
-          walk.path = nil
-        end
-      end
-      return nil
+      return route.follow(rec, job, v, job.target)
     end)
     if not ok then
       -- A failed drive leaves the vehicle stopped and the engineer on foot.
@@ -620,23 +478,29 @@ jobs.kinds.drive = {
 -- beside, drives (or rides the spidertron) there by the same code, and gets out at the end.
 jobs.kinds.ride = {
   start = function(rec, step)
-    local job = jobs.kinds.drive.start(rec, {x = step.x, y = step.y, leave = true, vehicle = step.vehicle})
+    local job = jobs.kinds.drive.start(rec, {x = step.x, y = step.y, leave = true, vehicle = step.vehicle, ride = true})
     job.describe = "riding the " .. job.vehicle.name .. " to " .. serpent.line({step.x, step.y})
     return job
   end,
   tick = function(rec, job) return jobs.kinds.drive.tick(rec, job) end,
+  release = remote.release,
 }
 -- The vehicle arm rides to far chests, if there is one: a free one of ours within 20 tiles of the engineer, that can move (a burner one with
--- fuel in it or fuel carried that it burns; a spidertron needs none). nil: it walks.
+-- fuel in it or fuel carried that it burns; a spidertron needs none) - or one farther off that can be sent by remote (vehicle_remote.refusal:
+-- brought to the engineer first, which beats walking to it). nil: it walks.
 defense.ride_vehicle = function(rec, e, name)
   -- (One the owner named - by what they call it or by its kind - and no other: if that one isn't at hand it walks.)
   local known = name and memory.vehicle(rec, name)
   local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(e, name)
   for _, v in ipairs(list) do
     local driver = v.get_driver()
-    if util.distance(v.position, e.position) <= 20 and (not driver or driver == e) then
-      local fuel = v.get_fuel_inventory()
-      if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end
+    if (not driver or driver == e) and v.surface == e.surface then
+      if util.distance(v.position, e.position) <= RIDE_NEAR then
+        local fuel = v.get_fuel_inventory()
+        if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end
+      elseif remote.refusal(rec, v) == nil then
+        return v
+      end
     end
   end
 end
@@ -651,7 +515,7 @@ end
 
 function M.drive(rec, args)
   if args.leave and args.x == nil and args.y == nil then return M.leave_now(rec) end
-  if args.remote and (args.x == nil or args.y == nil) then util.fail("remote needs x and y (or here true: to where I stand): where the spidertron should walk to") end
+  if args.remote and (args.x == nil or args.y == nil) then util.fail("remote needs x and y (or here true: to where I stand): where the vehicle should go to") end
   -- A vehicle named and no place: get in.
   if args.x == nil and args.y == nil and not args.leave then
     local copy = copies.shallow(args)

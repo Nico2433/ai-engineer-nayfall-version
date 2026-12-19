@@ -396,11 +396,20 @@ async fn first(server: &Server) -> R<String> {
         .await?;
     check!(
         "memory/drive",
-        sent.ok && sent.result["sent"] == "spidertron",
-        "a spidertron is sent without riding: {} {}",
+        sent.ok
+            && sent.result["started"]
+                .as_str()
+                .is_some_and(|t| t.contains("spidertron") && t.contains("by remote")),
+        "a spidertron is sent without riding (a remote job since 0.2.78): {} {}",
         sent.result,
         sent.error
     );
+    until(
+        server,
+        "the spidertron's autopilot to be set",
+        "M.vehicle(rec, 'spider').entity.autopilot_destination ~= nil",
+    )
+    .await?;
     check_eq!(
         "memory/drive",
         json_of(server, "(function() local v = M.vehicle(rec, 'spider').entity return {x = v.autopilot_destination.x, riding = rec.entity.vehicle ~= nil} end)()").await?,

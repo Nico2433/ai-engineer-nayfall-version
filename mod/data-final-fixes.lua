@@ -64,6 +64,16 @@ for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
 end
 data:extend({{type = "mod-data", name = "ai-engineer-chains", data_type = "ai-engineer.chains", data = chains}})
 
+-- Whether a vehicle can be driven from the map (`allow_remote_driving`: the base tank and spidertron, a mod's tanks and buggies) has no
+-- runtime field either: scripts/core/proto.lua's `remote_driving` reads it from here. Only the vehicles that set it are listed.
+local remote = {}
+for _, kind in ipairs({"car", "spider-vehicle"}) do
+  for name, vehicle in pairs(data.raw[kind] or {}) do
+    if vehicle.allow_remote_driving == true then remote[name] = true end
+  end
+end
+data:extend({{type = "mod-data", name = "ai-engineer-remote", data_type = "ai-engineer.remote", data = remote}})
+
 -- A cloud's lifetime and how often its action repeats have no runtime field: scripts/combat/threat.lua reads them from here.
 local clouds = {}
 -- (Whether what the cloud does is damage, and how far: a cloud a dying unit leaves is something to stand out of, and scripts/combat/defense.lua

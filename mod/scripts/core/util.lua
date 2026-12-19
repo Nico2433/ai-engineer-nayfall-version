@@ -30,6 +30,7 @@ M.crafted_by = proto.crafted_by
 M.drill_target = proto.drill_target
 M.status_name = proto.status_name
 M.settled = proto.settled
+M.remote_driving = proto.remote_driving
 
 M.contents = inventory.contents
 M.move_stack = inventory.move_stack
