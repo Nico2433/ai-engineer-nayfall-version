@@ -206,8 +206,8 @@ local function roles(e, has, count)
   local seen = {}
   local function add(g) if g and not seen[g] then seen[g] = true; names[#names + 1] = g end end
   local guns = e.get_inventory(defines.inventory.character_guns)
-  for i = 1, #guns do if guns[i].valid_for_read then add(guns[i].name) end end
-  for _, g in ipairs(arms.items_of_type("gun")) do
+  for i = 1, #guns do if guns[i].valid_for_read and not guns[i].prototype.hidden then add(guns[i].name) end end
+  for _, g in ipairs(arms.hand_guns()) do
     local recipe = e.force.recipes[g]
     local ok
     if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled and e.get_craftable_count(g) > 0) end
@@ -307,7 +307,16 @@ local function roles(e, has, count)
       else notes[#notes + 1] = p.name .. " left out: " .. general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")" end
     end
   end
-  return {general = general, area = area, priority = priority, backup = backup, notes = notes,
+  -- Every gun weighed and what it came to (the arm says it: why a gun in a chest wasn't taken is read from here, not guessed).
+  local considered = {}
+  local function weighed(p, why) considered[#considered + 1] = {gun = p.name, ammo = p.ammo, dps = math.floor(p.dps + 0.5), range = p.range, enough = p.enough, kept = why} end
+  for _, p in ipairs(plains) do
+    local why = (p == general and "general") or (priority and p.name == priority.name and "priority") or (backup and p.name == backup.name and "backup") or "left out"
+    weighed(p, why)
+  end
+  if area then weighed(area, "area") end
+  table.sort(considered, function(a, b) if a.dps ~= b.dps then return a.dps > b.dps end return a.gun < b.gun end)
+  return {general = general, area = area, priority = priority, backup = backup, notes = notes, considered = considered,
     short = general, long = priority or general}
 end
 -- One line for arm's reasoning: the toughest enemy where it is arming for and the gun in hand that hurts it most.
@@ -570,10 +579,16 @@ local function fill_guns(rec, e, t)
   end
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
   -- (remembered in `displaced`: the arm job puts them in the kit chest).
+  -- (A gun of the same kind in a second slot is not a second role: only the first slot of a wanted gun is kept when another wanted gun waits
+  -- in the pack, and a hidden one - a vehicle's gun item - is never kept in a character's slot.)
+  local first_slot = {}
+  for i = 1, #guns do
+    if guns[i].valid_for_read and not first_slot[guns[i].name] then first_slot[guns[i].name] = i end
+  end
   for i = 1, #guns do
     if guns[i].valid_for_read then
       local keep = false
-      for _, x in ipairs(want) do if x.name == guns[i].name then keep = true end end
+      for _, x in ipairs(want) do if x.name == guns[i].name and first_slot[x.name] == i then keep = true end end
       local waiting = false
       for _, x in ipairs(want) do
         local held = main.get_item_count(x.name) > 0
@@ -581,7 +596,7 @@ local function fill_guns(rec, e, t)
         for j = 1, #guns do if guns[j].valid_for_read and guns[j].name == x.name then placed = true end end
         waiting = waiting or (held and not placed)
       end
-      if not keep and waiting then
+      if not keep and (waiting or guns[i].prototype.hidden) then
         local name = guns[i].name
         if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
         util.move_stack(guns[i], main)
@@ -603,7 +618,7 @@ local function fill_guns(rec, e, t)
         if not slot then
           for i = 1, #guns do
             local keep = false
-            for _, x in ipairs(want) do if x.name == guns[i].name then keep = true end end
+            for _, x in ipairs(want) do if x.name == guns[i].name and first_slot[x.name] == i then keep = true end end
             if not keep then slot = i break end
           end
         end

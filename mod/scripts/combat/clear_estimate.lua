@@ -240,6 +240,9 @@ local function vehicle_plan(rec, group, only)
   end
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
   local why, best, others = "no car, tank or spidertron of yours is near", nil, {}
+  -- (One that is only an item - in the pack or a chest I may take from - is named, with how to put it down.)
+  local items = defense.kit and defense.kit.vehicle_items_at_hand and defense.kit.vehicle_items_at_hand(rec) or {}
+  if #items > 0 then why = why .. "; but " .. table.concat(items, "; ") end
   local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
   for _, v in ipairs(list) do
     local driver = v.get_driver()

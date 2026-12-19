@@ -284,5 +284,26 @@ function M.fetch_plan(rec, more)
   end
   out.sized = #sized > 0 and sized or nil
   out.vehicle = vehicle_info
+  out.guns_considered = r.considered
+  return out
+end
+-- The vehicles that are only ITEMS at hand - in the pack, or in a chest arm may take from (chests_near) - as lines saying where, and the way to
+-- use them: place it beside me, then arm fits its grid and guns, and drive/clear use it. Empty when there is none.
+function M.vehicle_items_at_hand(rec)
+  local e = rec.entity
+  local chests = chests_near(rec)
+  local out = {}
+  for _, v in ipairs(arms.vehicle_items()) do
+    local held = e.get_item_count(v.item)
+    local where = {}
+    for _, c in ipairs(chests) do
+      local n = c.get_item_count({name = v.item, quality = "normal"})
+      if n > 0 then where[#where + 1] = n .. " in the " .. c.name .. " at (" .. string.format("%g,%g", c.position.x, c.position.y) .. ")" end
+    end
+    if held > 0 or #where > 0 then
+      out[#out + 1] = v.item .. ": " .. (held > 0 and (held .. " in my pack") or table.concat(where, ", ")) ..
+        " - not placed, so it is no vehicle yet: take it and `place` it beside me (steps take, place), then drive or clear with vehicle \"" .. v.item .. "\""
+    end
+  end
   return out
 end

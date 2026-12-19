@@ -135,6 +135,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-taken") {
         c79_taken(server, &mut feed).await?;
     }
+    if sub("c79-guns") {
+        c79_guns(server, &mut feed).await?;
+    }
     if sub("c79-audit") {
         c79_audit(server, &mut feed).await?;
     }
@@ -1379,6 +1382,69 @@ async fn c79_audit(server: &Server, _feed: &mut Feed) -> R<()> {
         "defense/c79-audit",
         skipped["skipped"].as_i64().unwrap_or(0) >= 1 || skipped["alive"] == false,
         "a tolerant job skips the step that took over three minutes (or has ended without failing): {skipped}"
+    );
+    Ok(())
+}
+
+/// The owner's chest (0.2.80, messages 0-24 of the 6fe5ff4d conversation): submachine guns, shotguns, a rocket launcher with rockets, a spidertron
+/// and a tank as items, and the engineer standing with two pistols and a tank's cannon in its slots. After an arm the submachine gun is the
+/// general gun, the vehicle's hidden cannon is no gun of the character's, two pistols are not two roles, every gun weighed is said, and the
+/// vehicles that are only items are named with how to use them.
+async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) r.defense=r.defense or {{}} r.defense.taken=nil \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+             local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{{name='pistol'}} g[2].set_stack{{name='pistol'}} g[3].set_stack{{name='tank-cannon'}} \
+             local a=e.get_inventory(defines.inventory.character_ammo) a[1].set_stack{{name='uranium-rounds-magazine',count=100}} a[2].set_stack{{name='firearm-magazine',count=2}} \
+             local c=s.create_entity{{name='steel-chest',position={{-4.5,4.5}},force='player'}} \
+             for _,i in ipairs({{{{'submachine-gun',5}},{{'combat-shotgun',5}},{{'shotgun',5}},{{'flamethrower',5}},{{'rocket-launcher',5}},{{'rocket',100}},{{'piercing-shotgun-shell',100}},{{'spidertron',1}},{{'tank',1}},{{'cannon-shell',100}},{{'explosive-cannon-shell',100}},{{'uranium-cannon-shell',100}},{{'pistol',2}},{{'tank-cannon',1}},{{'piercing-rounds-magazine',100}}}}) do c.insert{{name=i[1],count=i[2]}} end \
+             mod('memory').designate(r, c, 'kit') storage.c79_chest=c rcon.print(1)"
+        ))
+        .await?;
+    let before = modj(
+        server,
+        "local A=mod('arms') local hidden=false for _,g in ipairs(A.hand_guns()) do if g=='tank-cannon' then hidden=true end end local v=mod('kit').vehicle_items_at_hand(storage.engineers[0]) rcon.print(helpers.table_to_json({tank_cannon_is_hand_gun=hidden,vehicles=v}))",
+    )
+    .await?;
+    println!("c79 guns, before: {before}");
+    check!(
+        "defense/c79-guns",
+        before["tank_cannon_is_hand_gun"] == false
+            && before["vehicles"].to_string().contains("spidertron")
+            && before["vehicles"].to_string().contains("tank")
+            && before["vehicles"].to_string().contains("place"),
+        "a vehicle's hidden gun is no hand gun, and the vehicles in the chest are named with how to use them: {before}"
+    );
+    let done = feed.count("job_done");
+    let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+    println!("c79 guns, arm: {}", started["guns_considered"]);
+    if started["started"].is_string() {
+        feed.until(server, "the arm", 240.0, |f| f.count("job_done") > done)
+            .await?;
+    }
+    let after = modj(
+        server,
+        &format!("local e={E} local g=e.get_inventory(defines.inventory.character_guns) local o={{}} for i=1,#g do o[#o+1]=g[i].valid_for_read and g[i].name or '-' end rcon.print(helpers.table_to_json({{slots=o,launcher=e.get_item_count('rocket-launcher'),smg=e.get_item_count('submachine-gun')}}))"),
+    )
+    .await?;
+    println!("c79 guns, after: {after}");
+    let slots = after["slots"].to_string();
+    check!(
+        "defense/c79-guns",
+        slots.contains("submachine-gun") && !slots.contains("tank-cannon") && slots.matches("pistol").count() <= 1,
+        "the submachine gun is carried and the cannon and the second pistol are gone from the slots: {after}"
+    );
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].to_string())
+        .unwrap_or_default();
+    check!(
+        "defense/c79-guns",
+        started.to_string().contains("guns_considered") || result.contains("guns_considered"),
+        "the arm says every gun it weighed: {result}"
     );
     Ok(())
 }

@@ -92,6 +92,33 @@ function M.items_of_type(kind)
   return by_type[kind]
 end
 
+-- The guns a character can carry as its own: every gun item but the hidden ones (a tank's cannon, a spidertron's launchers are items of type gun
+-- so that vehicles have guns; they belong to the vehicle - one in a character's slot was fetched or kept as a "backup" nobody could use).
+local hand
+function M.hand_guns()
+  if not hand then
+    hand = {}
+    for _, g in ipairs(M.items_of_type("gun")) do
+      if not prototypes.item[g].hidden then hand[#hand + 1] = g end
+    end
+  end
+  return hand
+end
+
+-- The vehicles that exist as items (a car, a tank, a spidertron: what places a `car` or `spider-vehicle` entity), sorted: {item, type}.
+local vehicle_list
+function M.vehicle_items()
+  if not vehicle_list then
+    vehicle_list = {}
+    for name, item in pairs(prototypes.item) do
+      local placed = item.place_result
+      if placed and not item.hidden and (placed.type == "car" or placed.type == "spider-vehicle") then vehicle_list[#vehicle_list + 1] = {item = name, type = placed.type} end
+    end
+    table.sort(vehicle_list, function(a, b) return a.item < b.item end)
+  end
+  return vehicle_list
+end
+
 -- How good a gun is against nothing in particular, from its prototype: what its best ammo does a second (area and pellets counted),
 -- with its reach for a tie. (Used where no enemy is at hand to weigh it against; with enemies the resistance math decides.)
 local gun_ranks = {}
