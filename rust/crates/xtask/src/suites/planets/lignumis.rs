@@ -315,7 +315,7 @@ pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
     .await?;
     body?;
     Ok(format!(
-        "supply: a guest refused; the owner's marked chest gave the {} peat the automatic mine was short of",
+        "supply: a player without permission refused; the chest an allowed guest marked gave the {} peat the automatic mine was short of",
         target - held
     ))
 }

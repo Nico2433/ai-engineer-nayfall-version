@@ -529,15 +529,39 @@ pub(super) async fn fights(server: &Server) -> R<()> {
         "it gets to its loaded turret and lives: closest {closest:.1}, health {health:.0}"
     );
 
-    // 4. A creep turret that runs low inside a clear is reloaded from the pack.
+    // 4. A creep turret that runs low inside a clear is reloaded from the pack. Up to three fights: with all but one turret emptied, the nest
+    // now and then destroys them before the engineer's next look (about 1 in 14 with the PC loaded, in 0.2.79 too), which says nothing
+    // about the reload.
     server.lua("game.speed=5 rcon.print(1)").await?;
+    let mut last = json!(null);
+    for _ in 0..3 {
+        let (drained, result) = reload_fight(server, &mut feed).await?;
+        check!(
+            "defense/fights",
+            drained > 0.0,
+            "the creep turrets were emptied mid-fight"
+        );
+        if result["reloaded"].as_f64().unwrap_or(0.0) > 0.0 && result["nests_left"] == json!(0) {
+            return Ok(());
+        }
+        last = result;
+    }
+    Err(format!(
+        "[defense/fights] turrets that ran low were reloaded and the nest is cleared: never in three fights, the last: {last}"
+    )
+    .into())
+}
+
+/// One clear of two nests and two worms by turret creep, all but one of its turrets emptied until it has reloaded: how often they were emptied and
+/// the clear's result.
+async fn reload_fight(server: &Server, feed: &mut Feed) -> R<(f64, Value)> {
     stage(server, (0.0, 0.0), "{'gun-turret',12},{'piercing-rounds-magazine',300},{'submachine-gun',1},{'firearm-magazine',100}").await?;
     server
         .lua("local s=game.surfaces[1] game.forces.enemy.set_evolution_factor(0,s) storage.nest={} for _,n in ipairs({{'biter-spawner',60,-6},{'biter-spawner',60,6},{'small-worm-turret',56,0},{'small-worm-turret',66,0}}) do storage.nest[#storage.nest+1]=s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end rcon.print(#storage.nest)")
         .await?;
     let done = feed.count("job_done");
     let failed = feed.count("job_failed");
-    let started = tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    let started = tool(feed, "clear", json!({"x": 60, "y": 0})).await?;
     println!("fights clear: {started}");
     let mut drained = 0.0;
     let mut stages: Vec<String> = vec![];
@@ -579,15 +603,5 @@ pub(super) async fn fights(server: &Server) -> R<()> {
     println!(
         "fights clear done (turrets drained: {drained}): {result}\nstages after the first drain: {stages:?}"
     );
-    check!(
-        "defense/fights",
-        drained > 0.0,
-        "the creep turrets were emptied mid-fight"
-    );
-    check!(
-        "defense/fights",
-        result["reloaded"].as_f64().unwrap_or(0.0) > 0.0 && result["nests_left"] == json!(0),
-        "turrets that ran low were reloaded and the nest is cleared: {result}"
-    );
-    Ok(())
+    Ok((drained, result))
 }

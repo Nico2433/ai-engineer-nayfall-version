@@ -4,7 +4,7 @@
 //! ground say where it is; the memory text and observe work aboard. The world is saved there. Part two (loaded): still in the hub;
 //! busy hatches wait; an enemy at the spawn is said first; down to the spawn with nothing but what it wears; up again and down to a cargo
 //! landing pad; a platform deleted with it aboard is a death said as it is.
-use super::util::{PRELUDE, modj};
+use super::util::modj;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
 use crate::suites::ports;
