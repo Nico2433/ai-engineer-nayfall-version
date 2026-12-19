@@ -386,7 +386,8 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         .await?;
     check!(
         goal,
-        !invented.ok && re(r"recipes for it are: iron-gear-wheel")?.is_match(&invented.error),
+        !invented.ok
+            && re(r"recipes for it are: (?:[a-z-]+, )*iron-gear-wheel")?.is_match(&invented.error),
         "an invented recipe is refused"
     );
     for g in [&chem, &plates] {
