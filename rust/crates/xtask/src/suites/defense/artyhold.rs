@@ -161,20 +161,32 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
     );
     feed.game.tool("stop", json!({})).await?;
 
-    // 4. A clear is not started into an attack: units near the engineer; force goes ahead.
+    // 4. A clear is not started away from an attack on something of ours; at the attackers it is always allowed; force goes anyway.
     server
         .lua(&stage("{'submachine-gun',1},{'firearm-magazine',100}"))
         .await?;
     server.lua(NESTS).await?;
-    server
-        .lua("local s=game.surfaces[1] for i=1,4 do local u=s.create_entity{name='medium-biter',position={20+i,0},force='enemy'} u.disabled_by_script=true end rcon.print(1)")
-        .await?;
-    let into = feed.game.tool("clear", json!({"x": 300, "y": 0})).await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] r.defense=r.defense or {} r.defense.last={position={x=5,y=5},tick=game.tick,attackers=40,what='gun-turret'} rcon.print(1)",
+    )
+    .await?;
+    let away = feed.game.tool("clear", json!({"x": 300, "y": 0})).await?;
     check!(
         "defense/artyhold",
-        !into.ok && into.error.contains("enemy units are within") && into.error.contains("force"),
-        "a clear is refused with what is attacking and where: {}",
-        into.error
+        !away.ok && away.error.contains("under attack") && away.error.contains("force"),
+        "a clear leading away from the attacked base is refused with what and where: {}",
+        away.error
+    );
+    let at = feed
+        .game
+        .tool("clear", json!({"x": 10, "y": 0, "radius": 20}))
+        .await?;
+    check!(
+        "defense/artyhold",
+        !at.error.contains("under attack"),
+        "a clear at the attack itself is not refused for it: {}",
+        at.error
     );
     let forced = feed
         .game
@@ -182,9 +194,178 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
         .await?;
     check!(
         "defense/artyhold",
-        !forced.error.contains("enemy units are within"),
+        !forced.error.contains("under attack"),
         "force skips that refusal: {}",
         forced.error
+    );
+    feed.game.tool("stop", json!({})).await?;
+
+    // 6. A square of size 8 with chests and land mines on its wall line: every gap bridged, the answer says so, and an independent flood
+    // fill from outside finds nothing open (the gate is placed too).
+    server
+        .lua(&stage("{'gun-turret',12},{'firearm-magazine',400},{'stone-wall',300},{'gate',2},{'submachine-gun',1}"))
+        .await?;
+    server
+        .lua("local s=game.surfaces[1] for _,p in ipairs({{11.5,0.5},{-0.5,11.5},{-11.5,-3.5}}) do s.create_entity{name='steel-chest',position=p,force='player'} end \
+              for _,p in ipairs({{11.5,3.5},{11.5,4.5},{-6.5,-11.5},{4.5,11.5}}) do s.create_entity{name='land-mine',position=p,force='player'} end rcon.print(1)")
+        .await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let sq = feed
+        .game
+        .tool(
+            "fortify",
+            json!({"x": 0, "y": 0, "radius": 8, "layout": "square"}),
+        )
+        .await?;
+    println!("artyhold square: {} {}", sq.result["walls"], sq.error);
+    check!(
+        "defense/artyhold",
+        sq.ok
+            && sq.result["walls"]["closes"] == json!("all the way round")
+            && sq.result["walls"]["bridged"].as_i64().unwrap_or(0) >= 1,
+        "chests and land mines in the line are bridged and the wall says it closes: {} {}",
+        sq.result["walls"],
+        sq.error
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the square", 400.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let reached = num(
+        server,
+        "local s=game.surfaces[1] local B={} local function mark(en) local b=en.bounding_box for x=math.floor(b.left_top.x),math.ceil(b.right_bottom.x)-1 do for y=math.floor(b.left_top.y),math.ceil(b.right_bottom.y)-1 do B[x*1000+y]=true end end end \
+         for _,en in ipairs(s.find_entities_filtered{area={{-30,-30},{30,30}},force='player',type={'wall','gate','container'}}) do mark(en) end \
+         local seen={[-25*1000-25]=true} local q={{-25,-25}} local h=1 while q[h] do local c=q[h] h=h+1 for _,d in ipairs({{1,0},{-1,0},{0,1},{0,-1}}) do local x,y=c[1]+d[1],c[2]+d[2] local k=x*1000+y if x>=-25 and x<=25 and y>=-25 and y<=25 and not seen[k] and not B[k] then seen[k]=true q[#q+1]={x,y} end end end \
+         rcon.print(seen[0*1000+0] and 1 or 0)",
+    )
+    .await?;
+    check!(
+        "defense/artyhold",
+        reached == 0.0,
+        "an independent flood fill from outside doesn't reach the middle of the square"
+    );
+
+    // 7. Too few walls for the size (explicit size 19, 40 walls): one stretch where the enemies come, not scattered, and it says it doesn't close.
+    server
+        .lua(&stage(
+            "{'gun-turret',12},{'firearm-magazine',400},{'stone-wall',40},{'submachine-gun',1}",
+        ))
+        .await?;
+    server
+        .lua("local s=game.surfaces[1] for i=1,6 do local u=s.create_entity{name='medium-biter',position={60+i,3},force='enemy'} u.disabled_by_script=true end rcon.print(1)")
+        .await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let thin = feed
+        .game
+        .tool(
+            "fortify",
+            json!({"x": 0, "y": 0, "radius": 19, "layout": "square"}),
+        )
+        .await?;
+    println!("artyhold thin: {} {}", thin.result["walls"], thin.error);
+    check!(
+        "defense/artyhold",
+        thin.ok
+            && thin.result["walls"]["closes"].is_null()
+            && thin.result["walls"]["open"].is_array(),
+        "a wall that can't close says so and names where: {} {}",
+        thin.result["walls"],
+        thin.error
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the thin wall", 400.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let jumps = num(
+        server,
+        "local s=game.surfaces[1] local w=s.find_entities_filtered{name='stone-wall',force='player'} table.sort(w,function(a,b) return math.atan2(a.position.y,a.position.x)<math.atan2(b.position.y,b.position.x) end) \
+         local n=0 for i=2,#w do local d=math.sqrt((w[i].position.x-w[i-1].position.x)^2+(w[i].position.y-w[i-1].position.y)^2) if d>2.9 then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
+    check!(
+        "defense/artyhold",
+        jumps <= 1.0,
+        "the walls that could be had stand in one stretch, nothing scattered ({jumps} breaks)"
+    );
+
+    // 8. The owner's case: a base of size 19, 206 units expected (the attack remembered), 12 turrets and plenty of wall: many turrets by
+    // coverage (not one per corner), more than one layer, the thickness said, and the turrets found by the reader.
+    server
+        .lua(&stage(
+            "{'gun-turret',12},{'firearm-magazine',600},{'stone-wall',600},{'submachine-gun',1}",
+        ))
+        .await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] r.defense=r.defense or {} r.defense.worst={attackers=206,tick=game.tick,kinds={['medium-biter']=206}} rcon.print(1)",
+    )
+    .await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let big = feed
+        .game
+        .tool(
+            "fortify",
+            json!({"x": 0, "y": 0, "radius": 19, "layout": "square"}),
+        )
+        .await?;
+    println!(
+        "artyhold owner's case: turrets {} thickness {} {}",
+        big.result["turrets"]["spots"], big.result["thickness"], big.error
+    );
+    let spots = big.result["turrets"]["spots"]
+        .as_array()
+        .map_or(0, |a| a.len());
+    check!(
+        "defense/artyhold",
+        big.ok && spots >= 8 && big.result["thickness"]["says"].is_string(),
+        "206 expected on a square of 19: {spots} turrets by coverage (not four) and the thickness said: {} {}",
+        big.result["thickness"],
+        big.error
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the owner's case", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let ended = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"].clone())
+        .unwrap_or_default();
+    check!(
+        "defense/artyhold",
+        ended["result"]["turrets_standing"]
+            .as_array()
+            .map_or(0, |a| a.len())
+            >= spots.min(8),
+        "the result lists the turrets that stand (a square's corners are further out than its size): {}",
+        ended["result"]["turrets_standing"]
+    );
+
+    // 9. Only 4 turrets to be had for a wave that calls for more: a smaller shape they can hold, said with the shortage.
+    server
+        .lua(&stage(
+            "{'gun-turret',4},{'firearm-magazine',300},{'stone-wall',300},{'submachine-gun',1}",
+        ))
+        .await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] r.defense=r.defense or {} r.defense.worst={attackers=206,tick=game.tick,kinds={['medium-biter']=206}} \
+         local ok,res=pcall(mod('defense').fortify, r, {x=0,y=0,default_radius=19,layout='square'}) \
+         rcon.print(ok and (tostring(res.radius)..'|'..tostring(res.note)) or tostring(res))",
+    )
+    .await
+    .map(|t| println!("artyhold few: {t}"))?;
+    let small: f64 = modl(server, "local r=storage.engineers[0] rcon.print(r.defense.fortify and r.defense.fortify.radius or -1)").await?.trim().parse().unwrap_or(-1.0);
+    check!(
+        "defense/artyhold",
+        small > 0.0 && small < 19.0,
+        "with 4 turrets the shape shrinks (size {small}) instead of spreading them over 19"
     );
     feed.game.tool("stop", json!({})).await?;
 
@@ -205,5 +386,117 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
         told.trim().parse::<i64>().unwrap_or(0) >= 1,
         "the owner is told at once that the kit chest was destroyed ({told})"
     );
+    Ok(())
+}
+
+/// The owner's case as a repeatable scene (`CASE=artyhold VA=scene`, `KITE_REF=<commit>` for the old code, `RUNS` runs): a base with chests,
+/// land mines and three loaded turrets; the engineer has an artillery turret, shells, twelve turrets, magazines and walls; it is told to fire
+/// at a group of 119 spawners 300 tiles off; 20 s later about 200 attackers come at the base and 5 s after that the model's own answer, a
+/// `fortify urgent`, is called. After three game minutes: what was lost of ours, how many attackers died, whether the engineer lived and stayed.
+pub(super) async fn scene(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-artyscene"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(400, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let runs = crate::suites::util::env_num("RUNS", 3.0) as u32;
+    let wave = crate::suites::util::env_num("WAVE", 200.0) as u32;
+    let turrets = crate::suites::util::env_num("TURRETS", 12.0) as u32;
+    let label = if std::env::var("KITE_REF").is_ok() {
+        "old"
+    } else {
+        "new"
+    };
+    for run in 1..=runs {
+        server
+            .lua(&format!(
+                "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+                 for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+                 game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health game.speed=1 \
+                 e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+                 for _,i in ipairs({{{{'artillery-turret',1}},{{'artillery-shell',60}},{{'gun-turret',{turrets}}},{{'firearm-magazine',600}},{{'stone-wall',300}},{{'submachine-gun',1}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+                 storage.base={{}} for _,p in ipairs({{{{-4.5,4.5}},{{-8.5,4.5}}}}) do storage.base[#storage.base+1]=s.create_entity{{name='steel-chest',position=p,force='player'}} end \
+                 for i=0,5 do s.create_entity{{name='land-mine',position={{12+i*2.5,-9}},force='player'}} end \
+                 for _,p in ipairs({{{{14,8}},{{14,-8}},{{-14,0}}}}) do local t=s.create_entity{{name='gun-turret',position=p,force='player'}} t.insert{{name='firearm-magazine',count=10}} end \
+                 storage.nest={{}} for i=0,118 do storage.nest[#storage.nest+1]=s.create_entity{{name='biter-spawner',position={{300+(i%12)*9,-50+math.floor(i/12)*9}},force='enemy'}} end \
+                 storage.sc={{turret=0,wall=0,chest=0,enemy=0}} \
+                 script.on_event(defines.events.on_entity_died,function(ev) local en=ev.entity if not en.valid then return end local a=storage.sc \
+                   if en.force.name=='player' then if en.type=='ammo-turret' then a.turret=a.turret+1 elseif en.type=='wall' or en.type=='gate' then a.wall=a.wall+1 elseif en.type=='container' then a.chest=a.chest+1 end \
+                   elseif en.force.name=='enemy' and en.type=='unit' then a.enemy=a.enemy+1 end end) rcon.print(1)"
+            ))
+            .await?;
+        modl(
+            server,
+            "local r=storage.engineers[0] mod('memory').designate(r, storage.base[1], 'kit') rcon.print(1)",
+        )
+        .await?;
+        for (knob, field) in [("TUNE_FRONT", "FRONT"), ("TUNE_LAYERS", "MAX_LAYERS")] {
+            if let Ok(v) = std::env::var(knob) {
+                modl(
+                    server,
+                    &format!("mod('defense_expect').{field}={v} rcon.print(1)"),
+                )
+                .await?;
+            }
+        }
+        let fired = feed
+            .game
+            .tool(
+                "defense",
+                json!({"action": "artillery", "mode": "fire", "x": 340, "y": -20}),
+            )
+            .await?;
+        println!("scene {label} {run}: fire ok {} {}", fired.ok, fired.error);
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        // 20 s of game time at speed 5: 4 s of wall clock.
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        server
+            .lua(&format!(
+                "local s=game.surfaces[1] storage.wave={{}} for i=1,{wave} do local u=s.create_entity{{name=(i%3==0) and 'medium-biter' or 'small-biter',position={{140+(i%10)*2,-60+math.floor(i/10)*2}},force='enemy'}} \
+                 storage.wave[#storage.wave+1]=u u.commandable.set_command{{type=defines.command.attack_area,destination={{0,0}},radius=40,distraction=defines.distraction.by_enemy}} end rcon.print(#storage.wave)"
+            ))
+            .await?;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let urgent = feed
+            .game
+            .tool("fortify", json!({"x": 0, "y": 0, "urgent": true}))
+            .await;
+        println!(
+            "scene {label} {run}: urgent {} {}",
+            urgent
+                .as_ref()
+                .map(|u| u.result["turrets"]["spots"]
+                    .as_array()
+                    .map_or(0, |a| a.len())
+                    .to_string())
+                .unwrap_or_else(|e| e.to_string()),
+            urgent
+                .as_ref()
+                .map(|u| u.result["thickness"]["says"].to_string())
+                .unwrap_or_default()
+        );
+        // Three game minutes: 36 s of wall clock.
+        tokio::time::sleep(std::time::Duration::from_secs(36)).await;
+        server.lua("game.speed=1 rcon.print(1)").await?;
+        let m = server
+            .lua(
+                &"local s=game.surfaces[1] local a=storage.sc local e=s.find_entities_filtered{type='character'}[1] local g=s.find_entities_filtered{type='artillery-turret'}[1] \
+                 local alive=0 for _,u in ipairs(storage.wave or {}) do if u.valid then alive=alive+1 end end \
+                 local t=#s.find_entities_filtered{type='ammo-turret',force='player'} local w=#s.find_entities_filtered{type={'wall','gate'},force='player'} \
+                 rcon.print(string.format('turrets lost %d (stand %d), walls lost %d (stand %d), chests lost %d, attackers killed %d of {wave} (%d alive), engineer %s, gun %s',a.turret,t,a.wall,w,a.chest,{wave}-alive,alive, \
+                 e and (e.health>0 and 'alive' or 'dead') or 'dead', g and 'stands' or 'gone'))"
+                .replace("{wave}", &wave.to_string()),
+            )
+            .await?;
+        println!("scene| {label} | {run} | {m}");
+        feed.game.tool("stop", json!({})).await?;
+        server
+            .lua("script.on_event(defines.events.on_entity_died,nil) rcon.print(1)")
+            .await?;
+    }
     Ok(())
 }

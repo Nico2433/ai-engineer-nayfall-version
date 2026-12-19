@@ -488,7 +488,8 @@ function M.fortify(rec, args)
     end
     local g = item_for(e.force, "gate", held, e)
     if g and gate_tile and can_have(g) > 0 then gate_item = g end
-    local unit_name = expected.biggest and expected.biggest.name or next(prototypes.get_entity_filtered{{filter = "type", type = "unit"}})
+    local unit_name = expected.biggest and expected.biggest.name
+    if not unit_name then for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "unit"}}) do unit_name = name break end end
     local ctx = {surface = e.surface, force = e.force, wall = wall_entity, unit = prototypes.entity[unit_name]}
     local wp = walls.plan(ctx, shape, rw, layers, gate_tile)
     wall_needed = wp.need

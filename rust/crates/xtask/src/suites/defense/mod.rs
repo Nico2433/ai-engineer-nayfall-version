@@ -116,9 +116,21 @@ pub async fn run() -> R<()> {
         }
         // (Opt-in, written and not run yet: a gun that shells nests is held, `CASE=artyhold`.)
         if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "artyhold")) {
-            session
-                .server(StartOptions::port(ports::DEFENSE_CLEAR), artyhold)
-                .await?;
+            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
+            // (`KITE_REF=<commit>` runs the scene against another commit's mod, for the before-and-after table.)
+            if let Ok(reference) = std::env::var("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            if std::env::var("VA").is_ok_and(|v| v == "scene") {
+                session.server(o, scene).await?;
+            } else {
+                session.server(o, artyhold).await?;
+            }
         }
         // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
         if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "vehammo")) {
