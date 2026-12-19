@@ -20,7 +20,8 @@ local P = {}
 local kind_give = {
   start = function(rec, args)
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
-    local player = person_arg(rec, args)
+    -- (Who asked is decided now and kept in the job, and in every order made from it, even as "owner": the speaker may lapse later.)
+    local player = person_arg(rec, args, true)
     local there, label, why = person(rec, player, true)
     if not there then util.fail((label or "Your owner") .. " " .. why .. ", so can't take it") end
     local have = rec.entity.get_item_count(args.item)
@@ -83,7 +84,7 @@ function M.give_plan(rec, job, args)
     elseif short and not job.made and start_making(rec, job) then
       job.describe = "making " .. args.item .. " for " .. (label or "you")
     elseif job.ores then
-      wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = args.item, count = args.count, player = player}})
+      wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = args.item, count = args.count, player = player or "owner"}})
     elseif have == 0 then
       -- An item this planet can't give but another does: who can bring it (tools.lua sets import_note).
       local note = M.import_note and M.import_note(rec, args.item, tonumber(args.count) or 10)
@@ -124,7 +125,7 @@ function M.give_tick(rec, job)
         return nil
       end
       if job.ores then
-        wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = job.item, count = job.count, player = job.player}})
+        wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = job.item, count = job.count, player = job.player or "owner"}})
       end
     end
     local character, label = person(rec, job.player, true)

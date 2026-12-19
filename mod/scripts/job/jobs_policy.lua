@@ -112,7 +112,7 @@ local function unknown(rec, text, several)
 end
 
 -- The `player` / `engineer` arguments of give, come_to_me and follow_me as a key (a key handed back, as an order made from a job carries it,
--- is checked again). `asked`: no name, or "me", is whoever asked (a guest), not the owner; give keeps the owner.
+-- is checked again). `asked`: no name, or "me", is whoever asked (a guest), not the owner (follow_me, come_to_me and give; the choice is kept in the job).
 local function person_arg(rec, args, asked)
   local player, wanted = args.player, args.engineer
   if player ~= nil and wanted ~= nil then util.fail("Pass player or engineer, not both") end

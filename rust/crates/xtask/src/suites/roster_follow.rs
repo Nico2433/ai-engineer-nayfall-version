@@ -450,7 +450,52 @@ pub async fn run(server: &Server) -> R<()> {
     ok_call(server, 191, "stop", json!({})).await?;
     said("hola", 181).await?;
     refused(server, 191, "come_to_me", json!({}), "Your owner").await?;
+    refused(
+        server,
+        191,
+        "give",
+        json!({"item": "iron-plate", "count": 5}),
+        "Your owner",
+    )
+    .await?;
     said("ven otra vez", 183).await?;
+    // give with no name goes to the guest who asked, decided at the start and kept in the job, whatever the speaker does later.
+    let g = lua(
+        server,
+        concat!(
+            "local rec = storage.engineers[191] rec.entity.insert{name = 'iron-plate', count = 20} ",
+            "local first = run(191, 'give', {item = 'iron-plate', count = 5}) local who = rec.job and rec.job.player ",
+            "rec.speaker.tick = game.tick - 3 * 3600 - 1 local later = rec.job and rec.job.player ",
+            "mod('jobs').cancel(rec) rec.entity.clear_items_inside() ",
+            "local owners = mod('jobs').make_steps(rec, 'iron-plate', 5, nil) rec.speaker.tick = game.tick ",
+            "rcon.print(helpers.table_to_json({first = first, who = who, later = later, owner_step = owners[#owners] and owners[#owners].player}))",
+        ),
+    )
+    .await?;
+    check!(
+        T,
+        g["first"]["ok"] == json!(true)
+            && g["first"]["result"]["started"] == json!("giving iron-plate to Gil"),
+        "give went to the guest: {g}"
+    );
+    check_eq!(T, g["who"].clone(), json!("Gil"), "the job keeps who asked");
+    check_eq!(
+        T,
+        g["later"].clone(),
+        json!("Gil"),
+        "and keeps him after the speaker lapses"
+    );
+    check_eq!(
+        T,
+        g["owner_step"].clone(),
+        json!("owner"),
+        "an order made for the owner says so, so a later speaker can't take it"
+    );
+    lua(
+        server,
+        "storage.engineers[191].speaker.tick = game.tick rcon.print('{}')",
+    )
+    .await?;
     lua(
         server,
         "storage.engineers[191].speaker.tick = game.tick - 3 * 3600 - 1 rcon.print('{}')",
