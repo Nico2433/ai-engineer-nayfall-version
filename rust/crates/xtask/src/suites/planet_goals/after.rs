@@ -572,6 +572,41 @@ fn over(r: &Value) -> Vec<String> {
         .collect()
 }
 
+/// How long a check waits for the engineer: game minutes, not real seconds (with the PC busy the game runs slower than asked, and a wait in
+/// seconds gave it less time to do the same work), with a real limit for a game that stands still.
+struct Patience<'a> {
+    world: &'a World<'a>,
+    from: f64,
+    minutes: f64,
+    started: std::time::Instant,
+}
+
+impl<'a> Patience<'a> {
+    async fn new(world: &'a World<'a>, minutes: f64) -> R<Patience<'a>> {
+        Ok(Patience {
+            world,
+            from: number(&world.lua("rcon.print(game.tick)").await?),
+            minutes,
+            started: std::time::Instant::now(),
+        })
+    }
+    async fn game_minutes(&self) -> R<f64> {
+        Ok((number(&self.world.lua("rcon.print(game.tick)").await?) - self.from) / 3600.0)
+    }
+    /// A short pause; false once the time is up.
+    async fn more(&self) -> R<bool> {
+        sleep_ms(1500).await;
+        Ok(self.game_minutes().await? < self.minutes && self.started.elapsed().as_secs() < 900)
+    }
+    async fn spent(&self) -> R<String> {
+        Ok(format!(
+            "waited {:.1} game minutes, {} s",
+            self.game_minutes().await?,
+            self.started.elapsed().as_secs()
+        ))
+    }
+}
+
 // Keep-busy on Lignumis (0.2.39): once burner demand starts, exactly one burner drill into an owned chest stands on the peat patch
 // (also after more decisions); the autonomous science goals add up to what the labs use (summed lab speeds over the unit time, per
 // minute); with packs piling up a second lab is built one gap from the first, linked by a fueled burner inserter, and the goals
@@ -586,12 +621,8 @@ async fn peat_drill_and_science_rate(world: &World<'_>) -> R<String> {
     ));
     let peat_count = async || -> R<f64> { Ok(number(&world.lua(&count).await?)) };
     // (The run stops as soon as the packs are made: the drill may still be on its way, so it gets a little game time.)
-    for _ in 0..30 {
-        if peat_count().await? != 0.0 {
-            break;
-        }
-        sleep_ms(3000).await;
-    }
+    let wait = Patience::new(world, 30.0).await?;
+    while peat_count().await? == 0.0 && wait.more().await? {}
     let n = peat_count().await?;
     if let Err(e) = crate::case::ensure(CASE, n == 1.0, "") {
         let drills = world
@@ -631,11 +662,8 @@ async fn peat_drill_and_science_rate(world: &World<'_>) -> R<String> {
         ));
     let read = async || lua_json(world, &ledger).await;
     let mut one = read().await?;
-    for _ in 0..30 {
-        if enough(&one) {
-            break;
-        }
-        sleep_ms(3000).await;
+    let wait = Patience::new(world, 30.0).await?;
+    while !enough(&one) && wait.more().await? {
         one = read().await?;
     }
     check!(
@@ -679,17 +707,15 @@ async fn peat_drill_and_science_rate(world: &World<'_>) -> R<String> {
         )))
         .await?;
     let mut two = one.clone();
-    for _ in 0..60 {
-        if !(num(&two["labs"]) < 2.0) {
-            break;
-        }
-        sleep_ms(3000).await;
+    let wait = Patience::new(world, 60.0).await?;
+    while num(&two["labs"]) < 2.0 && wait.more().await? {
         two = read().await?;
     }
     check!(
         CASE,
         num(&two["labs"]) >= 2.0,
-        "a second lab was built once packs piled up"
+        "a second lab was built once packs piled up ({})",
+        wait.spent().await?
     );
     let linked = on(concat!(
         r#"local s=game.surfaces[@S@] local labs=s.find_entities_filtered{type="lab",force="player"} for _,a in pairs(labs) do for _,b in pairs(labs) do "#,
@@ -698,12 +724,12 @@ async fn peat_drill_and_science_rate(world: &World<'_>) -> R<String> {
         r#"if i.pickup_target==a and i.drop_target==b then local fi=i.get_fuel_inventory() rcon.print("linked fuel="..(fi and fi.get_item_count() or "electric")) return end end end end end rcon.print("")"#,
     ));
     let mut link = String::new();
-    for _ in 0..40 {
+    let wait = Patience::new(world, 40.0).await?;
+    loop {
         link = world.lua(&linked).await?;
-        if !link.is_empty() {
+        if !link.is_empty() || !wait.more().await? {
             break;
         }
-        sleep_ms(3000).await;
     }
     check_match!(
         CASE,
@@ -717,11 +743,8 @@ async fn peat_drill_and_science_rate(world: &World<'_>) -> R<String> {
         "the burner inserter has fuel ({link})"
     );
     let mut both = read().await?;
-    for _ in 0..40 {
-        if enough(&both) {
-            break;
-        }
-        sleep_ms(3000).await;
+    let wait = Patience::new(world, 40.0).await?;
+    while !enough(&both) && wait.more().await? {
         both = read().await?;
     }
     check!(
