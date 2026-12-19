@@ -20,7 +20,7 @@ local drive_start = jobs.kinds.drive.start
 jobs.kinds.drive.start = function(rec, args)
   local job = drive_start(rec, args)
   local known = args.remembered and memory.vehicle_by_id(rec, args.remembered)
-  if known then
+  if known and not job.remote then
     job.vehicle = known.entity
     job.stage = rec.entity.vehicle == known.entity and "drive" or "approach"
     job.describe = "driving the " .. known.entity_name .. " to " .. serpent.line({args.x, args.y})
