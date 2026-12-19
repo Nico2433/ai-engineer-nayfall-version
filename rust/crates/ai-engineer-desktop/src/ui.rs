@@ -402,7 +402,13 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
                 });
             }
             (None, Some(owner)) => {
-                ui.label(muted(format!("Paired with {owner}. To pair someone else, stop and start the app: it gives a new code.")));
+                ui.label(muted(format!(
+                    "Paired with {owner}: their engineer plays with this app's models."
+                )));
+                if button(ui, "Unpair").clicked() {
+                    actions.push(Action::Unpair);
+                }
+                ui.label(muted("Unpair lets them go (their engineers stay in the game) and gives a new code to type."));
             }
             (None, None) => {
                 ui.label(muted("When the app is running and connected, the code to type in the game appears here."));

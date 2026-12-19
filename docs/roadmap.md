@@ -11,7 +11,7 @@ Status values: `planned`, `in progress`, `partial`, `done`, `dropped`, `idea`. S
 | Config: `config.json` as the source, map settings for access/cheats/pollution, llama.cpp in setup | done | [decisions.md](decisions.md) |
 | OpenAI-compatible provider (Chat Completions) | done | `rust/crates/engineer-core/src/openai.rs` (the Bun app's `openai.ts` was deleted) |
 | Engineer name (`/ai name`) | done | |
-| Background app: start with the OS (the desktop app's setting, an XDG autostart entry or the Windows Run key; a systemd user service by hand), admin pairing without a code | done | README; `engineer-core/src/settings.rs` (the former `bun run app:service` is gone) |
+| Background app: start with the OS (the desktop app's setting, an XDG autostart entry or the Windows Run key; a systemd user service by hand), pairing without a code only for an admin alone in the game; `/ai-unpair`, the app's Unpair | done | README; `engineer-core/src/settings.rs` (the former `bun run app:service` is gone) |
 | `/ai help` and the ? button | done | |
 | Modded test harness (`cargo xtask test planets`, one case per start: nauvis, gleba, gleba-reborn, lignumis, obsidiax, fulgora, fulgora-ext) | done | `rust/crates/xtask/src/suites/planets/` |
 | Danger map and corpse recovery | done | `danger.lua`, `corpse.lua`; 0.2.72: dying somewhere is a warning, never a refusal on its own, a quiet spawner blocks only close by, the corpse is taken whole in one tick within reach |

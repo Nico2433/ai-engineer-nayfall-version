@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.79
+Date: 20. 12. 2026
+  Changes:
+    - Pairing: /ai-pair without a code works only for an admin alone in the game (a friend typing it took the host's waiting app); wrong codes are limited and codes come from the system's randomness. New /ai-unpair [player], the app's Unpair button and `ai-engineer unpair` let a pairing go (engineers stay) and the app shows a new code by itself.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.78
 Date: 19. 12. 2026
   Changes:

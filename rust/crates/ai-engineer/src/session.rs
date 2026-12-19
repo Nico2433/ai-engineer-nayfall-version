@@ -7,12 +7,12 @@ use engineer_core::agent::Agent;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{Config, ConfigOptions, config_path_text, data_dir};
 use engineer_core::detect::{DetectionSource, ModelCatalog};
-use engineer_core::game::{Bridge, RconGame, protocol_mismatch};
+use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::runner::{Backend, ProfileSwitcher};
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -24,6 +24,8 @@ use crate::events::{Event, emit};
 #[derive(Debug)]
 pub enum Ended {
     Lost(String),
+    /// The game let this app go: a new code is asked for at once (nothing is wrong with the connection).
+    Unpaired,
     Fatal(String),
 }
 
@@ -46,6 +48,8 @@ pub struct Shell {
     queues: Rc<QueueSet>,
     /// A switch asked for while there was no paired runner; `pairing`: chosen in game under that pairing.
     queued_model: RefCell<Option<QueuedModel>>,
+    /// The owner asked to let this app's pairing go (the window's Unpair, the terminal's `unpair`): the session does it.
+    unpair_asked: Cell<bool>,
 }
 
 impl Shell {
@@ -78,6 +82,7 @@ impl Shell {
             supervisor: RefCell::new(None),
             queues: QueueSet::new(DEFAULT_SLOTS),
             queued_model: RefCell::new(None),
+            unpair_asked: Cell::new(false),
         })
     }
 
@@ -87,9 +92,17 @@ impl Shell {
         let Some((word, rest)) = words.split_first() else {
             return;
         };
+        if *word == "unpair" {
+            if self.supervisor.borrow().is_none() {
+                log("This app isn't paired: nothing to let go of.");
+            } else {
+                self.unpair_asked.set(true);
+            }
+            return;
+        }
         if *word != "model" {
             println!(
-                "Commands: model (list the providers and models), model <provider> <model> (the default), model set --engineer <id|#n> <provider> <model>, model set --all <provider> <model>."
+                "Commands: unpair (let this app go, to get a new pairing code), model (list the providers and models), model <provider> <model> (the default), model set --engineer <id|#n> <provider> <model>, model set --all <provider> <model>."
             );
             return;
         }
@@ -288,17 +301,10 @@ async fn pair(game: &RconGame) -> Result<Value, Ended> {
             return Ok(hello);
         }
         if issued.is_none_or(|t| t.elapsed() > Duration::from_secs(9 * 60)) {
-            let code = 100000
-                + (std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.subsec_nanos())
-                    .unwrap_or(0) as u64
-                    * 7919
-                    + std::process::id() as u64)
-                    % 900000;
-            game.pair(&code.to_string()).await.map_err(Ended::Lost)?;
+            let code = new_pairing_code();
+            game.pair(&code).await.map_err(Ended::Lost)?;
             issued = Some(std::time::Instant::now());
-            emit(Event::PairingCode(code.to_string()));
+            emit(Event::PairingCode(code));
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -360,7 +366,14 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
         }
     }
     *shell.supervisor.borrow_mut() = Some(supervisor.clone());
+    shell.unpair_asked.set(false);
     let result = loop {
+        if shell.unpair_asked.take() {
+            match game.unpair().await {
+                Ok(()) => break Err(UNPAIRED.to_string()),
+                Err(e) => log(&format!("Couldn't let go of the pairing: {e}")),
+            }
+        }
         if let Err(e) = supervisor.tick().await {
             break Err(e);
         }
@@ -375,8 +388,17 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
         *shell.queued_model.borrow_mut() = Some(p);
     }
     *shell.supervisor.borrow_mut() = None;
-    result.map_err(Ended::Lost)
+    result.map_err(|e| {
+        if is_not_paired(&e) {
+            Ended::Unpaired
+        } else {
+            Ended::Lost(e)
+        }
+    })
 }
+
+/// What a session that let go of its pairing ends with (the game's own answer to an app it let go starts the same way).
+const UNPAIRED: &str = "Not paired: this app let go of its pairing";
 
 /// Runs until the process is stopped: connect, pair, poll; reconnect when the game connection drops. Returns only for a
 /// reason that needs the owner (the message): a rejected RCON password, a mod of another protocol.
@@ -401,6 +423,12 @@ pub async fn run_until_fatal(
         match session(&shell, rcon, &options).await {
             Ok(()) => {}
             Err(Ended::Fatal(m)) => return m,
+            Err(Ended::Unpaired) => {
+                log(
+                    "This app is no longer paired (the game let it go): no engineer plays with its models now. Asking for a new pairing code.",
+                );
+                emit(Event::Unpaired);
+            }
             Err(Ended::Lost(e)) => {
                 log(&format!("Lost the game connection: {e}"));
                 emit(Event::Disconnected(e));

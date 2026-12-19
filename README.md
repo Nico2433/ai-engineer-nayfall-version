@@ -35,7 +35,7 @@ The mod is called `ai-engineer-nayfall` ("AI Engineer (Nayfall version)") so it 
 3. **Choose your model** in the app's setup (see [Models](#models)).
 4. **Let the app turn on RCON** in Factorio's `config.ini` (close Factorio first). It saves a backup next to it.
 5. In Factorio, **host a multiplayer game**. A private one is fine; single player doesn't open RCON.
-6. Type `/ai-pair <code>` with the code the app shows. Your engineer appears next to you.
+6. Type `/ai-pair <code>` with the code the app shows. Your engineer appears next to you. In a game with friends, each friend types the code of *their own* app; the models used are those of the app you pair with. `/ai-unpair` lets it go (an admin may name another player).
 
 **Friends joining your game** need the same mod, byte for byte. Send them the zip from `ai-engineer mod zip <path>` (or the release's mod zip).
 
@@ -196,7 +196,7 @@ With cheats on, the engineer can run Lua in your game: it can change your save (
 
 ### Starting the app automatically (Linux)
 
-The game can't start the app. Run it from login (a systemd user service, your desktop's autostart, or the desktop app's *start with the OS* setting): it waits for you to host a game and reconnects by itself. The host then pairs with just `/ai-pair`.
+The game can't start the app. Run it from login (a systemd user service, your desktop's autostart, or the desktop app's *start with the OS* setting): it waits for you to host a game and reconnects by itself. The host then pairs with `/ai-pair <code>` (the code the app shows), or with just `/ai-pair` when they are an admin alone in the game and one app waits; with other players connected the code is always needed, so nobody else can take your app. `/ai-unpair` (or the app's *Unpair* button, or `ai-engineer unpair`) lets a pairing go; the app then shows a new code by itself.
 
 ## Building from source
 

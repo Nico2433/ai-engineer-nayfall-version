@@ -311,6 +311,7 @@ impl Worker {
             Action::Start => self.start(),
             Action::Stop => self.stop(),
             Action::DismissError | Action::Quit => {}
+            Action::Unpair => self.say_to_app("unpair"),
             Action::OpenLogFolder => {
                 if let Some(dir) = applog::log_dir(&opts) {
                     let _ = std::fs::create_dir_all(&dir);

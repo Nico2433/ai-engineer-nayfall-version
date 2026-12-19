@@ -273,6 +273,12 @@ impl ViewState {
                 });
             }
             Event::PairingCode(code) => self.pairing_code = Some(code.clone()),
+            Event::Unpaired => {
+                self.paired = None;
+                self.pairing_code = None;
+                self.engineers.clear();
+                self.doing = None;
+            }
             Event::Paired { owner, .. } => {
                 self.paired = Some(owner.clone());
                 self.pairing_code = None;
@@ -444,6 +450,8 @@ pub enum Action {
     Start,
     Stop,
     DismissError,
+    /// Let go of the player the app is paired with (it shows a new code by itself).
+    Unpair,
     OpenLogFolder,
     ChooseModel(String),
     /// A model of its own for one engineer (`None`: none, it runs on the default again).

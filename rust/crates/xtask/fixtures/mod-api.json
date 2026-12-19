@@ -496,7 +496,8 @@
     "rename": "function",
     "set_keep_busy": "function",
     "tasks_view": "function",
-    "toggle_window": "function"
+    "toggle_window": "function",
+    "unpair": "function"
   },
   "bridge_app": {
     "PROTOCOL": "number",
@@ -512,10 +513,13 @@
     "owner_of": "function",
     "owns_app": "function",
     "pair": "function",
+    "pair_code": "function",
     "pairing_of": "function",
     "player_removed": "function",
+    "release": "function",
     "scoped": "function",
-    "unbind": "function"
+    "unbind": "function",
+    "unpair": "function"
   },
   "bridge_chat": {
     "clear": "function",

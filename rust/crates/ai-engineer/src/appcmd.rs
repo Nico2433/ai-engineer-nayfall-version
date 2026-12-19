@@ -5,7 +5,7 @@ use crate::updating;
 use async_trait::async_trait;
 use engineer_core::applog;
 use engineer_core::config::*;
-use engineer_core::game::{RconGame, protocol_mismatch};
+use engineer_core::game::{RconGame, new_pairing_code, protocol_mismatch};
 use engineer_core::instance;
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::settings::*;
@@ -19,6 +19,7 @@ use std::time::Duration;
 pub trait Pairing {
     async fn hello(&self) -> Result<Value, String>;
     async fn pair(&self, code: &str) -> Result<Value, String>;
+    async fn unpair(&self) -> Result<(), String>;
 }
 
 #[async_trait(?Send)]
@@ -28,6 +29,9 @@ impl Pairing for RconGame {
     }
     async fn pair(&self, code: &str) -> Result<Value, String> {
         RconGame::pair(self, code).await
+    }
+    async fn unpair(&self) -> Result<(), String> {
+        RconGame::unpair(self).await
     }
 }
 
@@ -64,7 +68,7 @@ impl Default for Hooks<'_> {
     }
 }
 
-pub const COMMANDS: [&str; 12] = [
+pub const COMMANDS: [&str; 13] = [
     "mod",
     "settings",
     "autostart",
@@ -74,6 +78,7 @@ pub const COMMANDS: [&str; 12] = [
     "logs",
     "activity",
     "pair",
+    "unpair",
     "stop",
     "version",
     "run",
@@ -82,6 +87,7 @@ pub const COMMANDS: [&str; 12] = [
 pub const USAGE: &str = "  ai-engineer run                      (the default: connect to Factorio, pair and play; Ctrl-C or `stop` ends it)
   ai-engineer stop                     (asks the running copy to stop)
   ai-engineer pair [--wait <seconds>]  (the pairing code to type in Factorio: /ai-pair <code>)
+  ai-engineer unpair                   (lets this app go, so it shows a new code: for when someone else paired it)
   ai-engineer settings [show]
   ai-engineer settings humor <0-3> | effort <low|medium|high>
   ai-engineer settings cheats <model> <on|off> | think <model> <on|off> | model-effort <model> <low|medium|high>
@@ -459,7 +465,7 @@ pub async fn pair_flow(
         return fail(format!("The game didn't take the pairing code: {e}"));
     }
     let say = format!(
-        "Not paired yet. In Factorio, type:   /ai-pair {code}   (an admin, like the game's host, can type just /ai-pair)"
+        "Not paired yet. In Factorio, type:   /ai-pair {code}   (the host can type just /ai-pair while alone in the game)"
     );
     if wait.is_zero() {
         return ok(say);
@@ -480,12 +486,59 @@ pub async fn pair_flow(
     ))
 }
 
-fn new_code() -> String {
-    let n = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0) as u64;
-    (100000 + (n * 7919 + std::process::id() as u64) % 900000).to_string()
+/// Lets this app's pairing go (whoever holds it), so the running app shows a new code by itself.
+pub async fn unpair_flow(game: &dyn Pairing) -> Out {
+    let hello = match game.hello().await {
+        Ok(h) => h,
+        Err(e) => return fail(format!("The game didn't answer: {e}")),
+    };
+    if let Some(m) = protocol_mismatch(&hello) {
+        return fail(m);
+    }
+    if hello["paired"] != true {
+        return ok("This app isn't paired with anyone.");
+    }
+    let owner = hello["owner"].as_str().unwrap_or("the owner").to_string();
+    match game.unpair().await {
+        Ok(()) => ok(format!(
+            "Let go of {owner}. The running app shows a new pairing code in a moment (`ai-engineer pair` also gives one)."
+        )),
+        Err(e) => fail(e),
+    }
+}
+
+/// Connects to the game's RCON as the settings say (the password is read from its credential only here).
+async fn connect_game(opts: &ConfigOptions) -> Result<RconGame, Out> {
+    let mut config = match load_config(&ConfigOptions {
+        read_only: true,
+        slots: Some(vec![Slot::Rcon]),
+        ..opts.clone()
+    }) {
+        Ok(Some(c)) => c,
+        Ok(None) => return Err(fail(format!("No settings in {}.", config_path_text(opts)))),
+        Err(e) => return Err(fail(e.to_string())),
+    };
+    if let Err(e) = ensure_usable(
+        &mut config,
+        &ConfigOptions {
+            slots: Some(vec![Slot::Rcon]),
+            ..opts.clone()
+        },
+    ) {
+        return Err(fail(e.to_string()));
+    }
+    let Some(r) = &config.rcon else {
+        return Err(fail("No RCON settings. Run --setup."));
+    };
+    let mut rcon = Rcon::new(RconOptions::new(
+        &r.host,
+        r.port as u16,
+        r.password.expose(),
+    ));
+    if let Err(e) = rcon.connect().await {
+        return Err(fail(format!("RCON: {e}")));
+    }
+    Ok(RconGame::new(rcon, &config.app_id))
 }
 
 pub async fn pair(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> Out {
@@ -498,40 +551,25 @@ pub async fn pair(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> Out
         _ => return fail("Usage: ai-engineer pair [--wait <seconds>]"),
     };
     if let Some(game) = hooks.pairing {
-        return pair_flow(game, wait, hooks.poll, &mut new_code).await;
+        return pair_flow(game, wait, hooks.poll, &mut new_pairing_code).await;
     }
-    // The RCON password is read from its credential only here.
-    let mut config = match load_config(&ConfigOptions {
-        read_only: true,
-        slots: Some(vec![Slot::Rcon]),
-        ..opts.clone()
-    }) {
-        Ok(Some(c)) => c,
-        Ok(None) => return fail(format!("No settings in {}.", config_path_text(opts))),
-        Err(e) => return fail(e.to_string()),
-    };
-    if let Err(e) = ensure_usable(
-        &mut config,
-        &ConfigOptions {
-            slots: Some(vec![Slot::Rcon]),
-            ..opts.clone()
-        },
-    ) {
-        return fail(e.to_string());
+    match connect_game(opts).await {
+        Ok(game) => pair_flow(&game, wait, hooks.poll, &mut new_pairing_code).await,
+        Err(out) => out,
     }
-    let Some(r) = &config.rcon else {
-        return fail("No RCON settings. Run --setup.");
-    };
-    let mut rcon = Rcon::new(RconOptions::new(
-        &r.host,
-        r.port as u16,
-        r.password.expose(),
-    ));
-    if let Err(e) = rcon.connect().await {
-        return fail(format!("RCON: {e}"));
+}
+
+pub async fn unpair(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> Out {
+    if !args.is_empty() {
+        return fail("Usage: ai-engineer unpair");
     }
-    let game = RconGame::new(rcon, &config.app_id);
-    pair_flow(&game, wait, hooks.poll, &mut new_code).await
+    if let Some(game) = hooks.pairing {
+        return unpair_flow(game).await;
+    }
+    match connect_game(opts).await {
+        Ok(game) => unpair_flow(&game).await,
+        Err(out) => out,
+    }
 }
 
 use engineer_core::credentials::Slot;
