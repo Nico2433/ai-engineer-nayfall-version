@@ -218,6 +218,8 @@ end
 
 -- A line of memory's index for the remembered ship.
 memory.ship_text = function(rec, entry)
+  -- (A dead engineer has no body to read its force from: its index says the name only until it is back.)
+  if not (rec.entity and rec.entity.valid) then return entry.name end
   for _, p in ipairs(M.platforms(rec.entity.force)) do
     if p.index == entry.index then return entry.name .. " (" .. M.where(p) .. ")" end
   end

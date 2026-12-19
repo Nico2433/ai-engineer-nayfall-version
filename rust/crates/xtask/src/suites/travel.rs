@@ -77,30 +77,24 @@ async fn events(server: &Server, kind: &str) -> R<Vec<Value>> {
     Ok(v["list"].as_array().cloned().unwrap_or_default())
 }
 
-async fn job_ends(server: &Server, what: &str, before: usize) -> R<Value> {
+/// A job's ends since `before` (`count_ends` earlier): the new `job_done` and `job_failed` events.
+async fn job_ends(server: &Server, what: &str, before: (usize, usize)) -> R<Value> {
     server
         .until(what, 400.0, async || {
-            let (done, failed) = (
-                events(server, "job_done").await?,
-                events(server, "job_failed").await?,
-            );
-            if failed.len() + done.len() > before {
-                return Ok(Some(if done.len() + failed.len() > before {
-                    (done.len(), failed.len())
-                } else {
-                    (0, 0)
-                }));
-            }
-            Ok(None)
+            let (d, f) = count_ends(server).await?;
+            Ok((d + f > before.0 + before.1).then_some(()))
         })
         .await?;
     let done = events(server, "job_done").await?;
     let failed = events(server, "job_failed").await?;
-    Ok(json!({"done": done, "failed": failed}))
+    Ok(json!({"done": done[before.0..].to_vec(), "failed": failed[before.1..].to_vec()}))
 }
 
-async fn count_ends(server: &Server) -> R<usize> {
-    Ok(events(server, "job_done").await?.len() + events(server, "job_failed").await?.len())
+async fn count_ends(server: &Server) -> R<(usize, usize)> {
+    Ok((
+        events(server, "job_done").await?.len(),
+        events(server, "job_failed").await?.len(),
+    ))
 }
 
 async fn state(server: &Server) -> R<Value> {
@@ -175,6 +169,8 @@ async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
         "set up: {before}"
     );
 
+    // Its build-order state belongs to the planet: a home here (the surface it leaves keeps it, the platform starts with none).
+    m(server, &format!("{REC}.auto = {{home = {{x = 11, y = 22}}, fails = {{}}, skip = {{}}, skipped = {{}}}} rcon.print('{{}}')")).await?;
     // Nothing remembered: it asks, listing the ships; it never picks one itself.
     let ask = refused(
         server,
@@ -368,6 +364,12 @@ async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
                 && t.contains("on nauvis")),
         "the memory index puts what is on nauvis apart and names the ship: {text}"
     );
+    let homes = m(server, &format!("local r = {REC} rcon.print(helpers.table_to_json({{here = r.auto and r.auto.home, kept = r.auto_by_surface and r.auto_by_surface.nauvis and r.auto_by_surface.nauvis.home}}))")).await?;
+    check!(
+        T,
+        homes["here"].is_null() && homes["kept"]["x"] == json!(11),
+        "nauvis' home is kept apart, the platform has none of its own yet: {homes}"
+    );
     let aboard_paused = m(server, &format!("rcon.print(helpers.table_to_json({{a = mod('where').aboard({REC}), s = {REC}.auto == nil or next({REC}.auto) == nil or true}}))")).await?;
     check_eq!(
         T,
@@ -389,21 +391,233 @@ async fn part_two(server: &Server) -> R<()> {
             && loaded["armor"] == json!("power-armor"),
         "after the save and load it is still in the hub: {loaded}"
     );
-    // Enemies at the spawn: said before going down, and only force goes (a quiet worm in reach is risky, not deadly).
+    let homes = m(server, &format!("local r = {REC} rcon.print(helpers.table_to_json({{kept = r.auto_by_surface and r.auto_by_surface.nauvis and r.auto_by_surface.nauvis.home}}))")).await?;
+    check_eq!(
+        T,
+        homes["kept"]["y"].clone(),
+        json!(22),
+        "and nauvis' home came through the save"
+    );
+
+    // An enemy at the spawn: said before dropping, and the job stays up in the hub; only `force` goes (and never a deadly place).
     server
-        .lua("local s=game.surfaces[1] local p=s.find_non_colliding_position('medium-worm-turret',{20,20},20,1) local w=s.create_entity{name='medium-worm-turret',position=p,force='enemy'} w.disabled_by_script=true rcon.print(w.valid)")
+        .lua("local s=game.surfaces[1] local p=s.find_non_colliding_position('medium-worm-turret',{14,14},20,1) local w=s.create_entity{name='medium-worm-turret',position=p,force='enemy'} w.disabled_by_script=true rcon.print(w.valid)")
         .await?;
-    let said = tool(server, "travel", json!({"to": "nauvis"})).await?;
-    println!("danger: {:?}", said.2);
-    // (Started: the danger is read when it comes to drop.)
+    let n = count_ends(server).await?;
+    tool_ok(server, "travel", json!({"to": "nauvis"})).await?;
+    let ends = job_ends(server, "the danger answer", n).await?;
+    let reason = ends["failed"]
+        .as_array()
+        .and_then(|f| f.last())
+        .and_then(|f| f["reason"].as_str())
+        .unwrap_or("")
+        .to_string();
+    println!("danger: {reason}");
     check!(
         T,
-        said.0,
-        "travel to a planet from the hub starts: {}",
-        said.2
+        reason.contains("Not going down"),
+        "it says where it would land is dangerous and doesn't go: {reason}"
     );
-    let before = count_ends(server).await?;
-    let ends = job_ends(server, "the danger answer", before - 0).await.ok();
-    let _ = ends;
+    let still = state(server).await?;
+    check!(
+        T,
+        still["hub"] == json!(true)
+            && still["surface"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("platform")),
+        "still in the hub: {still}"
+    );
+    if reason.contains("risky") {
+        let n = count_ends(server).await?;
+        tool_ok(server, "travel", json!({"to": "nauvis", "force": true})).await?;
+        server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end rcon.print(1)").await?;
+        let _ = n;
+    } else {
+        // (A deadly place is never gone to, force or not.)
+        let n = count_ends(server).await?;
+        tool_ok(server, "travel", json!({"to": "nauvis", "force": true})).await?;
+        let ends = job_ends(server, "the forced answer", n).await?;
+        let again = ends["failed"]
+            .as_array()
+            .and_then(|f| f.last())
+            .and_then(|f| f["reason"].as_str())
+            .unwrap_or("")
+            .to_string();
+        check!(
+            T,
+            again.contains("deadly"),
+            "deadly stays refused with force: {again}"
+        );
+        server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end rcon.print(1)").await?;
+    }
+    // Busy hatches: every free hatch of the hub holds a pod; it waits in the hub for one, and goes when one frees.
+    let busy = server
+        .lua("local hub for _,p in pairs(game.forces.player.platforms) do hub=p.hub end storage.busy={} while true do local q=hub.create_cargo_pod() if not q then break end storage.busy[#storage.busy+1]=q end rcon.print(#storage.busy)")
+        .await?;
+    check!(
+        T,
+        busy.trim().parse::<i32>().unwrap_or(0) > 0,
+        "hatches taken: {busy}"
+    );
+    let n = count_ends(server).await?;
+    tool_ok(server, "travel", json!({"to": "nauvis"})).await?;
+    server
+        .until("it waits for a hatch", 60.0, async || {
+            let v = m(server, &format!("rcon.print(helpers.table_to_json({{w = {REC}.job and {REC}.job.hatch ~= nil}}))")).await?;
+            Ok((v["w"] == json!(true)).then_some(()))
+        })
+        .await?;
+    check_eq!(
+        T,
+        count_ends(server).await?,
+        n,
+        "it neither failed nor left while the hatches were busy"
+    );
+    check_eq!(
+        T,
+        state(server).await?["hub"].clone(),
+        json!(true),
+        "and it is still in the hub"
+    );
+    server
+        .lua("for _,q in ipairs(storage.busy) do if q.valid then q.destroy() end end rcon.print(1)")
+        .await?;
+    let ends = job_ends(server, "the trip down to the spawn", n).await?;
+    check_eq!(
+        T,
+        ends["failed"].as_array().map(Vec::len),
+        Some(0),
+        "the trip down didn't fail: {ends}"
+    );
+    let down = ends["done"]
+        .as_array()
+        .and_then(|d| d.last())
+        .cloned()
+        .unwrap_or_default();
+    println!("trip down: {down}");
+    check!(
+        T,
+        down["result"]["arrived_on"] == json!("nauvis")
+            && down["result"]["at"] == json!("the spawn"),
+        "down at the spawn (no cargo landing pad): {down}"
+    );
+    check!(
+        T,
+        down["result"]["ship_cargo"]
+            .as_str()
+            .is_some_and(|t| t.contains("nothing down")),
+        "the ship's cargo is left out and it says so: {down}"
+    );
+    let landed = state(server).await?;
+    let spawn = server.lua("local p=game.forces.player.get_spawn_position(game.surfaces[1]) rcon.print(p.x..' '..p.y)").await?;
+    let sp: Vec<f64> = spawn
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    let far = ((landed["x"].as_f64().unwrap_or(0.0) - sp[0]).powi(2)
+        + (landed["y"].as_f64().unwrap_or(0.0) - sp[1]).powi(2))
+    .sqrt();
+    check!(
+        T,
+        landed["surface"] == json!("nauvis")
+            && landed["hub"] == json!(false)
+            && landed["stage"].is_null()
+            && far < 40.0,
+        "on nauvis near its spawn ({far} tiles): {landed}"
+    );
+    check!(
+        T,
+        landed["main_empty"] == json!(true)
+            && landed["ammo_empty"] == json!(true)
+            && landed["armor"] == json!("power-armor")
+            && landed["grid"] == json!(1)
+            && landed["guns"] == json!(1),
+        "it arrives with its armor, grid and gun only: the starting kit is not given again and the pack stays empty: {landed}"
+    );
+    let home = m(server, &format!("local r = {REC} rcon.print(helpers.table_to_json({{home = r.auto and r.auto.home, platform = r.auto_by_surface and r.auto_by_surface['platform-1'] ~= nil}}))")).await?;
+    check!(
+        T,
+        home["home"]["x"] == json!(11),
+        "nauvis' own home is back: {home}"
+    );
+
+    // Up again and down to a cargo landing pad.
+    silo_ready(server).await?;
+    let n = count_ends(server).await?;
+    tool_ok(server, "travel", json!({"to": "Probe Ship"})).await?;
+    let ends = job_ends(server, "the second trip up", n).await?;
+    check_eq!(
+        T,
+        ends["failed"].as_array().map(Vec::len),
+        Some(0),
+        "the second trip up: {ends}"
+    );
+    server.lua("game.surfaces[1].create_entity{name='cargo-landing-pad',position={-30,30},force='player'} rcon.print(1)").await?;
+    let n = count_ends(server).await?;
+    tool_ok(server, "travel", json!({"to": "nauvis"})).await?;
+    let ends = job_ends(server, "the trip down to the pad", n).await?;
+    let down = ends["done"]
+        .as_array()
+        .and_then(|d| d.last())
+        .cloned()
+        .unwrap_or_default();
+    check!(
+        T,
+        down["result"]["at"] == json!("the cargo landing pad"),
+        "down at the cargo landing pad: {ends}"
+    );
+    let pad = state(server).await?;
+    let near = ((pad["x"].as_f64().unwrap_or(0.0) + 30.0).powi(2)
+        + (pad["y"].as_f64().unwrap_or(0.0) - 30.0).powi(2))
+    .sqrt();
+    check!(
+        T,
+        pad["surface"] == json!("nauvis") && near < 14.0,
+        "beside the pad ({near} tiles): {pad}"
+    );
+
+    // The ship deleted with it aboard: a death, said as it is, and it comes back where it left.
+    silo_ready(server).await?;
+    let n = count_ends(server).await?;
+    tool_ok(server, "travel", json!({"to": "Probe Ship"})).await?;
+    job_ends(server, "the third trip up", n).await?;
+    check_eq!(
+        T,
+        state(server).await?["hub"].clone(),
+        json!(true),
+        "aboard again"
+    );
+    server
+        .lua("for _,p in pairs(game.forces.player.platforms) do p.destroy(0) end rcon.print(1)")
+        .await?;
+    server
+        .until("the loss to be told", 120.0, async || {
+            Ok((!events(server, "engineer_died").await?.is_empty()).then_some(()))
+        })
+        .await?;
+    let died = events(server, "engineer_died").await?;
+    let last = died.last().cloned().unwrap_or_default();
+    check!(
+        T,
+        last["cause"]
+            .as_str()
+            .is_some_and(|c| c.contains("Probe Ship") && c.contains("aboard"))
+            && last["note"]
+                .as_str()
+                .is_some_and(|n| n.contains("lost with the platform")),
+        "a truthful death: {last}"
+    );
+    let back = m(
+        server,
+        &format!("local r = {REC} local gone = not r.entity.valid mod('engineer').respawn({{force = game.forces.player, color = {{1, 1, 1}}, surface = game.surfaces[1]}}, r) rcon.print(helpers.table_to_json({{n = gone and 1 or 0, valid = r.entity.valid, surface = r.entity.surface.name, travel = r.travel ~= nil}}))"),
+    )
+    .await?;
+    check!(
+        T,
+        back["n"] == json!(1)
+            && back["surface"] == json!("nauvis")
+            && back["travel"] == json!(false),
+        "it comes back on nauvis, where it left from: {back}"
+    );
     Ok(())
 }
