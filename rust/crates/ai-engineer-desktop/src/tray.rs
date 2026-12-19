@@ -17,7 +17,25 @@ pub struct Shared {
     pub ctx: std::sync::Mutex<Option<egui::Context>>,
 }
 
+/// What a click on the tray asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cmd {
+    Show,
+    Toggle,
+    Quit,
+}
+
 impl Shared {
+    /// Records a tray click: the window (or the hidden loop in main.rs) reads the flags.
+    pub fn command(&self, cmd: Cmd) {
+        let flag = match cmd {
+            Cmd::Show => &self.show,
+            Cmd::Toggle => &self.toggle,
+            Cmd::Quit => &self.quit,
+        };
+        flag.store(true, Ordering::SeqCst);
+    }
+
     #[cfg(target_os = "linux")]
     pub fn repaint(&self) {
         if let Some(c) = &*self.ctx.lock().unwrap() {
@@ -68,11 +86,21 @@ pub fn start(shared: Arc<Shared>, ctx: &egui::Context) -> Option<Tray> {
 }
 
 impl Tray {
-    /// Windows: the menu's clicks arrive on a channel the window polls.
+    /// Windows: the menu's clicks arrive on channels this reads (from the window's frames, or from `idle` while the window is closed).
     pub fn poll(&self) {
         #[cfg(windows)]
         self.win.poll();
     }
+}
+
+/// Waits up to `d` while no window exists. On Windows the tray icon's window lives on this thread and only gets its clicks when
+/// its messages are dispatched (a hidden window gets no redraws, so its frames never run: that was Quit, Show and Start/Stop
+/// doing nothing); elsewhere the tray has threads of its own.
+pub fn idle(d: std::time::Duration) {
+    #[cfg(windows)]
+    windows_tray::pump(d);
+    #[cfg(not(windows))]
+    std::thread::sleep(d);
 }
 
 #[cfg(target_os = "linux")]
@@ -152,7 +180,7 @@ mod linux {
 mod windows_tray {
     use super::*;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-    use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+    use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
     pub struct WindowsTray {
         _icon: TrayIcon,
@@ -201,13 +229,70 @@ mod windows_tray {
                 });
             while let Ok(e) = MenuEvent::receiver().try_recv() {
                 if e.id == *self.show.id() {
-                    self.shared.show.store(true, Ordering::SeqCst);
+                    self.shared.command(Cmd::Show);
                 } else if e.id == *self.toggle.id() {
-                    self.shared.toggle.store(true, Ordering::SeqCst);
+                    self.shared.command(Cmd::Toggle);
                 } else if e.id == *self.quit.id() {
-                    self.shared.quit.store(true, Ordering::SeqCst);
+                    self.shared.command(Cmd::Quit);
                 }
             }
+            // (Every mouse move over the icon is an event too: read them all so none pile up; a double click shows the window.)
+            while let Ok(e) = TrayIconEvent::receiver().try_recv() {
+                if let TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } = e
+                {
+                    self.shared.command(Cmd::Show);
+                }
+            }
+        }
+    }
+
+    /// Dispatches this thread's window messages (the tray icon's) for up to `d`.
+    pub fn pump(d: std::time::Duration) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+            TranslateMessage,
+        };
+        let end = std::time::Instant::now() + d;
+        loop {
+            let left = end.saturating_duration_since(std::time::Instant::now());
+            // SAFETY: plain Win32 calls on this thread's own queue, with a zeroed MSG PeekMessageW fills in.
+            unsafe {
+                MsgWaitForMultipleObjects(None, false, left.as_millis() as u32, QS_ALLINPUT);
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            if left.is_zero() || std::time::Instant::now() >= end {
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_tray_command_sets_only_its_own_flag() {
+        for (cmd, want) in [
+            (Cmd::Show, (true, false, false)),
+            (Cmd::Toggle, (false, true, false)),
+            (Cmd::Quit, (false, false, true)),
+        ] {
+            let s = Shared::default();
+            s.command(cmd);
+            let got = (
+                s.show.load(Ordering::SeqCst),
+                s.toggle.load(Ordering::SeqCst),
+                s.quit.load(Ordering::SeqCst),
+            );
+            assert_eq!(got, want, "{cmd:?}");
         }
     }
 }
