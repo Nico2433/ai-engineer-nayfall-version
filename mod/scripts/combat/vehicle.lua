@@ -375,6 +375,8 @@ function M.orbit(rec, m, v, center, radius, away)
     end
     -- (With nothing burning the score is what ranks them: the best one that isn't blocked is the first of them in that order, so
     -- the others' boxes aren't searched. Fires only ever take from a score, so then every one is judged.)
+    -- (Not `and not m.avoid`: judging every heading by the zones as well was tried in 0.2.80 and the tank then never finished a wide group:
+    -- docs/roadmap.md, the tank item.)
     local lazy = #fires == 0
     if lazy then table.sort(cands, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.i < b.i end) end
     for _, c in ipairs(cands) do
