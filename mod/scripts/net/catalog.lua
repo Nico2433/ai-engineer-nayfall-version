@@ -290,6 +290,20 @@ M.list = {
       id = int(1, 1000000),
     }),
   },
+  {
+    name = "blueprint",
+    short_description = "Build from a blueprint: one you hold or were given, one in a chest you may use, or one in the game's blueprint library (books too). action list (default): what there is, numbered, with size, contents and where it is. action build: name (or pick, its number), x, y or place (else your owner's ping, else where you stand), direction 0-3 (north, east, south, west). Ghosts are placed like a player pastes, then built for you with the materials fetched; says what blocks it and what is missing. Not planners.",
+    description = "Build from a blueprint, the way a player pastes one. Blueprints come from what you hold (or were handed or picked up), the chests you may use, the game's shared blueprint library and your owner's library (or those of players allowed to use you); books are read into. action list (default): every blueprint there is, numbered (n), with its name, size, entity count, short contents and where it is; use it when asked what blueprints you have or can use. action build: name (a blueprint's label, or part of it; or a book's, for the blueprints in it) or pick (its number n from list), the place x, y (or place: a remembered place; without any, your owner's latest ping, else where you stand) and direction (0 north, 1 east, 2 south, 3 west: the blueprint turned that way). If several match it answers with the candidates: call again with pick. It first places the blueprint's ghosts (or says what is in the way, such as water or a building, and places nothing), then builds exactly those ghosts like build_ghosts: it fetches the materials from your inventory and the chests you may use, crafts or gathers the rest, and says up front what is missing (missing_materials) and what can't be had here (cannot_be_had); the job_done lists what was built and skipped and why. What a ghost keeps (recipe, settings, tiles) comes with it; modules and fuel it asks for are not delivered. Upgrade and deconstruction planners are not supported. Building runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    input_schema = object({
+      action = {type = "string", enum = {"list", "build"}},
+      name = item_name(),
+      pick = int(1, 1000, "The n of an entry of list"),
+      x = coordinate(),
+      y = coordinate(),
+      place = item_name(),
+      direction = int(0, 3, "0 north, 1 east, 2 south, 3 west"),
+    }),
+  },
   -- Cheats: offered only to a local model whose owner allowed them. The relay refuses them unless the latest
   -- request came from the owner; tools.lua refuses them unless the app turned cheats on.
   {
