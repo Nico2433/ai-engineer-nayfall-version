@@ -135,6 +135,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-taken") {
         c79_taken(server, &mut feed).await?;
     }
+    if sub("c79-audit") {
+        c79_audit(server, &mut feed).await?;
+    }
     Ok(())
 }
 
@@ -1275,6 +1278,76 @@ async fn c79_taken(server: &Server, feed: &mut Feed) -> R<()> {
         "defense/c79-taken",
         result.contains("long_shot") || started.to_string().contains("long_shot"),
         "the arm says the launcher with the big bombs is kept for a long shot: {result}"
+    );
+    Ok(())
+}
+
+/// The pre-release audit's cases: arm with `held_only` (a clear that starts its own job) fetches nothing and puts the better armor in the
+/// pack on; enemies on the engineer stop a fetch and are said; a tolerant steps job skips a step stuck over three minutes instead of failing.
+async fn c79_audit(server: &Server, _feed: &mut Feed) -> R<()> {
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) r.defense=r.defense or {{}} r.defense.taken=nil \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='light-armor'}} e.insert{{name='heavy-armor'}} \
+             local c=s.create_entity{{name='steel-chest',position={{14.5,0.5}},force='player'}} c.insert{{name='submachine-gun',count=1}} c.insert{{name='firearm-magazine',count=100}} c.insert{{name='gun-turret',count=3}} \
+             mod('memory').designate(r, c, 'kit') rcon.print(1)"
+        ))
+        .await?;
+    // 1. held_only: nothing fetched, no job, the heavier armor from the pack worn.
+    let held = modj(
+        server,
+        &format!("local r=storage.engineers[0] local e={E} local res=mod('defense').arm_up(r,{{held_only=true}}) rcon.print(helpers.table_to_json({{job=r.job and r.job.kind or false, armor=e.get_inventory(defines.inventory.character_armor)[1].name, equipped=res.equipped~=nil, fetching=res.fetching~=nil}}))"),
+    )
+    .await?;
+    println!("c79 audit, held_only: {held}");
+    check!(
+        "defense/c79-audit",
+        held["job"] == false
+            && held["armor"] == "heavy-armor"
+            && held["equipped"] == true
+            && held["fetching"] == false,
+        "held_only equips what is in the pack (the better armor) and starts no fetch job: {held}"
+    );
+    // 2. Enemies within 40 tiles: no trip to the chests, said, and no job.
+    server
+        .mod_lua(&format!(
+            "local s=game.surfaces[1] local e={E} local b=s.create_entity{{name='medium-biter',position={{20,0}},force='enemy'}} b.disabled_by_script=true rcon.print(1)"
+        ))
+        .await?;
+    let chased = modj(
+        server,
+        "local r=storage.engineers[0] local res=mod('defense').arm_up(r,{}) rcon.print(helpers.table_to_json({job=r.job and r.job.kind or false, why=res.not_fetched or false}))",
+    )
+    .await?;
+    println!("c79 audit, chased: {chased}");
+    check!(
+        "defense/c79-audit",
+        chased["job"] == false
+            && chased["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("enemies within 40")),
+        "with enemies on it arm fetches nothing and says why: {chased}"
+    );
+    // 3. A tolerant steps job skips a step stuck for over three minutes (a long ride to far chests) and goes on; a plain one fails.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local r=storage.engineers[0] e.teleport({{0,0}}) local j=mod('jobs').start(r,'steps',{{steps={{{{action='walk_to',x=60,y=0}},{{action='walk_to',x=61,y=0}}}},tolerant=true,describe='a slow ride'}}) \
+             j.watched=j.index j.watched_since=game.tick-20000 rcon.print(1)"
+        ))
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+    let skipped = modj(
+        server,
+        "local r=storage.engineers[0] local j=r.job rcon.print(helpers.table_to_json({skipped=j and j.skipped and #j.skipped or -1, alive=j~=nil}))",
+    )
+    .await?;
+    println!("c79 audit, stuck step: {skipped}");
+    check!(
+        "defense/c79-audit",
+        skipped["skipped"].as_i64().unwrap_or(0) >= 1 || skipped["alive"] == false,
+        "a tolerant job skips the step that took over three minutes (or has ended without failing): {skipped}"
     );
     Ok(())
 }

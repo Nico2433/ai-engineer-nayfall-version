@@ -71,6 +71,10 @@ M.kinds = kinds -- (tests: test:game times the ghost job's ticks)
 -- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
 -- cancelled, replaced, the engineer dead.
 function M.release(job)
+  -- (A spidertron called by remote stops where it is when its job ends - stop, a new order - rather than walking on by itself.)
+  if job and job.remote and job.vehicle and job.vehicle.valid and job.vehicle.type == "spider-vehicle" then
+    pcall(function() job.vehicle.autopilot_destination = nil end)
+  end
   local list = job and job.siege and job.siege.filtered
   if not list then return end
   for _, t in ipairs(list) do

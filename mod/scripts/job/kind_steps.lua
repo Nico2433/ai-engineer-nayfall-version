@@ -52,9 +52,16 @@ local kind_steps = {
       job.watched_since = game.tick
     elseif game.tick - job.watched_since > STEP_TICKS then
       local walk = job.current and (job.current.gather or job.current).walk
-      step_failure(job, "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
+      local why = "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. serpent.line(util.pos(walk.target))) or "") ..
-        (e.crafting_queue_size > 0 and (", " .. e.crafting_queue_size .. " crafts queued") or "") .. ")")
+        (e.crafting_queue_size > 0 and (", " .. e.crafting_queue_size .. " crafts queued") or "") .. ")"
+      if job.tolerant and job.current then
+        -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)
+        skip_step(job, job.steps[job.index], why)
+        engineer.halt(rec)
+      else
+        step_failure(job, why)
+      end
     end
     if not job.current then
       local step = job.steps[job.index + 1]
