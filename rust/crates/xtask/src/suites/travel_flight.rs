@@ -549,6 +549,59 @@ async fn body(server: &Server) -> R<()> {
         })
         .await?;
 
+    // ---- A trip replaced by another: the first one's stop goes before the new one is sent (the ship never keeps a stop nobody waits for).
+    ok_call(server, 14, "travel", json!({"to": "vulcanus", "fly": true})).await?;
+    server
+        .until("a stop for Vulcanus", 60.0, async || {
+            let r = schedule(server).await?;
+            Ok((r["records"].as_array().is_some_and(|r| {
+                r.iter()
+                    .any(|x| x[0] == json!("vulcanus") && x[1] == json!("temp"))
+            }))
+            .then_some(()))
+        })
+        .await?;
+    ok_call(server, 14, "travel", json!({"to": "gleba", "fly": true})).await?;
+    server
+        .until("the stop for Gleba instead", 60.0, async || {
+            let r = schedule(server).await?;
+            let temps: Vec<&Value> = r["records"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|x| x[1] == json!("temp"))
+                .collect();
+            Ok((temps.len() == 1 && temps[0][0] == json!("gleba")).then_some(()))
+        })
+        .await?;
+    ok_call(server, 14, "stop", json!({})).await?;
+    server
+        .until("the schedule to be the owner's again", 60.0, async || {
+            let r = schedule(server).await?;
+            Ok((r["records"]
+                .as_array()
+                .is_some_and(|r| r.iter().all(|x| x[1] != json!("temp"))))
+            .then_some(()))
+        })
+        .await?;
+    // A delivery pod coming down somewhere else on the planet doesn't hold the landing: only one near the spot does.
+    server
+        .lua("local s=game.surfaces[1] local p=s.create_entity{name='cargo-pod', position={60,60}, force='player'} rcon.print(p and p.valid)")
+        .await?;
+    ok_call(server, 14, "travel", json!({"to": "nauvis"})).await?;
+    let landed = server
+        .until("#14 to land despite the pod elsewhere", 300.0, async || {
+            Ok((me(server, 14).await?["surface"] == json!("nauvis")).then_some(()))
+        })
+        .await;
+    check!(
+        T,
+        landed.is_ok(),
+        "a pod far from the spot doesn't hold the landing"
+    );
+    server.lua("for _,p in pairs(game.surfaces[1].find_entities_filtered{type='cargo-pod'}) do p.destroy() end rcon.print(1)").await?;
+    up(server, 14).await?;
+
     // ---- Two engineers of two owners aboard asking for different places: one claim a ship.
     up(server, 15).await?;
     // (The name over its head, and its marker, are drawn for the owner's colour: a made-up owner gets a stand-in.)

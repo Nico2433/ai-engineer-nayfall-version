@@ -200,11 +200,13 @@ local RETRY = 30 -- ticks between two tries to leave the hub
 -- on that surface, or somebody of the force stands within LANDING_ROOM of the spot. It waits for them (it doesn't choose another place).
 local LANDING_ROOM = 4 -- (what has landed steps aside before the job ends; see kind_travel)
 function M.landing_blocked(surface, spot, rec)
-  if surface.count_entities_filtered{type = "cargo-pod", limit = 1} > 0 then return true end
-  -- (A pod of another engineer that has left a hub and is still in the air: it is not on this surface yet.)
+  -- A pod coming down near the spot (the base's own deliveries elsewhere on the planet don't count), and another engineer's pod that has left
+  -- its hub for about this spot and is still in the air.
+  if surface.count_entities_filtered{position = spot, radius = 3 * LANDING_ROOM, type = "cargo-pod", limit = 1} > 0 then return true end
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
-    if other ~= rec and other.travel and other.travel.stage == "pod" and other.travel.landing == surface.name then return true end
+    local t = other ~= rec and other.travel
+    if t and t.stage == "pod" and t.landing == surface.name and t.landing_spot and util.distance(t.landing_spot, spot) <= 3 * LANDING_ROOM then return true end
   end
   for _, c in ipairs(surface.find_entities_filtered{position = spot, radius = LANDING_ROOM, type = "character"}) do
     if c ~= rec.entity then return true end
@@ -291,6 +293,13 @@ function M.lost(rec)
   rec.travel = nil
   local dropped = rec.job
   rec.job, rec.crafting, rec.died_on = nil, false, t.from
+  -- (What was kept for the planet it comes back to: the build order's state and the defence's places.)
+  local keep = rec.defense_by_surface and rec.defense_by_surface[t.from]
+  if keep then
+    rec.defense = rec.defense or {}
+    for k, v in pairs(keep) do rec.defense[k] = v end
+    rec.defense_by_surface[t.from] = nil
+  end
   if dropped and dropped.describe and not dropped.auto and not dropped.quiet then
     util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The ship " .. tostring(t.name) .. " was lost with the engineer aboard: nothing it was doing is done."})
   end
@@ -324,15 +333,17 @@ function M.send(p, location, rec, recall)
   end
   local schedule = p.get_schedule()
   local records = schedule.get_records() or {}
-  local at = schedule.current
+  local at, at_station = schedule.current, records[schedule.current] and records[schedule.current].station
+  -- (A second engineer sharing the stop returns the ship to what the OWNER had it heading to, not to the first one's stop.)
+  if claim then at, at_station = claim.current, claim.current_station end
   local index = #records + 1
   local ticks = (recall and 36000 or 3600) + rec.id
   schedule.add_record{station = location, temporary = true, wait_conditions = {{type = "time", ticks = ticks}}, index = {schedule_index = index}}
   schedule.go_to_station(index)
-  claim = claim or {station = location, holders = {}}
+  claim = claim or {station = location, holders = {}, current = at, current_station = at_station}
   claim.holders[rec.id] = true
   storage.ship_claims[p.index] = claim
-  return {ship = p.index, force = p.force.name, station = location, ticks = ticks, who = rec.id, current = at, current_station = records[at] and records[at].station}
+  return {ship = p.index, force = p.force.name, station = location, ticks = ticks, who = rec.id, current = at, current_station = at_station}
 end
 
 -- Puts the schedule back: our stop leaves (if the game hasn't already taken it off), and the last one to leave sends the ship back to the stop it

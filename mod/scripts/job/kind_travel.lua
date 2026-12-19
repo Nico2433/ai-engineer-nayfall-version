@@ -186,6 +186,9 @@ local kind_travel = {
           "Give me a chest with room (memory action chest) or empty my pack; I don't drop things on the ground")
       end
     end
+    -- A new trip replacing a running one: the stop of the old one (another ship or planet) goes before the new one is sent.
+    local old = rec.travel and rec.travel.token or rec.recall_token
+    if old and (kind ~= "planet" or old.ship ~= carrier.index or old.station ~= target.name) then ship.release(rec) end
     memory.told(rec, by, "sent me to " .. target.name .. " on the ship " .. carrier.name .. (args.fly and ", flying it there" or ""))
     return job
   end,
@@ -349,6 +352,7 @@ local kind_travel = {
         surface, job.made_surface = planet.create_surface(), true
         spawn = e.force.get_spawn_position(surface)
       end
+      if not ship.landing_blocked(surface, spot, rec) then job.blocked_since = nil end
       if ship.landing_blocked(surface, spot, rec) then
         -- (Somebody stands where the pod would come down, or another pod is landing: it waits, in the hub, for half a minute.)
         job.blocked_since = job.blocked_since or game.tick
@@ -367,7 +371,7 @@ local kind_travel = {
       end
       ship.restore(t.token)
       t.token = nil
-      t.landing = surface.name
+      t.landing, t.landing_spot = surface.name, spot
       job.landing = landing and "the cargo landing pad" or "the spawn"
       job.stage = "pod_down"
       job.describe = "riding the pod down to " .. job.planet

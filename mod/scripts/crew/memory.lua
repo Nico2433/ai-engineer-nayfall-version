@@ -4,6 +4,7 @@
 -- `M.text` to the model at every turn; the `memory` tool edits it.
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
+local names = require("scripts.core.names")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
@@ -50,105 +51,40 @@ local function key_of(name)
   return (tostring(name):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", ""):gsub("^your%s+", ""))
 end
 
--- Whether a vehicle has something to run on.
-local function fuel_state(v)
-  local fuel = v.get_fuel_inventory()
-  if not fuel then return "ready" end
-  local burner = v.burner
-  return (fuel.is_empty() and not (burner and burner.remaining_burning_fuel > 0)) and "no fuel" or "fuel ok"
-end
-
--- The index the model reads every turn, or nil with nothing to remember: a short line each (the details come from
--- `memory get`), the owner's orders in full. Over the cap the oldest notes go first, then lines from the end, and it
--- says how many were left out.
-local function render(m, rec)
-  local orders, chests, vehicles, places, notes = {}, {}, {}, {}, {}
-  -- (What is on another planet is told apart, after what is here: the engineer can't use it from where it stands.)
-  local here = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil
-  local elsewhere = {}
-  for _, e in ipairs(m.entries) do
-    if e.kind == "order" then
-      orders[#orders + 1] = "- #" .. e.id .. " " .. e.text .. (e.by and (" (by " .. e.by .. ")") or "") .. (e.pending and
-        (" (replacing " .. (e.pending.label or e.pending.name) .. (e.pending.missing and (": " .. e.pending.missing) or "") .. ")") or "")
-    else
-      notes[#notes + 1] = "- #" .. e.id .. " " .. e.text
-    end
-  end
-  -- (One line a role: several chests of one role are the normal case, so they are listed together: "- kit chests: (1,2), (3,4) 'spare'".)
-  for _, role in ipairs(ROLE_ORDER) do
-    local list = {}
-    for _, c in ipairs(m.chests) do
-      if c.role == role then
-        local surface = c.entity.valid and c.entity.surface.name
-        if here and surface and surface ~= here then
-          elsewhere[#elsewhere + 1] = "- " .. role .. " chest " .. at(c) .. (c.name and (" '" .. c.name .. "'") or "") .. " on " .. surface
-        else
-          list[#list + 1] = at(c) .. (c.name and (" '" .. c.name .. "'") or "")
-        end
-      end
-    end
-    if #list > 0 then chests[#chests + 1] = "- " .. role .. " chest" .. (#list > 1 and "s" or "") .. ": " .. table.concat(list, ", ") end
-  end
-  for _, v in ipairs(m.vehicles) do
-    local surface = v.entity.valid and v.entity.surface.name
-    if here and surface and surface ~= here then
-      elsewhere[#elsewhere + 1] = "- " .. (v.label or "last driven") .. ": " .. v.entity_name .. " on " .. surface
-    else
-      vehicles[#vehicles + 1] = "- " .. (v.label or "last driven") .. ": " .. v.entity_name .. " (" .. fuel_state(v.entity) .. ")"
-    end
-  end
-  if #m.places > 0 then
-    local names = {}
-    for _, p in ipairs(m.places) do
-      if here and p.surface ~= here then
-        elsewhere[#elsewhere + 1] = "- place " .. p.name .. " on " .. tostring(p.surface)
-      else
-        names[#names + 1] = p.name .. (p.gone and " (gone: ask your owner)" or "")
-      end
-    end
-    if #names > 0 then places[1] = "- places: " .. table.concat(names, ", ") end
-  end
-  -- The ship it travels on (phase 2 of travel): where it is now.
-  if m.ship and M.ship_text and rec then vehicles[#vehicles + 1] = "- ship: " .. M.ship_text(rec, m.ship) end
-  local left = 0
-  local function build()
-    local lines = {}
-    local guests = false
-    for _, e in ipairs(m.entries) do if e.kind == "order" and e.by then guests = true end end
-    for _, section in ipairs({{guests and "Standing orders (follow them; the owner's win if two contradict):" or "Standing orders (follow them):", orders}, {"Yours (details: memory get <name>):", chests, vehicles, places},
-        {"On another planet or platform (not reachable from here):", elsewhere}, {"Your notes:", notes}}) do
-      local head = false
-      for k = 2, #section do
-        for _, line in ipairs(section[k]) do
-          if not head then lines[#lines + 1], head = section[1], true end
-          lines[#lines + 1] = line
-        end
-      end
-    end
-    local size = 0
-    for _, line in ipairs(lines) do size = size + #line + 1 end
-    return lines, size
-  end
-  local lines, size = build()
-  while size > MAX_BLOCK and #notes > 0 do
-    table.remove(notes, 1)
-    left = left + 1
-    lines, size = build()
-  end
-  while size > MAX_BLOCK do
-    size = size - #table.remove(lines) - 1
-    left = left + 1
-  end
-  if left > 0 then lines[#lines + 1] = "(" .. left .. " left out: memory action list)" end
-  if #lines == 0 then return nil end
-  return table.concat(lines, "\n")
-end
+local memory_text = require("scripts.crew.memory_text")
+local function render(m, rec) return memory_text.render(m, rec, {ship_text = M.ship_text, followed = M.followed, role_order = ROLE_ORDER, max_block = MAX_BLOCK}) end
 
 local function changed(rec) local m = store(rec); m.text = render(m, rec) end
 -- The cached text again (the engineer changed surface: what is "here" changed).
 function M.changed_text(rec) if rec.memory then changed(rec) end end
 
-local function add_entry(rec, kind, text, key)
+-- A guest's order is followed while they may still talk to the engineer: taken away, it is hidden (not deleted: it comes back with the permission).
+function M.followed(rec, e)
+  if not e.by then return true end
+  local p = e.by_index and util.find_player(e.by_index)
+  return p ~= nil and util.may_use(rec, p)
+end
+
+-- The orders of guests that count now (the cheats are refused while one stands), each {id, by}.
+function M.guest_orders(rec)
+  local out = {}
+  for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
+    if e.kind == "order" and e.by and M.followed(rec, e) then out[#out + 1] = {id = e.id, by = e.by, text = e.text} end
+  end
+  return out
+end
+
+-- The text is written again when who may talk to it changed (roster.assign/unassign, the access settings).
+function M.refresh_all()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec and rec.memory then changed(rec) end
+  end
+end
+
+local GUEST_ORDERS = 3 -- how many orders one engineer takes from guests in all: the owner's room stays theirs
+
+local function add_entry(rec, kind, text, key, by)
   local m = store(rec)
   -- (A newer note about the same thing replaces the older one.)
   if kind == "note" then
@@ -157,18 +93,33 @@ local function add_entry(rec, kind, text, key)
       if e.kind == kind and (e.text == text or (key and e.key == key)) then table.remove(m.entries, i) end
     end
   end
-  local n, oldest = 0, nil
+  local n, oldest, from_guests = 0, nil, 0
   for i, e in ipairs(m.entries) do
     if e.kind == kind then
       if e.text == text then return e end
       n, oldest = n + 1, oldest or i
+      if e.by then from_guests = from_guests + 1 end
     end
   end
+  if by and kind == "order" and from_guests >= GUEST_ORDERS then
+    util.fail("I already follow " .. from_guests .. " orders from guests: one of them has to be forgotten first (the owner decides)")
+  end
   if n >= MAX[kind] then
-    if kind == "order" then util.fail("You already remember " .. n .. " orders: ask your owner which one to forget") end
-    table.remove(m.entries, oldest)
+    if kind == "order" then
+      -- (The owner's order takes a guest's place when it is full of them; otherwise it is asked which to forget.)
+      local guest
+      for i, e in ipairs(m.entries) do if e.kind == "order" and e.by then guest = i break end end
+      if by or not guest then util.fail("You already remember " .. n .. " orders: ask your owner which one to forget") end
+      table.remove(m.entries, guest)
+    else
+      table.remove(m.entries, oldest)
+    end
   end
   local e = {id = new_id(m), kind = kind, text = text, key = key, tick = game.tick}
+  if by then
+    local p = util.find_player(by)
+    e.by, e.by_index = by, p and p.index or nil
+  end
   m.entries[#m.entries + 1] = e
   changed(rec)
   return e
@@ -632,6 +583,8 @@ end
 -- An order of the owner's or a note of the engineer's. A note about `subject` (or the spot its text names)
 -- replaces the earlier one about it.
 function M.add(rec, kind, text, subject, replace, by)
+  -- (A guest's words go to the model and to the owner's chat: no brackets or rich text in them.)
+  if by then text = names.clean(text, true) end
   text = clip(text, MAX_TEXT)
   if text == "" then util.fail(kind .. " needs text") end
   local key
@@ -644,8 +597,7 @@ function M.add(rec, kind, text, subject, replace, by)
     vehicle = M.vehicle(rec, subject)
     if not vehicle then util.fail("Remember the vehicle first (memory action vehicle), then give the order with its name") end
   end
-  local e = add_entry(rec, kind, text, key)
-  e.by = by
+  local e = add_entry(rec, kind, text, key, by)
   if vehicle then
     e.vehicle, e.replace = vehicle.id, replace
     changed(rec)
@@ -739,7 +691,7 @@ function M.list(rec)
   end
   for _, e in ipairs(m.entries) do
     local to = e.kind == "order" and out.orders or out.notes
-    to[#to + 1] = {id = e.id, text = e.text, by = e.by}
+    to[#to + 1] = {id = e.id, text = e.text, by = e.by, not_followed = (e.by and not M.followed(rec, e)) and "its author may not talk to me now: I don't follow it" or nil}
   end
   out.ship = m.ship and m.ship.name or nil
   out.ship_by = m.ship and m.ship.by or nil

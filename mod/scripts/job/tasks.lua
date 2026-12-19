@@ -77,6 +77,11 @@ function M.add(id, tool, args, title, by)
   -- (Coordinates of the planet it stands on now: the task is held, not run, while the engineer is on another.)
   local rec = storage.engineers[id]
   t.surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil
+  -- (Who asked: a trip or a memory call made when it runs is theirs, whoever has spoken since.)
+  if rec then
+    local p, state = util.asking(rec)
+    t.asker = state == "guest" and p.index or (state == "lapsed" and -1 or nil)
+  end
   q.next_id = q.next_id + 1
   q.list[#q.list + 1] = t
   M.changed(id)
@@ -144,7 +149,9 @@ function M.tick()
       for _, t in ipairs(q.list) do
         if t.status == "queued" and (not t.surface or t.surface == e.surface.name) then
           local before = rec.job
+          rec.task_asker = {index = t.asker}
           local ok, err = pcall(M.run_tool, eid, t.tool, t.args)
+          rec.task_asker = nil
           if ok and rec.job and rec.job ~= before then
             t.status = "running"
             rec.job.task = t.id
