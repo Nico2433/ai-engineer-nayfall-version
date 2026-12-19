@@ -18,12 +18,19 @@ local M = {}
 
 local MAX_MESSAGE = 2000
 
+-- Who spoke last, for follow_me and come_to_me with no name (jobs_policy.asker): a guest, until the owner speaks or 3 minutes pass.
+function M.note_speaker(id, speaker)
+  local rec = storage.engineers[id]
+  if rec then rec.speaker = (speaker and speaker.index ~= rec.owner) and {index = speaker.index, tick = game.tick} or nil end
+end
+
 -- Messages for engineer `id`'s app, kept in the same sequence as events.
 -- (Its [gps] links as plain (x,y) and the speaker's recent map pings appended, marks.lua; then its own links
 -- are kept as pings, for this engineer only: the message was sent to it, not to the game.) Without a `speaker`
 -- the engineer's owner is speaking (the test stand-in).
 function M.push_message(id, text, speaker)
   local rec = storage.engineers[id]
+  M.note_speaker(id, speaker)
   util.emit(id, "message", {text = marks.annotate(id, speaker and speaker.index or (rec and rec.owner), text,
     speaker and speaker.surface and speaker.surface.name)})
   if speaker then marks.record(speaker, text, id) end
@@ -151,6 +158,7 @@ function M.player_says(player, text, target)
     gui.said(id, player, text)
     echo(player, id, text)
     if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", {"ai-engineer-chat.got-it", text}}) end
+    M.note_speaker(id, player)
     util.emit(id, "message", {text = marks.annotate(id, player.index, text, player.surface.name), from = player.name})
     marks.record(player, text, id)
     return nil

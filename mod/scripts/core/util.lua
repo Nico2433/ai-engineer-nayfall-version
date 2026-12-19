@@ -50,6 +50,8 @@ M.default_model = access.default_model
 M.owns_app = access.owns_app
 M.owned_selected = access.owned_selected
 M.find_player = access.find_player
+M.find_engineer = access.find_engineer
+M.people_text = access.people_text
 
 M.suggest = names.suggest
 M.natural_name = names.natural_name

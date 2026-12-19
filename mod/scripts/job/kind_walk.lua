@@ -1,11 +1,10 @@
 -- Job part, job kinds walk, follow and come.
 local util = require("scripts.core.util")
-local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach, check_safe, walk_radius = jobs_walking.approach, jobs_walking.check_safe, jobs_walking.walk_radius
 local jobs_policy = require("scripts.job.jobs_policy")
-local player_arg, receiver = jobs_policy.player_arg, jobs_policy.receiver
+local person, person_arg, engineer_key = jobs_policy.person, jobs_policy.person_arg, jobs_policy.engineer_key
 
 local P = {}
 
@@ -30,43 +29,92 @@ local kind_walk = {
   end,
 }
 
+-- Following: it settles FOLLOW_GAP tiles from the target on the side it came from (within FOLLOW_SLACK), asks for a new path only once the
+-- target is more than FOLLOW_MOVED from where it was heading, and says once, after FOLLOW_TELL ticks, that the target is out of reach (dead
+-- and waiting to respawn, offline, on another surface); it gives up after FOLLOW_GIVE_UP.
+local FOLLOW_GAP, FOLLOW_SLACK, FOLLOW_MOVED = 2.5, 1.5, 4
+local FOLLOW_TELL, FOLLOW_GIVE_UP = 600, 36000
+
+-- Whether following `key` ends up at `rec`: an engineer following an engineer that follows it (any chain) would only go round in circles.
+local function loops(rec, key)
+  local seen, id = {[rec.id] = true}, engineer_key(key)
+  while id do
+    if seen[id] then return true end
+    seen[id] = true
+    local job = (storage.engineers[id] or {}).job
+    id = job and job.kind == "follow" and engineer_key(job.player) or nil
+  end
+  return false
+end
+
+-- Where to stand beside `position`: FOLLOW_GAP tiles off it toward `from` (so behind it, as it came), on ground the character fits.
+local function behind(surface, name, position, from)
+  local dx, dy = from.x - position.x, from.y - position.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d < 0.01 then dx, dy, d = 1, 0, 1 end
+  local spot = {x = position.x + dx / d * FOLLOW_GAP, y = position.y + dy / d * FOLLOW_GAP}
+  return surface.find_non_colliding_position(name, spot, FOLLOW_GAP + 1, 0.5) or {x = position.x, y = position.y}
+end
+
 local kind_follow = {
-  start = function(rec)
-    return {describe = "following you", owner = rec.owner}
+  start = function(rec, args)
+    local key = person_arg(rec, args, true)
+    local character, label, why = person(rec, key)
+    if not character then util.fail((label or "Your owner") .. " " .. why) end
+    if loops(rec, key) then
+      util.fail(label .. " is following you (or someone who follows you): two engineers following each other would only circle. " ..
+        "Walk to a place instead, or stop them first")
+    end
+    return {player = key, label = label, describe = "following " .. (label or "you")}
   end,
   tick = function(rec, job)
-    local player = locate.owner_player(job)
-    local character = player and player.connected and (player.character or player)
-    if not (character and character.valid and character.surface == rec.entity.surface) then
-      engineer.halt(rec)
+    local id = engineer_key(job.player)
+    if id and not storage.engineers[id] then util.fail((job.label or "The engineer") .. " is gone (removed), so there's nobody to follow") end
+    if id and loops(rec, job.player) then util.fail(job.label .. " now follows you: two engineers following each other would only circle") end
+    local character, label, why = person(rec, job.player)
+    if not character then
+      -- Out of reach: stand, wait for them, say so once.
+      if not job.away then engineer.halt(rec); job.walk = nil; job.away = game.tick end
+      local gone = game.tick - job.away
+      if gone >= FOLLOW_GIVE_UP then util.fail((label or "Your owner") .. " " .. why .. " for " .. math.floor(gone / 3600) .. " minutes: I stopped following") end
+      if gone >= FOLLOW_TELL and not job.told then
+        job.told = true
+        util.emit(rec.id, "follow_waiting", {job = job.describe, note = (label or "Your owner") .. " " .. why ..
+          ". I wait here and go on following when they're back; stop me or give me another job if you'd rather."})
+      end
       return nil
     end
-    -- Re-target only when the owner has moved away from the current goal.
+    job.away, job.told = nil, nil
+    local at = character.position
     local goal = job.walk and job.walk.target
-    if not goal or util.distance(goal, character.position) > 4 then goal = character.position end
-    approach(rec, job, goal, 3)
+    if not goal then
+      if util.distance(rec.entity.position, at) <= FOLLOW_GAP + FOLLOW_SLACK then return nil end
+    elseif util.distance(goal, at) > FOLLOW_MOVED then
+      goal = nil
+    end
+    goal = goal or behind(rec.entity.surface, rec.entity.name, at, rec.entity.position)
+    approach(rec, job, goal, FOLLOW_SLACK)
     return nil
   end,
 }
 
--- Walk over to the owner (or a named player) and stop there, unlike follow, which never ends.
+-- Walk over to the owner (or a named player or engineer) and stop there, unlike follow, which never ends.
 local kind_come = {
   start = function(rec, args)
-    local player = player_arg(rec, args.player)
-    if not receiver(rec, player) then
-      util.fail((player or "Your owner") .. " isn't here (not in the game, or on another surface)")
-    end
-    return {player = player, describe = "coming to " .. (player or "you")}
+    local key = person_arg(rec, args, true)
+    local character, label, why = person(rec, key)
+    if not character then util.fail((label or "Your owner") .. " " .. why) end
+    return {player = key, label = label, describe = "coming to " .. (label or "you")}
   end,
   tick = function(rec, job)
-    local character = receiver(rec, job.player)
-    if not character then util.fail((job.player or "Your owner") .. " left") end
+    local character, label = person(rec, job.player)
+    if not character then util.fail((label or "Your owner") .. " left") end
     -- Re-target only when they've moved away from the current goal, as follow does.
     local goal = job.walk and job.walk.target
     if not goal or util.distance(goal, character.position) > 3 then goal = character.position end
     if not approach(rec, job, goal, 3) then return nil end
     if util.distance(rec.entity.position, character.position) > 4 then return nil end
-    return {position = util.pos(rec.entity.position)}
+    return {position = util.pos(rec.entity.position), came_to = label or "your owner"}
   end,
 }
 

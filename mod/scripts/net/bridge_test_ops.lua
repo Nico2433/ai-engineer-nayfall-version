@@ -166,6 +166,12 @@ ops.test_player = function(req)
   if not index or index < 0 then util.fail("Bad index") end
   storage.test_players = storage.test_players or {}
   storage.test_players[index] = {index = index, name = tostring(req.name or ("Player" .. index))}
+  -- (`x`, `y`: it stands there, on the first surface, connected, for the tests of walking to a player: it has a position and an insert.)
+  if req.x ~= nil then
+    local entry = storage.test_players[index]
+    entry.connected, entry.valid, entry.surface, entry.force = true, true, game.surfaces[1], game.forces.player
+    entry.position = {x = tonumber(req.x), y = tonumber(req.y)}
+  end
   return {}
 end
 

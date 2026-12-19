@@ -30,6 +30,7 @@ pub mod pollution;
 pub mod ports;
 pub mod reload;
 pub mod roster;
+pub mod roster_follow;
 pub mod route;
 pub mod smelter;
 pub mod soak;
