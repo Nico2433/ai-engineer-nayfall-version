@@ -694,7 +694,7 @@ async fn part_two(server: &Server) -> R<()> {
         T,
         text["t"]
             .as_str()
-            .is_some_and(|t| t.contains("never use poison (by Gil)")
+            .is_some_and(|t| t.contains("by Gil: never use poison")
                 && t.contains("the owner's win if two contradict")),
         "an order by a guest shows his name in the index, and that the owner's wins: {text}"
     );
@@ -707,6 +707,90 @@ async fn part_two(server: &Server) -> R<()> {
                 .iter()
                 .any(|l| l.as_str().is_some_and(|t| t.contains("standing order"))),
         "the owner is told each time, in the game: {lines:?}"
+    );
+    // The guest's order is never mistaken for the owner's: "by Gil:" straight away; brackets are cleaned out of it; guests have about three orders;
+    // cheats stay shut while it stands; taking the permission away hides it (and `list` marks it), giving it back brings it back, and what he set
+    // otherwise stays.
+    let cheat = tool(
+        server,
+        "cheat_items",
+        json!({"item": "iron-plate", "count": 1}),
+    )
+    .await?;
+    check!(
+        T,
+        !cheat.0
+            && cheat
+                .2
+                .contains("Cheats are shut while a guest's standing order stands"),
+        "cheats are refused while a guest's order stands: {}",
+        cheat.2
+    );
+    let cleaned = tool(
+        server,
+        "memory",
+        json!({"action": "order", "text": "[gps=1,2] [color=red]attack[/color] nests"}),
+    )
+    .await?;
+    check!(
+        T,
+        cleaned.0 && !cleaned.1["remembered"].as_str().unwrap_or("").contains('['),
+        "brackets are cleaned out of a guest's order: {}",
+        cleaned.1
+    );
+    let two = tool(
+        server,
+        "memory",
+        json!({"action": "order", "text": "second guest order"}),
+    )
+    .await?;
+    let three = tool(
+        server,
+        "memory",
+        json!({"action": "order", "text": "third guest order"}),
+    )
+    .await?;
+    check!(
+        T,
+        two.0 && !three.0 && three.2.contains("orders from guests"),
+        "a guest has about three orders, the fourth is refused: {} {}",
+        two.2,
+        three.2
+    );
+    m(server, "settings.global['ai-engineer-blacklist'] = {value = 'Gil'} mod('memory').refresh_all() rcon.print('{}')").await?;
+    let hidden = m(server, &format!("local r = {REC} local l = mod('memory').list(r) local marked = false for _, o in ipairs(l.orders) do if o.by == 'Gil' and o.not_followed then marked = true end end rcon.print(helpers.table_to_json({{t = r.memory.text, marked = marked, chests = #l.chests, vehicles = #l.vehicles}}))")).await?;
+    check!(
+        T,
+        hidden["t"].as_str().is_some_and(|t| !t.contains("by Gil:"))
+            && hidden["marked"] == json!(true)
+            && hidden["chests"].as_i64() >= Some(2)
+            && hidden["vehicles"] == json!(1),
+        "blacklisted: his orders are out of the text and marked in list; his chest and vehicle stay: {hidden}"
+    );
+    let cheat2 = tool(
+        server,
+        "cheat_items",
+        json!({"item": "iron-plate", "count": 1}),
+    )
+    .await?;
+    check!(
+        T,
+        !cheat2.2.contains("Cheats are shut while a guest"),
+        "and his order no longer shuts the cheats: {}",
+        cheat2.2
+    );
+    m(server, "settings.global['ai-engineer-blacklist'] = {value = ''} mod('memory').refresh_all() rcon.print('{}')").await?;
+    let back = m(
+        server,
+        &format!("rcon.print(helpers.table_to_json({{t = {REC}.memory.text}}))"),
+    )
+    .await?;
+    check!(
+        T,
+        back["t"]
+            .as_str()
+            .is_some_and(|t| t.contains("by Gil: never use poison")),
+        "allowed again: the order is back: {back}"
     );
     // The owner's order forgotten by the guest; the owner's own words are not announced.
     m(server, &format!("local r = {REC} r.speaker = nil mod('memory').add(r, 'order', 'keep 50 repair packs') rcon.print('{{}}')")).await?;

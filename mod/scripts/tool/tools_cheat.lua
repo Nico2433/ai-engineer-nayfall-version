@@ -5,7 +5,14 @@ local engineer = require("scripts.crew.engineer")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 -- Cheats: only when the map setting allows them and the app offers them (its setup, sent with every poll).
+local memory = require("scripts.crew.memory")
 local function require_cheats(rec)
+  -- A guest's standing order reaches the model under "follow them" in every later turn: while one stands the cheats stay shut (in code, not by the
+  -- model's good sense). Orders of people no longer allowed to talk to it don't count.
+  local orders = memory.guest_orders(rec)
+  if #orders > 0 then
+    util.fail("Cheats are shut while a guest's standing order stands (#" .. orders[1].id .. " by " .. orders[1].by .. "): your owner can have it forgotten (memory forget id " .. orders[1].id .. ")")
+  end
   if not settings.global["ai-engineer-allow-cheats"].value then util.fail("Cheats are off in this map's settings") end
   if not ((storage.options or {})[rec.owner] or {}).cheats then util.fail("Cheats are off") end
 end

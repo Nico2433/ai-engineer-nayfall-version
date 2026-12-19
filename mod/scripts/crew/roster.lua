@@ -7,6 +7,7 @@ local names = require("scripts.core.names")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local ship = require("scripts.crew.ship")
+local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
 local pollution = require("scripts.auto.pollution")
@@ -309,6 +310,7 @@ function M.assign(player, id, who)
   storage.grants[id] = storage.grants[id] or {}
   storage.grants[id][target.index] = true
   jobs.clear_direct(rec)
+  memory.refresh_all() -- (a guest's standing orders count again)
   if target.print then target.print(L("assigned-you", player.name, M.label(rec), id)) end
   changed()
   if not util.may_use(rec, target) then return true, L("assigned-blacklisted", M.label(rec), target.name) end
@@ -326,6 +328,7 @@ function M.unassign(player, id, who)
   storage.grants[id][target.index] = nil
   jobs.clear_direct(rec)
   if next(storage.grants[id]) == nil then storage.grants[id] = nil end
+  memory.refresh_all() -- (their standing orders are hidden unless the settings still let them talk to it)
   -- (Their window and selection end at their next look: gui.revalidate, M.selected; every picker is drawn again.)
   changed()
   gui.revalidate(target)

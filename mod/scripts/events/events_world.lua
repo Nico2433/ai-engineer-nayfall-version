@@ -8,6 +8,7 @@ local farm = require("scripts.production.farm")
 local base_supply = require("scripts.production.base_supply")
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
+local memory = require("scripts.crew.memory")
 
 -- Using the base switched off: its cache and scans go at once. (Switched on, an order still collecting the
 -- old way keeps only the engineer's own buildings from then on: jobs' `collected`.)
@@ -17,6 +18,7 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   if event.setting == "ai-engineer-access" or event.setting == "ai-engineer-whitelist" or event.setting == "ai-engineer-blacklist"
     or event.setting == "ai-engineer-max-per-player" then
     gui.rebuild_all()
+    memory.refresh_all() -- (a guest's standing orders are followed while they may talk to it)
   end
 end)
 -- Milestones and setbacks for the engineer to keep its owner's spirits up about: research finished (told on

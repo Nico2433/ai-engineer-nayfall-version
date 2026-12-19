@@ -76,6 +76,15 @@ end
 -- owner's (bridge_chat), so it can't outlive the owner speaking. Callers that need the person tell "lapsed" from "owner".
 M.SPEAKER_TICKS = 3 * 3600
 function M.asking(rec)
+  -- A queued task runs as the one who asked for it when it was queued (`rec.task_asker`, set by tasks.tick around the call): what the newest
+  -- message says is another matter by then.
+  local ta = rec.task_asker
+  if ta then
+    if not ta.index then return locate.owner_player(rec), "owner" end
+    local g = M.find_player(ta.index)
+    if g and g.connected and g.index ~= rec.owner and M.may_use(rec, g) then return g, "guest" end
+    return nil, "lapsed"
+  end
   local s = rec.speaker
   if not s then return locate.owner_player(rec), "owner" end
   local p = M.find_player(s.index)

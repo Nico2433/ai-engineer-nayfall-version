@@ -106,6 +106,9 @@ function M.direct_tick(rec, job, holder, target)
   local auto = holder.auto
   local pending = (auto and auto.starter_order and rec.starter) or (auto and auto.held_order and rec.held_order) or holder
   if pending.task and M.task_running and not M.task_running(rec, pending.task) then need = 0 end
+  -- (Whoever pointed at the chest still has to be allowed to talk to it: a blacklisted guest's pickup stops.)
+  local pointer = d.by and util.find_player(d.by)
+  if d.by and not (pointer and util.may_use(rec, pointer)) then need = 0 end
   if need > 0 and d.owner == rec.owner and chest.valid and chest.surface == e.surface and chest.force == e.force
       and markable(chest, d.item) > 0 then
     if not d.started then
