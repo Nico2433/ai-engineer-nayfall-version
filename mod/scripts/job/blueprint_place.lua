@@ -92,13 +92,53 @@ end
 -- Where each of the blueprint's entities lands when it is pasted at `position` turned `turns` quarter turns, worked out from the game's own
 -- snapping (read off the game, tested against it): the blueprint's tile box is centred on the nearest lattice point to the position (a
 -- whole tile for an even number of tiles across, a tile's middle for an odd one, counted on the turned box, ties up), the entities turned
--- about the box's centre. Returns a list of {name, x, y, dir} (dir: 0-3 quarter turns), or nil for a blueprint that snaps to the grid
--- (absolute) or when a pasted ghost once didn't land where this said (`storage.blueprint_snap_off`): the caller then looks at the
--- whole area, which is safe and only too careful.
+-- about the box's centre. With straight rails in it the grid is 2 tiles, not 1 (measured: a box 1 unit across sits on the middle of the
+-- 2x2 cell holding the position, an even number of units on the nearest cell corner, the box's own edges on even tiles). Returns a list
+-- of {name, x, y, dir} (dir: 0-3 quarter turns), or nil for what isn't known to follow it: an absolute-snapped blueprint, any other rail
+-- (curved, diagonal: bigger, offset boxes), a diagonal direction, a box off the rail grid, a modded entity with no size, and a blueprint
+-- whose content once landed elsewhere (`snap_off`: per kind of content): the caller then looks at the whole area, which is safe and only
+-- too careful.
+-- (`M.predict_shift`: tests only, moves every prediction to make it wrong.)
+local RAIL = "straight-rail"
+local SNAP_OFF_MAX = 32 -- kinds of content remembered as missed; the oldest go first
+-- The kind of content a blueprint is (its sorted entity names), the key of a miss.
+local function content_key(expected)
+  local seen, names = {}, {}
+  for _, en in ipairs(expected) do
+    if not seen[en.name] then seen[en.name] = true names[#names + 1] = en.name end
+  end
+  table.sort(names)
+  return table.concat(names, ",")
+end
+-- The table of misses; the old whole-save flag (`true`) is dropped.
+local function snap_off()
+  if type(storage.blueprint_snap_off) ~= "table" then storage.blueprint_snap_off = {} end
+  return storage.blueprint_snap_off
+end
+local function note_miss(key_of_content)
+  local off = snap_off()
+  off[key_of_content] = game.tick
+  local n, oldest, at = 0, nil, nil
+  for k, tick in pairs(off) do
+    n = n + 1
+    if not oldest or tick < oldest or (tick == oldest and k < at) then oldest, at = tick, k end
+  end
+  if n > SNAP_OFF_MAX then off[at] = nil end
+end
 local function predicted(entry, position, turns)
   local ref = entry.ref
-  if ref.blueprint_absolute_snapping or storage.blueprint_snap_off then return nil end
+  if ref.blueprint_absolute_snapping then return nil end
   local expected = ref.get_blueprint_entities() or {}
+  if snap_off()[content_key(expected)] then return nil end
+  local grid = 1
+  for _, en in ipairs(expected) do
+    local proto = prototypes.entity[en.name]
+    if proto and proto.type:find("rail", 1, true) then
+      if proto.type ~= RAIL then return nil end
+      grid = 2
+    end
+    if (en.direction or 0) % 4 ~= 0 then return nil end
+  end
   local tiles = ref.get_blueprint_tiles() or {}
   local x0, y0, x1, y1
   local function grow(l, t, r, b)
@@ -118,8 +158,15 @@ local function predicted(entry, position, turns)
   local cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
   local w, h = x1 - x0, y1 - y0
   if turns % 2 == 1 then w, h = h, w end
-  local function lattice(p, n) return n % 2 == 1 and (math.floor(p) + 0.5) or math.floor(p + 0.5) end
+  if grid == 2 and (w % 2 ~= 0 or h % 2 ~= 0 or x0 % 2 ~= 0 or y0 % 2 ~= 0) then return nil end
+  -- (In units of the grid: an odd number of them is centred on the middle of the cell holding p, an even number on the nearest corner.)
+  local function lattice(p, n)
+    local units = n / grid
+    if units % 2 == 1 then return grid * math.floor(p / grid) + grid / 2 end
+    return grid * math.floor(p / grid + 0.5)
+  end
   local tx, ty = lattice(position.x, w), lattice(position.y, h)
+  if M.predict_shift then tx = tx + M.predict_shift end
   local out = {}
   for _, en in ipairs(expected) do
     local rx, ry = turn(turns, en.position.x - cx, en.position.y - cy)
@@ -275,12 +322,15 @@ function M.place(rec, entry, info, position, direction)
   local ghosts = entry.ref.build_blueprint{surface = e.surface, force = e.force, position = position, direction = dir, raise_built = true}
   local valid = {}
   for _, g in ipairs(ghosts) do if g.valid then valid[#valid + 1] = g end end
-  -- (The prediction checked against what the game really made: once it is wrong, every paste looks at the whole area from then on.)
+  -- (The prediction checked against what the game really made: once it is wrong, pastes of that kind of content look at the whole area.)
   if at then
     local keys = {}
     for _, q in ipairs(at) do keys[key(q.name, q.x, q.y)] = true end
     for _, g in ipairs(valid) do
-      if g.type == "entity-ghost" and not keys[key(g.ghost_name, g.position.x, g.position.y)] then storage.blueprint_snap_off = true end
+      if g.type == "entity-ghost" and not keys[key(g.ghost_name, g.position.x, g.position.y)] then
+        note_miss(content_key(entry.ref.get_blueprint_entities() or {}))
+        break
+      end
     end
   end
   if #valid > 0 then return valid end
@@ -332,5 +382,8 @@ function M.build(rec, entry, at, direction, used)
     missing_materials = short, cannot_be_had = cannot,
     note = (cannot and "Parts that can't be had here will be skipped and reported. " or "") .. NOT_COVERED}
 end
+
+M.predicted = predicted -- (the tests compare it with the game)
+M.note_miss = note_miss
 
 return M
