@@ -83,7 +83,7 @@ function P.init(M, shared)
       if #scored >= MAX_SITES or tried >= MAX_TRIED or i > MAX_CANDIDATES then break end
       local box = {left_top = {x = t.x + own.left_top.x, y = t.y + own.left_top.y},
         right_bottom = {x = t.x + own.right_bottom.x, y = t.y + own.right_bottom.y}}
-      if not overlaps_any(box, keep) and util.can_build(surface, force, F.entity, t, 0) then
+      if not overlaps_any(box, keep) and util.can_place_cold(surface, force, F.entity, t, 0) then
         if not warm(surface, F.entity, t, 0) then
           cold = true
         else

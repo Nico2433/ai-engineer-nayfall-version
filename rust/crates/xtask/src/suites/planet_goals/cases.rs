@@ -839,6 +839,25 @@ pub fn runs() -> Vec<Run> {
             ),
             ..run("nauvis", "iron-plate", 120, "BLOCKED NO_FUEL_SITE: no coal patch near a line's head, the hand limit named", far_coal_expect)
         },
+        // Where every drill would freeze (the surface's answer forced for mining drills: nothing on Nauvis does), the belt line's only room is
+        // "cold": the goal is BLOCKED NO_WARM_SITE, not the NO_SITE of "no room" (a spot check that refused cold spots by itself once
+        // hid the difference).
+        Run {
+            setup: checked(
+                |_| {
+                    modlua("")
+                        + r#"mod('site').cold = function() return true end mod('site').needs_heat = function(_, proto) return proto ~= nil and proto.type == "mining-drill" end rcon.print("mining drills freeze here")"#
+                },
+                |_| Ok(()),
+            ),
+            ..run("nauvis", "iron-plate", 59, "BLOCKED NO_WARM_SITE: the only room for the line freezes", |g| {
+                if g.status == "BLOCKED" && g.reason.contains("NO_WARM_SITE") && g.reason.contains("freezes") {
+                    None
+                } else {
+                    Some(format!("wanted BLOCKED NO_WARM_SITE saying it freezes, got {} {}", g.status, g.reason))
+                }
+            })
+        },
         run("gleba", "iron-plate", 10, "plates in chests (hand-fed from stromatolites)", produces),
         run("gleba", "stone-brick", 10, "COMPLETE or bricks in chests", |g| {
             if g.status == "COMPLETE" { None } else { produces(g) }
@@ -1081,7 +1100,7 @@ mod tests {
     #[test]
     fn the_runs_of_the_ts_file() {
         let runs = runs();
-        assert_eq!(runs.len(), 34);
+        assert_eq!(runs.len(), 35);
         assert_eq!(runs.iter().filter(|r| r.keep_busy).count(), 6);
         assert!(
             runs.iter()

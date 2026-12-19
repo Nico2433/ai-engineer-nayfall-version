@@ -282,14 +282,28 @@ end
 -- Cold
 
 -- Whether machines freeze on this surface (its planet's entities_require_heating).
+-- Answers kept per surface and per prototype name (module-local: the prototypes and a surface's planet don't change in a game, and every
+-- peer works them out alike), so the question the spot checks ask thousands of times costs a table read.
+local cold_of, heats = {}, {}
 function M.cold(surface)
-  local planet = surface.planet
-  return planet ~= nil and planet.prototype.entities_require_heating == true
+  local c = cold_of[surface.index]
+  if c == nil then
+    local planet = surface.planet
+    c = planet ~= nil and planet.prototype.entities_require_heating == true
+    cold_of[surface.index] = c
+  end
+  return c
 end
 
 -- Whether `proto` freezes on this surface away from heat, or runs on heat (a heat energy source: Obsidiax's lab) and so needs a heat source.
 function M.needs_heat(surface, proto)
-  return proto ~= nil and ((proto.heating_energy or 0) > 0 or util.energy_kind(proto) == "heat") and M.cold(surface)
+  if proto == nil or not M.cold(surface) then return false end
+  local h = heats[proto.name]
+  if h == nil then
+    h = (proto.heating_energy or 0) > 0 or util.energy_kind(proto) == "heat"
+    heats[proto.name] = h
+  end
+  return h
 end
 
 local HEAT_TYPES = {"heat-pipe", "heat-interface", "reactor"}
@@ -330,6 +344,8 @@ end
 -- it, or a compat pack heats it (Obsidiax: by lava). The one answer `place`'s note, ghosts, util.can_build (every planner's spot check)
 -- and the layouts read.
 function M.stays_warm(surface, name, p, dir)
+  -- (Where nothing freezes: one table read, before any prototype is looked up.)
+  if not M.cold(surface) then return true end
   return not M.needs_heat(surface, prototypes.entity[name]) or M.warm(surface, name, p, dir or 0)
     or compat.heats(surface, name, p)
 end
