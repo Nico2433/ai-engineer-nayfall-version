@@ -10,6 +10,27 @@ M.ROAMING_TYPES = {"unit", "spider-unit", "segmented-unit"}
 M.BASE_TYPES = {"unit-spawner", "turret"}
 M.HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
 
+-- The unit a spawner is most likely to send at this evolution: the one of its result units with the most weight there.
+function M.spawned(proto, evolution)
+  local best, best_w
+  for _, r in ipairs(proto.result_units or {}) do
+    local points, weight = r.spawn_points, 0
+    for i, p in ipairs(points) do
+      local q = points[i + 1]
+      if evolution >= p.evolution_factor then
+        local w = p.weight or p.spawn_weight or 0
+        if q and evolution < q.evolution_factor then
+          local f = (evolution - p.evolution_factor) / (q.evolution_factor - p.evolution_factor)
+          w = w + f * ((q.weight or q.spawn_weight or 0) - w)
+        end
+        weight = w
+      end
+    end
+    if not best_w or weight > best_w then best, best_w = r.unit, weight end
+  end
+  return best and prototypes.entity[best]
+end
+
 -- How close the engineer may go to an enemy nest or worm. Defenders attack anyone near their base,
 -- and a pistol can't win that fight.
 M.NEST_CLEARANCE = 40

@@ -223,6 +223,15 @@ function M.over_time(info, resist, mult)
   for _, d in ipairs(info.dot or {}) do sum = sum + M.after(d.amount * (mult or 1), resist[d.type]) * 60 / d.interval end
   return sum
 end
+-- What one unit deals a second to a body with `resist`: its hit every cooldown (a spit's no oftener than every 90 ticks: its cooldown
+-- says nothing of how often it lands) and what burns on after.
+local SPIT_TICKS = 90
+function M.unit_dps(proto, resist)
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  if not (ok and ap) then return 0 end
+  local attack, mult = M.attack(proto), ap.damage_modifier or 1
+  return M.per_shot(attack, resist, mult) * 60 / math.max(ap.cooldown or 60, ap.type == "stream" and SPIT_TICKS or 1) + M.over_time(attack, resist, mult)
+end
 
 -- Damage per hit against `enemies` (a list of {resist = {...}, weight = n}): the mean over them by weight (a second of what
 -- burns or sticks counted in).
