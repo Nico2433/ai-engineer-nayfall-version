@@ -27,6 +27,7 @@ mod kitchests;
 mod layout;
 mod natives;
 mod perf;
+mod remote;
 mod siege;
 mod targets;
 mod vehammo;
@@ -47,6 +48,7 @@ use kitchests::*;
 use layout::*;
 use natives::*;
 use perf::*;
+use remote::*;
 use siege::*;
 use targets::*;
 use vehammo::*;
@@ -66,6 +68,25 @@ pub async fn run() -> R<()> {
                 )?);
             }
             session.server(o, body).await?;
+        }
+        // (Remote driving: the engine's facts, the tool with a fixture mod, the owner's modded vehicles.)
+        if wanted("remote-engine") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_REMOTE), remote_engine)
+                .await?;
+        }
+        if wanted("remote") {
+            let mut o = StartOptions::port(ports::DEFENSE_REMOTE + 2);
+            o.fixture_mods = vec![remote_fixture_mod()];
+            session.server(o, remote).await?;
+        }
+        if wanted("remote-mods") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_REMOTE + 4)?;
+                session.server(o, remote_mods).await?;
+            } else {
+                println!("defense/remote-mods skipped: set FACTORIO_MODS to run it");
+            }
         }
         if wanted("loadout") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);

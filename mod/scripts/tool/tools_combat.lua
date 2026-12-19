@@ -51,9 +51,9 @@ tools.drive = function(rec, args)
   local driver = v.get_driver()
   if v.surface ~= e.surface then util.fail("Your " .. known.entity_name .. " is on " .. v.surface.name .. "; you're on " .. e.surface.name) end
   if driver and driver ~= e and driver ~= v then util.fail("Someone else is driving your " .. known.entity_name) end
-  -- A spidertron nobody is in walks there by itself (no driver needed: what a player's remote does, no item needed), as a job that ends
-  -- when it arrives or fails truthfully; unless the engineer rides it (leave false).
-  if v.type == "spider-vehicle" and e.vehicle ~= v and args.leave ~= false and not driver then
+  -- A vehicle nobody is in whose prototype allows remote driving goes there by itself (no driver needed: what a player's remote does,
+  -- no item needed), as a job that ends when it arrives or fails truthfully; unless the engineer rides it (leave false) or remote is false.
+  if vehicle.by_remote(rec, v, args) then
     local copy = copies.shallow(args)
     copy.vehicle, copy.remembered, copy.remote = known.entity_name, known.id, true
     return vehicle.drive(rec, copy)

@@ -979,7 +979,7 @@ async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
             "local e={E} storage.c79_v.teleport({{-58,5}}) local t={{}} for x=-40,-20 do for y=-120,120 do t[#t+1]={{name='grass-1',position={{x,y}}}} end end game.surfaces[1].set_tiles(t) rcon.print(1)"
         ))
         .await?;
-    // Occupied: refused, naming who. A tank: refused, it must be driven.
+    // Occupied: refused, naming who. A tank (remote driving since 0.2.80) with no fuel: refused, saying so.
     server
         .mod_lua(&format!(
             "local s=game.surfaces[1] local v=storage.c79_v local c=s.create_entity{{name='character',position={{v.position.x+3,v.position.y}},force='player'}} v.set_driver(c) rcon.print(1)"
@@ -1037,8 +1037,8 @@ async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
     .await?;
     check!(
         "defense/c79-drive",
-        tank.as_ref().is_err_and(|m| m.contains("must be driven")),
-        "a tank has no remote: {tank:?}"
+        tank.as_ref().is_err_and(|m| m.contains("no fuel")),
+        "a tank can be sent by remote (0.2.80), this one has no fuel and is refused saying so: {tank:?}"
     );
     Ok(())
 }

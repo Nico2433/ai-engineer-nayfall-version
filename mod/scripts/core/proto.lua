@@ -80,6 +80,14 @@ function M.settled(entity, surface, force, proto_name, position)
   return surface.find_entities_filtered{position = position, radius = 2, force = force, type = kind}[1]
 end
 
+-- Whether a player could drive this vehicle from the map (a vehicle entity or prototype, or its name): its prototype's
+-- `allow_remote_driving`, which has no runtime field, so data-final-fixes.lua publishes it as the mod-data `ai-engineer-remote`.
+function M.remote_driving(vehicle)
+  local name = type(vehicle) == "string" and vehicle or vehicle.name
+  local md = prototypes.mod_data["ai-engineer-remote"]
+  return md ~= nil and md.data[name] == true
+end
+
 -- The tiles holding each fluid (tile.fluid.name -> {tile names}), tile names sorted.
 function M.fluid_tiles()
   local out = {}
