@@ -219,8 +219,9 @@ end
 
 local OFFSETS = {0, -1 / 12, 1 / 12, -1 / 6, 1 / 6, -0.28, 0.28} -- (turns, off the way wanted)
 
--- Whether the vehicle's box at `p` meets a building, tree, rock or ground it can't drive on. Biters it just runs over.
-local function blocked(v, p)
+-- Whether the vehicle's box at `p` meets a building, tree, rock or ground it can't drive on. Biters it just runs over. Things of its
+-- own force keep a wider berth (`margin`, default 1.5 tiles round the box): no building of ours is ever scraped. Shared with `drive`.
+local function blocked(v, p, margin)
   local box = v.prototype.collision_box
   local half = math.max(box.right_bottom.x, box.right_bottom.y) + 0.3
   local area = {{p.x - half, p.y - half}, {p.x + half, p.y + half}}
@@ -229,7 +230,21 @@ local function blocked(v, p)
     if o ~= v and o.type ~= "unit" and o.type ~= "spider-unit" and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg"
       and threat.collides(v.prototype, o.prototype) then return true end
   end
+  local wide = half + (margin or 1.5)
+  for _, o in ipairs(v.surface.find_entities_filtered{area = {{p.x - wide, p.y - wide}, {p.x + wide, p.y + wide}}, force = v.force}) do
+    if o ~= v and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg" and o.type ~= "car" and o.type ~= "spider-vehicle"
+      and o.type ~= "entity-ghost" and threat.collides(v.prototype, o.prototype) then return true end
+  end
   return false
+end
+M.blocked = blocked
+-- How far along the way `(ux, uy)` (a unit vector) from `p` the vehicle's box is first blocked, within `distance` tiles: nil when the
+-- whole way is free. The box is swept every 2.5 tiles, so what lies in the stopping distance and to the box's sides is seen.
+function M.swept(v, p, ux, uy, distance)
+  for d = 2.5, math.max(distance, 2.5), 2.5 do
+    if blocked(v, {x = p.x + ux * d, y = p.y + uy * d}) then return d end
+  end
+  return nil
 end
 
 local function turret_turns(v)
@@ -299,7 +314,7 @@ function M.orbit(rec, m, v, center, radius, away)
     for _, c in ipairs(cands) do
       local near = {x = p.x + c.ax * ahead / 2, y = p.y + c.ay * ahead / 2}
       local far = {x = p.x + c.ax * ahead, y = p.y + c.ay * ahead}
-      if not blocked(v, near) and not blocked(v, far) then
+      if not M.swept(v, p, c.ax, c.ay, ahead) then
         local score = c.score
           - 0.8 * math.min(defense.h.burning(fires, near, 2.5) + defense.h.burning(fires, far, 2.5), 3)
           - 1.5 * math.min(zone_hits(m.avoid, near) + zone_hits(m.avoid, far), 3)
@@ -323,7 +338,7 @@ function M.orbit(rec, m, v, center, radius, away)
   -- As fast as it can still turn that circle in.
   local top = math.max(radius * 2 * math.pi * (v.prototype.rotation_speed or 0.01) * 0.8, 0.08)
   v.riding_state = {
-    acceleration = (away or math.abs(v.speed) < top) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
+    acceleration = (away or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
     direction = diff > 0.02 and right or diff < -0.02 and left or straight}
 end
 defense.combat_drive = M.orbit

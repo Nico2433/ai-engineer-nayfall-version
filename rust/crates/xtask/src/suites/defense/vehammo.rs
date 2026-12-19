@@ -33,7 +33,17 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         if !want(name) {
             continue;
         }
-        let f = fight(server, &mut feed, "spidertron", &items, false, &[], false).await?;
+        let f = fight(
+            server,
+            &mut feed,
+            "spidertron",
+            &items,
+            false,
+            &[],
+            false,
+            false,
+        )
+        .await?;
         check!(
             "defense/vehammo",
             f.left == 0.0,
@@ -66,6 +76,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             false,
             &[("explosive-rocket", 200)],
             false,
+            false,
         )
         .await?;
         check!(
@@ -87,7 +98,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         ("wide-tank", "tank", vec![("cannon-shell", 250)]),
     ] {
         if want(name) {
-            let f = fight(server, &mut feed, vehicle, &items, false, &[], true).await?;
+            let f = fight(server, &mut feed, vehicle, &items, false, &[], true, false).await?;
             check!(
                 "defense/vehammo",
                 f.left == 0.0,
@@ -107,6 +118,20 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             );
         }
     }
+    if only.is_some() && want("huge-spider") {
+        let f = fight(
+            server,
+            &mut feed,
+            "spidertron",
+            &[("rocket", 400)],
+            false,
+            &[],
+            false,
+            true,
+        )
+        .await?;
+        println!("huge: {} left, ended {}", f.left, f.ended);
+    }
     if want("spider-unusable") {
         // Only explosive rockets, and a wall of ours beside the spidertron: nothing it may fire. It says what it holds and why not.
         let f = fight(
@@ -116,6 +141,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("explosive-rocket", 60)],
             true,
             &[],
+            false,
             false,
         )
         .await?;
@@ -134,6 +160,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
             false,
             &[],
+            false,
             false,
         )
         .await?;
@@ -162,6 +189,9 @@ struct Fight {
     low: f64,
     mind: f64,
     hull_ticks: f64,
+    slow: f64,
+    stops: f64,
+    lost: f64,
     before: Value,
     after: Value,
 }
@@ -173,6 +203,10 @@ impl Fight {
     }
 }
 
+/// Buildings of ours on the way to a wide group, out of every worm's reach (only the vehicle can hurt them): walls, a chest, a turret. What a vehicle takes of their health is measured.
+const OWN: &str = "storage.own={} for _,n in ipairs({{'stone-wall',14,-9},{'stone-wall',14,9},{'stone-wall',20,0},{'wooden-chest',10,-14},{'gun-turret',8,14},{'stone-wall',24,10}}) do storage.own[#storage.own+1]=s.create_entity{name=n[1],position={n[2],n[3]},force='player'} end";
+/// Forty spawners in a grid (14 tiles apart) and three medium worms: a group nobody finishes quickly.
+const HUGE: &str = "(function() local t={} for i=0,5 do for j=0,6 do if (i+j)%7~=3 or j==0 then t[#t+1]={'biter-spawner',60+i*14,-42+j*14} end end end t[#t+1]={'medium-worm-turret',54,0} t[#t+1]={'medium-worm-turret',100,-30} t[#t+1]={'medium-worm-turret',100,30} return t end)()";
 const BIG: &str = "{{'biter-spawner',60,-8},{'biter-spawner',60,8},{'biter-spawner',68,0},{'spitter-spawner',52,0},{'medium-worm-turret',56,-12},{'medium-worm-turret',56,12},{'medium-worm-turret',72,6}}";
 /// Nine spawners and six medium worms over 45 tiles by 45.
 const WIDE: &str = "{{'biter-spawner',62,-18},{'biter-spawner',62,-6},{'biter-spawner',62,6},{'biter-spawner',62,18},{'biter-spawner',78,-12},{'biter-spawner',78,0},{'biter-spawner',78,12},{'spitter-spawner',94,-6},{'biter-spawner',94,6},\
@@ -193,6 +227,7 @@ async fn fight(
     wall: bool,
     trunk: &[(&str, u32)],
     wide: bool,
+    huge: bool,
 ) -> R<Fight> {
     let give: String = items
         .iter()
@@ -205,13 +240,14 @@ async fn fight(
         .lua(&format!(
             "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
              for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
-             game.forces.enemy.set_evolution_factor(0.4,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             storage.own=nil game.forces.enemy.set_evolution_factor(0.4,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
              e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} e.insert{{name='coal',count=50}} for _,i in ipairs({{{give}}}) do e.insert{{name=i[1],count=i[2]}} end \
-             s.create_entity{{name='{vehicle}',position={{4,6}},force='player'}} {wall} \
+             s.create_entity{{name='{vehicle}',position={{4,6}},force='player'}} {wall} {own} \
              storage.nest={{}} for _,n in ipairs({layout}) do \
              storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
              for i=1,12 do s.create_entity{{name=(i%2==0) and 'medium-biter' or 'small-biter',position={{58+i%4*3,-10+i*2}},force='enemy'}} end rcon.print(#storage.nest)",
-            layout = if wide { WIDE } else { BIG },
+            layout = if huge { HUGE } else if wide { WIDE } else { BIG },
+            own = if wide { OWN } else { "" },
             wall = if wall { "s.create_entity{name='stone-wall',position={8,8},force='player'}" } else { "" }
         ))
         .await?;
@@ -221,7 +257,7 @@ async fn fight(
     let before = server.lua_json(HELD).await?;
     server
         .lua(
-            "storage.low=1 storage.mind=1e9 storage.hull_ticks=0 storage.fight_ticks=0 storage.hull=nil \
+            "storage.low=1 storage.mind=1e9 storage.hull_ticks=0 storage.fight_ticks=0 storage.hull=nil storage.slow=0 storage.stops=0 storage.was_stopped=false \
              local function cross(o,a,b) return (a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x) end \
              local function hull(pts) table.sort(pts,function(a,b) if a.x~=b.x then return a.x<b.x end return a.y<b.y end) local h={} \
              for _,p in ipairs(pts) do while #h>=2 and cross(h[#h-1],h[#h],p)<=0 do h[#h]=nil end h[#h+1]=p end local t=#h+1 \
@@ -229,7 +265,7 @@ async fn fight(
              script.on_nth_tick(1,function() local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] if not (v and v.valid and v.get_driver()) then return end \
              storage.low=math.min(storage.low,v.health/v.max_health) local p=v.position local pts={} local near=1e9 \
              for _,t in ipairs(storage.nest) do if t.valid then pts[#pts+1]={x=t.position.x,y=t.position.y} local d=math.sqrt((t.position.x-p.x)^2+(t.position.y-p.y)^2) if d<near then near=d end end end \
-             if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 if near<storage.mind then storage.mind=near end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
+             if #pts==0 then return end storage.fight_ticks=storage.fight_ticks+1 local sp=math.abs(v.speed) if sp<0.07 then storage.slow=storage.slow+1 end if sp<0.02 and not storage.was_stopped then storage.stops=storage.stops+1 storage.was_stopped=true elseif sp>=0.04 then storage.was_stopped=false end if near<storage.mind then storage.mind=near end if game.tick%90==0 then storage.path=storage.path or {} storage.path[#storage.path+1]=string.format('%d (%d,%d) %.1f sp %.2f',game.tick,p.x,p.y,near,v.speed) end \
              if game.tick%30==0 or not storage.hull then storage.hull=#pts>=3 and hull(pts) or {} end local h=storage.hull local inside=#h>=3 \
              for i=1,#h do local a,b=h[i],h[i%#h+1] if cross(a,b,p)<0 then inside=false break end end if inside then storage.hull_ticks=storage.hull_ticks+1 end end) rcon.print(1)",
         )
@@ -252,6 +288,14 @@ async fn fight(
             })
             .await;
         server.lua("game.speed=1 rcon.print(1)").await?;
+        if waited.is_err() {
+            println!(
+                "the job at the timeout: {}",
+                server
+                    .mod_lua("local r=storage.engineers[0] local j=r.job rcon.print(j and (j.kind..' stage '..tostring(j.stage)..' since '..tostring(j.since)..' now '..game.tick..' alive '..#(j.group or {})..' desc '..tostring(j.describe)) or 'no job')")
+                    .await?
+            );
+        }
         waited?;
         ended = if feed.count("job_failed") > failed {
             feed.of("job_failed")
@@ -276,7 +320,7 @@ async fn fight(
     )
     .await?;
     let low = num(server, "rcon.print(storage.low)").await?;
-    let trace = server.lua("rcon.print(math.floor(storage.mind*10)/10 ..' '..storage.hull_ticks..' '..storage.fight_ticks)").await?;
+    let trace = server.lua("local lost=0 for _,t in ipairs(storage.own or {}) do lost=lost+(t.valid and (t.max_health-t.health) or 1e4) end rcon.print(math.floor(storage.mind*10)/10 ..' '..storage.hull_ticks..' '..storage.fight_ticks..' '..storage.slow..' '..storage.stops..' '..math.floor(lost))").await?;
     if std::env::var("VA_TRACE").is_ok() {
         println!(
             "path: {}",
@@ -290,7 +334,7 @@ async fn fight(
         .filter_map(|v| v.parse().ok())
         .collect();
     println!(
-        "left {left}, lowest vehicle health {low:.2}, closest to a living nest or worm / ticks inside the hull / ticks fighting: {trace}, held before {before}, after {after}"
+        "left {left}, lowest vehicle health {low:.2}, closest to a living nest or worm / ticks inside the hull / ticks fighting / ticks under 30% of top speed / stops / own structure health lost: {trace}, held before {before}, after {after}"
     );
     Ok(Fight {
         ended,
@@ -303,6 +347,9 @@ async fn fight(
         low,
         mind: nums.first().copied().unwrap_or(0.0),
         hull_ticks: nums.get(1).copied().unwrap_or(0.0),
+        slow: nums.get(3).copied().unwrap_or(0.0),
+        stops: nums.get(4).copied().unwrap_or(0.0),
+        lost: nums.get(5).copied().unwrap_or(0.0),
         before,
         after,
     })

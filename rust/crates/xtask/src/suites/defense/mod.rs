@@ -91,9 +91,17 @@ pub async fn run() -> R<()> {
         }
         // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
         if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "vehammo")) {
-            session
-                .server(StartOptions::port(ports::DEFENSE_CLEAR), vehammo)
-                .await?;
+            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
+            // (`KITE_REF=<commit>` runs the same case against the mod of another commit, for before-and-after numbers.)
+            if let Ok(reference) = std::env::var("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            session.server(o, vehammo).await?;
         }
         if wanted("clear") {
             session
