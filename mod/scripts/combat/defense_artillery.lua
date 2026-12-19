@@ -349,9 +349,9 @@ jobs.kinds.volley = {
       local h = job.holding
       if #e.surface.find_enemy_units(job.at, 60, e.force) > 0 then h.quiet_from, h.seen = game.tick, (h.seen or 0) + 1 end
       local quiet = game.tick >= h.quiet_from + QUIET_TICKS
-      if not (quiet or game.tick - h.since >= HOLD_TICKS) then return nil end
+      if not (quiet or game.tick - h.from >= HOLD_TICKS) then return nil end
       local r = h.report
-      r.hold = {held_for_seconds = math.floor((game.tick - h.since) / 60), counterattack = (h.seen or 0) > 0 and "it came and was met" or "none came",
+      r.hold = {held_for_seconds = math.floor((game.tick - h.from) / 60), counterattack = (h.seen or 0) > 0 and "it came and was met" or "none came",
         ended = quiet and "no enemy near the gun for 15 s" or "time limit (5 minutes)", turrets_loaded_round_it = loaded_turrets_near(e, job.at)}
       return r
     end
@@ -370,7 +370,7 @@ jobs.kinds.volley = {
     local function done(why)
       local r = report(why)
       if job.hold and job.at then
-        job.holding = {since = game.tick, quiet_from = game.tick, report = r}
+        job.holding = {from = game.tick, quiet_from = game.tick, report = r}
         job.describe = "holding the artillery at " .. serpent.line(util.pos(job.at))
         return nil
       end
