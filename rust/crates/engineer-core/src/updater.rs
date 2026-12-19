@@ -24,9 +24,9 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The owner's minisign public key (the base64 line of the `.pub` file). EMPTY on purpose: until it is filled in with a real
-/// key, `verify_manifest` refuses everything.
-pub const UPDATE_PUBLIC_KEY: &str = "";
+/// The owner's minisign public key (the base64 line of the `.pub` file). A fork puts its own here, or empties it: with an
+/// empty key `verify_manifest` refuses everything.
+pub const UPDATE_PUBLIC_KEY: &str = "RWRtE3jO9wbvtD72RNbDuwLMZkK564ihzx8wzVLbg9he5wOVBBv1Pyro";
 
 pub const MARKER: &str = "bundle.json";
 const MAX_MANIFEST: u64 = 64 * 1024;

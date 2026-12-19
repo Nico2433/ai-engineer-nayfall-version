@@ -334,7 +334,19 @@ function stages.fight(rec, job)
     return
   end
   if game.tick - job.since > GROUP_TICKS then cease(e) return finish(job, "I couldn't finish the nest on foot with " .. plan.ammo, rec) end
-  e.selected_gun_index = plan.gun
+  -- (An area gun (explosive rockets) gives way to the one that blasts nothing when something comes close; and holds fire when its blast
+  -- would reach something of ours: engineer.shoot_guard.)
+  local gun, range = plan.gun, plan.range
+  if (plan.blast or 0) > 0 and plan.alt then
+    for _, u in ipairs(defense.hostile_near(e, plan.blast + 6)) do
+      if u.type ~= "unit-spawner" and u.type ~= "turret" then
+        gun = plan.alt
+        range = e.get_inventory(defines.inventory.character_guns)[gun].prototype.attack_parameters.range
+        break
+      end
+    end
+  end
+  e.selected_gun_index = gun
   local ammo = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
   if not ammo.valid_for_read then
     util.move_items(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), plan.ammo, nil, 20)
@@ -350,7 +362,11 @@ function stages.fight(rec, job)
     else job.move = nil end
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  shoot(e, shot, e.position, plan.range)
+  if gun == plan.gun and (plan.blast or 0) > 0 and shot and engineer.shoot_guard and not engineer.shoot_guard(rec, plan.ammo, shot.position) then
+    e.shooting_state = {state = defines.shooting.not_shooting}
+  else
+    shoot(e, shot, e.position, range)
+  end
 end
 
 

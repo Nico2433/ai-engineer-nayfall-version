@@ -19,9 +19,11 @@ The helper app and its developer tooling: a Cargo workspace (`Cargo.toml`, toolc
 |---|---|
 | `lib.rs` | Module list of the core. |
 | `agent.rs` | Prompts, persistent history, model requests and tool rounds; messages stay Anthropic-format JSON; offered tools are chosen per turn for local models (`hidden_tools_now`). |
+| `compaction.rs` | What a local or OpenAI-compatible model is sent of a long conversation: the live part (from the owner's second-to-last request), `Compaction {cut, slim}` moved in batches (high-water 75% to low-water 40% of the room), superseded snapshots shortened, `window`, `plan`, the summary of what was cut. The saved messages are never edited. |
+| `handoff.rs` | The one summarizer (no model asked): `handoff_entries[_with]` (requests, replies, finished, and with `Detail::Full` what failed and why, repeats counted), `summary_text` for a model switch, a CLI's fresh session and a shortened conversation. |
 | `runner.rs` | Connects one paired engineer to its agent: polls the game, builds each turn's input (events, `[Memory]`, world lines), runs turns, idle nudges and the resume window (`AUTO_TURNS`, `RESUME_TICKS`). |
-| `game.rs` | The `/aie` protocol 8: poll items, the `Game` trait, `RconGame` (app scope) and `ScopedGame` (engineer scope), `PROTOCOL`, `protocol_mismatch`. |
-| `rcon.rs` | Minimal Source RCON client. |
+| `game.rs` | The `/aie` protocol 8: poll items, the `Game` trait, `RconGame` (app scope) and `ScopedGame` (engineer scope), `PROTOCOL`, `protocol_mismatch`, `unpair`, `is_not_paired`, `new_pairing_code` (the one place codes are made, OS randomness). |
+| `rcon.rs` | Minimal Source RCON client; the waiting line with the address tried, `RESTART_HINT` and `stale_listener` (Factorio still on 127.0.0.1 after config.ini named another own address: TCP connect only). |
 | `tools.rs` | The mod's tool catalog as the app holds it and its input validation. |
 | `prompt.rs` | Builders of the system prompt, the world and tips parts. |
 | `tips.rs` | The planet's Tips and Tricks: parsing the mod's reply and fitting it into a prompt. |
@@ -75,7 +77,8 @@ The helper app and its developer tooling: a Cargo workspace (`Cargo.toml`, toolc
 | `worker.rs` | The core on its own thread: runs the session, does what the window asks, reports back over a channel. |
 | `wizard.rs`, `openai.rs` | The first-run wizard and the OpenAI-compatible form shared with Model & keys. |
 | `widgets.rs`, `theme.rs`, `icon.rs` | Cards, toggles and buttons with accessibility and focus; the dark theme; the app icon. |
-| `tray.rs` | Tray menu (Show, Start/Stop, Quit): `ksni` on Linux, `tray-icon` on Windows. |
+| `tray.rs` | Tray menu (Show, Start/Stop, Quit): `ksni` on Linux, `tray-icon` on Windows (menu clicks and the icon's double click are read by `Tray::poll`, also while the window is closed: `tray::idle` dispatches the tray's messages). Clicks are taken where they arrive (tray handlers) and a waker forces the frame the click needs (`RedrawWindow` UPDATENOW) or arms the Quit watchdog; a minimized window is restored through the OS for a pending command (and gets a frame every 2 s so the worker's updates are read). |
+| `quit.rs` | Quit's bounded end: `DEADLINE` watchdog that ends the process, `STOP_WAIT` for the core to stop turns and kill children. |
 | `fixtures.rs`, `tests.rs` | Synthetic states for scripted captures; the window without a window (every fixture at both sizes, keyboard). |
 
 ## xtask

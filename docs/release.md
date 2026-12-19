@@ -1,17 +1,76 @@
 # Releasing the Rust app (packaging, signing, updates)
 
-Status (checked at 0.2.75): **no GitHub release has been published yet**, and step 1 is not done: `UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs` is still `""`, so every build refuses every update ("no update key built in"). The README and PORTAL point at the fork's releases page, which stays empty until steps 1-3 are done. The packaging scripts below exist and are exercised by tests (`updater_tests.rs`, `updater_appimage.rs`); the drills of step 5 have not been run for real.
+Status (2026-12-19): 0.2.76 to 0.2.78 are published on GitHub, unsigned and built with an empty update key, so those apps refuse every update. The key is built in since then (`UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs`) and the CI signs after the owner's approval: the first release after 0.2.78 is the first signed one and is installed by hand. The `release`, `sign` and `portal` jobs and the drills of step 5 have not run for real yet.
 
-Nothing here publishes anything by itself. The app refuses every update until the owner has done step 1.
+Nothing here publishes anything by itself.
+
+**Two ways to release.** The normal one is **CI** (next section): a `v*` tag builds everything on GitHub, the owner approves, CI signs and publishes. `rust/tools/release.sh` (steps 2-3 below) stays as the fully local fallback; `rust/tools/sign-release.sh` signs a CI draft on the owner's PC when CI signing is not wanted.
+
+## 0. Releasing with CI (the normal way)
+
+`.github/workflows/release.yml` (on a pushed `v*` tag) and `.github/workflows/portal.yml`:
+
+1. **check** (Ubuntu): tag == `mod/info.json` version, the changelog has the version, `cargo xtask check` (version sync, mod layout rules, fmt, `cargo check`, the workspace tests; nothing needs Factorio, a model or a keyring, `AI_ENGINEER_NO_KEYRING=1`) and clippy `-D warnings` (informational only, it doesn't block: it isn't clean today, see the step's comment). A warning says when `UPDATE_PUBLIC_KEY` is still empty (it doesn't fail).
+2. **linux** (Ubuntu): mod zip (`cargo xtask mod package`), the Linux bundle and its update manifest (`package.sh x86_64-unknown-linux-gnu`), the AppImage (`appimagetool` 1.9.1 and the type2 runtime 20251108, downloaded from their official releases and checked against pinned SHA-256 sums in the workflow).
+3. **windows** (windows-latest): the `x86_64-pc-windows-gnu` target (the name the updater uses for Windows; the *GNU-host* toolchain of the channel in `rust-toolchain.toml`, with the runner's MinGW-w64: on an MSVC host `embed-resource` would build the icon/version resource with RC.EXE as a `.lib` that GNU `ld` can't read), the unit tests of `engineer-core`, `ai-engineer` and `ai-engineer-desktop` (`--test-threads=1`), then the single `AI-Engineer-<version>-windows.exe` with its icon and version resource. This replaces the unit-test part of `winvm.sh`; the VM drills that remain are the program checks (no console window, ACL of `credentials.json`, the signed update itself).
+4. **release**: checks every binary embeds the same mod zip and every manifest matches its files, writes `SHA256SUMS.txt` (all assets) and creates the **draft** release with the changelog as notes: AppImage, Windows exe, mod zip, the manifest and the files it names, `SHA256SUMS.txt`. The app ignores drafts. A re-run replaces an earlier draft of the same tag, never a published release.
+5. **sign**: runs in the GitHub environment `release-signing` and **waits for the owner's approval**. Then it puts the key from the environment's secrets in a private temp file (umask 077, shredded afterwards even on failure), and runs `rust/tools/sign-release.sh --yes vX.Y.Z`: downloads the draft, verifies SHA-256 against `SHA256SUMS.txt` and the manifests, signs each manifest, the AppImage and the exe (the trusted comments the updater expects), checks every signature against the public key built into the app, uploads the `.minisig` files and publishes the release.
+6. **portal**: `portal.yml` (called from release.yml, since a publish by the workflow token fires no `release` event) downloads the published mod zip, checks it against `SHA256SUMS.txt` and uploads it to the Factorio mod portal with the secret `FACTORIO_PORTAL_KEY` (`init_upload`, or `init_publish` the first time with `PORTAL.md` as description). It fails with a clear message when the secret is missing. It also starts on `release: published` (a release published by hand) and by hand with a tag (Actions > portal > Run workflow).
+
+A run started by hand (Actions > release > Run workflow) on a branch only does check, linux and windows: it never creates a release. Use it to try the pipeline.
+
+### One-time setup (owner)
+
+1. **Update key pair.** With minisign 2.x (that is what Arch ships now) pass **`-E`**: without it the key is SLH-DSA and the app's verifier (`minisign-verify`, Ed25519) can't read it.
+   ```sh
+   mkdir -p ~/.minisign && minisign -G -E -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # use a password
+   ```
+   The public key is the second line of the `.pub` file (starts with `RW`). Put it into `UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs` (done on 2026-12-19, for releases after 0.2.78), commit, push. The secret key stays on your disk too (backup it offline): CI holds a copy only as an environment secret.
+2. **The signing environment** (Settings > Environments > New environment `release-signing`):
+   - *Required reviewers*: you. (Untick "Prevent self-review" if you are the only one, or the job can never be approved.)
+   - *Deployment branches and tags*: "Selected branches and tags", add the tag rule `v*` (and nothing else).
+   - Or with the CLI (replace `<your-id>` with your numeric user id, `gh api user --jq .id`):
+     ```sh
+     gh api -X PUT repos/Nico2433/ai-engineer-nayfall-version/environments/release-signing --input - <<'EOF'
+     {"reviewers":[{"type":"User","id":<your-id>}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+     EOF
+     gh api -X POST repos/Nico2433/ai-engineer-nayfall-version/environments/release-signing/deployment-branch-policies -f name='v*' -f type=tag
+     ```
+3. **The two environment secrets**, read from files so they never touch your shell history or a command line:
+   ```sh
+   gh secret set MINISIGN_SECRET_KEY --env release-signing < ~/.minisign/ai-engineer-update.key
+   gh secret set MINISIGN_PASSWORD   --env release-signing < ~/.minisign/password.txt    # the key's password alone in a file (rm it after); no trailing newline needed
+   ```
+   `minisign -S` reads the password from stdin when it isn't a terminal (checked with minisign 2.0.1: right password signs, wrong one exits 2). If you would rather keep no password in GitHub, create a **CI-only key** with `minisign -G -E -W` (no password), put *its* public key in `UPDATE_PUBLIC_KEY`, set only `MINISIGN_SECRET_KEY` and no `MINISIGN_PASSWORD`. The trade-off: anyone who can run a job in that environment, or reads the secret, can sign without a password; your approval is then the only gate. Keep your password-protected key for the local fallback only if its public key is the one in the app (there is one key per app build).
+4. **The portal secret** (repository secret, used by `portal.yml`):
+   ```sh
+   gh secret set FACTORIO_PORTAL_KEY < ~/.config/factorio-mod-portal.key   # usages "ModPortal: Publish Mods" and "Upload Mods"
+   ```
+5. **Protect the tags**: Settings > Rules > Rulesets > New tag ruleset, target tags `v*`, enforcement active, rules *Restrict creations*, *Restrict updates* and *Restrict deletions*, bypass list: only you. (Classic "tag protection rules" do the same.) A `v*` tag runs the workflow file *of the tagged commit*, so whoever can create such a tag could change the pipeline: only you may.
+6. **Actions settings**: Settings > Actions > General: *Fork pull request workflows*: require approval; *Workflow permissions*: read-only (every job asks for what it needs). The workflows have no `pull_request` or `pull_request_target` trigger and run only on tag pushes (and the two manual starts, which need write access to the repository).
+
+### Each release (owner)
+
+1. Bump `mod/info.json`, run `rust/tools/sync-version.sh`, write the changelog entry, verify (`rust/tools/xtask.sh check`, your usual tests), commit, `git push origin main`.
+2. `git tag -a vX.Y.Z -m "AI Engineer (Nayfall version) X.Y.Z" && git push origin vX.Y.Z`.
+3. Wait for check, linux, windows and release to turn green (the draft appears on the releases page; look at it if you like).
+4. When **sign** shows "Waiting for review": open the run, look at the commit (it must be yours) and the draft, then **Review deployments > release-signing > Approve and deploy**. CI signs, publishes, and uploads the mod to the portal. Done.
+
+If it goes wrong: a failed run before sign leaves at most a draft (fix, delete the draft and the tag, tag again, or re-run: a draft is replaced). A failed sign step after the upload but before publishing leaves a draft with `.minisig` files: `gh release delete-asset vX.Y.Z <file>.minisig` for each, or delete the draft, and re-run.
+
+### Fallbacks
+
+- **Sign the CI draft on your own PC** (no key in GitHub; skip approving the `sign` job, or don't create the environment, it will fail waiting): `MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/sign-release.sh vX.Y.Z` (`--dry-run` only downloads and verifies). It downloads the draft into a private temp dir, verifies, signs (minisign asks the password for each of the manifest, AppImage and exe), uploads the `.minisig` files and, after you say yes, publishes with your own login, which starts `portal.yml` by the `release: published` event. It refuses when the tag isn't the version on `origin/main`, when the release isn't a draft, when any `.minisig` is already there, or when `UPDATE_PUBLIC_KEY` is empty in the tag.
+- **All local**: `rust/tools/release.sh` (below), builds and publishes from your machine.
 
 ## 1. Create the update keys (owner, once)
 
 The app verifies a minisign signature on each release's manifest with a public key built into the binary
-(`UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs`). In the source it is **empty on purpose**: an app built like
-that refuses all updates ("no update key built in").
+(`UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs`). It holds this fork's key since 2026-12-19, so
+0.2.78 and older refuse updates and the first version with it is installed by hand. An app built with an empty key refuses all updates ("no update key built in").
 
 ```sh
-minisign -G -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # asks for a password: use one
+minisign -G -E -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # asks for a password: use one; -E = Ed25519, which the app verifies (minisign 2.x defaults to SLH-DSA)
 ```
 
 - Keep the **secret key** and its password offline/safe (a password manager, not the repository, not CI logs). Whoever has it can

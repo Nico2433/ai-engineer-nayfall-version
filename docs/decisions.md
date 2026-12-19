@@ -4,6 +4,14 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 
 **The app today:** a Rust helper (`rust/`: a console program and an eframe/egui desktop window sharing `engineer-core`) that relays between Factorio's RCON and the model; the mod (`mod/`) holds the game logic and the tool catalog. Tests run with `cargo xtask` against a real headless Factorio. Bun and TypeScript are gone.
 
+## 2026-12-19: Long conversations are shortened for local models by batches and a factual summary
+
+**Decision (owner).** For local and OpenAI-compatible models the conversation file stays complete and append-only; what is sent is derived (`engineer-core/src/compaction.rs`): the live turns start at the owner's second-to-last request (as before: small models redo an old request seen as a live turn and copy their own talk-only replies, CLAUDE.md "Local models"); everything before is one summary block (`handoff.rs`, built from the messages, never by a model: requests as past, replies, finished, what failed and why, repeats counted "(x3)"); in what is sent, an older world snapshot (`[What you see now]`, `[Memory]`, the results of `observe` and `inventory`) a newer one replaced is one short line, tool pairs and failure reasons untouched. `Compaction {cut, slim}` is saved beside the messages and moves only in batches (past 75% of the room, down to 40%), so the bytes already sent stay put and llama.cpp's prefix cache keeps working. The Claude API keeps its server-side compaction (signed thinking is never edited). Coding CLIs keep their own sessions: Claude Code and Codex compact themselves; OpenCode's own auto-compaction needs a model limit, which the driver's local provider doesn't give it, and the driver doesn't read usage, so nothing is added there (see the report of 0.2.80).
+
+**Why.** The old window moved on every owner request and, once full, on every turn, and dropped the rest silently.
+
+**Revisit** if the Qwen eval shows the summary or the wider window changing behaviour, or when the driver reads each CLI's usage.
+
 ## 2026-12-18: One owner for combat choices (`combat/arms.lua`)
 
 **Decision.** Which ammo a gun, a turret or a vehicle's gun takes, and which turret or wall is placed, are decided in `combat/arms.lua` and nowhere else. A caller states a context (the enemies, where it fires from, what it holds, what is loaded, the weapon) and reads the answer: `arms.pick` (ammo: valued by `threat.value_vs` when the weapon is named, by the hit against the enemies otherwise; area ammo is never chosen nor kept while something of ours is in its blast; what is loaded stays unless another is worth 15% more), `arms.supply` (held, hand-craftable, researched), `arms.in_chests`, `arms.item_for` (the turret to place). Arm, the kit's `fill_guns`, the kit's role pick, the turret upkeep, fortify, clear's plans and the vehicles all go through it.

@@ -1,14 +1,18 @@
--- The engineer's corpse holds everything it carried. After respawning it goes back for it by itself when the
--- way is safe (danger.lua), before the build order or anything else; when it isn't, it tells the owner once
--- and carries on with other work. The owner decides from there (the recover_corpse tool, `force` to try anyway).
+-- The engineer's corpses hold what it carried. After respawning it goes back for them by itself, the most valuable first, when the way
+-- is safe (danger.lua) and no hostile unit is near the corpse or the way, before the build order or anything else; one that isn't safe it
+-- leaves for later (and tells the owner once). The list of its own corpses is `crew/deaths.lua`; the owner decides from there
+-- (the recover_corpse tool: all of them one by one, or the one at x, y; `force` accepts risky routes, never deadly ones).
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local danger = require("scripts.combat.danger")
+local enemies = require("scripts.core.enemies")
+local deaths = require("scripts.crew.deaths")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
+local ENEMY_NEAR = 50   -- tiles: a hostile unit this close to the corpse or to the way there stops the trip (they chase from further than 30)
 
 local function tell(rec, text)
   local player = locate.owner_player(rec)
@@ -21,46 +25,69 @@ function M.died(rec, entity, cause)
   rec.dying = entity.unit_number
 end
 
--- on_post_entity_died: the corpse the game left.
+-- on_post_entity_died: the corpse the game left, kept in the list when it holds anything worth having (an empty-handed death
+-- adds nothing, so the corpse with the real gear is still there to go back for).
 function M.post_died(event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.dying and rec.dying == event.unit_number then
       rec.dying = nil
       for _, c in ipairs(event.corpses or {}) do
-        if c.valid and c.type == "character-corpse" then
-          -- A newer death's corpse replaces the older one in what it goes back for (the older stays on the map).
-          rec.corpse = {entity = c, position = util.pos(c.position), surface = c.surface.name}
-        end
+        if c.valid and c.type == "character-corpse" then deaths.add_corpse(rec, c) end
       end
     end
   end
 end
 
--- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe.
+-- Why the way to `c` isn't safe now, or nil: hostile units near the corpse or the way first (short segments of the route), and only
+-- when there are none danger's own assessment of the route.
+local function unsafe(e, c)
+  local n = enemies.near_route(e.surface, e.force, e.position, c.entity.position, ENEMY_NEAR)
+  -- (Danger's own count calls a few roaming units risky only, and looks 30 tiles; a herd 40 tiles off the corpse is no way in either.)
+  if n > 0 then return {level = "deadly", reasons = {n .. " hostile units near the corpse or on the way (within " .. ENEMY_NEAR .. " tiles)"}} end
+  local a = danger.assess_route(e.surface, e.position, c.entity.position, e.force)
+  if a.level ~= "safe" then return a end
+end
+
+-- Whether one of the corpses is due a check (no inventory is read to know).
+local function due(rec)
+  if rec.corpse then return true end -- (an older save's single record: `deaths.corpses` takes it in)
+  for _, c in ipairs(rec.corpses or {}) do
+    if c.entity and c.entity.valid and game.tick >= (c.next_check or 0) then return true end
+  end
+  return false
+end
+
+-- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe: the most valuable
+-- corpse that is due, one a pass (one route assessment at most); the others wait for the next time.
 function M.tick()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    local c, e = rec.corpse, rec.entity
-    if c and e and e.valid and not rec.job and game.tick >= (c.next_check or 0) then
-      if not (c.entity and c.entity.valid) then
-        rec.corpse = nil
-      elseif c.entity.surface ~= e.surface then
-        c.next_check = game.tick + RECHECK
-      else
-        local a = danger.assess_route(e.surface, e.position, c.entity.position, e.force)
-        if a.level == "safe" then
-          local ok, err = pcall(jobs.start, rec, "recover", {quiet = true})
-          if ok then tell(rec, "Going back for my corpse at " .. serpent.line(c.position) .. " to get my things back.")
-          else c.next_check = game.tick + RECHECK; log("corpse recovery didn't start: " .. tostring(err)) end
-        else
-          c.next_check = game.tick + RECHECK
-          if not c.warned then
-            c.warned = true
-            tell(rec, "My corpse at " .. serpent.line(c.position) .. " has my things, but getting there is " ..
-              danger.describe(a) .. ". I'll leave it for now; tell me if I should arm myself and try.")
-            util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a)})
+    local e = rec.entity
+    if e and e.valid and not rec.job and not rec.corpse_forgotten and due(rec) then
+      local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
+      for i, c in ipairs(list) do
+        if game.tick >= (c.next_check or 0) then
+          local a = unsafe(e, c)
+          if not a then
+            local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
+            if ok then
+              tell(rec, "Going back for my corpse at " .. serpent.line(c.position) .. " (" .. c.items .. " items) to get my things back.")
+            else
+              c.next_check = game.tick + RECHECK
+              log("corpse recovery didn't start: " .. tostring(err))
+            end
+          else
+            c.next_check = game.tick + RECHECK
+            if not c.warned then
+              c.warned = true
+              tell(rec, "My corpse at " .. serpent.line(c.position) .. " has my things, but getting there is " ..
+                danger.describe(a) .. ". I'll leave it for now; tell me if I should arm myself and try.")
+              -- (Told to the app for the best one only, and not at all in the middle of a fight: deaths.tick tells that once.)
+              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a)}) end
+            end
           end
+          break
         end
       end
     end
@@ -73,7 +100,7 @@ jobs.on_quiet_finished = function(rec, job, ok, result)
     tell(rec, "Got my things back from my corpse (" .. tostring(result.recovered) .. " items).")
     util.emit(rec.id, "corpse_recovered", {recovered = result.recovered})
   else
-    local c = rec.corpse
+    local c = job.corpse and deaths.find(rec, job.corpse)
     if c then c.next_check, c.warned = game.tick + RECHECK, true end
     tell(rec, "Didn't get to my corpse: " .. tostring(result) .. ". Tell me if I should arm myself and try.")
     util.emit(rec.id, "corpse_failed", {reason = result})

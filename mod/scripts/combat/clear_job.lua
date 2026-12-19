@@ -475,7 +475,7 @@ function M.tool(rec, args)
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
         serpent.line(util.pos(center)))
     end
-    defense.arm_up(rec, {})
+    defense.arm_up(rec, {held_only = true})
     local job = {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,
       lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
       describe = "hunting " .. #units .. " enemy units near " .. serpent.line(util.pos(center))}
@@ -491,7 +491,8 @@ function M.tool(rec, args)
   rec.defense.clear_target = {x = found[1][1].position.x, y = found[1][1].position.y, tick = game.tick}
   local spawners, worms = counts(list)
   local job = {groups = found, all = list, total = #list, spawners = spawners, stage = "pick", methods = {}, placed = 0, recovered = 0, lost = 0,
-    ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil}
+    ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil,
+    foot_only = args.on_foot == true or nil}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
@@ -501,24 +502,26 @@ function M.tool(rec, args)
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.
   local fetch = not (rec.starter or rec.held_order) and (#defense.kit.fetch_plan(rec, arm_args.more) > 0 or #defense.kit.swap_steps(rec) > 0)
-  local skipped = false
   if fetch then
     local ok, plan = pcall(choose, rec, job, found[1])
-    if ok and plan then fetch, skipped = false, true end
+    if ok and plan then fetch = false end
   end
   if fetch then
     local arming = defense.arm_up(rec, arm_args)
-    -- (Enemies on it: arm_up fetched nothing - no trip to the chests with them behind - and started no job; the fight is judged with what it carries.)
-    if rec.job then
+    -- (Enemies on it: arm_up fetched nothing - no trip to the chests with them behind - and started no arm job; `rec.job` may still be the
+    -- old one (an evade, a follow): only an arm job waits for this one.)
+    if rec.job and rec.job.defense == "arm" then
       job.kind = "clear"
       rec.job.then_job = job
       return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
         fetching = arming.fetching, from_chests = arming.from_chests, fetched_for_the_job = arming.fetched_for_the_job, nearest_nest_tiles = far,
         ride = arming.ride, note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}
     end
-    skipped = true
+  else
+    -- (Nothing to fetch, or the estimate passes with what is carried: it equips from the pack at once - a fetch job started here would be
+    -- replaced by the clear in this very tick and the gear never put on.)
+    defense.arm_up(rec, {held_only = true, vehicle = args.vehicle})
   end
-  if not skipped or not fetch then defense.arm_up(rec, skipped and {} or arm_args) end
   local plan, why = choose(rec, job, found[1])
   if not plan then
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..

@@ -119,6 +119,19 @@ function M.start(rec, kind, args, auto)
   return {started = job.describe, replaced = replaced}
 end
 
+-- A job asked for while `defense arm` is still fetching the loadout (a job of its own, from the chests) doesn't replace it: it waits and
+-- goes on once armed (defense_fortify's finish resumes `then_job`, as `clear` does). Anything else starts at once, as `start`.
+function M.start_after(rec, kind, args)
+  local arming = rec.job
+  if not (arming and arming.defense == "arm" and not arming.then_job) then return M.start(rec, kind, args) end
+  local ok, job = pcall(kinds[kind].start, rec, args)
+  if not ok then error(job, 0) end
+  job.kind = kind
+  arming.then_job = job
+  return {started = job.describe, after = arming.describe, note = "Armed first (" .. arming.describe .. " is still running): " ..
+    job.describe .. " begins once it's done. Don't repeat the order."}
+end
+
 -- An order waiting for its drills (rec.starter) is dropped: Stop, new chat. A queued task it carries goes back
 -- to the front of its queue, the queue paused when stopped, as for a running task's job (tasks.lua).
 function M.drop_starter(rec, stopped)

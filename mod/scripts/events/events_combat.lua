@@ -3,6 +3,7 @@ local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
 local corpse = require("scripts.crew.corpse")
+local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
 local defense = require("scripts.combat.defense")
 local storm = require("scripts.combat.storm")
@@ -26,9 +27,11 @@ script.on_event(defines.events.on_entity_died, function(event)
       rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
       local cause = event.cause and event.cause.valid and event.cause.name or nil
       corpse.died(rec, entity, cause)
+      -- A death soon after another is one fight: told once, with a count, by deaths.tick (not a wake per death).
+      local joined = deaths.record(rec, entity.position, cause)
       -- The job it was on ended with it, unfinished: said as a failure, so nobody takes it for done (a model told its owner "the nests
       -- are cleared" the moment after the engineer died on the way to them).
-      if dropped and dropped.describe and not dropped.auto and not dropped.quiet then
+      if not joined and dropped and dropped.describe and not dropped.auto and not dropped.quiet then
         local left
         if dropped.kind == "clear" and dropped.all then
           local alive = 0
@@ -39,9 +42,11 @@ script.on_event(defines.events.on_entity_died, function(event)
           " at " .. serpent.line(util.pos(entity.position)) .. " and the job ended with it, unfinished: nothing it was doing is done" ..
           (left and (" (" .. left .. ")") or "") .. ". Do not report it as done."})
       end
-      util.emit(rec.id, "engineer_died", {position = util.pos(entity.position), cause = cause,
-        note = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
-          "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."})
+      if not joined then
+        util.emit(rec.id, "engineer_died", {position = util.pos(entity.position), cause = cause,
+          note = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
+            "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."})
+      end
     end
   end
 end, died_filters)
@@ -71,7 +76,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
       -- A corpse of its own within reach is taken before anything else (the evade reaction replaces the job that was walking to it).
       for _, id in ipairs(util.engineer_order()) do
         local rec = storage.engineers[id]
-        if rec.entity == entity and rec.corpse then jobs.grab_corpse(rec) end
+        if rec.entity == entity then jobs.grab_corpse(rec) end
       end
       defense.engineer_hit(entity, event)
     elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event)

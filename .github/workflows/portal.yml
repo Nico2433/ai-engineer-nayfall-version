@@ -1,0 +1,99 @@
+# Uploads the mod zip of a PUBLISHED release to the Factorio mod portal. Called by release.yml after its `sign` job published the
+# release (a publish by the workflow token fires no `release` event), started by the `release: published` event when the owner
+# publishes by hand (sign-release.sh run locally, or the web page), and startable by hand with a tag. Same API calls as rust/tools/release.sh. Needs the repository secret FACTORIO_PORTAL_KEY
+# (`gh secret set FACTORIO_PORTAL_KEY < ~/.config/factorio-mod-portal.key`; usages "ModPortal: Publish Mods" and "Upload Mods").
+name: portal
+
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      FACTORIO_PORTAL_KEY:
+        required: false # checked in the first step, with a clear message
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag to (re)upload, e.g. v0.2.79"
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: portal
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    if: github.event_name != 'release' || (!github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout, and read the release's assets
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FACTORIO_PORTAL_KEY: ${{ secrets.FACTORIO_PORTAL_KEY }}
+      PORTAL_URL: https://mods.factorio.com
+    steps:
+      - name: The secret is there
+        shell: bash
+        run: |
+          [[ -n "${FACTORIO_PORTAL_KEY:-}" ]] || {
+            echo "::error title=FACTORIO_PORTAL_KEY missing::Set it with: gh secret set FACTORIO_PORTAL_KEY < ~/.config/factorio-mod-portal.key  (then re-run this workflow, or start it by hand with the tag)"
+            exit 1
+          }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Download the mod zip of the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::odd tag $TAG"; exit 1; }
+          version="${TAG#v}"
+          mod="$(sed -n 's/^[[:space:]]*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mod/info.json | head -1)"
+          [[ -n "$mod" ]] || { echo "::error::mod/info.json has no name"; exit 1; }
+          [[ "$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mod/info.json | head -1)" == "$version" ]] \
+            || { echo "::error::mod/info.json at $TAG isn't $version"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/mod"
+          gh release download "$TAG" --pattern "${mod}_${version}.zip" --dir "$RUNNER_TEMP/mod"
+          # The release's own SHA256SUMS.txt covers it.
+          gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/mod"
+          (cd "$RUNNER_TEMP/mod" && grep -F " ${mod}_${version}.zip" SHA256SUMS.txt | sha256sum -c -)
+          { echo "MOD=$mod"; echo "ZIP=$RUNNER_TEMP/mod/${mod}_${version}.zip"; echo "VERSION=$version"; } >> "$GITHUB_ENV"
+
+      - name: Upload to the mod portal
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          hdr="$(mktemp)"; trap 'rm -f "$hdr"' EXIT
+          # The key goes to a private header file, never to a command line or the log.
+          printf 'Authorization: Bearer %s\n' "$(printf '%s' "$FACTORIO_PORTAL_KEY" | tr -d '[:space:]')" > "$hdr"
+          if curl -sf -m 20 "$PORTAL_URL/api/mods/$MOD" >/dev/null; then
+            init="$PORTAL_URL/api/v2/mods/releases/init_upload"; first=0
+          else
+            init="$PORTAL_URL/api/v2/mods/init_publish"; first=1
+          fi
+          reply="$(curl -s -m 30 -X POST -H @"$hdr" --form-string "mod=$MOD" "$init")"
+          url="$(python3 -I -c 'import sys,json; d=json.loads(sys.argv[1]); print(d.get("upload_url") or "")' "$reply" 2>/dev/null || true)"
+          [[ -n "$url" ]] || { echo "::error::mod portal refused the upload request: $reply"; exit 1; }
+          if (( first )); then
+            reply="$(curl -s -m 300 -X POST -F "file=@$ZIP" -F "description=<PORTAL.md" -F category=utilities \
+              -F license=default_mit --form-string "source_url=https://github.com/$GH_REPO" "$url")"
+          else
+            reply="$(curl -s -m 300 -X POST -F "file=@$ZIP" "$url")"
+          fi
+          python3 -I -c 'import sys,json; d=json.loads(sys.argv[1]); sys.exit(0 if d.get("success") else 1)' "$reply" \
+            || { echo "::error::mod portal upload failed: $reply"; exit 1; }
+          echo "mod portal: $MOD $VERSION $( ((first)) && echo published || echo uploaded) ($PORTAL_URL/mod/$MOD)" | tee -a "$GITHUB_STEP_SUMMARY"

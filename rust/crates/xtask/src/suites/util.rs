@@ -223,6 +223,69 @@ pub fn parity_catalog() -> R<Value> {
                     .ok_or("walk_to schema")?
                     .remove("required");
             }
+            // Places its own pings and tags too (marks.lua).
+            Some("marks") => {
+                tool["short_description"] = json!(
+                    r#"Recent map pings and map tags near you. To show a place (what you found: ore, nest, chest) or when asked to mark one: action ping (x, y or place, short text; players and engineers of your force see it), tag (lasting map tag), untag (yours only). List when a player says "here" or pinged a spot."#
+                );
+                tool["description"] = json!(
+                    r#"Map pings and map tags: recent pings from players you listen to and from other engineers (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says "here" or "there", pinged a spot, or names a map tag. To show a place on the map, only when asked to mark or show it or to point out something you found (an ore patch, a nest, a chest) instead of just giving coordinates: action ping (a ping like a player's, with x, y or place, and a short text; a few a minute), tag (a lasting map tag), untag (removes a tag you put)."#
+                );
+                let coordinate = json!({"type": "number", "minimum": -1000000, "maximum": 1000000});
+                tool["input_schema"]["properties"] = json!({
+                    "action": {"type": "string", "enum": ["list", "ping", "tag", "untag"]},
+                    "x": coordinate, "y": coordinate,
+                    "place": {"type": "string", "minLength": 1, "maxLength": 100},
+                    "text": {"type": "string", "maxLength": 60}
+                });
+            }
+            // All of its own corpses, or the one at x, y.
+            Some("recover_corpse") => {
+                tool["short_description"] = json!(
+                    "Go back for the engineer's own corpses, the most valuable first, and take everything they hold. It does this itself after respawning when safe; otherwise the call says why and your owner decides. x, y: only the corpse there. force: only when your owner said to try despite danger (get armed first). forget: stop going back by itself."
+                );
+                tool["description"] = json!(
+                    "Go back for the engineer's own corpses after it died and take back everything they carried: all of them one after another, the most valuable first (observe lists them), or only the one at x, y. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back by itself (a call without forget still finds them). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."
+                );
+                let coordinate = json!({"type": "number", "minimum": -1000000, "maximum": 1000000});
+                tool["input_schema"]["properties"]["x"] = coordinate.clone();
+                tool["input_schema"]["properties"]["y"] = coordinate;
+            }
+            // Whoever asked, or an engineer by id or name (the person resolver: `player` or `engineer`).
+            Some("come_to_me") => {
+                tool["short_description"] = json!(
+                    r#"Walk to whoever asked (a guest, else your owner) and stop next to them. player: another player by name; engineer: another engineer, id or name."#
+                );
+                tool["description"] = json!(
+                    r#"Walk over to whoever asked you ("come here", "come to me"): the player whose message you are answering, else your owner, and stop next to them. player: go to another player by name instead (only players allowed to talk to you). engineer: go to another engineer of your force by id or name instead ("Bob's engineer" is an engineer, not the player Bob). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."#
+                );
+                tool["input_schema"]["properties"]["engineer"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+            }
+            // Whoever asked, or an engineer by id or name (the person resolver: `player` or `engineer`).
+            Some("follow_me") => {
+                tool["input_schema"]["properties"]["player"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+                tool["short_description"] = json!(
+                    r#"Keep following whoever asked (a guest, else your owner), or player / engineer (id or name), until given another job or stopped: use only when asked to follow. To just come over, use come_to_me."#
+                );
+                tool["description"] = json!(
+                    r#"Keep following whoever asked you (the player whose message you are answering, else your owner) until given another job or stopped. player: follow that player by name instead. engineer: follow another engineer of your force by id or name ("Bob's engineer" is an engineer, not the player Bob). It waits if they die, leave or change surface, and tells you once. Never finishes on its own: use only when asked to follow. To just come over, use come_to_me. Right after defense arm it waits for the arming to end, then follows."#
+                );
+                tool["input_schema"]["properties"]["engineer"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+            }
+            // Whoever asked, or an engineer by id or name (the person resolver: `player` or `engineer`).
+            Some("give") => {
+                tool["short_description"] = json!(
+                    r#"Deliver to whoever asked (a guest, else your owner), or player / engineer (id or name). One give fulfils "give me 20 X" even with none held: don't mine or craft first. It takes from nearby chests and machines first, then gets the rest; on "Not started yet", tell your owner what you're building."#
+                );
+                tool["description"] = json!(
+                    r#"Deliver to whoever asked you (the player whose message you are answering, else your owner), or to `player`; report the actual count. One give fulfils "give me 20 X" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns "Not started yet": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you). engineer: give to another engineer of your force by id or name instead (only one of your owner's or of a player allowed to talk to you). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."#
+                );
+                tool["input_schema"]["properties"]["engineer"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+            }
             _ => {}
         }
     }

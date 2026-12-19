@@ -316,3 +316,16 @@ fn a_reply_that_comes_back_for_an_engineer_let_go_while_the_call_was_out_is_drop
         );
     });
 }
+
+#[test]
+fn pairing_codes_are_six_digits_from_the_systems_randomness_and_not_paired_is_told_apart() {
+    use engineer_core::game::{is_not_paired, new_pairing_code};
+    let codes: std::collections::HashSet<String> = (0..64).map(|_| new_pairing_code()).collect();
+    assert!(
+        codes
+            .iter()
+            .all(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_digit()) && !c.starts_with('0'))
+    );
+    assert!(codes.len() > 60, "{codes:?}");
+    assert!(is_not_paired("Not paired") && !is_not_paired("Stale pairing: x"));
+}

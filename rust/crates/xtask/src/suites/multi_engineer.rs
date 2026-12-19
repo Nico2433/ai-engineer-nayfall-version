@@ -15,7 +15,7 @@ use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 
-const RUN: &str = "local function run(id, name, args) local ok, r = pcall(mod('tools').run, id, name, args) if ok then return {ok = true, result = r} end return {ok = false, error = type(r) == 'table' and r.message or tostring(r)} end";
+pub(super) const RUN: &str = "local function run(id, name, args) local ok, r = pcall(mod('tools').run, id, name, args) if ok then return {ok = true, result = r} end return {ok = false, error = type(r) == 'table' and r.message or tostring(r)} end";
 
 const FLAT: &str = concat!(
     "local s=game.surfaces[1] s.peaceful_mode=true for _,e in pairs(s.find_entities_filtered{area={{-160,-160},{160,160}}}) do e.destroy() end ",

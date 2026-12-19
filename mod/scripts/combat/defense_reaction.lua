@@ -21,16 +21,9 @@ local REACT_QUIET = 180    -- no hostile within range this long: it is over
 local REACT_LIMIT = 3600   -- and never longer than a minute
 local CALM = 600           -- after a reaction that began before any hit, this long before the next one may
 local MAX_TURN = math.rad(50) -- the most its heading turns in one decision (5 ticks)
-local HOSTILE_TYPES = enemies.HOSTILE_TYPES
 -- Hostile things within `radius` of the engineer: any force that is an enemy of its own (the `enemy` force, a mod's natives, a
 -- player's), by type, never by name.
-local function hostile_near(e, radius)
-  local out = {}
-  for _, en in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, type = HOSTILE_TYPES}) do
-    if en.force ~= e.force and e.force.is_enemy(en.force) then out[#out + 1] = en end
-  end
-  return out
-end
+local function hostile_near(e, radius) return enemies.near(e.surface, e.force, e.position, radius) end
 M.hostile_near = hostile_near
 local function armed(e)
   local i = e.selected_gun_index or 1
@@ -133,10 +126,9 @@ local STEP_DIRS = {{0, "east"}, {45, "southeast"}, {90, "south"}, {135, "southwe
 -- cloud's own damaging action (data-final-fixes.lua).
 local function hazards_at(surface, position, radius)
   local list = surface.find_entities_filtered{type = "fire", position = position, radius = radius}
-  local data = prototypes.mod_data["ai-engineer-clouds"]
-  if data then
+  if prototypes.mod_data["ai-engineer-clouds"] then
     for _, c in ipairs(surface.find_entities_filtered{type = "smoke-with-trigger", position = position, radius = radius + 6}) do
-      local info = data.data[c.name]
+      local info = threat.cloud(c.name)
       if info and info.harm then list[#list + 1] = {position = c.position, radius = (info.radius or 3) + 1} end
     end
   end
@@ -265,7 +257,6 @@ local function kite_vector(rec, hostile, fires)
     radial < 0 and "closing to range" or "strafing"
   return dx, dy
 end
-M.kite_vector = kite_vector
 function M.kite(rec, hostile)
   local dx, dy = kite_vector(rec, hostile)
   if not dx then return nil end

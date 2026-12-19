@@ -274,6 +274,7 @@ pub async fn run() -> R<()> {
             "c79-hoard",
             "c79-hunt",
             "c79-taken",
+            "c79-audit",
         ]
         .iter()
         .any(|c| wanted(c))

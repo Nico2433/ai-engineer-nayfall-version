@@ -63,7 +63,8 @@ fn no_config_or_options_type_prints_a_credential_with_debug() {
             "{:?}",
             LocalServer {
                 url: "u".into(),
-                key: Some(CANARY.into())
+                key: Some(CANARY.into()),
+                ..Default::default()
             }
         ),
         format!("{env:?}{env:#?}"),

@@ -8,7 +8,7 @@ use crate::setup::managed_settings;
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -211,7 +211,7 @@ fn run_inner(
     limit: Duration,
     merge_stderr: bool,
 ) -> Option<(i32, String)> {
-    let mut cmd = Command::new(program);
+    let mut cmd = super::proc::background(program);
     cmd.args(args)
         .env_clear()
         .envs(env)

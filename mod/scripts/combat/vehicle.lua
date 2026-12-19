@@ -205,7 +205,7 @@ end
 local OFFSETS = {0, -1 / 12, 1 / 12, -1 / 6, 1 / 6, -0.28, 0.28} -- (turns, off the way wanted)
 
 -- Whether the vehicle's box at `p` meets a building, tree, rock or ground it can't drive on. Biters it just runs over. Things of its
--- own force keep a wider berth (`margin`, default 1.5 tiles round the box): no building of ours is ever scraped. Shared with `drive`.
+-- own force keep a wider berth (`margin`, default 1.5 tiles round the box): no building of ours is ever scraped. (M.swept sweeps it along a way.)
 local function blocked(v, p, margin)
   local box = v.prototype.collision_box
   local half = math.max(box.right_bottom.x, box.right_bottom.y) + 0.3
@@ -222,7 +222,6 @@ local function blocked(v, p, margin)
   end
   return false
 end
-M.blocked = blocked
 -- How far along the way `(ux, uy)` (a unit vector) from `p` the vehicle's box is first blocked, within `distance` tiles: nil when the
 -- whole way is free. The box is swept every 2.5 tiles, so what lies in the stopping distance and to the box's sides is seen.
 function M.swept(v, p, ux, uy, distance)
@@ -299,6 +298,8 @@ function M.orbit(rec, m, v, center, radius, away)
     end
     -- (With nothing burning the score is what ranks them: the best one that isn't blocked is the first of them in that order, so
     -- the others' boxes aren't searched. Fires only ever take from a score, so then every one is judged.)
+    -- (Not `and not m.avoid`: judging every heading by the zones as well was tried in 0.2.80 and the tank then never finished a wide group:
+    -- docs/roadmap.md, the tank item.)
     local lazy = #fires == 0
     if lazy then table.sort(cands, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.i < b.i end) end
     for _, c in ipairs(cands) do
@@ -333,7 +334,6 @@ function M.orbit(rec, m, v, center, radius, away)
 end
 defense.combat_drive = M.orbit
 
-M.remote_tick = remote.tick
 
 jobs.kinds.drive = {
   start = function(rec, args)

@@ -51,6 +51,13 @@ commands.add_command("ai-pair", {"command-help.ai-pair"}, function(cmd)
   if err then player.print(err) end
 end)
 
+commands.add_command("ai-unpair", {"command-help.ai-unpair"}, function(cmd)
+  local player = cmd.player_index and game.get_player(cmd.player_index)
+  if not player then return end
+  local err = bridge.unpair(player, (cmd.parameter or ""):match("^%s*(.-)%s*$"))
+  if err then player.print(err) end
+end)
+
 -- Filming: a camera following the engineer, and timelapse screenshots.
 for name, handler in pairs({["ai-cam"] = director.cam_command, ["ai-timelapse"] = director.timelapse_command}) do
   commands.add_command(name, {"command-help." .. name}, function(cmd)

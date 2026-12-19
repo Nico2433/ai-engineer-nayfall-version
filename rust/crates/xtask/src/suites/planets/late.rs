@@ -1022,10 +1022,14 @@ rcon.print(helpers.table_to_json(o))"##
             ));
         }
     }
-    // (Let what is on its way into the buffers and chests settle, still struck.)
-    for _ in 0..15 {
+    // (Let what is on its way into the buffers and chests settle, still struck; and a gear come: scrap gives one in five, so the dozen
+    // crafts a drill-fed cell needs for its five plates have none now and then, and three or more less than half the time.)
+    for i in 0..90 {
         sleep(Duration::from_millis(1000)).await;
         w.lua(strike).await?;
+        if i >= 14 && num(&parse(&w.lua(&read).await?)?["gears"]) >= 1.0 {
+            break;
+        }
     }
     let state = parse(&w.lua(&read).await?)?;
     w.lua("game.speed = 1 rcon.print(1)").await?;
@@ -1092,7 +1096,7 @@ rcon.print(helpers.table_to_json(o))"##
     );
     check!(
         case,
-        num(&state["gears"]) >= 3.0
+        num(&state["gears"]) >= 1.0
             && num(&state["wrong"]) == 0.0
             && (science && num(&state["packs"]) >= 5.0 || !science && num(&state["copper"]) >= 5.0),
         "gears and copper plates sit where they belong and nowhere else ({state})"

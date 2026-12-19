@@ -1,5 +1,5 @@
 //! Tests of the subcommands in appcmd.rs (settings, autostart, update, logs, activity, pair, stop), through `run_with`.
-use crate::appcmd::{Hooks, Pairing, pair_flow};
+use crate::appcmd::{Hooks, Pairing, pair_flow, unpair_flow};
 use crate::cmd::{Out, run_with};
 use async_trait::async_trait;
 use engineer_core::applog;
@@ -365,6 +365,8 @@ struct Game {
     hellos: RefCell<Vec<Value>>,
     paired_codes: RefCell<Vec<String>>,
     polls: Cell<usize>,
+    unpairs: Cell<usize>,
+    unpair_answer: RefCell<Result<(), String>>,
 }
 
 impl Game {
@@ -373,6 +375,8 @@ impl Game {
             hellos: RefCell::new(hellos),
             paired_codes: RefCell::default(),
             polls: Cell::new(0),
+            unpairs: Cell::new(0),
+            unpair_answer: RefCell::new(Ok(())),
         }
     }
 }
@@ -391,6 +395,10 @@ impl Pairing for Game {
     async fn pair(&self, code: &str) -> Result<Value, String> {
         self.paired_codes.borrow_mut().push(code.to_string());
         Ok(json!({}))
+    }
+    async fn unpair(&self) -> Result<(), String> {
+        self.unpairs.set(self.unpairs.get() + 1);
+        self.unpair_answer.borrow().clone()
     }
 }
 
@@ -531,4 +539,55 @@ fn mod_commands_install_report_and_write_the_zip_in_a_temp_mods_folder() {
         engineer_core::modinstall::MOD_ZIP
     );
     assert_eq!(fx.run(&["mod", "bogus"], &hooks).code, 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn unpair_lets_a_paired_app_go_and_says_so_when_there_is_nothing_to_let_go() {
+    // Paired: the one op is sent, and the answer names who was let go.
+    let g = Game::new(vec![hello(true)]);
+    let out = unpair_flow(&g).await;
+    assert!(
+        out.code == 0 && out.text.contains("Let go of Alex") && g.unpairs.get() == 1,
+        "{}",
+        out.text
+    );
+    // Not paired: nothing is sent.
+    let g = Game::new(vec![hello(false)]);
+    let out = unpair_flow(&g).await;
+    assert!(
+        out.code == 0 && out.text.contains("isn't paired") && g.unpairs.get() == 0,
+        "{}",
+        out.text
+    );
+    // A mod without the op (older than 0.2.79) or any other refusal: exit 1 with the game's words.
+    let g = Game::new(vec![hello(true)]);
+    *g.unpair_answer.borrow_mut() = Err("older than 0.2.79".into());
+    let out = unpair_flow(&g).await;
+    assert!(
+        out.code == 1 && out.text.contains("older than 0.2.79"),
+        "{}",
+        out.text
+    );
+    // Another protocol, and a game that doesn't answer, never reach the op.
+    let g = Game::new(vec![
+        json!({"protocol": engineer_core::game::PROTOCOL - 1, "paired": true}),
+    ]);
+    assert_eq!(unpair_flow(&g).await.code, 1);
+    assert_eq!(g.unpairs.get(), 0);
+    assert_eq!(unpair_flow(&Game::new(vec![])).await.code, 1);
+}
+
+#[test]
+fn the_unpair_command_takes_no_arguments_and_goes_through_the_game_hook() {
+    let fx = Fx::new("unpairargs", Some(CONFIG));
+    assert_eq!(fx.go(&["unpair", "now"]).code, 1);
+    let g = Game::new(vec![hello(true)]);
+    let out = fx.run(
+        &["unpair"],
+        &Hooks {
+            pairing: Some(&g),
+            ..Hooks::default()
+        },
+    );
+    assert!(out.code == 0 && g.unpairs.get() == 1, "{}", out.text);
 }

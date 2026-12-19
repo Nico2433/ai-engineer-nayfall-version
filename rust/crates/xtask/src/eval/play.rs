@@ -49,6 +49,29 @@ pub(super) fn table(results: &[Value]) -> String {
     )
 }
 
+/// With REPEAT: how many of each scenario's runs succeeded.
+pub(super) fn repeat_table(results: &[Value]) -> String {
+    let mut order: Vec<String> = vec![];
+    for r in results {
+        let id = text(&r["scenario"]);
+        if !order.contains(&id) {
+            order.push(id);
+        }
+    }
+    let rows: Vec<String> = order
+        .iter()
+        .map(|id| {
+            let runs: Vec<&Value> = results
+                .iter()
+                .filter(|r| text(&r["scenario"]) == *id)
+                .collect();
+            let ok = runs.iter().filter(|r| r["success"] == true).count();
+            format!("| {id} | {ok}/{} |", runs.len())
+        })
+        .collect();
+    format!("| scenario | successes |\n|---|---|\n{}", rows.join("\n"))
+}
+
 /// What one scenario's app run left.
 pub(super) struct Played {
     pub(super) success: bool,

@@ -22,7 +22,7 @@ Implements the Factorio side of AI Engineer: second characters (several per owne
 
 `script.on_init` initializes storage and sets `storage.schema` (`engineer.SCHEMA`, 2: engineers keyed by id). `script.on_configuration_changed` initializes storage and runs, in order, `bridge.migrate_models`, `engineer.migrate` (the one-time migration from the 0.2.40 owner-keyed layout), `gui.migrate`, `goals.migrate`, `world.reset`, then gives each engineer its starting kit and equipment again. This file does not register `on_load`.
 
-During pairing, `bridge.pair` consumes a pending code, removes the owner's previous associations, registers the app, creates the first engineer if missing, and opens the chat. Codes expire after 36,000 ticks. When an engineer dies, its job/crafting references are canceled, the surface where it died is saved, and an event is emitted; its inventory remains in the corpse (`corpse.lua`). Every 120 ticks a respawn is attempted if the owner is connected, in any controller.
+During pairing, `bridge.pair` consumes a pending code, removes the owner's previous associations, registers the app, creates the first engineer if missing, and opens the chat. Codes expire after 36,000 ticks; without a code only an admin alone in the game takes the one waiting app, five wrong codes lock a player for the window (`pair_code`); `/ai-unpair [player]` and the `unpair` op call `release`/`unbind` (engineers stay). When an engineer dies, its job/crafting references are canceled, the surface where it died is saved, and an event is emitted; its inventory remains in the corpse (`corpse.lua`). Every 120 ticks a respawn is attempted if the owner is connected, in any controller.
 
 ## Event registration (`scripts/events/`)
 
@@ -59,7 +59,8 @@ During pairing, `bridge.pair` consumes a pending code, removes the owner's previ
 | `/aie <json>` | Console/RCON-only channel: rejects calls with `player_index`, parses JSON with `pcall`, passes the request to `bridge.handle`, returns JSON through `rcon.print`. |
 | `/ai <message>` | Passes the text to `bridge.player_says` (a quick message: the reply comes in the game chat); errors are returned to the player. `/ai help`, `stop`, `clear`, `autopilot`, `name`, `model`, `world`, `supply`, `list`, `select`, `create`, `remove`, `assign`, `unassign` are handled there. |
 | `/ai` alone | Does not open the window: it says how to talk (`/ai <message>`) and where the window is (the AI Engineer shortcut-bar button or Ctrl+Shift+E). |
-| `/ai-pair <code>` | Accepts a numeric code optionally surrounded by spaces and calls `bridge.pair`. |
+| `/ai-pair <code>` | Accepts a numeric code optionally surrounded by spaces and calls `bridge.pair`; no code only for an admin alone in the game with one app waiting. |
+| `/ai-unpair [player]` | The player's own app; an admin may name another player (`bridge.unpair`). |
 | `/ai-cam [zoom]` | `director.cam_command`: follows the selected engineer with a spectator camera; repeating without zoom restores the player. Zoom is clamped to 0.1–4. |
 | `/ai-timelapse [follow\|wide\|both] [seconds] [wide zoom]` | `director.timelapse_command`: captures while following, from a fixed point, or both; repeating while active stops it. Saves under `script-output/ai-engineer-timelapse/<session>-<tick>/`. |
 

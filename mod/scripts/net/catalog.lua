@@ -34,9 +34,10 @@ M.list = {
   },
   {
     name = "marks",
-    short_description = "Recent map pings and map tags near you. Use it when a player says \"here\" or \"there\", pinged a spot, or names a tag.",
-    description = "Map pings and map tags: recent pings from players you listen to (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says \"here\" or \"there\", pinged a spot, or names a map tag.",
-    input_schema = object(),
+    short_description = "Recent map pings and map tags near you. To show a place (what you found: ore, nest, chest) or when asked to mark one: action ping (x, y or place, short text; players and engineers of your force see it), tag (lasting map tag), untag (yours only). List when a player says \"here\" or pinged a spot.",
+    description = "Map pings and map tags: recent pings from players you listen to and from other engineers (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says \"here\" or \"there\", pinged a spot, or names a map tag. To show a place on the map, only when asked to mark or show it or to point out something you found (an ore patch, a nest, a chest) instead of just giving coordinates: action ping (a ping like a player's, with x, y or place, and a short text; a few a minute), tag (a lasting map tag), untag (removes a tag you put).",
+    input_schema = object({action = {type = "string", enum = {"list", "ping", "tag", "untag"}}, x = coordinate(), y = coordinate(),
+      place = item_name(), text = {type = "string", maxLength = 60}}),
   },
   {
     name = "recipes",
@@ -121,15 +122,15 @@ M.list = {
   },
   job {
     name = "come_to_me",
-    short_description = "Walk to your owner and stop next to them. player: go to another player instead.",
-    description = "Walk over to your owner and stop next to them (\"come here\", \"come to me\"). player: go to another player by name instead (only players allowed to talk to you).",
-    input_schema = object({player = item_name()}),
+    short_description = "Walk to whoever asked (a guest, else your owner) and stop next to them. player: another player by name; engineer: another engineer, id or name.",
+    description = "Walk over to whoever asked you (\"come here\", \"come to me\"): the player whose message you are answering, else your owner, and stop next to them. player: go to another player by name instead (only players allowed to talk to you). engineer: go to another engineer of your force by id or name instead (\"Bob's engineer\" is an engineer, not the player Bob).",
+    input_schema = object({player = item_name(), engineer = item_name()}),
   },
   {
     name = "follow_me",
-    short_description = "Keep following the owner until given another job or stopped: use only when asked to follow. To just come over, use come_to_me.",
-    description = "Keep following the owner until given another job or stopped. Never finishes on its own: use only when asked to follow. To just come over, use come_to_me.",
-    input_schema = object(),
+    short_description = "Keep following whoever asked (a guest, else your owner), or player / engineer (id or name), until given another job or stopped: use only when asked to follow. To just come over, use come_to_me.",
+    description = "Keep following whoever asked you (the player whose message you are answering, else your owner) until given another job or stopped. player: follow that player by name instead. engineer: follow another engineer of your force by id or name (\"Bob's engineer\" is an engineer, not the player Bob). It waits if they die, leave or change surface, and tells you once. Never finishes on its own: use only when asked to follow. To just come over, use come_to_me. Right after defense arm it waits for the arming to end, then follows.",
+    input_schema = object({player = item_name(), engineer = item_name()}),
     job = true,
   },
   job {
@@ -166,9 +167,9 @@ M.list = {
   },
   job {
     name = "give",
-    short_description = "Deliver to your owner (or player). One give fulfils \"give me 20 X\" even with none held: don't mine or craft first. It takes from nearby chests and machines first, then gets the rest; on \"Not started yet\", tell your owner what you're building.",
-    description = "Deliver to your owner (or `player`); report the actual count. One give fulfils \"give me 20 X\" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns \"Not started yet\": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you).",
-    input_schema = object({item = item_name(), count = int(1, 10000), player = item_name()}, {"item"}),
+    short_description = "Deliver to whoever asked (a guest, else your owner), or player / engineer (id or name). One give fulfils \"give me 20 X\" even with none held: don't mine or craft first. It takes from nearby chests and machines first, then gets the rest; on \"Not started yet\", tell your owner what you're building.",
+    description = "Deliver to whoever asked you (the player whose message you are answering, else your owner), or to `player`; report the actual count. One give fulfils \"give me 20 X\" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns \"Not started yet\": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you). engineer: give to another engineer of your force by id or name instead (only one of your owner's or of a player allowed to talk to you).",
+    input_schema = object({item = item_name(), count = int(1, 10000), player = item_name(), engineer = item_name()}, {"item"}),
   },
   {
     name = "queue",
@@ -184,9 +185,9 @@ M.list = {
   },
   job {
     name = "recover_corpse",
-    short_description = "Go back to the engineer's corpse and take everything it carried. It does this itself after respawning when safe; otherwise the call says why and your owner decides. force: only when your owner said to try despite danger (get armed first). forget: stop going back.",
-    description = "Go back to the engineer's corpse after it died and take back everything it carried. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back for it.",
-    input_schema = object({force = {type = "boolean"}, forget = {type = "boolean"}}),
+    short_description = "Go back for the engineer's own corpses, the most valuable first, and take everything they hold. It does this itself after respawning when safe; otherwise the call says why and your owner decides. x, y: only the corpse there. force: only when your owner said to try despite danger (get armed first). forget: stop going back by itself.",
+    description = "Go back for the engineer's own corpses after it died and take back everything they carried: all of them one after another, the most valuable first (observe lists them), or only the one at x, y. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back by itself (a call without forget still finds them).",
+    input_schema = object({force = {type = "boolean"}, forget = {type = "boolean"}, x = coordinate(), y = coordinate()}),
   },
   job {
     name = "steps",
@@ -252,8 +253,8 @@ M.list = {
   },
   job {
     name = "clear",
-    short_description = "Destroy the enemy nests and worms: round x, y (radius, default 32), else near the base (radius 200); polluted true: the ones your pollution reaches. It picks the way itself (artillery, loaded turrets placed and picked up again, a spidertron), fetches the gear from your chests first (don't arm or take by hand) and refuses with what is missing. job_done says what was cleared.",
-    description = "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron, car or tank of yours, else on foot (one nest with small worms at most), else an atomic rocket as the last resort (fired from the launcher's reach, only when the run away passes the blast). A siege replaces the turret creep when worms out-range it: a fortified position outside every reach, sniping with the longest-range gun, worms then nests; the result's estimate compares both. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first.",
+    short_description = "Destroy the enemy nests and worms: round x, y (radius, default 32), else near the base (radius 200); polluted true: the ones your pollution reaches. on_foot true: only on foot, taking the targets one at a time from the edge with its own guns (explosive rockets from beyond their blast), unless the estimate says it can't survive it (the refusal gives the numbers). Else it picks the way itself (artillery, loaded turrets placed and picked up again, a spidertron), fetches the gear from your chests first (don't arm or take by hand) and refuses with what is missing. job_done says what was cleared.",
+    description = "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron, car or tank of yours, else on foot (when the estimate of its health, shield, healing, armor and range says it comes out), else an atomic rocket as the last resort (fired from the launcher's reach, only when the run away passes the blast). A siege replaces the turret creep when worms out-range it: a fortified position outside every reach, sniping with the longest-range gun, worms then nests; the result's estimate compares both. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first.",
     input_schema = object({
       x = coordinate(),
       y = coordinate(),
@@ -261,6 +262,7 @@ M.list = {
       radius = int(8, 500, "Default 32 round x, y; 200 near the base"),
       polluted = {type = "boolean"},
       vehicle = item_name(),
+      on_foot = {type = "boolean"},
     }),
   },
   job {

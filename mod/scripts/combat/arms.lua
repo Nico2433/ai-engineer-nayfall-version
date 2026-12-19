@@ -214,6 +214,10 @@ end
 function M.turret_unsafe_ammo(t)
   local inv = t.get_inventory(defines.inventory.turret_ammo)
   if not inv then return nil end
+  -- (Only ammo that blasts can be unsafe: plain ammo - almost all of it - costs no search for neighbours.)
+  local blasts = false
+  for i = 1, #inv do if inv[i].valid_for_read and threat.blast(inv[i].name) > 0 then blasts = true break end end
+  if not blasts then return nil end
   local ap = attack_of(t.prototype)
   local room = M.blast_room(t.prototype, t.position, M.neighbours(t.surface, t.force, t.position, (ap and ap.range or 0) + 4, t))
   for i = 1, #inv do
@@ -564,7 +568,6 @@ function M.turret_set(force, held_of, e, at, expect)
       if c.item ~= primary.item and c.v.range >= 1.25 * primary.v.range and (c.v.min > 0 or c.v.range >= 1.5 * primary.v.range)
         and (not outer or c.v.range > outer.v.range) then outer = c end
     end
-    if outer and outer.v.min > primary.v.range then outer = outer end
   end
   local set, gap = {}, nil
   if inner and outer then

@@ -166,6 +166,12 @@ ops.test_player = function(req)
   if not index or index < 0 then util.fail("Bad index") end
   storage.test_players = storage.test_players or {}
   storage.test_players[index] = {index = index, name = tostring(req.name or ("Player" .. index))}
+  -- (`x`, `y`: it stands there, on the first surface, connected, for the tests of walking to a player: it has a position and an insert.)
+  if req.x ~= nil then
+    local entry = storage.test_players[index]
+    entry.connected, entry.valid, entry.surface, entry.force = true, true, game.surfaces[1], game.forces.player
+    entry.position = {x = tonumber(req.x), y = tonumber(req.y)}
+  end
   return {}
 end
 
@@ -176,6 +182,26 @@ local function fake_player(index)
   local lines = {}
   return {index = data.index, name = data.name, valid = true, connected = true, admin = false, color = {1, 1, 1},
     force = game.forces.player, surface = game.surfaces[1], position = {x = 0, y = 0}, gui = {screen = {}}, print = function(m) lines[#lines + 1] = plain_error(m) end}, lines
+end
+
+-- Test-only: the code `/ai-pair [code]` of made-up player `as` would take (or why not): `admin`, `others` more players connected.
+ops.test_pair_code = function(req)
+  test_world("test_pair_code")
+  local p = fake_player(req.as)
+  p.admin = req.admin == true
+  local present = {p}
+  for i = 1, tonumber(req.others) or 0 do present[#present + 1] = {index = -i} end
+  local code, err = link.pair_code(p, req.code, present)
+  return {code = code, error = err and plain_error(err) or nil}
+end
+
+-- Test-only: made-up player `as` typing `/ai-unpair [name]`: what they were told, and its answer.
+ops.test_unpair = function(req)
+  test_world("test_unpair")
+  local p, lines = fake_player(req.as)
+  p.admin = req.admin == true
+  local err = link.unpair(p, req.name)
+  return {lines = lines, error = err and plain_error(err) or nil}
 end
 
 -- Test-only: player `as` typing `/ai <text>` (or a message in the window): what they were told, and the error if any.

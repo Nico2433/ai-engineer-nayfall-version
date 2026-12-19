@@ -12,9 +12,10 @@ Two scopes. Every call except `hello`, `pair` and the `test_*` ops carries `prot
 
 | Scope | Ops | Names |
 |---|---|---|
-| App | `hello`, `pair`, `roster`, `models` (the catalog and the default), `tools` | the app (`app`), `protocol`, `pairing` |
+| App | `hello`, `pair`, `unpair` (0.2.79, additive: no protocol bump, an older mod answers `Unknown request`), `roster`, `models` (the catalog and the default), `tools` | the app (`app`), `protocol`, `pairing` |
 | Engineer | `poll`, `tool`, `world`, `tips`, `say`, `status`, `log`, `model` | the same and `engineer`: an id of the app's owner (`Not your engineer: <id>` otherwise, before the op does anything) |
 
+- `unpair`: releases only the requesting app's pairing (and its waiting codes); the owner's engineers stay in the world. The app's next `roster`/`poll` finds it unpaired (`Not paired` / `paired = false`) and asks for a new code by itself. Not a bump: an app without it and a mod without it work as before; the app turns the old mod's answer into a clear message.
 - `hello`: `protocol`, `mod_version`, `session`, `tick`, `paired`, `owner`, `owner_online`, `owner_index`, `pairing`, `cheats_allowed`.
 - `roster`: `pairing`, `revision` (moves when an engineer is added or renamed), `owner_index`, `engineers` (`id`, `number` (#1 is the owner's
   first), `name`), `session`, `tick` (an app seeing it go back, or the session change, starts every cursor again), `models_known`,

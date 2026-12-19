@@ -2,26 +2,20 @@
 Version: 0.2.79
 Date: 19. 12. 2026
   Changes:
-    - Artillery: `defense artillery fire x, y` with no gun in reach takes a turret and shells in one trip, places it by the base when the longer manual range reaches from there (else as far from the enemies as that range allows), tops it up and fires until the nests are down; guns holding too few shells are topped up; results give both ranges.
-    - Kit: construction robots are chosen by what they do (speed, load, range on a charge), not first by name, and as many are fetched as the fitted roboports keep; the roboport that keeps the most robots is fitted.
-    - Turrets never load ammo whose blast would reach them or their neighbours: the room is the turret's minimum range (or contact) less the turrets and walls inside it; ammo already loaded that doesn't fit is taken out.
-    - Fortify: the turrets cover [0, longest reach] - a turret with no minimum range in front, the long one (with a dead zone) behind; the automatic artillery range (not the manual one) can replace the long ones.
-    - Fortify: the wall closes all the way round (a ring or a square; a line: its front), the enemies' side first; the shape (ring, square, line) is chosen by the enemy direction, the ground and the base, or by `layout`, and said with the reason.
-    - Fortify/fight: turrets are loaded for the attack that came (not the floor), from the kit chest when the pack has no ammo; in a fight the engineer's guns and the turrets in its reach are topped up from the pack.
-    - Arm: a fitted personal roboport is never taken out because the robots are all inside it or an armor was swapped; weaker magazines left from before go back to the kit chest too, not only what was fetched.
-    - Drive: `remote true` sends an empty spidertron to x, y (`here`: to you) by itself, no remote item needed (a player gets it free from the shortcut bar once the spidertron technology is researched); the job ends when it arrives and fails saying why (someone got in, stuck at water, gone); a car or tank must be driven. A vehicle far away (any distance on the surface) is walked to, no 80-tile limit.
-    - Arm: chests more than 60 tiles away and a vehicle of yours beside you that can move (a spidertron, a car with fuel): you go there with it and are armed there, no trips back; on foot when it is near or the vehicle can't move. No fetch starts while enemies are within 40 tiles of you (`kit.chased`); the vehicle's trunk counts as held.
-    - Idle for a minute, nothing attacking, no clear sent for three: combat gear beyond the loadout (spare ammo, turrets, bombs, weaker magazines) goes into the kit chest in one trip, said in one line; gear a standing order names stays; no room or no kit chest is said once.
-    - Fixed: a hunt of loose enemy units in which you get badly hurt crashed ("attempt to index local 'to'"): it now falls back to a safe spot found for it (away from the hostiles, toward home when that leads away from them).
-    - Arm: gear you took on purpose (a take of your own, not arm's or the kit's) is not given back by arm or the idle give-back for ten minutes; a gun is worth the rounds it has (a pistol with two magazines doesn't beat a launcher with rockets); a launcher whose bombs are too big to fire near anything of yours stays in the pack and the result says so (`long_shot`); an empty armor grid is said. A clear whose arming has to go to far chests rides the vehicle it names; with enemies on you it judges the fight with what it carries. A gun left empty (area ammo kept out beside the base) is loaded once clear of it, also in a vehicle.
-    - Spidertron/tank: equipment inserted into a vehicle goes into its equipment grid (not the trunk) and the result says what fitted or why not; arm fits the vehicle's grid and guns wherever it stands (it walks there) and never takes out what was fitted; its built-in gun items can't be inserted (said).
-    - Combat: the engineer keeps its distance from the first shot, not only after the first hit, and walks smoothly (heading turns in arcs, no stop between decisions); the reaction costs about a third per tick.
-    - Vehicles in a clear: the guns are refilled from the vehicle's own trunk and the pack with the best safe ammo of everything held (a spidertron's own legs no longer count as buildings its blast would hit), the fight goes on with the next kind when one runs out, and a refusal names what it holds and why it can't be used.
-    - Vehicles in a clear work a big group from the outside in: a spidertron stands on the outer side of the group (never within a worm's reach it can avoid, round the edge and back), a car or tank steers clear of the other worms' reach and spawners, backs out when biters crowd it or it is hurt; the estimate counts only the worms that reach the edge it fights from.
-    - Vehicles in a clear: the next group is taken from the seat (no stopping to get out and in), a car or tank keeps a wider berth from your buildings, and a clear in which nothing has fallen for ten minutes ends with where it stood.
-    - A clear fetches from the chests only when the fight needs it (the estimate fails without), never for top-ups: no more trips to the base with the wave behind; a named vehicle is found wherever it stands; a vehicle drives home with the engineer when the clear ends or it retreats, and is left in the field only when wrecked, stuck or out of fuel (the result says where and why).
-    - The atomic rocket is fired from inside the launcher's reach (the walk could stop a tile short and nothing was shot), the kit's gun choice leaves the launcher alone while it waits, another player or engineer in the blast refuses the shot, and a rocket that still isn't fired is said as it stood (distance, gun in hand, nearest hostile).
-    - Clear: a nest or worm whose reach covers the way in is taken first by the job itself when the estimate allows (no more "clear it first" refusals that chase each other round), and a job narrowed to a radius takes the whole cluster at its edge.
+    - Multiplayer: every player sees the engineers' names; engineers see, follow and give to each other; "me" is whoever asked.
+    - Multiplayer: /ai-pair without a code no longer takes another player's app; /ai-unpair (or Unpair in the app) releases yours.
+    - Engineers can ping places on the map and leave their own map tags.
+    - Combat: keeps its distance before the first hit, moves smoothly, and tops up guns and turrets during a fight.
+    - Vehicles: work a nest from its edge, use every safe ammo in trunk and pack, take group after group without stopping, and come back home.
+    - Vehicles: equipment goes into the grid, not the trunk; an empty spidertron can be called from anywhere.
+    - Clear: no more trips to the chests for small top-ups or with enemies behind; nests that cover each other no longer block it.
+    - Artillery: one order places it (by the base when the manual range reaches), loads it and fires until the nests are gone.
+    - Fortify: turrets that never hit themselves, a range of turrets from near to far, closed walls, shape by the attack.
+    - Arming: better construction robots, the roboport stays, what you took on purpose is kept, leftovers go back to the chest after a fight.
+    - Survival: remembers all its corpses, respawns away from enemies, doesn't walk into them for its things.
+    - Fixed: the atomic rocket that was never fired (or fired at a lone biter); a crash when hunting loose biters; placing next to a built tile.
+    - Windows: the tray's Quit, Show and Start/Stop always work; no more console windows while you play.
+    - The app says which address it waits for and when Factorio needs a restart; signed updates install themselves from this version on.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.78
 Date: 19. 12. 2026

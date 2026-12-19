@@ -45,9 +45,9 @@ local kind_mine = {
     -- the engineer and around home, so nests are looked for around both).
     local surface, here = rec.entity.surface, util.pos(rec.entity.position)
     local home = args.home or here
-    local bases = util.enemy_bases(surface, here, sources.REACH + util.NEST_CLEARANCE)
+    local bases = util.enemy_bases(surface, here, sources.REACH + util.NEST_CLEARANCE, rec.entity.force)
     if util.distance(home, here) > 1 then
-      for _, b in ipairs(util.enemy_bases(surface, home, sources.REACH + util.NEST_CLEARANCE)) do bases[#bases + 1] = b end
+      for _, b in ipairs(util.enemy_bases(surface, home, sources.REACH + util.NEST_CLEARANCE, rec.entity.force)) do bases[#bases + 1] = b end
     end
     local job = {names = names, item = item, named = named, wanted = args.count or 10, mined = 0, skip = {},
       bases = bases, home = home, describe = "mining " .. args.name, arg = args.name}
@@ -78,8 +78,7 @@ local kind_mine = {
     -- Biters roaming close (not just nests): stop and go back before they kill the engineer, which
     -- once died hand-mining a rock far from base.
     if job.fleeing or game.tick % 30 == 0 then
-      local biter = not job.fleeing and e.surface.find_entities_filtered{position = e.position, radius = BITER_RADIUS,
-        force = "enemy", type = ROAMING, limit = 1}[1]
+      local biter = not job.fleeing and enemies.near(e.surface, e.force, e.position, BITER_RADIUS, ROAMING)[1]
       if biter then
         job.fleeing, job.walk, job.target = util.pos(biter.position), nil, nil
         e.mining_state = {mining = false}
@@ -99,8 +98,8 @@ local kind_mine = {
       if job.target then job.mined = job.mined + 1 end
       -- Nests, and biters out roaming now, rule out what's near them.
       local avoid = {table.unpack(job.bases)}
-      for _, unit in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 300, force = "enemy",
-          type = ROAMING, limit = 50}) do
+      for i, unit in ipairs(enemies.near(e.surface, e.force, e.position, 300, ROAMING)) do
+        if i > 50 then break end
         avoid[#avoid + 1] = {name = unit.name, position = unit.position}
       end
       target = nil

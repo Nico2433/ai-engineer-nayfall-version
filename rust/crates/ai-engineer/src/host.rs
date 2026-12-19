@@ -269,7 +269,7 @@ impl Host for ConsoleHost {
 
     fn factorio_running(&self) -> bool {
         let out = if cfg!(windows) {
-            std::process::Command::new("tasklist")
+            engineer_core::cli::proc::background("tasklist")
                 .args(["/FI", "IMAGENAME eq factorio.exe", "/NH"])
                 .output()
                 .map(|o| {

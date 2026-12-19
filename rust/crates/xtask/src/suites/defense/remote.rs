@@ -443,6 +443,59 @@ pub(super) async fn remote(server: &Server) -> R<()> {
         "it stopped on the way, not at the end"
     );
 
+    // 7b. Someone gets in mid-trip: the job fails saying so and the tank stops. Fuel runs out mid-trip: the same.
+    server.lua(SCRUB).await?;
+    server.lua("local k=game.surfaces[1].create_entity{name='tank',position={-120,0},force='player'} k.insert{name='coal',count=30} storage.rt=k rcon.print(1)").await?;
+    let before = jobs_so_far(&feed);
+    tool(&feed, "drive", json!({"here": true, "vehicle": "tank"})).await?;
+    server
+        .until("the tank under way", 60.0, async || {
+            Ok((num(server, "rcon.print(math.abs(storage.rt.speed))").await? > 0.08).then_some(()))
+        })
+        .await?;
+    server.lua("local k=storage.rt local c=k.surface.create_entity{name='character',position={k.position.x+4,k.position.y},force='player'} k.set_driver(c) storage.stray=c rcon.print(1)").await?;
+    let ev = ended(server, &mut feed, "someone getting in", 60.0, before).await?;
+    check!(
+        "defense/remote",
+        ev["kind"] == json!("job_failed")
+            && ev["data"]["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("got into")),
+        "someone getting into the tank fails the job saying so: {ev}"
+    );
+    server
+        .until("the tank stopped", 60.0, async || {
+            Ok(
+                (num(server, "rcon.print(math.abs(storage.rt.speed))").await? < 0.005)
+                    .then_some(()),
+            )
+        })
+        .await?;
+    server
+        .lua("local k=storage.rt k.set_driver(nil) storage.stray.destroy() rcon.print(1)")
+        .await?;
+    server.lua(SCRUB).await?;
+    server.lua("local k=game.surfaces[1].create_entity{name='tank',position={-120,0},force='player'} k.insert{name='coal',count=1} storage.rt=k rcon.print(1)").await?;
+    let before = jobs_so_far(&feed);
+    tool(&feed, "drive", json!({"here": true, "vehicle": "tank"})).await?;
+    let ev = ended(server, &mut feed, "the fuel running out", 200.0, before).await?;
+    check!(
+        "defense/remote",
+        ev["kind"] == json!("job_failed")
+            && ev["data"]["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("ran out of fuel")),
+        "fuel running out mid-trip fails the job saying so: {ev}"
+    );
+    server
+        .until("the tank stopped", 60.0, async || {
+            Ok(
+                (num(server, "rcon.print(math.abs(storage.rt.speed))").await? < 0.005)
+                    .then_some(()),
+            )
+        })
+        .await?;
+
     // 8. The arm's ride: a tank 60 tiles away is brought to the engineer first (beats walking to it), then rides to the chests' spot; a
     // base car as far is not called (no remote driving): the ride finds none and the engineer walks.
     server.lua(SCRUB).await?;

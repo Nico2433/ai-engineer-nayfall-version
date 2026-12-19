@@ -5,7 +5,6 @@ local util = require("scripts.core.util")
 local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
-local compat = require("scripts.compat.loader")
 
 local P = {}
 
@@ -92,12 +91,7 @@ function P.init(M, shared)
   -- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
   local inserter_dir = layout.inserter_toward
 
-  -- Whether `name` at p stays warm: no freezing here, a heat source reaches it, or a compat pack heats it.
-  local function warm(surface, name, p, dir)
-    local proto = prototypes.entity[name]
-    if not site.needs_heat(surface, proto) then return true end
-    return site.warm(surface, name, p, dir) or compat.heats(surface, name, p)
-  end
+  local warm = site.stays_warm
 
   local function cell_of(t, g, p)
     return {math.floor((p.x - t.x) / g + 0.5), math.floor((p.y - t.y) / g + 0.5)}

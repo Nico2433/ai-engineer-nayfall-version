@@ -26,6 +26,9 @@ pub const LOCAL_KEY_ENV: &str = "FACTORIO_LOCAL_KEY";
 pub struct LocalServer {
     pub url: String,
     pub key: Option<Secret>,
+    /// The model's context and the most it writes in one reply, in tokens, when the app knows them (the same server's
+    /// local profile): declared to OpenCode so it compacts its own session. None: nothing is declared.
+    pub limits: Option<(i64, i64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -322,7 +325,14 @@ pub fn launch(spec: &RunSpec) -> Launch {
                     json!("@opencode/ai/providers/openai-compatible"),
                 );
                 provider.insert("settings".into(), json!({"baseURL": local.url}));
-                provider.insert("models".into(), json!({id: {}}));
+                // OpenCode needs both fields together, and compacts by itself only for a model whose limits it knows.
+                let model = match local.limits {
+                    Some((context, output)) => {
+                        json!({"limit": {"context": context, "output": output}})
+                    }
+                    None => json!({}),
+                };
+                provider.insert("models".into(), json!({id: model}));
                 config.insert("providers".into(), json!({"local": provider}));
             }
             config.insert(

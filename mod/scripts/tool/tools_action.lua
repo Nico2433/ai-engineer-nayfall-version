@@ -55,8 +55,9 @@ tools.walk_to = function(rec, args)
   number_arg(args, "x"); number_arg(args, "y")
   return jobs.start(rec, "walk", args)
 end
-tools.follow_me = function(rec) return jobs.start(rec, "follow", {}) end
-tools.come_to_me = function(rec, args) return jobs.start(rec, "come", {player = args.player}) end
+-- (Who: `player`, or `engineer`, an id or name; none: whoever asked, a guest, else the owner. After `defense arm` it waits for the arming.)
+tools.follow_me = function(rec, args) return jobs.start_after(rec, "follow", {player = args.player, engineer = args.engineer}) end
+tools.come_to_me = function(rec, args) return jobs.start_after(rec, "come", {player = args.player, engineer = args.engineer}) end
 -- Small models hand-mine ore for plates that are already waiting in furnaces: say so when they do.
 local function plates_waiting(e, ore)
   local waiting = waiting_output(e, FURTHER_RADIUS)

@@ -209,3 +209,46 @@ async fn a_frame_the_server_announces_over_the_cap_or_under_the_minimum_closes_t
         assert!(!r.connected(), "{announced}");
     }
 }
+
+#[test]
+fn the_waiting_line_names_the_address_and_the_restart_hint() {
+    use engineer_core::rcon::{
+        RESTART_HINT, still_on_loopback, still_on_loopback_line, waiting_line,
+    };
+    let line = waiting_line("10.1.2.3", 27015);
+    assert!(
+        line.starts_with("Waiting for Factorio at 10.1.2.3:27015"),
+        "{line}"
+    );
+    assert!(line.contains(RESTART_HINT) && RESTART_HINT.contains("only at startup"));
+    // Only when the settings name another of this PC's addresses, that one refuses and loopback accepts.
+    assert!(still_on_loopback(true, false, true));
+    assert!(
+        !still_on_loopback(false, false, true),
+        "an address of another PC"
+    );
+    assert!(
+        !still_on_loopback(true, true, true),
+        "the named address works"
+    );
+    assert!(!still_on_loopback(true, false, false), "nothing listens");
+    let said = still_on_loopback_line("10.1.2.3", 27015);
+    assert!(
+        said.contains("127.0.0.1:27015")
+            && said.contains("10.1.2.3:27015")
+            && said.contains("restart it")
+    );
+}
+
+/// Only a TCP connect is made, to the named address and to 127.0.0.1: a listener on loopback with the settings naming loopback,
+/// another PC's address or nothing local never produces the line.
+#[tokio::test]
+async fn the_stale_listener_hint_needs_an_own_non_loopback_address_and_a_loopback_listener() {
+    use engineer_core::rcon::stale_listener;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // Loopback itself, a name, and an address that isn't this PC's (TEST-NET-1): never.
+    assert_eq!(stale_listener("127.0.0.1", port).await, None);
+    assert_eq!(stale_listener("localhost", port).await, None);
+    assert_eq!(stale_listener("192.0.2.1", port).await, None);
+}

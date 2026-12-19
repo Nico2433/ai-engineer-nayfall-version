@@ -2,6 +2,8 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
+local jobs_chests = require("scripts.job.jobs_chests")
+local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
@@ -35,11 +37,7 @@ table.sort(OFFSETS, function(a, b)
   if a[1] ~= b[1] then return a[1] < b[1] end
   return a[2] < b[2]
 end)
-local function snap(proto, p)
-  local w, h = proto.tile_width or 1, proto.tile_height or 1
-  return {x = (w % 2 == 1) and (math.floor(p.x) + 0.5) or math.floor(p.x + 0.5),
-    y = (h % 2 == 1) and (math.floor(p.y) + 0.5) or math.floor(p.y + 0.5)}
-end
+local snap = jobs_place_spot.snapped -- (where the game puts a building asked for at a point)
 local function overlaps(p, proto, planned)
   local w, h = proto.tile_width or 1, proto.tile_height or 1
   for _, q in ipairs(planned) do
@@ -117,7 +115,7 @@ function M.fortify(rec, args)
   local main = e.get_main_inventory()
   -- What is held, and what the kit chests (and the ones the owner pointed at) hold: the turrets and their ammo are taken from them first
   -- when the pack lacks them, so none stands empty (`take` steps ahead of the places).
-  local chests = (M.kit and M.kit.chests_near and not args.no_chests) and M.kit.chests_near(rec) or {}
+  local chests = (M.kit and M.kit.chests_near) and M.kit.chests_near(rec) or {}
   local function in_chests(n)
     local sum = 0
     for _, c in ipairs(chests) do sum = sum + c.get_item_count({name = n, quality = "normal"}) end
@@ -129,14 +127,10 @@ function M.fortify(rec, args)
   -- Take steps for `need` of an item beyond what the pack holds, from the chests in turn; counts what is already asked.
   local function take_for(item, need)
     local want = math.max(need - packed(item) - (taken[item] or 0), 0)
-    for _, c in ipairs(chests) do
-      if want <= 0 then break end
-      local n = math.min(want, c.get_item_count({name = item, quality = "normal"}))
-      if n > 0 then
-        takes[#takes + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y, tag = "fortify-take", group = "take-" .. item .. "-" .. #takes}
-        taken[item] = (taken[item] or 0) + n
-        want = want - n
-      end
+    for _, st in ipairs(jobs_chests.take_from(chests, item, want, "fortify-take")) do
+      st.group = "take-" .. item .. "-" .. #takes
+      takes[#takes + 1] = st
+      taken[item] = (taken[item] or 0) + st.count
     end
   end
 
@@ -242,7 +236,7 @@ function M.fortify(rec, args)
   -- count among the wanted). With several kinds they are taken from the one nearest the threat round to the one farthest from it: the
   -- front kinds first, the ones with a minimum range last, and pulled in toward the center (the band behind), so what they cannot hit
   -- close up is covered by the front ones.
-  local pts = layout.points(shape, radius, math.max(want, 1), 0)
+  local pts = layout.points(shape, radius, math.max(want, 1))
   local chosen = {}
   for i = 1, to_place do chosen[i] = pts[i] end
   local mixed = #back_kinds > 0 and #front_kinds > 0 and to_place >= 2
@@ -552,7 +546,12 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   if job.defense == "arm" and job.then_job and ok then
     job.then_job.armed = job.arm_report and job.arm_report.equipped
     if rec.job == nil then jobs.resume(rec, job.then_job) end
-    return true
+    -- (A clear says it all itself; a follow or a come would lose the arm's result - the gear it missed - so that is told.)
+    return job.then_job.kind == "clear"
+  end
+  -- An arm that failed while another job waited for it: that job is named as lost, not left to vanish.
+  if job.defense == "arm" and job.then_job and not ok then
+    util.emit(rec.id, "job_failed", {job = job.then_job.describe or "the job that waited for the arming", reason = "arming failed first: " .. tostring(type(result) == "table" and result.message or result)})
   end
   -- Fended off (or given up on): what it was doing goes on from where it was.
   if job.defense == "evade" then

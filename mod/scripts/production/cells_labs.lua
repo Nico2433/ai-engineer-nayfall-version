@@ -45,42 +45,51 @@ function P.init(M, shared)
   -- A lab to build for `tech`: the vanilla lab on steam power when its recipe is enabled and it takes the
   -- packs (as before), else the first burner lab by name that does, whose recipe is enabled, that works here
   -- and that something obtainable fuels (near home, no poles). Nil, why and true when there's none.
-  local function new_lab(rec, w, tech, h, at, pole)
+  -- The first lab prototype (by name, not the vanilla one) that takes `tech`'s packs, whose recipe is enabled, that works here and whose
+  -- energy the engineer can supply without poles, read from its prototype: a burner one that something obtainable fuels (near home), a heat
+  -- one (it needs a spot a heat source reaches: hand_spot looks for one), a void one (nothing). Nil and why (the list of what ruled
+  -- each out) when there's none.
+  function M.pick_lab(rec, tech, h)
     local e = rec.entity
     local force, surface = e.force, e.surface
-    local function enabled(proto)
-      local item = proto.items_to_place_this and proto.items_to_place_this[1]
-      local r = item and force.recipes[item.name]
-      return r ~= nil and r.enabled
-    end
-    local vanilla = prototypes.entity["lab"]
-    if vanilla and lab_takes(vanilla, tech) and enabled(vanilla) then
-      -- (`at`: the spot a chain asks for, one gap from its last lab, with the pole that powers the link between them.)
-      if at then h.state(rec).lab_spot = {poles = pole and {pole} or {}, lab = at} end
-      return h.powered_lab(rec, w)
-    end
     local names, why = {}, {}
     for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
     table.sort(names)
     for _, name in ipairs(names) do
       local proto = prototypes.entity[name]
       if lab_takes(proto, tech) then
-        if not enabled(proto) then why[#why + 1] = name .. "'s recipe is locked"
+        local item = proto.items_to_place_this and proto.items_to_place_this[1]
+        local r = item and force.recipes[item.name]
+        local kind = util.energy_kind(proto)
+        if not (r ~= nil and r.enabled) then why[#why + 1] = name .. "'s recipe is locked"
         elseif not reach.surface_ok(proto, surface) then why[#why + 1] = name .. " doesn't work here"
-        elseif not reach.burner(proto) then
-          if name ~= "lab" then why[#why + 1] = name .. " needs power (only the lab gets poles)" end
+        elseif kind ~= "burner" and kind ~= "heat" and kind ~= "void" then
+          if name ~= "lab" then why[#why + 1] = name .. " needs " .. (kind == "electric" and "power (only the lab gets poles)" or ("a " .. tostring(kind) .. " supply")) end
         -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
-        elseif not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
-        else
-          if at then h.state(rec).burner_lab = {x = at.x, y = at.y, name = name} end
-          return h.burner_lab(rec, w, name)
-        end
+        elseif kind == "burner" and not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
+        else return name end
       end
     end
     local packs = {}
     for _, i in ipairs(tech.research_unit_ingredients) do packs[#packs + 1] = i.name end
     return nil, "no lab the engineer can build takes " .. table.concat(packs, ", ") ..
-      (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or ""), true
+      (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or "")
+  end
+
+  local function new_lab(rec, w, tech, h, at, pole)
+    local e = rec.entity
+    local vanilla = prototypes.entity["lab"]
+    local item = vanilla and vanilla.items_to_place_this and vanilla.items_to_place_this[1]
+    local recipe = item and e.force.recipes[item.name]
+    if vanilla and lab_takes(vanilla, tech) and recipe ~= nil and recipe.enabled then
+      -- (`at`: the spot a chain asks for, one gap from its last lab, with the pole that powers the link between them.)
+      if at then h.state(rec).lab_spot = {poles = pole and {pole} or {}, lab = at} end
+      return h.powered_lab(rec, w)
+    end
+    local name, why = M.pick_lab(rec, tech, h)
+    if not name then return nil, why, true end
+    if at then h.state(rec).burner_lab = {x = at.x, y = at.y, name = name} end
+    return h.burner_lab(rec, w, name)
   end
 
   -- The lab the engineer fills by hand, and the packs that come to it by belt: the bus's first lab once it's

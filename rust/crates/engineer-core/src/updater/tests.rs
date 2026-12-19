@@ -223,9 +223,11 @@ fn the_placeholder_key_refuses_everything_and_a_wrong_key_refuses_the_signature(
             .unwrap_err()
             .contains("can't be read")
     );
+    // The key built into the app is one the verifier reads (Ed25519), and a signature by any other key is refused.
     assert!(
-        UPDATE_PUBLIC_KEY.is_empty(),
-        "the source holds the placeholder, never a real key"
+        verify_manifest(UPDATE_PUBLIC_KEY, b"{}", "garbage")
+            .unwrap_err()
+            .contains("can't be read")
     );
 }
 

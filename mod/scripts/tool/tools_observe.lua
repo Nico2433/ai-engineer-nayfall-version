@@ -2,6 +2,7 @@
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
+local hostility = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
@@ -16,6 +17,7 @@ local defense = require("scripts.combat.defense")
 local vehicle = require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
 local memory = require("scripts.crew.memory")
+local deaths = require("scripts.crew.deaths")
 local stash = require("scripts.auto.stash")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
@@ -163,6 +165,39 @@ local function start_kit_note(rec)
   rec.kit_told = true
   return util.by_script({}, "the starting items were given at creation, not found or crafted")
 end
+-- The other players and engineers of this force within `radius` (not the owner: `you` is them): name, kind, an engineer's id and owner,
+-- position, distance. Never what they hold, say or do. From the connected players and the roster: no search of the map.
+local function people_near(rec, radius)
+  local e, out = rec.entity, {}
+  local function add(entry, position)
+    local d = util.distance(e.position, position)
+    if d > radius then return end
+    entry.position, entry.distance = util.pos(position), math.floor(d)
+    out[#out + 1] = entry
+  end
+  local seen = {[rec.owner] = true}
+  for _, p in ipairs(game.connected_players) do
+    seen[p.index] = true
+    if p.index ~= rec.owner and p.surface == e.surface and p.force == e.force then add({name = p.name, kind = "player"}, p.position) end
+  end
+  for index, p in pairs(storage.test_players or {}) do -- (made-up players of the tests that stand somewhere)
+    if not seen[index] and p.connected and p.position and p.surface == e.surface then add({name = p.name, kind = "player"}, p.position) end
+  end
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    local body = other.entity
+    if other ~= rec and body and body.valid and body.surface == e.surface and body.force == e.force then
+      local owner = other.owner > 0 and util.find_player(other.owner)
+      add({name = other.name, kind = "engineer", id = id, owner = owner and owner.name or other.owner}, body.position)
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.distance ~= b.distance then return a.distance < b.distance end
+    return (a.name .. (a.id or "")) < (b.name .. (b.id or ""))
+  end)
+  return #out > 0 and out or nil
+end
+
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = math.min(math.max(args.radius or 24, 8), 64)
@@ -182,6 +217,9 @@ tools.observe = function(rec, args)
     local at = owner.character and owner.character.position or owner.position
     result.you = {position = util.pos(at), distance = math.floor(util.distance(at, e.position))}
   end
+  result.people = people_near(rec, radius)
+  -- Its own corpses still standing (best first, 5 at most): where, items, gear, seconds left before the game removes them.
+  result.corpses = deaths.summary(rec, e.surface, e.position)
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
   local resources, nature, machines, structures, enemies, neutral, ghosts = {}, {}, {}, {}, {}, {}, {}
@@ -240,7 +278,7 @@ tools.observe = function(rec, args)
         if not s.nearest_d or dist < s.nearest_d then s.nearest, s.nearest_d = d.position, dist end
         structures[entity.name] = s
       end
-    elseif entity.force.name == "enemy" and ENEMY_KINDS[t] then
+    elseif ENEMY_KINDS[t] and hostility.hostile(e.force, entity) then
       local kind = ENEMY_KINDS[t]
       enemies[kind] = (enemies[kind] or 0) + 1
       local d = util.distance(e.position, entity.position)
@@ -365,7 +403,7 @@ tools.find = function(rec, args)
       skip[entity.position.x .. "," .. entity.position.y] = true
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
       found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
-        threat = entity.force.name == "enemy" and util.threat(d) or nil,
+        threat = hostility.hostile(rec.entity.force, entity) and util.threat(d) or nil,
         harvestable = entity.type == "plant" or nil,
         -- (A plant isn't an ore patch: harvested by mine, or farmed; never drilled.)
         kind = (entity.type == "plant" or entity.type == "tree")
@@ -387,8 +425,11 @@ tools.find = function(rec, args)
   return {found = found, note = note}
 end
 
--- Pings from players it listens to and the force's map tags near the engineer (marks.lua).
-tools.marks = function(rec) return marks.list(rec) end
+-- Pings from players it listens to and the force's map tags near the engineer; action ping, tag, untag place its own (marks.lua).
+tools.marks = function(rec, args)
+  if args.action == nil or args.action == "list" then return marks.list(rec) end
+  return marks.put(rec, args)
+end
 
 -- The engineer's memory (memory.lua). The app refuses what only the owner may set.
 tools.memory = function(rec, args)

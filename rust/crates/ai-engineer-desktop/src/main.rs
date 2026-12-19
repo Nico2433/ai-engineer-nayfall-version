@@ -10,6 +10,7 @@ mod fixtures;
 mod icon;
 mod model;
 mod openai;
+mod quit;
 mod theme;
 mod tray;
 mod ui;
@@ -156,6 +157,9 @@ impl Persist {
 
     /// While no window exists: keep the view current, answer the tray's Start/Stop. True when a window is wanted.
     fn tick_hidden(&mut self) -> bool {
+        if let Some(t) = &self.tray {
+            t.poll();
+        }
         self.drain();
         self.shared
             .running
@@ -177,6 +181,23 @@ impl Persist {
     }
 }
 
+/// The app is ending: the core is told to stop its turns and kill its children (bounded wait), then the state is dropped (the
+/// tray icon with it). Whatever still hangs is ended by the watchdog (`quit::arm`).
+fn shutdown(p: Persist) {
+    if p.tx.is_some() {
+        p.send(Action::Stop);
+        let end = Instant::now() + quit::STOP_WAIT;
+        while let Some(rx) = &p.rx {
+            let left = end.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(Update::Stopped) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+    }
+    drop(p);
+}
+
 /// What the window's close button does.
 #[derive(Debug, PartialEq)]
 enum CloseRequest {
@@ -184,19 +205,18 @@ enum CloseRequest {
     Proceed,
     /// Close the native window, keep the core and the tray, make a window again on Show.
     ToTray,
-    /// Hide the window where hiding works (Windows).
-    HideInPlace,
     /// No tray: minimize.
     Minimize,
 }
 
-/// Wayland can't hide a window, so on Linux the window really closes; Windows hides it (its tray needs the event loop).
-fn close_request(fixture: bool, tray_host: bool, windows: bool) -> CloseRequest {
-    match (fixture, tray_host, windows) {
-        (true, _, _) => CloseRequest::Proceed,
-        (_, false, _) => CloseRequest::Minimize,
-        (_, true, true) => CloseRequest::HideInPlace,
-        (_, true, false) => CloseRequest::ToTray,
+/// With a tray the native window really closes, on every platform: Wayland can't hide one, and on Windows a hidden window gets no
+/// redraws, so its frames never run and the tray's clicks (Quit, Show, Start/Stop) were never read. The hidden loop in `main`
+/// reads them instead (`tray::idle` dispatches the tray's messages on Windows).
+fn close_request(fixture: bool, tray_host: bool) -> CloseRequest {
+    match (fixture, tray_host) {
+        (true, _) => CloseRequest::Proceed,
+        (_, false) => CloseRequest::Minimize,
+        (_, true) => CloseRequest::ToTray,
     }
 }
 
@@ -239,11 +259,13 @@ impl Persist {
                 .is_some_and(|s| self.started.elapsed().as_secs() >= s);
         if quitting {
             self.done = true;
+            quit::arm();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         let asked_to_show = self.shared.show.swap(false, Ordering::SeqCst)
             || self.guard.as_ref().is_some_and(|g| g.take_show_request());
         if asked_to_show {
+            self.shared.reminimize.store(false, Ordering::SeqCst);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -253,7 +275,10 @@ impl Persist {
                 if self.view.overview.needs_setup {
                     self.ui.wizard = Some(wizard::Wizard::new(&self.view));
                     self.send(Action::DetectGame);
+                    self.shared.reminimize.store(false, Ordering::SeqCst);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 } else {
                     self.send(Action::Start);
                 }
@@ -263,14 +288,10 @@ impl Persist {
         }
         // The close button: to the tray when there is one, minimize when there isn't. A fixture just closes.
         if ctx.input(|i| i.viewport().close_requested()) && !quitting {
-            match close_request(self.fixture, self.tray_host, cfg!(windows)) {
+            match close_request(self.fixture, self.tray_host) {
                 CloseRequest::Proceed => self.done = true,
                 // The native window really closes (Wayland can't hide one); the core and the tray go on.
                 CloseRequest::ToTray => self.hidden = true,
-                CloseRequest::HideInPlace => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                }
                 CloseRequest::Minimize => {
                     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -405,6 +426,7 @@ fn main() -> eframe::Result {
                     }));
                 }
                 let shared = Arc::new(tray::Shared::default());
+                *shared.second_start.lock().unwrap() = gd.as_ref().map(|g| g.show_flag());
                 *shared.ctx.lock().unwrap() = Some(cc.egui_ctx.clone());
                 let (view, ui, tx, rx, tray_handle) = match fx {
                     Some((_, mut view, ui)) => {
@@ -449,14 +471,20 @@ fn main() -> eframe::Result {
             break;
         };
         if !(p.hidden && !p.done && result.is_ok()) {
+            shutdown(p);
             break;
         }
-        let mut quit = false;
-        while !quit && !p.tick_hidden() {
-            quit = p.shared.quit.load(Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(150));
-        }
+        let quit = loop {
+            tray::idle(Duration::from_millis(150));
+            let show = p.tick_hidden();
+            let quit = p.shared.quit.load(Ordering::SeqCst);
+            if quit || show {
+                break quit;
+            }
+        };
         if quit {
+            quit::arm();
+            shutdown(p);
             break;
         }
         *slot.borrow_mut() = Some(p);
@@ -468,16 +496,21 @@ fn main() -> eframe::Result {
             "AI Engineer couldn't open its window.\n\n{e}\n\nThe console still works: start this program as `cli --help`."
         ));
     }
-    // An update (or rollback) waiting is put in place by the staged copy once this process has ended.
     if live {
-        engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
-        // An AppImage update the user chose to restart into: started once this process (and its single-instance guard) is gone.
-        if let Some(p) = RESTART_INTO.lock().unwrap().take() {
-            let vars: Vec<(String, String)> = std::env::vars().collect();
-            let _ = engineer_core::updater_appimage::relaunch_command(&p, &vars).spawn();
-        }
+        finish();
     }
     result
+}
+
+/// What is done once the app has ended (also by the Quit watchdog, if the window never got to it): an update (or rollback)
+/// waiting is put in place by the staged copy once this process has ended, and an AppImage update the user chose to restart
+/// into is started once this process (and its single-instance guard) is gone.
+pub(crate) fn finish() {
+    engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
+    if let Some(p) = RESTART_INTO.lock().unwrap().take() {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        let _ = engineer_core::updater_appimage::relaunch_command(&p, &vars).spawn();
+    }
 }
 
 /// The saved AppImage to start when this window has quit (set by "Restart now").

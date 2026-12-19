@@ -107,6 +107,8 @@ pub struct ViewState {
     pub version: String,
     pub run: RunState,
     pub game: GameLink,
+    /// While the game can't be reached: the address tried, and what is known of why.
+    pub waiting: Option<(String, Option<String>)>,
     pub paired: Option<String>,
     pub pairing_code: Option<String>,
     pub doing: Option<String>,
@@ -202,6 +204,7 @@ impl ViewState {
             version: version.into(),
             run: RunState::Stopped,
             game: GameLink::Disconnected,
+            waiting: None,
             paired: None,
             pairing_code: None,
             doing: None,
@@ -255,7 +258,11 @@ impl ViewState {
                     self.run = RunState::Starting;
                 }
             }
+            Event::Waiting { target, stale } => {
+                self.waiting = Some((target.clone(), stale.clone()));
+            }
             Event::Connected { host, port } => {
+                self.waiting = None;
                 self.game = GameLink::Connected {
                     host: host.clone(),
                     port: *port,
@@ -273,6 +280,12 @@ impl ViewState {
                 });
             }
             Event::PairingCode(code) => self.pairing_code = Some(code.clone()),
+            Event::Unpaired => {
+                self.paired = None;
+                self.pairing_code = None;
+                self.engineers.clear();
+                self.doing = None;
+            }
             Event::Paired { owner, .. } => {
                 self.paired = Some(owner.clone());
                 self.pairing_code = None;
@@ -296,6 +309,7 @@ impl ViewState {
         self.game = GameLink::Disconnected;
         self.paired = None;
         self.pairing_code = None;
+        self.waiting = None;
         self.doing = None;
     }
 
@@ -307,7 +321,13 @@ impl ViewState {
         match (&self.run, &self.game, &self.paired) {
             _ if self.overview.needs_setup => "Choose how your engineer thinks, then press Start.".into(),
             (RunState::Stopped, _, _) => "Press Start, then keep this window (or the tray icon) while you play.".into(),
-            (_, GameLink::Waiting | GameLink::Disconnected, _) => "Waiting for Factorio: host a multiplayer game (it can be private) so the app can connect.".into(),
+            (_, GameLink::Waiting | GameLink::Disconnected, _) => match &self.waiting {
+                Some((target, stale)) => format!(
+                    "Waiting for Factorio at {target}: host a multiplayer game (it can be private) so the app can connect. {}",
+                    stale.as_deref().unwrap_or(engineer_core::rcon::RESTART_HINT)
+                ),
+                None => "Waiting for Factorio: host a multiplayer game (it can be private) so the app can connect.".into(),
+            },
             (_, GameLink::Connected { .. }, None) => match &self.pairing_code {
                 Some(c) => format!("Waiting for you to pair: type /ai-pair {c} in the game chat."),
                 None => "Connected. Getting a pairing code from the game...".into(),
@@ -444,6 +464,8 @@ pub enum Action {
     Start,
     Stop,
     DismissError,
+    /// Let go of the player the app is paired with (it shows a new code by itself).
+    Unpair,
     OpenLogFolder,
     ChooseModel(String),
     /// A model of its own for one engineer (`None`: none, it runs on the default again).

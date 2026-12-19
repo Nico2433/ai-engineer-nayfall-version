@@ -68,6 +68,58 @@ pub fn encode(id: i32, kind: i32, body: &str) -> Vec<u8> {
     p
 }
 
+/// Said while the game isn't reachable and after Factorio's settings were detected: Factorio reads `config.ini` once, at startup.
+pub const RESTART_HINT: &str = "If you changed config.ini while Factorio was open, restart Factorio: it reads its RCON settings only at startup.";
+
+/// The line for an app that can't reach the game yet: the address it tries.
+pub fn waiting_line(host: &str, port: u16) -> String {
+    format!(
+        "Waiting for Factorio at {host}:{port}... host a multiplayer game (it can be private) so RCON is open. {RESTART_HINT}"
+    )
+}
+
+/// The rule: Factorio still listens on this PC's loopback while the settings name another of this PC's addresses (it was
+/// started before `config.ini` changed): the named address refuses, 127.0.0.1 on the same port accepts.
+pub fn still_on_loopback(
+    host_is_own_other_address: bool,
+    named_accepts: bool,
+    loopback_accepts: bool,
+) -> bool {
+    host_is_own_other_address && !named_accepts && loopback_accepts
+}
+
+/// What to tell when that is so (`host`: the address the settings name).
+pub fn still_on_loopback_line(host: &str, port: u16) -> String {
+    format!(
+        "Factorio is still listening on 127.0.0.1:{port}, not on {host}:{port}: restart it so it reads the new address."
+    )
+}
+
+/// Whether `host` is an address of this PC other than loopback (an address can only be bound where it belongs).
+fn is_own_other_address(host: &str) -> bool {
+    host.parse::<std::net::IpAddr>().is_ok_and(|ip| {
+        !ip.is_loopback() && !ip.is_unspecified() && std::net::UdpSocket::bind((ip, 0)).is_ok()
+    })
+}
+
+async fn accepts(host: &str, port: u16) -> bool {
+    matches!(
+        tokio::time::timeout(Duration::from_secs(1), TcpStream::connect((host, port))).await,
+        Ok(Ok(_))
+    )
+}
+
+/// The line that says Factorio still listens on 127.0.0.1 while the settings name this PC's other address, else None. Only a
+/// TCP connect, closed at once: the RCON password goes to no address the settings don't name, and nothing falls back to it.
+pub async fn stale_listener(host: &str, port: u16) -> Option<String> {
+    if !is_own_other_address(host) {
+        return None;
+    }
+    let named = accepts(host, port).await;
+    let loopback = !named && accepts("127.0.0.1", port).await;
+    still_on_loopback(true, named, loopback).then(|| still_on_loopback_line(host, port))
+}
+
 impl Rcon {
     pub fn new(options: RconOptions) -> Rcon {
         Rcon {

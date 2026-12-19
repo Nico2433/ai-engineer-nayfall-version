@@ -31,7 +31,7 @@ end
 
 -- The shape: {name, center, theta (where the threat is, or nil), radius}.
 function M.shape(name, center, theta, radius)
-  return {name = name, center = center, theta = theta or (-math.pi / 2), known = theta ~= nil, radius = radius}
+  return {name = name, center = center, theta = theta or (-math.pi / 2), radius = radius}
 end
 local function dir(shape) return math.cos(shape.theta), math.sin(shape.theta) end
 
@@ -48,15 +48,13 @@ function M.deviation(shape, r)
   return function(p) return math.abs((p.x - c.x) * dx + (p.y - c.y) * dy - r) end
 end
 
--- `n` points at size `r`, the first facing the threat; `shift` (0..1) moves them along by that share of one step (the band behind
--- stands between the front ones).
-function M.points(shape, r, n, shift)
+-- `n` points at size `r`, the first facing the threat.
+function M.points(shape, r, n)
   local out, c = {}, shape.center
-  shift = shift or 0
   if n <= 0 then return out end
   if shape.name == "ring" then
     for i = 0, n - 1 do
-      local a = shape.theta + (i + shift) * TAU / n
+      local a = shape.theta + i * TAU / n
       out[#out + 1] = {x = c.x + r * math.cos(a), y = c.y + r * math.sin(a)}
     end
   elseif shape.name == "square" then
@@ -64,7 +62,7 @@ function M.points(shape, r, n, shift)
     local m = math.max(math.abs(dx), math.abs(dy))
     local s0 = square_param(r, r * dx / m, r * dy / m)
     for i = 0, n - 1 do
-      local x, y = square_at(r, s0 + (i + shift) * 8 * r / n)
+      local x, y = square_at(r, s0 + i * 8 * r / n)
       out[#out + 1] = {x = c.x + x, y = c.y + y}
     end
   else
@@ -74,8 +72,7 @@ function M.points(shape, r, n, shift)
     local half = math.max(shape.radius or r, 4)
     local step = 2 * half / n
     for i = 0, n - 1 do
-      local t = -half + (i + 0.5 + shift) * step
-      if t > half then t = t - 2 * half end
+      local t = -half + (i + 0.5) * step
       out[#out + 1] = {x = c.x + r * dx + t * px, y = c.y + r * dy + t * py}
     end
     table.sort(out, function(a, b)

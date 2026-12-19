@@ -37,6 +37,17 @@ pub fn is_foreign_engineer(error: &str) -> bool {
     error.starts_with(FOREIGN_ENGINEER)
 }
 
+/// The game's answer to an app it let go (`unpair` in game, or by the app itself): "Not paired".
+pub fn is_not_paired(error: &str) -> bool {
+    error.starts_with("Not paired")
+}
+
+/// A new six-digit pairing code from the operating system's randomness (the one place codes are made: a guessable code lets
+/// another player in the game take the app).
+pub fn new_pairing_code() -> String {
+    (100_000 + uuid::Uuid::new_v4().as_u128() % 900_000).to_string()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PollItem {
     pub id: i64,
@@ -426,6 +437,18 @@ impl RconGame {
 
     pub async fn pair(&self, code: &str) -> Result<Value, String> {
         self.call("pair", &[("code", json!(code))]).await
+    }
+
+    /// Lets go of this app's pairing (only this app; its owner's engineers stay in the world). A mod older than 0.2.79 has no
+    /// such op: its "Unknown request" becomes a clear message.
+    pub async fn unpair(&self) -> Result<(), String> {
+        match self.call("unpair", &[]).await {
+            Ok(_) => Ok(()),
+            Err(e) if e == "Unknown request" => Err(
+                "The AI Engineer mod in this game is older than 0.2.79 and can't let go of an app: update the mod, or type /ai-unpair in the game.".into(),
+            ),
+            Err(e) => Err(e),
+        }
     }
 
     /// The app's owned engineers, the pairing generation they are under and the app's model request.

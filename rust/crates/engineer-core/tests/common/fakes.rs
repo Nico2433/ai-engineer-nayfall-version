@@ -88,6 +88,8 @@ pub struct TestHooks {
     pub inbox: RefCell<Vec<String>>,
     pub handler: RefCell<ToolFn>,
     pub spent: Cell<f64>,
+    /// The lines the agent wrote to the app's log.
+    pub logs: RefCell<Vec<String>>,
 }
 
 impl TestHooks {
@@ -98,6 +100,7 @@ impl TestHooks {
             inbox: RefCell::new(vec![]),
             handler: RefCell::new(Box::new(|name, _| Ok(ToolResult::Ok(json!({"ok": name}))))),
             spent: Cell::new(0.0),
+            logs: RefCell::new(vec![]),
         }
     }
     pub fn with(handler: impl FnMut(&str, &Value) -> ToolOutcome + 'static) -> TestHooks {
@@ -129,6 +132,9 @@ impl Hooks for TestHooks {
     }
     fn cost(&self, d: f64) {
         self.spent.set(self.spent.get() + d);
+    }
+    fn log(&self, line: &str) {
+        self.logs.borrow_mut().push(line.to_string());
     }
 }
 

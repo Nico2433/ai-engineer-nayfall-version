@@ -3,6 +3,9 @@
 //! translation and the same persisted bytes (conversation, previous history, runner state).
 //! One intentional difference: the system prompt was revised since (`common/revisions.rs`). The expected values are
 //! adapted in memory, in the system prompt fields and the conversation's prompt fingerprint only.
+//! A second one, on disk: in `local_flow` the requests after the owner's third request carry the app's summary of what the
+//! old window dropped without a word (src/compaction.rs, src/handoff.rs); only those `messages` were regenerated, with the
+//! Rust agent, the day the summary was added.
 mod common;
 #[path = "common/revisions.rs"]
 mod revisions;

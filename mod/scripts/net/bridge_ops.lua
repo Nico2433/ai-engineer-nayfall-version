@@ -1,8 +1,9 @@
--- The app's ops: hello, pair, roster, poll, say, log, status, tool, world, tools, tips.
+-- The app's ops: hello, pair, unpair, roster, poll, say, log, status, tool, world, tools, tips.
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local tools = require("scripts.tool.tools")
 local memory = require("scripts.crew.memory")
+local deaths = require("scripts.crew.deaths")
 local catalog = require("scripts.net.catalog")
 local world = require("scripts.knowledge.world")
 local gui = require("scripts.ui.gui")
@@ -30,12 +31,22 @@ end
 
 ops.pair = function(req)
   if type(req.code) ~= "string" or not req.code:match("^%d%d%d%d%d%d$") then util.fail("Bad pairing code") end
-  storage.pairing[req.code] = {app = req.app, tick = game.tick}
-  -- Admins (a hosted game's host is one) can pair without seeing the app's terminal.
-  for _, p in pairs(game.connected_players) do
-    if p.admin then p.print({"ai-engineer-chat.pair-waiting"}) end
+  -- (One code per app: a new one replaces the one not taken yet.)
+  for code, pending in pairs(storage.pairing) do
+    if pending.app == req.app then storage.pairing[code] = nil end
   end
+  storage.pairing[req.code] = {app = req.app, tick = game.tick}
+  -- The host alone in the game may take the app without typing its code (link.pair_code says when).
+  local present = game.connected_players
+  if #present == 1 and present[1].admin then present[1].print({"ai-engineer-chat.pair-waiting"}) end
   return {waiting = true}
+end
+
+-- The app lets go of its own pairing (the person at its PC needn't be a game admin): only this app is released, its
+-- owner's engineers stay in the world. Added in 0.2.79 without a protocol bump: an older mod answers "Unknown request".
+ops.unpair = function(req)
+  link.release(req.app, "ai-engineer-chat.unpaired-by-app")
+  return {released = true}
 end
 
 -- The app's engineers (app scope, protocol 7): the owner's roster in creation order, the revision it is at (moves when an
@@ -89,7 +100,7 @@ ops.poll = function(req)
   local ks, kr = autopilot.keep_busy_state(id, rec)
   -- Tools with nothing to do right now, by id (the app hides them from a local model between turns): recover_corpse
   -- when this engineer has no corpse record. With no engineer there is nothing to say (unknown: offered).
-  local unavailable = rec and rec.entity and rec.entity.valid and not rec.corpse and {"recover_corpse"} or nil
+  local unavailable = rec and rec.entity and rec.entity.valid and not deaths.any(rec) and {"recover_corpse"} or nil
   -- (Events dropped after the cursor because the engineer's stream is bounded: the app is told, util.emit.)
   local overflow = ((storage.event_lost or {})[id] or 0) > after or nil
   return {memory = rec and memory.text(rec) or nil, pairing = pairing_of(req.app), overflow = overflow, clear_generation = (storage.engineers[id] or {}).chat_gen or 0,

@@ -6,7 +6,6 @@ local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
 local site = require("scripts.production.site")
-local compat = require("scripts.compat.loader")
 
 local P = {}
 
@@ -88,12 +87,7 @@ function P.init(M, shared)
     return false
   end
 
-  -- Whether `name` at p facing dir stays warm here: nothing freezes, a heat source reaches it, or a compat pack heats it.
-  local function warm(surface, name, p, dir)
-    local proto = prototypes.entity[name]
-    if not site.needs_heat(surface, proto) then return true end
-    return site.warm(surface, name, p, dir or 0) or compat.heats(surface, name, p)
-  end
+  local warm = site.stays_warm
 
   M.warm = warm
 

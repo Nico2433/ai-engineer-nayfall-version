@@ -20,7 +20,7 @@ local SPIT_TICKS = 90           -- between two hits of a spit, at the most often
 local CHEST_ROUNDS = 200      -- turret ammo fetched from chests, with up to TURRET_CAP turrets
 local PUDDLE = 1.5              -- on spit damage to someone on the move: its puddles and stickers slow them down (a crude allowance)
 local CALM = 10 * 60          -- no biter near this long after the shells: the survivors aren't coming
-local function hostile(force, entity) return entity.force ~= force and force.is_enemy(entity.force) end
+local function hostile(force, entity) return enemies.hostile(force, entity) end
 -- Spawners and worms (any mod's: enemy `unit-spawner` and `turret` entities) round `center`.
 local function targets(e, center, radius, charted, polluted)
   local out = {}

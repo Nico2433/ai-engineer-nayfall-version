@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
+local compat = require("scripts.compat.loader")
 local M = {}
 
 local NONE = {}
@@ -286,9 +287,9 @@ function M.cold(surface)
   return planet ~= nil and planet.prototype.entities_require_heating == true
 end
 
--- Whether `proto` freezes on this surface away from heat.
+-- Whether `proto` freezes on this surface away from heat, or runs on heat (a heat energy source: Obsidiax's lab) and so needs a heat source.
 function M.needs_heat(surface, proto)
-  return proto ~= nil and (proto.heating_energy or 0) > 0 and M.cold(surface)
+  return proto ~= nil and ((proto.heating_energy or 0) > 0 or util.energy_kind(proto) == "heat") and M.cold(surface)
 end
 
 local HEAT_TYPES = {"heat-pipe", "heat-interface", "reactor"}
@@ -324,6 +325,17 @@ function M.warm(surface, name, p, dir)
   local proto = prototypes.entity[name]
   return #sources_over(surface, M.footprint(proto, p, dir)) > 0
 end
+
+-- Whether `name` at p facing dir (0-3) works there as far as warmth goes: nothing freezes here or it doesn't freeze, a heat source reaches
+-- it, or a compat pack heats it (Obsidiax: by lava). The one answer `place`'s note, ghosts, util.can_build (every planner's spot check)
+-- and the layouts read.
+function M.stays_warm(surface, name, p, dir)
+  return not M.needs_heat(surface, prototypes.entity[name]) or M.warm(surface, name, p, dir or 0)
+    or compat.heats(surface, name, p)
+end
+
+-- Spot checks (util.can_build) refuse where a machine would freeze.
+util.warm_ok = M.stays_warm
 
 -- The nearest hot heat source within `radius` of p, or nil. Not hidden ones (a mod's helpers, like Obsidiax's
 -- heaters under buildings by lava): heat can't be piped on from them, and their names mean nothing to the AI.

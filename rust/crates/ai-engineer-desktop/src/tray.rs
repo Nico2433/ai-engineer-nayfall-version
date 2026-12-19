@@ -13,16 +13,38 @@ pub struct Shared {
     pub toggle: AtomicBool,
     /// The app is running (so the menu says Stop).
     pub running: AtomicBool,
+    /// A second start asked this copy to show its window (the guard's flag, only looked at here; the window clears it).
+    pub second_start: std::sync::Mutex<Option<Arc<AtomicBool>>>,
+    /// The waker restored a minimized window for a command that needs no window (Start/Stop): it goes back to minimized.
+    pub reminimize: AtomicBool,
     /// The current window's context, so the tray can wake it (None while the window is closed to the tray).
     pub ctx: std::sync::Mutex<Option<egui::Context>>,
 }
 
+/// What a click on the tray asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cmd {
+    Show,
+    Toggle,
+    Quit,
+}
+
 impl Shared {
-    #[cfg(target_os = "linux")]
+    /// Wakes the window's event loop (a click the tray handled may be waiting for a frame to be acted on).
     pub fn repaint(&self) {
         if let Some(c) = &*self.ctx.lock().unwrap() {
             c.request_repaint();
         }
+    }
+
+    /// Records a tray click: the window (or the hidden loop in main.rs) reads the flags.
+    pub fn command(&self, cmd: Cmd) {
+        let flag = match cmd {
+            Cmd::Show => &self.show,
+            Cmd::Toggle => &self.toggle,
+            Cmd::Quit => &self.quit,
+        };
+        flag.store(true, Ordering::SeqCst);
     }
 }
 
@@ -68,11 +90,21 @@ pub fn start(shared: Arc<Shared>, ctx: &egui::Context) -> Option<Tray> {
 }
 
 impl Tray {
-    /// Windows: the menu's clicks arrive on a channel the window polls.
+    /// Windows: the menu's clicks arrive on channels this reads (from the window's frames, or from `idle` while the window is closed).
     pub fn poll(&self) {
         #[cfg(windows)]
         self.win.poll();
     }
+}
+
+/// Waits up to `d` while no window exists. On Windows the tray icon's window lives on this thread and only gets its clicks when
+/// its messages are dispatched (a hidden window gets no redraws, so its frames never run: that was Quit, Show and Start/Stop
+/// doing nothing); elsewhere the tray has threads of its own.
+pub fn idle(d: std::time::Duration) {
+    #[cfg(windows)]
+    windows_tray::pump(d);
+    #[cfg(not(windows))]
+    std::thread::sleep(d);
 }
 
 #[cfg(target_os = "linux")]
@@ -100,7 +132,7 @@ mod linux {
             }]
         }
         fn activate(&mut self, _x: i32, _y: i32) {
-            self.shared.show.store(true, Ordering::SeqCst);
+            self.shared.command(Cmd::Show);
             self.shared.repaint();
         }
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -117,11 +149,11 @@ mod linux {
                 .into()
             };
             vec![
-                item("Show", |t| t.shared.show.store(true, Ordering::SeqCst)),
+                item("Show", |t| t.shared.command(Cmd::Show)),
                 item(if running { "Stop" } else { "Start" }, |t| {
-                    t.shared.toggle.store(true, Ordering::SeqCst)
+                    t.shared.command(Cmd::Toggle)
                 }),
-                item("Quit", |t| t.shared.quit.store(true, Ordering::SeqCst)),
+                item("Quit", |t| t.shared.command(Cmd::Quit)),
             ]
         }
     }
@@ -152,14 +184,12 @@ mod linux {
 mod windows_tray {
     use super::*;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-    use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+    use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
     pub struct WindowsTray {
         _icon: TrayIcon,
         shared: Arc<Shared>,
-        show: MenuItem,
         toggle: MenuItem,
-        quit: MenuItem,
     }
 
     /// The app icon (white gear, thin dark outline, transparent): it reads on light and dark taskbars.
@@ -183,12 +213,40 @@ mod windows_tray {
                 .with_icon(icon()?)
                 .build()
                 .ok()?;
+            // The clicks are taken where they arrive (this thread, inside the tray window's message handling) and the window's
+            // loop is woken: after the tray's own pop-up menu closed, a shown window's frames could stop until the next
+            // mouse movement, so Quit sat unread (tested on Windows 11).
+            let ids = (show.id().clone(), toggle.id().clone(), quit.id().clone());
+            let s = shared.clone();
+            MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+                let cmd = if e.id == ids.0 {
+                    Cmd::Show
+                } else if e.id == ids.1 {
+                    Cmd::Toggle
+                } else if e.id == ids.2 {
+                    Cmd::Quit
+                } else {
+                    return;
+                };
+                s.command(cmd);
+                s.repaint();
+            }));
+            let s = shared.clone();
+            TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+                if let TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } = e
+                {
+                    s.command(Cmd::Show);
+                    s.repaint();
+                }
+            }));
+            start_waker(shared.clone());
             Some(WindowsTray {
                 _icon: built,
                 shared,
-                show,
                 toggle,
-                quit,
             })
         }
 
@@ -199,15 +257,173 @@ mod windows_tray {
                 } else {
                     "Start"
                 });
-            while let Ok(e) = MenuEvent::receiver().try_recv() {
-                if e.id == *self.show.id() {
-                    self.shared.show.store(true, Ordering::SeqCst);
-                } else if e.id == *self.toggle.id() {
-                    self.shared.toggle.store(true, Ordering::SeqCst);
-                } else if e.id == *self.quit.id() {
-                    self.shared.quit.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// While a window is minimized Windows sends it no WM_PAINT, and after the taskbar's flyout or the tray menu was used a shown
+    /// window may draw no frame either (tested on Windows 11), so the frames that read the tray's commands, a second start's
+    /// request and the worker's updates would not run. This thread does what a frame needs, through the OS:
+    /// - a pending command (Show, Start/Stop, Quit, or a second start): a minimized window is restored first (Show and a second
+    ///   start: SW_RESTORE and foreground; Start/Stop and Quit: SW_RESTORE only, and Start/Stop's window goes back to
+    ///   minimized unless the frame opened the wizard), then the frame is forced (`RedrawWindow` UPDATENOW sends WM_PAINT
+    ///   at once to the window's thread); Quit also arms the watchdog so the app ends even if no frame ever comes;
+    /// - a minimized window gets a frame every `DRAIN` so the worker's updates are read (the channel can't pile up for hours).
+    fn start_waker(shared: Arc<Shared>) {
+        const DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+        let _ = std::thread::Builder::new()
+            .name("ai-engineer-tray-waker".into())
+            .spawn(move || {
+                let mut last = std::time::Instant::now();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    let quit = shared.quit.load(Ordering::SeqCst);
+                    let second = shared
+                        .second_start
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|f| f.load(Ordering::SeqCst));
+                    let focus = shared.show.load(Ordering::SeqCst) || second;
+                    let pending = focus || quit || shared.toggle.load(Ordering::SeqCst);
+                    if quit {
+                        crate::quit::arm();
+                    }
+                    let Some(w) = own_window() else { continue };
+                    if pending {
+                        if w.iconic {
+                            restore(&w, focus);
+                            if !focus && !quit {
+                                shared.reminimize.store(true, Ordering::SeqCst);
+                            }
+                        }
+                        redraw(&w);
+                        last = std::time::Instant::now();
+                    } else if shared.reminimize.swap(false, Ordering::SeqCst) {
+                        minimize_inactive(&w);
+                    } else if w.iconic && last.elapsed() >= DRAIN {
+                        redraw(&w);
+                        last = std::time::Instant::now();
+                    }
+                }
+            });
+    }
+
+    /// This process's visible top-level window titled like ours (a minimized one counts as visible).
+    struct OwnWindow {
+        hwnd: windows::Win32::Foundation::HWND,
+        iconic: bool,
+    }
+
+    fn own_window() -> Option<OwnWindow> {
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        };
+        unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> windows::core::BOOL {
+            // SAFETY: plain Win32 queries on a handle EnumWindows just gave; `found` is the `Option` below.
+            unsafe {
+                let mut pid = 0;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                let mut title = [0u16; 32];
+                let n = GetWindowTextW(hwnd, &mut title).max(0) as usize;
+                if pid == GetCurrentProcessId()
+                    && IsWindowVisible(hwnd).as_bool()
+                    && String::from_utf16_lossy(&title[..n]) == crate::TITLE
+                {
+                    *(found.0 as *mut Option<OwnWindow>) = Some(OwnWindow {
+                        hwnd,
+                        iconic: IsIconic(hwnd).as_bool(),
+                    });
+                    return false.into();
                 }
             }
+            true.into()
+        }
+        let mut found: Option<OwnWindow> = None;
+        // SAFETY: `found` outlives the synchronous enumeration.
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize));
+        }
+        found
+    }
+
+    /// Takes a minimized window out of the taskbar's icon.
+    fn restore(w: &OwnWindow, focus: bool) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SW_RESTORE, SetForegroundWindow, ShowWindow,
+        };
+        // SAFETY: plain Win32 calls on a window of this process. (SW_SHOWNOACTIVATE was tried for the commands that need no
+        // window: on a minimized window it left a 6x6 window at 0,0; SW_RESTORE gives the real size, and takes the focus for
+        // a moment, which the minimize that follows gives back.)
+        unsafe {
+            let _ = ShowWindow(w.hwnd, SW_RESTORE);
+            if focus {
+                let _ = SetForegroundWindow(w.hwnd);
+            }
+        }
+    }
+
+    fn minimize_inactive(w: &OwnWindow) {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWMINNOACTIVE, ShowWindow};
+        // SAFETY: as above.
+        unsafe {
+            let _ = ShowWindow(w.hwnd, SW_SHOWMINNOACTIVE);
+        }
+    }
+
+    fn redraw(w: &OwnWindow) {
+        use windows::Win32::Graphics::Gdi::{RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow};
+        // SAFETY: as above.
+        unsafe {
+            let _ = RedrawWindow(Some(w.hwnd), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
+        }
+    }
+
+    /// Dispatches this thread's window messages (the tray icon's) for up to `d`.
+    pub fn pump(d: std::time::Duration) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+            TranslateMessage,
+        };
+        let end = std::time::Instant::now() + d;
+        loop {
+            let left = end.saturating_duration_since(std::time::Instant::now());
+            // SAFETY: plain Win32 calls on this thread's own queue, with a zeroed MSG PeekMessageW fills in.
+            unsafe {
+                MsgWaitForMultipleObjects(None, false, left.as_millis() as u32, QS_ALLINPUT);
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            if left.is_zero() || std::time::Instant::now() >= end {
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_tray_command_sets_only_its_own_flag() {
+        for (cmd, want) in [
+            (Cmd::Show, (true, false, false)),
+            (Cmd::Toggle, (false, true, false)),
+            (Cmd::Quit, (false, false, true)),
+        ] {
+            let s = Shared::default();
+            s.command(cmd);
+            let got = (
+                s.show.load(Ordering::SeqCst),
+                s.toggle.load(Ordering::SeqCst),
+                s.quit.load(Ordering::SeqCst),
+            );
+            assert_eq!(got, want, "{cmd:?}");
         }
     }
 }
