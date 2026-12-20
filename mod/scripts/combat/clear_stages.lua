@@ -98,12 +98,13 @@ function stages.artillery(rec, job)
     if not job.volley then
       local at = util.pos(left[1].position)
       local gun = volley.guns_in_reach(rec.entity, at)[1]
-      job.volley = {target = at, group = volley.entries(left), flares = 0, manual = gun and util.distance(gun.position, at) > defense.ranges(gun) or nil}
+      job.volley = {target = at, group = volley.entries(left), flares = 0, item = gun and defense.shells_in_pack(rec, gun) or nil}
     end
     local v = job.volley
     local before = v.flares
     local ok, done = pcall(volley.step, rec, v, job)
     job.flares = job.flares + v.flares - before
+    if not ok and type(done) == "table" and done.pending then error(done, 0) end
     if ok and not done then return end
     fired = ok and done or {targets_left = #left, ended = type(done) == "table" and done.message or tostring(done)}
   end

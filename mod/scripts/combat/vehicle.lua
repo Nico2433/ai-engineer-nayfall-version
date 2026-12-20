@@ -93,6 +93,12 @@ function M.by_remote(rec, v, args)
     and util.distance(rec.entity.position, v.position) > REMOTE_FROM and remote.refusal(rec, v) == nil
 end
 
+-- Whether a drive asked with `args` leaves the engineer where it is (the vehicle it would take goes by remote).
+function M.goes_alone(rec, args)
+  local v = rec.entity.vehicle or find_vehicle(rec, rec.entity, args.vehicle, args.remembered)
+  return v ~= nil and M.by_remote(rec, v, args)
+end
+
 -- Fuel from the pack into an empty burner vehicle; ammo into its gun slots. Returns what was put in, for the result.
 -- The fuel categories the vehicle's burner takes (read from its prototype), or nil.
 local function fuel_categories(v)

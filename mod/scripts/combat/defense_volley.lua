@@ -1,5 +1,5 @@
 -- Defense volley: artillery fired at a whole group of nests and worms, every loaded gun in manual reach at once. One state table `v` a volley
--- ({target, item, manual, group = V.entries(...) or nil for what stands round the target}), stepped by whoever runs it: the `volley` job (defense_artillery) and clear's artillery stage.
+-- ({target, item, group = V.entries(...) or nil for what stands round the target}), stepped by whoever runs it: the `volley` job (defense_artillery) and clear's artillery stage.
 -- Aimed by density: each pass puts one flare per free loaded gun (the engine shares flares among the guns: measured, one shell per flare per
 -- gun), the point that hits most of what stands first, the next ones where that blast doesn't reach, and not at what a shell in flight
 -- will hit. A flare whose target died is taken away; `release` (done, failed, stopped, dead) takes the rest and puts each gun's mode back.
@@ -111,10 +111,11 @@ local function aim_points(v, targets, n, radius)
 end
 -- What the volley set on the world, taken away: our flares, each gun's mode as it was.
 function V.release(v)
+  v.going = nil -- (a walk to an empty gun is chosen again after an evade)
   for _, f in ipairs(v.live or {}) do if f.entity.valid then f.entity.destroy() end end
   v.live = nil
   for _, g in ipairs(v.guns_seen or {}) do
-    if g.entity.valid and v.manual then g.entity.artillery_auto_targeting = g.auto end
+    if g.entity.valid then g.entity.artillery_auto_targeting = g.auto end
   end
   v.guns_seen = nil
 end
@@ -128,14 +129,14 @@ local function owners_mode(gun)
   end
   return gun.artillery_auto_targeting
 end
--- Each gun's mode as the owner had it, noted once; manual while the volley lasts when asked.
+-- Each gun's mode as the owner had it, noted once; manual while the volley lasts, so every shell goes where a flare is aimed and is counted.
 local function note_modes(v, guns)
   v.guns_seen = v.guns_seen or {}
   local noted = {}
   for _, g in ipairs(v.guns_seen) do noted[g.id] = true end
   for _, g in ipairs(guns) do
     if not noted[g.unit_number] then v.guns_seen[#v.guns_seen + 1] = {id = g.unit_number, entity = g, auto = owners_mode(g)} end
-    if v.manual then g.artillery_auto_targeting = false end
+    g.artillery_auto_targeting = false
   end
 end
 -- The flares looked at again: one a gun took is a shell in flight; one whose target is dead (or that waited too long) is taken away.
@@ -188,7 +189,7 @@ local function walk_to_gun(rec, v, job)
   engineer.halt(rec)
 end
 -- Guns that ran out are filled from the pack: those within reach at once, then the nearest one out of it is walked to.
-local function feed(rec, v, guns)
+local function feed(rec, v, guns, job)
   local e, empty, best, best_d = rec.entity, {}, nil, FEED_REACH
   for _, g in ipairs(guns) do if ammo_count(g) == 0 then empty[#empty + 1] = g end end
   if #empty == 0 then return end
@@ -198,7 +199,7 @@ local function feed(rec, v, guns)
     local d = util.distance(e.position, g.position)
     if ammo_count(g) == 0 and d < best_d and not e.can_reach_entity(g) and not (v.unreachable and v.unreachable[g.unit_number]) then best, best_d = g, d end
   end
-  if best then v.going, v.going_since = best, game.tick end
+  if best then v.going, v.going_since, job.current = best, game.tick, nil end
 end
 -- One tick of the volley `v` run by `job`; it looks every PASS_EVERY ticks: nil while it goes on; at the end what it did ({ended, destroyed,
 -- targets_left, ...}), with everything released. Fails (util.fail) when no gun is left or every shot is refused.
@@ -216,13 +217,14 @@ function V.step(rec, v, job)
   local radius = blast_of(v.item, guns)
   follow_flares(v, targets, radius)
   local function done(why)
+    if v.going then job.current = nil engineer.halt(rec) end
     V.release(v)
     return report(rec, v, guns, targets, why)
   end
   if #targets == 0 then return done("everything in the group round the target is destroyed") end
   if game.tick - v.began > LONGEST then return done("time ran out (20 minutes)") end
   if game.tick - math.max(v.began, v.last_shot or 0, v.going_since or 0) > IDLE then return done("no gun fired for 3 minutes") end
-  if v.item then feed(rec, v, guns) end
+  if v.item then feed(rec, v, guns, job) end
   local busy, free = #v.live > 0 or #v.inflight > 0 or v.going ~= nil, 0
   for _, g in ipairs(guns) do if ammo_count(g) > 0 then free = free + 1 end end
   if free == 0 and not busy then return done("the shells ran out") end

@@ -28,7 +28,7 @@ require("scripts.production.base_supply")
 local defense = require("scripts.combat.defense")
 require("scripts.combat.clear")
 require("scripts.combat.capsule")
-require("scripts.combat.vehicle")
+local vehicle = require("scripts.combat.vehicle")
 require("scripts.combat.kit")
 require("scripts.crew.memory")
 require("scripts.auto.stash")
@@ -134,7 +134,7 @@ local function dispatch(id, name, args)
   end
   args = natural(args, name)
   if common.PLACED[name] then args = common.at_place(rec, args) end
-  if INTO_ATTACK[name] and args.force ~= true then
+  if INTO_ATTACK[name] and args.force ~= true and not (name == "drive" and vehicle.goes_alone(rec, args)) then
     local why = defense.attack_refusal(rec, args, name)
     if why then util.fail("Not started: " .. why .. ". Fortify or fight first; pass force true only if you must go anyway.") end
   end

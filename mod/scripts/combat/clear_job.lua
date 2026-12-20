@@ -277,10 +277,13 @@ function stages.hunt(rec, job)
   shoot(e, nearest, e.position, range)
 end
 -- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
--- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it.
+-- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it. Shelling from among
+-- loaded turrets of ours it stays - the counterattack the shells bring is what they stand there for - until it is hurt itself.
+local HELD_BY, HURT = 2, 0.6
 local function roamer_alarm(rec, job)
   local e = rec.entity
   if e.vehicle then return nil end
+  if (job.stage == "artillery" or job.stage == "guard") and e.health > e.max_health * HURT and defense.loaded_turrets_near(e, e.position) >= HELD_BY then return nil end
   local near = {}
   for _, u in ipairs(roamers(e, e.position, ROAMER_SEEN)) do
     local theirs = job.first ~= nil and util.distance(job.first, u.position) < 60

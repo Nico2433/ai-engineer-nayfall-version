@@ -1021,11 +1021,13 @@ pub(super) async fn artillery_chests(server: &Server, feed: &mut Feed) -> R<()> 
         .map(|e| e["data"]["result"].clone())
         .unwrap_or_default();
     println!("artillery top-up done: {result}");
-    let after = result["shells_in_the_artillery"].as_f64().unwrap_or(0.0);
+    // (It fires at the whole group after the loading: what it held is what it fired and what is left.)
+    let count = |k: &str| result[k].as_f64().unwrap_or(0.0);
+    let after = count("shells_fired") + count("shells_in_the_guns");
     check!(
         case,
         after > before + 5.0,
-        "the gun holds {after} shells after the loading, from {before}: {result}"
+        "the gun held {after} shells after the loading, from {before}: {result}"
     );
 
     server.lua("game.speed=5 rcon.print(1)").await?;

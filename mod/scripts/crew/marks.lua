@@ -288,7 +288,8 @@ function M.current(id)
 end
 
 -- The point the request means when `at` is only where its chests are: `at` lies by a point of the current request with chests of the force's
--- (the things are to be taken there), and one other point of it, away from that one, has none. nil when nothing tells them apart.
+-- (the things are to be taken there), and one other point of it, away from that one, has neither chests nor an enemy base.
+-- nil when nothing tells them apart.
 local BY_POINT, APART = 8, 20
 function M.other_point(rec, at)
   local e = rec.entity
@@ -298,7 +299,7 @@ function M.other_point(rec, at)
       local d = (p.x - at.x) ^ 2 + (p.y - at.y) ^ 2
       local chests = M.chests_at and #M.chests_at(e.surface, e.force, {x = p.x, y = p.y}) or 0
       if d <= BY_POINT ^ 2 and chests > 0 then by_chests = true
-      elseif d > APART ^ 2 and chests == 0 then
+      elseif d > APART ^ 2 and chests == 0 and #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, enemies.NEST_CLEARANCE, enemies.BASE_TYPES) == 0 then
         if not (other and (other.x - p.x) ^ 2 + (other.y - p.y) ^ 2 <= BY_POINT ^ 2) then others = others + 1 end
         other = {x = p.x, y = p.y}
       end

@@ -22,7 +22,7 @@ end
 
 -- The wave to expect at `center`: {n, entries (threat.entry per kind, weight = how many), biggest (the entry of the largest health),
 -- text (where the number comes from)}. Never smaller than any of its sources.
-function M.wave(rec, center)
+function M.wave(rec, center, sendable)
   local e = rec.entity
   local d = rec.defense or {}
   local evolution = game.forces.enemy.get_evolution_factor(e.surface)
@@ -37,13 +37,14 @@ function M.wave(rec, center)
   local shelled = 0
   local sh = d.shelled
   if sh and game.tick - sh.tick < M.RECALL_TICKS and util.distance(sh, center) < 800 then shelled = math.min(sh.units or 0, NEST_CAP) end
+  local ahead = math.min(sendable or 0, NEST_CAP) -- (what the nests a gun to be fortified will fire at can send)
   local nearby, nearest_unit = 0, nil
   for _, s in ipairs(enemies_of.near(e.surface, e.force, center, NEST_REACH, {"unit-spawner"})) do
     nearby = nearby + (s.prototype.max_count_of_owned_units or 7)
     nearest_unit = nearest_unit or enemies_of.spawned(s.prototype, evolution)
   end
   nearby = math.min(nearby, NEST_CAP)
-  local n = math.max(seen_n, recalled, shelled, math.floor(nearby * NEST_SHARE))
+  local n = math.max(seen_n, recalled, shelled, ahead, math.floor(nearby * NEST_SHARE))
   -- The kinds of what is not in sight: those of the attack remembered, scaled to its count.
   if kinds and recalled > seen_n then
     local total = 0
@@ -77,6 +78,7 @@ function M.wave(rec, center)
   if seen_n > 0 then from[#from + 1] = seen_n .. " in sight" end
   if recalled > 0 then from[#from + 1] = recalled .. " in the attack " .. math.floor(ago / 3600) .. " min ago" end
   if shelled > 0 then from[#from + 1] = "nests just shelled can send " .. shelled end
+  if ahead > 0 then from[#from + 1] = "nests in the artillery's range can send " .. ahead end
   if nearby > 0 then from[#from + 1] = "nests within " .. NEST_REACH .. " tiles can send " .. nearby .. " (a quarter counted)" end
   return {n = n, entries = entries, biggest = biggest, sends = nearest_unit and nearest_unit.name or nil, text = #from > 0 and table.concat(from, "; ") or "no enemy in sight or remembered"}
 end

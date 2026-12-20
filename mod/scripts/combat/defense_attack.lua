@@ -19,7 +19,6 @@ end
 -- the owner points at near it, to the attackers) - clearing the attackers is always allowed. `args.force` is tools.lua's to read.
 local ATTACK_RECENT, TRIP_NEAR = 600, 80
 function M.attack_refusal(rec, args, tool)
-  if args.remote == true then return nil end -- (a vehicle sent without it: the engineer stays)
   local e = rec.entity
   local last = rec.defense and rec.defense.last
   if not (e and e.valid and last and game.tick - last.tick < ATTACK_RECENT and (last.attackers or 0) > 0) then return nil end

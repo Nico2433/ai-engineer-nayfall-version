@@ -327,7 +327,7 @@ function M.fortify(rec, args)
   local wave = last and game.tick - last.tick < 10 * 3600 and last.attackers or nil
   -- What it answers: the largest of what is in sight, the worst attack remembered, the nests just shelled or round it (defense_expect).
   -- The ammo is sized by that count, and the turrets are judged against the kinds in it as well as the worms and nests in sight.
-  local expected = defense_expect.wave(rec, center)
+  local expected = defense_expect.wave(rec, center, args.sendable)
   wave = math.max(wave or 0, expected.n)
   do
     local merged = {}
@@ -717,11 +717,14 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     end
     -- (fortify's gun is up: the turrets and walls round it.)
     if ok and job.then_fortify then
-      local round, first = job.then_fortify, job.skipped and job.skipped[1]
-      local why
-      if n == 0 and first then why = tostring(first.action) .. " failed: " .. short(first.why) end
-      local started, res = pcall(M.fortify_tool, rec, round)
-      if not started then why = (why and (why .. "; ") or "") .. "no fortification round the artillery: " .. tostring(type(res) == "table" and res.message or res) end
+      local round, why = job.then_fortify, nil
+      for _, s in ipairs(job.skipped or {}) do
+        if s.tag == "artillery" then why = "the artillery couldn't be placed, so nothing was fortified: " .. short(s.why) end
+      end
+      if not why then
+        local started, res = pcall(M.fortify_tool, rec, round)
+        if not started then why = "the artillery stands at " .. serpent.line({x = round.x, y = round.y}) .. ", but no turrets or walls round it: " .. tostring(type(res) == "table" and res.message or res) end
+      end
       if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
       return true
     end

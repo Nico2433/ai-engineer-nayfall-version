@@ -22,6 +22,7 @@ pub(super) async fn guns(server: &Server) -> R<()> {
         chest: &'static str,
         world: String,
         calls: Vec<(&'static str, Value)>,
+        nests: u32,
     }
     let cases = [
         // (The whole group falls, not one flare's worth; the shells come from the chest.)
@@ -31,6 +32,7 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             chest: "{'artillery-shell',60}",
             world: format!("{GUN} {}", TURRETS.replace("%N", "3")),
             calls: vec![("defense", fire.clone())],
+            nests: 4,
         },
         // (The walls end far from the gun, placed empty: it goes back to load it.)
         Case {
@@ -39,6 +41,7 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             chest: "",
             world: String::new(),
             calls: vec![("defense", fire.clone())],
+            nests: 4,
         },
         Case {
             name: "two turrets stand, none in the pack",
@@ -46,6 +49,7 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             chest: "",
             world: format!("{GUN} {}", TURRETS.replace("%N", "2")),
             calls: vec![("defense", fire.clone())],
+            nests: 4,
         },
         // (A shell takes a whole slot of the chest: 20 leave room for the rest.)
         Case {
@@ -57,6 +61,27 @@ pub(super) async fn guns(server: &Server) -> R<()> {
                 ("fortify", json!({"x": 32, "y": 0, "artillery": true})),
                 ("clear", json!({"x": 32, "y": 0, "radius": 400})),
             ],
+            nests: 4,
+        },
+        // (More shells than slots, one to a slot: the turrets and walls still fit in the pack. The gun is fed from the pack until all fall.)
+        Case {
+            name: "a big base, shells for every slot",
+            pack: "{'artillery-shell',75}",
+            chest: "{'artillery-turret',1},{'artillery-shell',30},{'gun-turret',14},{'firearm-magazine',400},{'stone-wall',200}",
+            world: String::new(),
+            calls: vec![("defense", fire.clone())],
+            nests: 40,
+        },
+        Case {
+            name: "a big base cleared from a fortified artillery",
+            pack: "{'artillery-shell',24}",
+            chest: "{'artillery-turret',1},{'artillery-shell',36},{'gun-turret',14},{'firearm-magazine',400},{'stone-wall',200}",
+            world: String::new(),
+            calls: vec![
+                ("fortify", json!({"x": 32, "y": 0, "artillery": true})),
+                ("clear", json!({"x": 32, "y": 0, "radius": 400})),
+            ],
+            nests: 40,
         },
     ];
     for case in cases {
@@ -68,8 +93,8 @@ pub(super) async fn guns(server: &Server) -> R<()> {
                  for _,i in ipairs({{{}}}) do e.insert{{name=i[1],count=i[2]}} end \
                  storage.chest=s.create_entity{{name='steel-chest',position={{6.5,6.5}},force='player'}} \
                  for _,i in ipairs({{{}}}) do storage.chest.insert{{name=i[1],count=i[2]}} end {} \
-                 storage.nest={{}} for _,p in ipairs({{{{300,0}},{{306,8}},{{296,-8}},{{304,-14}}}}) do storage.nest[#storage.nest+1]=s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end rcon.print(1)",
-                case.pack, case.chest, case.world
+                 storage.nest={{}} for i=0,{}-1 do storage.nest[#storage.nest+1]=s.create_entity{{name='biter-spawner',position={{300+math.floor(i/8)*10,-8+(i%8)*9}},force='enemy'}} end rcon.print(1)",
+                case.pack, case.chest, case.world, case.nests
             ))
             .await?;
         modl(
