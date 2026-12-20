@@ -67,7 +67,7 @@ end
 
 -- Plans the wall that closes `shape` at size `rw`: {tiles = [{x, y, layer, away}] in the order to build (the line
 -- first, the attacked side first, then each layer out), open = [{x, y, why}], need = how many walls the closed line takes, detours,
--- mines, existing (own walls already in the line), by_tile = key -> state}. `gate`: the loop tile left for the gate (counts as closed).
+-- existing (own walls already in the line)}. `gate`: the loop tile left for the gate (counts as closed).
 -- `layers`: how many in all; the outer ones are placed where they can be (the line is what closes).
 function M.plan(ctx, shape, rw, layers, gate)
   local loop = layout.wall_loop(shape, rw)

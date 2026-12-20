@@ -373,12 +373,12 @@ pub(super) async fn artyhold(server: &Server) -> R<()> {
     server.lua(&stage("{'submachine-gun',1}")).await?;
     modl(
         server,
-        "local r=storage.engineers[0] mod('memory').designate(r, storage.chest, 'kit') storage.chest.die(game.forces.enemy) rcon.print(1)",
+        "local r=storage.engineers[0] local c=game.surfaces[1].find_entities_filtered{name='steel-chest'}[1] mod('memory').designate(r, c, 'kit') c.die(game.forces.enemy) rcon.print(1)",
     )
     .await?;
     let told = modl(
         server,
-        "local n=0 for _,l in ipairs((storage.chat_log or {})[0] or {}) do if string.find(tostring(l.text), 'was destroyed at', 1, true) then n=n+1 end end rcon.print(n)",
+        "local n=0 for _,l in ipairs(storage.chat_log and storage.chat_log[0] or {}) do if string.find(tostring(l.text), 'was destroyed at', 1, true) then n=n+1 end end rcon.print(n)",
     )
     .await?;
     check!(

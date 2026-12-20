@@ -228,7 +228,8 @@ end
 ---------------------------------------------------------------------------
 -- Holding the gun: shelling nests draws their units to the gun, so turrets go up round it before the first shot (fortify's own code, sized
 -- by the units the nests can send), and the engineer stays to hold it until the counterattack is over or none comes.
-local HOLD_TICKS, QUIET_TICKS, PER_TURRET, HOLD_MIN, HOLD_MAX, DEFENDED = 5 * 3600, 900, 12, 4, 16, 25
+local HOLD_TICKS, QUIET_TICKS, DEFENDED = 5 * 3600, 900, 25 -- the longest hold, how long without an enemy near ends it, how near counts as defended
+local LEAST_BIG, BIG_UNITS = 3, 40 -- the fewest turrets that can hold a gun whose nests can send more than BIG_UNITS units (2 otherwise)
 -- Loaded turrets of ours within DEFENDED tiles of `at` (a battery that already has them isn't built round again).
 local function loaded_turrets_near(e, at)
   local n = 0
@@ -254,23 +255,23 @@ local function turrets_to_hold_with(rec, total, at, target)
   end
   return n
 end
--- What the hold needs for a gun at `at` firing at `target`: {turrets, units, have} - nil when it is off (hold false), nothing can come
--- (no spawner to send units) or the gun is already defended. Refuses (util.fail) when too little can be had and `force` isn't set.
+-- What the hold needs for a gun at `at` firing at `target`: {units, have} - nil when it is off (hold false), nothing can come (no spawner to send
+-- units) or the gun is already defended. How many turrets it gets is fortify's to size (by the wave, coverage and walls); here only whether
+-- it can hold at all: it refuses (util.fail) when what can be had is under the least and `force` isn't set.
 local function hold_check(rec, at, target, args, total)
   local e = rec.entity
   local units = units_sendable(e, target)
   -- (Remembered whatever the hold: a fortification built later is sized by what these nests can send - defense_expect.)
   if units > 0 then rec.defense = rec.defense or {}; rec.defense.shelled = {x = target.x, y = target.y, tick = game.tick, units = units} end
   if args.hold == false or units == 0 then return nil end
-  local wanted = math.max(HOLD_MIN, math.min(HOLD_MAX, math.ceil(units / PER_TURRET)))
-  if loaded_turrets_near(e, at) >= math.ceil(wanted / 2) then return nil end
+  if loaded_turrets_near(e, at) >= LEAST_BIG then return nil end
   local have, why = turrets_to_hold_with(rec, total, at, target)
-  local least = math.max(2, math.ceil(wanted / 3))
+  local least = units > BIG_UNITS and LEAST_BIG or 2
   if have < least and not args.force then
-    util.fail(string.format("Not fired: I couldn't hold the gun. The nests there can send about %d units (%d turrets would answer them, %d at the least) and I can build %d%s. " ..
-      "Bring turrets and ammo to your chests, or call again with force true to fire anyway, or hold false.", units, wanted, least, have, why and (" (" .. why .. ")") or ""))
+    util.fail(string.format("Not fired: I couldn't hold the gun. The nests there can send about %d units, holding it takes %d turrets at the least and I can build %d%s. " ..
+      "Bring turrets and ammo to your chests, or call again with force true to fire anyway, or hold false.", units, least, have, why and (" (" .. why .. ")") or ""))
   end
-  return {turrets = wanted, units = units, have = have}
+  return {units = units, have = have}
 end
 local function plan_emplacement(rec, target, args)
   local e = rec.entity
@@ -311,7 +312,7 @@ local function plan_emplacement(rec, target, args)
     " and firing at " .. serpent.line(util.pos(target)),
     placed_at = util.pos(at), distance_to_target = math.floor(distance), range = {auto = math.floor(auto), manual = math.floor(manual)},
     mode = manual_needed and "manual" or "auto", at_base = at_base or nil, shells_carried = carry, shells_estimated_needed = needed,
-    hold = hold and ("turrets go up round the gun first (" .. hold.turrets .. " for the " .. hold.units .. " units the nests can send), then I stay to hold it") or
+    hold = hold and ("turrets go up round the gun first (sized by the " .. hold.units .. " units the nests can send), then I stay to hold it") or
       (args.hold == false and "not held (hold false)" or nil),
     note = "job_done says what was destroyed and how the hold went. Hitting nests sends their units to the gun and to me."}
 end
@@ -514,7 +515,7 @@ function M.artillery(rec, args)
         local fire = {x = target.x, y = target.y, count = args.count, volley = true, manual = args.mode == "manual" or util.distance(gun.position, target) > ranges(gun),
           item = shell_choice(rec, arms.turret_categories(gun), total), at = {x = gun.position.x, y = gun.position.y}, hold = hold, force = args.force}
         M.start_volley(rec, fire, nil)
-        out.started = "turrets go up round the gun at " .. serpent.line(util.pos(gun.position)) .. " first (" .. hold.turrets .. " for the " .. hold.units ..
+        out.started = "turrets go up round the gun at " .. serpent.line(util.pos(gun.position)) .. " first (sized by the " .. hold.units ..
           " units the nests can send), then it fires, and I stay to hold it"
         out.hold = hold
         out.note = "job_done says what was destroyed and how the hold went."
