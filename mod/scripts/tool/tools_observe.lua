@@ -1,5 +1,6 @@
 -- Tools that look: observe (with its machine and ghost summaries), find, marks, memory, inventory.
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local hostility = require("scripts.core.enemies")
@@ -42,7 +43,7 @@ local function machine_details(entity)
     -- Small models wait for a furnace to smelt the ore in their own inventory.
     local input = entity.get_inventory(defines.inventory.crafter_input)
     if input and input.is_empty() and not entity.is_crafting() then
-      d.input = entity.type == "furnace"
+      d.input = smelter.is(entity)
         and "empty: it smelts only what's inserted into it (insert ore; your inventory isn't shared with it)"
         or "empty: insert its ingredients into it (your inventory isn't shared with it)"
     end
