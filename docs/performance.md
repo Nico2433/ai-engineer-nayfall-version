@@ -1,12 +1,10 @@
 # Performance in the mod
 
-Status: current (checked at 0.2.75). The rules are followed by the mod's planners: stepped searches with a shared per-tick budget (`util.take`/`util.turn`, `storage`-held queues), prototype-only lookup tables built once per load, event filters, and prepared data for `poll`.
-
-The relay's language does not affect the game. Lua in the mod does: every line runs inside a game tick, on every machine in a multiplayer session. Moving logic from the helper into the mod makes these rules matter more.
+The mod's Lua runs inside the game tick, on every machine of a multiplayer game. The app's speed doesn't matter to the game.
 
 ## Rules
 
-- **Budget work per tick.** Spread long work over ticks with a queue in `storage` and `script.on_nth_tick`, processing a fixed number of items per call. The existing pattern: `jobs.tick` every tick, `autopilot.tick` every 30.
+- **Budget work per tick.** Spread long work over ticks with a queue in `storage`, a fixed number of items per call, and the shared budget between engineers (`util.take`, `util.turn` in `core/budget.lua`).
 - **No wide scans on hot paths.** `surface.find_entities_filtered` over a large area belongs in a one-off job step, not in a per-tick handler. Cache results in `storage` and update them from build/mine/death events.
 - **Filter events.** Pass event filters to `script.on_event` (as `on_entity_died` already does) instead of filtering in Lua.
 - **Cheap polls.** `poll` runs every 500 ms of wall time over RCON. It must read prepared data, not compute it. Format event text when the event is emitted, not when it is polled.
@@ -19,7 +17,7 @@ The relay's language does not affect the game. Lua in the mod does: every line r
 - In game: `F4` → `show-time-usage` shows per-mod script time each tick.
 - `/measured-command <lua>` times a single command.
 - Compare UPS on the same save before and after a change; record the numbers in the pull request.
-- **Changing the catalog or a prompt changes the cache once.** 0.2.35 moved the tool schemas' and descriptions' rates to items a second (`per_second` first in `plan`, `goal`, `mine_patch`): the provider's prompt cache misses on the first request after the update, then hits again.
+- A change to the tool catalog or a prompt makes the provider's prompt cache miss once, on the first request after the update.
 
 ## Timing checks in the harness
 

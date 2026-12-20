@@ -1,4 +1,4 @@
-//! The dark theme (docs/design/rust-app/README.md): warm Factorio-orange as the only accent, every colour one `Visuals`
+//! The dark theme (docs/design.md): warm Factorio-orange as the only accent, every colour one `Visuals`
 //! field, no theme choice in the first version. Contrast: body text on panels above 12:1, muted text above 6:1.
 use eframe::egui::{self, Color32, CornerRadius, Stroke};
 
