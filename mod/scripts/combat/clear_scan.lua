@@ -99,7 +99,7 @@ local function foes(e, group)
     add(t.prototype, 1)
     if t.type == "unit-spawner" then
       local unit = spawned(t.prototype, evolution)
-      if unit then add(unit, t.prototype.max_count_of_owned_units or 7) end
+      if unit then add(unit, enemies.sends(t.prototype)) end
     end
   end
   return list

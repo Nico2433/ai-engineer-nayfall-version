@@ -1,6 +1,6 @@
 # Releasing
 
-0.2.76 to 0.2.78 were published unsigned, so those apps refuse every update. The first release after them is the first signed one: it is installed by hand, and updates itself from then on. The CI jobs `release`, `sign` and `portal`, and a real self-update, haven't run yet.
+0.2.76 to 0.2.78 were published unsigned, so those apps refuse every update. The first release after them is the first signed one: it is installed by hand, and updates itself from then on. The CI jobs `release`, `sign` and `portal` ran for 0.2.79; a real self-update hasn't been tried yet.
 
 Nothing is published without the owner's OK.
 

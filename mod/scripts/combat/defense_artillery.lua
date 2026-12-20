@@ -171,7 +171,7 @@ local function units_sendable(targets)
   for _, t in ipairs(targets) do
     if t.entity.type == "unit-spawner" then
       local proto = t.entity.prototype
-      local count = proto.max_count_of_owned_units or 7
+      local count = enemies_of.sends(proto)
       n = n + count
       by[proto.name] = (by[proto.name] or 0) + count
       if not kind or by[proto.name] > by[kind] then kind = proto.name end

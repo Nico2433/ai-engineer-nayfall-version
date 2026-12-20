@@ -40,7 +40,7 @@ function M.wave(rec, center, sendable, sendable_unit)
   local ahead = math.min(sendable or 0, NEST_CAP) -- (what the nests a gun to be fortified will fire at can send)
   local nearby, nearest_unit = 0, nil
   for _, s in ipairs(enemies_of.near(e.surface, e.force, center, NEST_REACH, {"unit-spawner"})) do
-    nearby = nearby + (s.prototype.max_count_of_owned_units or 7)
+    nearby = nearby + enemies_of.sends(s.prototype)
     nearest_unit = nearest_unit or enemies_of.spawned(s.prototype, evolution)
   end
   nearby = math.min(nearby, NEST_CAP)

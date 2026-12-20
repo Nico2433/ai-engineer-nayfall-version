@@ -230,7 +230,10 @@ end
 -- list has it (no crafting machine of base or Space Age has one, so that's untested in game). Matched by
 -- LuaFluidBoxPrototype.index (its index in the owning entity): 2.1 has no other identifying key (no volume),
 -- and prototype objects raise on unknown keys.
+-- (Kept per prototype for the load: callers only read them, and a plan asks it for every machine and fluid set.)
+local boxes_of = {}
 local function proto_boxes(p)
+  if boxes_of[p.name] then return boxes_of[p.name] end
   local ok, list = pcall(function() return p.fluidbox_prototypes end)
   local got, fe = pcall(function() return p.fluid_energy_source_prototype end)
   local energy = {}
@@ -247,6 +250,7 @@ local function proto_boxes(p)
       out[#out + 1] = {kind = b.production_type, filter = f and (type(f) == "string" and f or f.name) or nil, index = b.index}
     end
   end
+  boxes_of[p.name] = out
   return out
 end
 
@@ -281,12 +285,27 @@ end
 -- fluids (boxes_fit). With the context's surface, only machines that work there.
 -- `ctx.unpowered()` (goals' graph: no power network, and no water for the steam the engineer builds): burners
 -- before electric machines, even ones nothing fuels yet (Obsidiax's ice foundry over an assembling machine).
+-- The entities that craft each category, in the order prototypes.entity gives them (pick's ties follow it): one pass for the load,
+-- not one over every entity for each category and fluid set (a pack of 226 mods held the game for a minute that way).
+local crafters_of
+local function crafters(category)
+  if not crafters_of then
+    crafters_of = {}
+    for _, p in pairs(prototypes.entity) do
+      for c in pairs(p.crafting_categories or {}) do
+        crafters_of[c] = crafters_of[c] or {}
+        table.insert(crafters_of[c], p)
+      end
+    end
+  end
+  return crafters_of[category] or {}
+end
 local function machine_for(ctx, category, recipe)
   local fl = recipe and recipe_fluids(recipe)
   local key = fl and (category .. "|" .. table.concat(fl.inputs, ",") .. ">" .. table.concat(fl.outputs, ",")) or category
   if ctx.machines[key] == nil then
     local all, burners = {}, {}
-    for _, p in pairs(prototypes.entity) do
+    for _, p in ipairs(crafters(category)) do
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
       if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden and not M.steam_piped(p)

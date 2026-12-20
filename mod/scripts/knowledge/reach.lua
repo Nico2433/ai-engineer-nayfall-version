@@ -511,16 +511,16 @@ function M.burner(proto)
 end
 
 -- Whether fuel item `item` burns in `burner` (a LuaBurnerPrototype): its fuel categories meet the burner's set.
+local fuel_named -- (T.fuels by name: asked for every fuel and burner of a plan)
 function M.burns(burner, item)
   local cats = burner and burner.fuel_categories
   if not cats then return false end
-  tables()
-  for _, f in ipairs(T.fuels) do
-    if f.name == item then
-      for _, c in ipairs(f.categories) do if cats[c] then return true end end
-      return false
-    end
+  if not fuel_named then
+    fuel_named = {}
+    for _, f in ipairs(tables().fuels) do fuel_named[f.name] = f end
   end
+  local f = fuel_named[item]
+  for _, c in ipairs(f and f.categories or NONE) do if cats[c] then return true end end
   return false
 end
 

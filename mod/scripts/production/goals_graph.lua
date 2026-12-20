@@ -15,6 +15,9 @@ function P.init(M, shared)
   local DEFAULT_RATE = 15 -- per minute
 
   local MAX_DEPTH = 12
+  -- How many items one plan may weigh at most. A pack of mods that recycle and crush everything into everything has cycles under nearly every item;
+  -- past this the plan stops with TOO_COMPLEX rather than hold the game (one plan once froze it for good).
+  local CHOOSE_MAX = 20000
 
   local EVAL_TICKS = 120
 
@@ -105,29 +108,47 @@ function P.init(M, shared)
     end
   end
 
-  -- Unresearched technologies up to and including `name`, prerequisites first.
-  local function tech_path(g, name, out, seen, stack, blockers)
+  -- Unresearched technologies up to and including `name`, prerequisites first, and what stops them: {list, blockers}. Kept for the graph's
+  -- life (`g.paths`), but not one a cycle cut short: a big mod pack's tree was walked again from the root for every recipe of a plan.
+  local function tech_path(g, name, stack)
+    g.paths = g.paths or {}
+    if g.paths[name] then return g.paths[name] end
     local t = g.tech(name)
-    if not t then blockers[#blockers + 1] = {code = "UNKNOWN_TECH", what = name, text = "no technology " .. name}; return end
-    if t.researched or seen[name] then return end
-    if stack[name] then blockers[#blockers + 1] = {code = "CYCLE", what = name, text = name .. " needs itself"}; return end
+    if not t then return {list = {}, blockers = {{code = "UNKNOWN_TECH", what = name, text = "no technology " .. name}}} end
+    if t.researched then return {list = {}, blockers = {}} end
+    if stack[name] then return {list = {}, blockers = {{code = "CYCLE", what = name, text = name .. " needs itself"}}, cut = true} end
     stack[name] = true
-    for _, pre in ipairs(t.prerequisites) do tech_path(g, pre, out, seen, stack, blockers) end
+    local list, seen, blockers, listed, cut = {}, {}, {}, {}, false
+    for _, pre in ipairs(t.prerequisites) do
+      local p = tech_path(g, pre, stack)
+      append_unique(list, seen, p.list)
+      for _, b in ipairs(p.blockers) do
+        local k = b.code .. ":" .. b.what
+        if not listed[k] then listed[k] = true; blockers[#blockers + 1] = b end
+      end
+      cut = cut or p.cut
+    end
     stack[name] = nil
-    seen[name] = true
-    out[#out + 1] = name
+    append_unique(list, seen, {name})
+    local path = {list = list, blockers = blockers, cut = cut or nil}
+    if not cut then g.paths[name] = path end
+    return path
   end
 
-  -- The research that unlocks a recipe: the shortest path among the technologies that unlock it.
+  -- The research that unlocks a recipe: the shortest path among the technologies that unlock it. Kept for the graph's life (`g.unlocked`):
+  -- callers only read it.
   local function unlock_research(g, recipe)
+    g.unlocked = g.unlocked or {}
+    if g.unlocked[recipe] ~= nil then return g.unlocked[recipe] or nil end
     local best
     for _, tech in ipairs(g.unlocks(recipe)) do
-      local out, blockers = {}, {}
-      tech_path(g, tech, out, {}, {}, blockers)
+      local p = tech_path(g, tech, {})
+      local out, blockers = p.list, p.blockers
       if not best or #blockers < #best.blockers or (#blockers == #best.blockers and #out < #best.research) then
         best = {research = out, blockers = blockers, tech = tech}
       end
     end
+    g.unlocked[recipe] = best or false
     return best
   end
 
@@ -166,7 +187,11 @@ function P.init(M, shared)
       if not into.blocker_seen[k] then into.blocker_seen[k] = true; into.blockers[#into.blockers + 1] = b end
     end
     into.size = into.size + (from.size or 0)
-    if from.cyclic then into.cyclic = true end
+    -- (The items on the stack it met again: it holds only while they are there, see choose.)
+    if from.cycle then
+      into.cycle = into.cycle or {}
+      for k in pairs(from.cycle) do into.cycle[k] = true end
+    end
   end
 
   -- An item that can't be had here (no source, nothing that works here makes it) but another planet has:
@@ -220,14 +245,21 @@ function P.init(M, shared)
   end
 
   -- The best way to get `item` (`kind` "fluid" for a fluid, else an item): {recipe or source, research,
-  -- blockers, size}. Memoized (by kind and name) unless a cycle shaped it (the same item can be fine when
-  -- reached another way). A fluid is never supplied, acquired as an item or imported: a fluid resource (crude
+  -- blockers, size}. Memoized by kind and name. One a cycle shaped (`cycle`: the items further up the stack it met again) is kept apart and
+  -- used again only while all of those are on the stack again: reached another way the same item can be fine. Without that the search was
+  -- exponential in a pack where nearly every item is in a cycle. A fluid is never supplied, acquired as an item or imported: a fluid resource (crude
   -- oil) is mined, a tile of it pumped, else it's made by a recipe.
   local function choose(ctx, item, stack, depth, kind)
     local g = ctx.g
     local fluid = kind == "fluid"
     local key = fluid and ("fluid:" .. item) or item
     if ctx.memo[key] then return ctx.memo[key] end
+    local held = ctx.cyclic[key]
+    if held and not stack[key] then
+      local all = true
+      for k in pairs(held.cycle) do if not stack[k] then all = false; break end end
+      if all then return held end
+    end
     if not fluid and ctx.supplied[item] then return {supplied = true, research = {}, blockers = {}, size = 0} end
     local source = g.source(item, kind)
     if source then
@@ -241,10 +273,15 @@ function P.init(M, shared)
       return pump
     end
     if stack[key] then
-      return {research = {}, blockers = {{code = "CYCLE", what = item, text = item .. " is needed to make itself"}}, size = 0, cyclic = true}
+      return {research = {}, blockers = {{code = "CYCLE", what = item, text = item .. " is needed to make itself"}}, size = 0, cycle = {[key] = true}}
     end
     if depth > MAX_DEPTH then
       return {research = {}, blockers = {{code = "TOO_DEEP", what = item, text = item .. " is too many steps away"}}, size = 0}
+    end
+    ctx.calls = (ctx.calls or 0) + 1
+    if ctx.calls > CHOOSE_MAX then
+      return {research = {}, blockers = {{code = "TOO_COMPLEX", what = item, text = "too many ways to make " .. item ..
+        " to weigh them all (the recipes of the mods here loop into each other)"}}, size = 0}
     end
     stack[key] = true
     local best
@@ -252,8 +289,12 @@ function P.init(M, shared)
     for _, name in ipairs(candidates) do
       local r = g.recipe(name)
       local o = {recipe = name, research = {}, research_seen = {}, blockers = {}, size = 1, renamed = name ~= item}
+      local unlock = not g.enabled(name) and unlock_research(g, name)
+      -- (What it surely costs, its own research: one already no better than the best is passed over before anything is merged.)
+      local least = unlock and {blockers = unlock.blockers, research = unlock.research, renamed = o.renamed, size = 1}
+        or {blockers = g.enabled(name) and {} or {false}, research = {}, renamed = o.renamed, size = 1}
+      if best and not better(least, best) then goto next_candidate end
       if not g.enabled(name) then
-        local unlock = unlock_research(g, name)
         if unlock then
           merge(o, {research = unlock.research, blockers = unlock.blockers})
         else
@@ -292,8 +333,15 @@ function P.init(M, shared)
       elseif not machine.unlocked and machine.item then
         merge(o, unlock_item(ctx, machine.item))
       end
-      for _, i in ipairs(r.ingredients) do merge(o, choose(ctx, i.name, stack, depth + 1, i.type)) end
-      if not best or better(o, best) then best = o end
+      -- (A recipe's score only grows as its ingredients are merged in: one already no better than the best is passed over before them.
+      -- The same one is chosen, ties too; an item with hundreds of recipes - a big pack's crushing and matter recipes - isn't walked through for each.)
+      local passed = best and not better(o, best)
+      for _, i in ipairs(passed and {} or r.ingredients) do
+        merge(o, choose(ctx, i.name, stack, depth + 1, i.type))
+        if best and not better(o, best) then passed = true; break end
+      end
+      if not passed then best = o end
+      ::next_candidate::
     end
     stack[key] = nil
     -- (A tile of the fluid with no pump for it: that blocker, unless a recipe does better.)
@@ -309,7 +357,18 @@ function P.init(M, shared)
     best.alternatives = #candidates > 1 and candidates or nil
     -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached. Never a fluid.)
     if not fluid then best = imported(ctx, item, depth, best) end
-    if not best.cyclic then ctx.memo[key] = best end
+    -- (Meeting itself again is settled here: only what is further up still counts.)
+    if best.cycle and best.cycle[key] then
+      best = copies.shallow(best)
+      best.cycle = copies.shallow(best.cycle)
+      best.cycle[key] = nil
+    end
+    if not (best.cycle and next(best.cycle)) then
+      best.cycle = nil
+      ctx.memo[key] = best
+    else
+      ctx.cyclic[key] = best
+    end
     return best
   end
 
@@ -597,7 +656,7 @@ function P.init(M, shared)
   -- items taken as given; `opts.parts` are items to build with (their research is planned too).
   function M.resolve(g, item, rate, opts)
     opts = opts or {}
-    local ctx = {g = g, memo = {}, made = {}, made_order = {}, raw = {}, raw_order = {}, supplied = opts.supplied or {},
+    local ctx = {g = g, memo = {}, cyclic = {}, made = {}, made_order = {}, raw = {}, raw_order = {}, supplied = opts.supplied or {},
       only = opts.recipe and {[item] = opts.recipe} or nil}
     -- (A name that's only a fluid is planned as one.)
     local kind = g.kind and g.kind(item) or "item"
@@ -608,6 +667,8 @@ function P.init(M, shared)
     append_unique(research, seen, top.research)
     local trace = {}
     if top.recipe then
+      -- (The choice is made: expanding it asks again from an empty stack, which is stored at once, so it gets a cap of its own.)
+      ctx.calls = 0
       expand(ctx, item, rate, {}, kind)
       -- (The fluids its recipes make beside it: taken, or the goal refused.)
       balance_coproducts(ctx, item, rate, research, seen, blockers)

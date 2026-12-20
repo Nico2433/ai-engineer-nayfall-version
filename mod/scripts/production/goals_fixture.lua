@@ -112,12 +112,16 @@ function P.init(M, shared)
       end
       return out
     end
+    -- (Kept for the graph's life: a plan asks for the same technologies for every recipe they unlock.)
+    local techs = {}
     g.tech = function(name)
-      local t = force.technologies[name]
-      if not t then return nil end
-      local pre = sorted.keys(t.prerequisites)
-      local trigger = t.prototype.research_trigger
-      return {name = name, prerequisites = pre, researched = t.researched, trigger = trigger and plan.trigger_text(trigger)}
+      if techs[name] == nil then
+        local t = force.technologies[name]
+        local trigger = t and t.prototype.research_trigger
+        techs[name] = t and {name = name, prerequisites = sorted.keys(t.prerequisites), researched = t.researched,
+          trigger = trigger and plan.trigger_text(trigger)} or false
+      end
+      return techs[name] or nil
     end
     -- Only what this surface has: an entity dropping it that its map generation places or that's near home
     -- (an earlier breakdown stage counts, reach.present). A resource first, else trees, rocks, ruins, plants.

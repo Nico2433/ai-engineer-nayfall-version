@@ -30,6 +30,7 @@ Date: 19. 12. 2026
     - OpenCode, Claude Code and Codex: when one stops answering, the log says so after a minute (and why, if it is known) and the engineer gives up after 4 minutes instead of 10.
     - Fixed: with Factorio in another language, the app didn't say that the mod wasn't loaded; it says it once, with what to do.
     - Fixed: labs that run on heat or fuel no longer "need power".
+    - Fixed: with big mod packs (Krastorio 2 and many planets) keep-busy could freeze the game for good while planning its next goal; planning is also much faster.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

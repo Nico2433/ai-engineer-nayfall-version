@@ -305,6 +305,42 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         vec![json!("automation")],
         "it needs the machine's research"
     );
+    // A pack where everything turns into everything (crushing, matter, recycling): 24 items, each made from any other or smelted from ore.
+    // Every result met a cycle and none was kept, so one plan walked the whole tree 12 deep and the game hung for good; now it answers at
+    // once, with the direct recipes.
+    let n = 24;
+    let mut loops = Vec::new();
+    for k in 0..n {
+        loops.push(json!({"name": format!("z-smelt-{k}"), "ingredients": [["ore", 1]], "products": [[format!("i{k}"), 1]], "enabled": true}));
+        for j in (0..n).filter(|j| *j != k) {
+            loops.push(json!({"name": format!("a-turn-{j}-{k}"), "ingredients": [[format!("i{j}"), 1]], "products": [[format!("i{k}"), 1]], "enabled": true}));
+        }
+    }
+    // (Reached two ways - the top takes two of them - so a looped answer kept for one route is never used inside the loop it came from.)
+    loops.push(json!({"name": "top", "ingredients": [["i0", 1], ["i1", 1]], "products": [["top", 1]], "enabled": true}));
+    let started = std::time::Instant::now();
+    let looped = game
+        .test_plan(
+            json!({"recipes": loops, "sources": ["ore"]}),
+            "top",
+            json!({}),
+        )
+        .await?;
+    let took = started.elapsed().as_secs_f64();
+    check!(
+        "game/planner",
+        took < 5.0 && codes(&looped).is_empty(),
+        "every item made from every other is planned at once: {took:.1} s, {}",
+        looped["blockers"]
+    );
+    check!(
+        "game/planner",
+        ["z-smelt-0", "z-smelt-1"]
+            .iter()
+            .all(|n| list(&looped["recipes"]).iter().any(|r| r["recipe"] == *n)),
+        "the direct recipes are chosen ({})",
+        looped["recipes"]
+    );
     // Fluids (typed ingredients, ["name", amount, "fluid"]): a tile of the fluid with a pump taking it is a raw source; no tile,
     // NO_SOURCE (never an import); only a pump filtered to another fluid, NO_PUMP; a fluid a recipe makes is expanded through it; a fluid
     // resource is mined; of two machines of a category the one with a fluid box for the recipe's fluid is chosen (none: NO_FLUID_INPUT).

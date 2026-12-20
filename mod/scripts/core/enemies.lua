@@ -14,6 +14,9 @@ for _, t in ipairs(M.ROAMING_TYPES) do ROAMING[t] = true end
 function M.is_roaming(entity_type) return ROAMING[entity_type] == true end
 M.HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
 
+-- How many units a spawner keeps out at once (7 when its prototype doesn't say): what it can send at whoever attacks it.
+function M.sends(proto) return proto.max_count_of_owned_units or 7 end
+
 -- The unit a spawner is most likely to send at this evolution: the one of its result units with the most weight there.
 function M.spawned(proto, evolution)
   local best, best_w
