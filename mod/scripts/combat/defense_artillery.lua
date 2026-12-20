@@ -239,7 +239,9 @@ end
 -- Holding the gun: shelling nests draws their units to the gun, so turrets go up round it before the first shot (fortify's own code, sized
 -- by the units the nests can send), and the engineer stays to hold it until the counterattack is over or none comes.
 local HOLD_TICKS, QUIET_TICKS, DEFENDED = 5 * 3600, 900, 25 -- the longest hold, how long without an enemy near ends it, how near counts as defended
-local LEAST_BIG, BIG_UNITS = 3, 40 -- the fewest turrets that can hold a gun whose nests can send more than BIG_UNITS units (2 otherwise)
+-- The fewest loaded turrets that can hold a gun against `units` attackers.
+local LEAST, LEAST_BIG, BIG_UNITS = 2, 3, 40
+function M.turrets_to_hold(units) return units > BIG_UNITS and LEAST_BIG or LEAST end
 -- Loaded turrets of ours within DEFENDED tiles of `at` (a battery that already has them isn't built round again).
 local function loaded_turrets_near(e, at)
   local n = 0
@@ -275,7 +277,7 @@ local function hold_check(rec, at, target, args, total, units)
   local standing = loaded_turrets_near(e, at)
   if standing >= LEAST_BIG then return nil end
   local have, why = turrets_to_hold_with(rec, total, at, target)
-  local least = units > BIG_UNITS and LEAST_BIG or 2
+  local least = M.turrets_to_hold(units)
   if have + standing < least and not args.force then
     util.fail(string.format("Not fired: I couldn't hold the gun. The nests there can send about %d units, holding it takes %d loaded turrets at the least; %d stand there and I can build %d%s. " ..
       "Bring turrets and ammo to your chests, or call again with force true to fire anyway, or hold false.", units, least, standing, have, why and (" (" .. why .. ")") or ""))
@@ -371,9 +373,11 @@ local function plan_emplacement(rec, target, args)
       " tiles, automatic " .. math.floor(auto) .. ") of it, outside the reach of the worms and nests there. Clear them another way or aim elsewhere")
   end
   at = {x = math.floor(at.x) + 0.5, y = math.floor(at.y) + 0.5}
-  local fire = fire_order(rec, target, args, targets, at, shell, total)
-  fire.group = spot
-  local needed = shells_needed(rec, targets, shell, proto.name)
+  -- (Nothing known to stand at the spot - uncharted, or `force`: the shells asked for fall there, no group to finish.)
+  local blind = spot and #spot == 0
+  local fire = blind and {x = target.x, y = target.y, count = args.count or 1} or fire_order(rec, target, args, targets, at, shell, total)
+  fire.group = not blind and spot or nil
+  local needed = math.max(shells_needed(rec, targets, shell, proto.name), args.count or 1)
   -- (One trip: the turret and the shells together; what the pack has no room for stays where it is, and the pack has to hold the turret.)
   local carry = shells_to_carry(rec, shell, needed, total, fire.hold)
   if carry <= 0 then util.fail("No room in my pack for the artillery shells: free some space first") end
@@ -381,6 +385,7 @@ local function plan_emplacement(rec, target, args)
   take_steps(chests, turret_item, e.get_item_count(turret_item), 1, steps)
   take_steps(chests, shell, e.get_item_count(shell), carry, steps)
   steps[#steps + 1] = {action = "place", item = turret_item, x = at.x, y = at.y, tag = "artillery"}
+  if blind then steps[#steps + 1] = {action = "insert", item = shell, count = math.min(carry, SHELLS_EACH), x = at.x, y = at.y, tag = "shells", group = #steps + 1} end
   local distance = util.distance(at, target)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty",
     describe = "setting up artillery at " .. serpent.line(util.pos(at)) .. " to fire at " .. serpent.line(util.pos(target))})

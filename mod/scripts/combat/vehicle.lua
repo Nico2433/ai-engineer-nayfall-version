@@ -95,7 +95,8 @@ end
 
 -- Whether a drive asked with `args` leaves the engineer where it is (the vehicle it would take goes by remote).
 function M.goes_alone(rec, args)
-  local v = rec.entity.vehicle or find_vehicle(rec, rec.entity, args.vehicle, args.remembered)
+  local known = args.vehicle and memory.vehicle(rec, args.vehicle)
+  local v = known and known.entity and known.entity.valid and known.entity or rec.entity.vehicle or find_vehicle(rec, rec.entity, args.vehicle, args.remembered)
   return v ~= nil and M.by_remote(rec, v, args)
 end
 

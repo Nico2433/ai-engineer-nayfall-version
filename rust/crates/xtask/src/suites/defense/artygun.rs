@@ -192,5 +192,28 @@ pub(super) async fn guns(server: &Server) -> R<()> {
         again.error
     );
     feed.game.tool("stop", json!({})).await?;
+    // The body vanishes while the guns are aimed (a script takes it, no death): they go back to firing by themselves.
+    server
+        .lua("local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end storage.gun=s.create_entity{name='artillery-turret',position={-40.5,-40.5},force='player'} storage.gun.insert{name='artillery-shell',count=10} s.create_entity{name='biter-spawner',position={300,0},force='enemy'} rcon.print(1)")
+        .await?;
+    let fired = feed
+        .game
+        .tool("defense", json!({"action": "artillery", "mode": "fire", "x": 300, "y": 0, "hold": false, "force": true}))
+        .await?;
+    check!("defense/guns", fired.ok, "it fires: {}", fired.error);
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let aimed = server
+        .lua("rcon.print(tostring(storage.gun.artillery_auto_targeting))")
+        .await?;
+    server.lua(&format!("{E}.destroy() rcon.print(1)")).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    let back = server
+        .lua("rcon.print(tostring(storage.gun.artillery_auto_targeting))")
+        .await?;
+    check!(
+        "defense/guns",
+        aimed.trim() == "false" && back.trim() == "true",
+        "the gun's mode comes back with the new body: {aimed} then {back}"
+    );
     Ok(())
 }

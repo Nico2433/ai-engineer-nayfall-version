@@ -135,8 +135,10 @@ local function new_body(surface, force, near, color)
   return entity
 end
 
--- Gives record `rec` that body: a respawn keeps id, name, goals, queue and kit.
+-- Gives record `rec` that body: a respawn keeps id, name, goals, queue and kit. A job that was running when the old body vanished without dying
+-- (a script took it) is released first: what it had set on the world goes back (M.release_job: jobs.release, set by jobs.lua).
 local function embody(rec, entity)
+  if rec.job then M.release_job(rec.job) end
   rec.entity, rec.job, rec.crafting, rec.queued = entity, nil, false, nil
   kit.give_kit(rec)
   M.arm(rec)

@@ -101,6 +101,7 @@ function M.release(job)
   end
   job.siege.filtered = nil
 end
+require("scripts.crew.engineer_body").release_job = M.release
 
 function M.log(rec, tag, job)
   local log = storage.job_log or {}
