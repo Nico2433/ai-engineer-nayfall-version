@@ -331,7 +331,7 @@ mod tests {
     fn the_default_tier_is_the_quick_one_and_milestones_are_opt_in() {
         let ids = |t: &str| tier(t).unwrap().iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(ids(""), ids("quick"));
-        assert_eq!(ids("quick").len(), 19);
+        assert_eq!(ids("quick").len(), 21);
         assert!(tier("quick").unwrap().iter().all(|s| !s.milestone));
         assert!(
             tier("milestone")

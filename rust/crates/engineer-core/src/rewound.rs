@@ -9,6 +9,7 @@
 //! turn is "voided" in what the model is sent and summarized, computed each time, so loading the newer save again brings its
 //! turns back. The file never loses a message. A turn cut in half by the save stays. A clear starts the records again (the
 //! first stamp is the clock's seconds, so a stamp the mod still holds from before the clear never names a new turn).
+//! A save from before the conversation's first turn answers 0 (`NO_TURN`): none of its turns happened.
 //! An old mod that answers no stamp: nothing is found out (the app and the mod are installed together).
 use crate::handoff::Spoken;
 use serde_json::{Map, Value, json};
@@ -16,6 +17,9 @@ use std::collections::HashSet;
 
 /// Turn records kept in the conversation file (the newest).
 const KEPT: usize = 4000;
+
+/// What the mod answers for a save that holds no stamp: it is from before the first turn.
+const NO_TURN: i64 = 0;
 
 /// What stands in the place of what happened after an older save was loaded.
 pub const DIDNT_HAPPEN: &str =
@@ -37,9 +41,9 @@ struct Turn {
 pub struct Rewound {
     /// Oldest first.
     turns: Vec<Turn>,
-    /// The stamp the line of turns that happened ends at.
+    /// The stamp the line of turns that happened ends at (None: no turn of the conversation happened in the game as it is).
     head: Option<i64>,
-    /// What the mod holds as far as this app knows (not saved: after a restart the first answer is judged by the head).
+    /// What the mod holds as far as this app knows (None after a restart: the first answer is judged by the head).
     holds: Option<i64>,
     /// What the next input says once.
     notice: Option<String>,
@@ -50,9 +54,9 @@ impl Rewound {
         *self = Rewound::default();
     }
 
-    /// The stamp to send with a poll: where the line of turns ends.
+    /// The stamp to send with a poll: where the line of turns ends (none of them happened: the save is told so too).
     pub fn stamp(&self) -> Option<i64> {
-        self.head
+        self.head.or((!self.turns.is_empty()).then_some(NO_TURN))
     }
 
     fn parent_of(&self, stamp: i64) -> Option<i64> {
@@ -89,24 +93,30 @@ impl Rewound {
         let expected = match (self.holds, held) {
             (_, None) => true,
             (Some(m), Some(h)) => h == m,
-            // After a restart nothing was sent yet: the line's end, or the turn before it when the app stopped between beginning
-            // a turn (its input is the last message) and its first poll.
+            // After a restart: the line's end, or the turn before it when the app stopped between beginning a turn (its input is the
+            // last message) and its first poll.
             (None, Some(h)) => self.head.is_none_or(|head| {
                 h == head
-                    || (self.parent_of(head) == Some(h)
+                    || (self.parent_of(head).unwrap_or(NO_TURN) == h
                         && self
                             .turns
                             .iter()
                             .any(|t| t.stamp == head && t.at + 1 == len))
             }),
         };
-        self.holds = sent;
+        // (Nothing sent: the mod goes on holding what it answered.)
+        self.holds = sent.or(held);
         let held = held.filter(|_| !expected)?;
-        self.turns.iter().any(|t| t.stamp == held).then(|| {
-            self.head = Some(held);
-            self.notice = Some(PARAGRAPH.to_string());
-            "an older save was loaded: the game is at an earlier turn of this conversation; the turns after it are left out of what the model is sent (the file keeps them)".to_string()
-        })
+        if held != NO_TURN && !self.turns.iter().any(|t| t.stamp == held) {
+            return None;
+        }
+        // (No turn was on the line already: nothing new to say.)
+        if held == NO_TURN && self.head.is_none() {
+            return None;
+        }
+        self.head = (held != NO_TURN).then_some(held);
+        self.notice = Some(PARAGRAPH.to_string());
+        Some("an older save was loaded: the game is at an earlier turn of this conversation; the turns after it are left out of what the model is sent (the file keeps them)".to_string())
     }
 
     /// The stamps of the turns on the line that ends at the head.
@@ -122,7 +132,7 @@ impl Rewound {
     /// The message ranges of the turns that are not on the line.
     fn stretches(&self, len: usize) -> Vec<(usize, usize)> {
         let line = self.on_line();
-        if self.head.is_none() || self.turns.iter().all(|t| line.contains(&t.stamp)) {
+        if self.turns.iter().all(|t| line.contains(&t.stamp)) {
             return vec![];
         }
         self.turns
@@ -194,11 +204,18 @@ impl Rewound {
                     .collect()
             })
             .unwrap_or_default();
-        let head = get("line")
-            .and_then(Value::as_i64)
-            .filter(|h| turns.iter().any(|t| t.stamp == *h));
+        let last = turns.last().map(|t| t.stamp);
+        let head = match get("line") {
+            // (Saved so: the game is at a save from before the first turn.)
+            Some(Value::Null) => None,
+            Some(v) => v
+                .as_i64()
+                .filter(|h| turns.iter().any(|t| t.stamp == *h))
+                .or(last),
+            None => last,
+        };
         Rewound {
-            head: head.or_else(|| turns.last().map(|t| t.stamp)),
+            head,
             turns,
             holds: None,
             notice: get("notice").and_then(Value::as_str).map(String::from),

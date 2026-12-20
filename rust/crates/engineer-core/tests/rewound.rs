@@ -335,3 +335,47 @@ fn what_is_handed_over_on_a_switch_is_what_happened_and_only_that() {
     assert_eq!(h.file("s")["messages"], json!([]));
     assert_eq!(a.turn_stamp(), None);
 }
+
+#[test]
+fn a_save_from_before_the_first_turn_leaves_every_turn_out_until_a_newer_one_is_loaded() {
+    let h = Held::new(3, "plain");
+    let a = h.agent("s", local(65536));
+    assert_eq!(a.turn_answered(Some(stamp(3)), Some(stamp(3))), None);
+    // A save that holds no turn at all (the mod answers 0): none of them happened.
+    a.turn_answered(Some(stamp(3)), Some(0)).expect("older");
+    assert!(none(&sent(&a), &[1, 2, 3], "ASK") && none(&sent(&a), &[1, 2, 3], "RESULT"));
+    // The save is told so, or it would go on holding the stamp the last poll wrote into it.
+    assert_eq!(a.turn_stamp(), Some(0));
+    assert_eq!(a.turn_answered(Some(0), Some(stamp(3))), None);
+    assert_eq!(a.turn_answered(Some(0), Some(0)), None);
+    // A restart of the app keeps it.
+    let again = h.agent("s", local(65536));
+    assert_eq!(again.turn_answered(again.turn_stamp(), Some(0)), None);
+    assert!(none(&sent(&again), &[1, 2, 3], "ASK"));
+    let start = again
+        .begin("[Your owner says] ASK-NEW", TurnRecord::default())
+        .unwrap();
+    assert!(start.appended().starts_with("[Older save]"));
+    assert_eq!(again.turn_answered(again.turn_stamp(), Some(0)), None);
+    // The newer save again.
+    again
+        .turn_answered(again.turn_stamp(), Some(stamp(3)))
+        .expect("newer");
+    assert!(has(&sent(&again), &[1, 2, 3], "ASK") && !sent(&again).contains("ASK-NEW"));
+}
+
+#[test]
+fn the_first_turn_of_a_new_conversation_is_no_older_save_however_fast_the_reply() {
+    let h = Held {
+        dir: TempDir::new("rewound-first"),
+    };
+    let a = h.agent("new", local(65536));
+    assert_eq!(a.turn_answered(a.turn_stamp(), Some(0)), None);
+    a.begin("[Your owner says] ASK-1", TurnRecord::default())
+        .unwrap();
+    // (The reply came before the next poll: the input is not the last message any more.)
+    a.begin("[Your owner says] ASK-2", TurnRecord::default())
+        .unwrap();
+    assert_eq!(a.turn_answered(a.turn_stamp(), Some(0)), None);
+    assert!(has(&sent(&a), &[1, 2], "ASK"));
+}
