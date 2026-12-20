@@ -91,16 +91,8 @@ if [[ -n "${MINISIGN_KEY:-}" ]]; then
 fi
 ASSETS+=("$SUMS")
 
-# The changelog section of this version, as the release notes.
 NOTES="$(mktemp)"; trap 'rm -f "$NOTES"' EXIT
-awk -v v="$VERSION" '/^Version: /{on=($2==v); next} on && /^-{10,}/{exit} on && !/^Date:|^  Changes:/{sub(/^    - /,"- "); print}' \
-  mod/changelog.txt > "$NOTES"
-{
-  echo
-  echo "**Install:** run the AppImage (Linux) or the Windows \`.exe\` (one file; \`<file> cli <args>\` is the console), then install the mod from the app"
-  echo "(Settings → Factorio mod, or \`ai-engineer mod install\`). The mod is also on the Factorio mod portal as \`$MOD\`."
-  [[ -z "${MINISIGN_KEY:-}" ]] && echo && echo "These files aren't signed: the app's own updater won't install them; download them by hand."
-} >> "$NOTES"
+if [[ -n "${MINISIGN_KEY:-}" ]]; then rust/tools/release-notes.sh > "$NOTES"; else rust/tools/release-notes.sh --unsigned > "$NOTES"; fi
 
 if (( DRY )); then
   echo "dry run: built $VERSION, would publish:"; printf '  %s\n' "${ASSETS[@]}"; echo "--- notes"; cat "$NOTES"; exit 0
