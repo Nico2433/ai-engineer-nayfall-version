@@ -196,6 +196,7 @@ local snap = {tick = 0, triggers = {t("b-tech"), t("a-tech", {type = "mine-entit
 local first = C(snap).key
 for i = 1, 5 do check("deterministic " .. i, C(snap).key, first) end
 check("triggers by name", first, "trigger:a-tech")
+check("a pack that can be made here first", C({triggers = {t("a-late-pack", {tier = 2}), t("z-first-pack", {tier = 2, usable = true})}}).key, "trigger:z-first-pack")
 check("higher tier trigger first", C({triggers = {t("a-tech"), t("z-tech", {tier = 2})}}).key, "trigger:z-tech")
 local wood = {automated = {wood = true}, labs = {l("basic-gun-turret", {"wood"}, {units = 5}), l("burner-automation", {"wood"}, {units = 50, tier = 2, to_goal = 2500})}}
 check("tier 2 before a cheaper tier 0", C(wood).key, "research:burner-automation")

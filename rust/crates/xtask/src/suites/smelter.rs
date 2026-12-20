@@ -1,7 +1,8 @@
 //! The smelting columns' layout (autopilot's smelter_layout) on its own: every part placed on flat grass in
 //! each frame (four directions, mirrored or not), nothing colliding, every underground belt paired, every inserter and furnace
 //! powered once a pole connects to an energy interface. Then ore and coal fed into the trunk: plates come out on both of the bus's
-//! plate rows, and coal on its middle row. `SMELTER_FRAMES=all` for all eight frames; default east and one turned.
+//! plate rows, and coal on its middle row. `SMELTER_FRAMES=all` for all eight frames; default east and one turned. (`RECIPE_FURNACES=1`: with
+//! furnaces whose recipe must be set, server.rs.)
 use super::util::num;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -44,7 +45,7 @@ async fn body(server: &Server) -> R<()> {
                 "local s=game.surfaces[1] local out={placed=0,failed={},unpaired=0,unpowered=0} ".into(),
                 "for _,pl in ipairs(places) do local name=prototypes.item[pl[1]].place_result.name local at=pl[2] ".into(),
                 "local e=s.create_entity{name=name,position=at.position,direction=at.direction and at.direction*4 or nil,type=at.belt_type,force=\"player\",raise_built=false} ".into(),
-                "if e then out.placed=out.placed+1 else out.failed[#out.failed+1]=name..\"@\"..serpent.line(at.position) end end ".into(),
+                "if e then out.placed=out.placed+1 if at.recipe then e.set_recipe(at.recipe) end else out.failed[#out.failed+1]=name..\"@\"..serpent.line(at.position) end end ".into(),
                 "for _,u in pairs(s.find_entities_filtered{name=\"underground-belt\"}) do if not u.underground_belt_neighbour then out.unpaired=out.unpaired+1 end end ".into(),
                 // Power: an energy interface west of the first column, on a pole in wire reach of its first pole.
                 "s.create_entity{name=\"small-electric-pole\",position=bus.tile(g,-1,12),force=\"player\"} ".into(),

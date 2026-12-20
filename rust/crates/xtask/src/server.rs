@@ -219,6 +219,37 @@ impl StartOptions {
     }
 }
 
+/// Furnaces turned into assembling machines, as Krastorio 2 does: the same machine, but it takes nothing until its recipe is set. With
+/// `RECIPE_FURNACES=1` every suite's server has it, so the whole base game's play can be run on them.
+fn recipe_furnaces_mod() -> (String, Vec<(String, String)>) {
+    let name = "aie-test-recipe-furnaces";
+    (
+        name.into(),
+        vec![
+            (
+                "info.json".into(),
+                serde_json::json!({"name": name, "version": "1.0.0", "title": name, "author": "test",
+                    "factorio_version": "2.1", "dependencies": ["base"]})
+                .to_string(),
+            ),
+            (
+                "data-updates.lua".into(),
+                r#"for name, f in pairs(table.deepcopy(data.raw.furnace)) do
+  local smelts = false
+  for _, c in pairs(f.crafting_categories or {}) do if c == "smelting" then smelts = true end end
+  if smelts then
+    f.type, f.source_inventory_size, f.result_inventory_size = "assembling-machine", nil, nil
+    data.raw.furnace[name] = nil
+    data:extend({f})
+  end
+end
+"#
+                .into(),
+            ),
+        ],
+    )
+}
+
 /// `mod(n)`, the one finder of the mod's modules: the `package.loaded` key (`<mod>/scripts/<path>.lua` today; a dotted
 /// `scripts.<path>` too) whose path under `scripts` ends with `/n` (`n` may be a path suffix, `combat.defense` or
 /// `combat/defense`), exactly one, else a Lua error naming `n`. Never picks by `pairs` order.
@@ -475,7 +506,10 @@ pub struct Server {
 impl Server {
     /// Starts a server; everything it makes (the folder, the processes) is registered with `cleanup` before it exists, so the
     /// caller can finish the cleanup whatever happens here, including being interrupted at any await.
-    pub async fn start(options: StartOptions, cleanup: &Cleanup) -> R<Server> {
+    pub async fn start(mut options: StartOptions, cleanup: &Cleanup) -> R<Server> {
+        if std::env::var_os("RECIPE_FURNACES").is_some() {
+            options.fixture_mods.push(recipe_furnaces_mod());
+        }
         let binary = match &options.binary {
             Some(b) => b.clone(),
             None => factorio_binary()?,
