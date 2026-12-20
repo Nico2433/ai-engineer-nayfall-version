@@ -173,6 +173,13 @@ pub(crate) async fn check_burner_science(w: &World<'_>) -> R<String> {
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do g.status = "CANCELLED" end for _, t in ipairs({{"obsidiax-welcome", "rocks-iron-copper", "iron-bacteria-basic", "copper-bacteria-basic", "electronics", "steam-power", "automation-science-pack", "automation"}}) do f.technologies[t].researched = true end storage.fuel_for = {{}} for n, k in pairs({{["obsidiax-ice-foundry"] = 4, ["burner-inserter"] = 20, ["wooden-chest"] = 6, ["transport-belt"] = 60, ["obsidiax-obsidian-cube"] = 100, coal = 100, ["iron-plate"] = 200, ["copper-plate"] = 100}}) do e.insert{{name = n, count = k}} end rcon.print(1)"##)).await?;
+    // (check_brief_stable took every rock plant away: the cubes' recipes need their bacteria again.)
+    let planted = w.lua(&format!(r##"{ai}local n = 0 for _, name in ipairs({{"iron-rock-tree", "copper-rock-tree"}}) do for i = 1, 4 do local p = e.surface.find_non_colliding_position(name, {{e.position.x + 12, e.position.y + 6 * i}}, 30, 1) local t = p and e.surface.create_entity{{name = name, position = p}} if t then t.tick_grown = game.tick n = n + 1 end end end storage.sources_seen = {{}} rcon.print(n)"##)).await?;
+    check!(
+        case,
+        planted.trim() == "8",
+        "the rock plants stand again ({planted})"
+    );
     // Before any recipe gives cubes: still the ice foundry (blocked on its fuel), never an electric assembler nothing can power.
     let cubes = |on: bool| {
         format!(
