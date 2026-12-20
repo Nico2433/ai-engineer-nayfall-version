@@ -211,6 +211,14 @@ impl Game {
         )
         .await
     }
+    /// A poll that sends the app's turn stamp (the answer's `turn` is what the save held before it).
+    pub async fn poll_turn(&self, after: i64, turn: i64) -> R<Value> {
+        self.call(
+            "poll",
+            json!({"after": after, "cheats": false, "thinking": false, "build_after": 0, "turn": turn}),
+        )
+        .await
+    }
     pub async fn models(&self, payload: Value) -> R<Value> {
         self.call("models", payload).await
     }

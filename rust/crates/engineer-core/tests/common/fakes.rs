@@ -169,6 +169,11 @@ pub struct GameState {
     pub keep_busy_state: Option<String>,
     /// Whether each poll said the AI was in a turn.
     pub thinking: Vec<bool>,
+    /// The turn stamp each poll sent, and what the save held for the next one (answered once).
+    pub turns_sent: Vec<Option<i64>>,
+    pub turn_held: Option<i64>,
+    /// A mod that keeps the stamp as the real one does (the answer is the one held before the write; 0 for none).
+    pub mod_stamps: Option<i64>,
     pub handlers: std::collections::HashMap<String, Handler>,
     pub build_log: Vec<(i64, String)>,
     pub surface: Option<String>,
@@ -315,6 +320,14 @@ impl Game for FakeGame {
             return Err(e.clone());
         }
         s.thinking.push(options.thinking);
+        s.turns_sent.push(options.turn);
+        let mut turn = s.turn_held.take();
+        if let Some(stored) = s.mod_stamps {
+            turn = turn.or(Some(stored));
+            if let Some(sent) = options.turn {
+                s.mod_stamps = Some(sent);
+            }
+        }
         s.cheats_sent.push(options.cheats);
         let lines: Vec<(i64, String)> = s
             .build_log
@@ -340,6 +353,7 @@ impl Game for FakeGame {
             models_known: s.models_known,
             pairing: Some(s.pairing),
             model_request: s.model_request.clone(),
+            turn,
             ..Default::default()
         })
     }

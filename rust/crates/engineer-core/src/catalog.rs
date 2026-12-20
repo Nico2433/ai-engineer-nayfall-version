@@ -1308,10 +1308,28 @@ impl Profiles {
             return;
         };
         let mut config = self.config.borrow_mut();
-        next.api_key = config.api_key.clone();
-        next.rcon = config.rcon.clone();
-        keep_key(&mut next.local, &config.local);
-        keep_key(&mut next.openai, &config.openai);
+        // A key held in memory (set in this process, not in the store) stays only while its slot's credential is the one in the file.
+        let same = |slot: Slot| {
+            next.credentials.as_ref().and_then(|c| c.get(&slot))
+                == config.credentials.as_ref().and_then(|c| c.get(&slot))
+        };
+        if same(Slot::Anthropic) {
+            next.api_key = config.api_key.clone();
+        }
+        if same(Slot::Local) {
+            keep_key(&mut next.local, &config.local);
+        }
+        if same(Slot::Openai) {
+            keep_key(&mut next.openai, &config.openai);
+        }
+        // The game's address is the file's (a later commit writes it back); the password stays only for the same host and port.
+        match (next.rcon.as_mut(), config.rcon.as_ref()) {
+            (Some(n), Some(h)) if n.host == h.host && n.port == h.port && same(Slot::Rcon) => {
+                n.password = h.password.clone();
+            }
+            (None, _) => next.rcon = config.rcon.clone(),
+            _ => {}
+        }
         if next == *config {
             return;
         }
@@ -1605,6 +1623,70 @@ mod reload_saved_tests {
         );
         std::fs::write(dir.join("config.json"), file(65536, true, "m")).unwrap();
         assert!(profiles.reload_saved().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_games_address_is_the_files_and_a_key_in_memory_stays_only_while_its_credential_is_the_files()
+     {
+        let dir = std::env::temp_dir().join(format!("aie-reload-rcon-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = ConfigOptions {
+            data_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        let text = file(32768, true, "m");
+        std::fs::write(dir.join("config.json"), &text).unwrap();
+        let config = load_config(&ConfigOptions {
+            read_only: true,
+            slots: Some(vec![]),
+            ..options.clone()
+        })
+        .unwrap()
+        .unwrap();
+        let profiles = Profiles::new(config, options);
+        {
+            let mut c = profiles.config.borrow_mut();
+            c.rcon.as_mut().unwrap().password = Secret::new("pw");
+            c.api_key = Secret::new("sk-old");
+        }
+        // The same game and credentials: what is in memory stays.
+        profiles.reload_saved();
+        assert_eq!(
+            profiles
+                .config
+                .borrow()
+                .rcon
+                .as_ref()
+                .unwrap()
+                .password
+                .expose(),
+            "pw"
+        );
+        assert_eq!(profiles.config.borrow().api_key.expose(), "sk-old");
+        // Another port saved: it is taken (a later commit would write it back), and the old password isn't the new game's.
+        std::fs::write(
+            dir.join("config.json"),
+            text.replace("\"port\":1", "\"port\":2"),
+        )
+        .unwrap();
+        profiles.reload_saved();
+        let rcon = profiles.config.borrow().rcon.clone().unwrap();
+        assert_eq!(rcon.port, 2);
+        assert_eq!(
+            rcon.password.expose(),
+            "x",
+            "the file's, not the old game's"
+        );
+        // Another credential bound to the Claude slot: the key held for the old one isn't used.
+        let bound = text.replace(
+            "\"appId\":\"a\"",
+            "\"appId\":\"a\",\"credentials\":{\"anthropic\":{\"endpoint\":\"https://api.anthropic.com\",\"source\":\"saved\",\"id\":\"g9\"}}",
+        );
+        std::fs::write(dir.join("config.json"), bound).unwrap();
+        profiles.reload_saved();
+        assert!(profiles.config.borrow().api_key.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

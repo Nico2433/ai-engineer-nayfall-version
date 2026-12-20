@@ -7,13 +7,14 @@
 //! somewhere else in the conversation. Each turn is recorded in the conversation file as (message it began at, stamp, parent
 //! stamp): the line of turns that really happened is what the stamp the save holds leads to, following the parents; every other
 //! turn is "voided" in what the model is sent and summarized, computed each time, so loading the newer save again brings its
-//! turns back. The file never loses a message. A turn cut in half by the save stays. A clear starts the records again (the
-//! first stamp is the clock's seconds, so a stamp the mod still holds from before the clear never names a new turn).
-//! A save from before the conversation's first turn answers 0 (`NO_TURN`): none of its turns happened.
+//! turns back. The file never loses a message. A turn cut in half by the save stays. A clear starts the records again (a stamp
+//! is never below the clock's seconds, so one the mod still holds from before the clear never names a new turn, and a save
+//! that holds one is older than every turn here). A save from before the conversation's first turn answers 0 (`NO_TURN`): none
+//! of its turns happened. An answer without a stamp (no record of the engineer in the mod) changes nothing.
 //! An old mod that answers no stamp: nothing is found out (the app and the mod are installed together).
 use crate::handoff::Spoken;
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Turn records kept in the conversation file (the newest).
 const KEPT: usize = 4000;
@@ -50,8 +51,12 @@ pub struct Rewound {
 }
 
 impl Rewound {
+    /// A clear starts the records again; what the mod holds stays known (it is still what the save has).
     pub fn clear(&mut self) {
-        *self = Rewound::default();
+        *self = Rewound {
+            holds: self.holds,
+            ..Rewound::default()
+        };
     }
 
     /// The stamp to send with a poll: where the line of turns ends (none of them happened: the save is told so too).
@@ -66,23 +71,33 @@ impl Rewound {
             .and_then(|t| t.parent)
     }
 
-    /// A turn begins at message `at` (`first`: the stamp of a conversation's first turn, the clock's seconds). Its parent is the
-    /// line's end. What the next input is to say about an older save found since, once.
-    pub fn begin(&mut self, at: usize, first: i64) -> Option<String> {
+    /// A turn begins at message `at` (`clock`: the clock's seconds: a stamp is never below it, so one a save holds from before a
+    /// clear names no new turn). Its parent is the line's end. What the next input is to say about an older save found since, once.
+    pub fn begin(&mut self, at: usize, clock: i64) -> Option<String> {
         let stamp = self
             .turns
             .iter()
             .map(|t| t.stamp)
             .max()
-            .map_or(first, |m| m + 1);
+            .map_or(clock, |m| clock.max(m + 1));
         self.turns.push(Turn {
             at,
             stamp,
             parent: self.head,
         });
         self.head = Some(stamp);
-        let extra = self.turns.len().saturating_sub(KEPT);
-        self.turns.drain(..extra);
+        // Over the limit the oldest records go, but only while they are on the line: the record of a turn that didn't happen is what
+        // keeps its messages out of what the model is sent.
+        if self.turns.len() > KEPT {
+            let line = self.on_line();
+            let extra = self
+                .turns
+                .iter()
+                .take(self.turns.len() - KEPT)
+                .take_while(|t| line.contains(&t.stamp))
+                .count();
+            self.turns.drain(..extra);
+        }
         self.notice.take()
     }
 
@@ -104,15 +119,29 @@ impl Rewound {
                             .any(|t| t.stamp == head && t.at + 1 == len))
             }),
         };
-        // (Nothing sent: the mod goes on holding what it answered.)
-        self.holds = sent.or(held);
+        // (No stamp answered, as for an engineer the mod has no record of: it holds what it did. Nothing sent: what it answered.)
+        if held.is_some() {
+            self.holds = sent.or(held);
+        }
         let held = held.filter(|_| !expected)?;
-        if held != NO_TURN && !self.turns.iter().any(|t| t.stamp == held) {
+        let oldest = self.turns.iter().map(|t| t.stamp).min();
+        let held = if held == NO_TURN || self.turns.iter().any(|t| t.stamp == held) {
+            held
+        } else if oldest.is_some_and(|o| held < o) {
+            // Older than every turn here (a save from before a clear or a switch, or before the records kept): none of them happened.
+            NO_TURN
+        } else {
+            return None;
+        };
+        // (Nothing new to say when the line already ends there.)
+        if (held == NO_TURN && self.head.is_none()) || Some(held) == self.head {
             return None;
         }
-        // (No turn was on the line already: nothing new to say.)
-        if held == NO_TURN && self.head.is_none() {
-            return None;
+        // The newer save again with no turn between: the head is where the last turn left it, and nothing was said.
+        if self.notice.is_some() && self.turns.last().is_some_and(|t| t.stamp == held) {
+            self.head = Some(held);
+            self.notice = None;
+            return Some("the newer save was loaded again: the game is at the last turn of this conversation".to_string());
         }
         self.head = (held != NO_TURN).then_some(held);
         self.notice = Some(PARAGRAPH.to_string());
@@ -121,10 +150,12 @@ impl Rewound {
 
     /// The stamps of the turns on the line that ends at the head.
     fn on_line(&self) -> HashSet<i64> {
+        let parents: HashMap<i64, Option<i64>> =
+            self.turns.iter().map(|t| (t.stamp, t.parent)).collect();
         let mut line = HashSet::new();
         let mut at = self.head;
         while let Some(s) = at.filter(|s| line.insert(*s)) {
-            at = self.parent_of(s);
+            at = parents.get(&s).copied().flatten();
         }
         line
     }

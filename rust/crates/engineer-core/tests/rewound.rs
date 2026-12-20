@@ -379,3 +379,85 @@ fn the_first_turn_of_a_new_conversation_is_no_older_save_however_fast_the_reply(
     assert_eq!(a.turn_answered(a.turn_stamp(), Some(0)), None);
     assert!(has(&sent(&a), &[1, 2], "ASK"));
 }
+
+#[test]
+fn a_poll_the_mod_answered_without_a_stamp_leaves_what_the_save_holds_as_it_was() {
+    let h = Held::new(3, "plain");
+    let a = h.agent("s", local(65536));
+    assert_eq!(a.turn_answered(Some(stamp(3)), Some(stamp(3))), None);
+    // A turn begins while the engineer is dead: the mod stores no stamp and answers none; the save still holds turn 3's.
+    a.begin("[Your owner says] hurry", TurnRecord::default())
+        .unwrap();
+    let new = a.turn_stamp().unwrap();
+    assert_eq!(a.turn_answered(Some(new), None), None);
+    // Back in the world the mod answers what it held: not an older save, the running turn stays.
+    assert_eq!(a.turn_answered(Some(new), Some(stamp(3))), None);
+    assert!(sent(&a).contains("hurry") && !sent(&a).contains("didn't happen"));
+}
+
+#[test]
+fn a_save_from_before_a_clear_is_an_older_save_whatever_stamp_it_holds() {
+    let h = Held::new(3, "plain");
+    let a = h.agent("s", local(65536));
+    assert_eq!(a.turn_answered(Some(stamp(3)), Some(stamp(3))), None);
+    a.reset().unwrap();
+    // The mod still holds the last stamp sent; the new conversation's stamps are above it and above the clock's seconds.
+    a.begin("[Your owner says] hello", TurnRecord::default())
+        .unwrap();
+    let first = a.turn_stamp().unwrap();
+    a.begin("[Your owner says] again", TurnRecord::default())
+        .unwrap();
+    assert_eq!(a.turn_stamp(), Some(first + 1));
+    assert_eq!(a.turn_answered(a.turn_stamp(), Some(stamp(3))), None);
+    // A save from before the clear holds a stamp of the old conversation: older than every turn here, so none of them happened.
+    let line = a.turn_answered(a.turn_stamp(), Some(stamp(2)));
+    assert!(line.unwrap().contains("older save"));
+    assert!(!sent(&a).contains("hello") && !sent(&a).contains("again"));
+    assert!(
+        a.begin("[Your owner says] fresh", TurnRecord::default())
+            .unwrap()
+            .appended()
+            .starts_with("[Older save]")
+    );
+}
+
+#[test]
+fn loading_an_older_save_and_the_newer_one_again_with_no_turn_between_says_nothing_to_the_model() {
+    let h = Held::new(3, "plain");
+    let a = h.agent("s", local(65536));
+    a.turn_answered(Some(stamp(3)), Some(stamp(1)))
+        .expect("older");
+    // (The poll after it: the save held what the app had sent.)
+    assert_eq!(a.turn_answered(Some(stamp(1)), Some(stamp(3))), None);
+    assert_eq!(a.turn_answered(Some(stamp(1)), Some(stamp(1))), None);
+    // The newer save is loaded again, before any turn.
+    assert!(a.turn_answered(Some(stamp(1)), Some(stamp(3))).is_some());
+    let start = a
+        .begin("[Your owner says] go on", TurnRecord::default())
+        .unwrap();
+    assert_eq!(start.appended(), "[Your owner says] go on");
+    assert!(has(&sent(&a), &[1, 2, 3], "ASK"));
+}
+
+#[test]
+fn over_the_records_kept_the_record_of_a_turn_that_didnt_happen_is_never_the_one_dropped() {
+    use engineer_core::rewound::Rewound;
+    let mut r = Rewound::default();
+    for at in 0..3 {
+        r.begin(at, 1000);
+    }
+    let held = r.stamp().unwrap() - 2;
+    // The save holds the first turn: the next two never happened.
+    r.answered(r.stamp(), Some(held), 3).expect("older");
+    for at in 3..4200 {
+        r.begin(at, 1000);
+    }
+    let messages: Vec<Value> = (0..4200)
+        .map(|i| json!({"role": "user", "content": [{"type": "text", "text": format!("M{i}")}]}))
+        .collect();
+    let (seen, _, _) = r.view(&messages, &[], &[]);
+    let said = |i: usize| seen[i].to_string();
+    assert!(said(0).contains("M0") || said(0).contains("didn't happen"));
+    assert!(said(1).contains("didn't happen") && said(2).contains("didn't happen"));
+    assert!(said(4199).contains("M4199") && said(3).contains("M3"));
+}

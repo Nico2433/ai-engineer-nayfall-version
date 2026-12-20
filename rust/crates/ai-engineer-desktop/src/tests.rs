@@ -106,6 +106,12 @@ fn the_banner_about_a_game_without_the_mod_stays_through_the_retries_and_goes_wh
     v.apply(&no_mod, "10:02");
     v.apply(&connected, "10:02");
     assert!(v.error.is_some());
+    // A pairing code is only given by a game that has the mod: the banner goes with it.
+    v.apply(&Event::PairingCode("123456".into()), "10:02");
+    assert!(v.error.is_none());
+    v.apply(&no_mod, "10:03");
+    v.apply(&connected, "10:03");
+    assert!(v.error.is_some());
     v.apply(
         &Event::Paired {
             owner: "Alex".into(),
