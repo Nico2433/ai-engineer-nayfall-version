@@ -588,6 +588,8 @@ struct Inner {
     last_tick: i64,
     awaiting: Option<Awaiting>,
     resume_pending: bool,
+    /// An older save was loaded while a turn ran: a coding CLI's session it leaves behind is dropped when it has ended.
+    cli_stale: bool,
     spent: f64,
     owner_asked_last: bool,
     /// What the mod remembers for this engineer, from the last poll.
@@ -711,6 +713,17 @@ impl Hooks for RunnerHooks {
     }
 
     fn take_messages(&self) -> Vec<String> {
+        // (A turn that is being ended takes nothing: what was said stays queued for the next one.)
+        if self
+            .runner
+            .inner
+            .borrow()
+            .abort
+            .as_ref()
+            .is_some_and(|a| a.aborted())
+        {
+            return vec![];
+        }
         let taken: Vec<String> = std::mem::take(&mut self.runner.inner.borrow_mut().messages);
         if !taken.is_empty() {
             self.turn.owner_spoke.set(true);
@@ -778,6 +791,7 @@ impl Runner {
                 last_tick: 0,
                 awaiting: None,
                 resume_pending: false,
+                cli_stale: false,
                 spent: 0.0,
                 owner_asked_last: false,
                 memory: None,
@@ -978,25 +992,28 @@ impl Runner {
             let i = self.inner.borrow();
             (i.after, i.build_seen.unwrap_or(0), i.turn.is_some())
         };
+        let ask = |turn: Option<i64>| PollOptions {
+            cheats: self.agent.cheats_setting(),
+            thinking,
+            build_after: build_seen,
+            turn,
+        };
         let sent = self.agent.turn_stamp();
-        let poll = self
-            .game
-            .poll(
-                after,
-                PollOptions {
-                    cheats: self.agent.cheats_setting(),
-                    thinking,
-                    build_after: build_seen,
-                    turn: sent,
-                },
-            )
-            .await?;
+        let mut poll = self.game.poll(after, ask(sent)).await?;
         if !poll.paired {
             return Err("This game isn't paired with the app anymore".into());
         }
-        // The save says which turn of this conversation it is at (rewound.rs): an older one loaded is found out here, at once.
+        // The save says which turn of this conversation it is at (rewound.rs): an older one loaded is found out here, at once. The
+        // turn running is of a line that didn't happen: it ends, and the save is told the corrected stamp before anything else.
         if let Some(line) = self.agent.turn_answered(sent, poll.turn) {
             self.note(&line);
+            self.older_save_found();
+            let corrected = self.agent.turn_stamp();
+            poll = self.game.poll(after, ask(corrected)).await?;
+            if !poll.paired {
+                return Err("This game isn't paired with the app anymore".into());
+            }
+            self.agent.turn_answered(corrected, poll.turn);
         }
         // The tools with nothing to do for this engineer now: taken between turns (a turn keeps the offer it started with).
         if !thinking {
@@ -1618,6 +1635,17 @@ impl Runner {
         true
     }
 
+    /// An older save was loaded: a running turn belongs to what didn't happen and ends (what is queued is kept: it was said now),
+    /// and a coding CLI's session, which saw it, is dropped once the turn is over.
+    fn older_save_found(&self) {
+        let abort = self.inner.borrow().abort.clone();
+        if let Some(a) = abort {
+            a.abort();
+            self.inner.borrow_mut().cli_stale = true;
+            self.agent.stopped();
+        }
+    }
+
     fn stop(&self) {
         if let Some(a) = self.inner.borrow().abort.clone() {
             a.abort();
@@ -1719,6 +1747,9 @@ impl Runner {
             }
             // Finalizer
             me.inner.borrow_mut().abort = None;
+            if std::mem::take(&mut me.inner.borrow_mut().cli_stale) {
+                me.agent.forget_cli_sessions();
+            }
             // Answered, failed or stopped: nothing to resume. Only a shutdown (a dropped connection) keeps the marker.
             let clear = {
                 let i = me.inner.borrow();

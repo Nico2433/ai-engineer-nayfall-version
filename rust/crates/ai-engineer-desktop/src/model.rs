@@ -293,7 +293,13 @@ impl ViewState {
                     },
                 });
             }
-            Event::PairingCode(code) => self.pairing_code = Some(code.clone()),
+            Event::PairingCode(code) => {
+                // (A code is only given by a game that has the mod.)
+                if self.error.as_ref().is_some_and(is_no_mod_banner) {
+                    self.error = None;
+                }
+                self.pairing_code = Some(code.clone());
+            }
             Event::Unpaired => {
                 self.paired = None;
                 self.pairing_code = None;

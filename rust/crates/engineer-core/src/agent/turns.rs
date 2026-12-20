@@ -73,6 +73,12 @@ impl Agent {
         Some(line)
     }
 
+    /// A coding CLI's sessions saw turns that didn't happen: none is resumed.
+    pub fn forget_cli_sessions(&self) {
+        self.st.borrow_mut().cli_sessions.clear();
+        let _ = self.save();
+    }
+
     /// The messages and the records of requests and finished jobs as the model is to see them (rewound.rs): what didn't happen
     /// because an older save was loaded is left out. Every request, summary and handoff is made from this, never from the file's.
     pub(super) fn seen(&self) -> (Vec<Value>, Vec<Spoken>, Vec<Spoken>) {

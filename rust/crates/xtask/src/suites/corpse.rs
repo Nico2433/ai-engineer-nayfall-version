@@ -51,7 +51,19 @@ async fn body(server: &Server) -> R<()> {
     );
 
     // 1. Dies 40 tiles out with 50 bricks (nothing it crafts by itself uses them); respawns and goes back for them.
+    feed.game.poll_turn(0, 4000).await?;
     server.lua(&format!("local c={ENGINEER} c.teleport({{40,0}}) c.insert{{name=\"stone-brick\",count=50}} c.die()")).await?;
+    // The turn stamp is kept on the engineer's record while it has no body (a death): an answer without it would be taken for an
+    // older save by the app (rewound.rs).
+    check_eq!(
+        "corpse/turn-stamp",
+        (
+            feed.game.poll_turn(0, 4001).await?["turn"].clone(),
+            feed.game.poll_turn(0, 4002).await?["turn"].clone()
+        ),
+        (json!(4000), json!(4001)),
+        "a body-less engineer still answers the stamp it held"
+    );
     check_eq!(
         "corpse/safe",
         corpses(server).await?,

@@ -307,6 +307,62 @@ async fn a_stop_still_drops_a_turns_unappended_work() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn an_older_save_found_ends_the_running_turn_tells_the_save_the_corrected_stamp_at_once_and_keeps_what_was_said_since()
+ {
+    local(async {
+        let dir = TempDir::new("older");
+        let game = FakeGame::new();
+        let api = FakeApi::new(vec![
+            reply(
+                "tool_use",
+                vec![call("t1", "mine", json!({"name": "coal"}))],
+            ),
+            end("NEXT-ANSWER"),
+        ]);
+        game.s.borrow_mut().mod_stamps = Some(0);
+        let r = runner(&game, agent(api.clone(), claude(), &dir), None, None);
+        r.tick().await.unwrap();
+        let gate = game.hold("mine");
+        game.push("message", json!({"text": "mine coal"}));
+        r.tick().await.unwrap();
+        sleep(30).await; // the turn waits on its tool
+        r.tick().await.unwrap(); // (the save now holds the turn's stamp)
+        // The save was from before the first turn; a message of the owner's comes in the same poll.
+        game.push("message", json!({"text": "SAID-AFTER-THE-LOAD"}));
+        game.s.borrow_mut().turn_held = Some(0);
+        r.tick().await.unwrap();
+        let sent = game.s.borrow().turns_sent.clone();
+        let n = sent.len();
+        assert!(sent[n - 2].is_some_and(|s| s > 0), "{sent:?}");
+        assert_eq!(
+            sent[n - 1],
+            Some(0),
+            "the poll again carries the corrected stamp"
+        );
+        gate.release();
+        r.idle().await;
+        r.tick().await.unwrap();
+        r.idle().await;
+        let said: Vec<String> = game
+            .s
+            .borrow()
+            .said
+            .iter()
+            .map(|(t, _)| t.clone())
+            .collect();
+        // The turn that was running made no request after the load: the only other one is the owner's new message's.
+        assert_eq!(api.request_count(), 2);
+        let last = api.request(api.request_count() - 1)["messages"].to_string();
+        assert!(
+            last.contains("SAID-AFTER-THE-LOAD") && last.contains("[Older save]"),
+            "{last}"
+        );
+        assert!(said.iter().any(|t| t.contains("NEXT-ANSWER")), "{said:?}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_state_write_failing_after_the_turn_started_aborts_and_drains_it_no_tool_runs_unwatched()
 {
     local(async {
