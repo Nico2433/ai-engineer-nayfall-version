@@ -13,7 +13,8 @@ Date: 19. 12. 2026
     - Pings: it knows what is at each one (your chests, nests), and says which ping to use when it would go to the wrong one.
     - Arming: no gun slot stays empty, and it says why it took or left each gun. It no longer picks up your chests by mistake.
     - Artillery: every loaded gun fires at the whole group of nests at once, never at dead nests or empty ground; also when you ask to clear nests. Each gun's mode is put back.
-    - Artillery: turrets and walls go up round the gun before the first shot, and the engineer stays to hold it.
+    - Artillery: turrets and walls go up round the gun before the first shot, and the engineer stays to hold it. Kept away from an empty gun, it goes back to load it once it can.
+    - Artillery: more turrets round the gun when many nests are shelled, by how many biters they can send.
     - Fortify: asked for a fortified artillery at a place, it puts a loaded gun there with turrets and walls round it.
     - Fortify: turrets and wall thickness by the attack expected; walls that really close, round what is in the way.
     - After an attack it repairs what was hit, and it won't leave the base under attack for a far trip.

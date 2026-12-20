@@ -18,6 +18,7 @@ local IDLE, LONGEST = 3 * 3600, 20 * 3600 -- how long without a shot ends it, an
 local LINK, SEED, LOOK, PASS_EVERY, SHELL_SPEED, LAND_SLACK = 30, 14, 400, 30, 1.0, 40
 local FLARE_MAX_AGE, TOP_UP_TO, BLAST_MIN = 1500, 10, 3
 local FEED_REACH, FEED_TICKS = 100, 1200 -- how far it walks to an empty gun, and for how long
+local FEED_TRIES, FEED_AGAIN = 12, 600 -- walks to one empty gun that may fail (too dangerous there while a counterattack lasts), the wait before the next
 V.BLAST_MIN = BLAST_MIN
 
 -- The guns whose manual range reaches `target`.
@@ -182,24 +183,35 @@ local function walk_to_gun(rec, v, job)
     if ok and done == nil then return end
   end
   if gun.valid and not rec.entity.can_reach_entity(gun) then
-    v.unreachable = v.unreachable or {}
-    v.unreachable[gun.unit_number] = true
+    v.missed = v.missed or {}
+    local m = v.missed[gun.unit_number] or {n = 0}
+    m.n, m.again = m.n + 1, game.tick + FEED_AGAIN
+    v.missed[gun.unit_number] = m
+  elseif gun.valid and v.missed then
+    v.missed[gun.unit_number] = nil -- (reached: its tries count again from none)
   end
   v.going, job.current = nil, nil
   engineer.halt(rec)
 end
--- Guns that ran out are filled from the pack: those within reach at once, then the nearest one out of it is walked to.
+-- Guns that ran out are filled from the pack: those within reach at once, then the nearest one out of it is walked to (near where it stands or
+-- where the volley began: an evade may have taken it far). Returns whether one is to be tried again in a while.
 local function feed(rec, v, guns, job)
   local e, empty, best, best_d = rec.entity, {}, nil, FEED_REACH
   for _, g in ipairs(guns) do if ammo_count(g) == 0 then empty[#empty + 1] = g end end
   if #empty == 0 then return end
   M.top_up_guns(rec, empty, v.item, TOP_UP_TO)
   if v.going or e.get_item_count(v.item) == 0 then return end
+  local again = false
   for _, g in ipairs(empty) do
-    local d = util.distance(e.position, g.position)
-    if ammo_count(g) == 0 and d < best_d and not e.can_reach_entity(g) and not (v.unreachable and v.unreachable[g.unit_number]) then best, best_d = g, d end
+    local d = math.min(util.distance(e.position, g.position), util.distance(v.from, g.position))
+    if ammo_count(g) == 0 and d < FEED_REACH and not e.can_reach_entity(g) then
+      local m = v.missed and v.missed[g.unit_number]
+      if m and m.n < FEED_TRIES and game.tick < m.again then again = true
+      elseif not (m and m.n >= FEED_TRIES) and d < best_d then best, best_d = g, d end
+    end
   end
   if best then v.going, v.going_since, job.current = best, game.tick, nil end
+  return again
 end
 -- One tick of the volley `v` run by `job`; it looks every PASS_EVERY ticks: nil while it goes on; at the end what it did ({ended, destroyed,
 -- targets_left, ...}), with everything released. Fails (util.fail) when no gun is left or every shot is refused.
@@ -208,6 +220,7 @@ function V.step(rec, v, job)
   if game.tick % PASS_EVERY ~= 0 then return nil end
   local e = rec.entity
   v.began, v.flares, v.shots = v.began or game.tick, v.flares or 0, v.shots or 0
+  v.from = v.from or util.pos(e.position)
   v.group = v.group or V.group_of(e, v.target)
   v.total = v.total or #v.group
   local targets = standing(v)
@@ -223,11 +236,14 @@ function V.step(rec, v, job)
   end
   if #targets == 0 then return done("everything in the group round the target is destroyed") end
   if game.tick - v.began > LONGEST then return done("time ran out (20 minutes)") end
+  -- (Before the idle check: after a long interruption the walk back to an empty gun is tried first.)
+  local again = v.item and feed(rec, v, guns, job)
   if game.tick - math.max(v.began, v.last_shot or 0, v.going_since or 0) > IDLE then return done("no gun fired for 3 minutes") end
-  if v.item then feed(rec, v, guns, job) end
   local busy, free = #v.live > 0 or #v.inflight > 0 or v.going ~= nil, 0
   for _, g in ipairs(guns) do if ammo_count(g) > 0 then free = free + 1 end end
-  if free == 0 and not busy then return done("the shells ran out") end
+  if free == 0 and not busy and not again then
+    return done(v.item and e.get_item_count(v.item) > 0 and "the guns are empty and I couldn't get to them with the shells in my pack" or "the shells ran out")
+  end
   free = free - #v.live
   if free <= 0 then return nil end
   local points, aimable = aim_points(v, targets, free, radius)

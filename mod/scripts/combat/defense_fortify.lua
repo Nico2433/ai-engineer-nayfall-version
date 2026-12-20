@@ -136,6 +136,8 @@ local function size_shape(c)
   local solved, layers_short
   if expected.n > 0 and wall_proto then solved, layers_short = defense_expect.solve(expected, wall_proto, dps, 3, k_max) end
   local front_need = solved and solved.turrets or (expected.n > 0 and k_max or 2)
+  local reach_t = math.max((turret_ap and turret_ap.range or 18) - 1, 4)
+  front_need = math.max(front_need, math.min(defense_expect.stop_shelled(e.force, expected, turret_ap, best_ammo, turret_entity, reach_t), k_max, want or k_max))
   local layers = args.layers and math.floor(math.min(math.max(args.layers, 1), defense_expect.MAX_LAYERS))
     or (solved and solved.layers) or ((expected.n > 0 and wall_proto) and defense_expect.MAX_LAYERS or 1)
   local function metric(p)
@@ -152,7 +154,6 @@ local function size_shape(c)
   r_min = math.min(r_min, radius)
   local standing = {}
   for _, t in ipairs(existing) do standing[#standing + 1] = {x = t.position.x, y = t.position.y} end
-  local reach_t = math.max((turret_ap and turret_ap.range or 18) - 1, 4)
   local function evaluate(r, cap)
     local sh = layout.shape(shape_name, center, theta, r)
     sh.radius = r
@@ -327,7 +328,7 @@ function M.fortify(rec, args)
   local wave = last and game.tick - last.tick < 10 * 3600 and last.attackers or nil
   -- What it answers: the largest of what is in sight, the worst attack remembered, the nests just shelled or round it (defense_expect).
   -- The ammo is sized by that count, and the turrets are judged against the kinds in it as well as the worms and nests in sight.
-  local expected = defense_expect.wave(rec, center, args.sendable)
+  local expected = defense_expect.wave(rec, center, args.sendable, args.sendable_unit)
   wave = math.max(wave or 0, expected.n)
   do
     local merged = {}

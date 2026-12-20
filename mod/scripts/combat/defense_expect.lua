@@ -21,8 +21,8 @@ function M.kinds_near(surface, force, position, radius)
 end
 
 -- The wave to expect at `center`: {n, entries (threat.entry per kind, weight = how many), biggest (the entry of the largest health),
--- text (where the number comes from)}. Never smaller than any of its sources.
-function M.wave(rec, center, sendable)
+-- text (where the number comes from), shelling (how many of them nests being shelled send: those keep sending while they stand)}. Never smaller than any of its sources.
+function M.wave(rec, center, sendable, sendable_unit)
   local e = rec.entity
   local d = rec.defense or {}
   local evolution = game.forces.enemy.get_evolution_factor(e.surface)
@@ -54,7 +54,8 @@ function M.wave(rec, center, sendable)
       if mobile(name) then by[name] = math.max(by[name] or 0, math.ceil(kinds[name] * recalled / math.max(total, 1))) end
     end
   end
-  -- The rest of the count is the strongest kind known, else what the nests there send.
+  -- The rest of the count is the strongest kind known, else what the nests there send. What the shelled nests send is known however far they
+  -- stand (artillery reaches far past NEST_REACH): with no kind the wave would weigh nothing, and a stray small one near isn't what comes.
   local names = sorted.keys(by)
   local have = 0
   for _, name in ipairs(names) do have = have + by[name] end
@@ -63,6 +64,11 @@ function M.wave(rec, center, sendable)
     for _, name in ipairs(names) do
       local hp = prototypes.entity[name].get_max_health()
       if not best_hp or hp > best_hp then best, best_hp = name, hp end
+    end
+    for _, name in pairs({ahead > 0 and sendable_unit or nil, shelled > 0 and sh.unit or nil}) do
+      local proto = mobile(name) -- (nil: a mod taken out since)
+      local hp = proto and proto.get_max_health()
+      if hp and (not best_hp or hp > best_hp) then best, best_hp = name, hp end
     end
     best = best or (nearest_unit and nearest_unit.name)
     if best then by[best] = (by[best] or 0) + (n - have) end
@@ -80,7 +86,7 @@ function M.wave(rec, center, sendable)
   if shelled > 0 then from[#from + 1] = "nests just shelled can send " .. shelled end
   if ahead > 0 then from[#from + 1] = "nests in the artillery's range can send " .. ahead end
   if nearby > 0 then from[#from + 1] = "nests within " .. NEST_REACH .. " tiles can send " .. nearby .. " (a quarter counted)" end
-  return {n = n, entries = entries, biggest = biggest, sends = nearest_unit and nearest_unit.name or nil, text = #from > 0 and table.concat(from, "; ") or "no enemy in sight or remembered"}
+  return {n = n, shelling = math.max(shelled, ahead), entries = entries, biggest = biggest, sends = nearest_unit and nearest_unit.name or nil, text = #from > 0 and table.concat(from, "; ") or "no enemy in sight or remembered"}
 end
 
 -- How long one wall tile lasts, in seconds, against the melee units of the wave with M.FRONT of them at it at once; how many of the wave
@@ -105,6 +111,24 @@ function M.kill_time(wave, dps, k)
   local hp = 0
   for _, en in ipairs(wave.entries) do hp = hp + en.health * en.weight end
   return hp / math.max(dps * k, 0.01)
+end
+
+-- How many turrets stop what the nests being shelled send before it touches them: each kills so many while one crosses its reach (whole shots:
+-- one that kills ten times over still kills one). For those only: they come all at once, from every nest the shells wake. The walls hold a few of
+-- them, so never more than UNITS_A_TURRET allow: one nest of strong ones isn't met with all the turrets there are.
+local UNITS_A_TURRET = 10
+function M.stop_shelled(force, wave, ap, ammo, turret_name, reach)
+  if wave.shelling <= 0 or not (ap and ammo) then return 0 end
+  local shot, info = threat.shot_stats(force, ap, ammo, turret_name), threat.ammo(ammo)
+  local total, need = 0, 0
+  for _, en in ipairs(wave.entries) do total = total + en.weight end
+  for _, en in ipairs(wave.entries) do
+    local proto = prototypes.entity[en.name]
+    local crossing = reach / math.max((proto.speed or 0.2) * 60, 1)
+    local shots = math.ceil(en.health / math.max(threat.per_shot(info, en.resist, shot.mult), 0.1))
+    need = need + wave.shelling * en.weight / math.max(total, 1) * shots / math.max(shot.rate * crossing, 1)
+  end
+  return math.min(math.ceil(need), 2 + math.ceil(wave.shelling / UNITS_A_TURRET))
 end
 
 -- Layers of wall that hold for `kill` seconds when one lasts `life`: 1 when it holds, up to M.MAX_LAYERS, else nil and what it would take.

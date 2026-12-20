@@ -73,6 +73,14 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             nests: 40,
         },
         Case {
+            name: "one nest of medium biters",
+            pack: "{'artillery-shell',10}",
+            chest: "{'artillery-turret',1},{'gun-turret',14},{'firearm-magazine',400},{'stone-wall',200}",
+            world: "game.forces.enemy.set_evolution_factor(0.5,s)".into(),
+            calls: vec![("defense", fire.clone())],
+            nests: 1,
+        },
+        Case {
             name: "a big base cleared from a fortified artillery",
             pack: "{'artillery-shell',24}",
             chest: "{'artillery-turret',1},{'artillery-shell',36},{'gun-turret',14},{'firearm-magazine',400},{'stone-wall',200}",
@@ -84,17 +92,24 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             nests: 40,
         },
     ];
-    for case in cases {
+    // (`SCENE=part of a name`: only those, to repeat a fight whose end varies.)
+    let only = std::env::var("SCENE").ok();
+    // (`VARY=n`: the nests a little elsewhere; the same scene alone ends the same way every time.)
+    let vary = crate::suites::util::env_num("VARY", 0.0) as u32;
+    for case in cases
+        .into_iter()
+        .filter(|c| only.as_deref().is_none_or(|o| c.name.contains(o)))
+    {
         server
             .lua(&format!(
                 "local s=game.surfaces[1] local e={E} game.speed=1 \
                  for _,x in pairs(s.find_entities_filtered{{force={{'enemy','player'}}}}) do if x.valid and x.type~='character' then x.destroy() end end \
-                 e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health e.insert{{name='submachine-gun',count=1}} e.insert{{name='firearm-magazine',count=100}} \
+                 game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health e.insert{{name='submachine-gun',count=1}} e.insert{{name='firearm-magazine',count=100}} \
                  for _,i in ipairs({{{}}}) do e.insert{{name=i[1],count=i[2]}} end \
                  storage.chest=s.create_entity{{name='steel-chest',position={{6.5,6.5}},force='player'}} \
                  for _,i in ipairs({{{}}}) do storage.chest.insert{{name=i[1],count=i[2]}} end {} \
-                 storage.nest={{}} for i=0,{}-1 do storage.nest[#storage.nest+1]=s.create_entity{{name='biter-spawner',position={{300+math.floor(i/8)*10,-8+(i%8)*9}},force='enemy'}} end rcon.print(1)",
-                case.pack, case.chest, case.world, case.nests
+                 storage.nest={{}} for i=0,{}-1 do storage.nest[#storage.nest+1]=s.create_entity{{name='biter-spawner',position={{300+{}+math.floor(i/8)*10,-8+{}+(i%8)*9}},force='enemy'}} end rcon.print(1)",
+                case.pack, case.chest, case.world, case.nests, vary % 5 * 4, vary % 7 * 3
             ))
             .await?;
         modl(
@@ -150,6 +165,19 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             case.name,
             ends.last().cloned().unwrap_or_default()
         );
+        // (As many turrets as the nests can send units: all there are for forty nests, not for one.)
+        let built = ends
+            .last()
+            .and_then(|e| e["held"]["turrets_loaded"].as_i64());
+        if let Some(n) = built.filter(|_| case.nests == 1 || case.nests == 40) {
+            check!(
+                "defense/guns",
+                if case.nests == 1 { n <= 5 } else { n >= 8 },
+                "{}: {n} turrets for {} nests",
+                case.name,
+                case.nests
+            );
+        }
         if ends.len() == 2 {
             let (x, y) = (
                 m["x"].as_f64().unwrap_or(0.0),
@@ -164,6 +192,9 @@ pub(super) async fn guns(server: &Server) -> R<()> {
                 ends[0]
             );
         }
+    }
+    if only.is_some() {
+        return Ok(());
     }
     // The owner's own message names the chest the things are in and the place (a small model fortified the chest, two times of three): each
     // point says what stands there, and the chest as the place to hold is asked about once.
@@ -192,6 +223,78 @@ pub(super) async fn guns(server: &Server) -> R<()> {
         again.error
     );
     feed.game.tool("stop", json!({})).await?;
+    // The way back to the empty gun is closed for a while (a counterattack, here a ring of water, and worms to fire at, which send nobody): the walk is tried again, and the shells of the
+    // pack go in (it gave the gun up after one failed walk and said the shells had run out, with 60 in its pack).
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force={{'enemy','player'}}}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='artillery-shell',count=90}} storage.gun=s.create_entity{{name='artillery-turret',position={{3.5,0.5}},force='player'}} storage.gun.insert{{name='artillery-shell',count=10}} \
+             storage.nest={{}} for i=0,39 do storage.nest[#storage.nest+1]=s.create_entity{{name='small-worm-turret',position={{300+math.floor(i/8)*20,-60+(i%8)*20}},force='enemy'}} end rcon.print(1)"
+        ))
+        .await?;
+    let ended = feed.count("job_done") + feed.count("job_failed");
+    let shut = feed
+        .game
+        .tool("defense", json!({"action": "artillery", "mode": "fire", "x": 300, "y": 0, "hold": false, "force": true}))
+        .await?;
+    check!("defense/guns", shut.ok, "it fires: {}", shut.error);
+    let mut kind = String::new();
+    for _ in 0..60 {
+        kind = modl(
+            server,
+            "local j=storage.engineers[0].job rcon.print(j and j.kind or 'none')",
+        )
+        .await?;
+        if kind.trim() == "volley" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    check!(
+        "defense/guns",
+        kind.trim() == "volley",
+        "the volley runs: {kind}"
+    );
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.teleport({{-40,0}}) storage.gun.get_inventory(defines.inventory.turret_ammo).clear() local ring={{}} \
+             for x=-46,-34 do for y=-6,6 do if math.max(math.abs(x+40),math.abs(y))>=4 then ring[#ring+1]={{name='water',position={{x,y}}}} end end end \
+             storage.was=s.get_tile(-40,0).name storage.ring=ring s.set_tiles(ring) game.speed=4 rcon.print(#storage.ring)"
+        ))
+        .await?;
+    let mut missed = String::new();
+    for _ in 0..120 {
+        missed = modl(server, "local j=storage.engineers[0].job local n=0 for _,m in pairs(j and j.missed or {}) do n=n+m.n end rcon.print(j and (j.kind..' '..n) or 'ended')").await?;
+        if missed.trim() != "volley 0" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    server
+        .lua("for _,t in ipairs(storage.ring) do t.name=storage.was end game.surfaces[1].set_tiles(storage.ring) rcon.print(1)")
+        .await?;
+    feed.poll().await?;
+    check!(
+        "defense/guns",
+        missed.trim() == "volley 1",
+        "one walk to the gun failed, and the volley goes on: {missed} {:?}",
+        feed.of("job_done").last().map(|e| e["data"].to_string())
+    );
+    feed.until(server, "the way back opens", 300.0, |f| {
+        f.count("job_done") + f.count("job_failed") > ended
+    })
+    .await?;
+    let m = server
+        .lua("game.speed=1 local n=0 for _,x in ipairs(storage.nest) do if x.valid then n=n+1 end end rcon.print(n)")
+        .await?;
+    println!("guns| the way back closed for a while: {missed} then {m} nests left");
+    check!(
+        "defense/guns",
+        m.trim() == "0",
+        "the gun is fed again and the group falls: {m} left, {:?}",
+        feed.of("job_done").last().map(|e| e["data"].to_string())
+    );
+    server.lua("storage.gun.destroy() rcon.print(1)").await?;
     // The body vanishes while the guns are aimed (a script takes it, no death): they go back to firing by themselves.
     server
         .lua("local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end storage.gun=s.create_entity{name='artillery-turret',position={-40.5,-40.5},force='player'} storage.gun.insert{name='artillery-shell',count=10} s.create_entity{name='biter-spawner',position={300,0},force='enemy'} rcon.print(1)")

@@ -164,13 +164,22 @@ local function turret_on_hand(total)
 end
 -- Spots round `target` from the outer range inwards, the base's side first. Each must take the turret and be safe (danger.assess).
 local SPOT_STEP, ANGLE_STEP, ASSESS_MAX, BASE_SEARCH = 10, 20, 12, 24
--- How many units the nests of `targets` can send at the gun that shells them: each spawner's own count.
+-- How many units the nests of `targets` can send at the gun that shells them: each spawner's own count;
+-- and the kind most of them send now (nil: no spawner among them), which the defenses are sized against however far off the nests stand.
 local function units_sendable(targets)
-  local n = 0
+  local n, by, kind = 0, {}, nil
   for _, t in ipairs(targets) do
-    if t.entity.type == "unit-spawner" then n = n + (t.entity.prototype.max_count_of_owned_units or 7) end
+    if t.entity.type == "unit-spawner" then
+      local proto = t.entity.prototype
+      local count = proto.max_count_of_owned_units or 7
+      n = n + count
+      by[proto.name] = (by[proto.name] or 0) + count
+      if not kind or by[proto.name] > by[kind] then kind = proto.name end
+    end
   end
-  return n
+  local surface = kind and targets[1].entity.surface
+  local unit = kind and enemies_of.spawned(prototypes.entity[kind], game.forces.enemy.get_evolution_factor(surface))
+  return n, unit and unit.name or nil
 end
 -- A free, safe spot between the base and the target (the enemies' side), clear of everything of ours, within `reach` of the target and
 -- not closer than 60 tiles to it: tried at growing distances from the base and a little to either side.
@@ -287,18 +296,18 @@ end
 -- The order to fire at the whole group `targets` round `target` with the gun at `at` and the others that reach it:
 -- the one shape every way of firing makes, run by M.start_volley. Refuses when the gun can't be held.
 local function fire_order(rec, target, args, targets, at, item, total)
-  local units = units_sendable(targets)
-  return {x = target.x, y = target.y, volley = true, item = item, at = util.pos(at), units = units, force = args.force,
+  local units, unit = units_sendable(targets)
+  return {x = target.x, y = target.y, volley = true, item = item, at = util.pos(at), units = units, unit = unit, force = args.force,
     hold = hold_check(rec, at, target, args, total, units)}
 end
 local function hold_text(hold)
   return "turrets go up round the gun first (sized by the " .. hold.units .. " units the nests can send), then it fires, and I stay to hold it"
 end
 -- What the nests round `target` can send is remembered: a fortification is sized by it, this one and later ones (defense_expect).
-local function remember_shelled(rec, target, units)
+local function remember_shelled(rec, target, units, unit)
   if units <= 0 then return end
   rec.defense = rec.defense or {}
-  rec.defense.shelled = {x = target.x, y = target.y, tick = game.tick, units = units}
+  rec.defense.shelled = {x = target.x, y = target.y, tick = game.tick, units = units, unit = unit}
 end
 -- `fortify` with `artillery` true (a fortified artillery at the place the owner names): one trip with a gun and shells, the gun goes up at the
 -- place itself and is loaded, and then the turrets and walls close round it (on_defense_finished starts `args` as the fortify it is). One that
@@ -339,7 +348,7 @@ function M.fortified_gun(rec, args)
     local d = util.distance(t, at)
     if not nearest or d < nearest.d then nearest = {x = t.x, y = t.y, d = d} end
   end
-  round.sendable = nearest and units_sendable(volley.group_of(e, nearest)) or nil
+  if nearest then round.sendable, round.sendable_unit = units_sendable(volley.group_of(e, nearest)) end
   if #steps == 0 then return M.fortify_tool(rec, round) end
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty", describe = "setting up a fortified artillery at " .. serpent.line(util.pos(at))})
   rec.job.then_fortify = round
@@ -367,7 +376,7 @@ local function plan_emplacement(rec, target, args)
     for _, t in ipairs(targets) do if util.distance(t, target) <= SPOT_NEAR then spot[#spot + 1] = t end end
     targets = spot
   end
-  local at, auto, manual, _, at_base = emplacement(rec, target, proto, units_sendable(targets))
+  local at, auto, manual, _, at_base = emplacement(rec, target, proto, (units_sendable(targets)))
   if not at then
     util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. ", and no free, safe spot lies within the manual range (" .. math.floor(manual) ..
       " tiles, automatic " .. math.floor(auto) .. ") of it, outside the reach of the worms and nests there. Clear them another way or aim elsewhere")
@@ -440,7 +449,7 @@ function M.start_volley(rec, fire, job)
   end
   local at = fire.at or guns[1].position
   if fire.shelled_before == nil then fire.shelled_before = rec.defense and rec.defense.shelled or false end
-  remember_shelled(rec, fire, fire.units or 0)
+  remember_shelled(rec, fire, fire.units or 0, fire.unit)
   if fire.hold and not fire.hold_started then
     fire.hold_started = true
     local ok, res = pcall(M.fortify, rec, {x = at.x, y = at.y, walls = true})
