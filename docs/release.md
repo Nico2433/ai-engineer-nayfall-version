@@ -6,7 +6,7 @@ Nothing is published without the owner's OK.
 
 ## Before the final tests of every release
 
-The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the final test run starts only when the first four are done, because everything they change has to be tested. Steps 3 and 4 are the `documenter` agent's (its only job, owner 2026-12-20): it is given the changes since the last tag, with what was tried and dropped, and edits documents only; what it writes is read before the final tests.
+The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the final test run starts only when the first four are done, because everything they change has to be tested. Steps 3 and 4 are the `documenter` agent's (its only job, owner 2026-12-20): it runs once per release, because its model costs many tokens: one call with everything that changed since the last tag (what was tried and dropped too), and corrections in that same session, never a new one. It edits documents only; what it writes is read before the final tests.
 
 1. **Clean up what changed since the last tag** (`git diff v<last>..HEAD`): duplicated logic merged into its one owner, dead code and leftovers of tries removed, files split that passed about 800 lines, each helper in the module the codemap gives it, no item, planet or mod name lists, the cost per tick of new code measured.
 2. **Audit it** with someone who didn't write it (bugs, multiplayer determinism, old saves, permissions); what it finds is fixed and looked at again. Anything that comes in after the audit gets the same two steps, however small.
