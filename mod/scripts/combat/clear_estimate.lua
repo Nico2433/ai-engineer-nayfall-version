@@ -14,7 +14,6 @@ local LINK = clear_scan.LINK
 local MARGIN = clear_scan.MARGIN
 local TURRET_CAP = clear_scan.TURRET_CAP
 local alive = clear_scan.alive
-local counts = clear_scan.counts
 local craftable = clear_scan.craftable
 local dash = clear_scan.dash
 local fight = clear_scan.fight
@@ -132,156 +131,8 @@ local function turret_plan(rec, group)
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
     seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
 end
--- What of the gun's ammo kinds the vehicle still has (its trunk, the pack, what is in the slot) and why some can't be used here:
--- {name, n, why}, `why` nil for one that can. A blast that reaches something of ours, or is wider than the distance it would fight
--- from allows, or an enemy that resists it (when the group is known).
-local function held_report(rec, v, gun, slot, group)
-  local e, ap = rec.entity, gun.attack_parameters
-  local cats, out = categories_of(ap), {}
-  for _, a in ipairs(ammo_names()) do
-    if cats[a.category] then
-      local n = defense.held_for(rec, v, a.name) + ((slot and slot.valid_for_read and slot.name == a.name) and slot.count or 0)
-      if n > 0 then
-        local hit, blast, why = arms.blast_hit(e, a.name, v.position, v), threat.blast(a.name), nil
-        if hit then why = "its blast (" .. blast .. " tiles) reaches your " .. hit.name
-        elseif blast > 0 and standoff(ap.range, 0, ap.min_range) < blast + 2 then
-          why = "its blast (" .. blast .. " tiles) is wider than the distance the " .. v.name .. " fights from"
-        elseif group then
-          local stats = threat.shot_stats(e.force, ap, a.name)
-          local seconds, incoming = fight(foes(e, group), a.name, stats.rate, stats.mult, threat.resistances(v.prototype))
-          if not seconds then why = incoming .. " resists it" end
-        end
-        out[#out + 1] = {name = a.name, n = n, why = why}
-      end
-    end
-  end
-  return out
-end
--- `held_report` as a sentence: what is held and which of it can't be used, and why.
-local function held_text(list)
-  local parts = {}
-  for _, h in ipairs(list) do parts[#parts + 1] = h.name .. " x" .. h.n .. (h.why and (" (not usable: " .. h.why .. ")") or "") end
-  return #parts > 0 and table.concat(parts, ", ") or "no ammo for its guns"
-end
--- The rounds the gun can fire at all (its slot, trunk and pack, of every kind that is usable here), as the estimate counts them.
-local function usable_rounds(list)
-  local rounds = 0
-  for _, h in ipairs(list) do
-    if not h.why then rounds = rounds + h.n * math.max(prototypes.item[h.name].magazine_size or 1, 1) end
-  end
-  return rounds
-end
--- The loaded gun of a vehicle that takes the group soonest without wrecking it: {vehicle, range, ammo, gun}, or nil and why not.
--- `fighting`: already in it (a vehicle with the group half dead is not judged for wrecking again, only for what it can still fire).
-local function vehicle_gun(rec, group, v, fighting)
-  local e = rec.entity
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
-  local guns = v.prototype.indexed_guns
-  local best, why = nil, "the " .. v.name .. " has no ammo"
-  for i = 1, inv and guns and #inv or 0 do
-    local gun, slot = guns[i], inv[i]
-    -- (An area gun only when its blast stays clear of the vehicle at the distance it fights from.)
-    local blast = gun and slot.valid_for_read and threat.blast(slot.name) or 0
-    if gun and slot.valid_for_read and (blast == 0 or standoff(gun.attack_parameters.range, 0, gun.attack_parameters.min_range) >= blast + 2) then
-      local ap = gun.attack_parameters
-      local stats = threat.shot_stats(e.force, ap, slot.name)
-      local rate, mult = stats.rate, stats.mult
-      local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
-      if seconds then
-        -- (It works the group from the outside in: only the spawners' units and the worms that cover the worst edge position reach it.)
-        local _, edge = fight(foes(e, clear_edge.worst_edge(group, ap.range, ap.min_range)), slot.name, rate, mult, threat.resistances(v.prototype))
-        incoming = edge or incoming
-      end
-      if not seconds then why = incoming .. " resists " .. slot.name
-      elseif not fighting and incoming * seconds / 2 > v.health * 0.6 then
-        -- (Who loses and why, with the numbers: read as "their rockets wreck it", the model changed the ammo and the vehicle and asked four times.)
-        local units, worms = 0, 0
-        for _, f in ipairs(foes(e, group)) do
-          if f.proto.type == "turret" then worms = worms + f.n elseif f.proto.type ~= "unit-spawner" then units = units + f.n end
-        end
-        why = string.format("the group would wreck the %s with %s: the %d units and %d worms there deal it about %d damage a second, it needs about %d seconds to kill them with %s, so it would take about %d of its %d health (refused above 60%%). " ..
-          "It is the group's damage against the %s, not %s: another ammo changes it only if it kills much faster, another vehicle only if it is tougher. What works: artillery in range, turrets (clear without vehicle), or much more gear",
-          v.name, slot.name, units, worms, math.floor(incoming), math.floor(seconds), slot.name, math.floor(incoming * seconds / 2), math.floor(v.health), v.name, slot.name)
-      elseif seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot)) then
-        why = "not enough " .. slot.name .. " for the " .. v.name .. " (" .. held_text(held_report(rec, v, gun, slot, group)) .. ")"
-      elseif not best or seconds < best.seconds then
-        best = {vehicle = v, range = ap.range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
-          loss = incoming * seconds / 2 / v.health}
-      end
-    elseif gun and slot.valid_for_read then
-      why = slot.name .. "'s blast (" .. blast .. " tiles) is wider than the distance the " .. v.name .. " fights from"
-    end
-  end
-  -- (Nothing loaded to judge: what it does hold, and why that can't go in.)
-  if not best and why == "the " .. v.name .. " has no ammo" and guns and guns[1] then
-    local held = held_report(rec, v, guns[1], inv and inv[1], group)
-    if #held > 0 then why = "the " .. v.name .. " has no ammo it can use: " .. held_text(held) end
-  end
-  return best, why
-end
--- A vehicle mid-fight whose gun ran dry: its guns filled again from the trunk and pack against the enemies there (the best safe kind
--- of everything held), then the plan moved to the gun that can go on, with that ammo's range, blast and distance. True when one can;
--- else false and what is still held and why it isn't usable.
-local function retarget(rec, job, v)
-  local e, plan = rec.entity, job.plan
-  defense.fill_vehicle(rec, v, function() return threat.enemies(e.surface, e.force, job.center or v.position, 60) end)
-  local best = vehicle_gun(rec, alive(job.group), v, true)
-  if best then
-    plan.gun, plan.range, plan.ammo, plan.min, plan.blast = best.gun, best.range, best.ammo, best.min, best.blast
-    return true
-  end
-  local guns, inv = v.prototype.indexed_guns, v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
-  local gun = guns and guns[plan.gun]
-  return false, gun and held_text(held_report(rec, v, gun, inv and inv[plan.gun], alive(job.group))) or "nothing"
-end
--- The vehicle of ours (cars, tanks, spidertrons) that takes the group losing the least of its health (its guns against their
--- resistances, their damage against its own), or nil and why not.
--- `only`: the vehicle the owner named (its name, or what it called one of its own): no other is considered.
-local function vehicle_plan(rec, group, only)
-  local e = rec.entity
-  -- (A vehicle the owner named is found wherever it stands on the surface; else the ones within 80 tiles.)
-  local list = e.surface.find_entities_filtered{position = (not only) and e.position or nil, radius = (not only) and 80 or nil, force = e.force, type = {"car", "spider-vehicle"}}
-  if only then
-    local keep = {}
-    for _, v in ipairs(list) do if vehicle.is_named(rec, v, only) then keep[#keep + 1] = v end end
-    list = keep
-  end
-  table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
-  local why, best, others = "no car, tank or spidertron of yours is near", nil, {}
-  -- (One that is only an item - in the pack or a chest I may take from - is named, with how to put it down.)
-  local items = defense.kit and defense.kit.vehicle_items_at_hand and defense.kit.vehicle_items_at_hand(rec) or {}
-  if #items > 0 then why = why .. "; but " .. table.concat(items, "; ") end
-  local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
-  for _, v in ipairs(list) do
-    local driver = v.get_driver()
-    if not driver or driver == e then
-      local fuel = v.get_fuel_inventory()
-      local fuelled = not fuel or not fuel.is_empty()
-      for _, stack in ipairs(e.get_main_inventory().get_contents()) do
-        fuelled = fuelled or (fuel ~= nil and prototypes.item[stack.name].fuel_value > 0 and fuel.can_insert{name = stack.name})
-      end
-      if not fuelled then why = "the " .. v.name .. " has no fuel"
-      else
-        -- (Its guns are fed from the pack: where `arm` loaded every magazine of a kind, half comes out of its own gun.)
-        local main, own = e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo)
-        for i = 1, #own do
-          if own[i].valid_for_read and own[i].count > 1 and main.get_item_count(own[i].name) == 0 then
-            util.move_stack(own[i], main, math.floor(own[i].count / 2)) -- (a part-used magazine, spoilage and quality go with it)
-          end
-        end
-        defense.fill_vehicle(rec, v, enemies)
-        local plan, no = vehicle_gun(rec, group, v)
-        if not plan then why = no
-        else
-          others[#others + 1] = v.name .. " " .. string.format("%.1f s, %.1f%% of its health lost", plan.seconds, plan.loss * 100)
-          if not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds) then best = plan end
-        end
-      end
-    end
-  end
-  if best and #others > 1 then best.why = best.vehicle.name .. " chosen (" .. table.concat(others, "; ") .. ")" end
-  return best, why
-end
+local clear_vehicle = require("scripts.combat.clear_vehicle")
+local retarget, vehicle_plan = clear_vehicle.retarget, clear_vehicle.vehicle_plan
 -- On foot (what it wears, carries and can eat against what the group does to it), judged by the estimate and not by a rule on the
 -- worms' size: one target at a time from the group's edge (the nearest to where it stands, then the nearest to that one: along the
 -- edge), each shot from `range - 3` outside it, only the worms whose reach covers that spot hurting it meanwhile, plus the closing
@@ -290,7 +141,8 @@ end
 -- `explicit`: the owner asked for it on foot - then it goes unless the estimate is hopeless (more than it can take), else only when
 -- the damage stays under 60% of what it can take. `tune.foot_fudge` (2.5): measured fights (defense vehammo foot-*) against the prediction - lone medium and big worms cost
 -- 2.0-2.3 times the ideal-shooting figure, every other set-up less.
-local TUNE = {foot_fudge = 2.5} -- (the test sets 1.0 to measure the model alone; `vehammo` foot-*)
+local TUNE = clear_vehicle.tune -- (one table with the vehicle plan's: wreck_limit)
+TUNE.foot_fudge = 2.5 -- (the test sets 1.0 to measure the model alone; `vehammo` foot-*)
 local function foot_plan(rec, group, explicit)
   local e = rec.entity
   local list = alive(group)

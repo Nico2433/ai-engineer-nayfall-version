@@ -199,8 +199,9 @@ local function value_vs(e, g, ammo, proto)
   local resist = threat.resistances(proto)
   return math.min(threat.per_shot(info, resist, st.mult), proto.get_max_health()) * st.rate + threat.over_time(info, resist, st.mult)
 end
--- The three roles over the guns it has or could make (with `has(item)`: over what can be fetched): {short, long, area}, each a
--- gun_info or nil.
+-- The keys of what `roles` chooses, in the order the slots and the fetch take them.
+M.ROLE_KEYS = {"general", "area", "priority", "backup", "spare"}
+-- The roles over the guns it has or could make (with `has(item)`: over what can be fetched): a gun_info or nil for each of M.ROLE_KEYS.
 local function roles(e, has, count)
   local names = {}
   local seen = {}
@@ -219,7 +220,8 @@ local function roles(e, has, count)
   --   area     - the gun whose shot hits an area (explosive rockets, flame, chain lightning) for a dense group;
   --   priority - the gun that kills the big enemy of the place armed for (damage a shot after its resistances, against its health): the
   --              gun with the longest reach and the heaviest shot when no such enemy is known (a sniper rifle, a railgun).
-  -- A third slot nobody needs stays empty, or holds a close-range backup that is clearly stronger up close than the general gun.
+  --   backup   - a gun that out-reaches the general one, else one clearly stronger up close;
+  --   spare    - a slot still empty: the best other gun at hand, of another kind.
   local plains, area = {}, nil
   for _, g in ipairs(names) do
     local info = gun_info(e, g, has, count)
@@ -303,20 +305,44 @@ local function roles(e, has, count)
   end
   for _, p in ipairs(plains) do
     if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and p ~= backup then
-      if not backup and is_close(p) then backup = p
-      else notes[#notes + 1] = p.name .. " left out: " .. general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")" end
+      if not backup and is_close(p) then backup = p end
+    end
+  end
+  -- A slot still empty takes the best other gun at hand with enough ammo, of another kind than the ones chosen (no ammo in common): a player
+  -- doesn't leave a slot empty with a loaded gun in the chest. Never one that would have to be made for it.
+  local chosen, kinds, filled = {}, {}, 0
+  for _, p in ipairs({general or false, area or false, priority or false, backup or false}) do
+    if p and not chosen[p.name] then
+      chosen[p.name], filled = true, filled + 1
+      for c in pairs(arms.categories(prototypes.item[p.name].attack_parameters)) do kinds[c] = true end
+    end
+  end
+  local spare
+  if filled < #guns then
+    for _, p in ipairs(plains) do
+      local at_hand = not chosen[p.name] and p.enough and (has and has(p.name) or e.get_item_count(p.name) > 0)
+      if at_hand then
+        for c in pairs(arms.categories(prototypes.item[p.name].attack_parameters)) do at_hand = at_hand and not kinds[c] end
+      end
+      if at_hand and (not spare or coverage(p) > coverage(spare)) then spare = p end
+    end
+  end
+  for _, p in ipairs(plains) do
+    if not chosen[p.name] and p ~= spare then
+      notes[#notes + 1] = p.name .. " left out: " .. general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")"
     end
   end
   -- Every gun weighed and what it came to (the arm says it: why a gun in a chest wasn't taken is read from here, not guessed).
   local considered = {}
   local function weighed(p, why) considered[#considered + 1] = {gun = p.name, ammo = p.ammo, dps = math.floor(p.dps + 0.5), range = p.range, enough = p.enough, kept = why} end
   for _, p in ipairs(plains) do
-    local why = (p == general and "general") or (priority and p.name == priority.name and "priority") or (backup and p.name == backup.name and "backup") or "left out"
+    local why = (p == general and "general") or (priority and p.name == priority.name and "priority") or (backup and p.name == backup.name and "backup")
+      or (p == spare and "spare") or "left out"
     weighed(p, why)
   end
   if area then weighed(area, "area") end
   table.sort(considered, function(a, b) if a.dps ~= b.dps then return a.dps > b.dps end return a.gun < b.gun end)
-  return {general = general, area = area, priority = priority, backup = backup, notes = notes, considered = considered,
+  return {general = general, area = area, priority = priority, backup = backup, spare = spare, notes = notes, considered = considered,
     short = general, long = priority or general}
 end
 -- One line for arm's reasoning: the toughest enemy where it is arming for and the gun in hand that hurts it most.
@@ -573,7 +599,8 @@ local function fill_guns(rec, e, t)
   local want = {}
   local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
   -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)
-  for _, info in ipairs({r.general or false, r.area or false, r.priority or false, r.backup or false}) do
+  for _, key in ipairs(M.ROLE_KEYS) do
+    local info = r[key]
     local recipe = info and e.force.recipes[info.ammo]
     if info and (e.get_item_count(info.ammo) > 0 or (recipe and recipe.enabled and e.get_craftable_count(info.ammo) > 0)) then add(info) end
   end

@@ -85,7 +85,8 @@ function M.fetch_plan(rec, more)
   -- (The guns' ammo first: it gets the room in the pack before the grid's equipment and the supplies do.)
   -- A gun of each role and its ammo.
   local r = roles(e, has, function(n) return e.get_item_count(n) + stock(n) end)
-  for _, info in ipairs({r.general or false, r.area or false, r.priority or false, r.backup or false}) do
+  for _, key in ipairs(M.ROLE_KEYS) do
+    local info = r[key]
     if info then
       if e.get_item_count(info.name) == 0 then need(info.name, 1) end
       need(info.ammo, 2 * prototypes.item[info.ammo].stack_size - e.get_item_count(info.ammo))
@@ -202,14 +203,40 @@ function M.fetch_plan(rec, more)
       end
     end
     local okg, guns = pcall(function() return vehicle.prototype.indexed_guns end)
+    -- Per ammo, summed over the guns (each gun is filled with its own 20): the direct kind for each gun, and where a gun fires both an area and
+    -- a direct kind (by the prototypes) the area kind as well, sized by the group when there is one (the trunk holds the reserve).
+    local vwant, vsized = {}, nil
+    local function held_v(n) return e.get_item_count(n) + stock(n) end
+    local ng = 0
+    for _, g in ipairs(okg and guns or {}) do ng = ng + 1 end
     for _, gun in ipairs(okg and guns or {}) do
-      -- (Ammo with no blast only: what an area one may do near the vehicle is fill_vehicle's to judge, from what is held.)
-      local ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(gun.attack_parameters),
+      local cats = arms.categories(gun.attack_parameters)
+      -- (Ammo with no blast first: what an area one may do near the vehicle is fill_vehicle's and tune_vehicle_ammo's to judge, from what is held.)
+      local ammo = arms.pick{holder = {get_item_count = held_v}, cats = cats,
         force = e.force, enemies = {}, e = e, at = vehicle.position, ignore = vehicle, filter = function(n) return threat.blast(n) == 0 end}
-      -- (What its trunk holds counts as held: the guns are fed from it first.)
-      local have = defense.held_for and defense.held_for(rec, vehicle, ammo) or e.get_item_count(ammo)
-      if ammo and have < 20 then need(ammo, 20 - have) end
+      if ammo then
+        vwant[ammo] = (vwant[ammo] or 0) + 20
+        local area = arms.pick{holder = {get_item_count = held_v}, cats = cats, force = e.force, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e,
+          filter = function(n) return threat.blast(n) > 0 and not threat.too_big(n) end}
+        if area then
+          local okz, items = false, nil
+          if sizer then okz, items = pcall(sizer.gun, gun.name, area) end
+          local per_gun = math.max(40, okz and items and math.min(math.ceil(items / math.max(ng, 1)), 400) or 0)
+          vwant[area] = (vwant[area] or 0) + per_gun
+          vsized = vsized or {}
+          vsized[#vsized + 1] = area .. " x" .. per_gun .. " and " .. ammo .. " x20 for the " .. gun.name .. ": area ammo for the dense group, plain as the reserve for what comes close"
+        end
+      end
     end
+    local vnames_ammo = {}
+    for name in pairs(vwant) do vnames_ammo[#vnames_ammo + 1] = name end
+    table.sort(vnames_ammo)
+    -- (What its trunk holds counts as held: the guns are fed from it first.)
+    for _, name in ipairs(vnames_ammo) do
+      local have = defense.held_for and defense.held_for(rec, vehicle, name) or e.get_item_count(name)
+      if have < vwant[name] then need(name, vwant[name] - have) end
+    end
+    if vsized then for _, line in ipairs(vsized) do sized[#sized + 1] = line end end
     vehicle_info = {entity = vehicle, x = vehicle.position.x, y = vehicle.position.y, name = vehicle.name,
       grid = #vnames > 0 and vnames or nil}
   end

@@ -50,6 +50,7 @@ local function report(job, stopped)
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     by_script = (job.placed > 0 or job.recovered > 0) and "turrets put down and picked up at once by script (no build or mining time)" or nil,
     ammo_used = job.ammo_used, reloaded = job.reloaded, reload_gave_up = job.reload_gave_up, reload_why = job.reload_why, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
+    ammo_swaps = job.ammo_swaps, ammo_swapped_because = job.ammo_notes,
     stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
     left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them, or a new clear takes them back; their ammo is theirs") or nil,

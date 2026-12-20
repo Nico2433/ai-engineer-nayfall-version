@@ -77,6 +77,17 @@ function stages.drive(rec, job)
   end
   if jobs.kinds.drive.tick(rec, job.current) then job.current = nil end
 end
+-- Swaps the vehicle's guns between area and direct ammo for the situation; the plan follows the ammo of the gun it fires, and what was done is kept for the result.
+local function tune_ammo(rec, job, v, plan, center)
+  local r = defense.tune_vehicle_ammo(rec, v, center)
+  if not (r and r.swapped > 0) then return end
+  job.ammo_swaps = (job.ammo_swaps or 0) + r.swapped
+  job.ammo_notes = job.ammo_notes or {}
+  for _, n in ipairs(r.notes) do if #job.ammo_notes < 6 then job.ammo_notes[#job.ammo_notes + 1] = n end end
+  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local slot = plan.gun and inv and inv[plan.gun]
+  if slot and slot.valid_for_read then plan.ammo, plan.blast = slot.name, (threat.blast(slot.name)) end
+end
 local function circle(plan, target)
   return standoff(plan.range, target and worm_range(target) or 0, plan.min)
 end
@@ -141,16 +152,14 @@ function stages.combat(rec, job)
   vehicle.orbit(rec, m, v, job.center or e.position, circle(plan, engaged), v.type ~= "spider-vehicle" and game.tick < (m.pressed_until or 0))
   -- (Never its own blast on itself: nothing explosive at what is right by it, a spidertron's own aim off with it.)
   local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
-  if v.type == "spider-vehicle" and (plan.blast or 0) > 0 and game.tick % 15 == 0 then
-    local near = false
-    for _, u in ipairs(defense.hostile_near(e, plan.blast + 3)) do near = near or u.valid end
-    pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = not near, auto_target_without_gunner = not near} end)
-  end
+  -- (Area or direct ammo by the situation, and a spidertron's own aim off only while area ammo is loaded and something is close: defense.tune_vehicle_ammo.)
+  if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, engaged and engaged.position or nil) end
   if close then e.shooting_state = {state = defines.shooting.not_shooting} else shoot(e, shot, v.position, plan.range) end
 end
 function stages.leave(rec, job)
   local e, v, plan = rec.entity, job.plan.vehicle, job.plan
   if not (v.valid and e.vehicle == v) then return finish(job, job.leave_why or "the vehicle is gone", rec) end
+  if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, nil) end
   local center = job.center or e.position
   local shot = aim(e, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
@@ -568,6 +577,11 @@ function M.tool(rec, args)
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
     vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice,
     spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}
+  -- (Area ammo wished for and not held: said here, with how much more it would do against what is there.)
+  if plan.vehicle and plan.vehicle.valid then
+    local gap = defense.area_gap(rec, plan.vehicle, threat.enemies(e.surface, e.force, found[1][1].position, 40))
+    if gap then started.area_ammo = gap end
+  end
   started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand", siege = "a fortified position outside every reach; I snipe with my long gun",
     atomic = "I fire an atomic rocket from the launcher's reach and run from the blast",
     artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..

@@ -140,7 +140,8 @@ Files sit in folders under `mod/scripts/` and are required as `scripts.<folder>.
 | `combat/clear_shared.lua` | The table `combat/clear.lua` returns; its parts add their functions to it (so `M.x` calls and hook fields like `defense.kit` stay on the one table). |
 | `combat/clear_scan.lua` | Part of `clear`: groups, forces, the summary (`defense.nests`). |
 | `combat/clear_edge.lua` | Part of `clear`: how a vehicle works a group from the outside in: `standoff`, `post` (the spot on the outer side of the group for a spidertron), `zones` (what a car or tank steers clear of), `worst_edge` (the worms that reach the worst edge position, for the estimate). |
-| `combat/clear_estimate.lua` | Part of `clear`: fight and turret estimates, the turret/vehicle/foot/siege/atomic plans, route threat. |
+| `combat/clear_estimate.lua` | Part of `clear`: fight and turret estimates, the turret/foot/siege/atomic plans, route threat. |
+| `combat/clear_vehicle.lua` | Part of `clear`: what a vehicle's guns hold and may fire, the gun that takes a group soonest, the vehicle plan, `retarget`. |
 | `combat/clear_walk.lua` | Part of `clear`: finishing, walking under threat (`detour_via`), placing and moving turrets, the `stages` table. |
 | `combat/clear_stages.lua` | Part of `clear`: stages pick to fight. |
 | `combat/clear_siege.lua` | Part of `clear`: the siege and atomic stages. |

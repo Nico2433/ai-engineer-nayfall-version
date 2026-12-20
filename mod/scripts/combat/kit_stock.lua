@@ -112,7 +112,7 @@ function M.surplus(rec)
     local slots = e.get_inventory(defines.inventory.character_ammo)
     for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
     local r = roles(e)
-    for _, key in ipairs({"general", "area", "priority", "backup"}) do
+    for _, key in ipairs(M.ROLE_KEYS) do
       if r[key] and r[key].ammo then keep_ammo[r[key].ammo] = true end
     end
     for _, s in ipairs(main.get_contents()) do
@@ -439,7 +439,7 @@ function M.hoard(rec)
   local keep = {}
   local function keep_add(name, n) if name and n > 0 then keep[name] = (keep[name] or 0) + n end end
   local r = roles(e)
-  for _, key in ipairs({"general", "area", "priority", "backup"}) do
+  for _, key in ipairs(M.ROLE_KEYS) do
     if r[key] and r[key].ammo then keep_add(r[key].ammo, 2 * prototypes.item[r[key].ammo].stack_size) end
   end
   local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)

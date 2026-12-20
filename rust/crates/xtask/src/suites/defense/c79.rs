@@ -135,6 +135,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-taken") {
         c79_taken(server, &mut feed).await?;
     }
+    if sub("c79-tune") {
+        c79_tune(server).await?;
+    }
     if sub("c79-pickup") {
         c79_pickup(server, &mut feed).await?;
     }
@@ -1436,8 +1439,12 @@ async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
     let slots = after["slots"].to_string();
     check!(
         "defense/c79-guns",
-        slots.contains("submachine-gun") && !slots.contains("tank-cannon") && slots.matches("pistol").count() <= 1,
-        "the submachine gun is carried and the cannon and the second pistol are gone from the slots: {after}"
+        slots.contains("rocket-launcher")
+            && slots.contains("combat-shotgun")
+            && slots.contains("submachine-gun")
+            && !slots.contains("tank-cannon")
+            && !slots.contains("pistol"),
+        "the launcher and the combat shotgun in their roles, the submachine gun in the slot left (the owner asked why it stayed in the chest), no cannon and no pistol: {after}"
     );
     let result = feed
         .of("job_done")
@@ -1458,9 +1465,9 @@ async fn c79_pickup(server: &Server, feed: &mut Feed) -> R<()> {
     tidy(server).await?;
     server
         .mod_lua(&format!(
-            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.teleport({{0,0}}) \\
-             local a=s.create_entity{{name='steel-chest',position={{-4.5,4.5}},force='player'}} a.insert{{name='tank',count=1}} \\
-             local b=s.create_entity{{name='steel-chest',position={{-3.5,4.5}},force='player'}} b.insert{{name='spidertron',count=1}} \\
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.teleport({{0,0}}) \
+             local a=s.create_entity{{name='steel-chest',position={{-4.5,4.5}},force='player'}} a.insert{{name='tank',count=1}} \
+             local b=s.create_entity{{name='steel-chest',position={{-3.5,4.5}},force='player'}} b.insert{{name='spidertron',count=1}} \
              mod('memory').designate(r, a, 'kit') rcon.print(1)"
         ))
         .await?;
@@ -1471,12 +1478,85 @@ async fn c79_pickup(server: &Server, feed: &mut Feed) -> R<()> {
         text.contains("use take") && text.contains("force true"),
         "pick_up on the owner's chest is refused with take and force as the way out: {text}"
     );
-    let take = tool(feed, "take", json!({"x": -4.5, "y": 4.5, "item": "spidertron", "count": 1})).await;
-    let text = format!("{take:?}");
+    let failed = feed.count("job_failed");
+    tool(
+        feed,
+        "take",
+        json!({"x": -4.5, "y": 4.5, "item": "spidertron", "count": 1}),
+    )
+    .await
+    .ok();
+    feed.until(server, "the take", 60.0, |f| f.count("job_failed") > failed)
+        .await?;
+    let text = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"].to_string())
+        .unwrap_or_default();
     check!(
         "defense/c79-pickup",
         text.contains("(-3.5,4.5)") && text.contains("holds 1"),
         "a take of what the chest lacks names the chest that holds it: {text}"
+    );
+    Ok(())
+}
+
+/// 0.2.80, the spidertron's ammo by the situation (`defense.tune_vehicle_ammo`): the trunk holds both rockets that blast and plain ones. Far from
+/// everything with a dense group in the blast: area ammo in all but the one launcher kept plain; enemies coming within the blast + margin of the
+/// vehicle: all plain; a building of ours within it: all plain; only plain rockets held: nothing swaps and the gap is said in one line.
+async fn c79_tune(server: &Server) -> R<()> {
+    tidy(server).await?;
+    let lua = format!(
+        "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.teleport({{0,0}}) e.clear_items_inside() \
+         local D=mod('defense') local out={{}} local made={{}} \
+         local function kill() for _,x in ipairs(made) do if x.valid then x.destroy() end end made={{}} end \
+         local function mk(n,p,f) local x=s.create_entity{{name=n,position=p,force=f or 'player'}} made[#made+1]=x return x end \
+         local function slots(v) local inv=v.get_inventory(defines.inventory.spider_ammo) local t={{}} for i=1,#inv do t[i]=inv[i].valid_for_read and inv[i].name or '-' end return t end \
+         local function fresh(area) kill() local v=mk('spidertron',{{60,60}}) local t=v.get_inventory(defines.inventory.spider_trunk) \
+           t.insert{{name='rocket',count=200}} if area then t.insert{{name='explosive-rocket',count=200}} end \
+           local inv=v.get_inventory(defines.inventory.spider_ammo) for i=1,#inv do inv[i].set_stack{{name='rocket',count=20}} end return v end \
+         local function group(at) for i=1,6 do mk('small-biter',{{at[1]+(i%3)*0.6,at[2]+math.floor(i/3)*0.6}},'enemy') end end \
+         local v=fresh(true) group({{60,90}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.dense_far=slots(v) \
+         v=fresh(true) group({{60,90}}) mk('small-biter',{{62,61}},'enemy') D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.enemy_close=slots(v) \
+         v=fresh(true) group({{60,90}}) mk('wooden-chest',{{63,60}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.own_in_blast=slots(v) \
+         v=fresh(false) group({{60,90}}) local res=D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.plain_only=slots(v) out.swapped=res and res.swapped out.gap=D.area_gap(r,v,nil) \
+         kill() rcon.print(helpers.table_to_json(out))"
+    );
+    let out = modj(server, &lua).await?;
+    println!("c79 tune: {out}");
+    let plain = |v: &Value| {
+        v.as_array()
+            .map(|a| a.iter().filter(|x| *x == "rocket").count())
+            .unwrap_or(0)
+    };
+    let area = |v: &Value| {
+        v.as_array()
+            .map(|a| a.iter().filter(|x| *x == "explosive-rocket").count())
+            .unwrap_or(0)
+    };
+    check!(
+        "defense/c79-tune",
+        area(&out["dense_far"]) == 3 && plain(&out["dense_far"]) == 1,
+        "far from everything, a dense group in the blast: area rockets in three of the four launchers, one kept plain: {out}"
+    );
+    check!(
+        "defense/c79-tune",
+        area(&out["enemy_close"]) == 0,
+        "an enemy within the blast + margin of the vehicle: every launcher plain: {out}"
+    );
+    check!(
+        "defense/c79-tune",
+        area(&out["own_in_blast"]) == 0,
+        "a building of ours within the blast + margin: every launcher plain: {out}"
+    );
+    check!(
+        "defense/c79-tune",
+        out["swapped"] == 0
+            && area(&out["plain_only"]) == 0
+            && out["gap"]
+                .as_str()
+                .is_some_and(|g| g.contains("in your chests") && g.contains("I use rocket")),
+        "only plain rockets held: nothing swaps and the gap is said in one line: {out}"
     );
     Ok(())
 }

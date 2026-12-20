@@ -208,9 +208,12 @@ local function chests_at(surface, force, pos)
     if da ~= db then return da < db end
     return (a.unit_number or 0) < (b.unit_number or 0)
   end)
-  local out = {}
+  -- (Chests touching each other each bring the whole group: every chest once.)
+  local out, seen = {}, {}
   for _, c in ipairs(near) do
-    for _, g in ipairs(M.chest_group(c)) do out[#out + 1] = g end
+    for _, g in ipairs(M.chest_group(c)) do
+      if g.unit_number and not seen[g.unit_number] then seen[g.unit_number] = true out[#out + 1] = g end
+    end
   end
   return out
 end

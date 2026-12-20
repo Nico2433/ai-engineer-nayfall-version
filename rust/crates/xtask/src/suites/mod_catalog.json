@@ -485,8 +485,8 @@
   },
   {
     "name": "pick_up",
-    "short_description": "Mine a building or removable entity at a position into the inventory.",
-    "description": "Mine a building or other removable entity at a position back into the inventory. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "short_description": "Mine a building or removable entity at a position into the inventory. A chest of your owner's, or one with things in it, is refused: use take for its items (force true to mine it anyway).",
+    "description": "Mine a building or other removable entity at a position back into the inventory. A chest that is not one you placed yourself and left empty - your owner's, one with items, a kit/storage chest, one they pinged - is refused: to get things out of it use take (item, count); to mine the chest itself anyway, force true. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -499,6 +499,9 @@
           "type": "number",
           "minimum": -1000000,
           "maximum": 1000000
+        },
+        "force": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -754,6 +757,9 @@
                 "maximum": 10000
               },
               "all": {
+                "type": "boolean"
+              },
+              "force": {
                 "type": "boolean"
               }
             },

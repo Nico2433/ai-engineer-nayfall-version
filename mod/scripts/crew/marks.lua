@@ -93,24 +93,32 @@ end
 -- chest rule's radius: `M.chests_at`, which jobs_chests sets - it requires this file), an enemy base (nests and worms near), else its own
 -- buildings, ore, or nil for nothing special. Counts are capped. Once per message and ping.
 local COUNT_CAP = 50
+-- (A chunk charted, or asked to be charted a moment ago - a headless game with nobody connected never finishes the second: the same ground.)
+local function seen(force, surface, x, y)
+  local c = {math.floor(x / 32), math.floor(y / 32)}
+  return force.is_chunk_charted(surface, c) or force.is_chunk_requested_for_charting(surface, c)
+end
 local function capped(n) return n >= COUNT_CAP and (COUNT_CAP .. "+") or tostring(n) end
 local function describe(e, p)
   local surface, force = e.surface, e.force
-  if not force.is_chunk_charted(surface, {math.floor(p.x / 32), math.floor(p.y / 32)}) then return "not charted" end
+  if not seen(force, surface, p.x, p.y) then return "not charted" end
   local pos = {x = p.x, y = p.y}
   local parts = {}
+  local function known(ent) return seen(force, surface, ent.position.x, ent.position.y) end
   local chests = M.chests_at and M.chests_at(surface, force, pos) or {}
   if #chests > 0 then parts[#parts + 1] = #chests .. " of your chests" end
   local nests, worms = 0, 0
+  -- (Only what stands on ground the force has charted: a nest in a chunk it has not seen is not something it knows.)
   for _, t in ipairs(enemies.near(surface, force, pos, enemies.NEST_CLEARANCE, enemies.BASE_TYPES)) do
-    if t.type == "unit-spawner" then nests = nests + 1 else worms = worms + 1 end
+    if not known(t) then -- uncharted: not counted
+    elseif t.type == "unit-spawner" then nests = nests + 1 else worms = worms + 1 end
     if nests + worms >= COUNT_CAP then break end
   end
   if nests + worms > 0 then parts[#parts + 1] = "enemy base, " .. capped(nests) .. " nests, " .. capped(worms) .. " worms" end
   if #parts == 0 then
     local mine = 0
     for _, b in ipairs(surface.find_entities_filtered{position = pos, radius = 12, force = force, limit = COUNT_CAP + 5}) do
-      if b.type ~= "character" and b.type ~= "entity-ghost" then mine = mine + 1 end
+      if b.type ~= "character" and b.type ~= "entity-ghost" and known(b) then mine = mine + 1 end
     end
     if mine > 0 then parts[#parts + 1] = capped(mine) .. " of your buildings"
     elseif surface.count_entities_filtered{position = pos, radius = 12, type = "resource", limit = 1} > 0 then parts[#parts + 1] = "ore" end
