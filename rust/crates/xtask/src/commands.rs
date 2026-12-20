@@ -11,7 +11,7 @@ const fn s(name: &'static str, needs: &'static str) -> Suite {
     Suite { name, needs }
 }
 
-/// The 27 suites at 0.2.44, `game-agent` (the end-to-end section of `game` on its own) and `combat-dump`.
+/// Every suite of `suites::NAMES` (a test keeps the two the same).
 pub const SUITES: &[Suite] = &[
     s(
         "game",
@@ -77,6 +77,8 @@ pub const SUITES: &[Suite] = &[
         "fluid-lines",
         "CASE=a,b, PLANET=nauvis,fulgora, MINUTES, SPEED, WALL, BATCH_LIMIT, FIRST_BUILD, GC_MODE, PLAN_DEBUG, PLAN_REPORT",
     ),
+    s("travel", "Space Age"),
+    s("travel-flight", "Space Age; a ship that really flies"),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(
         "combat-dump",
@@ -109,14 +111,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_listed_suite_runs_and_names_are_unique() {
-        assert_eq!(SUITES.len(), 33);
-        for s in SUITES {
-            assert!(crate::suites::ported(s.name).is_some(), "{}", s.name);
-        }
-        let mut names: Vec<_> = SUITES.iter().map(|s| s.name).collect();
-        names.sort();
-        names.dedup();
-        assert_eq!(names.len(), SUITES.len());
+    fn every_suite_that_runs_is_listed_once_and_every_listed_one_runs() {
+        let mut listed: Vec<_> = SUITES.iter().map(|s| s.name).collect();
+        let mut run = crate::suites::NAMES.to_vec();
+        listed.sort();
+        run.sort();
+        assert_eq!(listed, run);
     }
 }

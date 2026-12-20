@@ -44,51 +44,54 @@ pub mod util;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
 
-/// The runner of a ported suite, if it is ported: one line per suite, `"cli-name" => module`.
-pub fn ported(name: &str) -> Option<SuiteFn> {
-    macro_rules! registry {
-        ($($cli:literal => $module:ident),* $(,)?) => {
+macro_rules! registry {
+    ($($cli:literal => $module:ident),* $(,)?) => {
+        /// The suites' names.
+        pub const NAMES: &[&str] = &[$($cli),*];
+
+        /// The runner of a suite: one line per suite below, `"cli-name" => module`.
+        pub fn ported(name: &str) -> Option<SuiteFn> {
             match name {
                 $($cli => Some(|| Box::pin($module::run())),)*
                 _ => None,
             }
-        };
-    }
-    registry! {
-        "startup" => startup,
-        "cold" => cold,
-        "engineer-ids" => engineer_ids,
-        "game" => game,
-        "game-agent" => game_agent,
-        "corpse" => corpse,
-        "defense" => defense,
-        "lines" => lines,
-        "order" => order,
-        "planets" => planets,
-        "outposts" => outposts,
-        "smelter" => smelter,
-        "grow" => grow,
-        "layout-dir" => layout_dir,
-        "goals" => goals,
-        "pollution" => pollution,
-        "planet-goals" => planet_goals,
-        "lines-race" => lines_race,
-        "bus-turned" => bus_turned,
-        "soak" => soak,
-        "bus" => bus,
-        "combat-dump" => combat_dump,
-        "fluid-lines" => fluid_lines,
-        "autopilot" => autopilot,
-        "migration" => migration,
-        "models" => models,
-        "multi-engineer" => multi_engineer,
-        "roster" => roster,
-        "route" => route,
-        "stash" => stash,
-        "reload" => reload,
-        "memory" => memory,
-        "tasks" => tasks,
-        "travel-flight" => travel_flight,
-        "travel" => travel,
-    }
+        }
+    };
+}
+registry! {
+    "startup" => startup,
+    "cold" => cold,
+    "engineer-ids" => engineer_ids,
+    "game" => game,
+    "game-agent" => game_agent,
+    "corpse" => corpse,
+    "defense" => defense,
+    "lines" => lines,
+    "order" => order,
+    "planets" => planets,
+    "outposts" => outposts,
+    "smelter" => smelter,
+    "grow" => grow,
+    "layout-dir" => layout_dir,
+    "goals" => goals,
+    "pollution" => pollution,
+    "planet-goals" => planet_goals,
+    "lines-race" => lines_race,
+    "bus-turned" => bus_turned,
+    "soak" => soak,
+    "bus" => bus,
+    "combat-dump" => combat_dump,
+    "fluid-lines" => fluid_lines,
+    "autopilot" => autopilot,
+    "migration" => migration,
+    "models" => models,
+    "multi-engineer" => multi_engineer,
+    "roster" => roster,
+    "route" => route,
+    "stash" => stash,
+    "reload" => reload,
+    "memory" => memory,
+    "tasks" => tasks,
+    "travel-flight" => travel_flight,
+    "travel" => travel,
 }
