@@ -19,6 +19,8 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `runner.rs` | Polls the game, decides when to start a turn and builds its input |
 | `agent.rs` | The conversation: requests, tool rounds, history, the text a small model needs to hear again |
 | `compaction.rs` | What a local model is sent of a long conversation |
+| `room.rs` | How much context a local model has left for the conversation, and the warning when it is too little |
+| `rewound.rs` | An older save was loaded: what the model is told |
 | `handoff.rs` | The factual summary of a conversation, without asking a model |
 | `prompt.rs` | The system prompt, from `prompts/` and what the mod says of the planet |
 | `tips.rs` | The planet's Tips and Tricks, fitted into it |

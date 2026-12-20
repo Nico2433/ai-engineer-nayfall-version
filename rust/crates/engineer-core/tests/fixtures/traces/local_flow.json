@@ -6103,7 +6103,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood."
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood."
         },
         {
          "type": "text",
@@ -6888,7 +6888,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood."
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood."
         },
         {
          "type": "text",
@@ -7691,7 +7691,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\n- Your owner: hello [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
         },
         {
          "type": "text",
@@ -8498,7 +8498,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\n- Your owner: hello [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
         },
         {
          "type": "text",
@@ -9323,7 +9323,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\n- Your owner: hello [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
         },
         {
          "type": "text",
@@ -10172,7 +10172,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\n- Your owner: hello [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!"
         },
         {
          "type": "text",
@@ -11039,7 +11039,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\n- Your owner: how are you doing?\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood."
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\n- Your owner: hello [replaced]\n- Your owner: how are you doing? [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood."
         },
         {
          "type": "text",
@@ -11844,7 +11844,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\n- Your owner: how are you doing?\n- Your owner: give me 10 iron plates\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood.\n- Thanks for asking! Doing well.\n- Here are your plates.\n- Okay."
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\n- Your owner: hello [replaced]\n- Your owner: how are you doing? [replaced]\n- Your owner: give me 10 iron plates [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood.\n- Thanks for asking! Doing well.\n- Here are your plates.\n- Okay."
         },
         {
          "type": "text",
@@ -12625,7 +12625,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: handled or dropped; never do one again unless your owner asks again now):\n- Your owner: get coal\n- Your owner: hello\n- Your owner: how are you doing?\n- Your owner: give me 10 iron plates\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood.\n- Thanks for asking! Doing well.\n- Here are your plates.\n- Okay."
+         "text": "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this.\nEarlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):\n- Your owner: get coal [replaced]\n- Your owner: hello [replaced]\n- Your owner: how are you doing? [replaced]\n- Your owner: give me 10 iron plates [replaced]\nWhat you said:\n- I'll mine coal to fuel the drill.\n- Mining.\n- Gave you 6 wood.\n- Done, enjoy.\n- Hello!\n- I've filled the wooden chest with wood.\n- Thanks for asking! Doing well.\n- Here are your plates.\n- Okay."
         },
         {
          "type": "text",

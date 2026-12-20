@@ -10,6 +10,8 @@ pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
 };
 use crate::prompt::*;
+use crate::rewound::Rewound;
+use crate::room;
 use crate::tips::Tip;
 use crate::tools::Catalog;
 use crate::wire;
@@ -886,6 +888,7 @@ pub struct AgentSnapshot {
     done: Vec<Spoken>,
     spoken_from: usize,
     compaction: Compaction,
+    rewound: Rewound,
     messages: Vec<Value>,
 }
 
@@ -901,6 +904,8 @@ struct State {
     spoken_from: usize,
     /// What of a long conversation a local model is sent (compaction.rs); the messages themselves stay whole.
     compaction: Compaction,
+    /// The turns that didn't happen because an older save of the game was loaded after them (rewound.rs).
+    rewound: Rewound,
     hand_over: bool,
     /// The owner said something is now the engineer's, and no memory call has saved it yet.
     yours: bool,
@@ -1015,6 +1020,8 @@ pub struct Agent {
     map_cheats: Cell<bool>,
     /// The log line of the last time the conversation was shortened, until the turn loop takes it.
     shortened: RefCell<Option<String>>,
+    /// The log line for an older save having been noticed, until the turn loop takes it.
+    older_log: RefCell<Option<String>>,
 }
 
 /// A turn that has begun: its input is in the conversation.
@@ -1126,6 +1133,7 @@ impl Agent {
                 done: vec![],
                 spoken_from: 0,
                 compaction: Compaction::default(),
+                rewound: Rewound::default(),
                 hand_over: false,
                 yours: false,
                 one_time: None,
@@ -1149,6 +1157,7 @@ impl Agent {
             no_think: Cell::new(false),
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
+            older_log: RefCell::new(None),
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
@@ -1257,6 +1266,7 @@ impl Agent {
             }
             None => s.spoken_from = s.messages.len(),
         }
+        s.rewound = Rewound::load_from(object, s.messages.len());
         s.compaction = object
             .and_then(|o| o.get("compaction"))
             .map(|c| Compaction::from_value(c, &s.messages))
@@ -1381,6 +1391,7 @@ impl Agent {
             s.done.clear();
             s.spoken_from = 0;
             s.compaction = Compaction::default();
+            s.rewound.clear();
             s.hand_over = false;
             s.one_time = None;
             s.automate = None;
@@ -1488,6 +1499,7 @@ impl Agent {
             done: s.done.clone(),
             spoken_from: s.spoken_from,
             compaction: s.compaction,
+            rewound: s.rewound.clone(),
             messages: s.messages.clone(),
         }
     }
@@ -1508,6 +1520,7 @@ impl Agent {
             s.done = state.done;
             s.spoken_from = state.spoken_from;
             s.compaction = state.compaction;
+            s.rewound = state.rewound;
             s.messages = state.messages;
         }
         if write {
@@ -1532,6 +1545,7 @@ impl Agent {
         s.done.clear();
         s.spoken_from = 0;
         s.compaction = Compaction::default();
+        s.rewound.clear();
         s.format = Some(to);
     }
 
@@ -1605,7 +1619,27 @@ impl Agent {
     /// The synchronous start of a turn (what `run` does before its first await): the turn's records and its input
     /// appended to the conversation. The runner calls it, then notes that the conversation has the input.
     pub fn begin(&self, input: &str, record: TurnRecord) -> Result<TurnStart, String> {
+        self.begin_at(input, record, None)
+    }
+
+    /// `begin`, knowing the game tick the turn begins at. A tick lower than the last turn's means an older save of the game was
+    /// loaded: what the conversation holds from the first turn after that tick didn't happen. The turn's input says so in
+    /// one plain paragraph, the stretch is kept out of what is sent and summarized, and the owner's log says so; the saved
+    /// messages keep everything.
+    pub fn begin_at(
+        &self,
+        input: &str,
+        record: TurnRecord,
+        tick: Option<i64>,
+    ) -> Result<TurnStart, String> {
         let turn_start = self.history_len();
+        let mut text = input.to_string();
+        if let Some(found) =
+            tick.and_then(|now| self.st.borrow_mut().rewound.begin(turn_start, now))
+        {
+            text = format!("{}\n\n{input}", found.paragraph);
+            *self.older_log.borrow_mut() = Some(found.log);
+        }
         {
             let mut s = self.st.borrow_mut();
             for text in &record.spoken {
@@ -1621,11 +1655,16 @@ impl Agent {
                 });
             }
         }
-        self.append(json!({"role": "user", "content": [{"type": "text", "text": input}]}))?;
+        self.append(json!({"role": "user", "content": [{"type": "text", "text": text}]}))?;
         Ok(TurnStart {
             input: input.to_string(),
             turn_start,
         })
+    }
+
+    /// The log line for an older save having been noticed at the turn's start, if one was.
+    pub fn take_older(&self) -> Option<String> {
+        self.older_log.borrow_mut().take()
     }
 
     /// The input of a turn cut off before its first response: the history ends with it, alone (one text block).
@@ -1779,6 +1818,9 @@ impl Agent {
             }
             let started = std::time::Instant::now();
             let request = self.request();
+            if let Some(line) = self.take_older() {
+                hooks.log(&line);
+            }
             if let Some(line) = self.take_shortened() {
                 hooks.log(&line);
             }
@@ -2398,19 +2440,35 @@ impl Agent {
             if repeats >= 3 && news.is_empty() {
                 return Ok(());
             }
-            // A local model's turn is always sent whole: one that has filled most of its context ends here.
+            // A local model's turn is sent whole, except for the looks a newer one replaced: one that has filled most of its
+            // context has those shortened in one batch (what is sent is what is counted), and ends only if that isn't enough.
             if let Some(local) = self.local() {
-                let used: i64 = self.st.borrow().messages[turn_start..]
-                    .iter()
-                    .map(message_tokens)
-                    .sum();
-                if used as f64 > self.local_budget(&local) as f64 * 0.8 {
+                let limit = (self.local_budget(&local) as f64 * 0.8) as i64;
+                let (mut used, batch) = {
+                    let s = self.st.borrow();
+                    compaction::in_turn(&s.messages, s.compaction, turn_start, limit)
+                };
+                if let Some(b) = batch.filter(|b| b.after <= limit) {
+                    self.st.borrow_mut().compaction = b.state;
+                    *self.shortened.borrow_mut() = Some(format!(
+                        "conversation shortened inside the turn: {} -> {} tokens (older looks left out, nothing deleted)",
+                        b.before, b.after
+                    ));
+                    let _ = self.save();
+                    used = b.after;
+                }
+                if used > limit {
                     let text = if self.local_room() < MIN_ROOM {
-                        "My context filled up before I finished: my model has too little context for my instructions. Ask your owner to raise it (see the app's terminal). What should I do next?"
+                        "My context filled up before I finished: my model has too little context for my instructions. Ask your owner to raise it (see the app's terminal). What should I do next?".to_string()
                     } else {
-                        "This took so many steps that my context filled up before I finished, so I stopped. What should I do next?"
+                        format!(
+                            "This took so many steps that my context filled up before I finished, so I stopped.{} What should I do next?",
+                            self.small_room()
+                                .map(|(r, c)| room::hint(r, c))
+                                .unwrap_or_default()
+                        )
                     };
-                    hooks.say(text, false).await;
+                    hooks.say(&text, false).await;
                     return Ok(());
                 }
             }
@@ -2420,12 +2478,13 @@ impl Agent {
     /// The summary of the conversation before this turn, for a CLI session that starts fresh.
     fn cli_summary(&self, turn_start: usize) -> String {
         let s = self.st.borrow();
+        let (messages, spoken, done) = s.rewound.view(&s.messages, &s.spoken, &s.done);
         let mut entries = s.handoff.clone();
         entries.extend(handoff_entries_with(
-            &s.messages[..turn_start.min(s.messages.len())],
-            Some(&s.spoken),
+            &messages[..turn_start.min(messages.len())],
+            Some(&spoken),
             Some(s.spoken_from),
-            &s.done,
+            &done,
             Detail::Full,
         ));
         let from = entries.len().saturating_sub(HANDOFF_ENTRIES);
@@ -2705,10 +2764,12 @@ impl Agent {
         let room = self.local_budget(local);
         let budget = (room - tokens(&self.handoff_summary())).max(MIN_ROOM / 2);
         let cap = compaction::summary_chars(context, room) / 3 + 1;
-        let batch = {
+        // What didn't happen (an older save was loaded after it) is neither sent nor summarized.
+        let (messages, spoken, done) = {
             let s = self.st.borrow();
-            compaction::plan(&s.messages, s.compaction, budget, cap)
+            s.rewound.view(&s.messages, &s.spoken, &s.done)
         };
+        let batch = compaction::plan(&messages, self.st.borrow().compaction, budget, cap);
         if let Some(b) = batch {
             self.st.borrow_mut().compaction = b.state;
             *self.shortened.borrow_mut() = Some(format!(
@@ -2717,24 +2778,21 @@ impl Agent {
             ));
             let _ = self.save();
         }
-        let cut = {
-            let s = self.st.borrow();
-            compaction::cut_of(&s.messages, s.compaction)
-        };
+        let state = self.st.borrow().compaction;
+        let cut = compaction::cut_of(&messages, state);
         let summary = if cut == 0 {
             self.handoff_summary()
         } else {
             let s = self.st.borrow();
             let kept = compaction::Kept {
                 handoff: &s.handoff,
-                spoken: &s.spoken,
+                spoken: &spoken,
                 spoken_from: s.spoken_from,
-                done: &s.done,
+                done: &done,
             };
-            compaction::shortened_summary(&s.messages, cut, &kept, context, room)
+            compaction::shortened_summary(&messages, cut, &kept, context, room)
         };
-        let s = self.st.borrow();
-        Self::with_summary(compaction::window(&s.messages, s.compaction), summary)
+        Self::with_summary(compaction::window(&messages, state), summary)
     }
 
     /// The log line for the conversation having been shortened since the last call, if it was.
@@ -2775,6 +2833,13 @@ impl Agent {
     fn local_budget(&self, local: &LocalModel) -> i64 {
         self.local_room_with(local, &self.world_text())
             .max(MIN_ROOM)
+    }
+
+    /// (room, context) of a local model whose room for the conversation is small (room.rs); None for any other backend.
+    pub fn small_room(&self) -> Option<(i64, i64)> {
+        let context = self.local()?.context.unwrap_or(LOCAL_CONTEXT);
+        let room = self.local_room();
+        room::is_small(room, context).then_some((room.max(0), context))
     }
 
     /// The estimated room for the conversation, which can be tiny or negative with a small context and thinking on.
@@ -2843,6 +2908,7 @@ impl Agent {
         if let Some(c) = s.compaction.to_value() {
             saved.insert("compaction".into(), c);
         }
+        s.rewound.save_into(&mut saved);
         if !s.cli_sessions.is_empty() {
             saved.insert(
                 "cliSessions".into(),

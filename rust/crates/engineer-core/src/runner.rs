@@ -76,6 +76,11 @@ pub trait ProfileSwitcher {
     fn detection_ready(&self) -> bool {
         true
     }
+    /// The saved settings of the model in use changed on disk (Save in Model & keys) and are taken now: the name of the active
+    /// profile after that. None: nothing changed.
+    fn reload(&self) -> Option<String> {
+        None
+    }
 }
 
 /// At most this many models are published per provider, and this many in all.
@@ -1858,12 +1863,13 @@ impl Runner {
         let begun = if resume {
             self.agent.begin_resume()
         } else {
-            self.agent.begin(
+            self.agent.begin_at(
                 &input,
                 TurnRecord {
                     spoken: messages.clone(),
                     done: events.iter().filter_map(|e| e.done.clone()).collect(),
                 },
+                Some(self.inner.borrow().last_tick).filter(|t| *t > 0),
             )
         };
         let start = match begun {
@@ -1944,24 +1950,7 @@ impl Runner {
 
 /// What to tell the owner when a local model's context leaves too little room for the conversation, or None.
 pub fn room_warning(agent: &Agent, settings: &str) -> Option<String> {
-    let local = agent.local()?;
-    let room = agent.local_room();
-    if room >= MIN_ROOM {
-        return None;
-    }
-    let think = local.think == Some(true);
-    Some(format!(
-        "Only about {} tokens of the model's {} are left for the conversation (its reply{}, my instructions and tools take the rest). The engineer will forget things and stop early. Run the model with more context (llama-server -c 32768, or Ollama's context length) and set \"context\" in {settings} to match{}.",
-        room.max(0),
-        local
-            .context
-            .map(|c| c.to_string())
-            .unwrap_or_else(|| "undefined".into()),
-        if think { " and thinking" } else { "" },
-        if think {
-            ", or set \"think\": false"
-        } else {
-            ""
-        }
-    ))
+    let think = agent.local()?.think == Some(true);
+    let (room, context) = agent.small_room()?;
+    Some(crate::room::warning(room, context, think, settings))
 }

@@ -17,6 +17,7 @@ pub mod planets;
 pub mod prune;
 pub mod server;
 pub mod smoke;
+mod smoke_settings;
 pub mod suites;
 pub mod timing;
 pub mod zipread;

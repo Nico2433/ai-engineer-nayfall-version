@@ -14,7 +14,9 @@
 //! When what would be sent passes the high-water mark, one batch moves both (`plan`): everything older is slimmed and the
 //! start is moved to the earliest turn that brings the size down to the low-water mark. Nothing is asked of a model.
 use crate::agent::{REPLY_EXCERPT, blocks_of, is_user, jsre, message_tokens, rx, text_of};
-use crate::handoff::{Detail, HandoffEntry, Spoken, Why, handoff_entries_with, summary_text};
+use crate::handoff::{
+    Detail, HandoffEntry, Spoken, Why, handoff_entries_with, request_text, summary_text_for,
+};
 use crate::wire;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -175,6 +177,15 @@ fn last_reply_excerpt(messages: &[Value]) -> Option<String> {
 
 /// Tools whose result is a look at the world: a newer call's result replaces an older one.
 const SNAPSHOT_TOOLS: [&str; 2] = ["observe", "inventory"];
+/// An `observe` result and the `[What you see now]` the runner puts in a turn's input (an observe of its own) are one kind of
+/// snapshot: the newest of them stays whole.
+fn look_kind(tool: &str) -> String {
+    if tool == "observe" {
+        "look".into()
+    } else {
+        tool.into()
+    }
+}
 const SEEN: &str = "[What you see now]";
 const MEMORY: &str = "[Memory]";
 const SEEN_OLD: &str = "[What you see now] (an older look, left out: the newest is further down)";
@@ -247,10 +258,10 @@ fn slim_older(part: &[Value], upto: usize) -> Vec<Value> {
                 tool_of.insert(id, name);
             }
             if let Some(name) = snapshot_result(block, &tool_of) {
-                newest.insert(name, i);
+                newest.insert(look_kind(&name), i);
             }
             if let Some(text) = text_of(block).filter(|_| is_user(message)) {
-                for (kind, label) in [("seen", SEEN), ("memory", MEMORY)] {
+                for (kind, label) in [("look", SEEN), ("memory", MEMORY)] {
                     if has_section(text, label) {
                         newest.insert(kind.into(), i);
                     }
@@ -267,14 +278,14 @@ fn slim_older(part: &[Value], upto: usize) -> Vec<Value> {
         let mut changed = false;
         for block in edited.iter_mut() {
             if let Some(name) = snapshot_result(block, &tool_of) {
-                if !whole(&name) {
+                if !whole(&look_kind(&name)) {
                     block["content"] = json!(format!(
                         "(an older {name} result, left out: a newer one comes later)"
                     ));
                     changed = true;
                 }
             } else if let Some(text) = text_of(block).filter(|_| is_user(&part[i]))
-                && let Some(short) = slim_text(text, whole("seen"), whole("memory"))
+                && let Some(short) = slim_text(text, whole("look"), whole("memory"))
             {
                 block["text"] = json!(short);
                 changed = true;
@@ -400,6 +411,40 @@ pub fn plan(
     })
 }
 
+/// The tokens the turn that starts at `from` is sent as when messages before `slim` have their superseded snapshots shortened.
+pub fn turn_tokens(messages: &[Value], from: usize, slim: usize) -> i64 {
+    let from = from.min(messages.len());
+    slim_older(&messages[from..], slim.saturating_sub(from))
+        .iter()
+        .map(message_tokens)
+        .sum()
+}
+
+/// A turn that has grown past `limit` tokens: what it is really sent as (`used`) and, when shortening every superseded
+/// snapshot in it now would make it smaller, that one batch (the cut stays, `slim` moves to the end: the prompt cache is lost
+/// once, not at each call). The newest look of each kind stays whole and no call loses its result.
+pub fn in_turn(
+    messages: &[Value],
+    state: Compaction,
+    from: usize,
+    limit: i64,
+) -> (i64, Option<Batch>) {
+    let used = turn_tokens(messages, from, state.slim);
+    if used <= limit || state.slim >= messages.len() {
+        return (used, None);
+    }
+    let after = turn_tokens(messages, from, messages.len());
+    let batch = (after < used).then_some(Batch {
+        state: Compaction {
+            cut: state.cut,
+            slim: messages.len(),
+        },
+        before: used,
+        after,
+    });
+    (used, batch)
+}
+
 /// What the app knows of a conversation besides its messages, for the summary of what was cut.
 pub struct Kept<'a> {
     /// The lines a model switch handed over earlier.
@@ -426,5 +471,26 @@ pub fn shortened_summary(
         kept.done,
         Detail::Full,
     ));
-    summary_text(&entries, summary_chars(context, budget), Why::Shortened)
+    // The owner's newest request, from the part that is sent: a failure of the same one is still worth knowing.
+    let mut live = None;
+    'found: for m in messages[cut.min(messages.len())..].iter().rev() {
+        if !owner_turn(m) {
+            continue;
+        }
+        for block in blocks_of(m).iter().rev() {
+            let Some(text) = text_of(block) else { continue };
+            for part in text.split("\n\n").collect::<Vec<_>>().into_iter().rev() {
+                if let Some(r) = request_text(part) {
+                    live = Some(r);
+                    break 'found;
+                }
+            }
+        }
+    }
+    summary_text_for(
+        &entries,
+        summary_chars(context, budget),
+        Why::Shortened,
+        live.as_deref(),
+    )
 }

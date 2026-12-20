@@ -589,7 +589,7 @@ mod tests {
             (Seed::Done, "- Your owner: mine 20 stone"),
             (
                 Seed::Failed,
-                "- craft: Can't craft iron-gear-wheel: you have 0 iron-plate",
+                "- Your owner: make 10 iron gear wheels [failed]",
             ),
             (
                 Seed::ChestSaid,
@@ -657,7 +657,8 @@ mod tests {
                         agent.history().len(),
                         head.len()
                     );
-                    // The fact is in the summary where it is a request the owner made; a reply or a failure is in its section.
+                    // The fact is in the summary where it is a request the owner made, with how it ended (a failure of a request that isn't the
+                    // newest one is left out of the summary: the live request, asked again, brings it back).
                     if seed != Seed::Views {
                         assert!(head.contains(fact), "{what}: missing {fact:?} in {head}");
                     }

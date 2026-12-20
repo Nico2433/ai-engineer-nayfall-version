@@ -62,6 +62,17 @@ impl SharedSwitcher {
         self.queues.gate(&self.current.borrow())
     }
 
+    /// The default's backend made again from the settings as they are now (nothing is saved: they came from the file).
+    pub async fn remake_current(&self) -> Result<Backend, String> {
+        let name = self.default_name();
+        let backend = self.prepare(&name).await?;
+        let raw = self.prepared.borrow_mut().remove(&name);
+        if let Some(raw) = raw {
+            *self.current.borrow_mut() = raw;
+        }
+        Ok(backend)
+    }
+
     /// The name of the default model.
     pub fn default_name(&self) -> String {
         self.current.borrow().name.clone()
@@ -107,6 +118,9 @@ impl ProfileSwitcher for SharedSwitcher {
     }
     fn detection_ready(&self) -> bool {
         self.inner.detection_ready()
+    }
+    fn reload(&self) -> Option<String> {
+        self.inner.reload()
     }
 }
 
@@ -165,6 +179,8 @@ pub struct HostSwitch {
     /// The game's request (its id) it answers: acknowledged only when the switch is done (or refused), so the mod keeps it, and a
     /// reconnect takes it up again.
     pub request: Option<i64>,
+    /// The same model with other settings (its context, thinking): made again though it is already the one it runs.
+    pub refresh: bool,
 }
 
 /// Which engineers a console command means: one by id or by its number (#n), or all.
@@ -370,6 +386,8 @@ pub struct Supervisor {
     deferred_since: Cell<Option<std::time::Instant>>,
     pub(crate) defer_limit: Cell<std::time::Duration>,
     pending_model: RefCell<Option<String>>,
+    /// Rounds so far: the saved settings are looked at every tenth.
+    rounds: Cell<u32>,
     /// The pairing an in-game request was made under (kept across a reconnect: a request is dropped under another pairing).
     pending_pairing: Cell<Option<i64>>,
     pending_session: RefCell<Option<String>>,
@@ -399,6 +417,7 @@ impl Supervisor {
             deferred_since: Cell::new(None),
             defer_limit: Cell::new(std::time::Duration::from_secs(30)),
             pending_model: RefCell::new(None),
+            rounds: Cell::new(0),
             pending_pairing: Cell::new(None),
             pending_session: RefCell::new(None),
             published: RefCell::new(String::new()),
@@ -543,10 +562,53 @@ impl Supervisor {
             self.taken_request.set(None);
             return Ok(());
         }
+        // What Model & keys saved meanwhile (every tenth round, 5 seconds): taken between turns, like a switch.
+        self.rounds.set(self.rounds.get().wrapping_add(1));
+        if self.rounds.get() % 10 == 0 {
+            self.apply_saved_settings().await;
+        }
         // Each engineer's own switch, at its turn boundary.
         self.drive_hosts().await;
         self.report();
         Ok(())
+    }
+
+    /// The settings of the model in use were saved in Model & keys (another process wrote config.json): the default is made again
+    /// from them, and the engineers that run it take them at the end of their turn (the existing switch, its history handed
+    /// over as for any switch). Another model chosen there becomes the default the usual way.
+    async fn apply_saved_settings(&self) {
+        let Some(name) = self.switcher.reload() else {
+            return;
+        };
+        if name != self.switcher.default_name() {
+            if self.pending_model.borrow().as_deref() != Some(name.as_str()) {
+                self.say(&format!(
+                    "model: {name} was chosen in Model & keys; switching as each turn ends"
+                ));
+                self.request_model(&name, None);
+            }
+            return;
+        }
+        match self.switcher.remake_current().await {
+            Ok(_) => {
+                self.say("model: its saved settings (context, thinking, address) changed; each engineer takes them as its turn ends");
+                let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
+                for h in hosts {
+                    if *h.model.borrow() != name || h.missing.borrow().is_some() {
+                        continue;
+                    }
+                    h.set_switch(HostSwitch {
+                        name: name.clone(),
+                        own: !h.follows.get(),
+                        request: None,
+                        refresh: true,
+                    });
+                }
+            }
+            Err(e) => self.say(&format!(
+                "model: the saved settings changed but couldn't be applied ({e}); Stop and Start the app to apply them"
+            )),
+        }
     }
 
     /// The default model asked for: prepared and saved now (no engineer's turn is needed for that); the engineers that follow the
@@ -605,6 +667,7 @@ impl Supervisor {
                     name: name.clone(),
                     own: false,
                     request: None,
+                    refresh: false,
                 });
             }
         }
@@ -626,7 +689,7 @@ impl Supervisor {
                 h.switch.borrow_mut().as_mut().unwrap().name = sw.name.clone();
             }
             let same_choice = h.follows.get() == !sw.own && h.missing.borrow().is_none();
-            if *h.model.borrow() == sw.name && same_choice {
+            if *h.model.borrow() == sw.name && same_choice && !sw.refresh {
                 // Nothing to change (A, then B, then A again while it was busy): no handoff, no wait.
                 h.end_switch();
                 self.tell_model(&h, sw.request, None).await;
@@ -637,7 +700,7 @@ impl Supervisor {
                 continue; // (drained in a later round)
             }
             // Already on it: only whose choice it is changes (its own, or the default's it follows), with no handoff at all.
-            if *h.model.borrow() == sw.name {
+            if *h.model.borrow() == sw.name && !sw.refresh {
                 match self.persist_choice(&h, &sw) {
                     Ok(()) => {
                         h.follows.set(!sw.own);
@@ -676,6 +739,15 @@ impl Supervisor {
                     *h.model.borrow_mut() = sw.name.clone();
                     h.follows.set(!sw.own);
                     *h.missing.borrow_mut() = None;
+                    if sw.refresh {
+                        let room = h.agent.local_room();
+                        self.say(&format!(
+                            "#{} {}: settings applied; about {} tokens of room for the conversation",
+                            h.number,
+                            h.name,
+                            room.max(0)
+                        ));
+                    }
                     h.end_switch();
                     self.tell_model(&h, sw.request, None).await;
                 }
@@ -868,6 +940,7 @@ impl Supervisor {
                 name: name.to_string(),
                 own,
                 request: None,
+                refresh: false,
             });
             asked.push((h.id, h.number, h.name.clone()));
         }
@@ -1379,6 +1452,7 @@ impl Supervisor {
                             name: n.clone(),
                             own: true,
                             request: Some(*rid),
+                            refresh: false,
                         });
                         self.say(&format!(
                             "#{} {}: model {n} chosen in game{}{}",
