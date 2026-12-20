@@ -1,35 +1,19 @@
 {
   "$schema": "https://unpkg.com/oh-my-opencode-slim@3.0.7/oh-my-opencode-slim.schema.json",
   "presets": {
-    "claude-max": {
-      "orchestrator": {
-        "model": "claude-agent/sonnet"
-      },
+    "openai": {
       "explorer": {
-        "model": "openai/gpt-6-luna",
-        "variant": "low"
-      },
-      "fixer": {
-        "model": "claude-agent/sonnet"
-      },
-      "designer": {
-        "model": "claude-agent/sonnet"
-      },
-      "oracle": {
-        "model": "claude-agent/opus"
-      },
-      "skeptic": {
-        "model": "openai/gpt-6.2-sol"
+        "model": "opencode/deepseek-v4.1-flash-free",
+        "variant": "high"
       },
       "documenter": {
-        "model": "claude-agent/sonnet"
+        "model": "openai/gpt-6.3-astra",
+        "variant": "high"
       },
-      "validator": {
-        "model": "openai/gpt-6-luna",
-        "variant": "low"
-      },
-      "paladin": {
-        "model": "claude-agent/sonnet"
+      "marketplace": {
+        "agents_add": [
+          "alvin/documenter"
+        ]
       }
     }
   },
