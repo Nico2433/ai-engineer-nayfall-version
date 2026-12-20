@@ -1,5 +1,6 @@
 -- Job part, machine probes: what a furnace or assembler is making, blocked outputs, drills feeding it, keep_waiting, take_out.
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
 local SMELTING, smelts_into = jobs_find.SMELTING, jobs_find.smelts_into
@@ -16,7 +17,7 @@ local function making(machine, item)
     end
   end
   if machine.is_crafting() then return makes(machine.get_recipe()) end
-  if machine.type ~= "furnace" then return nil end
+  if not smelter.is(machine) then return nil end
   -- Out of fuel: an empty slot with nothing burning (a single coal leaves the slot at once to burn).
   local fuel = machine.get_fuel_inventory()
   if fuel and fuel.is_empty() and not (machine.burner and machine.burner.remaining_burning_fuel > 0) then return nil end
@@ -33,7 +34,7 @@ end
 -- A furnace holding some of what `item` is smelted from, less than one craft needs ("1 stone left; insert 1 more for the
 -- next brick"), or nil. The leftover isn't being worked on (`making` wants the full amount), and saying so tells what to do.
 local function short_input(machine, item)
-  if not (machine.valid and machine.type == "furnace" and not machine.is_crafting()) then return nil end
+  if not (machine.valid and smelter.is(machine) and not machine.is_crafting()) then return nil end
   local input = machine.get_inventory(defines.inventory.crafter_input)
   for _, stack in ipairs(input and input.get_contents() or {}) do
     for _, r in pairs(machine.force.recipes) do
@@ -99,11 +100,11 @@ local function drill_gives(machine, d, item)
   end
   local drop = ore and ore.prototype.mineable_properties.products
   local product = drop and drop[1] and drop[1].name
-  return product == item or (product and machine.type == "furnace" and smelts_into(machine.force, product) == item)
+  return product == item or (product and smelter.is(machine) and smelts_into(machine.force, product) == item)
 end
 
 local function fed_by_drill(machine, item)
-  if machine.type ~= "furnace" and machine.type ~= "container" then return false end
+  if not smelter.is(machine) and machine.type ~= "container" then return false end
   for _, d in ipairs(machine.surface.find_entities_filtered{type = "mining-drill", force = machine.force,
       position = machine.position, radius = 5}) do
     if util.drill_target(d) == machine and drill_gives(machine, d, item) then return true end

@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local frame = require("scripts.core.frame")
@@ -32,11 +33,11 @@ function P.init(M, shared)
   -- The recipe a cell's machine is for. A furnace only has one while it smelts, so it's the recipe of the
   -- column cell it stands in; any other furnace (the base's plate furnaces) has none.
   function M.cell_recipe(rec, entity)
-    if entity.type == "assembling-machine" then
+    if entity.type == "assembling-machine" and not smelter.is(entity) then
       local r = entity.get_recipe()
       return r and r.name
     end
-    if entity.type ~= "furnace" then return nil end
+    if not smelter.is(entity) then return nil end
     local p = entity.position
     for _, goal in ipairs(ledger(rec.id).list) do
       local b = goal.block

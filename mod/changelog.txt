@@ -19,6 +19,8 @@ Date: 19. 12. 2026
     - After an attack it repairs what was hit, and it won't leave the base under attack for a far trip.
     - Vehicles: explosive or plain ammo by distance and by what is near; a spidertron's targeting goes back to how you had it.
     - When it refuses a fight, it says who would lose and why.
+    - Krastorio 2 and mods like it: furnaces that need their recipe set are set to what they are given (keep-busy stood still at the first plates).
+    - Keep-busy: with several sciences open at the start, the one it can make first.
     - Frozen planets: knows what would freeze and where heat reaches (Aquilo and modded planets).
     - Local models: long conversations are summarized instead of forgotten; OpenCode gets the right context limit.
     - Local models: the app asks for at least 32K of context (48K or more is best) and warns when it is too small.

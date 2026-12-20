@@ -6,6 +6,7 @@
 -- output inserters are fuelled by the engineer's maintenance. Laid out in one of four orientations (frame.lua),
 -- nearest home first, by a bounded search; kept in goal.block.belt. Requires nothing that requires it.
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
@@ -506,7 +507,8 @@ end
 function M.places(goal)
   local out = {}
   for _, pt in ipairs(parts(goal.line, goal.block.kit, goal.block.belt)) do
-    out[#out + 1] = {item_for(pt[1]), {position = pt[2], direction = pt[3]}}
+    out[#out + 1] = {item_for(pt[1]), {position = pt[2], direction = pt[3],
+      recipe = pt[1] == goal.line.furnace and smelter.placed_with(pt[1], goal.line.recipe) or nil}}
   end
   return out
 end

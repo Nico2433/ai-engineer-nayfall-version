@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local plan = require("scripts.knowledge.plan")
@@ -616,7 +617,7 @@ function P.init(M, shared)
       local best = plan.machine_for(plan.context(e.force, surface), "smelting")
       for i, name in ipairs(b.machines or {}) do
         local proto = prototypes.entity[name]
-        if best and proto and proto.type == "furnace" and name ~= best.proto.name
+        if best and proto and smelter.is(proto) and name ~= best.proto.name
             and not surface.find_entities_filtered{name = name, position = goals.machine_pos(b, i), radius = 0.6, limit = 1}[1] then
           b.machines[i] = best.proto.name
         end

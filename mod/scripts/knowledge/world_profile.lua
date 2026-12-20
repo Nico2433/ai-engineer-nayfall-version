@@ -203,9 +203,20 @@ end
 -- research-trigger technology ready (its last missing prerequisite). Tier 1: a prerequisite (transitively,
 -- by a bounded walk: TIER_DEPTH levels, TIER_NODES technologies per tier-2 one) of an unresearched tier-2
 -- technology. The rest (military, modifiers here) tier 0. `to_goal[tech]`: the least cost (units × time ×
--- packs; triggers 0) of a tier-2 technology it leads to with every unresearched technology on the way.
+-- packs; triggers 0) of a tier-2 technology it leads to with every unresearched technology on the way. `usable[tech]`: a tier-2 one that unlocks
+-- something whose ingredients can be had here now (a late pack a mod leaves open from the start isn't: it waits behind the first one).
 local TIER_DEPTH, TIER_NODES = 8, 80
+-- Whether what `recipe` takes can all be had here now: unlocking it is of use at once.
+local function makeable_from(rctx, recipe)
+  for _, i in ipairs(recipe.ingredients) do
+    if i.type == "fluid" then
+      if not reach.fluid_makeable(rctx, i.name) then return false end
+    elseif not reach.makeable(rctx, i.name) then return false end
+  end
+  return true
+end
 local function progress_tiers(force, rctx)
+  local usable = {}
   local memo = {}
   local made = machines(rctx, memo)
   local kind_of, lab_items, pack_items = {}, {}, {}
@@ -232,7 +243,10 @@ local function progress_tiers(force, rctx)
         for _, p in ipairs(r and r.products or NONE) do
           if p.type == "item" and not top[name] then
             local k = kind_of[p.name]
-            if ((pack_items[p.name] or lab_items[p.name]) and not reach.makeable(rctx, p.name)) or (k and #made[k] == 0) then top[name] = true end
+            if ((pack_items[p.name] or lab_items[p.name]) and not reach.makeable(rctx, p.name)) or (k and #made[k] == 0) then
+              top[name] = true
+              usable[name] = usable[name] or makeable_from(rctx, r) or nil
+            end
           end
         end
       end
@@ -276,7 +290,7 @@ local function progress_tiers(force, rctx)
       end
     end
   end
-  return tier, to_goal
+  return tier, to_goal, usable
 end
 
 -- The research frontier as data for keep-busy's selector (milestones.lua), read like the status's research
@@ -330,7 +344,7 @@ function M.frontier_facts(force, surface, center)
     end
     if next(needs) then l.needs = sorted_keys(needs) end
   end
-  local tier, to_goal = progress_tiers(force, rctx)
+  local tier, to_goal, usable = progress_tiers(force, rctx)
   for _, l in ipairs(labs) do l.tier, l.to_goal = tier[l.tech] or 0, to_goal[l.tech] end
   -- What only a recycler gives (no builder for one yet): said as that step, not as an import or nothing.
   for _, l in ipairs(labs) do
@@ -351,7 +365,7 @@ function M.frontier_facts(force, surface, center)
     end
     local proto = force.technologies[f.tech].prototype
     f.hidden, f.travel, f.trigger = proto.hidden or nil, travel(proto) or nil, nil
-    f.tier, f.to_goal = tier[f.tech] or 0, to_goal[f.tech]
+    f.tier, f.to_goal, f.usable = tier[f.tech] or 0, to_goal[f.tech], usable[f.tech]
     -- (Plants mined while growing give nothing: wait for the first to grow when none has.)
     local proto_e = f.type == "mine-entity" and f.ok and prototypes.entity[f.target]
     if proto_e and proto_e.type == "plant" then

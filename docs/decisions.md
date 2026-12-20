@@ -27,6 +27,8 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **A dangerous corpse is the owner's call** (2026-11-28): it fetches its corpse by itself only when nothing awake threatens the way; having died there is a warning, not a refusal.
 - **Trips between planets follow a player's limits** (owner, 2026-12-19): locked in the hub during the flight, landing on a pad if there is one, arriving with worn armor, its grid and guns without ammo. It moves only the ship it was told is its own, puts its schedule back, and never picks a ship by itself.
 
+- **A furnace is what smelts, not the type `furnace`** (2026-12-20): Krastorio 2 makes them assembling machines that take nothing until their recipe is set. `core/smelter.lua` is the only place that tells, and whoever feeds or places one has its recipe set there.
+
 ## Combat
 
 - **Every choice comes from the prototypes and the force's research** (owner, 2026-12-16): damage per type after the enemy's resistances, rate, range, area, against the enemies it is sent at. One owner for ammo, guns, turrets and walls, `combat/arms.lua`; one for the values, `combat/threat.lua`. Loadouts are roles (general, area, priority), not slots.

@@ -4,6 +4,7 @@ local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local sources = require("scripts.knowledge.sources")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -129,7 +130,7 @@ local function drill_fed(e, item, fresh)
   local n, seen = 0, {}
   for _, d in ipairs(e.surface.find_entities_filtered{position = e.position, radius = SUPPLY_RADIUS + 8, force = e.force, type = "mining-drill"}) do
     local m = util.drill_target(d)
-    if m and m.valid and (m.type == "furnace" or m.type == "container") and not seen[m.unit_number]
+    if m and m.valid and (smelter.is(m) or m.type == "container") and not seen[m.unit_number]
       and util.distance(m.position, e.position) <= SUPPLY_RADIUS and drill_gives(m, d, item) then
       seen[m.unit_number] = true
       n = n + 1
@@ -201,11 +202,11 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
     local furnaces = {} -- {at, proto, stored}
     -- (Only the engineer's own furnaces outside goals' areas: another engineer's goal furnace isn't for
     -- hand-smelting, and its plates aren't taken with ours. Never the insert's destination.)
-    local candidates = e.surface.find_entities_filtered{position = e.position, radius = 32, force = e.force, type = "furnace"}
+    local candidates = e.surface.find_entities_filtered{position = e.position, radius = 32, force = e.force, type = smelter.TYPES}
     local res = base_supply.reservations(e.surface)
     local mine = {}
     for _, f in ipairs(candidates) do
-      if owned(rec, f) and f.unit_number ~= exclude and not base_supply.reserved(f, res) then mine[#mine + 1] = f end
+      if smelter.is(f) and owned(rec, f) and f.unit_number ~= exclude and not base_supply.reserved(f, res) then mine[#mine + 1] = f end
     end
     candidates = mine
     table.sort(candidates, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
@@ -269,7 +270,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
       while left > 0 do
         local batch = math.min(left, SMELT_BATCH)
         local f = furnaces[i % #furnaces + 1]
-        steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = ore.name, count = batch * ore.amount}
+        steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = ore.name, count = batch * ore.amount, recipe = smelter.by_recipe(f.proto) and s.recipe.name or nil}
         share[f] = (share[f] or 0) + batch
         left, i = left - batch, i + 1
       end

@@ -9,6 +9,7 @@
 -- fewest obstacles, away from nests. Four iron drills, two copper, one coal (the stone drill is upgrade's).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
@@ -604,7 +605,7 @@ do
     s.grow_samples = g
     for _, ore in ipairs(ORES) do g[ore] = g[ore] or {n = 0, working = 0, starved = 0, full = 0} end
     for _, f in pairs(rec.built or {}) do
-      if f.valid and f.type == "furnace" and plan.parts[key_of(f.position)] == f.name then
+      if f.valid and smelter.is(f) and plan.parts[key_of(f.position)] == f.name then
         local c, st = g[column_of(plan, f.position)], f.status
         c.n = c.n + 1
         if st == S.working then c.working = c.working + 1

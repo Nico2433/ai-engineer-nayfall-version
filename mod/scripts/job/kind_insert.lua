@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local base_supply = require("scripts.production.base_supply")
@@ -57,7 +58,7 @@ local kind_insert = {
         pcall(target.set_recipe, args.recipe)
       end
     end
-    local job = {target = target, item = args.item, count = args.count, describe = "putting " .. args.item .. " into " .. target.name}
+    local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, describe = "putting " .. args.item .. " into " .. target.name}
     local have = rec.entity.get_item_count(args.item)
     -- With base_supply's setting on: the engineer's own buildings, then the force's production (never the
     -- building it's putting them into), then the rest is planned (M.stock_stage).
@@ -174,13 +175,22 @@ function M.insert_tick(rec, job)
       local held = into.get_contents()[1]
       util.fail(job.target.name .. " won't take " .. job.item .. (held and (": its fuel slot holds " .. held.name) or ": it isn't fuel it burns"))
     end
+    -- (A furnace set by recipe is set to what this smelts into; one finishing something else is waited for while it gets on with it.)
+    local why_not, wait = nil, nil
+    if count > 0 then why_not, wait = smelter.ready(rec, job.target, job.item, job.recipe) end
+    if why_not then
+      local made = job.target.products_finished
+      if made ~= job.seen_made then job.seen_made, job.progress_at = made, game.tick end
+      if wait and game.tick - job.progress_at < 30 * 60 then return nil end
+      util.fail(job.target.name .. " won't accept " .. job.item .. ": " .. why_not)
+    end
     -- (Each item as it is: its durability, spoilage and tags go with it.)
     local inserted = count > 0 and util.move_from(e, into, job.item, nil, count) or 0
     if inserted > 0 and goals.farm_inserted then goals.farm_inserted(rec, job.target, job.item, inserted) end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
     if inserted > 0 or not job.progress_at then job.progress_at = game.tick end
-    if inserted < count and job.target.type == "furnace" and job.target.is_crafting()
+    if inserted < count and smelter.is(job.target) and job.target.is_crafting()
       and game.tick - job.progress_at < 30 * 60 then
       job.done = done + inserted
       return nil
@@ -212,7 +222,7 @@ function M.insert_tick(rec, job)
       note = (note and (note .. ". ") or "") .. "It has no fuel, so it won't run: " .. M.fuel_note(rec, job.target, "too")
     else
       -- Small models set a timer to come back for the plates; take with a count already waits.
-      local made = job.target.type == "furnace" and smelts_into(e.force, job.item)
+      local made = smelter.is(job.target) and smelts_into(e.force, job.item)
       if made then
         note = (note and (note .. ". ") or "") .. "It smelts it into " .. made .. ": call take(" .. made ..
           ", count) now; it waits for the machine"

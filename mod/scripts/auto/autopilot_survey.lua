@@ -1,6 +1,7 @@
 -- What the engineer has built, by role: adopt (saves from before buildings were tracked), fuel/ore_under helpers and survey (rec.built -> counts, burners, furnaces, science units...).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -62,7 +63,7 @@ local function survey(rec)
     elseif entity.surface ~= rec.entity.surface then
       -- (Built on another surface: not part of this one's survey, so no lab, chest, drill or furnace of it is chosen, fed or counted here.)
     elseif line_at[key_of(entity.position)] == entity.name then
-      if entity.type == "furnace" then w.line_furnaces[#w.line_furnaces + 1] = entity
+      if smelter.is(entity) then w.line_furnaces[#w.line_furnaces + 1] = entity
       elseif entity.type == "container" then w.plate_chests[#w.plate_chests + 1] = entity
       elseif entity.type == "electric-pole" then w.poles[#w.poles + 1] = entity
       elseif entity.type == "inserter" then w.inserters[#w.inserters + 1] = entity end
@@ -77,7 +78,7 @@ local function survey(rec)
       local belt = entity.surface.find_entities_filtered{position = entity.drop_position, radius = 0.3, type = "transport-belt"}[1]
       if belt and entity.is_connected_to_electric_network() then
         w.belt_drills = (w.belt_drills or 0) + 1
-      elseif target and target.type == "furnace" then
+      elseif target and smelter.is(target) then
         local ore = ore_under(entity)
         fed[target.unit_number] = true
         if ore then add(w, "pair:" .. ore, entity) end
@@ -98,14 +99,14 @@ local function survey(rec)
         local ore = ore_under(entity)
         if ore then add(w, "chest:" .. ore, entity) end
       end
-    elseif entity.type == "mining-drill" and util.drill_target(entity) and util.drill_target(entity).type == "furnace"
+    elseif entity.type == "mining-drill" and util.drill_target(entity) and smelter.is(util.drill_target(entity))
         and goals.cell_recipe(rec, util.drill_target(entity)) then
       -- A goal line's drill (lines.lua): only refueled, never counted as the build order's pairs.
       w.burners[#w.burners + 1] = entity
     elseif entity.type == "mining-drill" then
       local ore = ore_under(entity)
       local target = util.drill_target(entity)
-      local kind = target and ((target.type == "furnace" and "pair") or (target.type == "container" and "chest")) or nil
+      local kind = target and ((smelter.is(target) and "pair") or (target.type == "container" and "chest")) or nil
       if target and target.unit_number then fed[target.unit_number] = true end
       if ore and target and target.type == "mining-drill" then
         links[entity.unit_number] = {drill = entity, target = target, ore = ore}
@@ -122,7 +123,7 @@ local function survey(rec)
       w.poles[#w.poles + 1] = entity
     elseif entity.type == "ammo-turret" then
       w.turrets[#w.turrets + 1] = entity
-    elseif entity.type == "assembling-machine" then
+    elseif entity.type == "assembling-machine" and not smelter.is(entity) then
       local recipe = entity.get_recipe()
       if recipe and recipe.name == PACK then w.packs[#w.packs + 1] = entity end
       -- (A burner assembler, Lignumis's: refueled like the furnaces.)
@@ -134,12 +135,12 @@ local function survey(rec)
       w.inserters[#w.inserters + 1] = entity
       -- A burner inserter (a burner goal's cells) is refueled like the furnaces it feeds.
       if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
-    elseif entity.type == "furnace" and goals.cell_recipe(rec, entity) then
+    elseif smelter.is(entity) and goals.cell_recipe(rec, entity) then
       -- A goal's furnace (steel, bricks): fueled here, fed and emptied by its goal, never given a drill.
       if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
     elseif entity.type == "furnace" and entity.prototype.crafting_categories.recycling then
       -- (A recycler, salvage.lua's: no fuel, no ore, never given a drill.)
-    elseif entity.type == "furnace" then
+    elseif smelter.is(entity) then
       w.burners[#w.burners + 1] = entity
       w.furnaces[#w.furnaces + 1] = entity
     elseif entity.type == "container" then
@@ -251,7 +252,7 @@ local function survey(rec)
       local from, drop = inserter.pickup_target, inserter.drop_target
       if (from and from.type == "transport-belt") or (drop and drop.type == "transport-belt") then
         belt_fed[inserter.unit_number] = true
-        if from and from.type == "transport-belt" and drop and (drop.type == "furnace" or drop.type == "mining-drill") and drop.unit_number then belt_fed[drop.unit_number] = true end
+        if from and from.type == "transport-belt" and drop and (smelter.is(drop) or drop.type == "mining-drill") and drop.unit_number then belt_fed[drop.unit_number] = true end
       end
     end
   end

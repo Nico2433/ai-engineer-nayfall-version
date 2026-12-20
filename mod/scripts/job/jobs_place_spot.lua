@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local jobs_find = require("scripts.job.jobs_find")
@@ -191,13 +192,17 @@ local function feed_spot(drill, proto)
 end
 M.feed_spot = feed_spot
 
--- Whether a furnace can smelt what `drill` mines (ores and stone, not coal).
-local function smeltable(drill)
+-- What `drill` mines, by the ground under it.
+local function mined_item(drill)
   -- mining_target stays empty until the drill has fuel, so look at the ore under it.
   local name = next(drill_resources(drill.surface, drill.prototype, drill.position))
   local ore = name and prototypes.entity[name]
   local product = ore and ore.mineable_properties.products
-  product = product and product[1] and product[1].name
+  return product and product[1] and product[1].name
+end
+-- Whether a furnace can smelt what `drill` mines (ores and stone, not coal).
+local function smeltable(drill)
+  local product = mined_item(drill)
   if not product then return false end
   for _, recipe in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item",
     elem_filters = {{filter = "name", name = product}}}}) do
@@ -240,6 +245,18 @@ local function drill_output_note(drill)
   return "Its output drops on the ground at " .. serpent.line(util.pos(drill.drop_position)) .. " (tile " .. tile .. ")" ..
     (catch and ("; " .. catch) or "") .. ". To collect it, place a chest at " .. tile .. " (a chest placed within 5 tiles of the drill snaps there); " ..
     "for single-product ore or coal into a chest with fuel handled, mine_patch (resource, drills = 1) builds the drill, chest and fuel"
+end
+
+-- A drill and a furnace just joined (`placed` is either): a furnace that takes nothing without a recipe is set to what the drill mines.
+function P.set_furnace(placed)
+  if placed.type == "mining-drill" then
+    local target = util.drill_target(placed)
+    if target then smelter.fed_with(target, mined_item(placed)) end
+  elseif smelter.by_recipe(placed) then
+    for _, drill in ipairs(placed.surface.find_entities_filtered{type = "mining-drill", force = placed.force, position = placed.position, radius = 4}) do
+      if util.drill_target(drill) == placed and smelter.fed_with(placed, mined_item(drill)) then return end
+    end
+  end
 end
 
 -- For a just-placed furnace: which drill feeds it, or why a drill next to it doesn't.

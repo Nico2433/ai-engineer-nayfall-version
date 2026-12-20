@@ -1,6 +1,7 @@
 -- Getting anything else, by hand: hand machines and furnaces, hand smelting from sources and the obtain step (acquire's last resort).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local power = require("scripts.knowledge.power")
@@ -496,7 +497,8 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   end
   if not furnace then steps[#steps + 1] = {action = "place", item = item, x = spot.x, y = spot.y, recipe = by_recipe and recipe.name or nil} end
   if add_fuel > 0 then steps[#steps + 1] = {action = "insert", item = fuel_item, count = add_fuel, x = spot.x, y = spot.y} end
-  steps[#steps + 1] = {action = "insert", item = ore, count = count, x = spot.x, y = spot.y, recipe = switch and recipe.name or nil}
+  steps[#steps + 1] = {action = "insert", item = ore, count = count, x = spot.x, y = spot.y,
+    recipe = (switch or smelter.by_recipe(proto)) and recipe.name or nil}
   return {kind = "steps", describe = "smelting " .. plate .. " from " .. ore .. " by hand" .. (by_recipe and (" in the " .. machine) or ""),
     spot = not furnace and spot or nil, args = {steps = steps}}
 end

@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
@@ -277,6 +278,7 @@ local kind_place = {
     if job.recipe and not pcall(placed.set_recipe, job.recipe) then
       note, recipe_set = "Couldn't set recipe " .. job.recipe, false
     end
+    if not job.recipe then jobs_place_spot.set_furnace(placed) end
     -- (An assembling machine takes its direction only once a recipe gives it fluid boxes: create_entity leaves it facing
     -- north, so the planned direction is set now, which turns the boxes' connections as the layout planned.)
     if recipe_set and job.direction and placed.direction ~= job.direction then pcall(function() placed.direction = job.direction end) end
@@ -288,7 +290,7 @@ local kind_place = {
     end
     -- Drills and furnaces only connect when the furnace is right in front of the drill: say whether they do.
     local link = (placed.type == "mining-drill" and drill_output_note(placed))
-      or (placed.type == "furnace" and furnace_input_note(placed)) or nil
+      or (smelter.is(placed) and furnace_input_note(placed)) or nil
     if link then note = note and (note .. ". " .. link) or link end
     local fuel = placed.get_fuel_inventory()
     -- This world's fuel (coal, Lignumis's peat, ...).

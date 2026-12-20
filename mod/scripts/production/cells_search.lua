@@ -245,9 +245,8 @@ function P.init(M, shared)
       local machine = b.machines and b.machines[i] or (list[i] and list[i].machine)
       local proto = machine and prototypes.entity[machine]
       local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
-      local furnace = proto and proto.type == "furnace"
       places[#places + 1] = {item and item.name or "assembling-machine-1",
-        {position = goals.machine_pos(b, i), recipe = not furnace and recipe or nil}}
+        {position = goals.machine_pos(b, i), recipe = (not proto or proto.type ~= "furnace") and recipe or nil}}
     end
     -- Inserters into machines only once the machines (with their recipes) are there: one placed before would
     -- pick up whatever passes and hold it, waiting for a machine that doesn't take it.

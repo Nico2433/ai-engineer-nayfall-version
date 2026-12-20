@@ -1,6 +1,7 @@
 -- Ore line fields and the smelting area: where an electric drill fits, the drill field plan, area_clear and smelter_layout (the rotatable furnace rows and their belts).
 
 local jobs = require("scripts.job.jobs")
+local smelter = require("scripts.core.smelter")
 local bus = require("scripts.production.bus")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -210,7 +211,8 @@ local function smelter_layout(x0, y0, n_iron, n_copper, flip, m)
   end
   -- A column: `n` furnaces a side around its middle ore belt, coal belts on the outer edges, plates back up
   -- between them, merged at the head (row 8) and up onto bus row `row`. Returns its last row.
-  local function column(mx, n, L, row)
+  local function column(mx, n, L, row, ore)
+    local recipe = smelter.placed_with(FURNACE, ore == "iron-ore" and "iron-plate" or "copper-plate")
     branch(L, mx)
     branch(LC, mx - 6)
     branch(LC, mx + 6)
@@ -224,7 +226,7 @@ local function smelter_layout(x0, y0, n_iron, n_copper, flip, m)
     for k = 0, n - 1 do
       local r = 10 + 2 * k + math.floor((k + 1) / 2)
       for _, sd in ipairs({-1, 1}) do
-        places[#places + 1] = {FURNACE, {position = bus.at(g, sd > 0 and mx + 3 or mx - 2, r + 1)}}
+        places[#places + 1] = {FURNACE, {position = bus.at(g, sd > 0 and mx + 3 or mx - 2, r + 1), recipe = recipe}}
         ins(INSERTER, mx + sd, r, sd)
         ins(INSERTER, mx + 4 * sd, r, sd)
         ins(LONG, mx + 4 * sd, r + 1, -sd)
@@ -246,7 +248,7 @@ local function smelter_layout(x0, y0, n_iron, n_copper, flip, m)
   end
   local a_ore, b_ore, n_a, n_b = "iron-ore", "copper-ore", n_iron, n_copper
   if flip then a_ore, b_ore, n_a, n_b = b_ore, a_ore, n_b, n_a end
-  local last = math.max(column(A, math.ceil(n_a / 2), LA, 5), column(B, math.ceil(n_b / 2), LB, 7))
+  local last = math.max(column(A, math.ceil(n_a / 2), LA, 5, a_ore), column(B, math.ceil(n_b / 2), LB, 7, b_ore))
   -- Coal onto the bus's middle row: under the bus, a U-turn, and up onto row 6 (rows 5 and 7 start
   -- elsewhere, so nothing crosses).
   branch(LC, HOOK)

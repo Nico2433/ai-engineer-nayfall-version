@@ -58,7 +58,7 @@ local function candidates(snap)
     if verb and not t.hidden and not t.travel then
       if t.ok then
         local_triggers[#local_triggers + 1] = {kind = "trigger", key = "trigger:" .. t.tech, tech = t.tech, action = verb,
-          target = t.target, ready_at = t.ready_at, tier = t.tier or 0,
+          target = t.target, ready_at = t.ready_at, tier = t.tier or 0, usable = t.usable,
           text = verb .. " " .. tostring(t.target) .. " -> " .. t.tech}
       elseif t.recycle then
         recycles[#recycles + 1] = recycle(t.tech, t.recycle, t.tier)
@@ -95,9 +95,11 @@ local function candidates(snap)
   end
   -- By progress tier (world's progress_tiers: 2 opens something new here, 1 leads to such a technology, 0
   -- the rest), then for labs the fewest packs not yet automated, then the cost still to go to the nearest
-  -- tier-2 technology (its own cost when it leads to none), then name.
+  -- tier-2 technology (its own cost when it leads to none), then name. A trigger that unlocks what can be made here at once goes before one
+  -- that doesn't.
   local function by_tier(a, b)
     if a.tier ~= b.tier then return a.tier > b.tier end
+    if (a.usable or false) ~= (b.usable or false) then return a.usable == true end
     return a.tech < b.tech
   end
   table.sort(local_triggers, by_tier)
@@ -113,7 +115,7 @@ local function candidates(snap)
   local out = {}
   for _, list in ipairs({local_triggers, labs, recycles, lab_recycles, imports}) do
     for _, c in ipairs(list) do
-      c.missing, c.cost, c.tier = nil, nil, nil
+      c.missing, c.cost, c.tier, c.usable = nil, nil, nil, nil
       -- (Two technologies wanting the same pack automated: one candidate, the first.)
       if not (c.kind == "automate" and out[c.key]) then
         out[#out + 1] = c

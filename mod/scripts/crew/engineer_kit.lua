@@ -1,5 +1,6 @@
 -- The starting kit: what the engineer carries when first made, chosen from its surface and home.
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
@@ -64,7 +65,7 @@ function M.kit(surface, force, center)
     end
   end
   local recipes = sorted.keys(prototypes.recipe)
-  for _, item in ipairs(sorted_items(function(_, e) return e and e.type == "furnace" end)) do
+  for _, item in ipairs(sorted_items(function(_, e) return e and smelter.is(e) end)) do
     local cats = prototypes.item[item].place_result.crafting_categories or {}
     local found = false
     if not held[item] and machine_ok(ctx, item) then

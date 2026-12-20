@@ -24,6 +24,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, and guesses for wrong ones |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets |
+| `core/smelter.lua` | What is a furnace, also when a mod makes it a machine with a recipe to set |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
 

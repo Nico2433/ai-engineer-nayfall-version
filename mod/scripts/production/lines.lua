@@ -8,6 +8,7 @@
 -- The block it makes is shaped like a cell column's (cells, machines, recipes), so goals.cells_of, the
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
@@ -253,7 +254,7 @@ end
 function M.plan(force, surface, center, entry, rate, fuel, inserter)
   local recipe = prototypes.recipe[entry.recipe]
   local furnace = entry.machine and prototypes.entity[entry.machine]
-  if not (recipe and furnace and furnace.type == "furnace" and furnace.tile_width == 2 and #recipe.ingredients == 1) then return nil end
+  if not (recipe and furnace and smelter.is(furnace) and furnace.tile_width == 2 and #recipe.ingredients == 1) then return nil end
   local ingredient = recipe.ingredients[1]
   local resource = plan.resource_for(ingredient.name)
   -- (A burner drill has no fluid input: an ore that needs a fluid, like uranium, isn't a line's.)
@@ -361,7 +362,7 @@ function M.places(b)
   local d = b.direct
   local item_for = layout.item_for
   for _, u in ipairs(d.units) do out[#out + 1] = {item_for(d.drill), {position = u.drill, direction = 2}} end
-  for i, u in ipairs(d.units) do out[#out + 1] = {item_for(b.machines[i]), {position = u.furnace}} end
+  for i, u in ipairs(d.units) do out[#out + 1] = {item_for(b.machines[i]), {position = u.furnace, recipe = smelter.placed_with(b.machines[i], b.recipes[i])}} end
   for _, u in ipairs(d.units) do out[#out + 1] = {b.kit.chest, {position = u.chest}} end
   for _, u in ipairs(d.units) do out[#out + 1] = {b.kit.inserter, {position = u.inserter, direction = d.dir}} end
   return out
