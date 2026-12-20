@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local goals = require("scripts.production.goals")
+local smelter = require("scripts.core.smelter")
 local bus = require("scripts.production.bus")
 
 local P = {}
@@ -106,10 +107,10 @@ function P.init(M, shared)
       local m = c.entity
       local st, since = m.status, starved_since(m)
       local product = c.recipe.products and c.recipe.products[1] and c.recipe.products[1].name
-      local stocked_up = product and m.type == "furnace" and ample(product)
+      local stocked_up = product and smelter.is(m) and ample(product)
       for _, i in ipairs(c.recipe.ingredients) do
         -- On the bus, plates come to assemblers by belt.
-        local by_belt = (b.bus and m.type == "assembling-machine" and bus.PLATES[i.name]) or linked[c.cell .. ":" .. i.name]
+        local by_belt = (b.bus and not smelter.is(m) and bus.PLATES[i.name]) or linked[c.cell .. ":" .. i.name]
           or (saving and bus.PLATES[i.name])
         local have = input_count(m, i.name)
         local full = math.min(i.amount * FEED_CRAFTS,

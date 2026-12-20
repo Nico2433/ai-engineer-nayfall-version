@@ -124,7 +124,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     );
     println!("{} {}", "base sources:", sources.to_string());
 
-    let classes = parse(&cmd(r###"local function k(x) local en = B.classify(x) return en and en.kind or "none" end local o, made = {}, {} local function mk(name, at) local m = s.create_entity{name = name, position = at, force = "player"} made[#made + 1] = m return m end o.dummy = k(mk("assembling-machine-1", {270.5, 30.5})) local a3 = mk("assembling-machine-1", {282.5, 30.5}) a3.set_recipe("iron-gear-wheel") o.with_recipe = k(a3) o.furnace_empty = k(mk("stone-furnace", {288, 30})) local f2 = mk("stone-furnace", {292, 30}) f2.get_output_inventory().insert{name = "iron-plate", count = 2} o.furnace_with_output = k(f2) for _, m in ipairs(made) do m.destroy() end rcon.print(helpers.table_to_json(o))"###).await?)?;
+    let classes = parse(&cmd(r###"local function k(x) local en = B.classify(x) return en and en.kind or "none" end local o, made = {}, {} local function mk(name, at) local m = s.create_entity{name = name, position = at, force = "player"} made[#made + 1] = m return m end o.dummy = k(mk("assembling-machine-1", {270.5, 30.5})) local a3 = mk("assembling-machine-1", {282.5, 30.5}) a3.set_recipe("iron-gear-wheel") o.with_recipe = k(a3) o.furnace_empty = k(mk("stone-furnace", {288, 30})) local f2 = mk("stone-furnace", {292, 30}) if f2.type ~= "furnace" then f2.set_recipe("iron-plate") end f2.get_output_inventory().insert{name = "iron-plate", count = 2} o.furnace_with_output = k(f2) for _, m in ipairs(made) do m.destroy() end rcon.print(helpers.table_to_json(o))"###).await?)?;
     check!(
         "game/base",
         classes

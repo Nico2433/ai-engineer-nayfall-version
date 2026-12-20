@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
@@ -445,7 +446,7 @@ function P.init(M, shared)
   local function made_by_machines(rec)
     local out = {}
     for _, entity in pairs(rec.built or {}) do
-      if entity.valid and entity.type == "assembling-machine" then
+      if entity.valid and entity.type == "assembling-machine" and not smelter.is(entity) then
         local r = entity.get_recipe()
         if r then out[r.name] = true end
       end

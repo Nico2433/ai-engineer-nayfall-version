@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local frame = require("scripts.core.frame")
@@ -166,7 +167,7 @@ function P.init(M, shared)
         local r = prototypes.recipe[name]
         local proto = b.machines and b.machines[j] and prototypes.entity[b.machines[j]]
         if j > producers[1] and r and recipe_uses(r, item) and not linked[j .. ":" .. item]
-            and (not proto or proto.type == "assembling-machine") then
+            and (not proto or (proto.type == "assembling-machine" and not smelter.is(proto))) then
           consumers[#consumers + 1] = j
         end
       end

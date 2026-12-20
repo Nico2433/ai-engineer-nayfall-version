@@ -24,7 +24,7 @@ const MODS: &str = concat!(
 const RUN: &str = concat!(
     "local function run(job) local out={} for _,step in ipairs(job.args.steps) do ",
     "if step.action==\"place\" then local name=prototypes.item[step.item].place_result.name ",
-    "local e=s.create_entity{name=name,position={step.x,step.y},direction=step.direction and step.direction*4 or nil,type=step.belt_type,force=\"player\",raise_built=false} ",
+    "local e=s.create_entity{name=name,position={step.x,step.y},direction=step.direction and step.direction*4 or nil,type=step.belt_type,force=\"player\",raise_built=false} if e and step.recipe then e.set_recipe(step.recipe) end ",
     "if e then rec.built[e.unit_number]=e rec.entity.remove_item{name=step.item,count=1} else out[#out+1]=\"couldn't place \"..step.item..\" at \"..step.x..\",\"..step.y end ",
     "elseif step.action==\"pick_up\" then for _,e in pairs(s.find_entities_filtered{position={step.x,step.y},radius=0.3}) do if e.type~=\"resource\" then e.destroy() end end end end return out end ",
 );
@@ -158,7 +158,7 @@ async fn body(server: &Server) -> R<()> {
                 "local w=st.lines_work st.lines_work=nil if not w.plan then rcon.print(helpers.table_to_json({why=w.why})) return end ",
                 "local plan=w.plan st.ore_plan=plan rec.built=rec.built or {} local failed={} ",
                 "for _,pl in ipairs(plan.places) do local name=prototypes.item[pl[1]].place_result.name local at=pl[2] ",
-                "local e=s.create_entity{name=name,position=at.position,direction=at.direction and at.direction*4 or nil,type=at.belt_type,force=\"player\",raise_built=false} ",
+                "local e=s.create_entity{name=name,position=at.position,direction=at.direction and at.direction*4 or nil,type=at.belt_type,force=\"player\",raise_built=false} if e and at.recipe then e.set_recipe(at.recipe) end ",
                 "if e then rec.built[e.unit_number]=e else failed[#failed+1]=name..\"@\"..serpent.line(at.position) end end ",
                 "plan.done=true local g=plan.frame ",
                 "for _,row in ipairs({5,7}) do local p=bus.tile(g,g.X+1,row) local l=s.create_entity{name=\"loader-1x1\",position=p,direction=bus.dir(g,1)*4,type=\"input\",force=\"player\"} ",

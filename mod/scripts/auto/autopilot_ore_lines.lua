@@ -609,7 +609,7 @@ do
         local c, st = g[column_of(plan, f.position)], f.status
         c.n = c.n + 1
         if st == S.working then c.working = c.working + 1
-        elseif st == S.no_ingredients then c.starved = c.starved + 1
+        elseif st == S.no_ingredients or st == S.item_ingredient_shortage then c.starved = c.starved + 1
         elseif st == S.full_output then c.full = c.full + 1 end
       end
     end

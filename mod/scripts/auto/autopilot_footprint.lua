@@ -1,6 +1,7 @@
 -- What a placement occupies and what in the way can be cleared: footprint, part_fits, pole_swap and clear_way (the planned parts' own entities are swapped or removed, the owner's never).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -124,7 +125,7 @@ function P.clear_way(rec, steps, places)
       for _, other in ipairs(surface.find_entities_filtered{area = area, type = PASSABLE, invert = true}) do
         local id = other.unit_number
         local ours = id and (rec.built or {})[id] and not other.last_user
-        if ours and not seen[id] and not KEEP[other.type] and not own[other.name .. "@" .. key_of(other.position)]
+        if ours and not seen[id] and (not KEEP[other.type] or smelter.is(other)) and not own[other.name .. "@" .. key_of(other.position)]
           and not (other.name == name and util.distance(other.position, step) < 0.1) then
           seen[id] = true
           if other.type == "electric-pole" then
