@@ -2,7 +2,7 @@
 //! Anthropic's format, so the requests and the conversation file keep the bytes earlier versions wrote. Lengths use
 //! UTF-16 units (`wire::len`), as those files do.
 use crate::api::{ApiError, MessagesApi, Signal};
-use crate::compaction::{self, Compaction, Older};
+use crate::compaction::{self, Compaction};
 pub use crate::compaction::{local_history, recent_turns};
 use crate::config::*;
 use crate::handoff::HANDOFF_ENTRIES;
@@ -10,6 +10,8 @@ pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
 };
 use crate::prompt::*;
+use crate::rewound::Rewound;
+use crate::room;
 use crate::tips::Tip;
 use crate::tools::Catalog;
 use crate::wire;
@@ -170,29 +172,6 @@ pub struct TurnRecord {
 
 /// Tokens of conversation a local model needs at least.
 pub const MIN_ROOM: i64 = 4000;
-/// Tokens one turn of a local model needs at least: its input with a look around (up to ~2,500), two more looks (up to
-/// ~2,500 each: a newer replaces an older, but the older is sent until the turn is shortened) and about 1,000 for calls and
-/// replies. With less room than this a turn can't finish.
-pub const ROOM_TURN: i64 = 8000;
-
-/// Game ticks a turn may begin before the last one's without that being an older save.
-const OLDER_SLACK: i64 = 30;
-/// Turn ticks kept in the saved conversation (the newest).
-const TICKS_KEPT: usize = 600;
-
-/// 6000 as "6,000".
-pub fn thousands(n: i64) -> String {
-    let digits = n.abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 { format!("-{out}") } else { out }
-}
-
 /// Conversation size (input tokens) at which the API summarizes it.
 pub const COMPACT_AT: i64 = 80_000;
 /// Tool calls kept from one reply of a local model.
@@ -909,8 +888,7 @@ pub struct AgentSnapshot {
     done: Vec<Spoken>,
     spoken_from: usize,
     compaction: Compaction,
-    ticks: Vec<(usize, i64)>,
-    older: Vec<Older>,
+    rewound: Rewound,
     messages: Vec<Value>,
 }
 
@@ -926,10 +904,8 @@ struct State {
     spoken_from: usize,
     /// What of a long conversation a local model is sent (compaction.rs); the messages themselves stay whole.
     compaction: Compaction,
-    /// The game tick each turn began at (the message it began with, the tick), newest last, to tell an older save was loaded.
-    ticks: Vec<(usize, i64)>,
-    /// Stretches that didn't happen because an older save was loaded after them (never sent, never summarized; kept in the file).
-    older: Vec<Older>,
+    /// The turns that didn't happen because an older save of the game was loaded after them (rewound.rs).
+    rewound: Rewound,
     hand_over: bool,
     /// The owner said something is now the engineer's, and no memory call has saved it yet.
     yours: bool,
@@ -1157,8 +1133,7 @@ impl Agent {
                 done: vec![],
                 spoken_from: 0,
                 compaction: Compaction::default(),
-                ticks: vec![],
-                older: vec![],
+                rewound: Rewound::default(),
                 hand_over: false,
                 yours: false,
                 one_time: None,
@@ -1291,24 +1266,7 @@ impl Agent {
             }
             None => s.spoken_from = s.messages.len(),
         }
-        s.ticks = object
-            .and_then(|o| o.get("ticks"))
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|p| {
-                        let p = p.as_array()?;
-                        Some((p.first()?.as_u64()? as usize, p.get(1)?.as_i64()?))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let len = s.messages.len();
-        s.older = object
-            .and_then(|o| o.get("older"))
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|v| Older::from_value(v, len)).collect())
-            .unwrap_or_default();
+        s.rewound = Rewound::load_from(object, s.messages.len());
         s.compaction = object
             .and_then(|o| o.get("compaction"))
             .map(|c| Compaction::from_value(c, &s.messages))
@@ -1433,8 +1391,7 @@ impl Agent {
             s.done.clear();
             s.spoken_from = 0;
             s.compaction = Compaction::default();
-            s.ticks.clear();
-            s.older.clear();
+            s.rewound.clear();
             s.hand_over = false;
             s.one_time = None;
             s.automate = None;
@@ -1542,8 +1499,7 @@ impl Agent {
             done: s.done.clone(),
             spoken_from: s.spoken_from,
             compaction: s.compaction,
-            ticks: s.ticks.clone(),
-            older: s.older.clone(),
+            rewound: s.rewound.clone(),
             messages: s.messages.clone(),
         }
     }
@@ -1564,8 +1520,7 @@ impl Agent {
             s.done = state.done;
             s.spoken_from = state.spoken_from;
             s.compaction = state.compaction;
-            s.ticks = state.ticks;
-            s.older = state.older;
+            s.rewound = state.rewound;
             s.messages = state.messages;
         }
         if write {
@@ -1590,8 +1545,7 @@ impl Agent {
         s.done.clear();
         s.spoken_from = 0;
         s.compaction = Compaction::default();
-        s.ticks.clear();
-        s.older.clear();
+        s.rewound.clear();
         s.format = Some(to);
     }
 
@@ -1680,27 +1634,11 @@ impl Agent {
     ) -> Result<TurnStart, String> {
         let turn_start = self.history_len();
         let mut text = input.to_string();
-        if let Some(now) = tick {
-            let mut s = self.st.borrow_mut();
-            let last = s.ticks.last().map(|(_, t)| *t);
-            if let Some(last) = last.filter(|l| now + OLDER_SLACK < *l)
-                && let Some(from) = compaction::first_after(&s.ticks, now)
-            {
-                s.older.push(Older {
-                    from,
-                    to: turn_start,
-                    tick: now,
-                });
-                // (The turns that came after it left no tick to compare with: the next older save is judged by the new ones.)
-                s.ticks.retain(|(at, _)| *at < from);
-                text = format!(
-                    "[Older save] An older save of the game was loaded (game tick {now}; you had reached tick {last}). Everything you did, saw or were asked after tick {now} didn't happen, and those turns are left out below. Trust only what you see now, and do what your owner asks from here.\n\n{input}"
-                );
-                *self.older_log.borrow_mut() = Some(format!(
-                    "an older save was loaded (tick {now}, the conversation had reached {last}): its later turns are left out of what the model is sent, the file keeps them"
-                ));
-            }
-            s.ticks.push((turn_start, now));
+        if let Some(found) =
+            tick.and_then(|now| self.st.borrow_mut().rewound.begin(turn_start, now))
+        {
+            text = format!("{}\n\n{input}", found.paragraph);
+            *self.older_log.borrow_mut() = Some(found.log);
         }
         {
             let mut s = self.st.borrow_mut();
@@ -2525,7 +2463,9 @@ impl Agent {
                     } else {
                         format!(
                             "This took so many steps that my context filled up before I finished, so I stopped.{} What should I do next?",
-                            self.room_hint()
+                            self.small_room()
+                                .map(|(r, c)| room::hint(r, c))
+                                .unwrap_or_default()
                         )
                     };
                     hooks.say(&text, false).await;
@@ -2538,11 +2478,7 @@ impl Agent {
     /// The summary of the conversation before this turn, for a CLI session that starts fresh.
     fn cli_summary(&self, turn_start: usize) -> String {
         let s = self.st.borrow();
-        let messages = compaction::voided(&s.messages, &s.older);
-        let (spoken, done) = (
-            compaction::outside(&s.spoken, &s.older),
-            compaction::outside(&s.done, &s.older),
-        );
+        let (messages, spoken, done) = s.rewound.view(&s.messages, &s.spoken, &s.done);
         let mut entries = s.handoff.clone();
         entries.extend(handoff_entries_with(
             &messages[..turn_start.min(messages.len())],
@@ -2831,11 +2767,7 @@ impl Agent {
         // What didn't happen (an older save was loaded after it) is neither sent nor summarized.
         let (messages, spoken, done) = {
             let s = self.st.borrow();
-            (
-                compaction::voided(&s.messages, &s.older),
-                compaction::outside(&s.spoken, &s.older),
-                compaction::outside(&s.done, &s.older),
-            )
+            s.rewound.view(&s.messages, &s.spoken, &s.done)
         };
         let batch = compaction::plan(&messages, self.st.borrow().compaction, budget, cap);
         if let Some(b) = batch {
@@ -2903,25 +2835,11 @@ impl Agent {
             .max(MIN_ROOM)
     }
 
-    /// (room, context) of a local model whose room for the conversation is small: under what one turn needs (`ROOM_TURN`) or
-    /// a fifth of its context. None for any other backend or when there is room.
+    /// (room, context) of a local model whose room for the conversation is small (room.rs); None for any other backend.
     pub fn small_room(&self) -> Option<(i64, i64)> {
-        let local = self.local()?;
-        let context = local.context.unwrap_or(LOCAL_CONTEXT);
+        let context = self.local()?.context.unwrap_or(LOCAL_CONTEXT);
         let room = self.local_room();
-        (room < ROOM_TURN || room * 5 < context).then_some((room.max(0), context))
-    }
-
-    /// What the owner can do about a small room, with the numbers, as a sentence to append ("" when the room is fine).
-    pub fn room_hint(&self) -> String {
-        match self.small_room() {
-            Some((room, context)) => format!(
-                " Only about {} of {} tokens are left for my conversation (my reply, instructions and tools take the rest): raising the context length (in Model & keys, and on the model's server) is what helps.",
-                thousands(room / 100 * 100),
-                thousands(context)
-            ),
-            None => String::new(),
-        }
+        room::is_small(room, context).then_some((room.max(0), context))
     }
 
     /// The estimated room for the conversation, which can be tiny or negative with a small context and thinking on.
@@ -2990,19 +2908,7 @@ impl Agent {
         if let Some(c) = s.compaction.to_value() {
             saved.insert("compaction".into(), c);
         }
-        if !s.ticks.is_empty() {
-            let from = s.ticks.len().saturating_sub(TICKS_KEPT);
-            saved.insert(
-                "ticks".into(),
-                Value::Array(s.ticks[from..].iter().map(|(a, t)| json!([a, t])).collect()),
-            );
-        }
-        if !s.older.is_empty() {
-            saved.insert(
-                "older".into(),
-                Value::Array(s.older.iter().map(|o| o.to_value()).collect()),
-            );
-        }
+        s.rewound.save_into(&mut saved);
         if !s.cli_sessions.is_empty() {
             saved.insert(
                 "cliSessions".into(),

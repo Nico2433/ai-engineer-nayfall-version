@@ -306,7 +306,9 @@ pub fn handoff_entries_with(
 /// A request's text without the ping the game attached to it ("[NEW ping with this message from X at (x,y), 4s ago]"): a place
 /// that belonged to a request that is over isn't where the next one goes.
 fn without_ping(text: &str) -> String {
-    rx!(r" ?\[NEW ping[^\]]*\]").replace_all(text, "").to_string()
+    rx!(r" ?\[NEW ping[^\]]*\]")
+        .replace_all(text, "")
+        .to_string()
 }
 
 /// The request as `handoff_entries` words it, from a player's labelled message (None: no request in it).
@@ -355,7 +357,10 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>) -> String {
     // out unless the same request is asked again now (the model would try the same call).
     let ending = |i: usize| -> &'static str {
         let rest = &list[i + 1..];
-        let mine = &rest[..rest.iter().position(|e| e.kind == "request").unwrap_or(rest.len())];
+        let mine = &rest[..rest
+            .iter()
+            .position(|e| e.kind == "request")
+            .unwrap_or(rest.len())];
         if mine.iter().any(|e| e.kind == "done") {
             "done"
         } else if mine.iter().any(|e| e.kind == "failed") {
@@ -441,7 +446,12 @@ pub fn summary_text(entries: &[HandoffEntry], chars: i64, why: Why) -> String {
 }
 
 /// `summary_text` for a conversation whose newest request is `live` ("Your owner: …"), as `request_entry` words it.
-pub fn summary_text_for(entries: &[HandoffEntry], chars: i64, why: Why, live: Option<&str>) -> String {
+pub fn summary_text_for(
+    entries: &[HandoffEntry],
+    chars: i64,
+    why: Why,
+    live: Option<&str>,
+) -> String {
     let keep = if why == Why::Switched {
         HANDOFF_ENTRIES
     } else {

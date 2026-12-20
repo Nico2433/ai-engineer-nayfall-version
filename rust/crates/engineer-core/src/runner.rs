@@ -1950,20 +1950,7 @@ impl Runner {
 
 /// What to tell the owner when a local model's context leaves too little room for the conversation, or None.
 pub fn room_warning(agent: &Agent, settings: &str) -> Option<String> {
-    let local = agent.local()?;
+    let think = agent.local()?.think == Some(true);
     let (room, context) = agent.small_room()?;
-    let think = local.think == Some(true);
-    // Enough for the conversation to fit a turn with room to spare: the instructions and the reply's reserve stay as they are.
-    let wanted = (context - room + 2 * ROOM_TURN).div_ceil(4096) * 4096;
-    Some(format!(
-        "Only about {} of the model's {} tokens are left for the conversation (its reply{}, my instructions and tools take the rest). The engineer will forget things and stop early. Raising the context length is what helps: run the model with more (llama-server -c {wanted}, or Ollama's context length) and set the same \"context\" in Model & keys ({settings}){}.",
-        thousands(room / 100 * 100),
-        thousands(context),
-        if think { " and thinking" } else { "" },
-        if think {
-            ", or set \"think\": false"
-        } else {
-            ""
-        }
-    ))
+    Some(crate::room::warning(room, context, think, settings))
 }

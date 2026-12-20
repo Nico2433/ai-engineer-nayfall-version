@@ -781,6 +781,28 @@ fn same_server(config: &Config, url: &str) -> bool {
     endpoint_of(config, Slot::Local).is_some_and(|e| same(&e) == same(url))
 }
 
+/// The server settings a block takes from the saved one (address, model, context, thinking, API, effort); whether any changed.
+fn take_server(mine: &mut Option<LocalModel>, saved: &Option<LocalModel>) -> bool {
+    let (Some(m), Some(d)) = (mine.as_mut(), saved.as_ref()) else {
+        return false;
+    };
+    let same = m.url == d.url
+        && m.model == d.model
+        && m.context == d.context
+        && m.think == d.think
+        && m.local_api == d.local_api
+        && m.effort == d.effort;
+    if !same {
+        m.url = d.url.clone();
+        m.model = d.model.clone();
+        m.context = d.context;
+        m.think = d.think;
+        m.local_api = d.local_api;
+        m.effort = d.effort.clone();
+    }
+    !same
+}
+
 /// The context and reply size of the local model `model` (its id on the server) at `url`, only when the config states
 /// that model's context: another model on the same server may have another context.
 fn local_limits(config: &Config, url: &str, model: &str) -> Option<(i64, i64)> {
@@ -1286,24 +1308,8 @@ impl Profiles {
             config.profiles = disk.profiles.clone();
             changed = true;
         }
-        for (mine, theirs) in [
-            (&mut config.local, &disk.local),
-            (&mut config.openai, &disk.openai),
-        ] {
-            if let (Some(m), Some(d)) = (mine.as_mut(), theirs.as_ref()) {
-                let differs = (&m.url, &m.model, &m.context, &m.think, &m.local_api, &m.effort)
-                    != (&d.url, &d.model, &d.context, &d.think, &d.local_api, &d.effort);
-                if differs {
-                    m.url = d.url.clone();
-                    m.model = d.model.clone();
-                    m.context = d.context;
-                    m.think = d.think;
-                    m.local_api = d.local_api;
-                    m.effort = d.effort.clone();
-                    changed = true;
-                }
-            }
-        }
+        changed |= take_server(&mut config.local, &disk.local);
+        changed |= take_server(&mut config.openai, &disk.openai);
         changed.then(|| active_name(&config))
     }
 
@@ -1533,6 +1539,76 @@ mod reload_saved_tests {
         std::fs::write(dir.join("config.json"), file(65536, false, "other")).unwrap();
         let other = profiles.reload_saved().expect("changed");
         assert_ne!(other, name);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_half_written_or_unreadable_changes_nothing_and_the_whole_one_after_it_is_taken() {
+        let dir = std::env::temp_dir().join(format!("aie-reload-torn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = ConfigOptions {
+            data_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        let whole = file(32768, true, "m");
+        std::fs::write(dir.join("config.json"), &whole).unwrap();
+        let read = |o: &ConfigOptions| {
+            load_config(&ConfigOptions {
+                read_only: true,
+                slots: Some(vec![]),
+                ..o.clone()
+            })
+            .unwrap()
+            .unwrap()
+        };
+        let profiles = Profiles::new(read(&options), options.clone());
+        // What a writer that doesn't rename would leave for a moment: the first half, nothing, garbage.
+        for torn in [&whole[..whole.len() / 2], "", "\0\0\0"] {
+            std::fs::write(dir.join("config.json"), torn).unwrap();
+            assert_eq!(profiles.reload_saved(), None, "{torn:?}");
+        }
+        assert_eq!(
+            profiles.config.borrow().local.as_ref().unwrap().context,
+            Some(32768)
+        );
+        std::fs::write(dir.join("config.json"), file(65536, true, "m")).unwrap();
+        assert!(profiles.reload_saved().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_the_app_itself_saved_is_not_taken_again_as_the_owners_change() {
+        let dir = std::env::temp_dir().join(format!("aie-reload-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = ConfigOptions {
+            data_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        std::fs::write(dir.join("config.json"), file(32768, true, "m")).unwrap();
+        let config = load_config(&ConfigOptions {
+            read_only: true,
+            slots: Some(vec![]),
+            ..options.clone()
+        })
+        .unwrap()
+        .unwrap();
+        let profiles = Profiles::new(config, options);
+        // A switch the app commits (what `commit_sync` does: activate the profile, save, keep what it saved).
+        let backend = profiles
+            .prepare_sync(&profiles.active())
+            .expect("the active profile");
+        profiles.commit_sync(&backend).expect("saved");
+        assert_eq!(profiles.reload_saved(), None);
+        // And once more after the owner's change was taken and the app committed that.
+        std::fs::write(dir.join("config.json"), file(65536, false, "m")).unwrap();
+        assert!(profiles.reload_saved().is_some());
+        let backend = profiles
+            .prepare_sync(&profiles.active())
+            .expect("the active profile");
+        profiles.commit_sync(&backend).expect("saved");
+        assert_eq!(profiles.reload_saved(), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

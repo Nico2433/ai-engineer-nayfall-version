@@ -26,6 +26,8 @@ pub mod paths;
 pub mod profiles;
 pub mod prompt;
 pub mod rcon;
+pub mod rewound;
+pub mod room;
 pub mod runner;
 pub mod secret;
 pub mod settings;

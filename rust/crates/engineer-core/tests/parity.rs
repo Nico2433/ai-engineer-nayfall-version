@@ -5,7 +5,7 @@
 //! adapted in memory, in the system prompt fields and the conversation's prompt fingerprint only.
 //! A second one, on disk: in `local_flow` the requests after the owner's third request carry the app's summary of what the
 //! old window dropped without a word (src/compaction.rs, src/handoff.rs); only those `messages` were regenerated, with the
-//! Rust agent, the day the summary was added.
+//! Rust agent, the day the summary was added and again when it said its requests are closed (done, failed or replaced).
 mod common;
 #[path = "common/revisions.rs"]
 mod revisions;

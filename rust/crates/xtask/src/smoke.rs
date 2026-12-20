@@ -73,6 +73,9 @@ struct Fake {
     started: std::sync::atomic::AtomicUsize,
     aborted: std::sync::atomic::AtomicUsize,
 }
+/// The bodies of the requests the fake model got, newest last (the settings checks read what the app sent).
+static REQUESTS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+
 static FAKE: Fake = Fake {
     slow: std::sync::atomic::AtomicBool::new(false),
     started: std::sync::atomic::AtomicUsize::new(0),
@@ -123,6 +126,14 @@ async fn fake_answer(mut s: TcpStream) -> Option<()> {
     }
     let target = head.split_whitespace().nth(1).unwrap_or("");
     use std::sync::atomic::Ordering::SeqCst;
+    if target.starts_with("/v1/messages")
+        && let Ok(body) = serde_json::from_slice::<Value>(&got[head_end..])
+    {
+        let mut all = REQUESTS.lock().unwrap();
+        all.push(body);
+        let extra = all.len().saturating_sub(200);
+        all.drain(..extra);
+    }
     if target.starts_with("/v1/messages") && FAKE.slow.load(SeqCst) {
         FAKE.started.fetch_add(1, SeqCst);
         // Held open: an app that drops the connection (its turn was stopped) reads as end of stream.
@@ -562,6 +573,15 @@ async fn checks(
     // Pairing: the app asks for a code; the test owner takes it (no player can type /ai-pair headless).
     report.step = "pairing";
     seen(r"/ai-pair \d{6}", "the pairing code", 60.0).await?;
+    // (With the fake model: a conversation that had reached a tick the game is still before, as an older save looks to the app.)
+    if model.fake {
+        let session = server
+            .mod_lua("rcon.print(storage.session)")
+            .await?
+            .trim()
+            .to_string();
+        crate::smoke_settings::seed(home, &session)?;
+    }
     need(aie("test_spawn", json!({"position": {"x": 0, "y": 0}})).await?["ok"] == true)?;
     seen("Paired with", "pairing", 30.0).await?;
     report.ok("paired");
@@ -786,6 +806,11 @@ async fn checks(
             .push("skipped: message and reply (no usable local model)".into());
     }
 
+    if model.fake {
+        settings_in_a_live_session(server, &config_path, &output, &app, &aie, report).await?;
+        report.ok("a context saved while the app runs reached the session once, at a turn boundary, and a torn file changed nothing; an older save (a tick the conversation had passed) was found out and its turns weren't sent");
+    }
+
     // Credentials: config.json secret-free, the fallback file private.
     report.step = "config.json secret-free";
     let config = std::fs::read_to_string(&config_path).map_err(|e| e.to_string())?;
@@ -808,5 +833,80 @@ async fn checks(
     let stored = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
     need(secrets.iter().all(|s| stored.contains(s)))?;
     report.ok("credentials.json is 0600 and holds the migrated credentials");
+    Ok(())
+}
+
+/// (A) and (B) of smoke_settings.rs against the live app: the fake model's requests and the app's log are what is read.
+async fn settings_in_a_live_session(
+    server: &Server,
+    config_path: &Path,
+    output: &Arc<Mutex<Vec<u8>>>,
+    app: &Arc<crate::cleanup::Owned>,
+    aie: &impl AsyncFn(&str, Value) -> R<Value>,
+    report: &mut Report,
+) -> R<()> {
+    use crate::smoke_settings::{EARLY, LATER, mentioning, reserve, save_context};
+    let log = || String::from_utf8_lossy(&output.lock().unwrap()).into_owned();
+    let count = |what: &str| log().matches(what).count();
+    let last_reserve = || {
+        // (Not the warm-up, which asks for one token.)
+        REQUESTS
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|r| r["max_tokens"].as_i64().filter(|m| *m > 1))
+    };
+    report.step = "an older save found out (the request says so)";
+    // (B) The first turn of this session found the conversation had passed the game's tick.
+    let requests = REQUESTS.lock().unwrap().clone();
+    let older = mentioning(&requests, "[Older save]");
+    need(!older.is_empty() && log().contains("an older save was loaded"))?;
+    need(older[0].to_string().contains(EARLY))?;
+    report.step = "the later turns of an older save aren't sent";
+    need(mentioning(&requests, LATER).is_empty())?;
+    report.step = "the reserve of the first context";
+    // (A) Before: the reserve of the 32,768 the config was written with.
+    need(last_reserve() == Some(reserve(32768)))?;
+    report.step = "a torn config.json changes nothing";
+    // A file torn in half (a writer that doesn't rename) changes nothing for longer than a look takes (5 s).
+    let whole = std::fs::read_to_string(config_path).map_err(|e| e.to_string())?;
+    std::fs::write(config_path, &whole[..whole.len() / 2]).map_err(|e| e.to_string())?;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    need(count("saved settings") == 0)?;
+    std::fs::write(config_path, &whole).map_err(|e| e.to_string())?;
+    report.step = "the saved context is taken";
+    // Saved whole with another context while a session runs: said once, applied between turns, the room told.
+    save_context(config_path, 65536)?;
+    server
+        .until_every(
+            "the saved context taken",
+            40.0,
+            Duration::from_millis(500),
+            async || {
+                if app.has_exited() {
+                    return Err("the app exited".into());
+                }
+                Ok((count("settings applied; about") >= 1).then_some(()))
+            },
+        )
+        .await?;
+    need(count("its saved settings") == 1)?;
+    report.step = "the next request has the new reserve";
+    let before = REQUESTS.lock().unwrap().len();
+    need(aie("test_message", json!({"text": "Say hello once more."})).await?["ok"] == true)?;
+    server
+        .until_every(
+            "the next request",
+            60.0,
+            Duration::from_millis(250),
+            async || Ok((REQUESTS.lock().unwrap().len() > before).then_some(())),
+        )
+        .await?;
+    need(last_reserve() == Some(reserve(65536)))?;
+    report.step = "not applied again";
+    // Not applied again: the app's own switch isn't read back as the owner's change.
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    need(count("its saved settings") == 1 && count("settings applied; about") == 1)?;
     Ok(())
 }

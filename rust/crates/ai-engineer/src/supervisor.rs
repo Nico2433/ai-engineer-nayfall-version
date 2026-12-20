@@ -582,7 +582,9 @@ impl Supervisor {
         };
         if name != self.switcher.default_name() {
             if self.pending_model.borrow().as_deref() != Some(name.as_str()) {
-                self.say(&format!("model: {name} was chosen in Model & keys; switching as each turn ends"));
+                self.say(&format!(
+                    "model: {name} was chosen in Model & keys; switching as each turn ends"
+                ));
                 self.request_model(&name, None);
             }
             return;
