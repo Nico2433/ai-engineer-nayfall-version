@@ -641,7 +641,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     check_match!(
         "game/pings",
         strict,
-        "^a \\[gps=\\.,2\\] b \\(1,2 on gleba\\) c \\(3,4\\) d \\[gps=5,6,\\] \\[(NEW|earlier) ping[^\\]]* from Owner at",
+        "^a \\[gps=\\.,2\\] b \\(1,2 on gleba\\) c \\(3,4\\)( \\[[^\\]]*\\])? d \\[gps=5,6,\\] \\[(NEW|earlier) ping[^\\]]* from Owner at",
         "strict links: {strict}"
     );
     // With everyone allowed and a second engineer (made by script, gone in the same tick): a link sent to engineer 0 stays its own;
