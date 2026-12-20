@@ -80,7 +80,7 @@ Left open by 0.2.80 (found in its audits and tests):
 - The mall on the bus sometimes doesn't finish in 25 game minutes (test `bus`, in 0.2.78 too; 8 minutes when it goes well): it keeps waiting for iron gears while the gear goal measures 1/s; find who takes them.
 - Not tried: an engineer travelling with a real player aboard, modded platforms, following somebody onto a ship.
 
-Before every release (owner, 2026-12-19): an audit of what changed since the last tag for duplicated logic, dead code, module ownership and size (codemap, ~800 lines), and cost per tick; fixed before the final test run.
+Before every release: the clean-up, audit and document check of [release.md](release.md#before-the-final-tests-of-every-release-owners-rule-2026-12-19), before the final test run.
 
 Measure first ([performance.md](performance.md)); record the before and after.
 

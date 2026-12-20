@@ -6,6 +6,16 @@ Nothing here publishes anything by itself.
 
 **Two ways to release.** The normal one is **CI** (next section): a `v*` tag builds everything on GitHub, the owner approves, CI signs and publishes. `rust/tools/release.sh` (steps 2-3 below) stays as the fully local fallback; `rust/tools/sign-release.sh` signs a CI draft on the owner's PC when CI signing is not wanted.
 
+## Before the final tests of every release (owner's rule, 2026-12-19)
+
+In this order; the final test run starts only when the first three are done, because everything they change has to be tested.
+
+1. **Clean up what changed since the last tag** (`git diff v<last>..HEAD`): duplicated logic merged into its one owner, dead code and leftovers of tries removed, files split that passed about 800 lines, each helper in the module the codemap gives it, no item, planet or mod name lists, the cost per tick of new code measured.
+2. **Audit it** with someone who didn't write it (bugs, multiplayer determinism, old saves, permissions); what it finds is fixed and looked at again. Anything that comes in after the audit gets the same two steps, however small.
+3. **Documents**: what they say is what the mod and the app do today. `CLAUDE.md`, `AGENTS.md`, `README.md`, `PORTAL.md`, the codemaps, `docs/`, the in-game help and tool texts, the changelog (short lines). Finished plans are cut down to what still matters or removed (git keeps them); nothing is told twice.
+4. **Final tests**: the whole game suites, with and without the owner's mods and Space Age, saves of the last two versions, the app smoke, the Qwen eval, `check`, the CI build. What fails is explained with evidence, never called flaky without comparing with the last release under the same load.
+5. A test build for the owner, who tries it and says when to publish.
+
 ## 0. Releasing with CI (the normal way)
 
 `.github/workflows/release.yml` (on a pushed `v*` tag) and `.github/workflows/portal.yml`:
