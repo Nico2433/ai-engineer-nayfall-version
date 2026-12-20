@@ -15,8 +15,7 @@ fn rows(text: &str, section: Option<&str>) -> BTreeSet<String> {
         if let (Some(want), Some(title)) = (section, line.strip_prefix("## ")) {
             inside = title.trim() == want;
         }
-        if inside
-            && let Some((name, _)) = line.strip_prefix("| `").and_then(|l| l.split_once('`'))
+        if inside && let Some((name, _)) = line.strip_prefix("| `").and_then(|l| l.split_once('`'))
         {
             out.insert(name.to_string());
         }
@@ -164,6 +163,9 @@ mod tests {
 
     #[test]
     fn a_path_is_resolved_by_name() {
-        assert_eq!(plain(Path::new("docs/../mod/./a.md")), Path::new("mod/a.md"));
+        assert_eq!(
+            plain(Path::new("docs/../mod/./a.md")),
+            Path::new("mod/a.md")
+        );
     }
 }

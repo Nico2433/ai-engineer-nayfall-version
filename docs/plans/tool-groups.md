@@ -2,7 +2,7 @@
 
 Why: a 32K-context local model has about 6,000 tokens of room for the conversation after the prompt, the tools and the reply's reserve (see docs/decisions.md, 2026-12-19). The 35 tools are about 11,800 estimated tokens (name + description + schema as JSON, 3 characters a token; `rust/crates/xtask/src/suites/mod_catalog.json`). Offering fewer tools for a request is the one lever that gives room without a longer context.
 
-What exists: the world filter only (`hidden_tools_now`: `mine_patch` where no patch, `recover_corpse` with no corpse), chosen once per turn, local models only (docs/plans/tool-filtering.md). Claude, the CLIs and OpenAI-compatible models keep the whole catalog.
+What exists: the world filter only (`hidden_tools_now`: `mine_patch` where no patch, `recover_corpse` with no corpse), chosen once per turn, local models only. Claude, the CLIs and OpenAI-compatible models keep the whole catalog.
 
 ## Measured: the groups, in estimated tokens
 
