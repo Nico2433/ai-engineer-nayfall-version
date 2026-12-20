@@ -81,8 +81,11 @@ local function survey(rec)
         w.belt_drills = (w.belt_drills or 0) + 1
       elseif target and smelter.is(target) then
         local ore = ore_under(entity)
+        -- (One drill sets a furnace's recipe, the first; a goal's furnace has the goal's.)
+        if not fed[target.unit_number] and not goals.cell_recipe(rec, target) then
+          jobs_place_spot.set_furnace(entity, (rec.built or {})[target.unit_number] == target)
+        end
         fed[target.unit_number] = true
-        jobs_place_spot.set_furnace(entity, (rec.built or {})[target.unit_number] == target)
         if ore then add(w, "pair:" .. ore, entity) end
         w.electric_pairs[#w.electric_pairs + 1] = {drill = entity, furnace = target, ore = ore}
       elseif target and target.type == "container" and ore_under(entity) == "coal" then
@@ -109,12 +112,13 @@ local function survey(rec)
       local ore = ore_under(entity)
       local target = util.drill_target(entity)
       local kind = target and ((smelter.is(target) and "pair") or (target.type == "container" and "chest")) or nil
+      local first = target and target.unit_number and not fed[target.unit_number]
       if target and target.unit_number then fed[target.unit_number] = true end
       if ore and target and target.type == "mining-drill" then
         links[entity.unit_number] = {drill = entity, target = target, ore = ore}
       elseif ore and kind then
         add(w, kind .. ":" .. ore, entity)
-        if kind == "pair" then jobs_place_spot.set_furnace(entity, (rec.built or {})[target.unit_number] == target) end
+        if kind == "pair" and first then jobs_place_spot.set_furnace(entity, (rec.built or {})[target.unit_number] == target) end
         if kind == "pair" then w.burner_pairs[#w.burner_pairs + 1] = {drill = entity, furnace = target, ore = ore, kind = "pair"}
         else w.burner_pairs[#w.burner_pairs + 1] = {drill = entity, chest = target, ore = ore, kind = "chest"} end
       elseif ore then
