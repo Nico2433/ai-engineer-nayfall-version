@@ -57,4 +57,4 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **The test harness is `cargo xtask` against a real headless Factorio** (owner, 2026-12-07). Test-only operations work only in a world whose first test operation came before any player joined, so the owner can join and watch one.
 - **Three branches** (owner, 2026-12-20): `main` is what is published, `development` the next version, `experimental` what is being tried. Until then work went from branches of its own straight to `main`.
 - **Documents live in this repository, in English** (2026-11-28).
-- **Before each release:** clean-up, audit, document check, then the final tests ([release.md](release.md)). Nothing is published without the owner's OK; releases go through CI and wait for their approval.
+- **Before each release:** clean-up, audit, document check, roadmap with the state of every item (owner, 2026-12-20), then the final tests ([release.md](release.md)). Nothing is published without the owner's OK; releases go through CI and wait for their approval.

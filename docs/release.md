@@ -4,15 +4,16 @@
 
 Nothing is published without the owner's OK.
 
-## Before the final tests of every release (owner's rule, 2026-12-19)
+## Before the final tests of every release
 
-In this order; the final test run starts only when the first three are done, because everything they change has to be tested.
+The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the final test run starts only when the first four are done, because everything they change has to be tested.
 
 1. **Clean up what changed since the last tag** (`git diff v<last>..HEAD`): duplicated logic merged into its one owner, dead code and leftovers of tries removed, files split that passed about 800 lines, each helper in the module the codemap gives it, no item, planet or mod name lists, the cost per tick of new code measured.
 2. **Audit it** with someone who didn't write it (bugs, multiplayer determinism, old saves, permissions); what it finds is fixed and looked at again. Anything that comes in after the audit gets the same two steps, however small.
 3. **Documents** say what the mod and the app do today: `CLAUDE.md`, `AGENTS.md`, `README.md`, `PORTAL.md`, the codemaps, `docs/`, the in-game help and tool texts, the changelog (short lines, for players). Finished plans are removed, after moving what still matters; nothing is told twice.
-4. **Final tests:** every game suite, with and without the owner's mods and Space Age, keep-busy, goals and lines with furnaces whose recipe must be set (`RECIPE_FURNACES=1`), saves of the last two versions, the app smoke, the Qwen eval, `check`, the CI build. What fails is explained with evidence, never called flaky without comparing with the last release under the same load.
-5. **A test build for the owner**, in `.local/test-build-<version>/`: `rust/tools/xtask.sh mod package`, `rust/tools/package.sh`, `rust/tools/appimage.sh`. They try it and say when to publish.
+4. **The roadmap** ([roadmap.md](roadmap.md)) is gone through item by item against the code: each open one says its state (`open`, `in progress` with its branch, `blocked` and on what, `tried and dropped` and why), what this release finished is listed under *Done in <version>* (one line each, the changelog has the detail) and taken out of the open lists, and what came up while working is added. *Done in* is emptied once the release is published.
+5. **Final tests:** every game suite, with and without the owner's mods and Space Age, keep-busy, goals and lines with furnaces whose recipe must be set (`RECIPE_FURNACES=1`), saves of the last two versions, the app smoke, the Qwen eval, `check`, the CI build. What fails is explained with evidence, never called flaky without comparing with the last release under the same load.
+6. **A test build for the owner**, in `.local/test-build-<version>/`: `rust/tools/xtask.sh mod package`, `rust/tools/package.sh`, `rust/tools/appimage.sh`. They try it and say when to publish.
 
 ## Publishing (CI)
 
