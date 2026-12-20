@@ -1,7 +1,7 @@
 //! The mod's tool catalog and input validation.
 use crate::wire;
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The tools the mod offers, as it described them when the app connected.
 #[derive(Clone, Debug)]
@@ -11,6 +11,8 @@ pub struct Catalog {
     pub cheats: Vec<Value>,
     /// Tools that start a job in the game. Only one job runs at a time.
     pub job_names: HashSet<String>,
+    /// Tools that start a job only for some of their `action`s (blueprint build, defense arm).
+    pub job_actions: HashMap<String, HashSet<String>>,
     pub cheat_names: HashSet<String>,
     /// Jobs a `steps` job can chain, from the steps schema.
     pub step_actions: Vec<String>,
@@ -38,6 +40,17 @@ impl Catalog {
             .filter(|t| flag(t, "job"))
             .map(|t| name_of(t).to_string())
             .collect();
+        let job_actions = all
+            .iter()
+            .filter_map(|t| {
+                let actions: HashSet<String> = t["job_actions"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|a| a.as_str().map(String::from))
+                    .collect();
+                Some((name_of(t).to_string(), actions))
+            })
+            .collect();
         let cheat_names = cheats.iter().map(|t| name_of(t).to_string()).collect();
         let step_actions = all
             .iter()
@@ -57,9 +70,20 @@ impl Catalog {
             tools,
             cheats,
             job_names,
+            job_actions,
             cheat_names,
             step_actions,
         }
+    }
+
+    /// Whether this call starts a job: a job tool, or a tool whose `action` is one of its job actions. The one owner of the rule.
+    pub fn is_job(&self, name: &str, input: &Value) -> bool {
+        self.job_names.contains(name)
+            || input["action"].as_str().is_some_and(|action| {
+                self.job_actions
+                    .get(name)
+                    .is_some_and(|actions| actions.contains(action))
+            })
     }
 
     /// The non-cheat tools for Claude, with eager input streaming.

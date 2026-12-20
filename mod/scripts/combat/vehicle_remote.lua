@@ -2,7 +2,7 @@
 -- says `allow_remote_driving` (util.remote_driving; the engine doesn't expose it at runtime). A spidertron walks by its
 -- `autopilot_destination`; a car or tank is steered by `riding_state` along a path for its own box (vehicle_route.lua: the very same
 -- path-following, braking near own buildings and stuck checks as from the seat; an empty car moves like a driven one, tested).
--- What the engine does NOT allow (tested, `CASE=remoteprobe`): `shooting_state` of a car or tank with nobody in it fails ("Entity is
+-- What the engine does NOT allow (tested, `CASE=remote-engine`): `shooting_state` of a car or tank with nobody in it fails ("Entity is
 -- not character") and its guns don't fire by themselves, so nothing is attacked by remote; trains stay out.
 -- A part of vehicle.lua.
 local util = require("scripts.core.util")

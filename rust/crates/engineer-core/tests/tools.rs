@@ -85,6 +85,34 @@ fn job_and_cheat_flags_come_from_the_mods_catalog() {
 }
 
 #[test]
+fn a_call_starts_a_job_by_its_tool_or_by_its_action() {
+    let tool = |name: &str, extra: Value| {
+        let mut t = json!({"name": name, "description": "d", "input_schema": {"type": "object", "properties": {}}});
+        t.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        t
+    };
+    let c = Catalog::new(&[
+        tool("clear", json!({"job": true})),
+        tool("blueprint", json!({"job_actions": ["build"]})),
+        tool("defense", json!({"job_actions": ["arm", "artillery"]})),
+        tool("observe", json!({})),
+    ]);
+    assert!(c.is_job("clear", &json!({})));
+    assert!(!c.is_job("observe", &json!({"action": "build"})));
+    assert!(!c.is_job("blueprint", &json!({"action": "list"})));
+    assert!(!c.is_job("blueprint", &json!({})));
+    assert!(c.is_job("blueprint", &json!({"action": "build", "name": "x"})));
+    assert!(!c.is_job("defense", &json!({"action": "status"})));
+    assert!(!c.is_job("defense", &json!({"action": "stow"})));
+    assert!(c.is_job("defense", &json!({"action": "arm"})));
+    assert!(c.is_job("defense", &json!({"action": "artillery"})));
+    // The model never sees the flag.
+    assert!(!wire::stringify(&Value::Array(c.local_tools(false))).contains("job_actions"));
+}
+
+#[test]
 fn tool_input_validation() {
     let c = Catalog::new(&defs());
     assert_eq!(c.validate("walk_to", &json!({"x": 1, "y": 2})), None);

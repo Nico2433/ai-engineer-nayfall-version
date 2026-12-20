@@ -1978,7 +1978,7 @@ impl Agent {
                 let name = block["name"].as_str().unwrap_or("");
                 let id = &block["id"];
                 let tool_input = block.get("input").cloned().unwrap_or(Value::Null);
-                if job_started && self.catalog.job_names.contains(name) {
+                if job_started && self.catalog.is_job(name, &tool_input) {
                     Self::push_tool_error(&mut results, id, "Not started: you already started a job in this response, and only one runs at a time. Start this one after its job_done.".into());
                     continue;
                 }
@@ -2104,7 +2104,7 @@ impl Agent {
                 }
                 // A call that failed fails the same way again within a turn.
                 let key = format!("{name} {}", stringify_input(&tool_input));
-                if !self.catalog.job_names.contains(name)
+                if !self.catalog.is_job(name, &tool_input)
                     && succeeded.get(&key).copied().unwrap_or(0) >= MAX_SAME_CALLS
                 {
                     Self::push_tool_error(
@@ -2130,7 +2130,7 @@ impl Agent {
                 }
                 // Small local models resend a failed job unchanged every time its job_failed wakes them. Capable models
                 // don't, and may know the game changed, so they're left alone.
-                let is_job = self.catalog.job_names.contains(name);
+                let is_job = self.catalog.is_job(name, &tool_input);
                 let job_key = call_key(name, &tool_input);
                 if is_local && is_job {
                     let mut s = self.st.borrow_mut();
@@ -2277,7 +2277,7 @@ impl Agent {
                 } else if !is_error {
                     *succeeded.entry(key.clone()).or_insert(0) += 1;
                 }
-                if self.catalog.job_names.contains(name) && !is_error {
+                if is_job && !is_error {
                     job_started = true;
                 }
                 let input_text = stringify_input(&tool_input);
@@ -2934,7 +2934,7 @@ impl CliTurn<'_> {
         if catalog.cheat_names.contains(name) && !self.cheats_now {
             return error(format!("Unknown tool {name}"));
         }
-        let is_job = catalog.job_names.contains(name);
+        let is_job = catalog.is_job(name, args);
         {
             let mut st = self.state.borrow_mut();
             if st.job_started && is_job {

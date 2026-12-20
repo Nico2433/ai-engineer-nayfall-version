@@ -685,7 +685,7 @@ impl Hooks for RunnerHooks {
         ));
         let catalog = &r.agent.catalog;
         if self.turn.greeted_only.get()
-            && (catalog.job_names.contains(name)
+            && (catalog.is_job(name, input)
                 || name == "craft"
                 || catalog.cheat_names.contains(name))
         {
@@ -705,7 +705,7 @@ impl Hooks for RunnerHooks {
         }
         let result = r.game.tool(name, input).await?;
         if matches!(result, ToolResult::Ok(_))
-            && (catalog.job_names.contains(name) || name == "remind_me")
+            && (catalog.is_job(name, input) || name == "remind_me")
         {
             self.turn.continuing.set(true);
         }

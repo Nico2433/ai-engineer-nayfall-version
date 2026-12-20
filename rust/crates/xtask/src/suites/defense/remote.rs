@@ -5,7 +5,7 @@ use super::*;
 /// stands on), `CASE=remote` the tool on flat ground with a fixture mod (a flagged car, an unflagged tank and spidertron), and
 /// `CASE=remote-mods` the owner's modded vehicles (needs FACTORIO_MODS).
 
-/// What the engine does for a car or tank nobody sits in, driven by script. Found by `CASE=remoteprobe`'s first version, kept as the
+/// What the engine does for a car or tank nobody sits in, driven by script. Found by the first version of `CASE=remote-engine`, kept as the
 /// regression for the design: `riding_state` written once on an empty car stays and moves it like a driven one (no hidden driver),
 /// without fuel it stands, and `shooting_state` of a car or tank fails ("Entity is not character"), its guns not firing by themselves.
 pub(super) async fn remote_engine(server: &Server) -> R<()> {

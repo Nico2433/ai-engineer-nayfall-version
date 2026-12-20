@@ -19,10 +19,11 @@ local M = {}
 
 local MAX_MESSAGE = 2000
 
--- Who spoke last, for follow_me and come_to_me with no name (jobs_policy.asker): a guest, until the owner speaks or 3 minutes pass.
-function M.note_speaker(id, speaker)
-  local rec = storage.engineers[id]
-  if rec then rec.speaker = (speaker and speaker.index ~= rec.owner) and {index = speaker.index, tick = game.tick} or nil end
+-- Queues a message event of engineer `id` and marks it with its speaker's player index (0: the owner), kept on the queued event and not sent
+-- to the app: the poll that hands it over binds the requester (access.bind_speaker).
+local function emit_message(id, data, speaker)
+  util.emit(id, "message", data)
+  storage.events[#storage.events].speaker = speaker and speaker.index or 0
 end
 
 -- Messages for engineer `id`'s app, kept in the same sequence as events.
@@ -31,9 +32,8 @@ end
 -- the engineer's owner is speaking (the test stand-in).
 function M.push_message(id, text, speaker)
   local rec = storage.engineers[id]
-  M.note_speaker(id, speaker)
-  util.emit(id, "message", {text = marks.annotate(id, speaker and speaker.index or (rec and rec.owner), text,
-    speaker and speaker.surface and speaker.surface.name)})
+  emit_message(id, {text = marks.annotate(id, speaker and speaker.index or (rec and rec.owner), text,
+    speaker and speaker.surface and speaker.surface.name)}, speaker)
   if speaker then marks.record(speaker, text, id) end
 end
 
@@ -191,8 +191,7 @@ function M.player_says(player, text, target)
     gui.said(id, player, text)
     echo(player, id, text)
     if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", {"ai-engineer-chat.got-it", text}}) end
-    M.note_speaker(id, player)
-    util.emit(id, "message", {text = marks.annotate(id, player.index, text, player.surface.name), from = player.name})
+    emit_message(id, {text = marks.annotate(id, player.index, text, player.surface.name), from = player.name}, player)
     marks.record(player, text, id)
     return nil
   end

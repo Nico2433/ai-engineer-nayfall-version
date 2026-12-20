@@ -72,8 +72,8 @@ end
 
 -- Who is asking, certain or not: (player, "owner") when the owner spoke last or nobody did (the player is nil with no owner in the game),
 -- (player, "guest") for a guest still here and allowed (`may_use`: assigned, whitelisted or everyone by the setting; the blacklist wins), (nil, "lapsed")
--- when a guest spoke and no longer counts (3 minutes, left, not allowed any more). `rec.speaker` is set by a guest's message and cleared by the
--- owner's (bridge_chat), so it can't outlive the owner speaking. Callers that need the person tell "lapsed" from "owner".
+-- when a guest spoke and no longer counts (3 minutes, left, not allowed any more). `rec.speaker` is set by `bind_speaker` when a poll delivers the guest's message
+-- and cleared when it delivers one without a guest, so it can't outlive the owner's turn. Callers that need the person tell "lapsed" from "owner".
 M.SPEAKER_TICKS = 3 * 3600
 function M.asking(rec)
   -- A queued task runs as the one who asked for it when it was queued (`rec.task_asker`, set by tasks.tick around the call): what the newest
@@ -90,6 +90,22 @@ function M.asking(rec)
   local p = M.find_player(s.index)
   if game.tick - s.tick <= M.SPEAKER_TICKS and p and p.connected and p.index ~= rec.owner and M.may_use(rec, p) then return p, "guest" end
   return nil, "lapsed"
+end
+
+-- The requester is bound when the app TAKES messages, not when they are sent: `events` are the raw queue events a poll hands to the app in one
+-- batch, each message carrying `speaker` (the player index; 0: the owner). The turn that answers the batch is that speaker's. A batch with no
+-- message leaves it as it was (a job's event is not a request). A batch mixing speakers goes to the guest, the first one in it: of the
+-- two readings that is the one that grants least (a guest's order never runs with the owner's privileges), and nobody's words are dropped.
+function M.bind_speaker(rec, events)
+  local said, guest = false, nil
+  for _, ev in ipairs(events) do
+    if ev.kind == "message" then
+      said = true
+      if ev.speaker and ev.speaker ~= 0 and ev.speaker ~= rec.owner and not guest then guest = ev.speaker end
+    end
+  end
+  if not said then return end
+  rec.speaker = guest and {index = guest, tick = game.tick} or nil
 end
 
 -- The guest's name when a guest asks (nil for the owner), and who it is: "owner", "guest" or "lapsed".

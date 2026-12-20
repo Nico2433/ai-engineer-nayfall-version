@@ -620,11 +620,11 @@ function M.add(rec, kind, text, subject, replace, by)
   return e
 end
 
--- The order waiting for a new vehicle, or nil.
+-- The order waiting for a new vehicle, or nil (a guest's only while they may still talk to the engineer: M.followed).
 function M.replacing(rec)
   M.prune(rec)
   for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
-    if e.pending then return e end
+    if e.pending and M.followed(rec, e) then return e end
   end
 end
 
