@@ -6,7 +6,6 @@ local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
 local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
-local M = require("scripts.combat.defense_shared")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
@@ -15,7 +14,7 @@ local SHELL_LOW, SHELL_FILL = 1, 5
 local UPKEEP_TICKS = 150 -- (not 120: the respawn check runs on that period; events_ticks gives each period its own slot)
 local ATTACK_TOLD = 30 * 60      -- at most one base_attacked event per engineer in this long
 local SHORT_TOLD = 5 * 60 * 60   -- and one ammo-short event
-local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 400, 40 -- (a wall that closes a ring of radius 40 is about 270 tiles)
+local WALL_MAX, RADIUS_MAX = 400, 40 -- (a wall that closes a ring of radius 40 is about 270 tiles)
 -- Widening the ring against splash was measured to lose turrets (see M.fortify): off, the splash is only reported.
 local SPACE_FOR_SPLASH = false
 local RING_SLACK = 1.5           -- a turret stands within this many tiles of the asked radius, never further
@@ -27,7 +26,6 @@ local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true
 -- Prototype knowledge and ammo choices are combat/arms.lua's (the one owner); these are its names for the defense parts.
 local ammo_names, items_of_type, categories_of = arms.ammo_list, arms.items_of_type, arms.categories
 local proto_categories, turret_categories, ammo_rank, gun_rank = arms.proto_categories, arms.turret_categories, arms.rank, arms.gun_rank
-M.ammo_list_ref = function() return ammo_names() end
 local function ammo_inventory(entity)
   return entity.get_inventory(defines.inventory.turret_ammo) or entity.get_inventory(defines.inventory.artillery_turret_ammo)
     or entity.get_inventory(defines.inventory.artillery_wagon_ammo)
@@ -117,4 +115,4 @@ end
 ---------------------------------------------------------------------------
 -- Equipment grids (armor and vehicles)
 
-return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_MAX = TURRET_MAX, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}
+return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}

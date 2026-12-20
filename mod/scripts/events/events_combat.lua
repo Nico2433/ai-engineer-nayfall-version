@@ -7,6 +7,8 @@ local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
 local defense = require("scripts.combat.defense")
 local storm = require("scripts.combat.storm")
+local memory = require("scripts.crew.memory")
+local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
@@ -14,11 +16,22 @@ local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-mach
   "offshore-pump", "lab", "inserter", "container", "transport-belt", "pipe", "ammo-turret"}
 local died_filters = {}
 for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
+died_filters[#died_filters + 1] = {filter = "type", type = "logistic-container"}
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
   if defense.real_attack(entity, event) then autopilot.attacked(entity); defense.note_attack(entity) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
+  -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.
+  if entity.type == "container" or entity.type == "logistic-container" then
+    for _, id in ipairs(util.engineer_order()) do
+      local rec = storage.engineers[id]
+      local role = rec.entity and rec.entity.valid and rec.entity.force == entity.force and memory.role_of(rec, entity)
+      if role then
+        gui.note(rec.id, "A " .. role .. " chest of yours was destroyed at " .. serpent.line(util.pos(entity.position)) .. ": what was in it is gone.")
+      end
+    end
+  end
   if entity.type ~= "character" then return end
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
@@ -82,8 +95,8 @@ script.on_event(defines.events.on_entity_damaged, function(event)
         if rec.entity == entity then jobs.grab_corpse(rec) end
       end
       defense.engineer_hit(entity, event)
-    elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event)
-    else defense.note_attack(entity) end
+    elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event) defense.mark_damaged(entity)
+    else defense.note_attack(entity) defense.mark_damaged(entity) end
   elseif entity.type == "character" and storm.stormy(entity.surface) then
     local source = (event.source and event.source.valid and event.source) or (event.cause and event.cause.valid and event.cause) or nil
     if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end

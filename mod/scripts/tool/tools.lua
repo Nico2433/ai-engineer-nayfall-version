@@ -25,7 +25,7 @@ require("scripts.production.salvage")
 require("scripts.production.site")
 require("scripts.crew.marks")
 require("scripts.production.base_supply")
-require("scripts.combat.defense")
+local defense = require("scripts.combat.defense")
 require("scripts.combat.clear")
 require("scripts.combat.capsule")
 require("scripts.combat.vehicle")
@@ -83,6 +83,9 @@ local NAME_ARGS = {find = {name = SOURCE}, recipes = {item = {"item", "fluid"}},
 local PAUSED = "The game's time is paused (tick paused, e.g. the map editor): nothing moves or progresses until it is " ..
   "unpaused. Your job waits and goes on then; don't repeat the order, tell your owner to unpause."
 
+-- The tools that start a far trip or a clear: not away from an attack on the base (`force` overrides; stop and the defense tools stay possible;
+-- a clear at or near the attackers is always allowed).
+local INTO_ATTACK = {clear = true, drive = true}
 local function dispatch(id, name, args)
   local handler = tools[name]
   if not handler then util.fail("Unknown tool " .. tostring(name)) end
@@ -107,6 +110,10 @@ local function dispatch(id, name, args)
       "Only if your owner asks for something else now, call stop first (that drops the order)")
   end
   args = type(args) == "table" and args or {}
+  if INTO_ATTACK[name] and args.force ~= true then
+    local why = defense.attack_refusal(rec, args, name)
+    if why then util.fail("Not started: " .. why .. ". Fortify or fight first; pass force true only if you must go anyway.") end
+  end
   -- Natural names ("stone bricks") read as the prototype they mean, and said so in the result or the failure.
   -- (The caller's tables are copied when changed, never changed.)
   local read = {}

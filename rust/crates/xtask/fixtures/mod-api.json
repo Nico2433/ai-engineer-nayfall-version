@@ -833,7 +833,7 @@
   },
   "defense": {
     "UPKEEP_TICKS": "number",
-    "ammo_list_ref": "function",
+    "aboard": "function",
     "area_gap": "function",
     "arm": "function",
     "arm_target": "function",
@@ -841,6 +841,7 @@
     "arm_vehicle": "function",
     "artillery": "function",
     "artillery_of": "function",
+    "attack_refusal": "function",
     "attack_state": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -858,6 +859,7 @@
     "job_sizer": "function",
     "kit": "table",
     "kite": "function",
+    "mark_damaged": "function",
     "nests": "function",
     "note_attack": "function",
     "ranges": "function",
@@ -874,11 +876,14 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stock_trunk": "function",
     "tick": "function",
+    "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
+    "vehicle_kinds": "function",
     "wear_best": "function",
     "why_unfitted": "function"
   },
@@ -894,7 +899,6 @@
     "SHELL_LOW": "number",
     "SHORT_TOLD": "number",
     "SPACE_FOR_SPLASH": "boolean",
-    "TURRET_MAX": "number",
     "TURRET_TYPES": "table",
     "UPKEEP_TICKS": "number",
     "WALL_GAP": "number",
@@ -929,6 +933,12 @@
     "ATTACK_NEAR": "number",
     "nearest_enemy": "function"
   },
+  "defense_cover": {
+    "CANDIDATES": "number",
+    "SAMPLES": "number",
+    "TURRETS": "number",
+    "plan": "function"
+  },
   "defense_equipment": {
     "KINDS": "table",
     "fleet": "function",
@@ -947,9 +957,20 @@
     "vehicles_near": "function",
     "vehicles_with_grid": "function"
   },
+  "defense_expect": {
+    "FRONT": "number",
+    "MAX_LAYERS": "number",
+    "RECALL_TICKS": "number",
+    "kill_time": "function",
+    "kinds_near": "function",
+    "layers_for": "function",
+    "solve": "function",
+    "wall_life": "function",
+    "wave": "function"
+  },
   "defense_fire_guard": {
     "UPKEEP_TICKS": "number",
-    "ammo_list_ref": "function",
+    "aboard": "function",
     "area_gap": "function",
     "arm": "function",
     "arm_target": "function",
@@ -957,6 +978,7 @@
     "arm_vehicle": "function",
     "artillery": "function",
     "artillery_of": "function",
+    "attack_refusal": "function",
     "attack_state": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -974,6 +996,7 @@
     "job_sizer": "function",
     "kit": "table",
     "kite": "function",
+    "mark_damaged": "function",
     "nests": "function",
     "note_attack": "function",
     "ranges": "function",
@@ -990,11 +1013,14 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stock_trunk": "function",
     "tick": "function",
+    "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
+    "vehicle_kinds": "function",
     "wear_best": "function",
     "why_unfitted": "function"
   },
@@ -1008,7 +1034,7 @@
     "points": "function",
     "shape": "function",
     "terrain": "function",
-    "wall_tiles": "function"
+    "wall_loop": "function"
   },
   "defense_reaction": {
     "HIT_TOLD": "number",
@@ -1025,7 +1051,7 @@
   },
   "defense_shared": {
     "UPKEEP_TICKS": "number",
-    "ammo_list_ref": "function",
+    "aboard": "function",
     "area_gap": "function",
     "arm": "function",
     "arm_target": "function",
@@ -1033,6 +1059,7 @@
     "arm_vehicle": "function",
     "artillery": "function",
     "artillery_of": "function",
+    "attack_refusal": "function",
     "attack_state": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1050,6 +1077,7 @@
     "job_sizer": "function",
     "kit": "table",
     "kite": "function",
+    "mark_damaged": "function",
     "nests": "function",
     "note_attack": "function",
     "ranges": "function",
@@ -1066,17 +1094,20 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stock_trunk": "function",
     "tick": "function",
+    "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
+    "vehicle_kinds": "function",
     "wear_best": "function",
     "why_unfitted": "function"
   },
   "defense_status": {
     "UPKEEP_TICKS": "number",
-    "ammo_list_ref": "function",
+    "aboard": "function",
     "area_gap": "function",
     "arm": "function",
     "arm_target": "function",
@@ -1084,6 +1115,7 @@
     "arm_vehicle": "function",
     "artillery": "function",
     "artillery_of": "function",
+    "attack_refusal": "function",
     "attack_state": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1101,6 +1133,7 @@
     "job_sizer": "function",
     "kit": "table",
     "kite": "function",
+    "mark_damaged": "function",
     "nests": "function",
     "note_attack": "function",
     "ranges": "function",
@@ -1117,11 +1150,14 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stock_trunk": "function",
     "tick": "function",
+    "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
+    "vehicle_kinds": "function",
     "wear_best": "function",
     "why_unfitted": "function"
   },
@@ -1131,6 +1167,17 @@
   },
   "defense_vehicle": {
     "repairs": "function"
+  },
+  "defense_volley": {
+    "BLAST_MIN": "number",
+    "guns_in_reach": "function",
+    "release": "function",
+    "step": "function"
+  },
+  "defense_walls": {
+    "leaks": "function",
+    "plan": "function",
+    "state": "function"
   },
   "director": {
     "cam_command": "function",
@@ -1150,10 +1197,12 @@
     "forces": "function",
     "hostile": "function",
     "hostile_force": "function",
+    "is_roaming": "function",
     "near": "function",
     "near_route": "function",
     "note_aggressor": "function",
-    "reach": "function"
+    "reach": "function",
+    "spawned": "function"
   },
   "engineer": {
     "SCHEMA": "number",
@@ -1926,6 +1975,7 @@
     "swap_steps": "function",
     "targets": "function",
     "tick": "function",
+    "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function"
   },
   "kit_fetch": {
@@ -1977,6 +2027,7 @@
     "swap_steps": "function",
     "targets": "function",
     "tick": "function",
+    "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function"
   },
   "kit_stock": {
@@ -2008,6 +2059,7 @@
     "swap_steps": "function",
     "targets": "function",
     "tick": "function",
+    "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function"
   },
   "labs": {
@@ -2401,6 +2453,7 @@
     "thrown": "function",
     "too_big": "function",
     "toughness": "function",
+    "unit_dps": "function",
     "value_vs": "function"
   },
   "tips": {

@@ -2,7 +2,9 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
+local enemies = require("scripts.core.enemies")
 local M = require("scripts.combat.defense_shared")
+local defense_expect = require("scripts.combat.defense_expect")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local ATTACK_TOLD = defense_ammo.ATTACK_TOLD
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
@@ -11,6 +13,56 @@ local owned = defense_ammo.owned
 
 local function nearest_enemy(e, position, distance)
   return e.surface.find_nearest_enemy{position = position, max_distance = distance or 400, force = e.force}
+end
+-- A clear or a drive is not started away from an attack on something of ours (the base, its guns, a turret: the last hit within ATTACK_RECENT
+-- ticks), in one sentence saying what is attacking and where; nil when nothing is, or when the trip leads to the attack itself (to the nest
+-- the owner points at near it, to the attackers) - clearing the attackers is always allowed. `args.force` is tools.lua's to read.
+local ATTACK_RECENT, TRIP_NEAR = 600, 80
+function M.attack_refusal(rec, args, tool)
+  local e = rec.entity
+  local last = rec.defense and rec.defense.last
+  if not (e and e.valid and last and game.tick - last.tick < ATTACK_RECENT and (last.attackers or 0) > 0) then return nil end
+  local dest
+  if type(args.x) == "number" and type(args.y) == "number" then dest = {x = args.x, y = args.y}
+  elseif tool == "clear" then
+    -- (No point named: the nearest nest or worm within the radius.)
+    local best
+    for _, b in ipairs(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force)) do
+      local d = util.distance(e.position, b.position)
+      if not best or d < best then best, dest = d, b.position end
+    end
+  end
+  if not dest then return nil end
+  if util.distance(dest, last.position) <= TRIP_NEAR then return nil end
+  for _, u in ipairs(e.surface.find_enemy_units(last.position, 60, e.force)) do
+    if util.distance(dest, u.position) <= TRIP_NEAR then return nil end
+  end
+  return string.format("your base is under attack: %d enemies hit a %s at %s %d s ago, and %s leads %d tiles away from it", last.attackers, tostring(last.what),
+    serpent.line({x = math.floor(last.position.x), y = math.floor(last.position.y)}), math.floor((game.tick - last.tick) / 60), tool,
+    math.floor(util.distance(dest, last.position)))
+end
+-- Something of ours hit in an attack (a turret, a wall, a vehicle parked by the base) is remembered for the repair job, which runs when the
+-- engineer is idle with repair packs at hand (defense_vehicle's `repair`, the one that mends what a vehicle ran into too).
+local REPAIRS_MAX = 80
+function M.mark_damaged(entity)
+  local unit = entity.unit_number
+  if not unit then return end
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local d = rec.defense
+    local list = d and d.repairs
+    -- (Already marked, or the list is full: nothing to do, and nothing of the game's asked first.)
+    if not (list and (list[unit] or (d.repairs_n or 0) >= REPAIRS_MAX)) then
+      local e = rec.entity
+      if e and e.valid and e.force == entity.force and e.surface == entity.surface then
+        d = d or {}
+        rec.defense = d
+        d.repairs = d.repairs or {}
+        d.repairs[unit] = entity
+        d.repairs_n = (d.repairs_n or 0) + 1
+      end
+    end
+  end
 end
 -- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
 function M.note_attack(entity)
@@ -25,6 +77,11 @@ function M.note_attack(entity)
       if d.kit_on == nil then d.kit_on = true end
       d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name,
         attackers = #entity.surface.find_enemy_units(entity.position, 40, entity.force)}
+      -- The worst attack, remembered by its count and kinds (what a fortification is sized by, half an hour on: defense_expect).
+      local worst = d.worst
+      if d.last.attackers > 0 and (not worst or d.last.attackers > worst.attackers or game.tick - worst.tick > defense_expect.RECALL_TICKS) then
+        d.worst = {attackers = d.last.attackers, tick = game.tick, kinds = defense_expect.kinds_near(entity.surface, entity.force, entity.position, 40)}
+      end
       if game.tick - (d.told or -ATTACK_TOLD) >= ATTACK_TOLD then
         d.told = game.tick
         local turrets = owned(rec, TURRET_TYPES)

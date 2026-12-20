@@ -16,6 +16,7 @@ local clear_scan = require("scripts.combat.clear_scan")
 local engineer = require("scripts.crew.engineer")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
+local volley = require("scripts.combat.defense_volley")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
@@ -312,6 +313,7 @@ local function stalled(rec, job)
 end
 jobs.kinds.clear = {
   start = function(_, args) return args end,
+  release = function(job) if job.volley then volley.release(job.volley) end end,
   tick = function(rec, job)
     local done, result = stalled(rec, job)
     if done then return result end

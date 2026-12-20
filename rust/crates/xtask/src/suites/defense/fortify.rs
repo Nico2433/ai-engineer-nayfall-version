@@ -360,7 +360,7 @@ pub(super) async fn artillery(server: &Server, feed: &mut Feed) -> R<()> {
     let fired = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": nest["x"], "y": nest["y"]}),
+        json!({"action": "artillery", "mode": "fire", "x": nest["x"], "y": nest["y"], "hold": false, "spot": true}),
     )
     .await?;
     println!("fire: {fired}");
@@ -380,7 +380,7 @@ pub(super) async fn artillery(server: &Server, feed: &mut Feed) -> R<()> {
         .game
         .tool(
             "defense",
-            json!({"action": "artillery", "mode": "fire", "x": -100.0 + manual + 50.0, "y": 100.0}),
+            json!({"action": "artillery", "mode": "fire", "x": -100.0 + manual + 50.0, "y": 100.0, "hold": false, "spot": true}),
         )
         .await?;
     check_match!(
@@ -399,7 +399,7 @@ pub(super) async fn artillery(server: &Server, feed: &mut Feed) -> R<()> {
     let both = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "manual", "x": nest["x"], "y": nest["y"]}),
+        json!({"action": "artillery", "mode": "manual", "x": nest["x"], "y": nest["y"], "hold": false, "spot": true}),
     )
     .await?;
     println!("manual with a target: {both}");
@@ -685,7 +685,7 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
         .game
         .tool(
             "defense",
-            json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0}),
+            json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0, "hold": false}),
         )
         .await?;
     check!(
@@ -703,7 +703,7 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
         .game
         .tool(
             "defense",
-            json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0}),
+            json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0, "hold": false}),
         )
         .await?;
     check!(
@@ -721,7 +721,7 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     let first = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0}),
+        json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0, "hold": false}),
     )
     .await?;
     println!("artillery plan: {first}");
@@ -746,11 +746,8 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     );
     check!(
         case,
-        first["shells_carried"].as_f64().unwrap_or(0.0) >= 2.0
-            && first["note"]
-                .as_str()
-                .is_some_and(|n| n.contains("fortify")),
-        "shells for the targets, and fortify suggested: {first}"
+        first["shells_carried"].as_f64().unwrap_or(0.0) >= 2.0 && first["hold"].is_string(),
+        "shells for the targets, and the hold said (hold false here: the plan says so): {first}"
     );
     // Start over with a worm at that spot: the new place is out of its reach.
     tool(feed, "stop", json!({})).await?;
@@ -771,7 +768,7 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     let second = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0}),
+        json!({"action": "artillery", "mode": "fire", "x": 400, "y": 0, "hold": false}),
     )
     .await?;
     println!("second plan: {second}");
@@ -828,8 +825,8 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     check_eq!(
         case,
         manual,
-        1.0,
-        "the gun is in manual mode (the target was past its automatic range)"
+        0.0,
+        "the gun's mode is put back as it was (auto) when the volley ends"
     );
     Ok(())
 }
@@ -860,7 +857,7 @@ pub(super) async fn artillery_chests(server: &Server, feed: &mut Feed) -> R<()> 
     let started = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0}),
+        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0, "hold": false}),
     )
     .await?;
     println!("artillery chest trip: {started}");
@@ -949,7 +946,7 @@ pub(super) async fn artillery_chests(server: &Server, feed: &mut Feed) -> R<()> 
     let split = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0}),
+        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0, "hold": false}),
     )
     .await?;
     let carried = split["shells_carried"].as_f64().unwrap_or(0.0);
@@ -996,7 +993,7 @@ pub(super) async fn artillery_chests(server: &Server, feed: &mut Feed) -> R<()> 
     let top = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0}),
+        json!({"action": "artillery", "mode": "fire", "x": 404, "y": 0, "hold": false}),
     )
     .await?;
     println!("artillery top-up: {top}");

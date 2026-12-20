@@ -29,6 +29,8 @@ Before every release: the steps of [release.md](release.md#before-the-final-test
 ## Combat
 
 - **A tank comes too close to nests** (down to about 2 tiles in some runs) and can hit own buildings. Tried and dropped in 0.2.80: penalties on headings (it circled out of its gun's range and lost), and looking a turning circle ahead (safe, but fights twice as long, so the base paid). It steers by headings; what is missing is a route of waypoints round the group at a speed that can take the turns.
+- Planning a big `fortify` (radius 40, three layers, cluttered ground) takes about 31 ms in one tick, once per call: spread it over ticks.
+- One gun alone uses about 3 shells a nest where 1 would do: the flight time of a shell is an estimate (`defense_volley`).
 - `clear` by turret creep stops when every turret it put down is destroyed, with more in the pack.
 - Remote-driven vehicles don't use their weapons. Water-only vehicles (the ironclad) and forward-only guns are untested.
 - Turrets fed by belts or inserters; artillery wagons and trains.

@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 mod acid;
 mod arm;
 mod arms;
+mod artyhold;
 mod attacks;
 mod c79;
 mod capsules;
@@ -36,6 +37,7 @@ mod vehicle;
 use acid::*;
 use arm::*;
 use arms::*;
+use artyhold::*;
 use attacks::*;
 use c79::*;
 use capsules::*;
@@ -111,6 +113,30 @@ pub async fn run() -> R<()> {
             session
                 .server(StartOptions::port(ports::DEFENSE_CAPSULES), capsules)
                 .await?;
+        }
+        // A gun that shells nests is held, and a whole group is fired at. `VA`: volley alone, or the measurements scene, cost and probe.
+        if wanted("artyhold") {
+            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
+            // (`KITE_REF=<commit>` runs the scene against another commit's mod, for the before-and-after table.)
+            if let Ok(reference) = std::env::var("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            match std::env::var("VA").as_deref() {
+                Ok("scene") => session.server(o, scene).await?,
+                Ok("volley") => session.server(o, volley).await?,
+                Ok("cost") => session.server(o, cost).await?,
+                Ok("probe") => session.server(o, probe).await?,
+                _ => {
+                    session.server(o, artyhold).await?;
+                    let o = StartOptions::port(ports::DEFENSE_CLEAR);
+                    session.server(o, volley).await?;
+                }
+            }
         }
         // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
         if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "vehammo")) {

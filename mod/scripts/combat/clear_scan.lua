@@ -16,7 +16,6 @@ local TURRET_CAP = 12
 local MARGIN = 1.25           -- on the turrets the estimate asks for
 local GROUP_TICKS = 5 * 60 * 60
 local NO_PROGRESS = 40 * 60
-local SPIT_TICKS = 90           -- between two hits of a spit, at the most often
 local CHEST_ROUNDS = 200      -- turret ammo fetched from chests, with up to TURRET_CAP turrets
 local PUDDLE = 1.5              -- on spit damage to someone on the move: its puddles and stickers slow them down (a crude allowance)
 local CALM = 10 * 60          -- no biter near this long after the shells: the survivors aren't coming
@@ -86,26 +85,8 @@ defense.nests = M.summary
 
 ---------------------------------------------------------------------------
 -- The estimate
--- The unit a spawner is most likely to send at this evolution.
-local function spawned(proto, evolution)
-  local best, best_w
-  for _, r in ipairs(proto.result_units or {}) do
-    local points, weight = r.spawn_points, 0
-    for i, p in ipairs(points) do
-      local q = points[i + 1]
-      if evolution >= p.evolution_factor then
-        local w = p.weight or p.spawn_weight or 0
-        if q and evolution < q.evolution_factor then
-          local f = (evolution - p.evolution_factor) / (q.evolution_factor - p.evolution_factor)
-          w = w + f * ((q.weight or q.spawn_weight or 0) - w)
-        end
-        weight = w
-      end
-    end
-    if not best_w or weight > best_w then best, best_w = r.unit, weight end
-  end
-  return best and prototypes.entity[best]
-end
+-- The unit a spawner is most likely to send at this evolution (core/enemies.lua: fortify asks the same).
+local spawned = enemies.spawned
 -- What has to be fought: {proto, n} per spawner, worm and the units the spawners keep.
 local function foes(e, group)
   local by, list = {}, {}
@@ -152,13 +133,8 @@ end
 local function damage_per_second(proto, resist, moving)
   local ok, ap = pcall(function() return proto.attack_parameters end)
   if not (ok and ap) then return 0 end
-  local attack = threat.attack(proto)
-  -- (A spit's cooldown says nothing of how often it lands: measured on the base worms, a hit every 1.5 to 3 seconds.)
-  -- `moving`: what it costs someone who has to run through it.
-  local stream = ap.type == "stream"
-  local mult = ap.damage_modifier or 1
-  return (threat.per_shot(attack, resist, mult) * 60 / math.max(ap.cooldown or 60, stream and SPIT_TICKS or 1)
-    + threat.over_time(attack, resist, mult)) * (moving and stream and PUDDLE or 1)
+  -- (`moving`: what it costs someone who has to run through it: a spit's puddles and stickers slow them down, a crude allowance.)
+  return threat.unit_dps(proto, resist) * (moving and ap.type == "stream" and PUDDLE or 1)
 end
 -- How far a nest or worm reaches: a worm by its spit, a nest by its guards.
 local function reach_of(t)

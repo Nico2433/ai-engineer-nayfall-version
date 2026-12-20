@@ -3,6 +3,7 @@
 -- Nothing is named here: an attack's effects are walked as plain data (`damage` effects, `area` triggers, `nested-result`,
 -- the projectiles and explosions it creates), so a modded weapon or a Lignumis native is read the same way as vanilla's.
 local enemies = require("scripts.core.enemies")
+local sorted = require("scripts.core.sorted")
 
 local M = {}
 
@@ -222,6 +223,15 @@ function M.over_time(info, resist, mult)
   local sum = 0
   for _, d in ipairs(info.dot or {}) do sum = sum + M.after(d.amount * (mult or 1), resist[d.type]) * 60 / d.interval end
   return sum
+end
+-- What one unit deals a second to a body with `resist`: its hit every cooldown (a spit's no oftener than every 90 ticks: its cooldown
+-- says nothing of how often it lands) and what burns on after.
+local SPIT_TICKS = 90
+function M.unit_dps(proto, resist)
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  if not (ok and ap) then return 0 end
+  local attack, mult = M.attack(proto), ap.damage_modifier or 1
+  return M.per_shot(attack, resist, mult) * 60 / math.max(ap.cooldown or 60, ap.type == "stream" and SPIT_TICKS or 1) + M.over_time(attack, resist, mult)
 end
 
 -- Damage per hit against `enemies` (a list of {resist = {...}, weight = n}): the mean over them by weight (a second of what
@@ -540,9 +550,7 @@ local heal_list
 function M.heal_items()
   if not heal_list then
     heal_list = {}
-    local names = {}
-    for name in pairs(prototypes.get_item_filtered{{filter = "type", type = "capsule"}}) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(prototypes.get_item_filtered{{filter = "type", type = "capsule"}})
     for _, name in ipairs(names) do
       local h = M.heal(name)
       if h > 0 then heal_list[#heal_list + 1] = {name = name, heal = h} end

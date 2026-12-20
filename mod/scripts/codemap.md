@@ -229,8 +229,12 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_ammo.lua` | Ammo numbers and timings |
 | `combat/defense_upkeep.lua` | Keeping turrets loaded |
 | `combat/defense_layout.lua` | The shape of a fortification |
+| `combat/defense_expect.lua` | The attack to expect, and how many turrets and wall layers hold it |
+| `combat/defense_cover.lua` | Where the turrets go, so that every stretch of wall is covered |
+| `combat/defense_walls.lua` | Walls that really close, round what is in the way |
 | `combat/defense_fortify.lua` | Building it |
-| `combat/defense_artillery.lua` | Artillery: placing, holding, firing |
+| `combat/defense_artillery.lua` | Artillery: placing it, holding it, its modes |
+| `combat/defense_volley.lua` | Firing at a whole group with every gun |
 | `combat/defense_attack.lua` | What counts as an attack |
 | `combat/defense_reaction.lua` | What it does when attacked |
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |

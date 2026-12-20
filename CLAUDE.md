@@ -16,6 +16,7 @@ This file holds only what you must know before changing something. What each mod
 - **How a module is split:** a facade (`goals.lua`) and parts beside it (`goals_graph.lua`) that fill in the same table. Parts never require their facade; hooks written from outside are read through it when called. File names are unique, and `require("scripts.<dir>.<name>")` is the only form (`check` refuses the rest).
 - **Cost per tick counts.** No scan per tick, bounded work per call, long searches split over ticks with the shared budget (`core/budget.lua`). Rules in [docs/performance.md](docs/performance.md).
 - **Before the final tests of every release:** clean up and split what changed, have it audited, check that every document says what the mod does today. Steps in docs/release.md.
+- **Branches (from the release after 0.2.80):** `main` holds what is published. Finished and tested work for the next version goes to `development`; what is being tried out, or may be dropped, to `experimental` (or a branch of its own from there). Something moves from `experimental` to `development` once it is tested and cleaned up, and from `development` to `main` for a release.
 - **Nothing is published without the owner's OK**, and never touch their saves, mods folder, running game, config or keys. Reading logs and conversations is fine.
 - **Reply to the owner in Spanish.** Code, prompts, documents and commits are in English. Changelog lines are short and for players.
 

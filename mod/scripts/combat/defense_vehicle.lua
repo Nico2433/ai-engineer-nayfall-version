@@ -191,7 +191,7 @@ jobs.kinds.repair = {
       if ent.valid and ent.health < ent.max_health then queue[#queue + 1] = ent end
     end
     table.sort(queue, function(a, b) return a.unit_number < b.unit_number end)
-    d.repairs = nil
+    d.repairs, d.repairs_n = nil, nil
     if #queue == 0 then util.fail("Nothing of yours is damaged that I know of") end
     return {queue = queue, restored = 0, used = 0, packs = 0, defense = "repair", describe = "repairing " .. #queue .. " damaged building(s)"}
   end,
@@ -402,9 +402,7 @@ end
 -- more) stays plain for what comes close; with the group scattered (area ammo hits little) half of them do. `dense`: units per blast.
 -- (Of one kind: the guns that fire the same ammo categories - a spidertron's four launchers are four gun items of their own names.)
 local function kind_key(gun)
-  local list = {}
-  for cat in pairs(categories_of(gun.attack_parameters)) do list[#list + 1] = cat end
-  table.sort(list)
+  local list = sorted.keys(categories_of(gun.attack_parameters))
   return table.concat(list, ",")
 end
 local function kept_direct(guns, i, dense)

@@ -16,6 +16,8 @@ In this order; the final test run starts only when the first three are done, bec
 
 ## Publishing (CI)
 
+The release is made from `main`: `development` is merged into it once the owner has tried the build and said OK.
+
 1. Bump `mod/info.json`, the only source of the version, and run `rust/tools/sync-version.sh`. Changelog entry, `check`, commit, `git push origin main`.
 2. `git tag -a vX.Y.Z -m "AI Engineer (Nayfall version) X.Y.Z" && git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` checks, builds the Linux and Windows files and makes a **draft** release with `SHA256SUMS.txt`.

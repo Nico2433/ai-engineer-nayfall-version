@@ -7,6 +7,7 @@ local H = defense.h
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_walk = require("scripts.combat.clear_walk")
+local volley = require("scripts.combat.defense_volley")
 local choose = clear_estimate.choose
 local CALM = clear_scan.CALM
 local GROUP_TICKS = clear_scan.GROUP_TICKS
@@ -90,25 +91,30 @@ function stages.guard(rec, job)
   job.guard_turrets = nil
   next_stage(job, "pick")
 end
+-- Every loaded gun that reaches the group at once (defense_volley, as the artillery tool's own fire).
 function stages.artillery(rec, job)
-  local left = alive(job.group)
-  if #left == 0 then
+  local left, fired = alive(job.group), nil
+  if #left > 0 then
+    if not job.volley then
+      local at = util.pos(left[1].position)
+      local gun = volley.guns_in_reach(rec.entity, at)[1]
+      job.volley = {target = at, group = left, flares = 0, manual = gun and util.distance(gun.position, at) > defense.ranges(gun) or nil}
+    end
+    local v = job.volley
+    local before = v.flares
+    local ok, done = pcall(volley.step, rec, v)
+    job.flares = job.flares + v.flares - before
+    if ok and not done then return end
+    fired = ok and done or {targets_left = #left, ended = type(done) == "table" and done.message or tostring(done)}
+  end
+  if job.volley then volley.release(job.volley) end
+  job.volley = nil
+  if not fired or fired.targets_left == 0 then
     job.guard_since, job.quiet_since, job.safe = game.tick, game.tick, nil
-    next_stage(job, "guard")
-    return
+    return next_stage(job, "guard")
   end
-  if game.tick < (job.next_flare or 0) then return end
-  if game.tick - job.since > GROUP_TICKS then job.no_artillery, job.artillery_why = true, "the artillery didn't finish them" next_stage(job, "pick") return end
-  -- One flare at a time, the nests in turn (one still standing after its shell gets another).
-  job.aim = (job.aim or 0) % #left + 1
-  local ok, result = pcall(defense.artillery, rec, {mode = "fire", x = left[job.aim].position.x, y = left[job.aim].position.y})
-  if not ok then
-    job.no_artillery, job.artillery_why = true, type(result) == "string" and result or "the artillery can't fire there"
-    next_stage(job, "pick")
-    return
-  end
-  job.flares = job.flares + (result.flares or 0)
-  job.next_flare = game.tick + 600
+  job.no_artillery, job.artillery_why = true, "the artillery left " .. fired.targets_left .. " standing: " .. fired.ended
+  next_stage(job, "pick")
 end
 function stages.prepare(rec, job)
   local e, plan = rec.entity, job.plan

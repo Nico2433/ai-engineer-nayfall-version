@@ -12,6 +12,10 @@ Date: 19. 12. 2026
     - Clear: attacks on foot when it can win, and says why when it can't.
     - Pings: it knows what is at each one (your chests, nests), and says which ping to use when it would go to the wrong one.
     - Arming: no gun slot stays empty, and it says why it took or left each gun. It no longer picks up your chests by mistake.
+    - Artillery: every loaded gun fires at the whole group of nests at once, never at dead nests or empty ground; also when you ask to clear nests. Each gun's mode is put back.
+    - Artillery: turrets and walls go up round the gun before the first shot, and the engineer stays to hold it.
+    - Fortify: turrets and wall thickness by the attack expected; walls that really close, round what is in the way.
+    - After an attack it repairs what was hit, and it won't leave the base under attack for a far trip.
     - Vehicles: explosive or plain ammo by distance and by what is near; a spidertron's targeting goes back to how you had it.
     - When it refuses a fight, it says who would lose and why.
     - Frozen planets: knows what would freeze and where heat reaches (Aquilo and modded planets).
