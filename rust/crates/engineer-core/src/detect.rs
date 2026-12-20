@@ -260,7 +260,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
         if !managed.is_empty() {
             found.unavailable.insert(
                 kind.as_str().into(),
-                format!("{} has machine-wide settings ({}); only a profile with \"allowManagedPolicy\" in config.json uses it (README \"Option D\").", kind.label(), managed.join(", ")),
+                format!("{} has machine-wide settings ({}); only a profile with \"allowManagedPolicy\" in config.json uses it (docs/coding-clis.md).", kind.label(), managed.join(", ")),
             );
             continue;
         }
