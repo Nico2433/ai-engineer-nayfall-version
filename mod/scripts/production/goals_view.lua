@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 
 local P = {}
@@ -114,11 +115,11 @@ function P.init(M, shared)
     if goal.recycle then
       -- Collected by hand, counted: never a measured rate.
       local R = goal.recycle
-      local sorted = (R.sci and ("copper plates that an assembler makes " .. goal.item .. " from") or (goal.item .. " chests"))
+      local sorts = (R.sci and ("copper plates that an assembler makes " .. goal.item .. " from") or (goal.item .. " chests"))
       d.fed = R.sort and (R.drilled
-          and ("by a sorting cell: a scrap drill drops into the input chest, recyclers and filtered inserters sort it into gears and " .. sorted ..
+          and ("by a sorting cell: a scrap drill drops into the input chest, recyclers and filtered inserters sort it into gears and " .. sorts ..
             "; nothing is carried by hand (the engineer only empties the overflow chests), all of it on lightning power")
-          or ("by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and " .. sorted ..
+          or ("by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and " .. sorts ..
             "; the scrap is not an automated feed" .. (R.drill_wait and (" (" .. R.drill_wait .. ")") or
               (R.expect_drill and "" or " (no scrap drill: electric-mining-drill isn't available here yet, or no scrap patch is near; a cell built after it is, on a patch's edge, gets one)"))))
         or ("by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
@@ -141,17 +142,13 @@ function P.init(M, shared)
       -- (Byproducts thrown out of the full harvest chest, farm.lua drain_byproducts: said with what each is good for, never silently.)
       if F.discarded and next(F.discarded) then
         local parts = {}
-        local names = {}
-        for name in pairs(F.discarded) do names[#names + 1] = name end
-        table.sort(names)
+        local names = sorted.keys(F.discarded)
         for _, name in ipairs(names) do
           local uses = {}
           local it = prototypes.item[name]
           if it and it.fuel_value and it.fuel_value > 0 then uses[#uses + 1] = "burns as fuel" end
           if it and it.spoil_result then uses[#uses + 1] = "spoils into " .. it.spoil_result.name end
-          local rs = {}
-          for rname in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = name}}}}) do rs[#rs + 1] = rname end
-          table.sort(rs)
+          local rs = sorted.keys(prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = name}}}})
           if #rs > 0 then uses[#uses + 1] = "an ingredient of " .. table.concat(rs, ", ", 1, math.min(#rs, 3)) end
           parts[#parts + 1] = F.discarded[name] .. " " .. name .. (#uses > 0 and (" (" .. table.concat(uses, "; ") .. ")") or " (no use found)")
         end

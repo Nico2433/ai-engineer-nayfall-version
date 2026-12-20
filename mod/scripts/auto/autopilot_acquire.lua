@@ -1,6 +1,7 @@
 -- Getting what a step needs: craft, queue the crafting, and get_items (held, made by hand, mined, taken from chests).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -362,9 +363,7 @@ function P.from_base(rec, list, raw)
     end
   end
   for _, item in ipairs(list) do need(item[1], item[2], 0) end
-  local names = {}
-  for name in pairs(raw) do names[#names + 1] = name end
-  table.sort(names)
+  local names = sorted.keys(raw)
   for _, name in ipairs(names) do add(name, raw[name]) end
   if #order == 0 then return nil end
   local around = M.base.around(rec)

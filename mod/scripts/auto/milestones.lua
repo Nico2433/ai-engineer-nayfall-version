@@ -13,6 +13,7 @@
 -- - import: `tech` waits for `needs` from elsewhere.
 -- - idle: nothing left here.
 local world = require("scripts.knowledge.world")
+local sorted = require("scripts.core.sorted")
 local M = {}
 
 -- How long a choice stands without anything changing (research, home, goals bump it sooner).
@@ -376,9 +377,7 @@ function M.lines(r, tick)
   local out = {"state: " .. tostring(r.state or "starting") .. (r.reason and (" (" .. r.reason .. ")") or "")}
   if r.tech then out[#out + 1] = "target: " .. r.tech .. (r.input and (" via " .. r.input) or "") .. (r.ordinal and (", lab input #" .. r.ordinal) or "") end
   if r.progress then out[#out + 1] = "progress: " .. r.progress end
-  local keys = {}
-  for k in pairs(r.requests or {}) do keys[#keys + 1] = k end
-  table.sort(keys)
+  local keys = sorted.keys(r.requests or {})
   for _, k in ipairs(keys) do out[#out + 1] = "asked the owner: " .. M.request_text(r.requests[k]) end
   if r.next_check and tick and r.next_check > tick then out[#out + 1] = "next check in " .. math.ceil((r.next_check - tick) / 60) .. " s" end
   return out

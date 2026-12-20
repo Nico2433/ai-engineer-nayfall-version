@@ -4,6 +4,7 @@
 -- player, so `last_user` is nil and `jobs.ghost_allowed` lets the engineer build them); the job `ghosts` (kind_ghosts.lua) then
 -- builds exactly those (`only`), fetching the materials. Nothing here writes a record or marks anything for deconstruction.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
@@ -67,9 +68,7 @@ local function in_the_way(surface, name, position, dir)
   if area then
     local names = {}
     for _, o in ipairs(surface.find_entities_filtered{area = area, type = IGNORED, invert = true}) do names[o.name] = true end
-    local list = {}
-    for n in pairs(names) do list[#list + 1] = n end
-    table.sort(list)
+    local list = sorted.keys(names)
     if #list > 0 then return table.concat(list, ", ") end
     if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return "water" end
   end

@@ -2,6 +2,7 @@
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 local site = require("scripts.production.site")
 
@@ -405,9 +406,7 @@ function P.init(M, shared)
       return false
     end
     if not P.d2s then
-      local d2s = {}
-      for d2 in pairs(P.buckets) do d2s[#d2s + 1] = d2 end
-      table.sort(d2s)
+      local d2s = sorted.keys(P.buckets)
       P.d2s, P.j, P.list = d2s, 1, {}
       return false
     end

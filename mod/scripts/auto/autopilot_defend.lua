@@ -257,7 +257,6 @@ local function radar(rec, w)
   return {kind = "steps", args = {steps = steps}, describe = "putting up a radar in the middle of the base", fix = "radar"}
 end
 
-local SIGHT = 64
 local function scout(rec)
   -- A chunk is scouted at most SCOUT_TRIES times; trips go at most every SCOUT_EVERY ticks (unless the
   -- cloud is already held back at the edge), and are announced at most every SCOUT_TELL_EVERY. (Not at the

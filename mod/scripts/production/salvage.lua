@@ -8,6 +8,7 @@
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
@@ -29,9 +30,7 @@ local SCRAP
 local function scrap_recipe(e, item)
   if not SCRAP then
     SCRAP = {}
-    local names = {}
-    for name in pairs(prototypes.recipe) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(prototypes.recipe)
     for _, name in ipairs(names) do
       local r = prototypes.recipe[name]
       if not r.hidden and util.crafted_by(r, {recycling = true}) and #r.ingredients == 1 then
@@ -681,9 +680,7 @@ end
 
 -- The technology unlocking `recipe` (the first by name that isn't researched yet), or nil.
 local function unlocking_tech(force, recipe)
-  local names = {}
-  for name in pairs(force.technologies) do names[#names + 1] = name end
-  table.sort(names)
+  local names = sorted.keys(force.technologies)
   for _, name in ipairs(names) do
     local tech = force.technologies[name]
     if not tech.researched then
@@ -697,9 +694,7 @@ end
 -- `tech`, or the first unresearched technology below it that can be done now (its prerequisites researched).
 local function ready_tech(tech, depth)
   if depth > 8 then return tech end
-  local names = {}
-  for name in pairs(tech.prerequisites) do names[#names + 1] = name end
-  table.sort(names)
+  local names = sorted.keys(tech.prerequisites)
   for _, name in ipairs(names) do
     local pre = tech.prerequisites[name]
     if not pre.researched then return ready_tech(pre, depth + 1) end

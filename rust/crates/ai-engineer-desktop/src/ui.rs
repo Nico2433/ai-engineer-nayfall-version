@@ -984,7 +984,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
                 330.0,
                 actions,
             );
-            label_small(ui, "Context length (tokens, at least 8192)");
+            label_small(ui, engineer_core::config::LOCAL_CONTEXT_LABEL);
             ui.add(field(&mut st.server.context, "", 100.0));
             ui.label(
                 RichText::new(format!(

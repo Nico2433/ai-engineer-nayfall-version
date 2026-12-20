@@ -2,6 +2,7 @@
 -- while the engineer is free it gets one (held, crafted or gathered), places it, and fills it with fuel, ammo and
 -- equipment from what it carries. What it can't get is said once and the order stays pending.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local memory = require("scripts.crew.memory")
@@ -19,9 +20,7 @@ local function item_for(rec, order)
   if order.replace ~= "best" then return item end
   local best, health = item, proto and proto.get_max_health() or 0
   local recipes = rec.entity.force.recipes
-  local names = {}
-  for name in pairs(prototypes.item) do names[#names + 1] = name end
-  table.sort(names)
+  local names = sorted.keys(prototypes.item)
   for _, name in ipairs(names) do
     local result = prototypes.item[name].place_result
     if result and result.type == order.pending.type and result.get_max_health() > health

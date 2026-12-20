@@ -36,11 +36,6 @@ pub fn last_index_of(s: &str, needle: &str) -> isize {
         .unwrap_or(-1)
 }
 
-/// `text.slice(text.lastIndexOf(open), …)` helper: the UTF-16 offset of a byte offset.
-pub fn utf16_offset(s: &str, byte: usize) -> usize {
-    s[..byte].encode_utf16().count()
-}
-
 /// Whole-valued floats become integers, as `JSON.parse` then `JSON.stringify` would print them.
 pub fn normalize(v: &mut Value) {
     match v {

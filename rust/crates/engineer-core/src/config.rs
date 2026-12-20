@@ -40,8 +40,11 @@ pub fn is_effort(value: &str) -> bool {
 }
 
 pub const LOCAL_URL: &str = "http://localhost:11434";
-pub const LOCAL_MODEL: &str = "qwen3:4b";
-pub const LOCAL_CONTEXT: i64 = 16384;
+pub const LOCAL_MODEL: &str = "qwen3.5:9b";
+/// The least a local model can play with: the instructions, the tools and the room for a reply take about 26K (room.rs).
+pub const LOCAL_CONTEXT: i64 = 32768;
+/// The context length's label in the window's forms for a local server.
+pub const LOCAL_CONTEXT_LABEL: &str = "Context length (tokens; 48K or more is best, 32K the least)";
 pub const OPENAI_URL: &str = "https://api.openai.com/v1";
 pub const OPENAI_MODEL: &str = "gpt-5-mini";
 pub const OPENAI_CONTEXT: i64 = 128000;

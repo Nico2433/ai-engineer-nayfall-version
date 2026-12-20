@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
@@ -124,9 +125,7 @@ function P.init(M, shared)
 
   -- The tank item an outlet is made of: the vanilla one, else the first by name that places a storage tank.
   local function tank_item()
-    local names = {}
-    for name in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = "storage-tank"}}}}) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = "storage-tank"}}}})
     for _, n in ipairs(names) do if n == "storage-tank" then return n end end
     return names[1]
   end
@@ -750,9 +749,7 @@ function P.init(M, shared)
     local burner = reach.burner(proto)
     if not (burner and burner.fuel_categories) then return nil end
     local g = M.game_graph(force, surface, center)
-    local cats = {}
-    for c in pairs(burner.fuel_categories) do cats[#cats + 1] = c end
-    table.sort(cats)
+    local cats = sorted.keys(burner.fuel_categories)
     local fuel = g.fuel_import({name = proto.name, categories = cats, energy = proto.energy_usage or 0})
     if not fuel then return nil end
     return imports.ask_text(fuel.item, g.planet or "this planet", fuel.per_machine, fuel.planets) ..

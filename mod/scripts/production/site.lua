@@ -1,12 +1,11 @@
 -- Where a building may go beyond its collision box: agricultural towers' planting areas, and warmth on
 -- planets whose machines freeze (`entities_require_heating`). Prototypes and the map only, no state.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local compat = require("scripts.compat.loader")
 local M = {}
-
-local NONE = {}
 
 ---------------------------------------------------------------------------
 -- Agricultural towers
@@ -272,9 +271,7 @@ function M.plant_tiles(name)
   local proto = prototypes.entity[name]
   local tiles = proto and plant_tiles(proto)
   if not tiles then return nil end
-  local out = {}
-  for t in pairs(tiles) do out[#out + 1] = t end
-  table.sort(out)
+  local out = sorted.keys(tiles)
   return #out > 0 and out or nil
 end
 

@@ -43,7 +43,6 @@ M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
 local stash = require("scripts.auto.stash")
 M.memory = require("scripts.crew.memory")
-local P_steps = require("scripts.auto.autopilot_steps")
 local P_survey = require("scripts.auto.autopilot_survey")
 local adopt = P_survey.adopt
 local survey = P_survey.survey
@@ -64,7 +63,6 @@ M.outlets = P_acquire.outlets
 M.producing = P_acquire.producing
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
-local P_place = require("scripts.auto.autopilot_place")
 local P_steam = require("scripts.auto.autopilot_steam")
 P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
@@ -151,7 +149,6 @@ M.reclaimable = P_hand.reclaimable
 M.running_machine = P_hand.running_machine
 M.smelt_recipe = P_hand.smelt_recipe
 M.smelting = P_hand.smelting
-M.starter_takes = P_hand.starter_takes
 local P_decide = require("scripts.auto.autopilot_decide")
 local decide = P_decide.decide
 P_decide.init(M)

@@ -2,6 +2,7 @@
 -- done by a player. The engineer is a character without one, so its hand-crafting is counted here:
 -- finished crafts are read off its crafting queue, and a trigger technology whose prerequisites are
 -- done is completed once the engineer has crafted enough of the item.
+local sorted = require("scripts.core.sorted")
 local M = {}
 
 -- Queued crafts per recipe. Intermediates are their own entries; an entry's count drops as crafts finish.
@@ -31,9 +32,7 @@ end
 local function credit(rec, item, amount)
   local force = rec.entity.force
   storage.trigger_progress = storage.trigger_progress or {}
-  local names = {}
-  for name in pairs(force.technologies) do names[#names + 1] = name end
-  table.sort(names) -- several technologies may name one item: the order must not come from pairs
+  local names = sorted.keys(force.technologies) -- several technologies may name one item: the order must not come from pairs
   for _, name in ipairs(names) do
     local tech = force.technologies[name]
     local trigger = tech.prototype.research_trigger
@@ -59,9 +58,7 @@ end
 -- Credits crafts finished since the last call. Call before and after changing the queue by script.
 function M.update(rec)
   local now = queued(rec.entity)
-  local recipes = {}
-  for recipe in pairs(rec.queued or {}) do recipes[#recipes + 1] = recipe end
-  table.sort(recipes)
+  local recipes = sorted.keys(rec.queued or {})
   for _, recipe in ipairs(recipes) do
     local count = rec.queued[recipe]
     local done = count - (now[recipe] or 0)

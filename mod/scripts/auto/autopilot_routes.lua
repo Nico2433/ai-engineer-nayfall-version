@@ -1,6 +1,7 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -290,9 +291,7 @@ function P.general(rec, w)
     if intent.kind == "idle" then
       r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
       local asks = {}
-      local keys = {}
-      for k in pairs(r.requests) do keys[#keys + 1] = k end
-      table.sort(keys)
+      local keys = sorted.keys(r.requests)
       for _, k in ipairs(keys) do asks[#asks + 1] = M.milestones.request_text(r.requests[k]) end
       if #asks > 0 then return M.settle(rec, r, "needs_owner", table.concat(asks, "; ")) end
       local skipped = M.milestones.skipped(rec.id, 3)

@@ -12,7 +12,6 @@ function M.init(facade) F = facade end
 -- light armor crafted as soon as it has the plates while idle, and worn; a couple of fish caught whenever
 -- it passes within reach of them; and a fish eaten when its health is low.
 local FISH_KEEP = 2
-local FISH_HEAL = 80 -- what raw-fish's capsule heals
 local FISH_COOLDOWN = 30 -- ticks between fish, as for a player
 function M.care(rec)
   kit.give_kit(rec) -- (only while it's still waiting for its land to be generated)

@@ -2,7 +2,7 @@
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
-local containers = require("scripts.core.containers")
+local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
@@ -29,30 +29,6 @@ function P.init(M, shared)
   local part_at = shared.part_at
   local set_filter = shared.set_filter
   local tower_of = shared.tower_of
-
-  -- Take steps from starter chests near home for `wants` ({item, count} list): {steps, got = {item = n}}.
-  local function starter_takes(F, e, wants)
-    local steps, got = {}, {}
-    local chests = e.surface.find_entities_filtered{position = F.home or e.position, radius = goals.STARTER_RADIUS,
-      type = containers.CHEST_TYPES, force = "neutral"}
-    table.sort(chests, function(a, b)
-      if a.position.x ~= b.position.x then return a.position.x < b.position.x end
-      return a.position.y < b.position.y
-    end)
-    for _, want in ipairs(wants) do
-      local item, n = want[1], want[2]
-      for _, c in ipairs(chests) do
-        local have = n > 0 and c.get_item_count(item) or 0
-        if have > 0 then
-          local k = math.min(have, n)
-          steps[#steps + 1] = {action = "take", item = item, count = k, x = c.position.x, y = c.position.y}
-          got[item] = (got[item] or 0) + k
-          n = n - k
-        end
-      end
-    end
-    return steps, got
-  end
 
   local function job(goal, steps, describe)
     return {kind = "steps", describe = describe, args = {steps = steps},
@@ -98,7 +74,7 @@ function P.init(M, shared)
         local reserve = h.hand_made_static and h.hand_made_static(F.fuel) and 2 or 0
         local in_chests = goals.farm_supplies(e, F.home or e.position).chest[F.fuel] or 0
         want = math.max(0, math.min(want, held + in_chests - reserve))
-        local steps, got = starter_takes(F, e, held < want and {{F.fuel, want - held}} or {})
+        local steps, got = goals.starter_takes(e, F.home or e.position, held < want and {{F.fuel, want - held}} or {})
         for _, s in ipairs(steps) do takes[#takes + 1] = s end
         local n = math.min(want, held + (got[F.fuel] or 0))
         if n > 0 then inserts[#inserts + 1] = {action = "insert", item = F.fuel, count = n, x = tp.x, y = tp.y}
@@ -114,7 +90,7 @@ function P.init(M, shared)
     if short then
       local held = e.get_item_count(F.seed)
       if F.loop then held = math.min(held, batch) end
-      local steps, got = starter_takes(F, e, {{F.seed, batch - held}})
+      local steps, got = goals.starter_takes(e, F.home or e.position, {{F.seed, batch - held}})
       for _, s in ipairs(steps) do takes[#takes + 1] = s end
       local n = held + (got[F.seed] or 0)
       -- (Seeds the plant gave back, in the farm's chest.)
@@ -191,7 +167,7 @@ function P.init(M, shared)
     if need > 0 then
       local stocked = source and math.min(source.chest.get_item_count(L.fuel), need) or 0
       local held = e.get_item_count(L.fuel)
-      local steps, got = starter_takes(F, e, stocked + held < need and {{L.fuel, need - stocked - held}} or {})
+      local steps, got = goals.starter_takes(e, F.home or e.position, stocked + held < need and {{L.fuel, need - stocked - held}} or {})
       if stocked > 0 then
         local p = source.chest.position
         table.insert(steps, 1, {action = "take", item = L.fuel, count = stocked, x = p.x, y = p.y})
@@ -311,7 +287,7 @@ function P.init(M, shared)
         if e.get_item_count(F.seed) == 0 then wants[#wants + 1] = {F.seed, F.loop and LOOP_PRIME or SEED_BATCH} end
         if F.fuel and e.get_item_count(F.fuel) == 0 then wants[#wants + 1] = {F.fuel, FUEL_FILL} end
       end
-      local takes = starter_takes(F, e, wants)
+      local takes = goals.starter_takes(e, F.home or e.position, wants)
       if #takes > 0 then return job(goal, takes, "taking the " .. goal.item .. " farm's parts from the starter chest") end
       -- The tower at hand goes up at once (with its seeds and fuel), before the parts still to be made.
       if not tower and e.get_item_count(F.tower) > 0 then
@@ -342,9 +318,7 @@ function P.init(M, shared)
   -- Every farm goal bound to `tower`, by owner and goal order.
   local function each_farm_of(tower, fn)
     local p, name = tower.position, tower.surface.name
-    local owners = {}
-    for owner in pairs(storage.goals or {}) do owners[#owners + 1] = owner end
-    table.sort(owners)
+    local owners = sorted.keys(storage.goals or {})
     for _, owner in ipairs(owners) do
       for _, goal in ipairs(storage.goals[owner].list or {}) do
         local F = goal.farm

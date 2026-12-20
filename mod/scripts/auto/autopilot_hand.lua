@@ -1,8 +1,8 @@
 -- Getting anything else, by hand: hand machines and furnaces, hand smelting from sources and the obtain step (acquire's last resort).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
-local containers = require("scripts.core.containers")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -291,9 +291,7 @@ function P.hand_spot(rec, name)
   local anchors = {home}
   if cold then
     local near = power.nearest_fluids(e.surface, home, 256)
-    local labels = {}
-    for label in pairs(near) do labels[#labels + 1] = label end
-    table.sort(labels)
+    local labels = sorted.keys(near)
     for _, label in ipairs(labels) do anchors[#anchors + 1] = near[label].position end
     local heat = M.site.nearest_heat(e.surface, home, 64)
     if heat then anchors[#anchors + 1] = heat.position end
@@ -384,31 +382,6 @@ function P.nested(rec, fn, key)
   return action, waiting, busy
 end
 
--- Take steps from the starter chests near home (neutral containers) for `wants` ({item, count}): {steps, got = {item = n}}.
-function P.starter_takes(rec, wants)
-  local e = rec.entity
-  local steps, got = {}, {}
-  local chests = e.surface.find_entities_filtered{position = M.search_center(rec), radius = goals.STARTER_RADIUS,
-    type = containers.CHEST_TYPES, force = "neutral"}
-  table.sort(chests, function(a, b)
-    if a.position.x ~= b.position.x then return a.position.x < b.position.x end
-    return a.position.y < b.position.y
-  end)
-  for _, want in ipairs(wants) do
-    local item, n = want[1], want[2]
-    for _, c in ipairs(chests) do
-      local have = n > 0 and c.get_item_count(item) or 0
-      if have > 0 then
-        local k = math.min(have, n)
-        steps[#steps + 1] = {action = "take", item = item, count = k, x = c.position.x, y = c.position.y}
-        got[item] = (got[item] or 0) + k
-        n = n - k
-      end
-    end
-  end
-  return steps, got
-end
-
 -- `short` more `plate` smelted by `recipe` in a machine fed by hand near home (hand_machine: the stone furnace, or Obsidiax's
 -- foundry set to the bacteria recipe, where it stays warm): the one used before while it's free, else a new one. Its ingredient,
 -- fuel and the machine are gathered first (get_items), what a starter chest holds of the machine and a fuel nothing here makes
@@ -493,7 +466,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   for _, l in ipairs(by_recipe and list or {}) do
     if l[1] ~= ore then from_chest[#from_chest + 1] = {l[1], math.max(0, l[2] - e.get_item_count(l[1]))} end
   end
-  local takes, got = M.starter_takes(rec, from_chest)
+  local takes, got = goals.starter_takes(rec.entity, M.search_center(rec), from_chest)
   for _, st in ipairs(takes) do steps[#steps + 1] = st end
   -- Still short of the fuel to start with, and a machine of ours holds some (put there by hand): taken back from the fullest, said.
   local short_fuel = by_recipe and add_fuel > 0 and add_fuel - e.get_item_count(fuel_item) - (got[fuel_item] or 0) or 0

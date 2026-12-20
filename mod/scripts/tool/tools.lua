@@ -1,6 +1,7 @@
 -- Tools the helper app (and so the AI) can call for one owner's engineer. Their schemas are in
 -- catalog.lua; the app validates argument types against them, and handlers still fail cleanly on bad values.
 local catalog = require("scripts.net.catalog")
+local sorted = require("scripts.core.sorted")
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
@@ -117,10 +118,8 @@ local function dispatch(id, name, args)
     local keys, copy = NAME_ARGS[tool], nil
     if not keys then return t end
     -- (Sorted keys: the note reads the same every time.)
-    local sorted = {}
-    for key in pairs(keys) do sorted[#sorted + 1] = key end
-    table.sort(sorted)
-    for _, key in ipairs(sorted) do
+    local names = sorted.keys(keys)
+    for _, key in ipairs(names) do
       local n = util.natural_name(t[key], keys[key])
       if n then
         read[#read + 1] = "read '" .. t[key] .. "' as " .. n

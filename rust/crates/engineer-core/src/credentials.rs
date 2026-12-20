@@ -378,8 +378,4 @@ impl Credentials {
         let text = serde_json::to_string_pretty(all).map_err(|e| e.to_string())?;
         write_private(&self.file, &text, &self.write).map_err(|e| e.message)
     }
-
-    pub fn write_options(&self) -> &WriteOptions {
-        &self.write
-    }
 }

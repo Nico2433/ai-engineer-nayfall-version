@@ -401,14 +401,6 @@ function P.init(M, shared)
     return true
   end
 
-  -- Whether the goal's line ends in tanks (a fluid product).
-  function M.has_outlet(b)
-    for _, F in ipairs(b and b.fluid and M.fluids(b) or {}) do
-      if F.outlet then return true end
-    end
-    return false
-  end
-
   -- Whether the goal's tanks hold `fluid` (the product asked for).
   function M.outlet_for(b, fluid)
     for _, F in ipairs(b and b.fluid and M.fluids(b) or {}) do

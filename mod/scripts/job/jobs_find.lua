@@ -1,5 +1,6 @@
 -- Job part, finding: resolving mine names, nearest-source search, entity_at, smelting lookups (owns the smelting_by_input cache).
 local shared = require("scripts.job.jobs_shared")
+local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local util = require("scripts.core.util")
 local sources = require("scripts.knowledge.sources")
@@ -110,9 +111,7 @@ local smelting_by_input
 local function smelting_recipes(item)
   if not smelting_by_input then
     smelting_by_input = {}
-    local names = {}
-    for name in pairs(prototypes.recipe) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(prototypes.recipe)
     for _, name in ipairs(names) do
       local r = prototypes.recipe[name]
       local p = r.main_product

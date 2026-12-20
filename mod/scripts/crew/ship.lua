@@ -3,6 +3,7 @@
 -- what changes with the surface it stands on (`switch_surface`: its build-order state is kept per surface) and what happens when the
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
 local M = {}
@@ -91,9 +92,7 @@ function M.planet(name)
   return p
 end
 function M.planets_text()
-  local names = {}
-  for name in pairs(game.planets) do names[#names + 1] = name end
-  table.sort(names)
+  local names = sorted.keys(game.planets)
   return table.concat(names, ", ")
 end
 

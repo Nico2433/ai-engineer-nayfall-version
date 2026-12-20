@@ -2,6 +2,7 @@
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local jobs = require("scripts.job.jobs")
 
@@ -337,9 +338,7 @@ function P.init(M, shared)
   function M.part_mined(entity)
     if not (entity and entity.valid) then return end
     local p, surface = entity.position, entity.surface.name
-    local owners = {}
-    for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
-    table.sort(owners)
+    local owners = sorted.keys(storage.goals or {})
     for _, owner in ipairs(owners) do
       for _, goal in ipairs(storage.goals[owner].list) do
         local O = goal.outpost

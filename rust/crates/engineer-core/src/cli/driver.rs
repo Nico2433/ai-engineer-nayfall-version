@@ -1150,11 +1150,6 @@ impl Watch<'_, '_> {
     }
 }
 
-/// Kills every CLI still running and removes their private directories (the exit hooks do this too).
-pub fn stop_all() {
-    kill_all();
-}
-
 #[async_trait(?Send)]
 impl crate::agent::CliHandle for CliDriver {
     fn kind(&self) -> &str {

@@ -2,6 +2,7 @@
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -45,9 +46,7 @@ function P.init(M, shared)
 
   -- The assembler for the seed: a 3x3 burner one that crafts it, burns `fuel` and can be had.
   local function seed_machine(e, rctx, recipe, fuel, held)
-    local names = {}
-    for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "assembling-machine"}}) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(prototypes.get_entity_filtered{{filter = "type", type = "assembling-machine"}})
     for _, name in ipairs(names) do
       local p = prototypes.entity[name]
       local burner = reach.burner(p)

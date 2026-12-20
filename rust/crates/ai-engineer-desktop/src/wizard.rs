@@ -8,7 +8,10 @@ use crate::ui::UiState;
 use crate::widgets::*;
 use ai_engineer::commands::{Brain, ServerInput, WizardInput, anthropic_key_shape};
 use eframe::egui::{self, Key, Margin, RichText, Stroke, Vec2};
-use engineer_core::config::{Backend, CliKind, DEFAULT_HUMOR, LOCAL_URL, LocalApi, url_problem};
+use engineer_core::config::{
+    Backend, CliKind, DEFAULT_HUMOR, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL, LOCAL_URL, LocalApi,
+    url_problem,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BrainKind {
@@ -84,7 +87,7 @@ impl Wizard {
                 .server
                 .as_ref()
                 .map(|s| s.context)
-                .unwrap_or(16384)
+                .unwrap_or(LOCAL_CONTEXT)
                 .to_string(),
             think: o.server.as_ref().is_none_or(|s| s.think),
             local_api: None,
@@ -499,7 +502,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
                 w.advanced = !w.advanced;
             }
             if w.advanced {
-                label_small(ui, "Context length (tokens, at least 8192)");
+                label_small(ui, LOCAL_CONTEXT_LABEL);
                 ui.add(field(&mut w.context, "", 100.0));
                 toggle(
                     ui,

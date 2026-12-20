@@ -63,20 +63,6 @@ pub struct AgentConfig {
     pub cheats: Option<bool>,
 }
 
-impl AgentConfig {
-    pub fn from_config(c: &Config) -> AgentConfig {
-        AgentConfig {
-            provider: c.provider.clone(),
-            model: c.model.clone(),
-            effort: c.effort.clone(),
-            local: c.local.clone(),
-            openai: c.openai.clone(),
-            humor: c.humor,
-            cheats: None,
-        }
-    }
-}
-
 /// A coding CLI that plays the engineer instead of the API (cli/driver.rs).
 #[async_trait(?Send)]
 pub trait CliHandle {
@@ -2671,14 +2657,6 @@ impl Agent {
     /// Each coding CLI's session for this conversation (kept so its context carries from turn to turn).
     pub fn cli_session(&self, kind: &str) -> Option<String> {
         self.st.borrow().cli_sessions.get(kind).cloned()
-    }
-
-    pub fn set_cli_session(&self, kind: &str, session: &str) -> Result<(), String> {
-        self.st
-            .borrow_mut()
-            .cli_sessions
-            .insert(kind.into(), session.into());
-        self.save()
     }
 
     /// The request the next response is asked for (what the provider receives).

@@ -952,9 +952,9 @@ fn ask_local(
         host,
         previous.is_none(),
         &[
-            "\nThe engineer needs at least 8K tokens of context; 16K suits an 8 GB graphics card, more needs more VRAM.",
+            "\nThe engineer needs at least 32K tokens of context, and 48K or more to remember well. More needs more graphics memory.",
             "Ollama defaults to 4K: raise it in its app (Settings > Context length) or with OLLAMA_CONTEXT_LENGTH.",
-            "llama-server takes it with -c (e.g. -c 16384).",
+            "llama-server takes it with -c (e.g. -c 49152).",
         ],
     );
     let start_context = start.context.unwrap();
@@ -969,7 +969,7 @@ fn ask_local(
         &[
             "\nThinking lets the model reason before each action. It makes far fewer mistakes, but each action",
             "can take a minute or more. Without it, the engineer acts in seconds but often gets things wrong.",
-            "(Some models, like qwen3:4b, always think.)",
+            "(Some models always think.)",
         ],
     );
     let start_think = start.think.unwrap();

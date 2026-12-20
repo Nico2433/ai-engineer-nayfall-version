@@ -21,6 +21,7 @@
 -- cell's sources are kept in storage for TTL ticks. A question asked while the cache is cold answers
 -- "scanning" and asks for the scan; nothing here waits on production.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 
 local M = {}
 
@@ -340,9 +341,7 @@ function M.tick()
   if game.tick % KEEP_TICKS == 0 then M.prune(d) end
   if d.views and next(d.views) then M.build_views(d) end
   if not next(d.scans) then return end
-  local keys = {}
-  for k in pairs(d.scans) do keys[#keys + 1] = k end
-  table.sort(keys)
+  local keys = sorted.keys(d.scans)
   local cells, units = M.CELLS_PER_TICK, M.UNITS_PER_TICK
   -- (Round robin: the scan after the one that last had work goes first, so with several forces and surfaces asking, the
   -- first key never takes the whole budget every tick.)
@@ -419,9 +418,7 @@ function M.reservations(surface, fresh)
   local memo = d and d.res
   if not fresh and memo and memo.tick == game.tick and memo.surface == surface.index then return memo.value end
   local areas, spots = {}, {}
-  local owners = {}
-  for owner in pairs(storage.goals or {}) do owners[#owners + 1] = owner end
-  table.sort(owners)
+  local owners = sorted.keys(storage.goals or {})
   local name = surface.name
   local function area(a)
     if not a then return end

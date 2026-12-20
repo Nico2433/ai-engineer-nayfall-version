@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local power = require("scripts.knowledge.power")
 local frame = require("scripts.core.frame")
@@ -93,9 +94,7 @@ function P.init(M, shared)
       local anchors, frames = {home}, {false}
       if cold then
         local near = power.nearest_fluids(e.surface, home, 256)
-        local labels = {}
-        for label in pairs(near) do labels[#labels + 1] = label end
-        table.sort(labels)
+        local labels = sorted.keys(near)
         for _, label in ipairs(labels) do anchors[#anchors + 1] = near[label].position end
         local heat = site.nearest_heat(e.surface, home, 64)
         if heat then anchors[#anchors + 1] = heat.position end

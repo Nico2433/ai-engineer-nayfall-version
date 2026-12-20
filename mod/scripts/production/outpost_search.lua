@@ -2,6 +2,7 @@
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local frame = require("scripts.core.frame")
@@ -359,9 +360,7 @@ function P.init(M, shared)
       -- (The best electric inserter the engineer can have, KIT_READ inserter prototypes a call (sorted, the same on every
       -- peer); the rest of the kit the call after.)
       if not O.kit_names then
-        local names = {}
-        for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "inserter"}})) do names[#names + 1] = name end
-        table.sort(names)
+        local names = sorted.keys(prototypes.get_entity_filtered({{filter = "type", type = "inserter"}}))
         O.kit_names, O.kit_i = names, 1
       end
       local ins, rate = O.kit_ins_best, O.kit_rate

@@ -1,5 +1,6 @@
 -- Job part, making: the give/make-steps planner (raw needs, smelting batches, drills fed) and start_making.
 local shared = require("scripts.job.jobs_shared")
+local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
@@ -28,9 +29,7 @@ local function smelted_from(rec, item)
   local e = rec.entity
   -- (The game's own filter: the recipes making `item`, by name for the same answer on every peer; a walk over every recipe
   -- of the force read each one's product, 3 ms.)
-  local names = {}
-  for name in pairs(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = item}}}}) do names[#names + 1] = name end
-  table.sort(names)
+  local names = sorted.keys(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = item}}}})
   for _, name in ipairs(names) do
     local r = e.force.recipes[name]
     local p = r and r.prototype.main_product
@@ -149,9 +148,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
   local e = rec.entity
   local raw, times, used = raw_for(e, item, count, stocked(rec, exclude))
   local steps, smelts, missing, starter = {}, {}, {}, {}
-  local names = {}
-  for name in pairs(used) do names[#names + 1] = name end
-  table.sort(names)
+  local names = sorted.keys(used)
   for _, name in ipairs(names) do steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude} end
   for name, n in pairs(raw) do
     -- (Mined by hand only from what's near home: iron ore has sources on Nauvis, none on Obsidiax.)

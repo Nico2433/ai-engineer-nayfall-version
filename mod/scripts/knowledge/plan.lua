@@ -2,6 +2,7 @@
 -- goal, which science packs that takes, and how many machines make them, so the progression comes from
 -- the game itself rather than a hand-written plan.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local M = {}
 
 -- The default goals, in order: the next science pack the force can't make yet, then the rocket silo.
@@ -22,8 +23,6 @@ function M.trigger_text(trigger)
     ["craft-fluid"] = "produce", ["send-item-to-orbit"] = "launch", ["capture-spawner"] = "capture"}
   return (verbs[trigger.type] or trigger.type) .. " " .. ((trigger.count or 1) > 1 and (trigger.count .. " ") or "") .. tostring(what or "")
 end
-
-local function round(x) return math.floor(x * 10 + 0.5) / 10 end
 
 -- Recipes that are real ways to make things: not hidden, not recycling, not blueprint parameters,
 -- and not filling or emptying barrels (water and crude oil come from pumps).
@@ -468,9 +467,7 @@ local function research_path(tech)
   local function visit(t)
     if t.researched or seen[t.name] then return end
     seen[t.name] = true
-    local names = {}
-    for name in pairs(t.prerequisites) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(t.prerequisites)
     for _, name in ipairs(names) do visit(t.prerequisites[name]) end
     order[#order + 1] = t
   end

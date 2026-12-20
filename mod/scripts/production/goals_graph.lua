@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local copies = require("scripts.core.copy")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
@@ -50,9 +51,7 @@ function P.init(M, shared)
   local SMELTING = {smelting = true}
 
   function M.supplied_here(g, except)
-    local names = {}
-    for k in pairs(M.SUPPLIED) do names[#names + 1] = k end
-    table.sort(names)
+    local names = sorted.keys(M.SUPPLIED)
     local out = {}
     local function patch(item)
       local s = g.source(item)
@@ -483,9 +482,7 @@ function P.init(M, shared)
     for _ = 1, BALANCE_MAX + #names do
       local m2, u2 = totals()
       local todo
-      local list = {}
-      for f in pairs(m2) do list[#list + 1] = f end
-      table.sort(list)
+      local list = sorted.keys(m2)
       for _, f in ipairs(list) do
         if not todo and f ~= goal_item then
           local taken = false
@@ -591,9 +588,7 @@ function P.init(M, shared)
     end
     for key, u in pairs(rawsets) do ctx.raw[key].rate = u end
     ctx.flows = {}
-    local all = {}
-    for f in pairs(fluids_in_plan()) do all[#all + 1] = f end
-    table.sort(all)
+    local all = sorted.keys(fluids_in_plan())
     for _, f in ipairs(all) do ctx.flows[#ctx.flows + 1] = {fluid = f, made = made[f] or 0, used = used[f] or 0} end
   end
 

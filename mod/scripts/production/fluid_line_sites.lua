@@ -2,6 +2,7 @@
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 
 local P = {}
 
@@ -159,9 +160,7 @@ function P.init(M, shared)
       end
       W = W - COST.well * n / 8
       if S.oi > #S.wells then
-        local keys = {}
-        for b in pairs(S.bk) do keys[#keys + 1] = b end
-        table.sort(keys)
+        local keys = sorted.keys(S.bk)
         -- (Tried bucket by bucket, a bucket put in order (distance, x, y) when it is reached: a few wells.)
         S.bkeys, S.bi, S.bj, S.wells, S.oi, S.fphase = keys, 1, 1, nil, nil, "eval"
       end
@@ -471,9 +470,7 @@ function P.init(M, shared)
               S.dbg = route_why(S, ctx, P, B, block, att.R.sx, att.R.sy, att.R.tx, att.R.ty) .. " seen " .. tostring(att.R.seen)
               -- (A search that got nowhere: the edge of what it reached, each tile it stopped at with what held the tiles beyond.)
               if (att.R.seen or 0) <= 12 then
-                local reached = {}
-                for k in pairs(att.R.prev or {}) do reached[#reached + 1] = k end
-                table.sort(reached)
+                local reached = sorted.keys(att.R.prev or {})
                 local edge = {}
                 for _, k in ipairs(reached) do
                   local x, y = k:match("^(-?%d+),(-?%d+)$")

@@ -154,7 +154,7 @@ fn the_wizard_writes_what_the_console_setup_writes_for_a_local_model() {
         local_api: Some(LocalApi::ChatCompletions),
         url: LOCAL_URL.into(),
         model: "qwen3:4b".into(),
-        context: 16384,
+        context: LOCAL_CONTEXT,
         think: true,
         key: None,
         effort: None,

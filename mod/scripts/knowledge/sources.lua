@@ -3,6 +3,7 @@
 -- items that spoil into it. Built once on first use from prototypes only, every list sorted by name, so
 -- every game in a multiplayer session builds the same index and makes the same choices. Only presence on
 -- the map (M.present) is remembered, in storage.
+local sorted = require("scripts.core.sorted")
 local M = {}
 
 -- How far from a search center sources count, for planning (reach.makeable, autopilot) and for the mine
@@ -226,9 +227,7 @@ function M.start_fuel(surface, center)
   end
   if surface.count_entities_filtered{area = area, type = "tree", limit = 1} > 0 then candidates.wood = true end
   local best, best_value
-  local list = {}
-  for item in pairs(candidates) do list[#list + 1] = item end
-  table.sort(list)
+  local list = sorted.keys(candidates)
   for _, item in ipairs(list) do
     local proto = prototypes.item[item]
     local value = proto and proto.fuel_value or 0

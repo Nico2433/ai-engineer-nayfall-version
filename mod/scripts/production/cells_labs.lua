@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local reach = require("scripts.knowledge.reach")
@@ -162,9 +163,7 @@ function P.init(M, shared)
       local vanilla = prototypes.entity["lab"]
       if vanilla and lab_takes(vanilla, tech) then proto = vanilla
       else
-        local names = {}
-        for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
-        table.sort(names)
+        local names = sorted.keys(prototypes.get_entity_filtered({{filter = "type", type = "lab"}}))
         for _, name in ipairs(names) do
           if lab_takes(prototypes.entity[name], tech) then proto = prototypes.entity[name]; break end
         end

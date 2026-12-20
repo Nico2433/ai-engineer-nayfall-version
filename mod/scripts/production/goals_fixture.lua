@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local plan = require("scripts.knowledge.plan")
+local sorted = require("scripts.core.sorted")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
@@ -114,9 +115,7 @@ function P.init(M, shared)
     g.tech = function(name)
       local t = force.technologies[name]
       if not t then return nil end
-      local pre = {}
-      for n in pairs(t.prerequisites) do pre[#pre + 1] = n end
-      table.sort(pre)
+      local pre = sorted.keys(t.prerequisites)
       local trigger = t.prototype.research_trigger
       return {name = name, prerequisites = pre, researched = t.researched, trigger = trigger and plan.trigger_text(trigger)}
     end
@@ -193,9 +192,7 @@ function P.init(M, shared)
           end
           -- (Also machine_for's unfuelled burner where there's no electricity.)
           if any and any.proto.burner_prototype and not c.fuel_ok(any.proto) then
-            local cats = {}
-            for c in pairs(any.proto.burner_prototype.fuel_categories or {}) do cats[#cats + 1] = c end
-            table.sort(cats)
+            local cats = sorted.keys(any.proto.burner_prototype.fuel_categories or {})
             no_fuel = {name = any.proto.name, categories = cats, energy = any.proto.energy_usage or 0}
             -- (The burner itself: with fuel brought it works, and no research toward another machine is planned.)
             m = any

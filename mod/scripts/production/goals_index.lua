@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local fluid_line = require("scripts.production.fluid_line")
@@ -77,9 +78,7 @@ function P.init(M, shared)
   -- asked for the others.
   function M.areas_on(surface, cancelled)
     local out = {}
-    local owners = {}
-    for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
-    table.sort(owners)
+    local owners = sorted.keys(storage.goals or {})
     for _, o in ipairs(owners) do add_areas(out, storage.goals[o].list, cancelled, surface) end
     return out
   end
@@ -143,9 +142,7 @@ function P.init(M, shared)
   function M.lanes_on(surface, cancelled, near)
     if near and not cancelled then return M.lanes_near(surface, near) end
     local out = {}
-    local owners = {}
-    for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
-    table.sort(owners)
+    local owners = sorted.keys(storage.goals or {})
     for _, o in ipairs(owners) do
       for _, goal in ipairs(storage.goals[o].list) do
         local b = goal.block
@@ -170,9 +167,7 @@ function P.init(M, shared)
   function M.fluid_claims(surface, cancelled, near)
     if near and not cancelled then return M.claims_near(surface, near) end
     local out = {}
-    local owners = {}
-    for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
-    table.sort(owners)
+    local owners = sorted.keys(storage.goals or {})
     for _, o in ipairs(owners) do
       for _, goal in ipairs(storage.goals[o].list) do
         local b = goal.block

@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local sources = require("scripts.knowledge.sources")
@@ -43,6 +44,30 @@ function P.init(M, shared)
     local inv = e.get_main_inventory()
     for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.held[s.name] = (supplies.held[s.name] or 0) + s.count end
     return supplies
+  end
+
+  -- Steps taking `wants` ({item, count}) from the starter chests near `home`, in a fixed order: steps, and {item = count} they give.
+  function M.starter_takes(e, home, wants)
+    local steps, got = {}, {}
+    local chests = e.surface.find_entities_filtered{position = home, radius = M.STARTER_RADIUS,
+      type = containers.CHEST_TYPES, force = "neutral"}
+    table.sort(chests, function(a, b)
+      if a.position.x ~= b.position.x then return a.position.x < b.position.x end
+      return a.position.y < b.position.y
+    end)
+    for _, want in ipairs(wants) do
+      local item, n = want[1], want[2]
+      for _, c in ipairs(chests) do
+        local have = n > 0 and c.get_item_count(item) or 0
+        if have > 0 then
+          local k = math.min(have, n)
+          steps[#steps + 1] = {action = "take", item = item, count = k, x = c.position.x, y = c.position.y}
+          got[item] = (got[item] or 0) + k
+          n = n - k
+        end
+      end
+    end
+    return steps, got
   end
 
   -- Fuels at hand (a set of item names): the non-building fuels (reach.fuels) the engineer holds or a starter chest
@@ -227,9 +252,7 @@ function P.init(M, shared)
     local book = ledger(rec.id)
     local tp = util.pos(tower.position)
     local function same(p) return p and math.abs(p.x - tp.x) < 0.6 and math.abs(p.y - tp.y) < 0.6 end
-    local owners = {}
-    for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
-    table.sort(owners)
+    local owners = sorted.keys(storage.goals or {})
     for _, o in ipairs(owners) do
       for _, goal in ipairs(storage.goals[o].list) do
         local F = goal.farm
@@ -500,9 +523,7 @@ function P.init(M, shared)
     if tried and game.tick - tried < FARM_RETRY then return nil end
     rec.seed_tried[F.seed] = game.tick
     local makes
-    local names = {}
-    for name in pairs(prototypes.recipe) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(prototypes.recipe)
     for _, name in ipairs(names) do
       local r = prototypes.recipe[name]
       for _, pr in ipairs(r.products) do
