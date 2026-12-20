@@ -109,10 +109,11 @@ impl Rewound {
             (_, None) => true,
             (Some(m), Some(h)) => h == m,
             // After a restart: the line's end, or the turn before it when the app stopped between beginning a turn (its input is the
-            // last message) and its first poll.
+            // last message) and its first poll. (The first turn has none before it: what the save holds is from before it, 0 or
+            // a stamp of the chat that was cleared.)
             (None, Some(h)) => self.head.is_none_or(|head| {
                 h == head
-                    || (self.parent_of(head).unwrap_or(NO_TURN) == h
+                    || (self.parent_of(head).map_or(h < head, |p| p == h)
                         && self
                             .turns
                             .iter()

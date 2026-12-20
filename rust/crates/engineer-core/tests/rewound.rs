@@ -461,3 +461,16 @@ fn over_the_records_kept_the_record_of_a_turn_that_didnt_happen_is_never_the_one
     assert!(said(1).contains("didn't happen") && said(2).contains("didn't happen"));
     assert!(said(4199).contains("M4199") && said(3).contains("M3"));
 }
+
+#[test]
+fn the_app_stopping_right_after_the_first_turn_of_a_cleared_chat_begins_leaves_it_in() {
+    let h = Held::new(1, "plain");
+    let mut saved = h.file("s");
+    saved["messages"].as_array_mut().unwrap().truncate(1);
+    std::fs::write(h.dir.join("s.json"), saved.to_string()).unwrap();
+    for held in [0, 42] {
+        let a = h.agent("s", local(65536));
+        assert_eq!(a.turn_answered(a.turn_stamp(), Some(held)), None, "{held}");
+        assert!(has(&sent(&a), &[1], "ASK"));
+    }
+}
