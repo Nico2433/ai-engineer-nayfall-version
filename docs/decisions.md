@@ -195,3 +195,10 @@ Building has no character action in the API, so `create_entity` stays, but in on
 
 **Still true for trips.** `fly` moves only the ship remembered as the engineer's, one claim per ship, and the schedule is put back (`docs/plans/travel.md`).
 
+## 2026-12-19: Tools chosen by the request, for local models only
+
+**Decision (owner).** Showing only the tools a request needs (plan: `docs/plans/tool-groups.md`) is for local models; paid APIs and the coding CLIs keep the whole catalog, as with the filtering by world that already exists.
+
+**Why.** It is the local models that have little context and lose their way among 35 tools. The others have room to spare and cache the prompt with its tools: a list that changes with each request would be read and paid again.
+
+**Not built yet.** An eval decides whether it helps (wrong tool calls and successes, not only tokens), after 0.2.80.
