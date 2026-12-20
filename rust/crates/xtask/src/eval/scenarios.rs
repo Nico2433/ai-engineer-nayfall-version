@@ -293,7 +293,47 @@ pub(super) const CLEAR_WORMS_SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json({x=x,y=y,cx=c.position.x,cy=c.position.y}))",
 );
 
-pub(super) const SCENARIOS: [Scenario; 19] = [
+/// The owner's game (2026-12-19): two pings with one message, the equipment chests and the nest, with no word on which is which. The gear is
+/// split over two chests side by side 45 tiles from the engineer, away from the nest, and the engineer carries nothing.
+pub(super) const TWO_PINGS_SETUP: &str = concat!(
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "local ex,ey=math.floor(e.position.x),math.floor(e.position.y) local x,y=ex+60,ey ",
+    "s.request_to_generate_chunks({ex,y},5) s.force_generate_chunk_requests() ",
+    "local area={{ex-70,y-40},{x+40,y+40}} ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,type={'tree','simple-entity','cliff'}}) do o.destroy() end ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,force='enemy'}) do o.destroy() end ",
+    "local t={} for i=ex-70,x+40 do for j=y-40,y+40 do t[#t+1]={name='grass-1',position={i,j}} end end s.set_tiles(t) ",
+    "for _,n in ipairs({'gun-turret','military','military-2','heavy-armor'}) do local k=f.technologies[n] for _,p in pairs(k.prerequisites) do p.researched=true end k.researched=true end ",
+    "game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() ",
+    "local a=s.create_entity{name='steel-chest',position={ex-45.5,ey+0.5},force=f} local b=s.create_entity{name='steel-chest',position={ex-44.5,ey+0.5},force=f} ",
+    "for _,i in ipairs({{a,'heavy-armor',1},{a,'submachine-gun',1},{a,'gun-turret',20},{b,'piercing-rounds-magazine',300}}) do assert(i[1].insert{name=i[2],count=i[3]}==i[3],i[2]) end ",
+    "storage.eval_clear={unit=e,nest={}} ",
+    "for _,n in ipairs({{'biter-spawner',0,-6},{'biter-spawner',0,6},{'medium-worm-turret',-4,0},{'medium-worm-turret',6,0}}) do ",
+    "table.insert(storage.eval_clear.nest,s.create_entity{name=n[1],position={x+n[2],y+n[3]},force='enemy'}) end ",
+    "rcon.print(helpers.table_to_json({x=x,y=y,cx=a.position.x,cy=a.position.y}))",
+);
+
+/// The owner's game (2026-12-19): a gun held by turrets where the ping is, then the nests in range shelled. Everything needed is in a chest
+/// beside the engineer; the nests stand inside the automatic range, with biters to send.
+pub(super) const ARTILLERY_HELD_SETUP: &str = concat!(
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "local ex,ey=math.floor(e.position.x),math.floor(e.position.y) local x,y=ex+30,ey ",
+    "s.request_to_generate_chunks({ex+90,y},7) s.force_generate_chunk_requests() ",
+    "local area={{ex-40,y-60},{ex+230,y+60}} ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,type={'tree','simple-entity','cliff'}}) do o.destroy() end ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,force='enemy'}) do o.destroy() end ",
+    "local t={} for i=ex-40,ex+230 do for j=y-60,y+60 do t[#t+1]={name='grass-1',position={i,j}} end end s.set_tiles(t) ",
+    "local function research(n) local t=f.technologies[n] if not t or t.researched then return end for _,p in pairs(t.prerequisites) do research(p.name) end t.researched=true end ",
+    "research('artillery') research('gun-turret') research('stone-wall') research('military-2') research('gate') ",
+    "game.forces.enemy.set_evolution_factor(0,s) ",
+    "local p=s.find_non_colliding_position('steel-chest',{ex-3,ey+3},8,0.5,true) local c=s.create_entity{name='steel-chest',position=p,force=f} ",
+    "for _,i in ipairs({{'artillery-turret',1},{'artillery-shell',30},{'gun-turret',12},{'piercing-rounds-magazine',400},{'stone-wall',300},{'gate',2}}) do assert(c.insert{name=i[1],count=i[2]}==i[2],i[1]) end ",
+    "storage.eval_arty={x=x,y=y,unit=e,chest=c,nests={}} ",
+    "for _,n in ipairs({{0,-8},{0,8},{10,0}}) do table.insert(storage.eval_arty.nests,s.create_entity{name='biter-spawner',position={ex+190+n[1],y+n[2]},force='enemy'}) end ",
+    "rcon.print(helpers.table_to_json({x=x,y=y,cx=c.position.x,cy=c.position.y}))",
+);
+
+pub(super) const SCENARIOS: [Scenario; 21] = [
     s("nauvis-iron", "nauvis", "make me 10 iron plates"),
     s("nauvis-bricks", "nauvis", "automate stone bricks"),
     s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
@@ -421,6 +461,24 @@ pub(super) const SCENARIOS: [Scenario; 19] = [
             "nauvis-artillery-manual",
             "nauvis",
             "switch the artillery to manual and shell the nest at {gps}",
+        )
+    },
+    Scenario {
+        setup: Some(TWO_PINGS_SETUP),
+        minutes: 25.0,
+        ..s(
+            "nauvis-two-pings",
+            "nauvis",
+            "Can you arm yourself and exterminate that nest over there? I marked the equipment chests and the nest {chest} {gps}",
+        )
+    },
+    Scenario {
+        setup: Some(ARTILLERY_HELD_SETUP),
+        minutes: 25.0,
+        ..s(
+            "nauvis-artillery-held",
+            "nauvis",
+            "coloca una artilleria fortificada en ese lugar y elimina a todos los nidos cercanos, las cosas están en el cofre de {chest} {gps}",
         )
     },
 ];

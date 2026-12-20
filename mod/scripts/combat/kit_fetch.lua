@@ -1,6 +1,7 @@
 -- Kit fetch: the chests arm may take from and the plan of what it takes (`fetch_plan`), which chests it visits (memory.take_order).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local enemies = require("scripts.core.enemies")
+local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
@@ -85,7 +86,8 @@ function M.fetch_plan(rec, more)
   -- (The guns' ammo first: it gets the room in the pack before the grid's equipment and the supplies do.)
   -- A gun of each role and its ammo.
   local r = roles(e, has, function(n) return e.get_item_count(n) + stock(n) end)
-  for _, info in ipairs({r.general or false, r.area or false, r.priority or false, r.backup or false}) do
+  for _, key in ipairs(M.ROLE_KEYS) do
+    local info = r[key]
     if info then
       if e.get_item_count(info.name) == 0 then need(info.name, 1) end
       need(info.ammo, 2 * prototypes.item[info.ammo].stack_size - e.get_item_count(info.ammo))
@@ -158,9 +160,7 @@ function M.fetch_plan(rec, more)
       end
       if p.c.kind == "roboport" then roboport, port_limit = true, port_limit + robot_limit(prototypes.equipment[p.c.eq]) end
     end
-    local names = {}
-    for name in pairs(used) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(used)
     for _, name in ipairs(names) do need(name, used[name] - (within[name] or 0) - main.get_item_count(name)) end
     armor_used, armor_within = used, within
   end
@@ -176,18 +176,14 @@ function M.fetch_plan(rec, more)
     for _, q in ipairs(g.equipment) do fixed[#fixed + 1] = q end
     for _, st in ipairs(main.get_contents()) do if H.quality_name(st.quality) == "normal" then avail[st.name] = (avail[st.name] or 0) + st.count end end
     for name, n in pairs(total) do avail[name] = (avail[name] or 0) + n end
-    local names = {}
-    for name in pairs(avail) do names[#names + 1] = name end
-    table.sort(names)
+    local names = sorted.keys(avail)
     for _, name in ipairs(names) do H.pool_add(pool, name, "normal", math.max(avail[name] - math.max((armor_used[name] or 0) - (armor_within[name] or 0), 0), 0)) end
     for _, p in ipairs(H.plan_grid(g.width, g.height, g.prototype.equipment_categories, fixed, pool, robots_have, function(c) return can_burn(c) ~= nil end, remote_ok)) do
       vused[p.c.item] = (vused[p.c.item] or 0) + 1
       local remote = H.remote_for(p.c.eq)
       if remote and e.get_item_count(remote) == 0 then need(remote, 1) end
     end
-    local vnames = {}
-    for name in pairs(vused) do vnames[#vnames + 1] = name end
-    table.sort(vnames)
+    local vnames = sorted.keys(vused)
     for _, name in ipairs(vnames) do need(name, vused[name] + math.max((armor_used[name] or 0) - (armor_within[name] or 0), 0) - main.get_item_count(name)) end
     -- (Fuel for a burner one with none; ammo for each gun that takes some.)
     local fuel = vehicle.get_fuel_inventory()
@@ -202,14 +198,38 @@ function M.fetch_plan(rec, more)
       end
     end
     local okg, guns = pcall(function() return vehicle.prototype.indexed_guns end)
+    -- Per ammo, summed over the guns (each gun is filled with its own 20): the direct kind for each gun, and where a gun fires both an area and
+    -- a direct kind (by the prototypes) the area kind as well, sized by the group when there is one (the trunk holds the reserve).
+    local vwant, vsized = {}, nil
+    local function held_v(n) return e.get_item_count(n) + stock(n) end
+    local ng = 0
+    for _, g in ipairs(okg and guns or {}) do ng = ng + 1 end
     for _, gun in ipairs(okg and guns or {}) do
-      -- (Ammo with no blast only: what an area one may do near the vehicle is fill_vehicle's to judge, from what is held.)
-      local ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(gun.attack_parameters),
+      local cats = arms.categories(gun.attack_parameters)
+      -- (Ammo with no blast first: what an area one may do near the vehicle is fill_vehicle's and tune_vehicle_ammo's to judge, from what is held.)
+      local ammo = arms.pick{holder = {get_item_count = held_v}, cats = cats,
         force = e.force, enemies = {}, e = e, at = vehicle.position, ignore = vehicle, filter = function(n) return threat.blast(n) == 0 end}
-      -- (What its trunk holds counts as held: the guns are fed from it first.)
-      local have = defense.held_for and defense.held_for(rec, vehicle, ammo) or e.get_item_count(ammo)
-      if ammo and have < 20 then need(ammo, 20 - have) end
+      if ammo then
+        vwant[ammo] = (vwant[ammo] or 0) + 20
+        local area = arms.pick{holder = {get_item_count = held_v}, cats = cats, force = e.force, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e,
+          filter = function(n) return threat.blast(n) > 0 and not threat.too_big(n) end}
+        if area then
+          local okz, items = false, nil
+          if sizer then okz, items = pcall(sizer.gun, gun.name, area) end
+          local per_gun = math.max(40, okz and items and math.min(math.ceil(items / math.max(ng, 1)), 400) or 0)
+          vwant[area] = (vwant[area] or 0) + per_gun
+          vsized = vsized or {}
+          vsized[#vsized + 1] = area .. " x" .. per_gun .. " and " .. ammo .. " x20 for the " .. gun.name .. ": area ammo for the dense group, plain as the reserve for what comes close"
+        end
+      end
     end
+    local vnames_ammo = sorted.keys(vwant)
+    -- (What its trunk holds counts as held: the guns are fed from it first.)
+    for _, name in ipairs(vnames_ammo) do
+      local have = defense.held_for and defense.held_for(rec, vehicle, name) or e.get_item_count(name)
+      if have < vwant[name] then need(name, vwant[name] - have) end
+    end
+    if vsized then for _, line in ipairs(vsized) do sized[#sized + 1] = line end end
     vehicle_info = {entity = vehicle, x = vehicle.position.x, y = vehicle.position.y, name = vehicle.name,
       grid = #vnames > 0 and vnames or nil}
   end
@@ -284,5 +304,26 @@ function M.fetch_plan(rec, more)
   end
   out.sized = #sized > 0 and sized or nil
   out.vehicle = vehicle_info
+  out.guns_considered = r.considered
+  return out
+end
+-- The vehicles that are only ITEMS at hand - in the pack, or in a chest arm may take from (chests_near) - as lines saying where, and the way to
+-- use them: place it beside me, then arm fits its grid and guns, and drive/clear use it. Empty when there is none.
+function M.vehicle_items_at_hand(rec)
+  local e = rec.entity
+  local chests = chests_near(rec)
+  local out = {}
+  for _, v in ipairs(arms.vehicle_items()) do
+    local held = e.get_item_count(v.item)
+    local where = {}
+    for _, c in ipairs(chests) do
+      local n = c.get_item_count({name = v.item, quality = "normal"})
+      if n > 0 then where[#where + 1] = n .. " in the " .. c.name .. " at (" .. string.format("%g,%g", c.position.x, c.position.y) .. ")" end
+    end
+    if held > 0 or #where > 0 then
+      out[#out + 1] = v.item .. ": " .. (held > 0 and (held .. " in my pack") or table.concat(where, ", ")) ..
+        " - not placed, so it is no vehicle yet: take it and `place` it beside me (steps take, place), then drive or clear with vehicle \"" .. v.item .. "\""
+    end
+  end
   return out
 end

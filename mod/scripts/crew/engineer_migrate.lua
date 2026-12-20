@@ -1,6 +1,5 @@
 -- The one-time migration of saves to engineer ids (schema 2).
 local util = require("scripts.core.util")
-local plan = require("scripts.knowledge.plan")
 local body = require("scripts.crew.engineer_body")
 local M = {}
 

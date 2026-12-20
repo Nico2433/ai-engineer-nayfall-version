@@ -1,6 +1,7 @@
 -- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local engineer = require("scripts.crew.engineer")
@@ -48,11 +49,11 @@ end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
 -- low get what they need from the pack at once, no walking - at most three a pass, the emptiest first. Returns how many were loaded.
 local function fight_topup(e, low)
-  local sorted = {}
-  for _, l in ipairs(low) do sorted[#sorted + 1] = l end
-  table.sort(sorted, function(a, b) if a.n ~= b.n then return a.n < b.n end return a.t.unit_number < b.t.unit_number end)
+  local emptiest = {}
+  for _, l in ipairs(low) do emptiest[#emptiest + 1] = l end
+  table.sort(emptiest, function(a, b) if a.n ~= b.n then return a.n < b.n end return a.t.unit_number < b.t.unit_number end)
   local given = 0
-  for _, l in ipairs(sorted) do
+  for _, l in ipairs(emptiest) do
     if given >= 3 then break end
     if util.distance(e.position, l.t.position) <= e.reach_distance and #hostile_near(l.t, 35) > 0 then
       local name, have = reload_ammo(e, l.t, 1)
@@ -152,9 +153,7 @@ local function upkeep(rec, e)
     d.short = nil
     return
   end
-  local makes = {}
-  for make in pairs(need_craft) do makes[#makes + 1] = make end
-  table.sort(makes)
+  local makes = sorted.keys(need_craft)
   for _, make in ipairs(makes) do
     if craft(rec, make, math.min(need_craft[make], 20), true) > 0 then d.short = nil; return end
   end
@@ -181,6 +180,9 @@ function M.tick()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
+    -- (Done with a spidertron - no clear or drive under way and out of its seat -: its own aim again as its owner had it.)
+    local aim = rec.defense and rec.defense.aim
+    if aim and not (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) and not (e and e.valid and e.vehicle == aim.vehicle) then M.restore_aim(rec) end
     -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
     if e and (locate.aboard(rec) or ship.traveling(rec)) then e = nil end
     -- (Keep-busy on Nauvis already keeps its turrets loaded: autopilot's defend.)

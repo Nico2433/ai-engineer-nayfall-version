@@ -1,6 +1,8 @@
 -- Clear job: the last stages (drive, combat, leave, hunt), the `clear` job kind, the sizer and the tool.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
@@ -75,6 +77,17 @@ function stages.drive(rec, job)
   end
   if jobs.kinds.drive.tick(rec, job.current) then job.current = nil end
 end
+-- Swaps the vehicle's guns between area and direct ammo for the situation; the plan follows the ammo of the gun it fires, and what was done is kept for the result.
+local function tune_ammo(rec, job, v, plan, center)
+  local r = defense.tune_vehicle_ammo(rec, v, center)
+  if not (r and r.swapped > 0) then return end
+  job.ammo_swaps = (job.ammo_swaps or 0) + r.swapped
+  job.ammo_notes = job.ammo_notes or {}
+  for _, n in ipairs(r.notes) do if #job.ammo_notes < 6 then job.ammo_notes[#job.ammo_notes + 1] = n end end
+  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local slot = plan.gun and inv and inv[plan.gun]
+  if slot and slot.valid_for_read then plan.ammo, plan.blast = slot.name, (threat.blast(slot.name)) end
+end
 local function circle(plan, target)
   return standoff(plan.range, target and worm_range(target) or 0, plan.min)
 end
@@ -139,16 +152,14 @@ function stages.combat(rec, job)
   vehicle.orbit(rec, m, v, job.center or e.position, circle(plan, engaged), v.type ~= "spider-vehicle" and game.tick < (m.pressed_until or 0))
   -- (Never its own blast on itself: nothing explosive at what is right by it, a spidertron's own aim off with it.)
   local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
-  if v.type == "spider-vehicle" and (plan.blast or 0) > 0 and game.tick % 15 == 0 then
-    local near = false
-    for _, u in ipairs(defense.hostile_near(e, plan.blast + 3)) do near = near or u.valid end
-    pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = not near, auto_target_without_gunner = not near} end)
-  end
+  -- (Area or direct ammo by the situation, and a spidertron's own aim off only while area ammo is loaded and something is close: defense.tune_vehicle_ammo.)
+  if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, engaged and engaged.position or nil) end
   if close then e.shooting_state = {state = defines.shooting.not_shooting} else shoot(e, shot, v.position, plan.range) end
 end
 function stages.leave(rec, job)
   local e, v, plan = rec.entity, job.plan.vehicle, job.plan
   if not (v.valid and e.vehicle == v) then return finish(job, job.leave_why or "the vehicle is gone", rec) end
+  if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, nil) end
   local center = job.center or e.position
   local shot = aim(e, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
@@ -424,6 +435,19 @@ function M.adopt(rec, job, t)
   next_stage(job, "pick")
   return true
 end
+-- What the engineer carries, as one string: the pack's items, its guns and ammo - what a refusal was made with.
+local REFUSED_TICKS = 10 * 3600
+local function gear_key(rec)
+  local e = rec.entity
+  local parts = {}
+  for _, st in ipairs(e.get_main_inventory().get_contents()) do parts[#parts + 1] = st.name .. "=" .. st.count end
+  for _, inv in ipairs({defines.inventory.character_guns, defines.inventory.character_ammo}) do
+    local list = e.get_inventory(inv)
+    for i = 1, #list do if list[i].valid_for_read then parts[#parts + 1] = list[i].name .. "=" .. list[i].count end end
+  end
+  table.sort(parts)
+  return table.concat(parts, ",")
+end
 -- The `clear` tool.
 function M.tool(rec, args)
   local e = rec.entity
@@ -469,8 +493,20 @@ function M.tool(rec, args)
       if not named and not args.polluted then
         util.fail("No enemy nests or worms on charted ground or in sight, at any distance, and no loose units near the base")
       end
+      -- (Another point of this request - or of the owner's recent ones - with an enemy base near: said, with how to go there, never silently taken.)
+      local other = ""
+      local spots = marks.current(rec.id)
+      if #spots == 0 then spots = marks.recalled(rec) end
+      for _, p in ipairs(spots) do
+        if p.surface == e.surface.name and util.distance(p, center) > radius
+          and #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, 60, enemies.BASE_TYPES) > 0 then
+          other = " The enemies you were shown are at your other ping " .. geometry.short_text(p) .. ": clear x " ..
+            string.format("%g", geometry.pos(p).x) .. " y " .. string.format("%g", geometry.pos(p).y) .. "."
+          break
+        end
+      end
       util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
-        serpent.line(util.pos(center)))
+        geometry.short_text(center) .. "." .. other)
     end
     defense.arm_up(rec, {held_only = true})
     local job = {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,
@@ -503,6 +539,11 @@ function M.tool(rec, args)
     local ok, plan = pcall(choose, rec, job, found[1])
     if ok and plan then fetch = false end
   end
+  -- The same fight refused with the same gear a moment ago (the refusal is of the fight, not of what was missing): no trip to the chests again.
+  local gear = gear_key(rec)
+  local refused = rec.defense and rec.defense.clear_refused
+  local same_refusal = refused and refused.key == gear and game.tick - refused.tick < REFUSED_TICKS and util.distance(refused, found[1][1].position) < 40
+  if fetch and same_refusal then fetch = false end
   if fetch then
     local arming = defense.arm_up(rec, arm_args)
     -- (Enemies on it: arm_up fetched nothing - no trip to the chests with them behind - and started no arm job; `rec.job` may still be the
@@ -521,6 +562,9 @@ function M.tool(rec, args)
   end
   local plan, why = choose(rec, job, found[1])
   if not plan then
+    rec.defense = rec.defense or {}
+    rec.defense.clear_refused = {key = gear_key(rec), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
+    if same_refusal then why = why .. ". Nothing changed since the last refusal of this fight (same gear): another try goes the same way; it needs other gear, not another trip" end
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
       " nests and worms) can't be beaten with what I have: " .. why)
   end
@@ -533,6 +577,11 @@ function M.tool(rec, args)
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
     vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice,
     spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}
+  -- (Area ammo wished for and not held: said here, with how much more it would do against what is there.)
+  if plan.vehicle and plan.vehicle.valid then
+    local gap = defense.area_gap(rec, plan.vehicle, threat.enemies(e.surface, e.force, found[1][1].position, 40))
+    if gap then started.area_ammo = gap end
+  end
   started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand", siege = "a fortified position outside every reach; I snipe with my long gun",
     atomic = "I fire an atomic rocket from the launcher's reach and run from the blast",
     artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..

@@ -24,9 +24,7 @@ local BOARD_REACH = 40   -- a vehicle this near is boarded without a judgement o
 local REMOTE_FROM = 8    -- a vehicle this near the engineer isn't sent by remote on its own: the engineer stands where its path starts
 local RIDE_NEAR = 20     -- the arm's ride takes a vehicle this near as it stands; a farther one that can be called is brought
 local FUEL_FILL = 20
-local AMMO_FILL = 20
 local KINDS = {"car", "spider-vehicle"}
-local FUELS = {"coal", "solid-fuel", "rocket-fuel", "wood"}
 
 -- A place the vehicle is driven to: refused when danger.assess says deadly (worms by their real reach, a spawner with its units out within
 -- its clearance, a quiet one only the ground next to it, ten roaming enemies...). Deaths there are a warning, never a refusal, and the

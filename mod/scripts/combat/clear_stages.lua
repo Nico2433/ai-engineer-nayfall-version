@@ -4,7 +4,6 @@ local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
 local H = defense.h
-local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_walk = require("scripts.combat.clear_walk")

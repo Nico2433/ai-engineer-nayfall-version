@@ -257,6 +257,36 @@ function M.held_for(rec, v, name)
   local trunk = trunk_of(v)
   return (trunk and trunk.get_item_count(name) or 0) + rec.entity.get_main_inventory().get_item_count(name)
 end
+-- A spidertron's own aim (the game fires its guns by itself), switched by the engineer while it uses one: off where its rockets would reach
+-- what is ours. What its owner had set is remembered the first time and put back once the engineer is done with it (defense upkeep).
+function M.restore_aim(rec)
+  local aim = rec.defense and rec.defense.aim
+  if not aim then return end
+  rec.defense.aim = nil
+  if aim.vehicle.valid then pcall(function() aim.vehicle.vehicle_automatic_targeting_parameters = aim.was end) end
+end
+local function set_aim(rec, v, on)
+  rec.defense = rec.defense or {}
+  if not (rec.defense.aim and rec.defense.aim.vehicle == v) then
+    M.restore_aim(rec)
+    local ok, was = pcall(function() return v.vehicle_automatic_targeting_parameters end)
+    if not ok then return false end
+    rec.defense.aim = {vehicle = v, was = was}
+  end
+  return (pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = on, auto_target_without_gunner = on} end))
+end
+-- Moves up to `n` of `name` into `slot`, the trunk's first (then the pack).
+local function load_slot(trunk, main, slot, name, n)
+  for _, from in ipairs({trunk or main, main}) do
+    local stack = n > 0 and from.find_item_stack(name)
+    if stack then
+      local before = slot.valid_for_read and slot.count or 0
+      slot.transfer_stack(stack, math.min(stack.count, n))
+      n = n - ((slot.valid_for_read and slot.count or 0) - before)
+    end
+    if from == main then break end
+  end
+end
 function M.fill_vehicle(rec, v, enemies)
   local e = rec.entity
   local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
@@ -265,18 +295,6 @@ function M.fill_vehicle(rec, v, enemies)
   local main, trunk = e.get_main_inventory(), trunk_of(v)
   local function held_with(slot) -- (what the slot already holds counts as held for its own kind: keeping it needs no stock)
     return function(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
-  end
-  -- Moves up to `n` of `name` into `slot`, the trunk's first.
-  local function load(slot, name, n)
-    for _, from in ipairs({trunk or main, main}) do
-      local stack = n > 0 and from.find_item_stack(name)
-      if stack then
-        local before = slot.valid_for_read and slot.count or 0
-        slot.transfer_stack(stack, math.min(stack.count, n))
-        n = n - ((slot.valid_for_read and slot.count or 0) - before)
-      end
-      if from == main then break end
-    end
   end
   if not enemies then
     local near
@@ -296,8 +314,8 @@ function M.fill_vehicle(rec, v, enemies)
       local name = arms.pick{count = held_with(slot), cats = cats, enemies = enemies, e = e, at = v.position, ignore = v,
         loaded = slot.valid_for_read and slot.name or nil}
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
-      if name and not slot.valid_for_read then load(slot, name, VEHICLE_FILL)
-      elseif name and slot.name == name and slot.count < VEHICLE_FILL then load(slot, name, VEHICLE_FILL - slot.count) end
+      if name and not slot.valid_for_read then load_slot(trunk, main, slot, name, VEHICLE_FILL)
+      elseif name and slot.name == name and slot.count < VEHICLE_FILL then load_slot(trunk, main, slot, name, VEHICLE_FILL - slot.count) end
       if slot.valid_for_read then
         lines[#lines + 1] = gun.name .. ": " .. slot.name .. " x" .. slot.count
         local r = threat.blast(slot.name)
@@ -310,12 +328,153 @@ function M.fill_vehicle(rec, v, enemies)
   local note
   if v.type == "spider-vehicle" then
     local unsafe = area_loaded > 0 and arms.own_near(e, v.position, area_loaded + BLAST_MARGIN + 6, v) ~= nil
-    local set = pcall(function()
-      v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = not unsafe, auto_target_without_gunner = not unsafe}
-    end)
+    local set = set_aim(rec, v, not unsafe)
     note = set and (unsafe and "its own targeting is off: its rockets would reach buildings of yours" or "its own targeting is on (the game aims and fires)") or nil
   end
   return {guns = lines, note = note}
+end
+
+---------------------------------------------------------------------------
+-- Area and direct ammo by the situation. A gun that fires both (a spidertron's launchers: rockets that blast and plain ones; by the ammo
+-- prototypes, no names) is loaded by where the fight is, not by where the vehicle stood when it was filled: the direct kind in the base and
+-- whenever something comes within the blast (+ margin) of the vehicle - enemies, buildings of ours, another player -; the area kind once the
+-- vehicle is clear of them and the group it fires at is dense (units per blast). clear's combat and leave stages call tune_vehicle_ammo
+-- every 15 ticks; a stack swaps slot <-> trunk whole (a part-used magazine keeps its rounds), at most one swap a gun per TUNE_HOLD ticks
+-- back to area (to direct it is at once: the safe side comes first), so it does not flip every tick.
+local TUNE_HOLD = 120
+local AREA_BACK = 6 -- extra tiles of clearance before area ammo goes back in
+local DENSE = 3     -- units in one blast of the group's centre that make area ammo worth it
+
+-- The area ammo and the direct ammo a gun (its categories) can be fed with from the slot, trunk and pack: {area, direct} names or nil.
+local function kinds_of(rec, v, slot, cats, enemies)
+  local function held(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
+  local e = rec.entity
+  local area = arms.pick{count = held, cats = cats, enemies = enemies, e = e, force = e.force,
+    filter = function(n) return threat.blast(n) > 0 and not threat.too_big(n) end}
+  local direct = arms.pick{count = held, cats = cats, enemies = enemies, e = e, force = e.force, filter = function(n) return threat.blast(n) == 0 end}
+  return area, direct
+end
+-- Of the `same` guns of one kind, whether the one at `i` is kept on direct ammo all the time: with 3 or more launchers one (two with 6 or
+-- more) stays plain for what comes close; with the group scattered (area ammo hits little) half of them do. `dense`: units per blast.
+-- (Of one kind: the guns that fire the same ammo categories - a spidertron's four launchers are four gun items of their own names.)
+local function kind_key(gun)
+  local list = {}
+  for cat in pairs(categories_of(gun.attack_parameters)) do list[#list + 1] = cat end
+  table.sort(list)
+  return table.concat(list, ",")
+end
+local function kept_direct(guns, i, dense)
+  local same, rank = 0, 0
+  local key = kind_key(guns[i])
+  for j = 1, #guns do
+    if guns[j] and kind_key(guns[j]) == key then
+      same = same + 1
+      if j <= i then rank = rank + 1 end
+    end
+  end
+  local keep = same >= 6 and 2 or (same >= 3 and 1 or 0)
+  if same >= 2 and dense < DENSE then keep = math.ceil(same / 2) end
+  return rank > same - keep, keep, same
+end
+-- `center`: the group's centre (nil: none in sight: direct everywhere). Returns {swapped = n, notes = {..}} or nil with no such gun.
+function M.tune_vehicle_ammo(rec, v, center)
+  local e = rec.entity
+  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  if not (inv and ok and guns) then return nil end
+  local main, trunk = e.get_main_inventory(), trunk_of(v)
+  local state = rec.ammo_swap
+  if not state or state.unit ~= v.unit_number then state = {unit = v.unit_number, at = {}}; rec.ammo_swap = state end
+  local list
+  local function foes() list = list or threat.enemies(e.surface, e.force, center or v.position, 60) return list end
+  local cache = {}
+  -- Nothing hostile and nothing of ours (buildings, other players) within `r` + margin + `pad` of the vehicle.
+  local function clear_of(r, pad)
+    local key = r .. ":" .. pad
+    if cache[key] == nil then
+      local radius = r + BLAST_MARGIN + pad
+      cache[key] = #enemies.near(e.surface, e.force, v.position, radius, {"unit"}) == 0 and arms.own_near(e, v.position, radius, v) == nil
+    end
+    return cache[key]
+  end
+  local function density(r)
+    return center and #enemies.near(e.surface, e.force, center, r, {"unit", "unit-spawner", "turret"}) or 0
+  end
+  local swapped, notes = 0, {}
+  for i = 1, #inv do
+    local gun, slot = guns[i], inv[i]
+    if gun then
+      local area, direct = kinds_of(rec, v, slot, categories_of(gun.attack_parameters), foes)
+      if area and direct then
+        local r = (threat.blast(area))
+        local dense = density(r)
+        local reserved, keep, same = kept_direct(guns, i, dense)
+        local mode = (slot.valid_for_read and threat.blast(slot.name) > 0) and "area" or "direct"
+        local safe = clear_of(r, mode == "area" and 0 or AREA_BACK)
+        local want, why = "area", nil
+        if reserved then want, why = "direct", keep .. " of " .. same .. " " .. v.name .. " guns stay on " .. direct .. (dense < DENSE and " (the group is scattered: " .. dense .. " per blast)" or " for what comes close")
+        elseif dense < DENSE then want, why = "direct", "the group is not dense (" .. dense .. " per blast of " .. area .. ")"
+        elseif not safe then want, why = "direct", "something is within " .. r .. " + " .. BLAST_MARGIN .. " of the " .. v.name .. " (enemies, my buildings or a player)" end
+        local target = want == "area" and area or direct
+        if want ~= mode and (want == "direct" or game.tick - (state.at[i] or -1e9) >= TUNE_HOLD) and not (slot.valid_for_read and slot.name == target) then
+          if slot.valid_for_read then
+            util.move_stack(slot, trunk or main)
+            if slot.valid_for_read then util.move_stack(slot, main) end
+          end
+          if not slot.valid_for_read then
+            load_slot(trunk, main, slot, target, VEHICLE_FILL)
+            state.at[i] = game.tick
+            swapped = swapped + 1
+            notes[#notes + 1] = gun.name .. " -> " .. target .. (why and (": " .. why) or ": a dense group (" .. dense .. " per blast) and nothing within the blast")
+          end
+        end
+      end
+    end
+  end
+  -- (A spidertron fires at what is near by itself: its own aim is off only while area ammo is loaded and something is close.)
+  if v.type == "spider-vehicle" then
+    local widest = 0
+    for i = 1, #inv do if inv[i].valid_for_read then widest = math.max(widest, (threat.blast(inv[i].name))) end end
+    local unsafe = widest > 0 and not clear_of(widest, 4)
+    set_aim(rec, v, not unsafe)
+  end
+  if swapped > 0 then state.last = table.concat(notes, "; ") end
+  return {swapped = swapped, notes = notes}
+end
+
+-- One line when a vehicle's gun could fire an area kind of ammo that nothing at hand holds (not the slots, trunk, pack or an allowed chest): the
+-- plain one is used, and how much more the area one would do (against `foes` when given). Nil when there is none to wish for or it is held.
+function M.area_gap(rec, v, foes)
+  local e = rec.entity
+  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  local gun = ok and guns and guns[1]
+  if not gun then return nil end
+  local cats = categories_of(gun.attack_parameters)
+  local chests = M.kit and M.kit.chests_near and M.kit.chests_near(rec) or {}
+  local function held(n)
+    local total = M.held_for(rec, v, n)
+    for _, c in ipairs(chests) do if c.valid then total = total + c.get_item_count(n) end end
+    return total
+  end
+  local best
+  for _, a in ipairs(arms.ammo_list()) do
+    if cats[a.category] and threat.blast(a.name) > 0 and not threat.too_big(a.name) then
+      if held(a.name) > 0 then return nil end
+      if not best or arms.rank(a.name) > arms.rank(best) then best = a.name end
+    end
+  end
+  if not best then return nil end
+  local direct = arms.pick{count = held, cats = cats, enemies = foes or {}, e = e, force = e.force, filter = function(n) return threat.blast(n) == 0 end}
+  if not direct then return nil end
+  local text = "no " .. best .. " in your chests or on me: I use " .. direct
+  if foes and #foes > 0 then
+    local a, d = threat.value_vs(e.force, gun.attack_parameters, best, foes), threat.value_vs(e.force, gun.attack_parameters, direct, foes)
+    if d > 0 and a / d >= 1.2 then text = text .. "; " .. best .. " would do about " .. string.format("%.1f", a / d) .. " times as much a target here, and hits what stands in the blast" end
+  end
+  local r = e.force.recipes[best]
+  local craftable = (r and r.enabled) and e.get_craftable_count(best) or 0
+  if craftable > 0 then text = text .. " (I could craft " .. craftable .. " by hand now)" end
+  return text
 end
 
 ---------------------------------------------------------------------------

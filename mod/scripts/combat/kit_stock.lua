@@ -1,6 +1,7 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local jobs = require("scripts.job.jobs")
@@ -112,7 +113,7 @@ function M.surplus(rec)
     local slots = e.get_inventory(defines.inventory.character_ammo)
     for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
     local r = roles(e)
-    for _, key in ipairs({"general", "area", "priority", "backup"}) do
+    for _, key in ipairs(M.ROLE_KEYS) do
       if r[key] and r[key].ammo then keep_ammo[r[key].ammo] = true end
     end
     for _, s in ipairs(main.get_contents()) do
@@ -261,9 +262,7 @@ local function swap_back(rec, e)
     steps[#steps + 1] = {action = "take", item = from.item, count = from.count, x = from.x, y = from.y, tag = "swap"}
   end
   if not swapped.from then
-    local items = {}
-    for item in pairs(swapped.items) do items[#items + 1] = item end
-    table.sort(items)
+    local items = sorted.keys(swapped.items)
     for _, item in ipairs(items) do
       for _, st in ipairs(jobs_chests.take_from(memory.chests(rec, "build"), item, swapped.items[item], "swap")) do steps[#steps + 1] = st end
     end
@@ -439,7 +438,7 @@ function M.hoard(rec)
   local keep = {}
   local function keep_add(name, n) if name and n > 0 then keep[name] = (keep[name] or 0) + n end end
   local r = roles(e)
-  for _, key in ipairs({"general", "area", "priority", "backup"}) do
+  for _, key in ipairs(M.ROLE_KEYS) do
     if r[key] and r[key].ammo then keep_add(r[key].ammo, 2 * prototypes.item[r[key].ammo].stack_size) end
   end
   local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)

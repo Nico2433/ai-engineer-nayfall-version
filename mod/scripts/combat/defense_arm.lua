@@ -1,6 +1,7 @@
 -- Defense `arm`: choosing the gun, ammo and armor held against the enemies at hand, and reporting it.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
@@ -127,9 +128,7 @@ local function reasoning(enemies, ammo, ammo_eff, alt, alt_eff, armor, off, prio
   local top
   for _, en in ipairs(enemies) do if not top or en.weight > top.weight then top = en end end
   if top then
-    local kinds = {}
-    for kind in pairs(ammo and threat.ammo(ammo).damage or {}) do kinds[#kinds + 1] = kind end
-    table.sort(kinds)
+    local kinds = sorted.keys(ammo and threat.ammo(ammo).damage or {})
     local seen = {}
     for _, kind in ipairs(kinds) do
       local r = top.resist[kind]
@@ -192,7 +191,7 @@ function M.arm(rec, args)
   -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded).
   local held_gun, best_value
   local current = guns[1].valid_for_read and guns[1].name or nil
-  for _, g in ipairs(items_of_type("gun")) do
+  for _, g in ipairs(arms.hand_guns()) do
     if g == current or main.get_item_count(g) > 0 then
       local ap = prototypes.item[g].attack_parameters
       local name, v, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
@@ -221,12 +220,12 @@ function M.arm(rec, args)
     if guns[i].valid_for_read then have_rank = math.max(have_rank, gun_rank(guns[i].name)) end
   end
   local better
-  for _, g in ipairs(items_of_type("gun")) do
+  for _, g in ipairs(arms.hand_guns()) do
     if gun_rank(g) > have_rank and (not better or gun_rank(g) > gun_rank(better)) and can_craft(e, g) then better = g end
   end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
   if not held_gun and not better then
-    local want = items_of_type("gun")
+    local want = arms.hand_guns()
     local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
     if try then missing[#missing + 1] = "gun: " .. why_not(e, try) end
   end
@@ -331,7 +330,7 @@ function M.arm(rec, args)
   -- Area guns held in the pack with ammo whose blast is too big to fire near anything of ours (or at all in a short fight): kept for a long
   -- shot, and said when they would be used.
   local long_shot = {}
-  for _, g in ipairs(items_of_type("gun")) do
+  for _, g in ipairs(arms.hand_guns()) do
     if main.get_item_count(g) > 0 then
       local cats = categories_of(prototypes.item[g].attack_parameters)
       for _, st in ipairs(main.get_contents()) do

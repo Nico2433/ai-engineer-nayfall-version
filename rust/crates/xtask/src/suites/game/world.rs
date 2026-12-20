@@ -606,7 +606,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     check_match!(
         "game/pings",
         pinged["data"]["text"].as_str().unwrap_or(""),
-        "^build the ghost \\(1,2\\) here \\[NEW ping with this message from Owner at \\(-65\\.5,-17\\.5\\), \\d+s ago\\]$",
+        "^build the ghost \\(1,2\\) here \\[NEW ping with this message from Owner at \\(-65\\.5,-17\\.5\\), \\d+s ago(: [^\\]]*)?\\]$",
         "the ping is told with the message"
     );
     let marked = c.tool("marks", json!({})).await?;

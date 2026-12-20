@@ -297,7 +297,7 @@ pub(super) async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
     // The spidertron.
     server
         .lua(&format!(
-            "local s=game.surfaces[1] storage.tank.set_driver(nil) storage.tank.destroy() local e={E} e.teleport({{150,-140}}) storage.spider=s.create_entity{{name='spidertron',position={{154,-140}},force='player'}} rcon.print(1)"
+            "local s=game.surfaces[1] storage.tank.set_driver(nil) storage.tank.destroy() local e={E} e.teleport({{150,-140}}) storage.spider=s.create_entity{{name='spidertron',position={{154,-140}},force='player'}} storage.spider.vehicle_automatic_targeting_parameters={{auto_target_with_gunner=false,auto_target_without_gunner=true}} rcon.print(1)"
         ))
         .await?;
     let done = feed.count("job_done");
@@ -348,6 +348,15 @@ pub(super) async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
                 (num(server, "rcon.print(storage.spider_biter.valid and 0 or 1)").await? == 1.0)
                     .then_some(()),
             )
+        })
+        .await?;
+    // Done with it, its own aim is again as its owner had set it.
+    server
+        .until("its own aim given back", 60.0, async || {
+            let flag = server
+                .lua("local p=storage.spider.vehicle_automatic_targeting_parameters rcon.print(tostring(p.auto_target_without_gunner)..' '..tostring(p.auto_target_with_gunner))")
+                .await?;
+            Ok((flag.trim() == "true false").then_some(()))
         })
         .await?;
     server.lua("game.speed=5 rcon.print(1)").await?;

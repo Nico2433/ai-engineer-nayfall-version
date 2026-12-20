@@ -9,8 +9,7 @@ local memory = require("scripts.crew.memory")
 local defense = require("scripts.combat.defense")
 local M = {}
 
-local FUELS = {"nuclear-fuel", "rocket-fuel", "solid-fuel", "coal", "wood"}
-local FUEL_FILL, ENEMY_NEAR = 20, 40
+local ENEMY_NEAR = 40
 
 -- The item to build: the same vehicle's; `best`, the toughest of its kind held or craftable.
 local function item_for(rec, order)
@@ -33,14 +32,7 @@ end
 
 local function fill(rec, v)
   local e = rec.entity
-  local fuel = v.get_fuel_inventory()
-  if fuel then
-    for _, name in ipairs(FUELS) do
-      if fuel.is_empty() and prototypes.item[name] and e.get_item_count(name) > 0 and fuel.can_insert{name = name, count = 1} then
-        util.move_items(e.get_main_inventory(), fuel, name, nil, FUEL_FILL)
-      end
-    end
-  end
+  defense.vehicle_fuel(e, v)
   defense.fill_vehicle(rec, v, {})
   if v.grid then defense.h.grid_fill(v.grid, e.get_main_inventory(), true) end
 end

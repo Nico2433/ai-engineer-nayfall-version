@@ -254,6 +254,10 @@ async fn owner_presence_and_sources(c: &Ctx<'_>) -> R<()> {
         storage.pings[0] = {{by = "Owner", index = 0, force = f.name, x = 1, y = 1, surface = s.name, tick = game.tick - 6840}, {by = "Owner", index = 0, force = f.name, x = 2, y = 2, surface = s.name, tick = game.tick}}
         storage.msg_tick = storage.msg_tick or {} storage.msg_tick[0] = game.tick - 3000
         out.annotated = M.annotate(0, 0, "go there")
+        f.chart(s, {{641, 641}, {670, 670}})
+        s.request_to_generate_chunks({680, 665}, 5) s.force_generate_chunk_requests()
+        for _, n in ipairs(s.find_entities_filtered{area = {{520, 520}, {830, 830}}, force = "enemy"}) do n.destroy() end
+        s.create_entity{name = "biter-spawner", position = {675, 665}, force = "enemy"}
         local c1 = chest(160, 160, "rocket-fuel", 5) local c2 = chest(170, 170, "rocket-fuel", 5) local c3 = chest(180, 180, "rocket-fuel", 5)
         storage.pings[0] = {} storage.request_points = {}
         out.text_before = count()
@@ -323,8 +327,46 @@ async fn owner_presence_and_sources(c: &Ctx<'_>) -> R<()> {
     check_match!(
         "game/pings",
         r["annotated"].as_str().unwrap_or(""),
-        r"^go there \[NEW ping with this message from Owner at \(2,2\), 0s ago\] \[earlier ping, an old one from Owner at \(1,1\), 114s ago\]$",
+        r"^go there \[NEW ping with this message from Owner at \(2,2\), 0s ago(: [^\]]*)?\] \[earlier ping, an old one from Owner at \(1,1\), 114s ago(: [^\]]*)?\]$",
         "newest first, this request's marked: {r}"
+    );
+    // Eight pings from one player (kept: the last five, each named), and a ping on charted ground with a nest on the uncharted side of it.
+    for _ in 0..40 {
+        let done = crate::suites::util::modl(c.server, "local f = game.forces.player rcon.print(f.is_chunk_requested_for_charting(game.surfaces[1], {20, 20}))").await?;
+        if done.starts_with("true") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let second = crate::suites::util::modj(
+        c.server,
+        r#"local M = mod("marks") local f = game.forces.player local s = game.surfaces[1] local out = {}
+        storage.pings[0] = {{by = "Owner", index = 0, force = f.name, x = 665, y = 665, surface = s.name, tick = game.tick}}
+        out.uncharted_text = M.annotate(0, 0, "x")
+        out.nest_charted = f.is_chunk_charted(s, {21, 20}) or f.is_chunk_requested_for_charting(s, {21, 20})
+        out.here_charted = f.is_chunk_charted(s, {20, 20}) or f.is_chunk_requested_for_charting(s, {20, 20})
+        for _, n in ipairs(s.find_entities_filtered{position = {675, 665}, radius = 3, force = "enemy"}) do n.destroy() end
+        storage.pings[0] = {}
+        for i = 1, 8 do M.record({index = 0, name = "Owner", force = f, surface = s}, "[gps=" .. (i * 3) .. "," .. (i * 3) .. "] look") end
+        out.eight = M.annotate(0, 0, "look")
+        rcon.print(helpers.table_to_json(out))"#,
+    )
+    .await?;
+    check!(
+        "game/pings",
+        second["here_charted"] == json!(true)
+            && second["nest_charted"] == json!(false)
+            && !second["uncharted_text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("nest"),
+        "a nest on uncharted ground is not counted in what a ping on charted ground says ({second})"
+    );
+    let eight = second["eight"].as_str().unwrap_or("");
+    check!(
+        "game/pings",
+        eight.matches("from Owner at").count() == 5,
+        "eight pings from one player: the last five are kept, each named ({eight})"
     );
     Ok(())
 }

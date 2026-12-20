@@ -2,6 +2,10 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local containers = require("scripts.core.containers")
+local memory = require("scripts.crew.memory")
+local marks = require("scripts.crew.marks")
 local engineer = require("scripts.crew.engineer")
 local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
@@ -21,6 +25,31 @@ local kind_pickup = {
       return entity.type ~= "resource" and entity.type ~= "corpse" and entity.minable
     end)
     if not target then util.fail("Nothing to pick up at " .. serpent.line({args.x, args.y})) end
+    -- A container the engineer didn't place itself, or one that holds items, has a role (kit, storage...) or is pinged is its owner's: take is the
+    -- way to get things out of it. (Its own empty chests and the mod's internal pickups - no `external` - go as before.)
+    if args.external and not args.force and containers.is_chest(target.type) then
+      local reason
+      local mine = rec.built and target.unit_number and rec.built[target.unit_number]
+      if not mine then reason = "one you did not place yourself"
+      else
+        local inv = target.get_inventory(defines.inventory.chest)
+        if inv and not inv.is_empty() then reason = "one with things in it" end
+      end
+      if not reason then
+        for _, role in ipairs({"kit", "build", "storage", "ammo"}) do
+          for _, c in ipairs(memory.chests(rec, role)) do if c == target then reason = "your " .. role .. " chest" end end
+        end
+      end
+      if not reason then
+        for _, p in ipairs(marks.current(rec.id)) do
+          if p.surface == rec.entity.surface.name and util.distance(p, target.position) <= 4 then reason = "one at a ping of your owner's" end
+        end
+      end
+      if reason then
+        util.fail("That " .. target.name .. " at " .. geometry.short_text(target.position) .. " is " .. reason .. ": to get things out of it use take (item, count); " ..
+          "to mine the chest itself anyway: force true")
+      end
+    end
     return {target = target, name = target.name, unit = target.unit_number, describe = "picking up " .. target.name}
   end,
   tick = function(rec, job)

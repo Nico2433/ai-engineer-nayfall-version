@@ -1,5 +1,6 @@
 -- Job part, job kinds walk, follow and come.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local engineer = require("scripts.crew.engineer")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach, check_safe, walk_radius = jobs_walking.approach, jobs_walking.check_safe, jobs_walking.walk_radius
@@ -12,7 +13,7 @@ local kind_walk = {
   start = function(rec, args)
     local target = {x = args.x, y = args.y}
     check_safe(rec, target)
-    return {target = target, radius = walk_radius(rec.entity.surface, target), describe = "walking to " .. serpent.line({args.x, args.y})}
+    return {target = target, radius = walk_radius(rec.entity.surface, target), describe = "walking to " .. geometry.short_text({x = args.x, y = args.y})}
   end,
   tick = function(rec, job)
     -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)

@@ -1,7 +1,6 @@
 -- Defense and vehicle tools: defense, fortify, drive (wraps the drive job's start), clear, recover_corpse.
 local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
-local danger = require("scripts.combat.danger")
 local jobs = require("scripts.job.jobs")
 local defense = require("scripts.combat.defense")
 local clear = require("scripts.combat.clear")

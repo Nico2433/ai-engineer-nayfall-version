@@ -57,6 +57,14 @@ local function equip_all(rec, args)
     end
   end
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
+  -- (Every gun held weighed, what it came to and why: a gun left out says so here.)
+  result.guns_considered = M.kit.roles(e).considered
+  -- Vehicles that are only items in the pack or in a chest I may take from: said, with how they are used.
+  local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
+  result.vehicle_items = #items > 0 and items or nil
+  -- A vehicle's gun that could fire area ammo nothing at hand holds: said, with what it would do more.
+  local v = M.arm_vehicle and M.arm_vehicle(e)
+  result.area_ammo = v and M.area_gap(rec, v, nil) or nil
   return result
 end
 local FIT_NEAR = 10 -- tiles: a vehicle this near is fitted from where the engineer stands (defense_equipment's vehicles_near looks 12 far)
@@ -143,6 +151,8 @@ function M.arm_up(rec, args)
     vehicle = vehicle and vehicle.entity or nil}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
+  started.guns_considered = wants.guns_considered
+  started.area_ammo = vehicle and M.area_gap(rec, vehicle.entity, nil) or nil
   started.ride = ride and (ride.name .. ": to the chests with it, then armed there") or nil
   started.vehicle = vehicle and (vehicle.name .. " at " .. serpent.line(util.pos(vehicle)) .. (trip and ": I walk there to fit its grid, load its guns and fuel it" or "")) or nil
   -- Which chests it draws from (the whole group at a ping or of the kit chest counts), by where it walks.

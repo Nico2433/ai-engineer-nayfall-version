@@ -1,6 +1,7 @@
 -- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
 
@@ -338,9 +339,7 @@ local function grid_why(plan)
     count[k][p.c.item] = (count[k][p.c.item] or 0) + 1
     first[k] = first[k] or p.c
   end
-  local order = {}
-  for k in pairs(count) do order[#order + 1] = k end
-  table.sort(order)
+  local order = sorted.keys(count)
   for _, k in ipairs(order) do
     if k ~= "power" and k ~= "battery" then
       local c = first[k]

@@ -46,6 +46,51 @@ pub(super) async fn roamers(server: &Server) -> R<()> {
         base.error
     );
     tool(&feed, "stop", json!({})).await.ok();
+    // The pings of one request: the chests at one, an enemy base at the other. What stands at each is said; a clear at the wrong one says where
+    // the enemies are; a place given as coordinates is that point; find says enemies aren't found with it.
+    server
+        .lua(&stage("game.forces.player.chart(s,{{-64,-64},{128,64}}) s.create_entity{name='steel-chest',position={-3.5,4.5},force='player'} s.create_entity{name='steel-chest',position={-4.5,4.5},force='player'}"))
+        .await?;
+    let note = modl(server, "storage.pings=storage.pings or {} local s=game.surfaces[1] local f=game.forces.player storage.pings[0]={{by='Owner',index=0,force=f.name,x=-4.2,y=4.4,surface=s.name,tick=game.tick},{by='Owner',index=0,force=f.name,x=90,y=0,surface=s.name,tick=game.tick}} storage.msg_tick=storage.msg_tick or {} storage.msg_tick[0]=game.tick-600 rcon.print(mod('marks').annotate(0,0,'arm and clear'))").await?;
+    println!("pings: {note}");
+    check!(
+        "defense/pings",
+        note.contains("2 of your chests") && note.contains("enemy base, 2 nests, 2 worms"),
+        "each ping says what is there: {note}"
+    );
+    let wrong = feed
+        .game
+        .tool("clear", json!({"x": -4.2, "y": 4.4}))
+        .await?;
+    println!("pings wrong: {}", wrong.error);
+    check!(
+        "defense/pings",
+        !wrong.ok
+            && wrong.error.contains("other ping")
+            && wrong.error.contains("clear x 90 y 0")
+            && !wrong.error.contains("00000"),
+        "a clear where there are no enemies names the ping that has them, in rounded numbers: {}",
+        wrong.error
+    );
+    let by_text = feed.game.tool("clear", json!({"place": "(90, 0)"})).await?;
+    check!(
+        "defense/pings",
+        !by_text.error.contains("No place called"),
+        "a place given as coordinates is that point: {} {}",
+        by_text.result,
+        by_text.error
+    );
+    tool(&feed, "stop", json!({})).await.ok();
+    let found = feed
+        .game
+        .tool("find", json!({"name": "enemy-nest"}))
+        .await?;
+    check!(
+        "defense/pings",
+        found.error.contains("not found with find") && found.error.contains("clear"),
+        "find says enemies aren't found with it: {}",
+        found.error
+    );
     // 1. A behemoth biter standing on the way: refused, naming it.
     server
         .lua(&stage("local b=s.create_entity{name='behemoth-biter',position={40,0},force='enemy'} b.commandable.set_command{type=defines.command.stop}"))

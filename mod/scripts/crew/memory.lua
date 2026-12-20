@@ -10,6 +10,7 @@ local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local gui = require("scripts.ui.gui")
+local marks = require("scripts.crew.marks")
 local goals = require("scripts.production.goals")
 local M = {}
 
@@ -558,6 +559,20 @@ local HOME_NAMES = {home = true, base = true, ["my base"] = true, ["main base"] 
 
 -- A remembered place by name (any case, "the" aside), on the engineer's surface.
 function M.resolve_place(rec, name)
+  -- (A place given as coordinates - "(-4.2, 4.4)", "-4.2,4.4", "[gps=x,y]" - is that point: what the owner's pings are written as.)
+  local text = tostring(name)
+  local inner = text:match("%[gps=([^%]]*)%]")
+  local x, y, surface
+  if inner then x, y, surface = marks.parse(inner)
+  else
+    local sx, sy = text:match("^%s*%(?%s*(%-?%d+%.?%d*)%s*,%s*(%-?%d+%.?%d*)%s*%)?%s*$")
+    x, y = tonumber(sx), tonumber(sy)
+  end
+  if x and y then
+    local here = rec.entity.surface.name
+    if surface and surface ~= here then util.fail("That point is on " .. surface .. "; you're on " .. here) end
+    return {x = x, y = y}
+  end
   local m = peek(rec)
   local key = tostring(name):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", "")
   local found

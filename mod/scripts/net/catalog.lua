@@ -149,9 +149,9 @@ M.list = {
   },
   job {
     name = "pick_up",
-    short_description = "Mine a building or removable entity at a position into the inventory.",
-    description = "Mine a building or other removable entity at a position back into the inventory.",
-    input_schema = object({x = coordinate(), y = coordinate()}, {"x", "y"}),
+    short_description = "Mine a building or removable entity at a position into the inventory. A chest of your owner's, or one with things in it, is refused: use take for its items (force true to mine it anyway).",
+    description = "Mine a building or other removable entity at a position back into the inventory. A chest that is not one you placed yourself and left empty - your owner's, one with items, a kit/storage chest, one they pinged - is refused: to get things out of it use take (item, count); to mine the chest itself anyway, force true.",
+    input_schema = object({x = coordinate(), y = coordinate(), force = {type = "boolean"}}, {"x", "y"}),
   },
   job {
     name = "insert",
@@ -211,6 +211,7 @@ M.list = {
             place = item_name(),
             count = int(1, 10000),
             all = {type = "boolean"},
+            force = {type = "boolean"},
           },
           required = {"action"},
           additionalProperties = false,

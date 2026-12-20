@@ -123,7 +123,12 @@ tools.place = function(rec, args)
   copy.snap = true
   return jobs.start(rec, "place", copy)
 end
-tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", args) end
+-- (A copy marked `external`: kinds.pickup then refuses a chest that isn't the engineer's own empty one unless `force`.)
+tools.pick_up = function(rec, args)
+  local copy = copies.shallow(args)
+  copy.external = true
+  return jobs.start(rec, "pickup", copy)
+end
 -- Science packs put into a lab while a goal makes them: the insert goes ahead (an explicit request for N is honoured) and the result carries an
 -- advisory pointing to the goal, which feeds the labs by itself. Only here, at the tool boundary: the engineer's own feeding steps never get one.
 local function lab_advisory(rec, args)
@@ -248,6 +253,7 @@ tools.steps = function(rec, args)
     if POSITIONED[step.action] then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
     if step.action == "take" then loop_part_refusal(rec, step, true) end
+    if step.action == "pick_up" then step = copies.shallow(step); step.external = true end
     checked[i] = step.action == "take" and external_take(step, "Step " .. i .. ": ") or step
   end
   return jobs.start(rec, "steps", {steps = checked})

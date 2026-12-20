@@ -34,6 +34,7 @@
 --   room       the widest blast (radius + margin) that fits where the turret stands (`blast_room`); with `turret` named and no room given,
 --              what its own body leaves (a turret never fires ammo whose blast reaches the dead zone's edge)
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local M = {}
 
@@ -84,12 +85,37 @@ end
 local by_type = {}
 function M.items_of_type(kind)
   if not by_type[kind] then
-    local out = {}
-    for name in pairs(prototypes.get_item_filtered{{filter = "type", type = kind}}) do out[#out + 1] = name end
-    table.sort(out)
+    local out = sorted.keys(prototypes.get_item_filtered{{filter = "type", type = kind}})
     by_type[kind] = out
   end
   return by_type[kind]
+end
+
+-- The guns a character can carry as its own: every gun item but the hidden ones (a tank's cannon, a spidertron's launchers are items of type gun
+-- so that vehicles have guns; they belong to the vehicle - one in a character's slot was fetched or kept as a "backup" nobody could use).
+local hand
+function M.hand_guns()
+  if not hand then
+    hand = {}
+    for _, g in ipairs(M.items_of_type("gun")) do
+      if not prototypes.item[g].hidden then hand[#hand + 1] = g end
+    end
+  end
+  return hand
+end
+
+-- The vehicles that exist as items (a car, a tank, a spidertron: what places a `car` or `spider-vehicle` entity), sorted: {item, type}.
+local vehicle_list
+function M.vehicle_items()
+  if not vehicle_list then
+    vehicle_list = {}
+    for name, item in pairs(prototypes.item) do
+      local placed = item.place_result
+      if placed and not item.hidden and (placed.type == "car" or placed.type == "spider-vehicle") then vehicle_list[#vehicle_list + 1] = {item = name, type = placed.type} end
+    end
+    table.sort(vehicle_list, function(a, b) return a.item < b.item end)
+  end
+  return vehicle_list
 end
 
 -- How good a gun is against nothing in particular, from its prototype: what its best ammo does a second (area and pellets counted),

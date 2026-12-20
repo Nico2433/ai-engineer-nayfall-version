@@ -6,6 +6,7 @@
 -- not character") and its guns don't fire by themselves, so nothing is attacked by remote; trains stay out.
 -- A part of vehicle.lua.
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local danger = require("scripts.combat.danger")
 local route = require("scripts.combat.vehicle_route")
 local M = {}
@@ -19,9 +20,7 @@ local DANGER_EVERY = 600         -- ticks between looks at what stands on the re
 local function remote_locked(force)
   local ok, shortcuts = pcall(function() return prototypes.shortcut end)
   if not (ok and shortcuts) then return nil end
-  local names = {}
-  for name in pairs(shortcuts) do names[#names + 1] = name end
-  table.sort(names)
+  local names = sorted.keys(shortcuts)
   for _, name in ipairs(names) do
     local sc = shortcuts[name]
     local oki, item = pcall(function() return sc.item_to_spawn end)

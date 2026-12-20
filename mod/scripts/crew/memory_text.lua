@@ -1,5 +1,4 @@
 -- The [Memory] index the model reads every turn (a part of memory.lua): a short line each, the standing orders in full, what is on another planet apart.
-local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local at = geometry.short_text
 local M = {}

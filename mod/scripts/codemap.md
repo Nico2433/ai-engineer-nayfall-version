@@ -242,6 +242,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/clear_shared.lua` | Its table |
 | `combat/clear_scan.lua` | The groups to take on |
 | `combat/clear_estimate.lua` | Whether and how a group can be beaten |
+| `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |
 | `combat/clear_walk.lua` | Walking under threat; moving turrets |
 | `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |

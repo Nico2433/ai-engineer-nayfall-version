@@ -32,7 +32,7 @@ function M.resolve(name)
   end
   if prototypes.entity[name] then return {name}, nil end
   util.fail("Nothing called '" .. tostring(name) .. "' can be mined by hand. Use the item you want or an entity name " ..
-    "from observe's resources or nature." .. util.did_you_mean(name))
+    "from observe's resources or nature. Enemies (nests, worms, biters) are not found with find: clear at a ping or at x, y goes for them, defense status lists the nests seen." .. util.did_you_mean(name))
 end
 
 -- Nearest matching entity, searching outward; `skip` holds positions to avoid, and `bases` (from

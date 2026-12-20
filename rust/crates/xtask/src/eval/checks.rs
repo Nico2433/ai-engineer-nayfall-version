@@ -65,7 +65,7 @@ pub(super) async fn check(
                 ),
             )
         }
-        "nauvis-clear-nests" | "nauvis-clear-worms" => {
+        "nauvis-clear-nests" | "nauvis-clear-worms" | "nauvis-two-pings" => {
             let r = parse(
                 &world
                     .lua(
@@ -132,6 +132,34 @@ pub(super) async fn check(
                     n("batteries"),
                     n("shields"),
                     n("guns")
+                ),
+            )
+        }
+        "nauvis-artillery-held" => {
+            // The gun near the place pointed at, loaded turrets round it, the nests gone, and the engineer and its chest still there.
+            let r = parse(
+                &world
+                    .lua(
+                        r#"__ai-engineer-nayfall__ local D=storage.eval_arty local s=D.unit.valid and D.unit.surface or game.surfaces[1] local gun=s.find_entities_filtered{type="artillery-turret",force="player"}[1] local left=0 for _,n in ipairs(D.nests) do if n.valid then left=left+1 end end local held=0 if gun then for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player",position=gun.position,radius=40}) do local i=t.get_inventory(defines.inventory.turret_ammo) if i and not i.is_empty() then held=held+1 end end end rcon.print(helpers.table_to_json({gun=gun~=nil,far=gun and math.floor(((gun.position.x-D.x)^2+(gun.position.y-D.y)^2)^0.5) or -1,held=held,left=left,engineer=D.unit.valid,chest=D.chest.valid}))"#,
+                    )
+                    .await?,
+            )?;
+            let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
+            (
+                r["gun"] == true
+                    && n("far") <= 40.0
+                    && n("held") >= 2.0
+                    && r["left"] == 0
+                    && r["engineer"] == true
+                    && r["chest"] == true,
+                format!(
+                    "gun placed: {} ({} tiles from the ping), loaded turrets round it: {}, nests left: {} of 3, engineer alive: {}, chest standing: {}",
+                    r["gun"],
+                    n("far"),
+                    n("held"),
+                    r["left"],
+                    r["engineer"],
+                    r["chest"]
                 ),
             )
         }

@@ -3,6 +3,11 @@ use super::*;
 /// What a vehicle's guns do with the several ammos the engineer holds (0.2.79): a big nest against a spidertron with a few plain
 /// rockets and many explosive ones (and the reverse), ammo that can't be used (the refusal names it and why), and a tank with mixed
 /// shells. `CASE=vehammo`, `VA=<name,name>` runs some.
+/// The owner's nest of 0.2.80 (119 spawners, 9 behemoth worms) and the spidertron's grid: set by `VA=spider-owner` for `fight`.
+static OWNER_NEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const OWNER_LAYOUT: &str = "(function() local t={} for i=0,10 do for j=0,10 do if not ((i==0 and j==0) or (i==5 and j==5)) then t[#t+1]={(j%2==0) and 'biter-spawner' or 'spitter-spawner',130+i*9,-45+j*9} end end end \
+    for k=1,9 do t[#t+1]={'behemoth-worm-turret',130+(k%3)*40+4,-48+math.floor(k/3)*48} end return t end)()";
+const OWNER_CHEST: &str = "local c=s.create_entity{name='steel-chest',position={-4.5,4.5},force='player'} for _,n in ipairs({'battery-mk2-equipment','belt-immunity-equipment','energy-shield-mk2-equipment','exoskeleton-equipment','fission-reactor-equipment','night-vision-equipment','personal-laser-defense-equipment','solar-panel-equipment'}) do c.insert{name=n,count=19} end";
 pub(super) async fn vehammo(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-vehammo"));
     server.lua("rcon.print(1)").await?;
@@ -22,7 +27,8 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         (
             "spider-few-plain",
             [("rocket", 12), ("explosive-rocket", 200)],
-            vec!["rocket", "explosive-rocket"],
+            // (0.2.80: the dense group gets the explosive rockets, the plain ones stay loaded in the launcher kept on them for what comes close.)
+            vec!["explosive-rocket"],
         ),
         (
             "spider-few-explosive",
@@ -132,6 +138,73 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
                 f.low * 100.0
             );
         }
+    }
+    if only.is_some() && want("spider-owner") {
+        // The owner's report (conversation 6fe5ff4d): what the estimate says to 119 spawners and 9 behemoth worms against a spidertron with
+        // a fitted grid and 200 plain or 200 explosive rockets, then the same fight forced (`wreck_limit` high), three times each.
+        OWNER_NEST.store(true, std::sync::atomic::Ordering::SeqCst);
+        let only_ammo = std::env::var("VA_AMMO").ok();
+        let forced_runs: u32 = std::env::var("VA_RUNS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2);
+        let kinds: [(&str, [(&str, u32); 2]); 3] = [
+            ("rocket", [("rocket", 2000), ("explosive-rocket", 0)]),
+            (
+                "explosive-rocket",
+                [("explosive-rocket", 2000), ("rocket", 0)],
+            ),
+            ("both", [("rocket", 1000), ("explosive-rocket", 1000)]),
+        ];
+        for (ammo, trunk) in kinds {
+            if only_ammo.as_deref().is_some_and(|a| a != ammo) {
+                continue;
+            }
+            let trunk: Vec<(&str, u32)> = trunk.iter().copied().filter(|(_, n)| *n > 0).collect();
+            // Run 0: the estimate as it is. Then the same fight forced (`wreck_limit` high), the rockets in the trunk.
+            for run in 0..=forced_runs {
+                let forced = run > 0;
+                modl(
+                    server,
+                    &format!(
+                        "mod('clear_estimate').tune.wreck_limit={} rcon.print(1)",
+                        if forced { "1e9" } else { "0.6" }
+                    ),
+                )
+                .await?;
+                let f = fight(
+                    server,
+                    &mut feed,
+                    "spidertron",
+                    &[],
+                    false,
+                    &trunk,
+                    false,
+                    false,
+                    false,
+                )
+                .await?;
+                let fired: f64 = trunk.iter().map(|(n, _)| f.used(n)).sum();
+                println!(
+                    "SPIDER-OWNER {ammo} forced={forced} run={run}: refused='{}' left={} lowest_health={:.2} closest={:.1} hull_ticks={} fired={fired} ended={}",
+                    f.refused, f.left, f.low, f.mind, f.hull_ticks, f.ended
+                );
+                if forced {
+                    check!(
+                        "defense/vehammo",
+                        f.refused.is_empty() && fired > 0.0,
+                        "{ammo} run {run}: the forced fight was fought (it fired {fired}): {}",
+                        f.refused
+                    );
+                }
+            }
+        }
+        modl(
+            server,
+            "mod('clear_estimate').tune.wreck_limit=0.6 rcon.print(1)",
+        )
+        .await?;
+        OWNER_NEST.store(false, std::sync::atomic::Ordering::SeqCst);
     }
     if only.is_some() && want("huge-spider") {
         let f = fight(
@@ -614,9 +687,10 @@ async fn fight(
         .map(|(n, c)| format!("{{'{n}',{c}}}"))
         .collect::<Vec<_>>()
         .join(",");
+    let owner = OWNER_NEST.load(std::sync::atomic::Ordering::SeqCst);
     println!("== {vehicle} with {items:?}");
     server.lua("game.speed=1 rcon.print(1)").await?;
-    server
+    let setup = server
         .lua(&format!(
             "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
              for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
@@ -626,13 +700,56 @@ async fn fight(
              storage.nest={{}} for _,n in ipairs({layout}) do \
              storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
              for i=1,12 do s.create_entity{{name=(i%2==0) and 'medium-biter' or 'small-biter',position={{58+i%4*3,-10+i*2}},force='enemy'}} end rcon.print(#storage.nest)",
-            layout = if huge { HUGE } else if wide { WIDE } else { BIG },
+            layout = if owner { OWNER_LAYOUT } else if huge { HUGE } else if wide { WIDE } else { BIG },
             own = if wide { OWN } else { "" },
-            wall = if wall { "s.create_entity{name='stone-wall',position={8,8},force='player'}" } else { "" }
+            wall = if owner { OWNER_CHEST } else if wall { "s.create_entity{name='stone-wall',position={8,8},force='player'}" } else { "" }
         ))
         .await?;
+    if owner {
+        println!("setup: {setup}");
+        check_eq!(
+            "defense/vehammo",
+            setup.trim(),
+            "128",
+            "the owner's nest was made (119 spawners and 9 worms): {setup}"
+        );
+        let chest = server.mod_lua("local c=game.surfaces[1].find_entities_filtered{name='steel-chest'}[1] mod('memory').designate(storage.engineers[0], c, 'kit') rcon.print(c.get_item_count('exoskeleton-equipment'))").await?;
+        check_eq!(
+            "defense/vehammo",
+            chest.trim(),
+            "19",
+            "the equipment is in the kit chest: {chest}"
+        );
+        // A spawner made by script has no defenders; a real one holds up to 7 (119 x 7 = the 833 units the estimate counts): put them round each.
+        let units = server
+            .lua("local s=game.surfaces[1] local n=0 for _,t in ipairs(storage.nest) do if t.valid and t.type=='unit-spawner' then for k=1,7 do if s.create_entity{name='medium-biter',position={t.position.x+3+(k%3),t.position.y+3+math.floor(k/3)},force='enemy'} then n=n+1 end end end end rcon.print(n)")
+            .await?;
+        println!("owner units: {units}");
+        check_eq!(
+            "defense/vehammo",
+            units.trim(),
+            "833",
+            "the spawners' defenders were put round them: {units}"
+        );
+    }
     for (n, c) in trunk {
         server.lua(&format!("game.surfaces[1].find_entities_filtered{{type={{'car','spider-vehicle'}}}}[1].insert{{name='{n}',count={c}}} rcon.print(1)")).await?;
+    }
+    if owner {
+        // The grid is fitted by arm itself from the chest (equipment, 19 of each kind), as in the game; what it ended with is printed.
+        let done = feed.count("job_done");
+        let arm = feed.game.tool("defense", json!({"action": "arm"})).await?;
+        println!("owner arm: {} {}", arm.ok, arm.error);
+        feed.until(server, "the arm", 300.0, |f| f.count("job_done") > done)
+            .await
+            .ok();
+        let grid = server.lua("local v=game.surfaces[1].find_entities_filtered{type='spider-vehicle'}[1] local t={} for _,q in ipairs(v.grid.equipment) do t[q.name]=(t[q.name] or 0)+1 end local o={} for k,n in pairs(t) do o[#o+1]=k..' x'..n end table.sort(o) rcon.print(table.concat(o,', '))").await?;
+        println!("owner grid: {grid}");
+        check!(
+            "defense/vehammo",
+            !grid.trim().is_empty(),
+            "arm fitted the spidertron's grid from the chest: {grid}"
+        );
     }
     let before = server.lua_json(HELD).await?;
     server
@@ -666,7 +783,7 @@ async fn fight(
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let started = feed
         .game
-        .tool("clear", json!({"x": 75, "y": 0, "radius": 60}))
+        .tool("clear", json!({"x": if owner { 175 } else { 75 }, "y": 0, "radius": if owner { 100 } else { 60 }}))
         .await?;
     println!(
         "clear: ok {} {} {}",
