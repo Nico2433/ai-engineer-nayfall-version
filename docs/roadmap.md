@@ -31,6 +31,7 @@ Before every release: the steps of [release.md](release.md#before-the-final-test
 - **A tank comes too close to nests** (down to about 2 tiles in some runs) and can hit own buildings. Tried and dropped in 0.2.80: penalties on headings (it circled out of its gun's range and lost), and looking a turning circle ahead (safe, but fights twice as long, so the base paid). It steers by headings; what is missing is a route of waypoints round the group at a speed that can take the turns.
 - Planning a big `fortify` (radius 40, three layers, cluttered ground) takes about 31 ms in one tick, once per call: spread it over ticks.
 - Aimed artillery gives each gun one target every half second at most (`PASS_EVERY` in `defense_volley`): with many levels of shooting speed the gun could fire faster. Give it as many flares as it can fire in a pass.
+- Artillery with a wide blast (a mod's nuclear or antimatter shells), asked by the owner: the fewest shells that cover the most nests. Today it aims at the nest with the most others in its blast; it should also aim between nests, count what earlier shells already cover, carry shells by area and not one per nest, and keep the costly ones for big groups.
 - `clear` by turret creep stops when every turret it put down is destroyed, with more in the pack.
 - Remote-driven vehicles don't use their weapons. Water-only vehicles (the ironclad) and forward-only guns are untested.
 - Turrets fed by belts or inserters; artillery wagons and trains.
