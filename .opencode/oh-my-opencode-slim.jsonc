@@ -30,19 +30,14 @@
         "model": "claude-agent/sonnet"
       },
       "oracle": {
-        "model": "claude-agent/opus"
+        "model": "claude-agent/opus",
+        "skills": [
+          "simplify"
+        ]
       },
       "designer": {
         "model": "claude-agent/sonnet"
       }
-    }
-  },
-  "acpAgents": {
-    "claude-review": {
-      "command": "claude-agent-acp",
-      "description": "Ask Claude Code for a second opinion on code changes without editing files.",
-      "permissionMode": "ask",
-      "timeoutMs": 300000
     }
   },
   "agents": {
