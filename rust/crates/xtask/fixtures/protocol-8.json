@@ -79,6 +79,7 @@
     "seq": "<n>",
     "surface": "nauvis",
     "tick": "<n>",
+    "turn": 0,
     "unavailable_tools": [
       "recover_corpse"
     ],
@@ -111,6 +112,7 @@
     "seq": "<n>",
     "surface": "nauvis",
     "tick": "<n>",
+    "turn": 0,
     "unavailable_tools": [
       "recover_corpse"
     ],
