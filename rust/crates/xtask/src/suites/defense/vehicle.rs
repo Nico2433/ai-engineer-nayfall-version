@@ -336,8 +336,8 @@ pub(super) async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
     check_eq!(
         "defense/vweapons",
         flag.trim(),
-        "true true",
-        "its own targeting is on"
+        "true false",
+        "arming leaves its own targeting as its owner set it"
     );
     server
         .lua("local s=game.surfaces[1] local sp=storage.spider local u=s.create_entity{name='small-biter',position={sp.position.x+22,sp.position.y},force='enemy'} u.commandable.set_command{type=defines.command.stop} storage.spider_biter=u rcon.print(1)")
@@ -348,15 +348,6 @@ pub(super) async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
                 (num(server, "rcon.print(storage.spider_biter.valid and 0 or 1)").await? == 1.0)
                     .then_some(()),
             )
-        })
-        .await?;
-    // Done with it, its own aim is again as its owner had set it.
-    server
-        .until("its own aim given back", 60.0, async || {
-            let flag = server
-                .lua("local p=storage.spider.vehicle_automatic_targeting_parameters rcon.print(tostring(p.auto_target_without_gunner)..' '..tostring(p.auto_target_with_gunner))")
-                .await?;
-            Ok((flag.trim() == "true false").then_some(()))
         })
         .await?;
     server.lua("game.speed=5 rcon.print(1)").await?;

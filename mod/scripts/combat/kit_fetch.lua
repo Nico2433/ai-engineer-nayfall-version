@@ -197,41 +197,32 @@ function M.fetch_plan(rec, more)
         if f and e.get_item_count(f) < 20 then need(f, 20 - e.get_item_count(f)) end
       end
     end
-    local okg, guns = pcall(function() return vehicle.prototype.indexed_guns end)
-    -- Per ammo, summed over the guns (each gun is filled with its own 20): the direct kind for each gun, and where a gun fires both an area and
-    -- a direct kind (by the prototypes) the area kind as well, sized by the group when there is one (the trunk holds the reserve).
-    local vwant, vsized = {}, nil
-    local function held_v(n) return e.get_item_count(n) + stock(n) end
-    local ng = 0
-    for _, g in ipairs(okg and guns or {}) do ng = ng + 1 end
-    for _, gun in ipairs(okg and guns or {}) do
-      local cats = arms.categories(gun.attack_parameters)
-      -- (Ammo with no blast first: what an area one may do near the vehicle is fill_vehicle's and tune_vehicle_ammo's to judge, from what is held.)
-      local ammo = arms.pick{holder = {get_item_count = held_v}, cats = cats,
-        force = e.force, enemies = {}, e = e, at = vehicle.position, ignore = vehicle, filter = function(n) return threat.blast(n) == 0 end}
-      if ammo then
-        vwant[ammo] = (vwant[ammo] or 0) + 20
-        local area = arms.pick{holder = {get_item_count = held_v}, cats = cats, force = e.force, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e,
-          filter = function(n) return threat.blast(n) > 0 and not threat.too_big(n) end}
-        if area then
-          local okz, items = false, nil
-          if sizer then okz, items = pcall(sizer.gun, gun.name, area) end
-          local per_gun = math.max(40, okz and items and math.min(math.ceil(items / math.max(ng, 1)), 400) or 0)
-          vwant[area] = (vwant[area] or 0) + per_gun
-          vsized = vsized or {}
-          vsized[#vsized + 1] = area .. " x" .. per_gun .. " and " .. ammo .. " x20 for the " .. gun.name .. ": area ammo for the dense group, plain as the reserve for what comes close"
-        end
+    -- The ammo of its guns, summed by kind (defense.vehicle_kinds): twenty of the direct kind a gun, and where it fires an area kind as well that
+    -- one sized by the group when there is one. All of it goes into the trunk (defense.stock_trunk), where the guns are fed from.
+    local vwant, vsized = {}, {}
+    local kinds = defense.vehicle_kinds(e, vehicle, function(n) return e.get_item_count(n) + stock(n) end, sizer and sizer.expect and sizer.expect.enemies or {})
+    for _, k in ipairs(kinds) do
+      if k.direct then vwant[k.direct] = (vwant[k.direct] or 0) + 20 end
+      if k.area then
+        local okz, items = false, nil
+        if sizer then okz, items = pcall(sizer.gun, k.gun.name, k.area) end
+        local per_gun = math.max(40, okz and items and math.min(math.ceil(items / #kinds), 400) or 0)
+        vwant[k.area] = (vwant[k.area] or 0) + per_gun
+        vsized[#vsized + 1] = k.area .. " x" .. per_gun .. (k.direct and (" and " .. k.direct .. " x20") or "") .. " for the " .. k.gun.name ..
+          ": area ammo for the dense group, " .. (k.direct and "plain as the reserve for what comes close" or "and nothing plain at hand for what comes close")
       end
     end
-    local vnames_ammo = sorted.keys(vwant)
-    -- (What its trunk holds counts as held: the guns are fed from it first.)
-    for _, name in ipairs(vnames_ammo) do
-      local have = defense.held_for and defense.held_for(rec, vehicle, name) or e.get_item_count(name)
-      if have < vwant[name] then need(name, vwant[name] - have) end
+    -- (On top of what the engineer's own guns take of the same kind; what the vehicle holds counts.)
+    local own = {}
+    for _, key in ipairs(M.ROLE_KEYS) do if r[key] then own[r[key].ammo] = true end end
+    for _, name in ipairs(sorted.keys(vwant)) do
+      local spare = math.max(e.get_item_count(name) - (own[name] and 2 * prototypes.item[name].stack_size or 0), 0)
+      local short = vwant[name] - defense.aboard(vehicle, name) - spare
+      if short > 0 then need(name, (want[name] or 0) + short) end
     end
-    if vsized then for _, line in ipairs(vsized) do sized[#sized + 1] = line end end
+    for _, line in ipairs(vsized) do sized[#sized + 1] = line end
     vehicle_info = {entity = vehicle, x = vehicle.position.x, y = vehicle.position.y, name = vehicle.name,
-      grid = #vnames > 0 and vnames or nil}
+      grid = #vnames > 0 and vnames or nil, ammo = vwant}
   end
 
   -- The kit's stock.

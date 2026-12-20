@@ -1,6 +1,7 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local engineer = require("scripts.crew.engineer")
@@ -257,6 +258,12 @@ function M.held_for(rec, v, name)
   local trunk = trunk_of(v)
   return (trunk and trunk.get_item_count(name) or 0) + rec.entity.get_main_inventory().get_item_count(name)
 end
+-- How many of `name` the vehicle itself holds: loaded in its guns and in its trunk.
+function M.aboard(v, name)
+  local guns = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local trunk = trunk_of(v)
+  return (guns and guns.get_item_count(name) or 0) + (trunk and trunk.get_item_count(name) or 0)
+end
 -- A spidertron's own aim (the game fires its guns by itself), switched by the engineer while it uses one: off where its rockets would reach
 -- what is ours. What its owner had set is remembered the first time and put back once the engineer is done with it (defense upkeep).
 function M.restore_aim(rec)
@@ -271,6 +278,11 @@ local function set_aim(rec, v, on)
     M.restore_aim(rec)
     local ok, was = pcall(function() return v.vehicle_automatic_targeting_parameters end)
     if not ok then return false end
+    -- (Another engineer using it too has it switched already: what the owner had set is what that one remembers.)
+    for _, id in ipairs(util.engineer_order()) do
+      local other = storage.engineers[id].defense
+      if other and other.aim and other.aim.vehicle == v then was = other.aim.was end
+    end
     rec.defense.aim = {vehicle = v, was = was}
   end
   return (pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = on, auto_target_without_gunner = on} end))
@@ -328,8 +340,14 @@ function M.fill_vehicle(rec, v, enemies)
   local note
   if v.type == "spider-vehicle" then
     local unsafe = area_loaded > 0 and arms.own_near(e, v.position, area_loaded + BLAST_MARGIN + 6, v) ~= nil
-    local set = set_aim(rec, v, not unsafe)
-    note = set and (unsafe and "its own targeting is off: its rockets would reach buildings of yours" or "its own targeting is on (the game aims and fires)") or nil
+    if e.vehicle == v or (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) then
+      note = set_aim(rec, v, not unsafe) and (unsafe and "its own targeting is off while I use it: its rockets would reach buildings of yours"
+        or "its own targeting is on (the game aims and fires)") or nil
+    else
+      local okp, p = pcall(function() return v.vehicle_automatic_targeting_parameters end)
+      note = okp and p and ("its own targeting is " .. (p.auto_target_without_gunner and "on" or "off") .. ", as you set it" ..
+        (unsafe and "; its rockets would reach buildings of yours" or "")) or nil
+    end
   end
   return {guns = lines, note = note}
 end
@@ -345,14 +363,40 @@ local TUNE_HOLD = 120
 local AREA_BACK = 6 -- extra tiles of clearance before area ammo goes back in
 local DENSE = 3     -- units in one blast of the group's centre that make area ammo worth it
 
--- The area ammo and the direct ammo a gun (its categories) can be fed with from the slot, trunk and pack: {area, direct} names or nil.
-local function kinds_of(rec, v, slot, cats, enemies)
-  local function held(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
-  local e = rec.entity
-  local area = arms.pick{count = held, cats = cats, enemies = enemies, e = e, force = e.force,
+-- The best area ammo (never one whose blast is too big) and the best direct ammo a gun of these categories fires, of what `count(name)`
+-- says there is: names or nil.
+local function kinds_of(e, cats, count, enemies)
+  local area = arms.pick{count = count, cats = cats, enemies = enemies, e = e, force = e.force,
     filter = function(n) return threat.blast(n) > 0 and not threat.too_big(n) end}
-  local direct = arms.pick{count = held, cats = cats, enemies = enemies, e = e, force = e.force, filter = function(n) return threat.blast(n) == 0 end}
+  local direct = arms.pick{count = count, cats = cats, enemies = enemies, e = e, force = e.force, filter = function(n) return threat.blast(n) == 0 end}
   return area, direct
+end
+-- The same for every gun of `v`: {gun, area, direct} each. What is fetched for a vehicle, what of the pack is kept for it and what its guns
+-- are swapped between all come from here.
+function M.vehicle_kinds(e, v, count, enemies)
+  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  local out = {}
+  for _, gun in ipairs(ok and guns or {}) do
+    local area, direct = kinds_of(e, categories_of(gun.attack_parameters), count, enemies)
+    out[#out + 1] = {gun = gun, area = area, direct = direct}
+  end
+  return out
+end
+-- The ammo fetched for a vehicle ({name = count}) goes into its trunk, up to what was wanted there: its guns are fed from it in a fight, and
+-- left in the pack it would go back to the chest as ammo no gun in hand fires. A stack of what the engineer's own guns fire stays with it.
+function M.stock_trunk(rec, v, ammo)
+  local e, trunk = rec.entity, trunk_of(v)
+  if not trunk then return nil end
+  local main, own, put = e.get_main_inventory(), {}, {}
+  local r = M.kit.roles(e)
+  for _, key in ipairs(M.kit.ROLE_KEYS) do if r[key] and r[key].ammo then own[r[key].ammo] = true end end
+  for _, name in ipairs(sorted.keys(ammo or {})) do
+    local spare = main.get_item_count(name) - (own[name] and prototypes.item[name].stack_size or 0)
+    local n = math.min(ammo[name] - M.aboard(v, name), spare)
+    local moved = n > 0 and util.move_items(main, trunk, name, nil, n) or 0
+    if moved > 0 then put[#put + 1] = name .. " x" .. moved end
+  end
+  return #put > 0 and put or nil
 end
 -- Of the `same` guns of one kind, whether the one at `i` is kept on direct ammo all the time: with 3 or more launchers one (two with 6 or
 -- more) stays plain for what comes close; with the group scattered (area ammo hits little) half of them do. `dense`: units per blast.
@@ -404,7 +448,8 @@ function M.tune_vehicle_ammo(rec, v, center)
   for i = 1, #inv do
     local gun, slot = guns[i], inv[i]
     if gun then
-      local area, direct = kinds_of(rec, v, slot, categories_of(gun.attack_parameters), foes)
+      local function held(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
+      local area, direct = kinds_of(e, categories_of(gun.attack_parameters), held, foes)
       if area and direct then
         local r = (threat.blast(area))
         local dense = density(r)
@@ -422,7 +467,8 @@ function M.tune_vehicle_ammo(rec, v, center)
             if slot.valid_for_read then util.move_stack(slot, main) end
           end
           if not slot.valid_for_read then
-            load_slot(trunk, main, slot, target, VEHICLE_FILL)
+            -- (The direct kind shared out: with little of it the first gun would take all and leave the others on area ammo.)
+            load_slot(trunk, main, slot, target, want == "direct" and math.max(math.min(math.floor(held(target) / same), VEHICLE_FILL), 1) or VEHICLE_FILL)
             state.at[i] = game.tick
             swapped = swapped + 1
             notes[#notes + 1] = gun.name .. " -> " .. target .. (why and (": " .. why) or ": a dense group (" .. dense .. " per blast) and nothing within the blast")

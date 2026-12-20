@@ -138,6 +138,12 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-tune") {
         c79_tune(server).await?;
     }
+    if sub("c79-trunk") {
+        c79_trunk(server, &mut feed).await?;
+    }
+    if sub("c79-refusal") {
+        c79_refusal(server, &mut feed).await?;
+    }
     if sub("c79-pickup") {
         c79_pickup(server, &mut feed).await?;
     }
@@ -1557,6 +1563,135 @@ async fn c79_tune(server: &Server) -> R<()> {
                 .as_str()
                 .is_some_and(|g| g.contains("in your chests") && g.contains("I use rocket")),
         "only plain rockets held: nothing swaps and the gap is said in one line: {out}"
+    );
+    Ok(())
+}
+
+/// What arm fetches for a spidertron stays in its trunk (its launchers are fed from there), nothing is carried back and forth, and with
+/// only area rockets in the chest those are fetched. Its aim: what its owner had set is given back, whoever of two engineers switched it.
+async fn c79_trunk(server: &Server, feed: &mut Feed) -> R<()> {
+    for area_only in [false, true] {
+        tidy(server).await?;
+        let plain = if area_only { "" } else { "{'rocket',1000}," };
+        server
+            .mod_lua(&format!(
+                "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) r.defense=r.defense or {{}} r.defense.taken=nil r.memory=nil \
+                 for _,o in ipairs(s.find_entities_filtered{{type={{'spider-vehicle','container'}},force='player'}}) do o.destroy() end \
+                 local c=s.create_entity{{name='steel-chest',position={{-6.5,0.5}},force='player'}} \
+                 for _,i in ipairs({{{plain}{{'explosive-rocket',1000}},{{'submachine-gun',1}},{{'piercing-rounds-magazine',200}}}}) do c.insert{{name=i[1],count=i[2]}} end \
+                 storage.c79_chest=c storage.c79_spider=s.create_entity{{name='spidertron',position={{6,0}},force='player'}} mod('memory').designate(r, c, 'kit') rcon.print(1)"
+            ))
+            .await?;
+        let count = "local c,v=storage.c79_chest,storage.c79_spider local e=storage.engineers[0].entity local t=v.get_inventory(defines.inventory.spider_trunk) local g=v.get_inventory(defines.inventory.spider_ammo) \
+             local function of(n) return {chest=c.get_item_count(n),trunk=t.get_item_count(n),guns=g.get_item_count(n),pack=e.get_item_count(n)} end \
+             rcon.print(helpers.table_to_json({plain=of('rocket'),area=of('explosive-rocket')}))";
+        let mut seen = vec![];
+        for _ in 0..2 {
+            let done = feed.count("job_done");
+            let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+            if started["started"].is_string() {
+                feed.until(server, "the arm", 240.0, |f| f.count("job_done") > done)
+                    .await?;
+            }
+            seen.push(modj(server, count).await?);
+        }
+        println!("c79 trunk, area only {area_only}: {seen:?}");
+        let n = |i: usize, kind: &str, at: &str| seen[i][kind][at].as_i64().unwrap_or(-1);
+        check!(
+            "defense/c79-trunk",
+            n(0, "area", "trunk") + n(0, "area", "guns") >= 160
+                && n(0, "area", "pack") == 0
+                && (area_only || n(0, "plain", "trunk") + n(0, "plain", "guns") >= 80),
+            "what was fetched for the launchers is in them and in the trunk: {seen:?}"
+        );
+        check!(
+            "defense/c79-trunk",
+            n(0, "area", "chest") == n(1, "area", "chest")
+                && n(0, "plain", "chest") == n(1, "plain", "chest"),
+            "arming again takes nothing more and brings nothing back: {seen:?}"
+        );
+    }
+    // Little plain ammo is shared between the launchers; and the aim.
+    let out = modj(
+        server,
+        &format!(
+            "local D=mod('defense') local r=storage.engineers[0] local e={E} local v=storage.c79_spider local s=v.surface local out={{}} \
+             local g,t=v.get_inventory(defines.inventory.spider_ammo),v.get_inventory(defines.inventory.spider_trunk) g.clear() t.clear() e.clear_items_inside() \
+             for i=1,#g do g[i].set_stack{{name='explosive-rocket',count=20}} end t.insert{{name='rocket',count=12}} \
+             v.vehicle_automatic_targeting_parameters={{auto_target_with_gunner=false,auto_target_without_gunner=true}} \
+             local b=s.create_entity{{name='small-biter',position={{v.position.x+2,v.position.y+1}},force='enemy'}} \
+             D.tune_vehicle_ammo(r,v,nil) local n=0 for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket' then n=n+1 end end out.plain=n b.destroy() \
+             local function aim() local p=v.vehicle_automatic_targeting_parameters return tostring(p.auto_target_without_gunner)..' '..tostring(p.auto_target_with_gunner) end \
+             out.used=aim() local other={{entity=e,defense={{}},id=99}} D.tune_vehicle_ammo(other,v,nil) out.other_was=other.defense.aim and (tostring(other.defense.aim.was.auto_target_without_gunner)..' '..tostring(other.defense.aim.was.auto_target_with_gunner)) \
+             D.restore_aim(r) out.back=aim() rcon.print(helpers.table_to_json(out))"
+        ),
+    )
+    .await?;
+    println!("c79 trunk, shared: {out}");
+    check!(
+        "defense/c79-trunk",
+        out["plain"] == 4,
+        "twelve plain rockets are shared by the four launchers with an enemy close: {out}"
+    );
+    check!(
+        "defense/c79-trunk",
+        out["other_was"] == "true false" && out["back"] == "true false",
+        "its owner's aim is what is remembered by both engineers and given back: {out}"
+    );
+    Ok(())
+}
+
+/// A clear refused and asked again with the same gear says so and makes no trip; once the chest holds something new it goes for it.
+async fn c79_refusal(server: &Server, feed: &mut Feed) -> R<()> {
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) r.defense=r.defense or {{}} r.defense.taken=nil r.defense.clear_refused=nil r.memory=nil \
+             for _,o in ipairs(s.find_entities_filtered{{type={{'spider-vehicle','container'}},force='player'}}) do o.destroy() end \
+             s.request_to_generate_chunks({{90,0}},3) s.force_generate_chunk_requests() \
+             for i=0,11 do local n=s.create_entity{{name=i%2==0 and 'biter-spawner' or 'behemoth-worm-turret',position={{90+(i%4)*7,-12+math.floor(i/4)*9}},force='enemy'}} if n then n.disabled_by_script=true end end \
+             local c=s.create_entity{{name='steel-chest',position={{-4.5,0.5}},force='player'}} c.insert{{name='submachine-gun',count=1}} c.insert{{name='firearm-magazine',count=200}} \
+             storage.c79_chest=c mod('memory').designate(r, c, 'kit') rcon.print(1)"
+        ))
+        .await?;
+    let ask = json!({"x": 100, "y": 0, "radius": 40});
+    let mut answers = vec![];
+    for _ in 0..4 {
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let r = tool(feed, "clear", ask.clone()).await;
+        let refused = r.is_err();
+        answers.push(match r {
+            Ok(v) => v.to_string(),
+            Err(e) => e,
+        });
+        if answers.last().unwrap().contains("The same gear") {
+            break;
+        }
+        if !refused {
+            feed.until(server, "the arming and the judgement", 240.0, |f| {
+                f.count("job_done") > done || f.count("job_failed") > failed
+            })
+            .await?;
+        }
+    }
+    println!("c79 refusal: {answers:?}");
+    check!(
+        "defense/c79-refusal",
+        answers.last().is_some_and(|a| a.contains("The same gear")),
+        "asked again with nothing new, it says so: {answers:?}"
+    );
+    server
+        .mod_lua("storage.c79_chest.insert{name='rocket-launcher',count=1} storage.c79_chest.insert{name='rocket',count=200} rcon.print(1)")
+        .await?;
+    let again = match tool(feed, "clear", ask).await {
+        Ok(v) => v.to_string(),
+        Err(e) => e,
+    };
+    println!("c79 refusal, restocked: {again}");
+    check!(
+        "defense/c79-refusal",
+        !again.contains("The same gear") && again.contains("rocket-launcher"),
+        "with a launcher put into the chest meanwhile it goes for it: {again}"
     );
     Ok(())
 }

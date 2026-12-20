@@ -190,6 +190,10 @@ jobs.kinds.equip = {
     local step, job = sub.step, rec.job
     local report = equip_all(rec, step.args)
     job.arm_report = report
+    local ride = step.wants.vehicle
+    if ride and ride.entity and ride.entity.valid and util.distance(rec.entity.position, ride.entity.position) <= FIT_NEAR then
+      report.into_the_trunk = M.stock_trunk(rec, ride.entity, ride.ammo)
+    end
     -- What the plan doesn't keep (fetched and unused, and what the new loadout replaced: old armor, guns, ammo, grid equipment) goes
     -- back: to the chest it was fetched from, else the kit chest, else the first chest the owner pointed at.
     local main = rec.entity.get_main_inventory()

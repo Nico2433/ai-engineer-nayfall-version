@@ -46,8 +46,10 @@ local kind_pickup = {
         end
       end
       if reason then
-        util.fail("That " .. target.name .. " at " .. geometry.short_text(target.position) .. " is " .. reason .. ": to get things out of it use take (item, count); " ..
-          "to mine the chest itself anyway: force true")
+        local inv = target.get_inventory(defines.inventory.chest)
+        util.fail("That " .. target.name .. " at " .. geometry.short_text(target.position) .. " is " .. reason .. ": " ..
+          ((inv and inv.is_empty()) and "to mine it, empty as it is: force true"
+            or "to get things out of it use take (item, count); to mine the chest itself anyway: force true"))
       end
     end
     return {target = target, name = target.name, unit = target.unit_number, describe = "picking up " .. target.name}

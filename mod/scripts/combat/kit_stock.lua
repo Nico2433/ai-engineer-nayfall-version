@@ -92,6 +92,16 @@ local function taken_on_purpose(rec, name)
   local at = rec.defense and rec.defense.taken and rec.defense.taken[name]
   return at ~= nil and game.tick - at < TAKEN_KEEP
 end
+-- The ammo in the pack that the vehicle arm equips fires, a set of names.
+function M.vehicle_ammo(rec)
+  local e, out = rec.entity, {}
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
+  for _, k in ipairs(vehicle and defense.vehicle_kinds(e, vehicle, function(n) return e.get_item_count(n) end, {}) or {}) do
+    if k.area then out[k.area] = true end
+    if k.direct then out[k.direct] = true end
+  end
+  return out
+end
 function M.surplus(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
@@ -106,8 +116,8 @@ function M.surplus(rec)
     local okp, ap = pcall(function() return placed and placed.attack_parameters end)
     if placed and okp and ap and ap.ammo_categories then for c in pairs(arms.categories(ap)) do fired[c] = true end end
   end
-  -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, and the best for each turret held (arms.pick, the
-  -- one choice): the rest of a kind a gun or turret fires - the weaker magazines left from before - goes back too.
+  -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, what the vehicle arm equips fires, and the best for
+  -- each turret held (arms.pick, the one choice): the rest of a kind a gun or turret fires - the weaker magazines left from before - goes back too.
   local keep_ammo = {}
   do
     local slots = e.get_inventory(defines.inventory.character_ammo)
@@ -115,6 +125,10 @@ function M.surplus(rec)
     local r = roles(e)
     for _, key in ipairs(M.ROLE_KEYS) do
       if r[key] and r[key].ammo then keep_ammo[r[key].ammo] = true end
+    end
+    for name in pairs(M.vehicle_ammo(rec)) do
+      keep_ammo[name] = true
+      fired[prototypes.item[name].ammo_category.name] = true
     end
     for _, s in ipairs(main.get_contents()) do
       local placed = prototypes.item[s.name].place_result
@@ -450,12 +464,7 @@ function M.hoard(rec)
     keep_add(ammo, t.turrets * t.turret_ammo)
   end
   keep_add(M.best_capsule(e), t.capsules)
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
-  local okg, guns = pcall(function() return vehicle and vehicle.prototype.indexed_guns end)
-  for _, gun in ipairs(okg and guns or {}) do
-    local ammo = arms.pick{holder = e, cats = arms.categories(gun.attack_parameters), force = e.force, enemies = {}, e = e, at = vehicle.position, ignore = vehicle}
-    if ammo then keep_add(ammo, 2 * prototypes.item[ammo].stack_size) end
-  end
+  for name in pairs(M.vehicle_ammo(rec)) do keep_add(name, 2 * prototypes.item[name].stack_size) end
   local out, seen = {}, {}
   for _, st in ipairs(M.surplus(rec)) do
     if not ordered(rec, st.item) then out[#out + 1] = st; seen[st.item] = true end

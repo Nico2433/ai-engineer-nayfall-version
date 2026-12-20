@@ -435,9 +435,9 @@ function M.adopt(rec, job, t)
   next_stage(job, "pick")
   return true
 end
--- What the engineer carries, as one string: the pack's items, its guns and ammo - what a refusal was made with.
+-- What the engineer carries and what it would fetch (`wants`: kit.fetch_plan's), as one string: what a refusal was made with.
 local REFUSED_TICKS = 10 * 3600
-local function gear_key(rec)
+local function gear_key(rec, wants)
   local e = rec.entity
   local parts = {}
   for _, st in ipairs(e.get_main_inventory().get_contents()) do parts[#parts + 1] = st.name .. "=" .. st.count end
@@ -445,6 +445,7 @@ local function gear_key(rec)
     local list = e.get_inventory(inv)
     for i = 1, #list do if list[i].valid_for_read then parts[#parts + 1] = list[i].name .. "=" .. list[i].count end end
   end
+  for _, w in ipairs(wants) do parts[#parts + 1] = "chest " .. w.item .. "=" .. w.count end
   table.sort(parts)
   return table.concat(parts, ",")
 end
@@ -534,13 +535,15 @@ function M.tool(rec, args)
   -- Fetched first only for what the fight needs: when the estimate already passes with what the engineer and its vehicle hold, no trip
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.
-  local fetch = not (rec.starter or rec.held_order) and (#defense.kit.fetch_plan(rec, arm_args.more) > 0 or #defense.kit.swap_steps(rec) > 0)
+  local may_fetch = not (rec.starter or rec.held_order)
+  local wants = may_fetch and defense.kit.fetch_plan(rec, arm_args.more) or {}
+  local fetch = may_fetch and (#wants > 0 or #defense.kit.swap_steps(rec) > 0)
   if fetch then
     local ok, plan = pcall(choose, rec, job, found[1])
     if ok and plan then fetch = false end
   end
   -- The same fight refused with the same gear a moment ago (the refusal is of the fight, not of what was missing): no trip to the chests again.
-  local gear = gear_key(rec)
+  local gear = gear_key(rec, wants)
   local refused = rec.defense and rec.defense.clear_refused
   local same_refusal = refused and refused.key == gear and game.tick - refused.tick < REFUSED_TICKS and util.distance(refused, found[1][1].position) < 40
   if fetch and same_refusal then fetch = false end
@@ -563,8 +566,8 @@ function M.tool(rec, args)
   local plan, why = choose(rec, job, found[1])
   if not plan then
     rec.defense = rec.defense or {}
-    rec.defense.clear_refused = {key = gear_key(rec), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
-    if same_refusal then why = why .. ". Nothing changed since the last refusal of this fight (same gear): another try goes the same way; it needs other gear, not another trip" end
+    rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
+    if same_refusal then why = why .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
       " nests and worms) can't be beaten with what I have: " .. why)
   end
