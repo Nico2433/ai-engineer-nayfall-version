@@ -11,7 +11,7 @@
 #   rust/tools/release.sh --no-github     the mod portal only (the build is still done)
 #   rust/tools/release.sh --reuse-build   publish what an earlier run (a --dry-run) built for this version and commit
 #
-# env:  MINISIGN_KEY=~/.minisign/ai-engineer-update.key   sign the update manifests (minisign asks for its password)
+# env:  MINISIGN_KEY=~/.minisign/ai-engineer-update.key   sign the AppImage and the .exe (minisign asks for its password)
 #       PORTAL_KEY_FILE=~/.config/factorio-mod-portal.key  the mod portal API key (never printed, never on a command line)
 #       REPO=Nico2433/ai-engineer-nayfall-version
 set -euo pipefail
@@ -85,15 +85,9 @@ ASSETS=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage rust/dist/AI-Engineer-"
 for a in "${ASSETS[@]}"; do [[ -f "$a" ]] || { echo "missing $a" >&2; exit 1; }; done
 SUMS="rust/dist/SHA256SUMS.txt"
 for a in "${ASSETS[@]}"; do (cd "$(dirname "$a")" && sha256sum "$(basename "$a")"); done > "$SUMS"
-# The updater's files (per-target manifests and the files they name) are only useful signed: an unsigned build's
-# updater refuses them, so they're published only with MINISIGN_KEY (rust/dist/release/SHA256SUMS.txt covers them).
+# The installs update themselves from these signatures (the trusted comment binds version, file kind and `min`). Nothing else is published.
 if [[ -n "${MINISIGN_KEY:-}" ]]; then
-  for f in rust/dist/release/*; do [[ "$(basename "$f")" == SHA256SUMS.txt ]] || ASSETS+=("$f"); done
-  # The one-file installs update themselves from these signatures (the trusted comment binds version, file kind and `min`).
-  for f in rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage.minisig rust/dist/AI-Engineer-"$VERSION"-windows.exe.minisig; do
-    [[ -f "$f" ]] && ASSETS+=("$f")
-  done
-  cat rust/dist/release/SHA256SUMS.txt >> "$SUMS"
+  for f in "${ASSETS[@]:0:2}"; do [[ -f "$f.minisig" ]] && ASSETS+=("$f.minisig"); done
 fi
 ASSETS+=("$SUMS")
 

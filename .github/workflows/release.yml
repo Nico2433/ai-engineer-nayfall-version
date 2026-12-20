@@ -120,7 +120,7 @@ jobs:
         working-directory: rust
         run: cargo xtask mod package
 
-      - name: Linux bundle and update manifest (unsigned)
+      - name: Linux programs (the AppImage is made of them; the bundle folder isn't published)
         run: rust/tools/package.sh x86_64-unknown-linux-gnu
 
       - name: appimagetool and runtime (pinned, SHA-256 checked)
@@ -151,10 +151,6 @@ jobs:
           mkdir -p "$out/files" "$out/embed"
           cp "rust/dist/AI-Engineer-$VERSION-x86_64.AppImage" "$out/files/"
           cp "dist/ai-engineer-nayfall_$VERSION.zip" "$out/files/"
-          # The update manifest and the files it names (the signature comes later, from the owner's PC); the sums are rebuilt in `release`.
-          for f in rust/dist/release/*; do
-            [[ "$(basename "$f")" == SHA256SUMS.txt ]] || cp "$f" "$out/files/"
-          done
           # What must embed the mod zip (checked in `release`, next to the Windows file).
           for f in rust/dist/AppDir-x86_64/usr/bin/* rust/dist/bundle-x86_64-unknown-linux-gnu/ai-engineer*; do
             cp "$f" "$out/embed/$(basename "$(dirname "$f")")-$(basename "$f")"
@@ -290,22 +286,10 @@ jobs:
           mkdir -p release-files
           cp ci-in/linux/files/* ci-in/windows/files/* release-files/
           chmod 755 "release-files/AI-Engineer-$VERSION-x86_64.AppImage"
-          # The manifest names (and sizes, and hashes) must be what was built.
-          python3 -I - release-files "$VERSION" <<'EOF'
-          import glob, hashlib, json, os, sys
-          d, v = sys.argv[1:3]
-          ms = glob.glob(d + "/manifest-*.json")
-          if len(ms) != 1:
-              sys.exit(f"expected one manifest, found {ms}")
-          m = json.load(open(ms[0]))
-          assert m["version"] == v, (m["version"], v)
-          assert m["target"] == "x86_64-unknown-linux-gnu", m["target"]
-          for f in m["files"]:
-              p = os.path.join(d, f["asset"])
-              b = open(p, "rb").read()
-              assert hashlib.sha256(b).hexdigest() == f["sha256"] and len(b) == f["size"], f["asset"]
-          print("manifest ok:", os.path.basename(ms[0]), len(m["files"]), "files")
-          EOF
+          # What people download and nothing else (docs/release.md, "What is in a release"): `sign` adds the two signatures.
+          expected="$(printf '%s\n' "AI-Engineer-$VERSION-windows.exe" "AI-Engineer-$VERSION-x86_64.AppImage" "ai-engineer-nayfall_$VERSION.zip" | LC_ALL=C sort)"
+          found="$(ls release-files | LC_ALL=C sort)"
+          [[ "$found" == "$expected" ]] || { echo "::error::the release would carry other files than the expected ones"; diff <(echo "$expected") <(echo "$found"); exit 1; }
           (cd release-files && sha256sum -- * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt . && cat SHA256SUMS.txt)
           # Release notes: the changelog section, then the install lines (as rust/tools/release.sh).
           mod="$(sed -n 's/^[[:space:]]*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mod/info.json | head -1)"

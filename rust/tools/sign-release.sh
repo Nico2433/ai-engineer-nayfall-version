@@ -2,8 +2,8 @@
 # Signs a DRAFT release made by CI (.github/workflows/release.yml) and publishes it. CI runs this very script in its `sign` job
 # (an approval-gated environment holds the key); run it on your own PC as the manual fallback, with the key on your disk. Steps:
 #   1. refuse unless the tag is the version in mod/info.json on origin/main, the release exists as a draft and has no .minisig yet;
-#   2. download the draft's files into a private temp dir and check them: SHA256SUMS.txt, and every manifest against its files;
-#   3. sign each update manifest, the AppImage and the Windows .exe (minisign asks for the key's password each time),
+#   2. download the draft's files into a private temp dir and check them: only the expected ones are there, and SHA256SUMS.txt;
+#   3. sign the AppImage and the Windows .exe (minisign asks for the key's password each time),
 #      then check the signatures with the public key built into the app (UPDATE_PUBLIC_KEY);
 #   4. upload the .minisig files and publish the release (`gh release edit --draft=false`), which (done by your own login) starts .github/workflows/portal.yml.
 #
@@ -83,36 +83,14 @@ say "downloading the draft's files into a private temp dir"
 
 APPIMAGE="AI-Engineer-$VERSION-x86_64.AppImage"
 WINEXE="AI-Engineer-$VERSION-windows.exe"
-for f in SHA256SUMS.txt "$APPIMAGE" "$WINEXE" "ai-engineer-nayfall_$VERSION.zip"; do
-  [[ -f "$WORK/$f" ]] || die "the draft has no $f"
+FILES=(SHA256SUMS.txt "$APPIMAGE" "$WINEXE" "ai-engineer-nayfall_$VERSION.zip")
+for f in "${FILES[@]}"; do [[ -f "$WORK/$f" ]] || die "the draft has no $f"; done
+for f in "$WORK"/*; do
+  [[ " ${FILES[*]} " == *" $(basename "$f") "* ]] || die "the draft has a file that isn't part of a release: $(basename "$f") (docs/release.md)"
 done
-shopt -s nullglob
-manifests=("$WORK"/manifest-*.json)
-(( ${#manifests[@]} > 0 )) || die "the draft has no update manifest"
 
 say "SHA256SUMS.txt"
 (cd "$WORK" && sha256sum --strict -c SHA256SUMS.txt)
-
-say "manifests against their files"
-for m in "${manifests[@]}"; do
-  python3 -I - "$m" "$VERSION" "$WORK" <<'EOF'
-import hashlib, json, os, sys
-m, version, d = sys.argv[1:4]
-doc = json.load(open(m))
-if doc.get("version") != version:
-    sys.exit(f"{os.path.basename(m)}: version {doc.get('version')} is not {version}")
-if os.path.basename(m) != f"manifest-{doc.get('target')}.json":
-    sys.exit(f"{os.path.basename(m)}: name doesn't match target {doc.get('target')}")
-for f in doc["files"]:
-    p = os.path.join(d, os.path.basename(f["asset"]))
-    if not os.path.isfile(p):
-        sys.exit(f"{f['asset']}: listed in the manifest but not in the draft")
-    b = open(p, "rb").read()
-    if hashlib.sha256(b).hexdigest() != f["sha256"] or len(b) != f["size"]:
-        sys.exit(f"{f['asset']}: doesn't match the manifest (hash or size)")
-print(f"{os.path.basename(m)}: {len(doc['files'])} files match")
-EOF
-done
 
 # The public key the apps were built with (the tag's source): signatures are checked against it, so a wrong secret key is caught
 # here and not by every installed app.
@@ -127,7 +105,6 @@ fi
 
 if (( DRY )); then
   say "dry run: would sign and upload"
-  for m in "${manifests[@]}"; do printf '  %s.minisig  (trusted comment: ai-engineer %s %s)\n' "$(basename "$m")" "$VERSION" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["target"])' "$m")"; done
   printf '  %s.minisig  (ai-engineer %s appimage-x86_64 min=%s%s)\n' "$APPIMAGE" "$VERSION" "$MIN_VERSION" "${PRERELEASE:+ pre}"
   printf '  %s.minisig  (ai-engineer %s windows-x86_64 min=%s%s)\n' "$WINEXE" "$VERSION" "$MIN_VERSION" "${PRERELEASE:+ pre}"
   say "then: gh release edit $TAG --draft=false  (starts the mod portal upload)"
@@ -147,9 +124,6 @@ sign() { # file comment
   minisign -V -P "$PUB" -m "$f" -x "$f.minisig" >/dev/null || die "$(basename "$f").minisig doesn't verify with the public key built into the app: wrong secret key?"
   SIGS+=("$f.minisig")
 }
-for m in "${manifests[@]}"; do
-  sign "$m" "ai-engineer $VERSION $(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["target"])' "$m")"
-done
 sign "$WORK/$APPIMAGE" "ai-engineer $VERSION appimage-x86_64 min=$MIN_VERSION${PRERELEASE:+ pre}"
 sign "$WORK/$WINEXE" "ai-engineer $VERSION windows-x86_64 min=$MIN_VERSION${PRERELEASE:+ pre}"
 

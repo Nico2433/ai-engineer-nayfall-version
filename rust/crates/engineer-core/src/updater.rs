@@ -529,9 +529,16 @@ pub async fn stage<F: Fetcher>(
         );
     }
     let name = manifest_asset(target);
-    if target.contains("windows") && asset_url(release, &name, repo).is_err() {
-        // Windows is a single program file now: its updates are that file, saved beside the running one (updater_appimage.rs).
-        return Err("This is the old Windows folder install, and this release has no folder for it: download the new AI-Engineer-<version>-windows.exe from the release page.".into());
+    if asset_url(release, &name, repo).is_err() {
+        // A release carries one program file per system: its updates are that file, saved beside the running one (updater_appimage.rs).
+        let file = if target.contains("windows") {
+            "AI-Engineer-<version>-windows.exe"
+        } else {
+            "AI-Engineer-<version>-x86_64.AppImage"
+        };
+        return Err(format!(
+            "This is a folder install, and releases have one program file now: download the new {file} from the release page."
+        ));
     }
     let manifest = fetcher
         .get(&asset_url(release, &name, repo)?, MAX_MANIFEST)

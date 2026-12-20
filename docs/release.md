@@ -43,12 +43,14 @@ A run started by hand on a branch only checks and builds: use it to try the pipe
 | `AI-Engineer-<version>-x86_64.AppImage` | Linux, window and console (`cli`) |
 | `AI-Engineer-<version>-windows.exe` | Windows, one file, window and console (`cli`) |
 | `ai-engineer-nayfall_<version>.zip` | The mod, the same bytes the apps carry: players of one game need identical ones |
-| `SHA256SUMS.txt` | Every file's sum |
-| `.minisig` files, the Linux manifest and the files it names | The updater |
+| `SHA256SUMS.txt` | Their sums |
+| `<AppImage>.minisig`, `<exe>.minisig` | The app's own update: it refuses a file without its signature |
+
+These six and nothing else: CI and `sign-release.sh` stop on any other file. (0.2.79 also carried the Linux programs loose and their manifest: nobody installs those.)
 
 ## How the app updates itself
 
-It reads GitHub's latest release (never a draft or pre-release), downloads only from this repository's releases, and checks the signature with the key **built into the installed app**, then the version (strictly newer) and every file's SHA-256. The AppImage and the Windows file are written beside the old one, which stays as the way back, and *Restart now* starts the new one. A bundle folder (the Linux tar) is switched by a helper once the app has exited, with the old one kept for `update rollback` and `update repair`.
+It reads GitHub's latest release (never a draft or pre-release), downloads only from this repository's releases, and checks the signature with the key **built into the installed app**, then the version (strictly newer) and every file's SHA-256. The AppImage and the Windows file are written beside the old one, which stays as the way back, and *Restart now* starts the new one. A bundle folder (built locally, never published, so no release updates it) is switched by a helper once the app has exited, with the old one kept for `update rollback` and `update repair`.
 
 Refused, with the reason said: folders of a package manager or that others can write to, builds without `bundle.json`, an AppImage run with `--appimage-extract-and-run`. What is trusted on disk and why is in the comments of `updater.rs`, `updater_fs.rs` and `updater_appimage.rs`.
 
