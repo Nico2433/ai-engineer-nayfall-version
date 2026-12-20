@@ -1,4 +1,4 @@
-//! The engineer travelling by rocket as a player does (Space Age; docs/plans/travel.md), on a flat Nauvis with a powered rocket silo and a
+//! The engineer travelling by rocket as a player does (Space Age; docs/research/space-travel.md), on a flat Nauvis with a powered rocket silo and a
 //! space platform above it. Part one: nothing remembered asks which ship; a full pack with no chest is refused and nothing is lost; with a
 //! chest it empties the pack (only the armor, its grid and the guns stay), rides up to the hub and stays in it; tools that need the
 //! ground say where it is; the memory text and observe work aboard. The world is saved there. Part two (loaded): still in the hub;

@@ -1,4 +1,4 @@
-//! The task queue on a fresh map (former scripts/test-tasks.ts): queued walks run one after another without waking the AI (task_done rides
+//! The task queue on a fresh map: queued walks run one after another without waking the AI (task_done rides
 //! along, queue_done at the end), a failing task pauses the queue, a direct job puts the running task back at the front, stop
 //! pauses the queue, and tasks can be moved and cancelled.
 use super::util::{Feed, flat, int};

@@ -1,5 +1,4 @@
-//! The running app: connect to Factorio over RCON, pair, and keep a runner polling (port of the bottom half of
-//! app/src/main.ts). Terminal commands: `model` lists the models (the default's and each engineer's), `model <provider> <model>`
+//! The running app: connect to Factorio over RCON, pair, and keep a runner polling. Terminal commands: `model` lists the models (the default's and each engineer's), `model <provider> <model>`
 //! makes one the default (engineers without a model of their own follow it), `model set --engineer <id|#n> <provider> <model>`
 //! and `model set --all <provider> <model>` give engineers a model of their own.
 use crate::supervisor::{Env, SharedSwitcher, Supervisor, Who};

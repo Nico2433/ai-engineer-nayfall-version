@@ -300,7 +300,7 @@ function P.init(M, shared)
       line = F.line, inputs = inputs, area = sb.area, outlet = F.outlet, pump_pole = F.pump_pole, pump_line = F.pump_line, net_only = F.net_only}
   end
 
-  -- The tiles a later machine's route may not take (docs/plans/fluids-complex.md commit 6): the machines' connection targets so far (a pipe there would
+  -- The tiles a later machine's route may not take: the machines' connection targets so far (a pipe there would
   -- join a port that isn't the one fed; the tile outside the output port the next pipe starts on is the exception) and every tile on or beside a
   -- pipe or an underground end of the line so far (a pipe beside another net's would join it). Keys.
   local function chain_blocked(block, link)

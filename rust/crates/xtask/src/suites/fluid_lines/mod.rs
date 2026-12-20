@@ -1,4 +1,4 @@
-//! Fluid lines (former scripts/test-fluid-lines.ts; docs/plans/fluids-complex.md): the stepped search, the exact port, underground
+//! Fluid lines: the stepped search, the exact port, underground
 //! pipes, rows and chains, each case on its own fresh server (`PLANET=nauvis,fulgora`, `CASE=a,b` picks). Layout cases run
 //! a fake goal through `fluid_line.step` (the real stepper, timed call by call with a profiler); the end-to-end ones run the
 //! `goal` tool and watch the parts get built. Also `SPEED`, `MINUTES`, `WALL`, `FIRST_BUILD`, `BATCH_LIMIT`, `GC_MODE`,

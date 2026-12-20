@@ -1,4 +1,4 @@
-//! Port of app/test/instance.test.ts, plus the greeting the Bun app's own claim sends and checks.
+//! One copy of the app per computer, and the greeting a running copy answers with.
 use engineer_core::instance::{Claim, GREETING, claim_instance};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

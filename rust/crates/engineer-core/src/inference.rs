@@ -1,4 +1,4 @@
-//! One fair, cancellable inference queue per local endpoint (docs/plans/multi-engineer.md step 4): with several engineers
+//! One fair, cancellable inference queue per local endpoint: with several engineers
 //! sharing one local model server, their model requests wait in turn (first come, first served) for a slot, by default one
 //! in flight; the slot is held for one model request only (not a turn: tool calls between requests don't keep it), and a
 //! request that is cancelled (its turn aborted: the engineer was removed, the chat cleared, the app paired again) leaves the

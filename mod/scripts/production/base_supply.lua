@@ -1,4 +1,4 @@
--- Using the base (docs/plans/use-the-base.md): taking what the engineer needs from its force's automated
+-- Using the base: taking what the engineer needs from its force's automated
 -- production, behind the map setting `ai-engineer-use-force-production` (off: nothing here runs, and the
 -- cache is dropped).
 --

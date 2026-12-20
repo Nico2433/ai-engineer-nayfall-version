@@ -1,4 +1,4 @@
-//! Keep-busy's build order (former scripts/test-autopilot.ts): on a normal generated map, the engineer works through the starting base by
+//! Keep-busy's build order: on a normal generated map, the engineer works through the starting base by
 //! itself (no AI): the burner base, its growth, steam power, a lab and red science research, then ore lines, the bus and green
 //! science. Runs the game sped up: `SPEED` (30), `MAX_MINUTES` (150), `USE_BASE=1` (with ai-engineer-use-force-production on).
 use super::util::{env_num, num};

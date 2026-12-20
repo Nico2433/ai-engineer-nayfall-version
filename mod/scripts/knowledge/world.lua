@@ -4,7 +4,7 @@
 -- reach.lua themselves), except keep-busy's selector off Nauvis (milestones.lua), which reads the research
 -- frontier as data (`frontier_facts`) and caches what it chooses.
 --
--- The profile is split in two (docs/plans/planet-profile.md, B2):
+-- The profile is split in two:
 -- - static: facts of the planet, from what the surface's map generation places (never from what's near
 --   home, never counts): resources, nature, the fluids of its tiles, what its items spoil into. The same
 --   whatever is researched, mined or where home is. `brief` (in the system prompt) is made from these only.

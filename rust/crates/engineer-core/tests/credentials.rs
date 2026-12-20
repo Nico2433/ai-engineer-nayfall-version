@@ -1,5 +1,5 @@
 //! Port of app/test/credentials.test.ts. The store-helper child-process test has no Rust counterpart: the store runs
-//! in-process on a thread with a timeout (no Bun child, no environment to filter).
+//! in-process on a thread with a timeout.
 mod common;
 use common::*;
 use engineer_core::credentials::*;

@@ -1,4 +1,4 @@
--- An owner's engineers (docs/plans/multi-engineer.md step 5): creating, removing and assigning them, who may use which, and the
+-- An owner's engineers: creating, removing and assigning them, who may use which, and the
 -- selection a viewer addresses. The /ai commands, the chat window's picker and its buttons are all this module's `command` and
 -- `gui_action`, so they behave alike (and the game test can exercise them without a window). Everything it tells a player is a
 -- locale key under [ai-engineer-roster].

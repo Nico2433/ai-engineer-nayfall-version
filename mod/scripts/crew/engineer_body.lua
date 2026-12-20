@@ -7,7 +7,7 @@ local kit = require("scripts.crew.engineer_kit")
 local deaths = require("scripts.crew.deaths")
 local M = {}
 
--- Identity (docs/plans/multi-engineer.md): `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
+-- Identity: `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
 -- recycled, `storage.next_engineer` the next one) and `rec.owner` (the player index it belongs to; 0 is the player-less
 -- test owner) distinct. Everything an engineer has of its own (job, goals, queue, chat, pings, keep-busy, milestones,
 -- events) is kept under its id; what belongs to a player or an app (pairing, models, options, windows) under the owner.

@@ -1,4 +1,4 @@
-//! Choosing which way the smelting columns and main bus face (former scripts/test-layout-dir.ts; stage 3 of the layout plan): on flat grass,
+//! Choosing which way the smelting columns and main bus face: on flat grass,
 //! iron, copper and coal fields in a row with a lake over all the land east of them, so a bus running east (the old fixed layout)
 //! would run into water. The ore lines are planned (not built) and the frame they chose must keep the bus's whole area dry; then,
 //! with an enemy nest placed on the dry side the first plan used, the second plan's bus must be further from it.

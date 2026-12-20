@@ -402,7 +402,7 @@ function P.init(M, shared)
 
   local function round(x) return math.floor(x * 10 + 0.5) / 10 end
 
-  -- Co-products of fluid recipes (docs/plans/fluids-complex.md commit 7): a recipe that makes fluids beside the one asked for (advanced oil
+  -- Co-products of fluid recipes: a recipe that makes fluids beside the one asked for (advanced oil
   -- processing: heavy and light oil beside petroleum gas) makes them in the same crafts, so they have to go somewhere or the machine stops.
   -- Every fluid some recipe of the plan makes must be taken by one that uses it. A fluid nothing uses is given a consumer from the recipes
   -- that take it and make only fluids the plan already has (cracking: heavy into light, light into petroleum gas), the crafts of the

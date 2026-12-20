@@ -1,4 +1,4 @@
-//! Trips with a ship that really flies (Space Age; docs/plans/travel.md). A minimal platform (a thruster fed by script, the hub and the
+//! Trips with a ship that really flies (Space Age; docs/research/space-travel.md). A minimal platform (a thruster fed by script, the hub and the
 //! thruster made indestructible and the asteroid chunks cleared by script, because nothing defends it) flies Nauvis <-> Vulcanus with
 //! three engineers aboard its hub at once. Covered: a pack with several qualities and a spoilable stored into a chest; two and more
 //! passengers in one hub; `fly` stopped halfway (the schedule is back as it was); the ship's own schedule (nothing of it touched); a planet

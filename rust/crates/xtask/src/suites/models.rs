@@ -1,4 +1,4 @@
-//! A model per engineer (former scripts/test-models.ts; docs/plans/multi-engineer.md step 7, protocol 8): each engineer has its own model
+//! A model per engineer: each engineer has its own model
 //! (`rec.model`), the app has a default (what new engineers start with); `/ai model` addresses the selected own engineer, `default`
 //! and `all` the other scopes; the window's list acts on the engineer it displays; requests and acknowledgements go by engineer id;
 //! only an engineer's owner may change it; a new engineer copies the default.

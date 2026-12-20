@@ -1729,7 +1729,7 @@ fn a_choice_made_before_the_first_look_at_the_machine_waits_unacknowledged_then_
     });
 }
 
-// --- a model per engineer (docs/plans/multi-engineer.md step 7) -----------------------------------------------------
+// --- a model per engineer -----------------------------------------------------
 
 use crate::supervisor::Who;
 

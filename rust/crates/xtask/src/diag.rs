@@ -1,4 +1,4 @@
-//! The four diagnostics (former scripts/diag-*.ts): each starts a server on a **copy** of a save (the save itself is never opened), pauses
+//! The four diagnostics: each starts a server on a **copy** of a save (the save itself is never opened), pauses
 //! it and prints what it finds, the same text the TS commands print. `cargo xtask diag base <save>`, `lines <save>`, `red <save>`,
 //! `spot <save> <x> <y> [radius]`.
 use crate::R;

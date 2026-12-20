@@ -1,4 +1,4 @@
-//! A long order (former scripts/test-order.ts): 100 magazines into a chest (400 iron plates) with nothing making iron. The engineer builds 3
+//! A long order: 100 magazines into a chest (400 iron plates) with nothing making iron. The engineer builds 3
 //! iron drill and furnace pairs and a coal loop, then collects for many minutes, longer than their first coal lasts: it has to stop to
 //! refuel them on the way, then carry on. Then looking after itself: light armor, fish, eating, fishing as a job.
 use super::util::{int, num};

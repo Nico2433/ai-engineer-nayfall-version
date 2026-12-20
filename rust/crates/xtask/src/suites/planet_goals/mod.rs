@@ -1,4 +1,4 @@
-//! One basic local goal per start (former scripts/test-planet-goals.ts), keep-busy off, the engineer with only what a fresh start gives,
+//! One basic local goal per start, keep-busy off, the engineer with only what a fresh start gives,
 //! run at `SPEED` (20) for up to `MINUTES` (20) game minutes, stopping once the case's expectation is met, the goal is complete, or
 //! it has sat blocked doing nothing for `IDLE` (3) game minutes; `WALL` (900) real seconds at most. Prints per run what the TS suite
 //! prints, then its summary table, and fails when a case's expectation isn't met. `PLANET=a,b`, `ITEM=a,b` and `RATE=a,b` pick runs.

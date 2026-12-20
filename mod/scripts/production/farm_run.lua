@@ -335,8 +335,7 @@ function P.init(M, shared)
     return nil, F.out_of_seeds
   end
 
-  -- Harvest is counted from the game's own event (control.lua's on_tower_mined_plant, docs/plans/api-audit.md
-  -- item 3): what a farm goal's tower mined of the goal's item, into F.harvested (in storage, with the goal).
+  -- Harvest is counted from the game's own event (control.lua's on_tower_mined_plant): what a farm goal's tower mined of the goal's item, into F.harvested (in storage, with the goal).
   -- The event's buffer is only valid during the event. Items put into the chest or tower by anyone else never
   -- count. Every owner's farm goals on the tower's surface, by owner and goal order, only for the tower bound
   -- to the farm (F.unit and F.force: tower_of, M.placed).

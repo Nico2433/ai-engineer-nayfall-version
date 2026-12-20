@@ -1,4 +1,4 @@
-//! Soak test of the memory collector mode (former scripts/test-soak.ts; mod/control.lua sets generational): the engineer runs keep-busy's
+//! Soak test of the memory collector mode: the engineer runs keep-busy's
 //! build order (goals, planners, sweeps) on a normal map for SOAK_MINUTES real minutes, sped up, and the Lua heap
 //! (collectgarbage("count")) and the entity count are logged every minute. It fails when the heap keeps growing after the first third
 //! of the run faster than the world does (a leak shows as heap growth with the entities standing still), or when a minute's log is

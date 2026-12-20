@@ -1,4 +1,4 @@
-//! Roster management (former scripts/test-roster.ts; docs/plans/multi-engineer.md step 5): the per-player cap, creating and removing
+//! Roster management: the per-player cap, creating and removing
 //! engineers (what they carry comes back, queued craft ingredients included), assignments by (engineer, player) with the access
 //! policy, owner-only stop / clear / management, two viewers of one engineer. The window can't be opened headless: its create /
 //! remove / assign / select controls and /ai's commands are the same handlers (roster.command, roster.gui_action), exercised here

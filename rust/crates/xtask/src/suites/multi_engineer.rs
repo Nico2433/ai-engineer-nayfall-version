@@ -1,4 +1,4 @@
-//! Several engineers of one owner in one base (former scripts/test-multi-engineer.ts; docs/plans/multi-engineer.md, step 3). Owner 7 has
+//! Several engineers of one owner in one base. Owner 7 has
 //! three: #11 (the one its app drives), #12 and #13, made by test_engineer; the siblings are driven through the mod's own Lua
 //! (tools.run), as the app will.
 //!  - the same local goal id g1 in two ledgers: separate goals, outputs, owned buildings, no area on top of the other's;

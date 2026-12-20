@@ -1,4 +1,4 @@
--- Keep-busy's next milestone off Nauvis (docs/plans/keep-busy-anywhere.md, step 2): what to do next, chosen
+-- Keep-busy's next milestone off Nauvis: what to do next, chosen
 -- from the research frontier (world.frontier_facts) by a pure function (`choose`, tested with table
 -- fixtures), cached per owner for its force, surface and home so an unchanged world costs no scan.
 -- autopilot's M.general carries the intent out (step 4).

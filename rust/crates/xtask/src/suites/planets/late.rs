@@ -184,7 +184,7 @@ pub(super) async fn check_brief_stable(w: &World<'_>, brief: &str) -> R<String> 
     ))
 }
 
-// Keep-busy anywhere, steps 1-2 (docs/plans/keep-busy-anywhere.md): the pure selector (milestones.lua `choose`) against table fixtures,
+// Keep-busy anywhere, steps 1-2: the pure selector (milestones.lua `choose`) against table fixtures,
 // then the planet's first intent from the real frontier (before anything is researched), and keep-busy on: off Nauvis the engineer
 // idles saying that intent, starting no vanilla step.
 const MILESTONE_FIXTURES: &str = r##"

@@ -24,7 +24,7 @@ fn positive(v: &Value) -> bool {
     num(v) > 0.0
 }
 
-// Step D (docs/plans/planet-only-context.md): tool results and hints speak about this planet. Behaviour and text together: what a call
+// Step D: tool results and hints speak about this planet. Behaviour and text together: what a call
 // does (a job started, a plan's lines, a make_steps result) and what it says. Obsidiax: observe names the rock plants (growing), 11
 // stone are mined off them (direct, in steps and queued: no drills-first refusal, no order waiting for drills), craft/plan point at rock
 // plants and research, items and recipes put off-world things as imports, and keep-busy's vanilla preview is left out. Lignumis: a

@@ -1,4 +1,4 @@
-//! The mod's `/aie` protocol as the harness speaks it (port of scripts/lib/game.ts `Game`): one value per helper app, over the
+//! The mod's `/aie` protocol as the harness speaks it: one value per helper app, over the
 //! server's one RCON connection. It scopes every call the way protocol 8 wants (protocol, session, pairing generation, the app
 //! owner's first engineer) and, against a mod that isn't protocol 8 (the 0.2.40 build of the migration suite), sends calls bare.
 //! The app-facing production client (`engineer_core::game::RconGame`) is used where a suite tests the real app flow instead.

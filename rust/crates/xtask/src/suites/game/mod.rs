@@ -1,4 +1,4 @@
-//! The real-game integration suite (former scripts/test-game.ts): drives the mod's tools in a disposable headless world, in one shared
+//! The real-game integration suite: drives the mod's tools in a disposable headless world, in one shared
 //! world and in the order the TS file runs them, as one suite: the protocol and the model picker, pings and cheats, the goal planner
 //! on made-up recipe graphs, fluid line layouts, goals and plans from the real game data, every tool in turn (observe, find, mine,
 //! craft, place, take, insert, steps, ghosts, steam power, enemies), then using the base, items keeping their state, and the scripted

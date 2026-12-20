@@ -1,4 +1,4 @@
--- Space travel of an engineer (phase 1 of docs/plans/travel.md, proven in the engine with a player-less character): the platforms of its
+-- Space travel of an engineer: the platforms of its
 -- force (`list`, `find`, the one it remembers), the rocket silo that sends it up, `rec.travel` while it is in a cargo pod or on a platform,
 -- what changes with the surface it stands on (`switch_surface`: its build-order state is kept per surface) and what happens when the
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.

@@ -334,7 +334,7 @@ pub(super) async fn check_no_fuel(name: &str, w: &World<'_>) -> R<String> {
 }
 
 // D2: what can't be had on the planet is asked of the owner (NEEDS_IMPORT, ask_owner). Oil products where there is no crude oil
-// (docs/plans/fluids-complex.md commit 7): a plastic goal on Gleba is blocked by what its own route lacks (the biochamber's fuel: a
+//: a plastic goal on Gleba is blocked by what its own route lacks (the biochamber's fuel: a
 // fluid is never imported, and never a Nauvis oil fallback), never planned from crude oil mined or asked of the owner. On Fulgora
 // (heavy oil shores, no crude) it is planned from what the planet gives or blocked naming what it lacks, again with no crude oil in it.
 pub(super) async fn check_oil(name: &str, w: &World<'_>) -> R<String> {

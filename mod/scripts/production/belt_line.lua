@@ -1,4 +1,4 @@
--- Belt lines (docs/plans/belt-lines.md, first slice): a smelting goal whose rate takes more than
+-- Belt lines: a smelting goal whose rate takes more than
 -- lines.DIRECT_MAX burner pairs (sized in lines.lua). One compact row: burner drills on the resource facing one
 -- belt, each dropping its ore on the belt's near lane; at the belt's head a chest the engineer keeps filled with
 -- fuel and an inserter putting it on the far lane; across the belt an inserter per furnace taking both (ore into
@@ -32,7 +32,7 @@ local overlaps = geometry.overlaps
 -- on 4-5, their output inserters on 6 and chests on 7; the fuel chest and its inserter at x -1, rows 0 and 1).
 -- The drills are on the belt's left, so their ore is on its left lane (transport line 1) and the fuel, put on
 -- the far lane by an inserter from the drills' side, on its right (2).
--- `slots` (a patch-fitted row, docs/plans/outposts.md commit 1): the drill slots k used, in order, some skipped;
+-- `slots` (a patch-fitted row): the drill slots k used, in order, some skipped;
 -- nil is the compact row, slots 0 to D-1. The row's span is the last slot's.
 local function belt_layout(line, kit, o, m, slots)
   local F = line.furnaces
@@ -405,7 +405,7 @@ function M.step(rec, goal, home, avoid, all)
     end
     if cheap >= STEP_CHEAP or fitted >= STEP_FITS then return nil end
   end
-  -- No compact row: a row fitted to the patch (docs/plans/outposts.md commit 1). Every corner and frame again, its
+  -- No compact row: a row fitted to the patch. Every corner and frame again, its
   -- drill slots along the belt each usable: touching the ore (some of its four tiles; the full check makes sure no
   -- other resource), with ore enough under it to last FIT_LIFE at the drill's mining rate (a partly covered drill runs
   -- dry first), and nothing built on it (`S.blocked`, read once); the first D usable slots from slot 0 with at most

@@ -1,5 +1,5 @@
 -- Job kind `travel` (the `travel` tool): to a planet or to a space platform, by the game's own rocket and cargo pods, as a player goes
--- (proven with a player-less character: docs/plans/travel.md). It empties its pack into chests first (only what is EQUIPPED goes: armor with
+-- (proven with a player-less character: docs/research/space-travel.md). It empties its pack into chests first (only what is EQUIPPED goes: armor with
 -- its grid, the guns), walks to a ready rocket silo of the force and launches with itself in the pod to the ship's hub, where it stays
 -- (inside the hub, never walking about the platform), waits while the ship flies, and comes down in a pod made at the hub: to a cargo landing
 -- pad of the force there, else to the force's spawn of that planet. It never flies a ship by itself: a ship that isn't going there is said

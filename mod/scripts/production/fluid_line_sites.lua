@@ -50,7 +50,7 @@ function P.init(M, shared)
   local ug_proto = shared.ug_proto
   local warm = shared.warm
 
-  -- A fluid resource's wells (docs/plans/fluids-complex.md commit 6). Stage "field": the wells of `o.field.resource` within each of FIELD_RADII
+  -- A fluid resource's wells. Stage "field": the wells of `o.field.resource` within each of FIELD_RADII
   -- of home, one radius a call (the paged scan of outposts, a well being a one-tile patch); then each well in turn, nearest first: taken
   -- (a drill of anyone's stands on it, or another goal reserved the ground), or what its yield gives against what the line needs. The first
   -- free one that gives enough is the field; else the line fails with a distinct code before anything is built: NO_WELL (none within

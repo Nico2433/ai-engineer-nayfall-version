@@ -1,4 +1,4 @@
-//! The main bus facing another way (former scripts/test-bus-turned.ts; frame.lua): the bus's start (two plate belts and the coal belt, fed by
+//! The main bus facing another way: the bus's start (two plate belts and the coal belt, fed by
 //! loaders from infinity chests) laid out in a turned or mirrored frame, then the owner's electronic-circuit goal and red and green
 //! science built beside it, packs reaching the labs by belt. Checked by counts, not map positions, so it holds for any frame.
 //! `BUS_DIR` 0-3 (the way the bus runs, default 2), `BUS_MIRROR=1` puts the sub-factories on its other side, `SPEED` (10),

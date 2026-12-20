@@ -1,5 +1,5 @@
 -- What the force can really make where it stands: from prototypes (any mod's) and what's near home. Used by
--- self-running lines (lines.lua); the world profile and goals come next (docs/plans/planet-profile.md).
+-- self-running lines (lines.lua); the world profile and goals come next.
 --
 -- Module state: `T`, lookup tables built once per load from prototypes only. That is the stated exception
 -- to "no state outside storage": prototypes are the same for every peer of a multiplayer game and every

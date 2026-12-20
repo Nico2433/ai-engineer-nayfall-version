@@ -1,5 +1,5 @@
 <!--
-  How the AI engineer plays on any planet, built into its instructions (app/src/agent.ts). Planet-specific
+  How the AI engineer plays on any planet, built into its instructions. Planet-specific
   advice goes in that planet's pack (nauvis.md), and a world without one gets the brief world.lua makes.
   Keep each line short and true on every planet; every word is sent with each request.
 -->

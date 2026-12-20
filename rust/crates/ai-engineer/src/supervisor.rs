@@ -1,4 +1,4 @@
-//! The host's roster supervisor (docs/plans/multi-engineer.md step 4): one connection to the game, one pairing, one profile
+//! The host's roster supervisor: one connection to the game, one pairing, one profile
 //! selector, and per engineer of the paired owner (by id) its own game scope, agent, runner, cursors, saved state and
 //! conversation. The roster comes from the mod; the supervisor makes the hosts match it, and lets each go as it leaves:
 //! a removed engineer's turn is aborted and its inference request leaves the queue, a re-pair or a loaded older save

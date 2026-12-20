@@ -11,7 +11,7 @@ function M.contents(inventory)
   return list
 end
 
--- Moving items without losing what they are (docs/plans/api-audit.md item 1): never removed by name and
+-- Moving items without losing what they are: never removed by name and
 -- count and made again (that loses spoilage, durability, tags), and what doesn't fit stays where it was.
 --
 -- The inventory of `dst` an item goes into: `dst` itself when it's an inventory; a character's main one; for

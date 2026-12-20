@@ -1,4 +1,4 @@
-//! Belt lines (belt_line.lua, docs/plans/belt-lines.md).
+//! Belt lines (belt_line.lua).
 use super::{is_match, lua_json, modlua, or, s};
 use crate::case::number;
 use crate::planets::World;

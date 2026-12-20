@@ -1,400 +1,297 @@
-# Mod Lua code map
+# Map of `mod/scripts/`
 
-## Responsibility and architecture
+One line per file; each file's header comment has the detail. `cargo xtask check` fails when a file here isn't listed, or a listed one doesn't exist. Around this folder: [../codemap.md](../codemap.md).
 
-This folder implements the engineer controlled by the external application: a real Factorio character, without an associated player, owned by a player. It walks, mines, crafts, builds, and transfers items through the game's APIs. Its inventories are **not** shared with machines or its owner. Except for explicitly enabled cheat tools, resources and production come from the world.
+**How it fits together.** `events/` registers the game's events and calls the modules. The app's requests come in through `net/bridge.lua`, which runs a tool (`tool/`) or an op. A tool answers at once or starts a job (`job/`), one per engineer, advanced every tick. `auto/` picks the next job when the engineer is free: the owner's goals (`production/`) always, its own build order with autopilot on. `combat/` reacts to attacks and runs the fights. `knowledge/` answers what this game and planet offer, from prototypes and the map. `core/` holds what everybody shares, and `crew/` the engineers themselves.
 
-The entry point is `../control.lua`; the transport is RCON, not HTTP. The application decides which tools to invoke and presents the model's responses; the mod stores and executes jobs and automation. Three concepts should be distinguished:
+**Facades and parts.** A large module is a facade (`goals.lua`) and parts beside it (`goals_graph.lua`) that fill in the same table. Parts never require their facade. Hooks written from outside (`jobs.on_*`, `util.tower_ok`) are read through the facade when called.
 
-| Concept | Responsibility | Changes the world |
-|---|---|---|
-| `plan` | Calculates research, supplies, and machines from real recipes and technologies. | No: returns advice. |
-| `goal` | Records a persistent goal, its tasks, and its production check. | Yes, subsequently through `cells` and `autopilot`. |
-| Job (`job`) | A physical operation, possibly composite and long-running. | Yes, advancing each tick. |
+## core: shared helpers, reached through `util`
 
-There is only one active job per engineer. Handcrafting also uses the character's crafting queue. Starting another job replaces the previous one; a tool call does not necessarily mean the operation has already finished. Manual jobs finish with events; internal autopilot jobs return to their own scheduler.
-
-## Module inventory
-
-Files sit in folders under `mod/scripts/` and are required as `scripts.<folder>.<name>`: `core/` (util, frame), `crew/` (engineer, roster, memory, marks, corpse, deaths, chart), `job/` (jobs, tasks, triggers), `net/` (bridge, catalog), `tool/` (tools), `ui/` (gui, director, tips), `knowledge/` (plan, reach, sources, imports, world, power), `production/` (goals, cells, fluid_line, lines, belt_line, bus, site, farm, outpost, salvage, base_supply), `auto/` (autopilot, milestones, unlock, pollution, stash, replace), `combat/` (defense, clear, kit, threat, capsule, vehicle, storm, danger), `compat/` (loader, obsidiax). Basenames stay unique.
-
-| File | Role and entry points |
+| File | What it does |
 |---|---|
-| `net/bridge.lua` | Application/mod protocol, pairing, messages, permissions, and options. `handle`, `player_says`, `push_message`, `pair`, `clear`, `set_keep_busy`; the app's models (`storage.models[app]`, protocol 5): `choose_model` (the one owner-only handler for `/ai model [name]` and the window's list, `model_said`), the `models` op, poll's `model_request` until acknowledged, `player_removed`. Models belong to engineers (protocol 8): `choose_model/pick_model/model_said(…, id)` (`/ai model [default|all] …`), `request_model`, the `models` (catalog, `default`) and `model` (an engineer's own) ops, `migrate_models`. Dispatches RCON operations to `tools`. |
-| `net/bridge_app.lua` | Part of bridge: pairing and ownership (`owner_of`, `scoped`, `app_of`, `bind`/`unbind`, `pair`, `pair_code` (the code a `/ai-pair` takes: no-code rule and wrong-code limit), `unpair`/`release`, `player_removed`, `named_surface`), `PROTOCOL`, and the one `ops` table the op files fill. |
-| `net/bridge_models.lua` | Part of bridge: the app's models (`choose_model`, `pick_model`, `model_said`, `migrate_models`, the `models` and `model` ops; sets `gui.models_of`). |
-| `net/bridge_chat.lua` | Part of bridge: what players say and see (`player_says`, `help`, `clear`, `rename`, `tasks_view`/`refresh_tasks`, keep-busy). |
-| `net/bridge_ops.lua` | Part of bridge: the app's ops (`hello`, `pair`, `unpair`, `roster`, `poll`, `say`, `log`, `status`, `tool`, `world`, `tools`, `tips`). |
-| `net/bridge_test_ops.lua` | Part of bridge: the test-only `test_*` ops (loaded at start, each refuses outside a test world). |
-| `net/catalog.lua` | The tool catalog the model sees: names, descriptions, JSON schemas and `job`/`cheat` flags, returned by the `tools` op. |
-| `tool/tools.lua` | Tool handlers; refuses to load unless they match `catalog.lua` one to one. `run(owner,name,args)` checks that the engineer exists, blocks interference with orders, and dispatches the handler. |
-| `tool/tools_common.lua` | Part of tools: the shared `tools` table, `number_arg`, `waiting_output`, `weapons`, `off_world`, `at_place`. |
-| `tool/tools_observe.lua` | Part of tools: `observe` (with `people_near`: the other players and engineers within the radius, from the connected players and the roster), `find`, `marks`, `memory`, `inventory`. |
-| `tool/tools_advice.lua` | Part of tools: advice texts (`how_to_get`, `plant_note`, `import_note`, `lab_note`, `pack_goal_note`, ...); installs the `goals.how_to_get` and `jobs.import_note` hooks. |
-| `tool/tools_recipes.lua` | Part of tools: `recipes`, `items`, `craft`. |
-| `tool/tools_research.lua` | Part of tools: `research`, `plan`. |
-| `tool/tools_goal.lua` | Part of tools: `goal`, `mine_patch`. |
-| `tool/tools_action.lua` | Part of tools: `stop`, `remind_me`, `walk_to`, `follow_me`, `come_to_me`, `mine`, `place`, `pick_up`, `insert`, `take`, `give`, `queue`, `build_ghosts`, `steps`; installs `jobs.get_items` and `jobs.saving_plates`. |
-| `tool/tools_blueprint.lua` | Part of tools: `blueprint` (action list / build: arguments, the position's default (a ping of this request, else where it stands), the answer's shape); the sources, the picking and the placing are `job/blueprint_source.lua` and `job/blueprint_place.lua`. |
-| `tool/tools_combat.lua` | Part of tools: `defense`, `fortify`, `drive` (wraps the drive job's start), `clear`, `recover_corpse`. |
-| `tool/tools_cheat.lua` | Part of tools: `cheat_items`, `run_lua`. |
-| `crew/engineer.lua` | Identity and lifecycle. `storage.engineers[id]`, `rec.id` (monotonic, never recycled, `allocate`) distinct from `rec.owner` (the player index); lookups `rec`, `get`, `require`, `owned`, `ids`, `id_of`, `first_of`, `owner_of`, `may_use`, `talk_target`; `spawn_at` (a new body for the owner's first engineer, else a new record), `spawn`, `respawn` (a new body for a given record); `migrate` (the one-time, idempotent on_configuration_changed migration from 0.2.40's owner-keyed storage); `halt`; private labels, starting equipment, defense, and care. |
-| `crew/engineer_body.lua` | Part of engineer: lookups, spawn/respawn, labels, `halt`, `leave_vehicle`. `safe_respawn_spot`: the spawn if outside every hostile unit's, worm's and nest's reach now (`enemies.reach` + 10), else the force's turret with room, else the nearest ring (30/60/100) outside every reach, else the point with most room; `respawn_dead` doesn't tell a comeback inside a fight. |
-| `crew/engineer_kit.lua` | Part of engineer: the starting kit (`kit`, `give_kit`). |
-| `crew/engineer_reflex.lua` | Part of engineer: `defend`, `vehicle_range`; reads the hooks `shoot_guard`, `use_capsules`, `select_gun`, `engaged` (defense_reaction: the reaction before the first hit) through the engineer facade. |
-| `crew/engineer_care.lua` | Part of engineer: `care` (armor, fish, healing); reads `wear_best` through the facade. |
-| `crew/engineer_migrate.lua` | Part of engineer: `SCHEMA`, `tag_plans`, `migrate` (saves to engineer ids). |
-| `job/jobs.lua` | Facade of the job engine (split into the `job/jobs_*.lua` parts and `job/kind_*.lua` kinds below; the facade table is `jobs_shared.facade`, parts and kinds define their `M.*` fields on it, hooks like `on_placed` are read through it at call time): job state machine: `start`, `start_after` (a job asked for while `defense arm` still fetches goes on once armed, as `clear` does, instead of replacing it), `cancel`, `resume`, `describe`, `tick`, `path_finished`. Resolves mineable sources and generates subjobs to gather, smelt, and deliver materials. Kind `ghosts` (the `build_ghosts` tool): builds the force's entity/tile ghosts around a point by `revive`, getting items through `M.get_items` (set by `tools.lua`: autopilot's `get_items`); `ghost_allowed`, `ghost_item`, `ghost_reserved` (`goals.reservation`, the layout index) are shared with observe; ghosts known to be refused take no items. With `base_supply` on, one acquisition order: held, own buildings (`machines_with`, `own_ready`), the force's production (kind `supply`, `supply_errand`/`supply_done`), then only the rest planned: give/insert's `stock_stage`/`stock_done` before `give_plan`/`insert_plan`, `raw_for`'s `stock` (`stocked`) and `make_steps`' collect steps, `supplied` as own machines making it, `ghost_preflight` counting stock (and waiting for a cold scan); an insert's destination excluded throughout; `drills_ready` orders never re-ask for drills; `wait_for_drills` from a running job ends it pending (`job_done` with `result.pending`); hand-smelting only in own furnaces outside goals' areas. |
-| `job/jobs_shared.lua` | The tables shared by the facade and its parts: the facade table, `kinds` registry, `state.starting_auto`. Requires nothing. |
-| `job/jobs_walking.lua` | Path requests (`M.path_finished`), stuck handling, `approach`, `check_safe`, `walk_radius`. |
-| `job/jobs_find.lua` | `M.resolve`, `M.nearest`, `entity_at`, smelting lookups (`smelting_by_input` cache), `SMELTING`. |
-| `job/jobs_policy.lua` | The hand-mining rule (`HAND_MAX`, `from_patch`, `too_much_by_hand`), `by_build_order`, `home_of`, `fuel_note`, `starter_fuel`, `craft_one`; **who a job addresses**: `person_arg(rec, args, asked)` (the `player` / `engineer` arguments as one key: nil the owner, a player's name, `engineer #<id>`; `asked`: no name or "me" is `asker`, the guest whose message is being answered (`rec.speaker`, set by bridge_chat, cleared by the owner speaking, lapsing after 3 minutes), used by follow_me and come_to_me only), `person(rec, key, giving)` (their character, label and why not; walking to or following any same-force engineer is fine, giving to one needs what giving to its owner needs), `receiver`, `engineer_key`. |
-| `job/jobs_gather.lua` | `start_gathering` / `gathered`: a mine job run inside place/insert/give. |
-| `job/jobs_machines.lua` | Machine probes: `making`, `short_input`, `output_blocked`, `keep_waiting`, `take_out`. |
-| `job/jobs_supply.lua` | `supply_errand`, `supply_done`, `supply_report`, kind `supply`. |
-| `job/jobs_own_stock.lua` | Own stock: `own_sources` (cache), `machines_with`, `own_ready`, `stocked`, `base_ready`, kind `collect`. |
-| `job/build_site.lua` | The one place for every scripted building: `held_stack`, `create` (quality and stored values from the held stack, fast replace), `finish` (item used at its quality, `rec.built`, `jobs.on_placed`, `compat.built`, `triggers.built`), `place` (build check, create, settle, finish); used by kind place, clear's turrets and walls, fortify's drop, the storm's rod. |
-| `job/jobs_place_spot.lua` | Place spots: `clear_nature` (one tick of the character really mining what's in the way, `mining_state`; `next_in_the_way`), `clear_spot`, drill spot checks, drill outlet/furnace notes, `max_drill_reach` (cache), `container_at_drill`, `chest_item`, `snapped` (the tile a building asked for at x, y goes to: the one snap, read by kind place's "already there" check, `unlock` and `jobs_making`). |
-| `job/jobs_ghost_rules.lua` | Ghost rules: `ghost_allowed`, `ghost_item`, `ghost_reserved`, refusals, ghost job limits. |
-| `job/jobs_chests.lua` | Direct supply, chest groups, `allowed_chests`, `stock_stage`/`stock_done`, kind `order_supply`. |
-| `job/jobs_making.lua` | The make-steps planner: `raw_for`, `supplied`, `drill_fed`, `make_steps`, `wait_for_drills`, `start_making`. |
-| `job/kind_walk.lua` | Kinds `walk`, `follow`, `come` (a followed person on another planet is said, with the offer to travel there). `follow` (a player or an engineer, by key): settles 2.5 tiles behind the target (`behind`), asks for a path only when the target is 4 tiles from where it was heading, waits when the target is dead, offline or elsewhere (`follow_waiting` event once after 10 s, gives up after 10 minutes, ends when the engineer is removed), refuses a loop of engineers following each other (`loops`, at start and every tick). |
-| `job/kind_recover.lua` | Kind `recover`: the mod's own trip for one corpse (`quiet`), or the explicit one through all the engineer's own corpses (`deaths.corpses`, never anyone else's), best first, skipping a deadly way unless `force`, or the one at x, y; `M.grab_corpse` takes the nearest own corpse within reach. |
-| `job/kind_mine.lua` | Kind `mine`. |
-| `job/kind_place.lua` | Kind `place`. |
-| `job/kind_pickup.lua` | Kind `pickup`. |
-| `job/kind_insert.lua` | Kind `insert`, `M.refusal_why`, `M.insert_plan`, `M.insert_tick`. |
-| `job/kind_give.lua` | Kind `give`, `M.give_plan`, `M.big_order`, `M.give_tick`. |
-| `job/kind_craft.lua` | Kind `craft`. |
-| `job/kind_take.lua` | Kind `take`. |
-| `job/kind_ghosts.lua` | Kind `ghosts`, `M.ghost_preflight`. `args.only` (a list of ghosts) builds just those, `args.blueprint` names the blueprint they came from (kept in the order that restarts after drills, said in the result). |
-| `job/blueprint_source.lua` | Where blueprints come from, read only: `entries(rec, players)` (held, chests it may use through `jobs.allowed_chests`, `libraries` = the game's shared one plus the library of the one who is asking (`jobs_policy.asking`: a guest's, or the owner's; none when a guest's turn lapsed), returning the `view` that numbers are checked against; books of items and records walked into, each entry numbered `n`), `choose` (a name or `pick`; fails with the candidates, or politely for a planner, a preview record, an empty blueprint), `info` (entities, tiles, size, the bill), `row` (the list's line), `cost_text`. Never writes a record or takes an item. |
-| `job/blueprint_place.lua` | Placing the ghosts like a player pastes (`M.place`: the game's `build_blueprint` with `raise_built`), `predicted` (where each entity lands: the game's snapping, 1-tile grid or the 2-tile one with straight rails, tested; nil for absolute snap, other rails, or a kind of content that missed once: `note_miss`, bounded), `standing` (a building of a kind it holds under one of those spots, else anywhere in the wide area: refuses the paste), `bill` (what is short and what can't be had, `ghost_unobtainable`), `build` (place, then start kind `ghosts` with `only`), and what is in the way when the game places nothing (a forced paste made and undone, fitted to the blueprint's entities to name each that doesn't fit and what stands there, else what the place holds). |
-| `job/kind_steps.lua` | Kind `steps`, `M.STEP_ACTIONS` (derived from `net/catalog.lua`'s list: the tool names; the kind names `walk`, `pickup` map from them). |
-| `knowledge/sources.lua` | Where items come from without a recipe, from prototypes only (sorted, rebuilt identically everywhere): `of`/`hand` (entities that drop an item when mined, and which the character can hand-mine), `spoils_into`, `smelted_by` (one-ingredient recipes), `amount`. `REACH` (256) is the one search radius for planning and mine jobs; `present`/`hand_near` cache presence in `storage.sources_seen` for 30 s. Used by `jobs`, `reach` and `autopilot`. |
-| `knowledge/reach.lua` | What the force can really make where it stands (`makeable`, `fluid_makeable`, `context(force, surface, center, {fluids})`, `present`, `drills`, `surface_ok(proto, surface)` for recipes and machine/drill/pump/plant entities). Hand sources and earlier breakdown stages (`remains_when_mined`, fluid-free ones) near home, makeable drills (fluid ores only with `fluids`, the fluid and a fluid-input drill), seeds grown by a makeable agricultural tower, `spoil_result`, enabled recipes (any category) in a makeable machine that works on the surface, visible recycling recipes; fluids from a tile plus a makeable offshore pump (profile only). Lookup tables built once per load from prototypes only, in sorted order: the stated module-state exception. Tainted falses (depth cut, open cycle) aren't memoized, so answers don't depend on question order. Used by `lines` and `goals` (`surface_ok`). |
-| `auto/autopilot.lua` | The facade over the `autopilot_*` parts below (exports the same keys; hooks stay on it and the parts read them at call time through `part.init(M)`). Autonomous coordinator and starter-base construction. Inspects what has actually been built, maintains fuel, chooses jobs, plans power and mining lines, expands smelting, and services goals. `tick`, `finished`, `reset`, `active`, `describe`, `log`. |
-| `auto/autopilot_core.lua`, `autopilot_steps.lua` | Shared constants, `state(rec)` (`rec.auto`), `note`/`tell` (the build order's log); the build order's step tables (BASE, GROWTH, STEAM, RESEARCH...). |
-| `auto/autopilot_survey.lua` | `survey` (rec.built by role: counts, burners, furnaces, science units), `adopt`, `fuel`, `ore_under`, `key_of`. |
-| `auto/autopilot_actions.lua`, `autopilot_upkeep.lua` | Jobs keep-busy starts (`insert`, `take`, `route`, `mine`, `get_coal`); refuelling and collecting (`maintenance`, `feeder_fuel`, `report_stuck_drills`). |
-| `auto/autopilot_layout.lua`, `autopilot_claims.lua`, `autopilot_footprint.lua`, `autopilot_place.lua` | Where to build (`can_place`, `find_spot`, `offsets`), claims on the ground (`planned_areas`, `claims`, `place_box`, `footprint_clash`), footprints and `clear_way`, `place_all`. |
-| `auto/autopilot_acquire.lua`, `autopilot_sources.lua`, `autopilot_hand.lua`, `autopilot_helpers.lua` | Getting what a step needs (`get_items`, `craft`, `queue`), where items come from, hand smelting and `obtain`, and `H`, the helper table cells/salvage/stash receive. |
-| `auto/autopilot_build.lua`, `autopilot_build_order.lua`, `autopilot_electric.lua`, `autopilot_steam.lua`, `autopilot_coal.lua`, `autopilot_science.lua` | The starter base: drills and repair, the next step and research, electric pairs, the steam plant and its growth, the coal belt and mine, lab and red science. |
-| `auto/autopilot_ore_lines.lua` | Ore lines: belt world and routes, field plans, `smelter_layout`, `ore_lines`. |
-| `auto/autopilot_defend.lua`, `autopilot_decide.lua`, `autopilot_routes.lua` | Turrets, radar and scouting; `decide` (goal work, the held order's refuelling trip); the route taken and the general route (`carry_out`, `general`, `settle`, goal science). |
-| `knowledge/plan.lua` | Informational recipe and technology-progression planner. `run`, `context`, `trigger_text`; shares recipe/machine selection logic with the goal system. |
-| `production/goals.lua` | AND/OR planner, persistent registry, and goal evaluation. `resolve`, `game_graph`, `fixture_graph`, `add`, `add_mall`, `evaluate`, `block`, `finish`, `runnable`, `next_autonomous`, `describe`, `summary`; farms: `farm_plan` (a plant product, or a seed, with no recipe here: farmed when `reach.planting` finds the plant growing here, a seed and a tower at hand or makeable, fuel or a power network, and the inserter and chest obtainable; else NOT_MADE says what farming lacks), `farm_supplies`, `STARTER_RADIUS`; fluids: `refusals` (what the executor refuses), `fuel_at_hand` (fuels held or in a starter chest, counted for fluid recipes' burner machines), `goal.fluid` for the one shape `fluid_line.lua` builds; `how_to_get` is set by `tools.lua`. Facade over `goals_graph` (recipe graph), `goals_fixture` (game_graph, fixture_graph), `goals_index` (ledger, layout index, reservations, part events), `goals_capabilities` (fluid graphs, cell kit, fuel), `goals_farms` (farm, seed, recycle, sorting plans), `goals_create` (add, add_mall), `goals_measure` (rates, evaluate), `goals_lifecycle` (block, runnable, replan), `goals_view` (describe, summary); hooks peers assign (`on_change`, `on_unblocked`, `farm_*`, `outpost_*`) are read through the facade table at call time. |
-| `production/cells.lua` | Goal executor: machine columns, supply, power, research, bus connection, and relocation of previous installations. `decide`, `holding`, `move_to_bus`, `keep_researching`. Receives helpers from `autopilot` as table `h`. A farm goal's `decide` goes to `farm.lua` (with `cells` itself for `keep_out` and power lines); a fluid goal's BUILD to `fluid_line.lua` (`build_fluid`), its upkeep to `keep_fluid` (destroyed parts put back, failures retried after 10 minutes, the owner's removals left alone, the machine and burner inserter fuelled, output carried while the inserter is out). A line goal's BUILD to `build_line` (`lines.lua` direct or `belt_line.lua`); a belt line's fuel chest refilled by `keep_belt` (under 10, filled to 50 or a stack; `goal.belt_problem` while empty); belt lines are never fed by hand nor moved to the bus. Facade over `cells_geometry` (column shapes; `growth.now` is the growth room of the column being searched), `cells_sites` (keep-out, pole lines, bus lane), `cells_search` (`find_column`), `cells_build`, `cells_feed`, `cells_labs`, `cells_upkeep` (`move_to_bus`, `decide`). |
-| `production/farm.lua` | Farm goals (`goal.farm`, planned by `goals.farm_plan`): picks a tower site (the plant's planting tiles or a grid around home; buildable, out of `cells.keep_out`, warm by a heat source or `compat.heats`, with an inserter and chest beside it; scored by free plantable cells minus its own logistics plus `compat.site_bonus`; an electric tower also needs a pole line from the network), places tower, chest, inserter (and poles), takes parts, seeds and fuel from starter chests, keeps the tower fuelled and seeded (held, starter chest, seeds back in its chest, or made), says once "no more <seed>: <how>" (goal_blocked for the owner's goals; the goal keeps running). A farm on a tower already standing (`goal.farm.at`, from `goals.add_farm_at`, the goal tool's x, y) gets its site from `existing_site` (an own-force inserter picking up from it into a container, by pickup/drop position, else a new inserter and chest by `layout`; the stock already there is the baseline), bound to the tower's unit number (`tower_of`; a replaced tower blocks the goal) and says what's automated and what isn't (moving the harvest on). `decide`, `placed` (jobs' `on_placed`: a tower the engineer builds is bound to its goal by unit number and force) and `tower_of` (only the bound tower), `tower_mined` (control.lua's `on_tower_mined_plant`: the harvest of each farm goal's bound tower, from the event's buffer), `evaluate` (set as `goals.evaluate_farm`: built, harvest from `tower_mined`, delivery apart as `chest_max`, seeds left, plants growing; COMPLETE once harvested and delivered). A standing tower whose seed has an enabled recipe from its harvest also gets a seed loop (`F.loop`, `seed_loop`: burner assembler, filtered arms, world-fuel chests and feeders, four rotations; `keep_loop` stocks those chests from the engineer's own fuel drill's chest, building the drill if none (`autopilot`'s `fuel_source`, `fuel_drill`; `describe`'s `seed_loop.fuel`); `goals.loop_tower` lets exactly those parts stand in that tower's area; the wood arm is switched off while 2 seeds are ahead, `cap`, also from `tower_planted`; `release` on pause, cancel, any non-COMPLETE end, a missing tower and engineer removal); it is COMPLETE only once a crafted seed has returned (`describe`'s `seed_loop` stages). A standing-tower farm sited without one gets it later (`add_loop`, from `decide`: every 5 game minutes, and after research via `research_changed`), keeping its harvest arm and chest and going back to ACTIVE. Facade over `farm_layout`, `farm_loop` (seed loop), `farm_site` (`find_site`, `existing_site`), `farm_run` (`decide`, harvest events, `evaluate`, `upkeep`). |
-| `production/fluid_line.lua` | Fluid lines (docs/plans/fluids.md commits 2-3, fluids-complex.md commits 1-2): one fluid pumped from its tiles, surface pipes (underground pairs when the surface has no route), one machine making items, an inserter and chest. Stepped: `begin`, `advance(S, ctx, work)` (stages shore, pumps, sites, plain data in `goal.fluid_search`, derived tables in the weak `RT`), `step(rec, goal, home, avoid, C)` (one goal and owner a tick through `util.turn`, `WORK` 16 units of the tick's `util.take` budget shared with sweeps and verdicts; all map answers in the state: `S.memo`, `S.pc`, `S.claims`), `search` (the same run to its end), `place`; `route(S, T, ok, window, budget, reach, jump)` (Dijkstra over buckets, jump costs), `layout_boxes` (a box per part and pipe run, the ends of pairs; lanes not claimed), `pump_spots`, `connections`, `input_box(machine, fluid, recipe)` (`plan.bind_boxes`), `box_ids`, `ground_reach`, `places(b)`, `built`, `machine`, `warm`, `dir`, `part_key`, `bound` (parts bound by unit number, `F.units`), `part_removed`, `port_state` (live check by `get_fluid_box_pipe_connections` and the pipes' fluid segment ids), `reaches(from, to)` (common fluid segment of their pipes), `claims(F)`, `start_branch`/`slot_block`/`finish_row` (a row of machines: `block.row`, `M.slots`, `M.fluids`, `M.machines`), `find_inputs` (item inputs: chest + inserter per item ingredient, `F.inputs`), `places(b, surface, force, goal, rec)` (each missing part checked alone), `diagnose(rec, goal, full)` (sliced, budgeted sweep of the parts: OWNER_REMOVED, FOREIGN_PART, LANE_BLOCKED, MISSING_PART, WRONG_FLUID, NO_RECIPE, WRONG_MATE, WRONG_PORT, DISCONNECTED, NO_POWER, FROZEN, NO_FUEL, OUTPUT_FULL, FLUID_STARVED after `STARVED_GRACE`). Requires `plan`, not what requires it (`goals`, `cells` use it). Facade over `fluid_line_geometry` (boxes, connections, BFS route, pump spots), `fluid_line_search` (RT, `begin`, shore/pump steps, the offsets lists), `fluid_line_routes` (finds, publishing), `fluid_line_sites` (field scan, sites step, `advance`, `search`), `fluid_line_layout` (options, slot blocks, graph sets), `fluid_line_place` (`step`, `place`, `places`), `fluid_line_verify` (live checks), `fluid_line_outlets` (verdicts, `diagnose`, outlets). |
-| `production/lines.lua` | Self-running smelting lines for a goal whose one recipe smelts a mined resource with burner machines. `size(spec, target)` (pure: drills and furnaces for a rate), `plan(force, surface, center, entry, rate, fuel, inserter)`: up to `DIRECT_MAX` (2) burner pairs a direct line (drill into furnace, inserter into chest; `place`, `places`, `b.direct`); more a belt line (`mode` "belt": drills, furnaces, a belt makeable now picked by lane budget, `fuel_min` from `fuel_use`: drills, furnaces and every burner inserter by the items it moves), or declined with the limit named (more than 16 drills; ore or fuel past one lane; no belt makeable now; fuel past `fuel_budget`, 3/4 of the character's hand-mining rate of the fuel, with no patch of the fuel near home). Past the budget with a fuel patch near home: `fuel_drills` (burner drills covering the whole line's fuel and their own, ×1.25), `fed` "fuel from its own <fuel> drills"; `over_budget` keeps the limit for `belt_line`'s `NO_FUEL_SITE`. One per-drill rate (`size`) for the cutoff and the size. Old records without `mode` stay direct. |
-| `production/belt_line.lua` | Belt lines (docs/plans/belt-lines.md, first slice): one compact row, four orientations (frame.lua), nearest home first, searched over calls (`step(rec, goal, home, avoid, all)`, state in `goal.belt_search`: scan, sort, fuel scan, then 150 cheap candidates and 4 room checks or one feeder search a call; `CORNERS` 800, `TRIES` 50, drills and belt row checked first; then, with no compact row, patch-fitted rows: explicit drill slots touching the ore with 2 game hours of ore under each and nothing built on them, up to `FIT_SKIP` 4 skipped, rows the compact phase rejected left out, the best `FIT_KEEP` 40 ranked by ore amount, shorter belt, distance from home and frame, checked in full (`belt.fitted`); `all` runs the worst case, under 15 ms a call): drills on the resource (four tiles of it, no other) dropping ore on the belt's left lane, a fuel chest and inserter at its head putting fuel on the right lane, an inserter per furnace off the drill tile in front of it (the furnaces end with the drills), an output inserter and chest per furnace; every part buildable and warm (`NO_SITE`, `NO_WARM_SITE`). With fuel drills: no chest; a feeder (`feeder_shapes`/`feeder`: straight or one elbow, at most 20 tiles, sideloading into the fuel lane at the belt's second tile; drills fully on the fuel resource dropping onto it; rows with no fuel within reach of their head skipped; `NO_FUEL_SITE` after 5 rows with room), built first; `autopilot` `M.feeder_fuel` takes the line's own burners' fuel off its backed-up tiles only (`belt_only` take steps), where it would otherwise be mined by hand; feeders stay out of avoided areas. `step` (the block with `belt`, `cells`, `outputs` once found), `places(goal)`, `fuel_chest(rec, goal)`. Requires nothing that requires it. |
-| `production/outpost.lua` | Mining outposts for the `mine_patch` tool (docs/plans/outposts.md commits 2-4): `add(rec, args)` (NO_PATCH at once), `step(rec, goal, avoid, C)` (stepped search: kit, seed, scan, flood, rank, check), `evaluate`, `decide` (build, fuel chests by watermarks), `describe`; `goals.lua` and `cells.lua` hold the hooks. Electric (poles ranked by coverage and wire reach, `cells.pole_line`) or burner (fuel lanes), one row or two shifted rows into one chest; blockers NO_PATCH, NO_POWER_OR_FUEL, NO_ROOM, RATE_LIMIT before building. Facade over `outpost_search` (plan, stages, layout, poles; `origin` is the tile-key origin), `outpost_site` (stepped scan/flood/rank, leaks, `step`), `outpost_run` (`evaluate`, `decide`, removals). |
-| `production/bus.lua` | Generates main-bus pieces and spatial reservations: `geometry`, `base`, `slot`, `power`, `riser`, `labs`, `corridor`, `area`. Does not execute jobs itself. |
-| `core/frame.lua` | Local coordinates for rotated or mirrored layouts: `make`, `vec`, `unvec`, `at`, `dir`, `box`. |
-| `knowledge/power.lua` | Water search and steam geometry: `nearest_water`, `shore_next_to`, `spot`, `plant` (both with `avoid`: fluid lines' blocks), `grown`, `growth_area`, `growth_dir`. |
-| `auto/pollution.lua` | Measures the cloud and its proximity to nests or the known boundary. `status`, `threatened`, `limited`, `scout`, `manage`, `release`, `summary`; pauses and resumes owned drills. |
-| `crew/marks.lua` | Map pings and chart tags. `record` keeps the last 5 `[gps]` links per engineer in `storage.pings[engineer id]` (public `on_console_chat` for every engineer, `/ai` and window messages only for the one addressed), only from its owner or `util.may_talk` players on its force and surface, rechecked on read; `parse` is the one strict parser; `annotate` turns a message's `[gps]` into `(x,y)` and appends the speaker's pings of the last 2 minutes; `list` is the `marks` tool (pings, the force's chart tags within 256 tiles, 10 nearest, and other engineers' pings as from them); `put` places its own: `ping` (a force print of `Name: [gps=…] text`, not a chat event, so nothing records or wakes), `tag`/`untag` (only its own `storage.own_tags`), 4 a minute, text through `names.clean`. `test_chat` (bridge, test worlds) stands in for chat. `release` (an engineer removed: its tags are destroyed, `own_tags`/`mark_ticks` dropped). |
-| `job/tasks.lua` | The task queue: job tool calls run one after another ahead of the build order; finished tasks ride along, failures pause the queue and wake the AI. `queue` tool; owner controls via `act` (cancel, pause, resume, clear, up, down, now). |
-| `ui/tips.lua` | The game's Tips and Tricks for a surface's planet, from the `mod-data` copy `../data-final-fixes.lua` makes: `for_surface` (change-surface or planet-unlocking research trigger, `[planet=X]` tag, simulation planet, or a dependency on one; window order), `get`, `text`, `localised` (the `tips` op's raw-printed texts, 19 parameters per level). Prototype-only cache. |
-| `compat/` | Compat packs (docs/decisions.md): what a supported mod needs that prototypes and the map can't give. `loader.lua` requires a pack only when its mod is in `script.active_mods` (the same on every peer) and forwards the hooks, which do nothing with no pack: `loaded`, `tips(surface)` (merged into the `tips` op by `bridge`), `built(entity)` (from `jobs` place), `removed(unit_number)` (from `jobs` pickup and `control.lua`'s died/mined handlers), `tick` (from `control.lua`'s `on_tick`), `heats(surface, name, position)` and `site_bonus(surface, tower, cells)` (from `farm.lua`'s site choice). Packs register no events. `obsidiax.lua`: six plain English tips (the sixth: tower harvests on frozen ground also give ice), `heats` (our builds within 4 tiles of lava), `site_bonus` (plantable cells on frozen-obsidiax-tile/-foundation), for the obsidiax surface, and Obsidiax 1.0.30's lava heating for our builds (its hidden `obsidiax-heat-pipe` at 800° under a building within 4 tiles of lava, kept hot one entry a tick (recreated when the spot has none), removed with the building; `storage.compat_obsidiax`); with another Obsidiax version the heating is off and tick removes our heaters. |
-| `knowledge/imports.lua` | What a surface can ever give and which other planets give what it can't, from prototypes and map generation only (lookup tables built once per load): `native`, `placed`, `origins`, `fluid_origins`, `others`, `ask_text` ("ask your owner to bring N"), `checker`. Shared by `world.lua` (the profile's imports) and `goals.lua` (NEEDS_IMPORT). |
-| `production/site.lua` | Where a building may go beyond its collision box, from prototypes and the map only (no state): agricultural towers' planting areas (`tower_areas`, `tower_refusal`, `plantable`, `plant_tiles`) and warmth on planets whose machines freeze or run on heat (`needs_heat`, `warm`, `stays_warm` = the one "works here" answer (answers cached per surface and prototype name, one table read where nothing freezes): heat source or compat pack; `place`'s note, `salvage`, the cells/farm/fluid-line layouts and `util.can_build` (= `util.can_place_cold`, the spot check without warmth, plus `util.warm_ok`), all read it; planners that tell "freezes here" from "no room" (belt lines, outposts, fluid lines, farms, the hand machines' fallback spot) use `can_place_cold` and check warmth themselves; `nearest_heat`, `freezing`). Used by `farm`, `cells`, `goals`. |
-| `knowledge/world.lua` | World profile from the loaded game (any mods), around home: static (resources, tile fluids, spoils) and dynamic (nature, makeable machines and materials, fuels, imports, research by doing) facts, as `brief` and `status` text. On request only (`/ai world`, `world` op); goals never read it. `frontier_facts`: the research frontier as data for `milestones.lua`. |
-| `knowledge/world_facts.lua` | Part of world: prototype indexes (`protos`), the static facts of a surface (`static_facts`), `resources`, `fluids_near`, `nature`, `fuels`, the research `frontier`, the size caps. |
-| `knowledge/world_profile.lua` | Part of world: the decision walk over recipes and technologies, `frontier_facts` and `profile`. |
-| `knowledge/world_text.lua` | Part of world: `brief`, `status`, `summary` and `source_summary` (worded and capped). |
-| `knowledge/world_cache.lua` | Part of world: the storage caches (`storage.world_static/world_dynamic/world_rev`), `rev`, `stale`, `forget_surface`, `reset`, `static`, `get`. |
-| `auto/unlock.lua` | The one research-trigger executor (goals' research and keep-busy): mine one mature target, craft only what's left, build at a legal spot; explicit codes for what it can't do. |
-| `auto/milestones.lua` | Keep-busy off Nauvis: `choose(snapshot)`, a pure selector of the next intent (trigger, automate a pack, research, recycle, import, idle) from `world.frontier_facts`, cached per owner/force/surface/home (`next`, `current`). |
-| `production/salvage.lua` | Carries out the `recycle` intent: one recycler fed by hand on a pole and lightning rod near home, parts salvaged by hand, then the craft trigger or a small lab technology; nil, nil when the owner has to be asked. `goal_step` runs a `recycle` goal (goals.lua `add_recycle`, cells' `decide_goal`): the same site plus a chest under the pole, products carried into it; `goals.evaluate` counts the chest, COMPLETE at N (rate x 5 minutes, 1-100), "collected by hand-fed recycling", no measured rate. **Sorting cell** (`R.sort`, `goals.add_sorting`): a goal for copper-plate (or automation-science-pack, `R.sci`) once `electronics` gives the plain `inserter` builds instead two recyclers (scrap chest -> inserter -> recycler 1 -> buffer chest, where a recycler drops what it makes), filtered inserters (the plain inserter has 5 filter slots; chests have none) sorting the buffer (gears; low-density structure straight into recycler 2; the rest to an overflow chest) and recycler 2's buffer (copper plates; the rest to a second overflow), two poles, a rod and up to 2 accumulators; with `sci` an assembler takes the gears from the buffer and the copper from its chest into a pack chest. Scrap is mined and put into the input chest by hand; full overflow chests are emptied by the engineer. RATE_LIMIT before building from `salvage.UPTIME` (measured 6/22/34%). The cell is sited on a scrap patch's edge when a drill can stand there and gets an electric drill dropping into the input chest once the force has one (`scrap_drill`, `drill_site`; `R.drilled`): no hand-carrying then, the cap drops to the energy per scrap of recycler plus drill. |
-| `combat/danger.lua` | Threat assessment of a spot or a straight route (`assess`, `assess_route`, `describe`, `record_death`): nests and worms by prototype attack range plus a margin, roaming enemies, a quiet spawner blocking only within 12 tiles (no flat 40-tile ban), repeated deaths as a warning (never a refusal on its own). Levels safe, risky, deadly. Used by `walk_to`, corpse recovery and `vehicle.lua`. |
-| `crew/corpse.lua` | Goes back for the engineer's corpses by itself (`on_post_entity_died` adds each to the list, `tick` every 30 ticks): the most valuable first, a quiet `recover` job, unless the way is deadly (danger.lua) or a hostile unit (`enemies.hostile`) is within 50 tiles of the corpse or the way; the others wait; one due corpse is checked a pass (hostile units near the route first, then danger), and no inventory is read when none is due. Unsafe ones are told to the owner once (`corpse_unsafe` to the app for the best one, not in a fight); `recover_corpse` is the owner's decision (all of them one by one, or the one at x, y; `force` accepts risky routes, never deadly ones; `forget` only stops the automatic trip until the next death). |
-| `crew/deaths.lua` | The engineer's deaths. The list of its own corpses `rec.corpses` (entity, position, surface, tick, items, gear; `add_corpse` keeps one only when it holds more than a fresh kit or a gun/armor besides the pistol, so empty-handed deaths never push out the corpse with the real gear; `corpses` drops the gone and emptied, takes in an older `rec.corpse`; `ranked`, `find`, `at` (with the surface), `any`, `summary` = observe's `corpses`: where, items, gear, seconds left). A fight that keeps killing it: `record` (a death within WINDOW, 5 minutes, of the last joins the fight; a told fight stays open until WINDOW passes without a death), `folding` (events of the later deaths are held back: job_failed, engineer_died, respawned, engineer_attacked, corpse_unsafe), `tick` (ONE `engineer_died` with `count`/`more` once the fight is quiet 90 s or every 3 minutes). |
-| `combat/defense.lua` | The `defense` and `fortify` tools. `arm` (best gun/ammo/armor held equipped, better ones crafted when makeable, the worn armor's and a nearby vehicle's equipment grid filled class by class: power, batteries, shields, lasers, movement, each first within a share of the cells; everything reported is read back from the inventories and `LuaEquipmentGrid`, `did_not_fit` and a power note say what isn't there), `fortify` (a tolerant `steps` job: gun turrets on a ring within 1.5 tiles of the asked radius round the asked center, never moved, each followed by an `insert` of ammo; a wall arc at radius+3 facing the nearest enemy, a 2-tile gate every 10; `urgent` = arm first, radius 6, no walls), `status`, `artillery` (mode auto/manual sets `artillery_auto_targeting` on every artillery turret/wagon of the force; mode fire creates the `artillery-flare` the remote creates, refused unless a loaded gun reaches the spot at its manual range), the upkeep (`tick`, every 150 ticks, only when the engineer is idle: owned `ammo-turret`s under 10 get topped to 25 from the pack, then its own chests, then hand-crafted magazines; else a `defense_ammo_short` event once per 5 min; not run while keep-busy on Nauvis does its own `defend`), `engineer_hit`/`evade` (the engineer's own reaction to being attacked), `vehicle_hit`/`repair` (impact damage by its vehicle, repair packs), and `note_attack` (control.lua's `on_entity_damaged` and `on_entity_died` of ours by a force that is an enemy of ours: remembers the place, one `base_attacked` event per 30 s with position, attackers within 40 tiles, turrets and whether it is armed). Owned = `rec.built`, except artillery (the force's). Results always say turrets and ammo are placed and loaded by hand. |
-| `combat/defense_shared.lua` | The table `combat/defense.lua` returns; its parts add their functions to it (so `M.x` calls and hook fields like `defense.kit` stay on the one table). |
-| `combat/arms.lua` | The one owner of combat choices: ammo categories of guns/turrets/vehicle guns (2.x `ammo_categories`), the ammo list and item lists (cached per load), `pick` (ammo by `threat.value_vs`/hit damage against the enemies given, the blast guard `own_near`/`blast_hit`/`unload_unsafe`, keep-what-is-loaded 15% hysteresis), `supply` (held, craftable, researched), `craftable`/`makeable`, `in_chests`, `launcher`, `gun_rank`, the turret blast room (`engage_distance`, `neighbours`, `blast_room`, `too_wide`, `turret_room`, `turret_unsafe_ammo`: a turret's ammo must fit its dead zone less its neighbours), and the turret/wall to place (`item_for`, the gapless `turret_set`, `powered`, `needs_power`, `electric_turret_items`), and `slot_unloaded` (a gun with nothing loaded though the pack holds its ammo). Used by defense, kit, vehicle, clear. |
-| `combat/defense_ammo.lua` | Part of `defense`: the upkeep constants, `ammo_for`, owned buildings, hand-crafting, ammo inventories (the choices are `arms`'s; its names for prototype knowledge are aliased here). The shared module table is `defense_shared`. |
-| `combat/defense_equipment.lua` | Part of `defense`: equipment grids (power model, layout planner, `plan_grid`, `grid_fill` - a fitted roboport stays, `fleet` counts the robots in its network -, `roboport_worth` (the one figure for ranking roboports, the kit's too), `refuel`, `equipment`). |
-| `combat/defense_arm.lua` | Part of `defense`: `arm`, `arm_target`, `wear_best` (ammo through `arms.pick`). |
-| `combat/defense_attack.lua` | Part of `defense`: `note_attack` (the base_attacked event) and `real_attack`. |
-| `combat/defense_reaction.lua` | Part of `defense`: the engineer under attack: `hostile_near`, stance, `kite` (`kite_vector` as an angle, `probe`/`choose` for the eight directions and the two-direction dither), `engaged` (begins the evade reaction when `engineer.defend` finds a target, before any hit), dropping turrets, `jobs.kinds.evade` (a hostile snapshot every 10 ticks, decisions every 5, arithmetic only in between). |
-| `combat/defense_fire_guard.lua` | Part of `defense`: `engineer.shoot_guard`, `reaches_from`. |
-| `combat/defense_vehicle.lua` | Part of `defense`: `ride_hit`, `vehicle_hit`, repair job (`jobs.kinds.repair`), `fill_vehicle`, target filters, `jobs.on_fall_back`, `attack_state`. |
-| `combat/defense_fortify.lua` | Part of `defense`: `fortify` (the shape's spots, the turret set `arms.turret_set`, ammo by `arms` with the blast room, take steps from the kit chests, the closed wall), `jobs.defense_result`, `jobs.on_defense_finished`. |
-| `combat/defense_layout.lua` | Part of `defense`: the shapes of a fortification (ring, square, line): `choose` (by the enemy direction, the ground and the base), the turret points and the wall tiles of each. |
-| `combat/vehicle.lua` (also) | `find_vehicle` (near, remembered, or anywhere on the surface), `by_remote` (whether a drive goes by remote: asked for, else when the vehicle is flagged, free and more than 8 tiles off), the `drive` job's `call` stage (a far vehicle brought to the engineer before the arm's ride), `defense.arm_vehicle`/`vehicle_fuel`/`ride_vehicle` for arm (a vehicle farther than 20 tiles that can be sent is brought), the `ride` step kind (arm's trip to far chests with the vehicle). |
-| `combat/defense_vehicle.lua` (also) | `jobs.insert_equipment` (equipment inserted into a vehicle with a grid goes into the grid; `why_unfitted`). |
-| `combat/defense_upkeep.lua` | Part of `defense`: ammo upkeep (`tick`, `reload_ammo`; turrets with ammo that doesn't fit their room are unloaded; `fight_topup` loads the nearly dry turrets in reach during a fight; the engineer's guns are topped up while enemies are near). |
-| `combat/defense_artillery.lua` | Part of `defense`: artillery reach (`ranges`, `proto_ranges`: research included), shells (`shells_needed` from the targets' health and resistances against the shell, `top_up`, `holdings`, `take_steps`), flares, `artillery`. From the tool (`from_tool`), with no gun in reach, `plan_emplacement` takes a turret and shells from the pack/chests in one trip, picks a spot (`emplacement`: first by the base, `at_base`, whenever it reaches the target from there with the margin and is safe; else inside the manual range with a margin, far from the enemies, base side, clear of worms and nests by `danger.assess`), places it; the finish of that `arty` job (`defense_fortify`) starts `M.start_volley`, job kind `volley` (flares at the nests left, guns topped up from the pack, until they are down, the shells end or 3 minutes); guns reaching with fewer shells than the fire needs are topped up first (`load_artillery`). `clear`'s artillery stage calls `artillery` without `from_tool`: it only fires. `jobs.range_note`: what `place` says of a placed artillery turret. |
-| `combat/defense_status.lua` | Part of `defense`: `status`, `arm_up`, `run`, `fortify_tool`, `jobs.kinds.equip`. |
-| `combat/capsule.lua` | Thrown capsules in a fight (grenades, poison, slowdown, combat robots), all read from prototypes (`threat.capsule`): `choose(rec, units, resist)` picks by what the capsule does where it lands and to whom (areas' `force` and `entity_flags`), `throw` makes the projectile by script and uses the item up (a character has no cursor), `tick` (a slowdown in flight is remembered so a second isn't thrown before the first lands). Used by `defense`, `kit`, `clear`. |
-| `combat/kit.lua` | The standing reaction kit (CLAUDE.md, Defense): `targets` (small, scaled by researched share), `select` (the gun in hand by the nearest enemy's distance; `engineer.select_gun`), `summary`/`line` (status and observe), `tick` (idle passes of 300 ticks: `defense.arm` from spare materials, role guns and ammo, restock from own chests, one craft from spare materials), `slot_roles`. Registers itself as `defense.kit`. |
-| `combat/kit_shared.lua` | The table `combat/kit.lua` returns; its parts add their functions to it (so `M.x` calls and hook fields like `defense.kit` stay on the one table). |
-| `combat/kit_roles.lua` | Part of `kit`: gun roles (`gun_info` through `arms.pick`), `select` (`engineer.select_gun`), `engage`, `fill_ammo` (ammo into the slots, the last step of `fill_guns` and the fight's top-up), `fill_guns` (the same `arms.pick` as arm), `robot_score`/`roboport_score`/`robot_limit` (construction robots and roboports by what they do). |
-| `combat/kit_stock.lua` | Part of `kit`: targets, kit chests (`kit_chests`, `chests_near`), stow/`give_back`/swap (the chests chosen by `memory.store_plan`, never a rule of its own), `fetch_plan` (visits by `memory.take_order`), `surplus` (what the loadout doesn't keep, weaker magazines too), `fetch_plan` (the best robots by score, as many as the roboports keep), `summary`, `tick`; `chased`, `hoard` and the idle give-back (kit chest, one trip by `stow`). |
-| `combat/kit_fetch.lua` | Part of `kit`: `chests_near` (kit chests, then `jobs.allowed_chests`), `kit_chests`, `fetch_plan` (what arm takes from the chests; the chests visited by `memory.take_order`). |
-| `combat/storm.lua` | Lightning (CLAUDE.md, Defense): `stormy`/`night`/`covered`, `rod_items`, `put_rod`, the `shelter` job (ends like `evade`: its set-aside job resumes), `struck` (control.lua's damage handler), `tick` (from the defense upkeep timer). |
-| `combat/threat.lua` | What things do and resist, from prototypes only (the one valuation behind every combat choice: `shot_stats`/`value_vs`, damage per type after resistances, shots a second, range, area, the force's research bonuses; beams, death clouds/explosions, fire and sticker damage over time, min range and arc are read): `ammo(name)` (damage by type, area radius), `attack(proto)`, `resistances`, `after` (Factorio's decrease-then-percent), `effective`, `enemies(surface, force, center, radius)`, `incoming`, `armor_saves`, `blast` (the radius of damaging areas that reach own force; scatter-only areas don't count), `ammo().line` (fired in a direction: hits what is in the way), `heal`/`heal_items`, `thrown`, `collides(a, b)` (two entity prototypes share a collision layer). Used by defense.lua and vehicle.lua. |
-| `combat/clear.lua` | The `clear` tool (job kind `clear`, added to `jobs.kinds`): enemy spawners and worms round a point, near the base or reached by pollution, grouped; per group artillery flares (`defense.artillery`, its friendly-fire guard), else turret creep (loaded turrets just inside range, picked up, moved on), else a spidertron, a car or tank, or on foot (one nest, smallest worms), a siege (`siege_plan`: a fortified position outside every reach, front turrets and walls, support turrets with `defense.set_target_filter`, the engineer sniping with the longest effective-range gun, worms then nests, the position moving up; chosen over the assault when the assault stands in a worm's reach, and its estimate is reported) or, last, an atomic rocket (`atomic_plan`: fire from the launcher's reach, run the tick it fires, only with the escape math passing), only when an estimate from prototype health, damage and resistances says it can be won. Sets `defense.nests` for `defense` status. It arms first (an `arm` job that carries it as `then_job`); it goes to a spot out of every reach, checks the walked path against nests, dashes in to place, kites while waiting (`dodge`), and guards itself after shelling. While it runs, `engineer_hit`/`note_attack` don't take the job over. |
-| `combat/clear_shared.lua` | The table `combat/clear.lua` returns; its parts add their functions to it (so `M.x` calls and hook fields like `defense.kit` stay on the one table). |
-| `combat/clear_scan.lua` | Part of `clear`: groups, forces, the summary (`defense.nests`). |
-| `combat/clear_edge.lua` | Part of `clear`: how a vehicle works a group from the outside in: `standoff`, `post` (the spot on the outer side of the group for a spidertron), `zones` (what a car or tank steers clear of), `worst_edge` (the worms that reach the worst edge position, for the estimate). |
-| `combat/clear_estimate.lua` | Part of `clear`: fight and turret estimates, the turret/vehicle/foot/siege/atomic plans, route threat. |
-| `combat/clear_walk.lua` | Part of `clear`: finishing, walking under threat (`detour_via`), placing and moving turrets, the `stages` table. |
-| `combat/clear_stages.lua` | Part of `clear`: stages pick to fight. |
-| `combat/clear_siege.lua` | Part of `clear`: the siege and atomic stages. |
-| `combat/clear_job.lua` | Part of `clear`: drive/combat/leave/hunt stages, `jobs.kinds.clear`, `sizer` (`defense.job_sizer`), `tool`. |
-| `combat/vehicle.lua` | The `drive` tool (job kind `drive`, added to `jobs.kinds`): walks to a car/tank/spidertron of the force within 80 tiles, fuels it and loads its ammo from the pack, `set_driver`, then a car is steered each tick by `riding_state` along a path for its own collision box (`request_path`, stuck: reverse and ask again), a spidertron by `autopilot_destination`; `orbit` (also `defense.combat_drive`) keeps a vehicle moving while fighting: circling at gun range round obstacles and acid, or off and away (used by clear.lua and the evade reaction); gets out on arrival unless `leave` is false; `leave` alone gets out now. Any other job gets the engineer out first (`jobs.start`). Parts: `vehicle_route.lua`, `vehicle_remote.lua`. |
-| `combat/vehicle_route.lua` | Part of `vehicle`: a car or tank along a path (`follow`: path for its own padded box, `riding_state` steering that only goes as fast as its turning circle allows, braking near own things, stuck/reverse/repath, `brake`, `stopped`, `ARRIVE`). One code for the seat and for a vehicle sent by remote. |
-| `combat/vehicle_remote.lua` | Part of `vehicle`: a vehicle nobody sits in sent to a point (`refusal`: not ours, another surface, someone in it, no `allow_remote_driving` (`util.remote_driving`), no fuel; `start`: the spidertron remote's technology, enemies' reach on the way by `danger.assess_route`; `tick`: spidertron by `autopilot_destination`, car or tank by `vehicle_route.follow`, fails on fuel out, someone getting in, enemies ahead, stuck; `release`: stops it when the job ends however it ends). Engine facts (`CASE=remote-engine`): an empty car moves by `riding_state` and keeps it; `shooting_state` of a vehicle is a character's only, so nothing is attacked by remote. |
-| `crew/chart.lua` | Charts the map round each engineer like a player's character does (a character with no player charts nothing; only radars do): `tick` (every 30 ticks from `control.lua`) asks for the square of 64 tiles round it when it has moved 32 tiles since the last chart or every 10 s standing still; map setting `ai-engineer-chart-around-engineers` (default on), `on`. |
-| `production/base_supply.lua` | Using the base (docs/plans/use-the-base.md), behind the map setting `ai-engineer-use-force-production` (`on`; `drop` when switched off). The engineer's force's production within 64 tiles: furnace/assembler outputs, plain chests fed by an inserter from a same-force machine or belt (vetoed by any inserter picking up from them, a loader beside them, another kind of feeder; all chests fail closed when an inserter's reach can't be read from prototypes or is past 6, `reach`), terminal belt tiles unloaded into such a chest; never goals' areas, farms' harvest chests or belt lines' fuel chests (any owner; a belt tile with its chest), `reservations` (memoized per tick, with a stamp)/`reserved`. Incremental discovery from `tick`: 8-tile cells counted then listed, at most 8 cells and 12 units a tick (counts, listing, entities, inserter queries and reads, stock snapshots), cells in `storage.base_supply` with positions, inventories and stock snapshots (rescanned after 60 ticks, served up to 600; `request`, `forget`, `touch`, `prune`). Per-engineer views (`around`, `ready`, `build_views`: entries in range indexed by item, made across ticks, kept while the engineer stays, remade in the background). `find` (one pass over the item's holders by snapshot, the choice read live; nearest covering past floors, else fullest; belts last; ties by unit number), `available`, `surplus` (tool calls only), `withdraw` (full recheck, floors 5/1/1, receipt, snapshot updated), `classify`, `sources` (tests). Used by `jobs` (the acquisition order: own tier, errands, `stocked`), `autopilot` (`M.base`, `M.from_base`) and `tools`. |
-| `auto/stash.lua` | Surplus storage when space runs out. `chests` and `decide`; creates chests near home and outside reserved areas. |
-| `crew/ship.lua` | Space travel of an engineer (docs/plans/travel.md): the force's platforms (`platforms`, `list`, `find` by name, `remembered`, `where`), `planet`, the nearest ready rocket silo (`silo`, with what the others lack), `warnings` (said before leaving, never a refusal), `rec.travel` (`update`: pod / aboard in the hub / outside / landed), `leave_hub` (by script, one tick: a pod made on a free hatch, a hop to another surface and back, `set_passenger`; the character has no `land_on_planet`) and `enter_hub`, `switch_surface` (`rec.auto`, the build-order state with its home and plans, kept per surface in `rec.auto_by_surface`, `rec.auto_at`), `send`/`restore` (`fly`: a temporary schedule stop on the remembered ship, found again by what it is when put back, also after a cancelled trip or an edit of the schedule; `rec.travel.token`, `rec.recall_token`), `sweep` (every 120 ticks: finishes a trip nobody runs, puts a schedule back, notices a platform deleted with it aboard, follows any other surface change), `lost` (a death by the ship: truthful `engineer_died`, comes back where it left). |
-| `job/kind_travel.lua` | Job kind `travel` (tool `travel`, `to` a planet or a ship, `fly`, `force`): empties the pack, ammo slots and trash into its chests (`memory.store_plan`; no room: says what stays, never drops, never boards), walks to a ready silo, launches to the ship's hub (`station`), waits in the hub while the ship flies (a temporary schedule stop only with `fly`, only the remembered ship, put back), checks the landing for danger (landing pad of the force, else the planet's spawn; deadly never, risky only with `force`), leaves by `ship.leave_hub`. Aboard, tools that work the ground say where it is (`tools.lua` `ABOARD_OK`); autopilot, goals, the queue, corpse trips, chart and the defense upkeep wait (`where.aboard`). |
-| `crew/memory_text.lua` | Part of memory: `render`, the [Memory] index the model reads every turn (owner's orders first, then each guest's "by Bob: ..." while they may still talk to it; chests, vehicles, places and the ship here, what is on another planet apart; capped at 1,000 characters). |
-| `crew/memory.lua` | The engineer's memory (`rec.memory`), chests, vehicles and places grouped "here" first and "on another planet or platform" apart, and the ship it travels on (`set_ship`, `ship`; every entry keeps `by` (and `by_index`: `followed` hides a guest's order while they may not talk to it, `guest_orders` is what the cheats check, `refresh_all` after assign/unassign and the access settings; guests hold at most 3 orders) (the guest's name; nothing for the owner's) and `told(rec, by, text)` is the one line to the owner when a guest sets or forgets something or sends it on a trip; `ship_text` set by `crew/ship.lua`): chests by role (`chest(rec, role)`/`chests`, `role_of`, `designate`; used first by stash, get_items and jobs' own sources; a kit chest is never a supply), vehicles (`set_vehicle`, `drove`, `vehicle`), places (`set_place`, `resolve_place`, linked to the goal or ore there), orders and notes, `forget`, `get`, `list`; `text` is the index poll sends the app; `prune`/`destroyed` (on_object_destroyed) drop what's gone, `check`/`tick` follow or flag places. **Several chests per role** (kit, ammo, build, storage): `designate(rec, chest, role, {name, instead})` adds beside the others (`instead` forgets that role's others), `forget(rec, id, name, pos)` by id, name, position or a role held once, `count`; and the one place that chooses a chest for an item: `store_plan(rec, tiers, items)` (within a tier the chest that already holds the item and has room, else the nearest with room, a full one passing on; what none takes is returned), `take_order(rec, chests, want)` (fewest stops), `full_said` (every chest full, said once until something fits), `migrate` (old saves' cached text). Callers: `kit_stock` (stow, give_back, swap), `defense_status` (returns after arming), `fetch_plan`. |
-| `auto/replace.lua` | An order with `replace`: once free, gets (autopilot's `get_items`), places and fills a new vehicle for the destroyed one; `placed` (jobs' `on_placed`) binds it. |
-| `job/triggers.lua` | Credits crafting by the playerless character toward technologies unlocked by crafting. `update` compares the queue; `reset` prevents cancellations from counting as production. |
-| `ui/gui.lua` | Private owner panel, conversation, notes, input, status, autopilot switch, and size. `open`, `refresh`, `toggle`, `log`, `note`, `status`, `take_input`, `tick`, `clear`; the owner layout's model list (`aie_model`, by name from its tags; pending shown beside it; never in guests' windows): `show_models`, `model_choice`, `models_of` (set by bridge). |
-| `ui/gui_state.lua` | Part of gui: constants, per-player flags and sizes, guest lookups, fit to the screen. |
-| `ui/gui_models.lua` | Part of gui: the owner's provider/model drop-downs; reads `models_of` through the gui facade. |
-| `ui/gui_window.lua` | Part of gui: the window (`open`, `build`, `rebuild`, sizing, log lines, `viewers`); reads `picker_source` through the facade. |
-| `ui/gui_chat.lua` | Part of gui: conversation lines, scroll/hover, status light, `tick`, `clear`, `status`, `take_input`. |
-| `ui/gui_tasks.lua` | Part of gui: the tasks panel (`toggle_view`, `showing_tasks`, `show_tasks`). |
-| `crew/roster.lua` | An owner's engineers (step 5): the one set of handlers behind `/ai list|select|create|remove|assign|unassign` and the window's picker (`command`, `gui_action`, bound to the displayed engineer); `cap` (setting `ai-engineer-max-per-player`), `accessible`, `selected`, `picker`, `create`, `remove_engineer` (its map tags come off via `marks.release`; job stopped, craft ingredients and carried stacks handed back by native stack transfer or spilled and verified, records, cameras, layout index and revisions released), `assign`/`unassign` (grants by engineer and player), `player_removed`. Access is `util.may_use` (owner, blacklist, assignment, settings). Replies are locale keys `[ai-engineer-roster]`. |
-| `ui/director.lua` | Tracking camera and timelapse captures, of the selected engineer (`film_engineer`). `cam_command`, `timelapse_command`, `tick`, `player_left`, `engineer_removed` (a removed engineer's viewers are let go). Independent of the planner. |
-| `core/enemies.lua` | Enemy kinds and the ONE hostility rule: `hostile(force, entity)` / `hostile_force` (at war either way, so a force our side holds fire against that still attacks counts, or it attacked something of OURS: `note_aggressor`, from `defense.real_attack`, in `storage.aggressors[our force][its force]`: what a force did to another says nothing here), `forces(force)` (the sorted names of the hostile forces: the `force` filter of a search, so no entity is tested one by one), `near` (same signature as ever), `near_route` (hostile roaming units within a margin of a straight route, searched in short segments; count and the first found), `reach` (a unit's vision, a worm's range, NEST_CLEARANCE, plus a margin; danger.lua calls it, a spawner stays at 40), `enemy_bases(surface, position, radius, force)`, `base_near`. Read by observe, threat, clear, defense, danger, the respawn spot, jobs (stuck, mine), pollution, replace and the corpse trip. The engine's `find_nearest_enemy` sees no one under a one-way cease-fire (tested), `find_enemy_units` does. |
-| `core/access.lua` | Who may use an engineer (`may_talk`, `may_use`), who is asking (`asking`: owner / guest / lapsed, from `rec.speaker`; `asker_name`), app ownership, `find_player`; and who a name means: `find_engineer(rec, text)` (a same-force engineer by id or name, nil and the list when several), `people_text(rec)` (the players and engineers a failed name could have meant). Re-exported by `util`. |
-| `core/proto.lua` | Prototype reads: recipe categories, status names, drill targets and `energy_kind` (burner / electric / heat / fluid / void from the prototype; labs and warmth read it, never a name). Re-exported by `util`. |
-| `core/util.lua` | Distances, rounded positions, directions, inventories, recipe-category compatibility, nest safety, placement, drill output targets, `remote_driving` (a vehicle prototype's `allow_remote_driving`, from `core/proto.lua` and the mod-data `ai-engineer-remote` that `data-final-fixes.lua` publishes), name suggestions, errors, and events. |
+| `core/util.lua` | The facade: re-exports everything below |
+| `core/access.lua` | Who may talk to, use or select an engineer; who is asking now; which app is whose |
+| `core/budget.lua` | The tick's planning budget and the turns that share it between engineers |
+| `core/containers.lua` | Which chests give stock and take it back |
+| `core/copy.lua` | Table copies |
+| `core/enemies.lua` | Enemy kinds, and where their bases are |
+| `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
+| `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
+| `core/geometry.lua` | Positions, directions, boxes, and whether something can be built there |
+| `core/inventory.lua` | Inventory contents; moves that keep each item's state |
+| `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
+| `core/layout.lua` | Which way an inserter faces; which item places which entity |
+| `core/names.lua` | Natural item names, and guesses for wrong ones |
+| `core/proto.lua` | Recipe categories, machine status names, drill targets |
+| `core/sorted.lua` | Tables in a fixed order |
+| `core/where.lua` | Where an engineer is based, and who owns it |
 
-### Entry point, persistence, and clock
+## crew: the engineers
 
-`control.lua` initializes `storage` both when creating a game and when changing configuration. Its main tables are:
-
-| State | Contents |
+| File | What it does |
 |---|---|
-| `apps`, `pairing` | Application → owner index; code → application and creation tick. |
-| `engineers[id]` | Record `rec`: id, owner (player index), number (display #), entity, name, job, crafting, owned buildings, automatic state, reminder, and pending orders, among others. |
-| `events`, `seq` | Event queue with a global sequence; each event is addressed to an engineer (`engineer`, its `owner` kept for the app that reads it), with type, data, and tick. |
-| `path_requests` | Mapping of asynchronous path requests. |
-| `keep_busy`, `ai_turn` (by engineer id), `options` (by owner) | Autonomous activation, the application's latest turn signal, and the app's `cheats` option. |
-| `goals[id]` | Goal registry with a counter and stable identifiers. Created on demand. |
-| `chat_log`, `status` (by engineer id) | Interface conversation and status. |
-| `schema`, `next_engineer` | Storage layout version (2: engineers by id) and the next engineer id. |
-| `cams`, `timelapses`, `session` | Recording and camera; game-session identifier used by the application. |
+| `crew/engineer.lua` | Facade: the engineer is a character entity owned by a player |
+| `crew/engineer_body.lua` | Identity, spawn, respawn, labels, leaving a vehicle |
+| `crew/engineer_care.lua` | Light armor, fish, healing |
+| `crew/engineer_kit.lua` | The starting kit, by planet |
+| `crew/engineer_migrate.lua` | Old saves moved to engineers with ids |
+| `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
+| `crew/roster.lua` | Creating, removing, naming and assigning engineers; the one each viewer has selected |
+| `crew/memory.lua` | What it remembers: chests by role, vehicles, places, its ship, orders, notes |
+| `crew/memory_text.lua` | The `[Memory]` index the model reads every turn |
+| `crew/marks.lua` | Map pings and tags it can see, and its own |
+| `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |
+| `crew/corpse.lua` | Going back for them when the way is safe |
+| `crew/chart.lua` | Reveals the map around it, as a player does |
+| `crew/ship.lua` | Space travel: platforms, silo, state per planet, a ship lost with it aboard |
 
-Production layouts, reservations, retries, and progress are retained in the engineer's state, especially `rec.auto`; owned entities are tracked in `rec.built`. Progress is not reconstructed by assuming a job succeeded: the world is inspected again.
+## job: what it does with its hands
 
-* Every tick: `jobs.tick`, `gui.tick`, `director.tick`, `compat.tick`, `base_supply.tick`.
-* Every 30 ticks: `chart.tick`, `corpse.tick`, `tasks.tick`, then `autopilot.tick` (half a second at 60 ticks/s).
-* Every 90 ticks: `memory.tick`, `replace.tick`. Every `defense.UPKEEP_TICKS`: the defense upkeep (`kit`, `storm`, ammo).
-* Every 120 ticks: respawn check for dead engineers whose owner is connected, in any controller (editor, god, spectator, remote).
-* Path completion arrives through `on_script_path_request_finished`.
-* Deaths record attacks, emit notifications, and retain the surface of death. Completed research and the owner's death also generate events.
-
-## RCON interface and player actions
-
-The application sends `/aie <json>` (protocol 8, [docs/protocol-8.md](../../docs/protocol-8.md)). The command rejects calls with `player_index`; it parses JSON and responds through `rcon.print` with JSON. `bridge.handle` protects dispatch with `pcall`: response `{ok=true,...}` or `{ok=false,error=...}`. Domain errors are raised with `util.fail`. `bridge.admit` runs first for every op except `hello`, `pair` and `test_*`: protocol, pairing generation and, for engineer-scope ops, an engineer of the app's owner (`Protocol mismatch` / `Stale pairing` / `Not your engineer`).
-
-| Operation `op` | Arguments besides `app` | Result / effect |
-|---|---|---|
-| `hello` | None. | `protocol`, mod version, session, tick, pairing (and its generation), owner, `cheats_allowed`. |
-| `pair` | `code`: six digits. | Registers a pairing request (replacing the app's earlier one); the player confirms with `/ai-pair <code>`. Expires after ten minutes of game time. |
-| `unpair` | App scope. | Releases only this app's pairing (0.2.79, no protocol bump). The owner's engineers stay. |
-| `roster` | App scope. | The owner's engineers (`id`, `number`, `name`, per-engineer model fields), `revision`, `default_model`, `default_request`, `models_known`, session and tick. |
-| `poll` | Engineer scope: `engineer`, `after`, `thinking`, `cheats`, `build_after`. | That engineer's events after `after` (at most 100 kept, `overflow`), crafting and autopilot state, `unavailable_tools`, the `[Memory]` text (`memory.text`), `world_rev`; log lines after `build_after`. Updates permissions from the supplied booleans: these are not cumulative options. |
-| `tool` | `name`, `args`. | Executes a tool; wraps its return value in `result`. Requires pairing. |
-| `tools` | None. | The tool catalog (`catalog.list`: schemas with `job`/`cheat` flags). |
-| `world`, `tips` | Engineer scope. | The world profile (`world.lua`: `brief`, `status`, `static`) and the planet's Tips and Tricks (`tips.lua`). |
-| `models`, `model` | App scope / engineer scope. | The app's model catalog and default; an engineer's own model (`active`, `pending`, `ack`, `error`). |
-| `say` | `text`, `progress`. | Engineer message in the panel; responses not marked as progress also go to chat. |
-| `log` | `text`. | Terminal note in the interface. |
-| `status` | `text`. | Updates the status displayed by the panel. |
-| `test_spawn` | Optional `position`. | Creates an engineer with owner `0`, without a player. Only on a server that no player has ever joined. |
-| `test_message` | `text`. | Simulates a message from owner `0`; requires test pairing and no players. Other `test_*` ops (`test_engineer`, `test_pair`, `test_chat`, `test_model`, `test_player`, `test_say`, `test_gui`, `test_view`, `test_built`, `test_player_removed`) exist only in a test world. |
-| `test_keep_busy` | `on`. | Changes test autonomous mode with the same restrictions. |
-| `test_plan` | `fixture`, `item`, `rate` (default 60), `recipe`, `supplied`. | Resolves a synthetic recipe/technology graph (typed fluid ingredients, tiles, pumps, machines' fluid boxes); only without players. Builds nothing; `refused` lists what the executor would refuse. |
-
-Pairing maintains a single application per owner and creates the engineer if missing. Messages and events share a sequence; `poll` filters by owner. Players the map settings allow (`util.may_talk`) can direct messages to the nearest engineer on the same surface, be given items and receive its replies. It does not make them owners.
-
-Local actions:
-
-* `/ai <message>` goes through `bridge.player_says` (the message is echoed in the game chat as "you → engineer: text" to those who see its replies; the reply comes in the game chat); `/ai` alone only says how to talk and where the window is (the shortcut-bar button or Ctrl+Shift+E, `bridge.toggle_window`). Messages are limited to 2000 characters. `/ai supply [gps=x,y,surface]` directs one pickup from a plain chest for the current give/insert/gathering job (owner only).
-* `/ai-pair <code>` confirms pairing (no code: only an admin alone in the game, one app waiting). `/ai-unpair [player]` lets a pairing go.
-* `stop` and recognized variants for stopping following are processed locally; `stop` also pauses goals. Do not confuse this flow with the `stop` tool, which cancels a job/order but does not cancel all goals.
-* `clear` starts a new conversation and stops the engineer; it does not reset the game or delete the factory.
-* The autopilot checkbox updates `keep_busy` and reinitializes the relevant parts of the planner.
-* `/ai-cam [zoom]` toggles tracking or adjusts zoom. Parks the player's body in a protected state and uses spectator mode; restores the body on exit.
-* `/ai-timelapse [follow|wide|both] [seconds] [wide-view zoom]` starts captures; with no arguments while recording, or with `stop`, stops them. Defaults: 3 s, 1920×1080, JPEG quality 90; tracking centered on the engineer and a fixed wide view where the owner started. Does not require enabling the camera.
-
-## Complete tool catalog
-
-Item, recipe, and technology names are Factorio's internal identifiers, not their translations. In this table, “optional” does not imply that the Lua handler performs exhaustive validation: the application also validates types against its schemas. Coordinates refer to the engineer's surface. Build direction: `0` north, `1` east, `2` south, `3` west.
-
-### Queries and immediate actions
-
-| Tool | Arguments | Effects, return value, and limits |
-|---|---|---|
-| `observe` | Optional `radius` (24). | State, inventory, weapons, job, queue, goals, and automatic progress; resources, nature, buildings, threats, water, and pollution. Radius restricted to 8–64; up to 30 detailed buildings. Also summarizes building types and available products within 256 tiles, with up to five positions per available product. |
-| `find` | `name`; optional `limit` (3). | Searches for resources, entities, or sources of an item; accepts mining aliases. Up to 10 results **per entity type**, radius 512 over explored/generated terrain. `name="water"` searches tiles and returns shoreline and possible power positions/directions. |
-| `recipes` | `item`. | Up to five recipes producing the item: ingredients, time, amount, unlock, handcrafting, and number craftable now. |
-| `items` | Optional `group` or `search`. | Without arguments lists groups; by group lists subgroups/items; searches words and aliases across name, type, and groups. Maximum 150 items; `group` takes precedence over `search`. Omits hidden items and blueprint parameters. |
-| `inventory` | None. | Inventory, free/total slots, weapons, and crafting queue size. |
-| `craft` | `recipe`; optional `count` (1). | Queues up to the craftable amount; does not smelt or allow non-handcrafting categories. Checks research, warns about missing ingredients and products already available in machines. `count` counts recipe executions, not necessarily final items. |
-| `research` | Optional `technology`. | Without a technology queries; with one starts/adds research for the force. Requires prerequisites and rejects action-based technologies. Returns percentage progress, up to 15 laboratory options, action-based unlocks, and laboratory diagnostics. |
-| `plan` | Optional `goal`, `per_second` (or `per_minute`). | Informational plan: next action, technology path, required science, and machines/supplies. `goal` can specify a technology or item; without it follows science and silo progression. Does not queue research or jobs. |
-| `goal` | `action`, `item`, `per_second` (or `per_minute`), `recipe`, `id`, `x`, `y`. | See the goal lifecycle. Default action: `add` if `item` is present, otherwise `status`. Default normal rate: 15/min; if supplied, normalized to an integer ≥1. |
-| `stop` | Optional `crafting`. | Cancels the active job, preparatory construction for an order, and a suspended order. With `crafting=true` also cancels the crafting queue, without counting cancellations as production. Returns what it stopped. |
-| `mine_patch` | `resource`; optional `per_second`/`per_minute`, `drills`, `whole`, `x`, `y`. | Not a job: adds a goal to the owner's ledger (`outpost.lua`): drills on the connected patch sized from prototypes into a new chest, electric or fuel-fed burner; NO_PATCH answered at once, NO_POWER_OR_FUEL / NO_ROOM / RATE_LIMIT before building. The app offers it only where `static.patches`. |
-| `marks` | None. | Recent map pings and the force's chart tags near the engineer; `action` ping/tag/untag at x, y or `place` puts its own (`marks.lua`). |
-| `memory` | `action` (`list`, `get`, `chest`, `vehicle`, `place`, `order`, `note`, `forget`), `x`, `y`, `role`, `name`, `text`, `replace`, `id`. | See memory.lua. Answers at once. |
-| `remind_me` | Optional `seconds`, `note`. | One pending reminder per engineer; replaces the previous one. Default 60 s, limited to 10–600; note up to 200 characters. Later emits `reminder`. |
-| `cheat_items` | `item`; optional `count` (1). | Only with `cheats` enabled by `poll`. Inserts items, minimum integer 1; reports the actual amount and fails if none fit. |
-| `run_lua` | `code`. | Only with `cheats`. Executes Lua with access to game globals, `engineer`, `owner`, and captured `print`. The environment separates global assignments; **it is not a game-permission sandbox**. Up to 20 prints of 500 characters, return value serialized to depth 4 and truncated to 2000 characters. |
-| `queue` | `action` (`add`, `list`, `cancel`, `pause`, `resume`, `clear`), `tool`, `args`, `title`, `id`. | The task queue (`tasks.lua`): job tools run one after another ahead of autopilot; wakes the model when a task fails or the queue runs out. |
-| `defense` | Optional `action` (`status`, `arm`, `artillery`), `mode` (`auto`, `manual`, `fire`), `x`, `y`, `count`. | See defense.lua above: what is equipped (read back), turrets and ammo, artillery mode and range, `fire` with a flare. Answers at once. |
-
-### Asynchronous jobs
-
-| Tool | Arguments | Job and behavior |
-|---|---|---|
-| `walk_to` | `x`, `y`. | `walk`: walks to the destination, checking nest safety. |
-| `follow_me` | None. | `follow`: continuously follows the owner; does not finish merely by arriving once. |
-| `come_to_me` | Optional `player`. | `come`: approaches the owner or an allowed player and finishes; updates the destination if they move. |
-| `mine` | `name`; optional `count` (10). | `mine`: resolves the desired entity or item; accepts `tree/trees` and `rock/rocks`. Counts what is obtained, searches for other sources if depleted, and avoids hazards. Does not allow requesting more than 10 manually mined units of an item from a resource deposit; trees/rocks requested by name are different. |
-| `place` | `item`, `x`, `y`; optional `direction`, `recipe`, `belt_type`. | `place`: approaches, clears trees/rocks/loose items, moves the character aside, and places. Can craft the piece and gather supported materials if missing. Snaps to the prototype's grid. `recipe` is only for an assembling machine and must be unlocked; `belt_type` allows underground endpoints. Rejects drills that mix resources and diagnoses input/output. |
-| `pick_up` | `x`, `y`. | `pickup`: picks up/mines an entity near that position; needs space and may fail or time out. It is not instant transport or relocation of buildings while preserving their state. |
-| `insert` | `x`, `y`, `item`; optional `count`. | `insert`: inserts items into a building; with an amount, can gather/craft what is missing or prepare drills. Works in batches of up to 200. Without an amount uses available stock. Burner drills only accept coal as fuel through this flow. |
-| `take` | `x`, `y`; optional `item`, `count`. | `take`: extracts from building inventories; without a filter takes available contents. With an item, can collect from belts near the destination. Respects capacity and returns the actual amount. |
-| `give` | `item`; optional `count`, `player`. | `give`: gathers stock, waits for production, crafts/smelts or sets up mining, and approaches the recipient to deliver. Defaults to the owner; `owner`, `me`, `you`, and equivalent aliases are normalized. Other players require the corresponding permission. |
-| `steps` | `steps`: list of 1–20 tables. | Sequence with `action` and its tool's arguments. Only `walk_to`, `mine`, `place`, `pick_up`, `insert`, `take`, `give`. Each step starts after the previous one and sees the updated inventory; a single final notification or first error, with step context. |
-| `fortify` | Optional `x`, `y` (default the last attack), `radius` (3-40, default 8), `turrets` (1-8, default 4), `walls`, `urgent`. | Job: turrets on a ring round the exact center and radius, loaded, plus walls; `job_done` says what was placed, loaded and skipped and why (a tolerant steps job: a step that fails is skipped, the rest go on). |
-| `clear` | `x`, `y`, `radius`, `polluted`; optional vehicle/place names. | Job (clear.lua). Refuses with what is missing; the nearest nest group at any distance when no spot is given. |
-| `build_ghosts` | Optional `x`, `y`, `radius` (32), `name`. | `ghosts`: builds the force's entity and tile ghosts nearest first, getting the items itself; `job_done` lists what was built and skipped. |
-| `blueprint` | `action` list (default with no arguments) or build; `name` (a label, a book's name for the blueprints in it) or `pick` (its `n` from list); `x`, `y` or `place` (else a ping of this request, else where it stands); `direction` 0-3. | list: numbered entries with size, contents and where from. build: places the ghosts (or fails naming what blocks, or the candidates), then job `ghosts` over exactly those; the answer carries `missing_materials` and `cannot_be_had` up front, `job_done` the built and skipped and `blueprint` {name, ghosts, built}. |
-| `recover_corpse` | Optional `force`, `forget`. | `recover`: goes back for the corpse and takes everything; `force` only when the owner said to try despite danger (risky routes; deadly ones stay refused), `forget` stops going back (`corpse.lua`). |
-| `drive` | `x`, `y`, optional `vehicle` (name), `leave` (default true). | Job (vehicle.lua). `leave` true with no `x`, `y` gets out at once. |
-
-
-`jobs` also has internal `collect` and `craft` operations, used when producing orders; these are not additional public tools or actions accepted in `steps`.
-
-While `rec.starter` or `rec.held_order` exists, `craft`, movement, mining, placement, pickup, transfers, and sequences are rejected: the order is preparing or resupplying itself. Queries remain possible; to change the assignment, it must be stopped first.
-
-## Execution flows
-
-### Jobs, navigation, and item orders
-
-1. `bridge.tool` → `tools.run` → `jobs.start`. The job stores its type, normalized arguments, and description in `rec.job`.
-2. Approaches request an asynchronous path; `path_finished` delivers its waypoints and `tick` updates movement, mining, or transfers.
-3. A `give`/`insert` order first searches inventory and nearby supply: furnace/assembling-machine outputs and chests, including buildings fed by drills.
-4. If material is missing, it expands handcrafting, smelting, and collection into internal operations. Manual smelting uses batches of 50 ore units; the furnace is not assumed to take ore from the character.
-5. If it exceeds the manual allowance and mining capacity is missing, `wait_for_drills` retains the order in `rec.starter`. `autopilot.starter` gathers and builds what is needed even with autopilot disabled. It then restarts the order with `drills_ready`.
-6. Large orders, above 50 missing units in the supported ore/plate cases, seek at least three drill-furnace or drill-chest pairs; small ones can use one per resource. Large-scale startup includes coal supply.
-7. During a long delivery/insertion, every 300 ticks the job may be set aside in `rec.held_order`, a fuel trip made, and the job resumed. `jobs.resume` restarts walking and adjusts clocks so the trip is not attributed to a stall.
-8. On completion, movement/mining stops and `job_done` or `job_failed` is emitted. A job with `auto` metadata calls `autopilot.finished` instead of waking the model.
-
-Relevant limits: movement stall after 120 ticks, two path retries; mining without progress for 90 ticks switches targets. The global option `ai-engineer-teleport-when-stuck` allows teleport rescue; it is not normal movement. Steps have a three-minute limit; waiting for production has its own 30-minute limit, and building pickups, ten seconds. Supply is normally searched within radius 100.
-
-Results can be partial because of insufficient space, depleted sources, or a full destination: read the amount and note, rather than always presenting the requested amount as delivered.
-
-### Informational planning (`plan.lua`)
-
-Builds an index from products to recipes, excluding hidden recipes, recycling, parameters, and barrel filling/emptying; avoids recipes that consume their own product. Prefers known recipes, then matching names and main product. Chooses machines the force can build and considers speeds/categories, avoiding circular startup dependencies when an alternative exists.
-
-Resolves the target technology and its prerequisites, sums science along the path, and expands ingredients into per-minute rates. Presents raw materials, machines, and a contextual next action: action-based unlock, unbuilt laboratory, already active research, or technology to start. Limits depth to 15 and technology output to 25 entries. These are capacity estimates: they do not guarantee physical placement, power supply, or automatic execution.
-
-### Persistent goals (`goals.lua` + `cells.lua`)
-
-`goal add` requires `item` (a valid item or fluid, or `mall`) and accepts `recipe` to pin the product's recipe. An equivalent request reuses the existing goal instead of duplicating it. `status` without `id` lists goals; with `id` returns details. `pause`, `resume`, `cancel` require `id` and compatible states. Changing state stops the automatic job associated with that goal, if any; **it does not dismantle machines**.
-
-The planner uses AND/OR search: a product can have several recipes; each recipe requires all its ingredients, research, a machine, and a compatible surface. Compares alternatives by blockers, research, name match, and size; maximum depth 12. The real graph and synthetic test graph use the same resolver.
-
-Each goal has stable tasks:
-
-| Task | Condition checked in the world |
+| File | What it does |
 |---|---|
-| `RESEARCH` | Technology completed. |
-| `POWER` | Power source/network available. |
-| `SUPPLY` | Supply of the required resource. |
-| `BUILD` | Enough machines for the recipe, with working power/fuel. |
-| `VERIFY` | Measured actual production, not merely the existence of buildings. |
+| `job/jobs.lua` | Facade: start, cancel, set aside, resume, finish; the registry of kinds |
+| `job/jobs_shared.lua` | The tables the parts share |
+| `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
+| `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
+| `job/jobs_chests.lua` | Which chests it may take from (`allowed_chests`), chest groups, `/ai supply` |
+| `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
+| `job/jobs_gather.lua` | Mining what is missing before another job |
+| `job/jobs_making.lua` | The steps to make something: raw needs, smelting, drills |
+| `job/jobs_machines.lua` | What a machine makes, holds and is blocked by |
+| `job/jobs_own_stock.lua` | What its own machines and chests hold |
+| `job/jobs_supply.lua` | Trips to take from the base's production |
+| `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
+| `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not |
+| `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
+| `job/kind_walk.lua` | Walk, follow, come |
+| `job/kind_mine.lua` | Hand-mining |
+| `job/kind_craft.lua` | Hand-crafting |
+| `job/kind_place.lua` | Placing a building |
+| `job/kind_pickup.lua` | Picking one up |
+| `job/kind_insert.lua` | Putting items into a machine or chest |
+| `job/kind_take.lua` | Taking them out |
+| `job/kind_give.lua` | Bringing items to a player |
+| `job/kind_steps.lua` | A list of steps in turn |
+| `job/kind_ghosts.lua` | Building ghosts |
+| `job/kind_recover.lua` | Fetching its corpse |
+| `job/kind_travel.lua` | To a ship or a planet by rocket |
+| `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
+| `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
+| `job/tasks.lua` | The queue of jobs, ahead of autopilot |
+| `job/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
 
-Main goal states: `ACTIVE`, `COMPLETE`, `BLOCKED`, `PAUSED`, `CANCELLED`; tasks add states such as `AVAILABLE` and `VERIFYING`. Evaluations are spaced 120 ticks apart. Verifying a rate observes one minute of production and requires at least 80% of the requested rate. Rebuilt-machine counters accumulate to avoid artificial regressions. The mall is verified by production of its products, not by a single global rate.
+## tool: what the model can call
 
-**Farms** (`farm.lua`): a goal for a plant's product (or a seed) with no recipe here becomes a farm goal when an agricultural tower can be used now (`goals.farm_plan`): one BUILD task (tower, inserter, chest, poles for an electric tower) and a VERIFY task completed by the first harvest in the chest. `fed` says "planted by a tower (<tower> at …); seeds: finite (N <seed> left)" or "self-seeding"; never a self-running line when seeds don't come back.
+| File | What it does |
+|---|---|
+| `tool/tools.lua` | Runs a tool; refuses to load if the handlers and the catalog differ |
+| `tool/tools_common.lua` | What the handler files share |
+| `tool/tools_observe.lua` | `observe`, `find`, `marks`, `memory`, `inventory` |
+| `tool/tools_recipes.lua` | `recipes`, `items`, `craft` |
+| `tool/tools_research.lua` | `research`, `plan` |
+| `tool/tools_goal.lua` | `goal`, `mine_patch` |
+| `tool/tools_action.lua` | Walking, mining, placing, moving items, `queue`, `steps`, `stop` |
+| `tool/tools_combat.lua` | `defense`, `fortify`, `clear`, `drive`, `recover_corpse` |
+| `tool/tools_blueprint.lua` | `blueprint` |
+| `tool/tools_cheat.lua` | `cheat_items`, `run_lua` |
+| `tool/tools_advice.lua` | Advice on how to get what is missing |
 
-Where the engineer can't supply electricity (no power source near home and no water tiles for steam), the goal graph takes burner machines before electric ones (`plan.machine_for`'s `ctx.unpowered`), blocked on their fuel when nothing gives it yet (NO_FUEL names the recipe that would give it, its research and the first step: `g.fuel_hint`). A burner column on a freezing planet goes only where every part stays warm (`cells` `find_column`: also searched around the nearest liquids and heat source, in any of the 8 frames). The search is a share a decision (`COLUMN_WORK`, resumed from `goal.column_search`). When it ends with no place for the whole column (there, or in any clear area), `shrink_column` drops the machine whose loss costs the least rate and searches again, down to one a recipe; `goal.full` keeps what was asked and `goal.capped` says `RATE_LIMIT: only N of M machines fit … running at R/s of the asked S/s` (`rate_capped` in goal status).
+## net: the app's side
 
-**A fuel nothing gives yet but a recipe makes** (Obsidiax's cubes): where `g.fuel_plan(nf)` finds the recipe giving a fuel the burner burns (the least research away; by action, or lab research when the goal already does lab research), `resolve` doesn't block on NO_FUEL: the research to every such recipe (iron and copper bacteria) goes first in the goal's list, its trace says "<machine> burns <fuel>: made by <recipe>". The plates and the fuel are then smelted by hand where that gives most: `autopilot.smelt_recipe` picks, among the enabled one-ingredient recipes, the best yield per ingredient, in the stone furnace or in a burner machine `hand_machine` finds for its category (Obsidiax's foundry: 1-10 plates and 5 cubes for 5 bacteria against the furnace's 1-3); `hand_smelt` places it where it stays warm (`hand_spot`: round home, the nearest liquids and heat; `cells.stays_warm`), takes its first fuel and machine from a starter chest (`starter_takes`), sets the recipe (an empty machine is switched to the next one by an `insert` step's `recipe`), and collects from it like a furnace (`hand_spots` in `survey`). Maintenance tops a burner up to `OTHER_FILL` of a fuel the world doesn't give from what the engineer holds, and gets it with `get_items` (smelted by hand, above) when it holds none. An ACTIVE goal with no job keeps what it waits for (`goals.note_waiting`, from `cells.decide`): `goal status` says "waiting: <what> (for N min)", and a material nothing here gives any more (`there's none within …`) for `WAIT_BLOCK_TICKS` turns it BLOCKED `NO_MATERIAL`.
+| File | What it does |
+|---|---|
+| `net/bridge.lua` | `/aie`: admits a request (protocol, pairing, ownership) and dispatches it |
+| `net/bridge_app.lua` | Pairing; the protocol's number |
+| `net/bridge_ops.lua` | `hello`, `roster`, `poll`, `tool`, `say` and the rest |
+| `net/bridge_chat.lua` | What players type: `/ai` and its subcommands |
+| `net/bridge_models.lua` | The app's models, and choosing one |
+| `net/bridge_test_ops.lua` | Operations that exist only in a test world |
+| `net/catalog.lua` | Every tool's name, description and schema |
 
-The cell executor supports assembling machines without fluids and suitable single-ingredient furnaces; `fluid_line.lua` builds one more shape: the plan's only recipe taking one fluid pumped from its tiles (no item ingredients, no fluid products) in one assembling machine (`goal.fluid`; BUILD complete once the pump feeds this machine and its output inserter and chest stand; VERIFY counts this machine's `products_finished`; a rate needing more than one machine is refused). The line's pipes may go underground (pipe-to-ground pairs, `F.grounds`) and its layout is planned a slice a tick. Later commits (docs/plans/fluids-complex.md, up to 0.2.41) widen that to mixed item+fluid recipes, a row of machines on one header, a tank at a fluid output, a pumpjack on a crude-oil well, and graphs of several stages (basic and advanced oil, cracking, up to 12 units); what the executor can't build is refused by name as `UNKNOWN_CAPABILITY` (`goals.refusals`; the plan lists what is not done, e.g. Aquilo and Fulgora's cracking, which has no pumpable water). Consequently, a product/fluid recognized by the planner may be **blocked from construction**: recognizing recipes does not mean an executor exists for oil, fluids, or every mechanic from other mods. Blockers explain insufficient research, surface compatibility, machines, placement, or execution support.
+## knowledge: what this game offers
 
-A column places machines four tiles apart, poles, insertions between neighbors, and output to a chest. Reorders recipes to maximize direct connections and can dedicate a side belt to a shared component. Reserves two growth cells. Replenishes ingredients in batches of 30 crafts when below ten; carries by hand what does not arrive through inserters/belts. Mall chests are limited to two stacks.
+| File | What it does |
+|---|---|
+| `knowledge/plan.lua` | The `plan` tool: what to research and how many machines, from the tech tree |
+| `knowledge/reach.lua` | What the force can really make where it stands |
+| `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled |
+| `knowledge/imports.lua` | What a planet can never give, and who does |
+| `knowledge/power.lua` | Water, and steam power laid out beside it |
+| `knowledge/world.lua` | Facade: the world's profile, per planet and around home |
+| `knowledge/world_facts.lua` | The facts it is made from |
+| `knowledge/world_profile.lua` | What can be made from them; the research frontier |
+| `knowledge/world_text.lua` | The profile in words |
+| `knowledge/world_cache.lua` | Its caches, and when they go stale |
 
-`PLAYER` goals are serviced with autopilot **on or off**; `AUTONOMOUS` only when it is on. `COMPLETE` continues to receive supplies and repairs: it does not mean the line is abandoned. Repeated job failures can block a goal; certain autonomous execution blockers are retried every five minutes, up to three times. Re-enabling autonomous mode allows blocked goals to be reconsidered.
+## production: goals and what they build
 
-### Autopilot and starter base
+| File | What it does |
+|---|---|
+| `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
+| `production/goals_create.lua` | Adding a goal |
+| `production/goals_graph.lua` | How an item is made or supplied; by-products balanced |
+| `production/goals_fixture.lua` | The graph of the world, and of a test |
+| `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
+| `production/goals_farms.lua` | Farm, seed, recycling and sorting plans |
+| `production/goals_index.lua` | The ground goals have reserved |
+| `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
+| `production/goals_measure.lua` | Measuring the rate |
+| `production/goals_view.lua` | A goal in words |
+| `production/cells.lua` | Facade: a goal's column of machines |
+| `production/cells_geometry.lua` | Where its machines, inserters and poles go |
+| `production/cells_search.lua` | Looking for its place, spread over ticks |
+| `production/cells_sites.lua` | What to keep clear of; pole lines; lanes to the bus |
+| `production/cells_build.lua` | Building it |
+| `production/cells_feed.lua` | Feeding it by hand |
+| `production/cells_labs.lua` | Labs, and science brought to them |
+| `production/cells_upkeep.lua` | The goal's next job |
+| `production/lines.lua` | Burner drills dropping straight into furnaces; how many are needed |
+| `production/belt_line.lua` | The same for higher rates, on a belt |
+| `production/bus.lua` | The main bus and its branches |
+| `production/fluid_line.lua` | Facade: pumps or wells, pipes, machines, outlets |
+| `production/fluid_line_geometry.lua` | Ports, connections, underground pairs, shores |
+| `production/fluid_line_search.lua` | The start of its search |
+| `production/fluid_line_sites.lua` | Wells, and the sites tried |
+| `production/fluid_line_routes.lua` | Pipe routes, and publishing the plan |
+| `production/fluid_line_layout.lua` | Rows, branches, graphs of several machines |
+| `production/fluid_line_place.lua` | Its steps per tick, and placing it |
+| `production/fluid_line_outlets.lua` | Outlets, and what is wrong with a line |
+| `production/fluid_line_verify.lua` | Checking the live pipes; restoring parts |
+| `production/farm.lua` | Facade: agricultural towers |
+| `production/farm_site.lua` | Where a tower goes, or one that stands already |
+| `production/farm_layout.lua` | The machines around it |
+| `production/farm_loop.lua` | Making its own seeds |
+| `production/farm_run.lua` | Keeping it supplied; counting harvests |
+| `production/outpost.lua` | Facade: `mine_patch`, drills on a patch |
+| `production/outpost_search.lua` | Sizing it and laying it out |
+| `production/outpost_site.lua` | Scanning the patch and ranking places |
+| `production/outpost_run.lua` | Keeping it running |
+| `production/salvage.lua` | Recycling by hand on Fulgora-like planets |
+| `production/base_supply.lua` | Taking from the force's production, when the map setting allows it |
+| `production/site.lua` | Ground that looks free but isn't: planting areas, places that freeze |
 
-Before choosing another job, it inspects owned buildings and their actual roles: mining pairs, coal loops, furnaces, chests, power, laboratory, science, and belts. In old saves it can adopt buildings without a known builder, but only when there is one engineer, to avoid ambiguous ownership.
+## auto: what it does by itself
 
-General priority of `decide`:
+| File | What it does |
+|---|---|
+| `auto/autopilot.lua` | Facade: the build order on Nauvis |
+| `auto/autopilot_core.lua` | Its constants, state and log |
+| `auto/autopilot_helpers.lua` | Its helpers, lent to cells, stash and salvage |
+| `auto/autopilot_steps.lua` | The build order as tables |
+| `auto/autopilot_build_order.lua` | The next step and the next research |
+| `auto/autopilot_decide.lua` | What a free engineer does, in order |
+| `auto/autopilot_routes.lua` | Build order or goals, by planet |
+| `auto/autopilot_survey.lua` | What it has built, by role |
+| `auto/autopilot_acquire.lua` | Getting what a step needs |
+| `auto/autopilot_sources.lua` | Where to get it |
+| `auto/autopilot_hand.lua` | Making it by hand as the last resort |
+| `auto/autopilot_actions.lua` | The jobs it starts |
+| `auto/autopilot_place.lua` | Placing a step's parts |
+| `auto/autopilot_layout.lua` | Where they fit |
+| `auto/autopilot_footprint.lua` | What a part occupies and may clear |
+| `auto/autopilot_claims.lua` | Ground it has planned |
+| `auto/autopilot_build.lua` | Drills with their furnaces; putting back what was destroyed |
+| `auto/autopilot_upkeep.lua` | Fuel and plates |
+| `auto/autopilot_steam.lua` | The power plant and its coal |
+| `auto/autopilot_coal.lua` | Coal to it by belt |
+| `auto/autopilot_electric.lua` | Electric drills replacing burner ones; the load on the network |
+| `auto/autopilot_ore_lines.lua` | Electric ore fields to rows of furnaces |
+| `auto/autopilot_fields.lua` | Their fields and smelting area |
+| `auto/autopilot_belts.lua` | Their belt routes |
+| `auto/autopilot_science.lua` | The lab and red science |
+| `auto/autopilot_defend.lua` | Turrets where it was attacked, radar, scouting |
+| `auto/milestones.lua` | What comes next on other planets |
+| `auto/unlock.lua` | Research done by doing something |
+| `auto/pollution.lua` | Keeps the cloud away from nests |
+| `auto/stash.lua` | Puts away what it doesn't use |
+| `auto/replace.lua` | The order to replace a destroyed vehicle |
 
-1. Maintenance; with autonomy, also defense, exploration, and repair.
-2. Free inventory space through storage, if appropriate.
-3. Migrate previous columns to the bus when available.
-4. Owner goals.
-5. Drill preparation for a pending order.
-6. With autonomy: starter base, power, laboratory, research, and science.
-7. After startup: boiler feeding, power expansion, mining/smelting lines, electrical upgrades, demand-driven expansion, radar, more science, and new goals.
+## combat
 
-Startup uses drill-furnace pairs for iron/copper, drills feeding chests for stone, and coal loops. Then it assembles a pump, pipes, boiler, engine, poles, and laboratory; researches automation, logistics, and electric drills, builds red science, and connects coal to boilers by belt. Maintains existing installations while building replacements; then picks up old installations.
+| File | What it does |
+|---|---|
+| `combat/threat.lua` | What weapons do and what enemies resist, from prototypes |
+| `combat/arms.lua` | The one owner of which ammo, gun or turret |
+| `combat/danger.lua` | How dangerous a spot is |
+| `combat/capsule.lua` | Grenades, poison, slowdown, combat robots |
+| `combat/storm.lua` | Shelter from lightning |
+| `combat/kit.lua` | Facade: the gear it always carries |
+| `combat/kit_shared.lua` | The kit's table |
+| `combat/kit_roles.lua` | Its three guns by role |
+| `combat/kit_fetch.lua` | What arm takes, and from which chests |
+| `combat/kit_stock.lua` | How much of each, stowing and swapping |
+| `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
+| `combat/defense_shared.lua` | Its table |
+| `combat/defense_status.lua` | What the tools answer |
+| `combat/defense_arm.lua` | Arming itself |
+| `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
+| `combat/defense_ammo.lua` | Ammo numbers and timings |
+| `combat/defense_upkeep.lua` | Keeping turrets loaded |
+| `combat/defense_layout.lua` | The shape of a fortification |
+| `combat/defense_fortify.lua` | Building it |
+| `combat/defense_artillery.lua` | Artillery: placing, holding, firing |
+| `combat/defense_attack.lua` | What counts as an attack |
+| `combat/defense_reaction.lua` | What it does when attacked |
+| `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
+| `combat/defense_vehicle.lua` | Fighting from a vehicle; repairing what it hit |
+| `combat/vehicle.lua` | The `drive` tool |
+| `combat/vehicle_route.lua` | Steering a car or tank along a path |
+| `combat/vehicle_remote.lua` | Driving one with nobody in it |
+| `combat/clear.lua` | Facade: the `clear` tool, nests and worms |
+| `combat/clear_shared.lua` | Its table |
+| `combat/clear_scan.lua` | The groups to take on |
+| `combat/clear_estimate.lua` | Whether and how a group can be beaten |
+| `combat/clear_stages.lua` | The fight's stages |
+| `combat/clear_walk.lua` | Walking under threat; moving turrets |
+| `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |
+| `combat/clear_siege.lua` | Siege, and the atomic rocket |
+| `combat/clear_job.lua` | The job and the tool |
 
-Automatic jobs must not compete with a model response: `poll` with events or `thinking=true` and messages mark `ai_turn`; three seconds of silence are required before choosing a new job. It also does not start another while there is a job, crafting, or an active pause. This wait does not suspend all monitoring: pollution, incremental planning, and maintenance checks can continue.
+## ui, events, compat
 
-Expensive planning of fields, smelting, and routes is divided into persistent steps (`lines_work`, `lines_step`), rather than completed entirely in one tick. The belt router penalizes turns, reserves areas, and can use underground belts if researched. It only considers removing owned buildings explicitly marked removable; it tries to preserve power supply when changing poles.
+| File | What it does |
+|---|---|
+| `ui/gui.lua` | Facade: the chat window |
+| `ui/gui_window.lua` | Drawing and sizing it |
+| `ui/gui_chat.lua` | The conversation |
+| `ui/gui_tasks.lua` | The panel of tasks and goals |
+| `ui/gui_models.lua` | The model lists |
+| `ui/gui_state.lua` | State the parts share |
+| `ui/director.lua` | `/ai-cam` and `/ai-timelapse` |
+| `ui/tips.lua` | The planet's Tips and Tricks |
+| `events/events_boot.lua` | `on_init`, `on_configuration_changed`, storage |
+| `events/events_ticks.lua` | Every tick, and the periodic work spread between ticks |
+| `events/events_commands.lua` | The commands and the window's key |
+| `events/events_build.lua` | Built, mined, rotated, destroyed |
+| `events/events_combat.lua` | Damage and deaths |
+| `events/events_world.lua` | Settings, research, surfaces, forces |
+| `events/events_gui.lua` | Clicks; players joining and leaving |
+| `events/events_wiring.lua` | Hooks between modules |
+| `compat/loader.lua` | Loads a planet mod's pack when that mod is active |
+| `compat/obsidiax.lua` | Obsidiax: tips, and lava heat for what it builds |
 
-Initial line configuration: four iron drills/six furnaces, two copper drills/three furnaces, and one coal drill. Expansion measures usage and saturation: extends smelting columns and fields according to demand and ore availability; does not expand indiscriminately. Electrical load guides upgrades: new-drill limit around 60%, power growth from 75%. Boilers use two engines, and space is left for later rows.
+## What is in the save (`storage`)
 
-### Bus, power, and geometric reservations
+| Key | What it holds |
+|---|---|
+| `engineers[id]` | The engineer (`rec`): id, owner, number, entity, job, what it built (`built`), autopilot's state (`auto`), memory, trip |
+| `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |
+| `apps`, `pairing`, `models`, `options` | The apps, their owners and their models |
+| `events`, `seq` | Events the apps haven't read, at most 100 per engineer |
+| `cams`, `timelapses`, `session` | Filming; the game's identity for the app |
+| `schema` | The layout's version (2) |
 
-`frame` represents the transformation with matrix `{a,b,c,d}`: world displacement `(a*x+b*y,c*x+d*y)`. The inverse is the transpose for rotations/reflections. This allows the eight bus orientations, with subfactories on either side; public directions remain 0–3.
+## What a free engineer does first
 
-In the bus's local frame, rows 5 and 7 carry plates and row 6 coal. It has eight slots of 13 tiles and reserves a depth of 28 for subfactories. Splitters draw from both plate belts; a column's feeder carries one plate type per lane. Assembling machines and inserters only take ingredients for their recipe.
+Corpse, then the queue, then `autopilot_decide`: upkeep; defense and repair (autopilot on); room in its pack; moving old columns to the bus; the owner's goals; with autopilot, its build order and its own goals. It waits until the model has been silent for three seconds. A `give` or `insert` that lacks material is set aside while it builds the drills for it.
 
-`bus.geometry` derives the frame from smelting and supports legacy geometry from saves. `base` extends sources and creates chest takeoffs; `slot` adds an extension and branches without duplicating splitters from earlier slots; `power` links poles. `corridor` reservations prevent poles from obstructing belts, underground belts, and branches.
+A goal's tasks are `RESEARCH`, `POWER`, `SUPPLY`, `BUILD`, `VERIFY`, each read from the world. `VERIFY` counts one minute of production and asks for 80% of the rate. A finished goal is still fed and repaired. The owner's goals run with autopilot on or off.
 
-Science travels up through `riser`, crosses under the bus, and side-loads onto its belt, one pack type per lane. There are three laboratories on the other side. Previous hand-fed columns can be dismantled and rebuilt on the bus; old red science is not removed until the new setup supplies the laboratories.
+## Changing something
 
-`power` searches for water in rings out to 512 and distinguishes water tiles, walkable shoreline, and pump orientation. `plant` tries to move the boiler inland using up to 14 pipes and reserve growth space; if it cannot find that arrangement, it uses a closer one that fits. An additional 24-tile strip is kept clear. Trees and rocks usually count as clearable; water, ore, and buildings are not free space for plant reservations.
-
-### Pollution, defense, and survival
-
-`pollution` measures actual pollution in 32-tile chunks, not a predictive simulation. Considers values above 1 polluted; observes nests within 640 tiles of home and updates every 30 seconds. Maintains a base buffer of two chunks, enlarged on sparsely wooded terrain and before turrets are available. Prepares defenses two chunks before the threshold.
-
-When pollution gets too close, it restricts polluting buildings and disables drills through `disabled_by_script`; keeps at least two iron drills and one copper drill. Prioritizes stopping stone and surplus coal. Waits two minutes before further pauses if the danger does not worsen; resuming requires five minutes of safety margin and restores one machine every three minutes. When autonomy is turned off, `release` releases paused drills. Explicit owner goals are not subject to the same autonomous-expansion veto.
-
-Without known nests, it checks whether the cloud is approaching the revealed boundary and requests exploration; on a server without a charted map, it uses generated terrain as a reference. Radar and the engineer's charting expand knowledge.
-
-Recorded enemy attacks near the base guide turret placement; turrets are also prepared because of pollution. Ammunition is maintained and its research can be brought forward. Navigation/mining avoids nests and worms by their real reach (`danger.lua`); mining is interrupted by nearby hostile units (24). The character defends itself against mobile units with its loadout (`kit.lua`, `capsule.lua`, `storm.lua`); assaulting or sieging nests is the `clear` tool's job (`clear.lua`: artillery, turret creep, vehicles, siege, atomic rocket as the last resort), only when the estimate from `threat.lua` says it can be won. Every choice (guns, ammo, turrets, capsules, robots, vehicles) is valued from prototypes and the force's research, never by item name (docs/decisions.md 2026-12-16). What the engineer remembers (chests by role, vehicles, places, orders, notes) is `memory.lua`; chests the owner points at are always sources (`jobs.allowed_chests`, decisions 2026-12-17).
-
-`engineer` provides a burner drill, a stone furnace, and wood once; starting armament is a pistol and two magazines if a weapon is missing. Its care includes light armor, collecting up to two fish, and healing when appropriate. On death, inventory remains in the corpse; it respawns at the force's starting point on the surface where it died, never next to an endangered owner.
-
-### Storage, interface, and observability
-
-`stash` acts when fewer than six slots are free. Stores ore and obsolete/surplus machinery; keeps reference amounts of 100 stone, 100 wood, and 200 coal. Chests are owned, placed outside reserved areas, and have no neighboring inserters that would empty their contents. Automatic acquisition checks storage and mall chests before crafting or mining again.
-
-The interface retains up to 100 entries; application notes are shortened to 300 characters. There are four panel sizes and log-tail tracking, temporarily suspended on mouse hover. The indicator distinguishes activity, thinking, idle, and alarm. It is not the plan's source of truth: that resides in `storage` and the world.
-
-Important integration events: `paired`, owner messages, `job_done`, `job_failed`, `reminder`, `goal_done`/goal blockers, `engineer_died`, `engineer_respawned`, `research_finished`, `owner_died`. The application decides which ones open a turn; a research event can be presented on the next turn without waking it by itself. The automatic log retains the last 20 lines and allows incremental reading.
-
-## Change guide
-
-* New tool: add its schema to `catalog.lua` and its handler to `tools.lua` (the mod won't load with one missing), and record the change in `parity_catalog()` (`rust/crates/xtask/src/suites/util.rs`), which the `game` suite compares with the mod's catalog. If physical and long-running, implement a type in `jobs.lua`, rather than blocking inside the handler.
-* New automation capability: distinguish recipe resolution (`goals`/`plan`) from physical execution (`cells`/`autopilot`). Adding recognition alone to the planner does not enable construction.
-* Layout change: preserve frames, reserved areas, and compatibility with saved layouts; review `frame`, `bus`, `cells`, `power`, and the geometry sections of `autopilot` together.
-* Crafting queue modification: call `triggers.update` before and after; when canceling, reset the snapshot.
-* New persistent state: initialize compatibly with existing saves; old records may lack fields added later.
-* Recipes in 2.1 have several crafting categories: decide machines and hand crafting with `util.categories`/`util.crafted_by` (any category matches) and `plan.recipe_machine`; `util.category` (the first) is for display only.
+- **A tool:** its schema in `net/catalog.lua`, its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
+- **A new thing to automate:** knowing the recipe (`goals_graph`) and being able to build it (`goals_capabilities`, then cells, lines or fluid lines) are two different steps.
+- **A layout:** keep frames, reserved ground and the layouts of old saves.
+- **New state:** old saves don't have it; read it with a default.
+- **Crafting:** call `triggers.update` before and after changing the queue.

@@ -241,7 +241,7 @@ function P.fuel_order(rec, s)
   if not ok then jobs.resume(rec, job) end
 end
 
--- The route keep-busy takes where the engineer is (docs/plans/keep-busy-anywhere.md): the vanilla build
+-- The route keep-busy takes where the engineer is: the vanilla build
 -- order on Nauvis only, the general route (milestones.lua) everywhere else, a vanilla-like custom surface
 -- too. run decides it once per call into s.route, which deciding and reporting both read.
 

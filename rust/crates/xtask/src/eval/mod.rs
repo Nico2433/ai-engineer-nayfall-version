@@ -1,4 +1,4 @@
-//! `cargo xtask eval planets` (former scripts/eval-planets.ts, its `AIE_APP=rust` path only): the owner's real local model, playing through
+//! `cargo xtask eval planets`: the owner's real local model, playing through
 //! the Rust app, on scripted owner requests in throwaway planet worlds. Success is read from the game; replies and tool calls from
 //! the app's terminal log. The owner's settings and credential store are only read, and the model server is never started or stopped.
 //!

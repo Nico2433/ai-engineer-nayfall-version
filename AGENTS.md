@@ -1,7 +1,3 @@
-## Repository Map
+# For agents
 
-See [codemap.md](codemap.md) for the architecture and directory maps. When working on a specific module, follow the link to its directory map.
-
-## Project docs
-
-Decisions, the minimal-relay migration plan, mod performance rules and the roadmap are in [docs/](docs/README.md). Read [docs/decisions.md](docs/decisions.md) before reopening a settled choice. [CLAUDE.md](CLAUDE.md) holds the detailed rules for the mod and helper.
+Read [CLAUDE.md](CLAUDE.md) first: the rules for changing this repository and the commands. How it works is in [codemap.md](codemap.md), with a map per folder. Read [docs/decisions.md](docs/decisions.md) before reopening a settled choice; what is open is in [docs/roadmap.md](docs/roadmap.md).

@@ -1,7 +1,7 @@
-//! Engineer ids are not owner indices (former scripts/test-engineer-ids.ts). Two owners (player indices 3 and 7) whose engineers carry the
+//! Engineer ids are not owner indices. Two owners (player indices 3 and 7) whose engineers carry the
 //! swapped ids (owner 3's engineer is #7, owner 7's is #3), so any place that mixes an owner up with an id sends something to the
 //! wrong app: events, task queues, goal ledgers, pings, models, chat, death, the AI's turns. Then a configuration change on a save
-//! with those records changes nothing, and ids stay monotonic (docs/plans/multi-engineer.md, step 2).
+//! with those records changes nothing, and ids stay monotonic.
 use super::util::{Feed, modj, modl, num, und, undefined};
 use crate::game::Game;
 use crate::harness::{Session, with_session};

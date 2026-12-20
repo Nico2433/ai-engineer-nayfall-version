@@ -220,7 +220,7 @@ function P.init(M, shared)
 
   M.box_ids = box_ids
 
-  -- Underground pipes (docs/plans/fluids-complex.md commit 2). A pipe-to-ground has a normal connection on one side and
+  -- Underground pipes. A pipe-to-ground has a normal connection on one side and
   -- an underground one straight opposite, pairing with the nearest compatible endpoint facing back along that line
   -- within `max_underground_distance` tiles (the distance between the two entities: 10 for the vanilla one, and 11
   -- doesn't pair). Read from the prototype once: {index (its box), base (the normal connection's direction, 0-3, at

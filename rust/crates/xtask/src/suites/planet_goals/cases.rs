@@ -625,7 +625,7 @@ fn fulgora_import(g: &Got) -> Option<String> {
     None
 }
 
-// Keep-busy phases (docs/plans/keep-busy-anywhere.md step 6): each planet from a fresh start (the start's kit and state, keep-busy
+// Keep-busy phases: each planet from a fresh start (the start's kit and state, keep-busy
 // on, no owner goal, no research or supplies granted), its first target chosen from the game's prototypes at the start and
 // printed. The probe reads the milestone record, research, job, goals and events, so a timeout dumps all of it.
 fn kb_setup(_surface: &str) -> String {
@@ -717,7 +717,7 @@ pub fn runs() -> Vec<Run> {
         run("nauvis", "stone-brick", 10, "COMPLETE", complete),
         run("nauvis", "stone-brick", 30, "COMPLETE", complete),
         belt_run("nauvis", "iron-plate", 60, BeltOpts::default()),
-        // A belt line fitted to an irregular patch (docs/plans/outposts.md commit 1): every iron tile within 230 of home removed
+        // A belt line fitted to an irregular patch: every iron tile within 230 of home removed
         // and a crescent made by script (tiles 9 to 11 from (30, 10), its upper half), two tiles thick and curved, so no compact
         // row of 4 drills fits fully on it; the fitted row (drills touching the ore, slots skipped) delivers.
         Run {
@@ -863,7 +863,7 @@ pub fn runs() -> Vec<Run> {
             if g.status == "COMPLETE" { None } else { produces(g) }
         }),
         run("gleba-reborn", "iron-plate", 10, "plates in chests", produces),
-        // Keep-busy phases (docs/plans/keep-busy-anywhere.md step 6) are the keep_busy runs below.
+        // Keep-busy phases are the keep_busy runs below.
         Run {
             after: Some(After::LignumisLine),
             ..run("lignumis", "stone-brick", 10, "COMPLETE, a self-running burner line (drills into furnaces, no poles), chests only stone-brick", complete)

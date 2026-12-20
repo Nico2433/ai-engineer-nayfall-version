@@ -74,7 +74,7 @@ function P.init(M, shared)
     return slots, limit
   end
 
-  -- The recipe stages of a plan as a bounded graph with typed edges (docs/plans/fluids-complex.md commit 5): `stages` (the plan's recipes in
+  -- The recipe stages of a plan as a bounded graph with typed edges: `stages` (the plan's recipes in
   -- order, at most MAX_STAGES), `edges` ({from, to (stage indexes), kind ("item" or "fluid"), name, amount}: what one stage makes
   -- and another takes), `inputs` ({stage, kind, name, amount}: what a stage takes that no stage makes: a pump's fluid, a supplied or
   -- mined item) and `terminals` ({stage, kind, name, amount}: what a stage makes that no stage takes: items go to a chest, a fluid to
@@ -131,7 +131,7 @@ function P.init(M, shared)
     return names[1]
   end
 
-  -- A plan's recipes as a chain of machines, each one's fluid output piped into the next one's input (docs/plans/fluids-complex.md commit 6): the
+  -- A plan's recipes as a chain of machines, each one's fluid output piped into the next one's input: the
   -- entries in order, first the one nothing feeds; nil and why when the graph isn't one chain of fluid edges.
   local function chain_of(p)
     local g, why = M.fluid_graph(p)
@@ -156,7 +156,7 @@ function P.init(M, shared)
 
   local fluid_stage -- (below: one machine's shape)
 
-  -- A plan's recipes as a graph of machines joined by typed fluid nets (docs/plans/fluids-complex.md commit 7): a machine may take several
+  -- A plan's recipes as a graph of machines joined by typed fluid nets: a machine may take several
   -- fluids (a pump of its own each, or the output of a machine before it) and give several (each piped to the one machine that takes it);
   -- a fluid two machines make goes onto one net (the later maker's line ends on the first's: a merge). Stages in dependency order (the one
   -- nothing feeds first), each machine's primary input the one placed from (the crude oil of a refinery by its well, else the output of the

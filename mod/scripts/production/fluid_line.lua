@@ -1,4 +1,4 @@
--- Fluid lines (docs/plans/fluids.md, commits 2-3): a goal whose one recipe takes one fluid, pumped from tiles of
+-- Fluid lines: a goal whose one recipe takes one fluid, pumped from tiles of
 -- it, and makes items in one machine: an offshore pump on a real shore near home, surface pipes to the machine's
 -- input port, the machine with its recipe, and an inserter taking its output into a chest (a pole and a line from
 -- the network for an electric machine). Every part that freezes here is kept warm (a heat source, or a compat
@@ -10,13 +10,13 @@
 -- go next to an unrelated fluid entity (it would join that system), the machine's other ports, reserved areas
 -- (other goals, towers' planting areas, the power plant's room) or the line's own parts. No time cut-offs.
 --
--- Stepped (docs/plans/fluids-complex.md commit 1): `M.step` does at most WORK units of the search a tick, one goal
+-- Stepped: `M.step` does at most WORK units of the search a tick, one goal
 -- and owner at a time (util.turn, shared with outposts), its cursors plain data on the goal (`goal.fluid_search`:
 -- shore boxes, pump spots, machine spots, the BFS queue), so a save mid-planning goes on where it was. Derived
 -- tables (memos, a pump's machine spots) live in RT, weak and rebuilt when missing: they are pure functions of the
 -- prototypes and the map, and no cursor counts what they hold. `M.search` is the same search run to its end.
 --
--- A row of machines (docs/plans/fluids-complex.md commit 4): when the rate takes more than one machine, the first is planned as
+-- A row of machines: when the rate takes more than one machine, the first is planned as
 -- above and each further one by a branch search (`o.branch`): the same sites search with the line's own header tiles (the
 -- pump's pipes and the branches so far) as the pseudo-pumps it routes from, out of the whole layout so far. Each branch
 -- is a block of its own in `block.row` (slot 2, 3...), sharing the pump record, the unit bindings and the owner's removals

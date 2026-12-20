@@ -42,7 +42,7 @@ local function burner_drill(ctx, force, category)
   return best, fits
 end
 
--- How many drills and furnaces `target` products a second takes (pure; docs/plans/belt-lines.md step 1).
+-- How many drills and furnaces `target` products a second takes (pure).
 -- `spec`: mining_speed, mining_time, per_mine (expected ore a mine), productivity, amount (ore a craft), made
 -- (products a craft), energy (the recipe's seconds), crafting_speed.
 function M.size(spec, target)

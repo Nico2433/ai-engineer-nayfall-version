@@ -422,7 +422,7 @@ pub fn stop(opts: &ConfigOptions, hooks: &Hooks<'_>) -> Out {
     let Some(token) = read_stop_token(opts) else {
         return if instance::running(hooks.port) {
             fail(
-                "A copy of the app is running, but it didn't leave a stop token for this user (it was started by another user, or by the Bun app): stop it yourself.",
+                "A copy of the app is running, but it didn't leave a stop token for this user (it was started by another user): stop it yourself.",
             )
         } else {
             ok("AI Engineer isn't running.")

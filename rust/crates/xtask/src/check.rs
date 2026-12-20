@@ -243,6 +243,7 @@ pub fn mod_rules() -> R<()> {
 pub fn all() -> R<()> {
     version()?;
     mod_rules()?;
+    crate::docs::check()?;
     run_step(
         "cargo fmt --all -- --check",
         cargo(&["fmt", "--all", "--", "--check"]),

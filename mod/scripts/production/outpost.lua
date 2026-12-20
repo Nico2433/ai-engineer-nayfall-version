@@ -1,4 +1,4 @@
--- Mining outposts (docs/plans/outposts.md commits 2-4): the `mine_patch` tool's goals (goal.outpost). Drills on
+-- Mining outposts: the `mine_patch` tool's goals (goal.outpost). Drills on
 -- the connected patch at a position, sized from prototypes for a rate (items/s), a number of drills or the whole
 -- patch, in one row of drill slots on one side of a belt, or two shifted rows (one each side) sharing the belt when
 -- one row can't fit, the belt ending at an outlet: an inserter (two, with the belt bent, when one can't carry it)

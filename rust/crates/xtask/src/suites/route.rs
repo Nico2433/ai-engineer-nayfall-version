@@ -1,4 +1,4 @@
-//! Real-game test of the ore lines' belt routing (former scripts/test-route.ts): a belt from one side of a wall of belts (like the coal
+//! Real-game test of the ore lines' belt routing: a belt from one side of a wall of belts (like the coal
 //! belt to the boilers, crossing the way) to the other. Without underground belts there's no way through; with them the route
 //! goes under the wall, and ore put on its start comes out at its end.
 use crate::R;
