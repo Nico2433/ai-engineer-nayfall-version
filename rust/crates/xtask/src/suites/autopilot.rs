@@ -162,7 +162,7 @@ async fn body(server: &Server) -> R<()> {
                 // Biters destroy one of our drills: turrets should go up there. (A real attack has an enemy attacker as its
                 // cause, defense.real_attack: a biter made for it and removed after.)
                 server
-                    .lua("local s=game.surfaces[1] for _,d in pairs(s.find_entities_filtered{name=\"burner-mining-drill\"}) do if d.drop_target and d.drop_target.type==\"furnace\" then local b=s.create_entity{name=\"small-biter\",position=s.find_non_colliding_position(\"small-biter\",d.position,10,0.5) or d.position,force=\"enemy\"} d.die(game.forces.enemy,b) if b and b.valid then b.destroy() end break end end")
+                    .lua("local s=game.surfaces[1] for _,d in pairs(s.find_entities_filtered{name=\"burner-mining-drill\"}) do if d.drop_target and d.drop_target.name:find(\"furnace\") then local b=s.create_entity{name=\"small-biter\",position=s.find_non_colliding_position(\"small-biter\",d.position,10,0.5) or d.position,force=\"enemy\"} d.die(game.forces.enemy,b) if b and b.valid then b.destroy() end break end end")
                     .await?;
             }
         }
