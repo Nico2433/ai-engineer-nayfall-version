@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, checked against the code on 2026-12-19 (0.2.80). What is done is in the [changelog](../mod/changelog.txt) and the codemaps; what was decided, in [decisions.md](decisions.md). The owner's aim: a small local model that plays by itself like another player, on any planet and mod pack, alone or in a group.
+What is open, checked against the code on 2026-12-20 (0.2.80). What is done is in the [changelog](../mod/changelog.txt) and the codemaps; what was decided, in [decisions.md](decisions.md). The owner's aim: a small local model that plays by itself like another player, on any planet and mod pack, alone or in a group.
 
 Before every release: the steps of [release.md](release.md#before-the-final-tests-of-every-release-owners-rule-2026-12-19).
 
@@ -46,7 +46,7 @@ Before every release: the steps of [release.md](release.md#before-the-final-test
 
 ## App
 
-- Signing, the portal upload and a self-update run for real with the first signed release.
+- A real self-update hasn't run yet: 0.2.79 is the first version that can, to 0.2.80.
 - A message sent while a coding CLI's turn shows nothing waits until it ends: 4 minutes of silence at most, 6 with a local server (Stop cuts it at once). The limits are estimates.
 - [minimal-relay.md](minimal-relay.md): validation, event texts, turn policy and prompt are still in the app.
 - macOS: no build, never tested.
