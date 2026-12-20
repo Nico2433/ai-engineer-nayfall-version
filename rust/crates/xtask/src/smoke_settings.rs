@@ -1,12 +1,13 @@
 //! The two live-session checks of `cargo xtask smoke-app` with the fake model (`SMOKE_FAKE_MODEL=1`):
 //! (A) a context saved in config.json while the app runs reaches the running session (the next request's reserve changes, the log
-//! says it with the new room) and isn't applied again; (B) a conversation that had reached a game tick the game is now before (what
-//! loading an older save looks like from the app) is found out: the turn's request says so and leaves the later turns out.
+//! says it with the new room) and isn't applied again; (B) the save holds an earlier turn stamp of the conversation (what loading an older save looks like to the app: the
+//! mod answers the stamp the save held), found out at the poll: the next request says so and leaves the later turns out, and the
+//! newer save loaded again brings them back (rewound.rs).
 use crate::R;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// What the seeded conversation's first turn (tick 1: it happened) and second (tick 900,000,000: it didn't) asked.
+/// What the seeded conversation's first turn (the older save holds its stamp) and second asked.
 pub(crate) const EARLY: &str = "SEEDED-EARLY-REQUEST";
 pub(crate) const LATER: &str = "SEEDED-LATER-REQUEST";
 
@@ -22,7 +23,8 @@ pub(crate) fn seed(home: &Path, session: &str) -> R<()> {
             {"at": 0, "text": format!("[Your owner says] {EARLY}")},
             {"at": 2, "text": format!("[Your owner says] {LATER}")},
         ],
-        "ticks": [[0, 1], [2, 900_000_000]],
+        "turns": [[0, 1_000_000_001_i64, null], [2, 1_000_000_002_i64, 1_000_000_001_i64]],
+        "line": 1_000_000_002_i64,
     });
     let dir = home.join("conversations");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -31,6 +33,26 @@ pub(crate) fn seed(home: &Path, session: &str) -> R<()> {
         engineer_core::paths::engineer_key(session, 0, 0)
     ));
     std::fs::write(&path, saved.to_string()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The conversation file the app keeps of the test owner's engineer.
+pub(crate) fn conversation(home: &Path) -> R<Value> {
+    let dir = home.join("conversations");
+    let found = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| p.to_string_lossy().ends_with("-o0-e0.json"))
+        .ok_or("no conversation file")?;
+    serde_json::from_str(&std::fs::read_to_string(found).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
+}
+
+/// Lua that makes the save hold turn stamp `stamp` for the test owner's engineers, as the mod does when an older save is loaded.
+pub(crate) fn hold(stamp: i64) -> String {
+    format!(
+        "for _, r in pairs(storage.engineers) do if r.owner == 0 then r.turn_stamp = {stamp} end end rcon.print('held')"
+    )
 }
 
 /// config.json with the local model's context changed, written the way the app writes it (a private temporary file renamed over
@@ -72,7 +94,12 @@ mod tests {
         let file = dir.join("conversations").join("abc-0-o0-e0.json");
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
         assert_eq!(saved["messages"].as_array().unwrap().len(), 4);
-        assert_eq!(saved["ticks"], json!([[0, 1], [2, 900_000_000]]));
+        assert_eq!(
+            saved["turns"][1],
+            json!([2, 1_000_000_002_i64, 1_000_000_001_i64])
+        );
+        assert_eq!(saved["line"], json!(1_000_000_002_i64));
+        assert!(hold(5).contains("turn_stamp = 5"));
         // A context saved over it keeps everything else and leaves no temporary file.
         let config = dir.join("config.json");
         std::fs::write(

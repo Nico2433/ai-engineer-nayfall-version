@@ -154,10 +154,7 @@ fn first_run_with_a_local_model_asks_in_order_and_saves_secret_free_settings() {
         )
     );
     assert_eq!(config.active_profile.as_deref(), Some("local-qwen3-4b"));
-    assert_eq!(
-        config.profiles.as_ref().unwrap()[0].name,
-        "local-qwen3-4b"
-    );
+    assert_eq!(config.profiles.as_ref().unwrap()[0].name, "local-qwen3-4b");
     assert_eq!(config.humor, Some(2));
     let q = script.lock().unwrap().questions.clone();
     assert!(q[0].starts_with("Choose 1-6 [1]"));

@@ -381,6 +381,16 @@ fn switching_saves_the_active_profile_without_secrets_the_old_model_keeps_its_ow
             16384,
             true,
         ));
+    // (The owner's Save: the file holds the profile too, since the app only writes over what it has merged from the file.)
+    let mut written = p.config.borrow().clone();
+    save_config(
+        &mut written,
+        &SaveOptions {
+            config: fx.opts(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     commit("local-other");
     assert_eq!(
         p.config.borrow().local.as_ref().unwrap().url.as_deref(),

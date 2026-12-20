@@ -807,8 +807,8 @@ async fn checks(
     }
 
     if model.fake {
-        settings_in_a_live_session(server, &config_path, &output, &app, &aie, report).await?;
-        report.ok("a context saved while the app runs reached the session once, at a turn boundary, and a torn file changed nothing; an older save (a tick the conversation had passed) was found out and its turns weren't sent");
+        settings_in_a_live_session(server, &config_path, home, &output, &app, &aie, report).await?;
+        report.ok("a context saved while the app runs reached the session once, at a turn boundary, and a torn file changed nothing; an older save (the stamp the mod held) was found at the poll, its later turns weren't sent, and the newer save brought them back");
     }
 
     // Credentials: config.json secret-free, the fallback file private.
@@ -840,12 +840,15 @@ async fn checks(
 async fn settings_in_a_live_session(
     server: &Server,
     config_path: &Path,
+    home: &Path,
     output: &Arc<Mutex<Vec<u8>>>,
     app: &Arc<crate::cleanup::Owned>,
     aie: &impl AsyncFn(&str, Value) -> R<Value>,
     report: &mut Report,
 ) -> R<()> {
-    use crate::smoke_settings::{EARLY, LATER, mentioning, reserve, save_context};
+    use crate::smoke_settings::{
+        EARLY, LATER, conversation, hold, mentioning, reserve, save_context,
+    };
     let log = || String::from_utf8_lossy(&output.lock().unwrap()).into_owned();
     let count = |what: &str| log().matches(what).count();
     let last_reserve = || {
@@ -857,14 +860,6 @@ async fn settings_in_a_live_session(
             .rev()
             .find_map(|r| r["max_tokens"].as_i64().filter(|m| *m > 1))
     };
-    report.step = "an older save found out (the request says so)";
-    // (B) The first turn of this session found the conversation had passed the game's tick.
-    let requests = REQUESTS.lock().unwrap().clone();
-    let older = mentioning(&requests, "[Older save]");
-    need(!older.is_empty() && log().contains("an older save was loaded"))?;
-    need(older[0].to_string().contains(EARLY))?;
-    report.step = "the later turns of an older save aren't sent";
-    need(mentioning(&requests, LATER).is_empty())?;
     report.step = "the reserve of the first context";
     // (A) Before: the reserve of the 32,768 the config was written with.
     need(last_reserve() == Some(reserve(32768)))?;
@@ -908,5 +903,68 @@ async fn settings_in_a_live_session(
     // Not applied again: the app's own switch isn't read back as the owner's change.
     tokio::time::sleep(Duration::from_secs(12)).await;
     need(count("its saved settings") == 1 && count("settings applied; about") == 1)?;
+
+    // (B) The save holds the first turn's stamp: an older save, as the mod answers it at the next poll (nothing needs to begin).
+    report.step = "an older save is found at the poll";
+    let newest = conversation(home)?["line"].as_i64().ok_or("no line")?;
+    let first = conversation(home)?["turns"][0][1]
+        .as_i64()
+        .ok_or("no first turn")?;
+    need(newest != first)?;
+    let found = count("an older save was loaded");
+    need(server.mod_lua(&hold(first)).await?.contains("held"))?;
+    server
+        .until_every(
+            "the older save found",
+            30.0,
+            Duration::from_millis(500),
+            async || Ok((count("an older save was loaded") > found).then_some(())),
+        )
+        .await?;
+    report.step = "the next request says so and leaves the later turns out";
+    let mark = REQUESTS.lock().unwrap().len();
+    need(aie("test_message", json!({"text": "Where were we?"})).await?["ok"] == true)?;
+    server
+        .until_every(
+            "the request after the older save",
+            60.0,
+            Duration::from_millis(250),
+            async || Ok((REQUESTS.lock().unwrap().len() > mark).then_some(())),
+        )
+        .await?;
+    let after: Vec<Value> = REQUESTS.lock().unwrap()[mark..].to_vec();
+    need(!mentioning(&after, "[Older save]").is_empty())?;
+    need(
+        mentioning(&after, EARLY)
+            .iter()
+            .any(|r| r.to_string().contains("Where were we?")),
+    )?;
+    need(mentioning(&after, LATER).is_empty())?;
+    need(mentioning(&after, "Say hello once more.").is_empty())?;
+    // The newer save loaded again (the mod holds the stamp of the line's old end): its turns come back.
+    report.step = "the newer save brings its turns back";
+    let found = count("an older save was loaded");
+    need(server.mod_lua(&hold(newest)).await?.contains("held"))?;
+    server
+        .until_every(
+            "the newer save found",
+            30.0,
+            Duration::from_millis(500),
+            async || Ok((count("an older save was loaded") > found).then_some(())),
+        )
+        .await?;
+    let mark = REQUESTS.lock().unwrap().len();
+    need(aie("test_message", json!({"text": "And now?"})).await?["ok"] == true)?;
+    server
+        .until_every(
+            "the request after the newer save",
+            60.0,
+            Duration::from_millis(250),
+            async || Ok((REQUESTS.lock().unwrap().len() > mark).then_some(())),
+        )
+        .await?;
+    let back: Vec<Value> = REQUESTS.lock().unwrap()[mark..].to_vec();
+    need(!mentioning(&back, "Say hello once more.").is_empty())?;
+    need(mentioning(&back, "Where were we?").is_empty())?;
     Ok(())
 }

@@ -3,6 +3,7 @@
 //! translation and the same persisted bytes (conversation, previous history, runner state).
 //! One intentional difference: the system prompt was revised since (`common/revisions.rs`). The expected values are
 //! adapted in memory, in the system prompt fields and the conversation's prompt fingerprint only.
+//! (The conversation file also holds the turn records of rewound.rs, stamped from the clock: left out of the comparison.)
 //! A second one, on disk: in `local_flow` the requests after the owner's third request carry the app's summary of what the
 //! old window dropped without a word (src/compaction.rs, src/handoff.rs); only those `messages` were regenerated, with the
 //! Rust agent, the day the summary was added and again when it said its requests are closed (done, failed or replaced).
@@ -102,8 +103,16 @@ fn normalize(text: &str) -> String {
 
 fn read(dir: &TempDir, f: &str) -> Value {
     std::fs::read_to_string(dir.join(f))
-        .map(Value::String)
+        // (The turn records and the line of rewound.rs hold stamps from the clock: not compared.)
+        .map(|t| Value::String(without_turns(&t)))
         .unwrap_or(Value::Null)
+}
+
+fn without_turns(text: &str) -> String {
+    let turns =
+        regex::Regex::new(r#","turns":\[(?:\[[^\]]*\],?)*\],"line":-?\d+(?:,"notice":"[^"]*")?"#)
+            .unwrap();
+    turns.replace(text, "").into_owned()
 }
 
 async fn run(sc: &Value) -> Value {

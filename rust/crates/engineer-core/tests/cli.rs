@@ -1573,6 +1573,65 @@ async fn a_run_stopped_for_silence_counts_its_wait_as_waiting_for_the_model_thro
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn an_older_save_drops_a_clis_session_and_its_next_turn_gets_the_paragraph_and_the_summary() {
+    local(async {
+        let (dir, root) = (TempDir::new("older"), TempDir::new("older-root"));
+        let r = root.join("r.json");
+        let env = [("FAKE_REPORT", r.to_str().unwrap())];
+        let hooks = TestHooks::new();
+        let agent = cli_agent(dir.path(), root.path(), &env, "s");
+        for n in 1..=2 {
+            let ask = format!("[Your owner says] ASK-{n}");
+            agent
+                .run(
+                    &ask,
+                    &hooks,
+                    &no_signal(),
+                    TurnRecord {
+                        spoken: vec![ask.clone()],
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let first = report(&r);
+        assert!(agent.cli_session("claude-code").is_some());
+        // The game's save holds the stamp of the first turn only: the line of turns goes back to it.
+        let line = agent.turn_stamp().unwrap();
+        let saved: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("s.json")).unwrap()).unwrap();
+        let first_stamp = saved["turns"][0][1].as_i64().unwrap();
+        assert!(agent.turn_answered(Some(line), Some(first_stamp)).is_some());
+        assert!(agent.cli_session("claude-code").is_none());
+        agent
+            .run(
+                "[Your owner says] ASK-3",
+                &hooks,
+                &no_signal(),
+                TurnRecord::default(),
+            )
+            .await
+            .unwrap();
+        let next = report(&r);
+        let args = next["args"].as_array().unwrap();
+        assert!(!args.iter().any(|a| a == "--resume"), "{args:?}");
+        let prompt = next["prompt"].as_str().unwrap();
+        assert!(
+            prompt.contains("[Older save]") && prompt.contains("ASK-3"),
+            "{prompt}"
+        );
+        // What the CLI is told came before is what happened: the first turn is in the summary, the second isn't.
+        assert!(
+            prompt.contains("ASK-1") && !prompt.contains("ASK-2"),
+            "{prompt}"
+        );
+        let _ = first;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_resume_the_cli_cant_find_starts_over_once_with_the_summary() {
     local(async {
         let dir = TempDir::new("resume");

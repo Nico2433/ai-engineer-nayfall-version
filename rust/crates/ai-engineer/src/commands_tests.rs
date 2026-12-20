@@ -769,3 +769,38 @@ fn choosing_a_model_edits_behaviour_and_the_overview_follows() {
     );
     assert_eq!(overview(&fx.opts(), &found).unwrap().humor, 3);
 }
+
+#[test]
+fn saving_a_server_with_a_context_under_what_the_engineer_needs_says_so_in_the_start_warnings_words()
+ {
+    let dir = std::env::temp_dir().join(format!("aie-ctx-warn-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let opts = ConfigOptions {
+        data_dir: Some(dir.clone()),
+        ..Default::default()
+    };
+    std::fs::write(
+        dir.join("config.json"),
+        r#"{"provider":"local","local":{"url":"http://127.0.0.1:9","model":"m","context":32768,"think":false},"apiKey":"","model":"sonnet","effort":"medium","rcon":{"host":"127.0.0.1","port":1,"password":"x"},"appId":"a"}"#,
+    )
+    .unwrap();
+    let server = |context: i64| ServerInput {
+        backend: Backend::Local,
+        local_api: Some(LocalApi::Messages),
+        url: "http://127.0.0.1:9".into(),
+        model: "m".into(),
+        context,
+        think: false,
+        key: None,
+        effort: None,
+    };
+    let small = save_server(&opts, &server(16384), false).unwrap();
+    assert!(
+        small.starts_with("Now using m") && small.contains("are left for the conversation"),
+        "{small}"
+    );
+    let enough = save_server(&opts, &server(32768), false).unwrap();
+    assert!(!enough.contains("are left"), "{enough}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

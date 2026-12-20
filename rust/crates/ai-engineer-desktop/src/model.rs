@@ -195,6 +195,13 @@ impl std::fmt::Debug for FactorioFound {
     }
 }
 
+/// The start of the banner for a game that has no mod.
+const NO_MOD_BANNER: &str = "Connected to Factorio, but ";
+
+fn is_no_mod_banner(b: &Banner) -> bool {
+    b.text.starts_with(NO_MOD_BANNER)
+}
+
 pub const ACTIVITY_SHOWN: usize = 5;
 const ACTIVITY_KEPT: usize = 50;
 
@@ -267,7 +274,10 @@ impl ViewState {
                     host: host.clone(),
                     port: *port,
                 };
-                self.error = None;
+                // (A game without the mod is connected to again every few seconds: its banner stays until the app is paired.)
+                if !self.error.as_ref().is_some_and(is_no_mod_banner) {
+                    self.error = None;
+                }
             }
             Event::Disconnected(why) => {
                 self.game = GameLink::Waiting;
@@ -277,7 +287,7 @@ impl ViewState {
                 self.error = Some(Banner {
                     time: now.into(),
                     text: if why.contains(engineer_core::game::NO_MOD) {
-                        format!("Connected to Factorio, but {why}.")
+                        format!("{NO_MOD_BANNER}{why}.")
                     } else {
                         format!("Lost the game connection: {why}. Trying again.")
                     },
@@ -291,6 +301,9 @@ impl ViewState {
                 self.doing = None;
             }
             Event::Paired { owner, .. } => {
+                if self.error.as_ref().is_some_and(is_no_mod_banner) {
+                    self.error = None;
+                }
                 self.paired = Some(owner.clone());
                 self.pairing_code = None;
                 self.run = RunState::Running;

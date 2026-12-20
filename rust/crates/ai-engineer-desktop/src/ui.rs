@@ -986,6 +986,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             );
             label_small(ui, engineer_core::config::LOCAL_CONTEXT_LABEL);
             ui.add(field(&mut st.server.context, "", 100.0));
+            crate::widgets::context_note(ui, &st.server.context, server.think);
             ui.label(
                 RichText::new(format!(
                     "Server key: {}",

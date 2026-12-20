@@ -119,7 +119,7 @@ impl ProfileSwitcher for SharedSwitcher {
     fn detection_ready(&self) -> bool {
         self.inner.detection_ready()
     }
-    fn reload(&self) -> Option<String> {
+    fn reload(&self) -> Option<engineer_core::catalog::SavedChange> {
         self.inner.reload()
     }
 }
@@ -576,38 +576,53 @@ impl Supervisor {
     /// The settings of the model in use were saved in Model & keys (another process wrote config.json): the default is made again
     /// from them, and the engineers that run it take them at the end of their turn (the existing switch, its history handed
     /// over as for any switch). Another model chosen there becomes the default the usual way.
-    async fn apply_saved_settings(&self) {
-        let Some(name) = self.switcher.reload() else {
+    pub(crate) async fn apply_saved_settings(&self) {
+        let Some(change) = self.switcher.reload() else {
             return;
         };
-        if name != self.switcher.default_name() {
-            if self.pending_model.borrow().as_deref() != Some(name.as_str()) {
-                self.say(&format!(
-                    "model: {name} was chosen in Model & keys; switching as each turn ends"
-                ));
-                self.request_model(&name, None);
-            }
+        let default = self.switcher.default_name();
+        // Another model chosen as the active one becomes the default the usual way (its followers switch with it).
+        let default_moves = change.active != default;
+        if default_moves && self.pending_model.borrow().as_deref() != Some(change.active.as_str()) {
+            self.say(&format!(
+                "model: {} was chosen in Model & keys; switching as each turn ends",
+                change.active
+            ));
+            self.request_model(&change.active, None);
+        }
+        if !default_moves
+            && change.changed.contains(&default)
+            && let Err(e) = self.switcher.remake_current().await
+        {
+            self.say(&format!(
+                "model: the saved settings changed but couldn't be applied ({e}); Stop and Start the app to apply them"
+            ));
             return;
         }
-        match self.switcher.remake_current().await {
-            Ok(_) => {
-                self.say("model: its saved settings (context, thinking, address) changed; each engineer takes them as its turn ends");
-                let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
-                for h in hosts {
-                    if *h.model.borrow() != name || h.missing.borrow().is_some() {
-                        continue;
-                    }
-                    h.set_switch(HostSwitch {
-                        name: name.clone(),
-                        own: !h.follows.get(),
-                        request: None,
-                        refresh: true,
-                    });
-                }
+        // Every engineer whose profile changed (its own or the default's it follows) takes the new settings as its turn ends; one
+        // with a switch of its own already waiting keeps it (the switch makes its backend from the saved settings anyway).
+        let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
+        let mut told = false;
+        for h in hosts {
+            let name = h.model.borrow().clone();
+            let waiting = h.switch.borrow().as_ref().is_some_and(|s| !s.refresh);
+            if !change.changed.contains(&name)
+                || h.missing.borrow().is_some()
+                || waiting
+                || (default_moves && h.follows.get())
+            {
+                continue;
             }
-            Err(e) => self.say(&format!(
-                "model: the saved settings changed but couldn't be applied ({e}); Stop and Start the app to apply them"
-            )),
+            if !told {
+                self.say("model: its saved settings (context, thinking, address) changed; each engineer takes them as its turn ends");
+                told = true;
+            }
+            h.set_switch(HostSwitch {
+                name,
+                own: !h.follows.get(),
+                request: None,
+                refresh: true,
+            });
         }
     }
 

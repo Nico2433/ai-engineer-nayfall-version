@@ -1006,16 +1006,10 @@ pub struct Agent {
     map_cheats: Cell<bool>,
     /// The log line of the last time the conversation was shortened, until the turn loop takes it.
     shortened: RefCell<Option<String>>,
-    /// The log line for an older save having been noticed, until the turn loop takes it.
-    older_log: RefCell<Option<String>>,
 }
 
-/// A turn that has begun: its input is in the conversation.
-#[derive(Clone, Debug)]
-pub struct TurnStart {
-    input: String,
-    turn_start: usize,
-}
+mod turns;
+pub use turns::TurnStart;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SwitchOutcome {
@@ -1143,7 +1137,6 @@ impl Agent {
             no_think: Cell::new(false),
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
-            older_log: RefCell::new(None),
         };
         let notes = agent.fit_notes(world.as_ref());
         agent.st.borrow_mut().world = notes;
@@ -1517,13 +1510,14 @@ impl Agent {
 
     /// Replaces the history with handoff lines for a backend that can't take it (in memory: write_hand_off saves it).
     fn hand_off(&self, to: Format) {
+        let (messages, spoken, done) = self.seen();
         let mut s = self.st.borrow_mut();
         let mut all = s.handoff.clone();
         all.extend(handoff_entries(
-            &s.messages,
-            Some(&s.spoken),
+            &messages,
+            Some(&spoken),
             Some(s.spoken_from),
-            &s.done,
+            &done,
         ));
         s.handoff = all[all.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
         s.messages.clear();
@@ -1602,57 +1596,6 @@ impl Agent {
         self.run_turn(start, hooks, signal).await
     }
 
-    /// The synchronous start of a turn (what `run` does before its first await): the turn's records and its input
-    /// appended to the conversation. The runner calls it, then notes that the conversation has the input.
-    pub fn begin(&self, input: &str, record: TurnRecord) -> Result<TurnStart, String> {
-        self.begin_at(input, record, None)
-    }
-
-    /// `begin`, knowing the game tick the turn begins at. A tick lower than the last turn's means an older save of the game was
-    /// loaded: what the conversation holds from the first turn after that tick didn't happen. The turn's input says so in
-    /// one plain paragraph, the stretch is kept out of what is sent and summarized, and the owner's log says so; the saved
-    /// messages keep everything.
-    pub fn begin_at(
-        &self,
-        input: &str,
-        record: TurnRecord,
-        tick: Option<i64>,
-    ) -> Result<TurnStart, String> {
-        let turn_start = self.history_len();
-        let mut text = input.to_string();
-        if let Some(found) =
-            tick.and_then(|now| self.st.borrow_mut().rewound.begin(turn_start, now))
-        {
-            text = format!("{}\n\n{input}", found.paragraph);
-            *self.older_log.borrow_mut() = Some(found.log);
-        }
-        {
-            let mut s = self.st.borrow_mut();
-            for text in &record.spoken {
-                s.spoken.push(Spoken {
-                    at: turn_start,
-                    text: text.clone(),
-                });
-            }
-            for text in &record.done {
-                s.done.push(Spoken {
-                    at: turn_start,
-                    text: text.clone(),
-                });
-            }
-        }
-        self.append(json!({"role": "user", "content": [{"type": "text", "text": text}]}))?;
-        Ok(TurnStart {
-            input: input.to_string(),
-            turn_start,
-        })
-    }
-
-    /// The log line for an older save having been noticed at the turn's start, if one was.
-    pub fn take_older(&self) -> Option<String> {
-        self.older_log.borrow_mut().take()
-    }
-
     /// The input of a turn cut off before its first response: the history ends with it, alone (one text block).
     pub fn unanswered(&self) -> Option<String> {
         let s = self.st.borrow();
@@ -1672,6 +1615,7 @@ impl Agent {
             .unanswered()
             .ok_or_else(|| "There's no unanswered input to resume.".to_string())?;
         Ok(TurnStart {
+            shown: input.clone(),
             input,
             turn_start: self.history_len() - 1,
         })
@@ -1696,11 +1640,15 @@ impl Agent {
         signal: &Signal,
     ) -> Result<(), AgentError> {
         let other = |e: String| AgentError::Other(e);
-        let TurnStart { input, turn_start } = start;
+        let TurnStart {
+            input,
+            shown,
+            turn_start,
+        } = start;
         let input = input.as_str();
         let cli = self.st.borrow().cli.clone();
         if let Some(cli) = cli {
-            return self.cli_turn(cli, input, turn_start, hooks, signal).await;
+            return self.cli_turn(cli, &shown, turn_start, hooks, signal).await;
         }
         let mut json_retries = 0;
         let mut nudged = false;
@@ -1804,9 +1752,6 @@ impl Agent {
             }
             let started = std::time::Instant::now();
             let request = self.request();
-            if let Some(line) = self.take_older() {
-                hooks.log(&line);
-            }
             if let Some(line) = self.take_shortened() {
                 hooks.log(&line);
             }
@@ -2463,8 +2408,8 @@ impl Agent {
 
     /// The summary of the conversation before this turn, for a CLI session that starts fresh.
     fn cli_summary(&self, turn_start: usize) -> String {
+        let (messages, spoken, done) = self.seen();
         let s = self.st.borrow();
-        let (messages, spoken, done) = s.rewound.view(&s.messages, &s.spoken, &s.done);
         let mut entries = s.handoff.clone();
         entries.extend(handoff_entries_with(
             &messages[..turn_start.min(messages.len())],
@@ -2699,7 +2644,7 @@ impl Agent {
         );
         request.insert(
             "messages".into(),
-            Value::Array(self.with_handoff(self.history())),
+            Value::Array(self.with_handoff(self.seen().0)),
         );
         request.insert("thinking".into(), Value::Object(thinking));
         request.insert("output_config".into(), json!({"effort": config.effort}));
@@ -2743,10 +2688,7 @@ impl Agent {
         let budget = (room - tokens(&self.handoff_summary())).max(MIN_ROOM / 2);
         let cap = compaction::summary_chars(context, room) / 3 + 1;
         // What didn't happen (an older save was loaded after it) is neither sent nor summarized.
-        let (messages, spoken, done) = {
-            let s = self.st.borrow();
-            s.rewound.view(&s.messages, &s.spoken, &s.done)
-        };
+        let (messages, spoken, done) = self.seen();
         let batch = compaction::plan(&messages, self.st.borrow().compaction, budget, cap);
         if let Some(b) = batch {
             self.st.borrow_mut().compaction = b.state;

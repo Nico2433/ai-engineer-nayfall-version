@@ -781,26 +781,20 @@ fn same_server(config: &Config, url: &str) -> bool {
     endpoint_of(config, Slot::Local).is_some_and(|e| same(&e) == same(url))
 }
 
-/// The server settings a block takes from the saved one (address, model, context, thinking, API, effort); whether any changed.
-fn take_server(mine: &mut Option<LocalModel>, saved: &Option<LocalModel>) -> bool {
-    let (Some(m), Some(d)) = (mine.as_mut(), saved.as_ref()) else {
-        return false;
-    };
-    let same = m.url == d.url
-        && m.model == d.model
-        && m.context == d.context
-        && m.think == d.think
-        && m.local_api == d.local_api
-        && m.effort == d.effort;
-    if !same {
-        m.url = d.url.clone();
-        m.model = d.model.clone();
-        m.context = d.context;
-        m.think = d.think;
-        m.local_api = d.local_api;
-        m.effort = d.effort.clone();
+/// A server block's key stays with the address it was read for.
+fn keep_key(next: &mut Option<LocalModel>, held: &Option<LocalModel>) {
+    if let (Some(n), Some(h)) = (next.as_mut(), held.as_ref())
+        && n.url == h.url
+    {
+        n.api_key = h.api_key.clone();
     }
-    !same
+}
+
+/// What taking the saved settings changed: the active profile's name now and the names of the profiles whose settings differ.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedChange {
+    pub active: String,
+    pub changed: Vec<String>,
 }
 
 /// The context and reply size of the local model `model` (its id on the server) at `url`, only when the config states
@@ -1121,6 +1115,10 @@ pub struct Profiles {
     /// The exact profile each `prepare_sync` used, for the `commit_sync` of that backend: a switch is prepared and committed as
     /// one profile, even if the names move between the two.
     pinned: RefCell<HashMap<String, Profile>>,
+    /// Profiles a merge of the saved settings changed, until `reload_saved` reports them.
+    unreported: RefCell<Vec<String>>,
+    /// The merge changed something (the active profile may have moved).
+    changed_active: std::cell::Cell<bool>,
 }
 
 /// The most profiles remembered.
@@ -1135,6 +1133,8 @@ impl Profiles {
             shown: RefCell::new(HashMap::new()),
             round: std::cell::Cell::new(0),
             pinned: RefCell::new(HashMap::new()),
+            unreported: RefCell::new(vec![]),
+            changed_active: std::cell::Cell::new(false),
         })
     }
 
@@ -1150,6 +1150,8 @@ impl Profiles {
             shown: RefCell::new(HashMap::new()),
             round: std::cell::Cell::new(0),
             pinned: RefCell::new(HashMap::new()),
+            unreported: RefCell::new(vec![]),
+            changed_active: std::cell::Cell::new(false),
         })
     }
 
@@ -1290,27 +1292,51 @@ impl Profiles {
         valid.then_some(p)
     }
 
-    /// Takes the saved settings of the local and OpenAI-compatible models (address, model, context, thinking) when they differ
-    /// from the ones held: Save in Model & keys only writes config.json, and a running session keeps what it started with. Keys and
-    /// the rest are left as they are. The active profile's name afterwards when something changed.
-    pub fn reload_saved(&self) -> Option<String> {
-        let disk = load_config(&ConfigOptions {
+    /// Takes what is saved in config.json into memory: Save in Model & keys only writes the file, and what this holds would
+    /// otherwise stay as it was at start and be written back over the owner's save. Everything but the credentials (which live
+    /// in memory only; a server's key stays with its address) comes from the file, so a changed provider, active profile,
+    /// model, server block, saved profile or coding CLI profile is taken. A file that can't be read (torn, empty) changes nothing.
+    /// Called before every prepare, commit and reload; what it changed is reported by the next `reload_saved`.
+    fn merge_saved(&self) {
+        let Some(mut next) = load_config(&ConfigOptions {
             read_only: true,
             slots: Some(vec![]),
             ..self.options.clone()
         })
-        .ok()??;
+        .ok()
+        .flatten() else {
+            return;
+        };
         let mut config = self.config.borrow_mut();
-        let mut changed = disk.provider != config.provider;
-        config.provider = disk.provider.clone();
-        // (The saved profiles carry their own copy of these settings.)
-        if config.profiles != disk.profiles {
-            config.profiles = disk.profiles.clone();
-            changed = true;
+        next.api_key = config.api_key.clone();
+        next.rcon = config.rcon.clone();
+        keep_key(&mut next.local, &config.local);
+        keep_key(&mut next.openai, &config.openai);
+        if next == *config {
+            return;
         }
-        changed |= take_server(&mut config.local, &disk.local);
-        changed |= take_server(&mut config.openai, &disk.openai);
-        changed.then(|| active_name(&config))
+        let env = self.options.env();
+        let (before, after) = (list_profiles(&config, &env), list_profiles(&next, &env));
+        let changed = after
+            .iter()
+            .filter(|p| before.iter().find(|b| b.name() == p.name()) != Some(*p))
+            .map(|p| p.name().to_string());
+        self.unreported.borrow_mut().extend(changed);
+        *config = next;
+        self.changed_active.set(true);
+    }
+
+    /// The saved settings, taken (`merge_saved`), and what changed since this was last asked: None when nothing.
+    pub fn reload_saved(&self) -> Option<SavedChange> {
+        self.merge_saved();
+        let mut changed: Vec<String> = std::mem::take(&mut *self.unreported.borrow_mut());
+        changed.sort();
+        changed.dedup();
+        let moved = self.changed_active.replace(false);
+        (moved || !changed.is_empty()).then(|| SavedChange {
+            active: active_name(&self.config.borrow()),
+            changed,
+        })
     }
 
     /// The active profile's backend (at start).
@@ -1320,6 +1346,7 @@ impl Profiles {
 
     /// Reads the profile's key and builds its backend. An error is a message for the owner.
     pub fn prepare_sync(&self, name: &str) -> Result<Ready, String> {
+        self.merge_saved();
         let p = self.find_shown(name).ok_or_else(|| {
             format!(
                 "There's no model called \"{name}\". Choose one of: {}.",
@@ -1356,6 +1383,8 @@ impl Profiles {
 
     /// Saves `backend` as the active profile (config.json, without secrets). On failure nothing changes.
     pub fn commit_sync(&self, backend: &Ready) -> Result<(), String> {
+        // (Never written over a Save made since the last look: it is taken first.)
+        self.merge_saved();
         let pinned = self.pinned.borrow_mut().remove(&backend.name);
         let p = pinned
             .or_else(|| self.find_shown(&backend.name))
@@ -1428,7 +1457,7 @@ impl ProfileSwitcher for ProfileSwitch {
     fn detection_ready(&self) -> bool {
         self.profiles.detection_ready()
     }
-    fn reload(&self) -> Option<String> {
+    fn reload(&self) -> Option<SavedChange> {
         self.profiles.reload_saved()
     }
 }
@@ -1529,15 +1558,17 @@ mod reload_saved_tests {
         assert_eq!(profiles.reload_saved(), None);
         // Save in Model & keys: a larger context and no thinking.
         std::fs::write(dir.join("config.json"), file(65536, false, "m")).unwrap();
-        let name = profiles.reload_saved().expect("changed");
+        let change = profiles.reload_saved().expect("changed");
+        let name = change.active.clone();
         assert_eq!(name, profiles.active());
+        assert_eq!(change.changed, vec![name.clone()]);
         let held = profiles.config.borrow().local.clone().unwrap();
         assert_eq!((held.context, held.think), (Some(65536), Some(false)));
         // Taken: the same file again changes nothing.
         assert_eq!(profiles.reload_saved(), None);
         // Another model on the server is another profile name.
         std::fs::write(dir.join("config.json"), file(65536, false, "other")).unwrap();
-        let other = profiles.reload_saved().expect("changed");
+        let other = profiles.reload_saved().expect("changed").active;
         assert_ne!(other, name);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1609,6 +1640,136 @@ mod reload_saved_tests {
             .expect("the active profile");
         profiles.commit_sync(&backend).expect("saved");
         assert_eq!(profiles.reload_saved(), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn held(dir: &std::path::Path, text: &str) -> (Rc<Profiles>, ConfigOptions) {
+        std::fs::create_dir_all(dir).unwrap();
+        let options = ConfigOptions {
+            data_dir: Some(dir.to_path_buf()),
+            ..Default::default()
+        };
+        std::fs::write(dir.join("config.json"), text).unwrap();
+        let config = load_config(&ConfigOptions {
+            read_only: true,
+            slots: Some(vec![]),
+            ..options.clone()
+        })
+        .unwrap()
+        .unwrap();
+        (Profiles::new(config, options.clone()), options)
+    }
+
+    fn edited(text: &str, change: impl FnOnce(&mut serde_json::Value)) -> String {
+        let mut v: serde_json::Value = serde_json::from_str(text).unwrap();
+        change(&mut v);
+        v.to_string()
+    }
+
+    #[test]
+    fn a_commit_or_a_prepare_never_writes_over_a_save_made_since_the_last_look() {
+        let dir = std::env::temp_dir().join(format!("aie-reload-commit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (profiles, _) = held(&dir, &file(32768, true, "m"));
+        // The owner saves a larger context seconds before the app commits a switch (made from what it held).
+        std::fs::write(dir.join("config.json"), file(65536, true, "m")).unwrap();
+        let backend = profiles.prepare_sync(&profiles.active()).expect("prepared");
+        profiles.commit_sync(&backend).expect("saved");
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).unwrap())
+                .unwrap();
+        assert_eq!(saved["local"]["context"], 65536, "{saved}");
+        // The change the merge made inside prepare is still reported by the next reload.
+        assert_eq!(profiles.reload_saved().map(|c| c.changed.len()), Some(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_whole_file_is_taken_the_provider_and_blocks_memory_lacked_the_active_profile_and_the_cli_profiles()
+     {
+        let dir = std::env::temp_dir().join(format!("aie-reload-whole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (profiles, _) = held(&dir, &file(32768, true, "m"));
+        assert!(profiles.config.borrow().openai.is_none());
+        let next = edited(&file(32768, true, "m"), |v| {
+            v["provider"] = serde_json::json!("openai");
+            v["openai"] = serde_json::json!({"url": "http://127.0.0.1:9/v1", "model": "gpt", "context": 65536, "think": false});
+            v["cliProfiles"] = serde_json::json!([{"name": "claude-code-haiku", "backend": "claude-code", "model": "haiku"}]);
+            v["activeProfile"] = serde_json::json!("somewhere");
+        });
+        std::fs::write(dir.join("config.json"), next).unwrap();
+        let change = profiles.reload_saved().expect("changed");
+        let config = profiles.config.borrow();
+        assert_eq!(config.provider.as_deref(), Some("openai"));
+        assert_eq!(
+            config.openai.as_ref().unwrap().model.as_deref(),
+            Some("gpt")
+        );
+        assert_eq!(config.cli_profiles.as_ref().map(Vec::len), Some(1));
+        assert_eq!(config.active_profile.as_deref(), Some("somewhere"));
+        drop(config);
+        assert_eq!(change.active, profiles.active());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_profile_whose_settings_changed_is_named_not_only_the_active_one() {
+        let dir = std::env::temp_dir().join(format!("aie-reload-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let two = |context_b: i64| {
+            edited(&file(32768, true, "m"), |v| {
+                v["profiles"] = serde_json::json!([
+                    {"name": "a", "backend": "local", "url": "http://127.0.0.1:9", "model": "a-model", "context": 32768, "think": true},
+                    {"name": "b", "backend": "local", "url": "http://127.0.0.1:9", "model": "b-model", "context": context_b, "think": true}
+                ]);
+            })
+        };
+        let (profiles, _) = held(&dir, &two(32768));
+        std::fs::write(dir.join("config.json"), two(65536)).unwrap();
+        let change = profiles.reload_saved().expect("changed");
+        assert_eq!(change.changed, vec!["b".to_string()], "{change:?}");
+        // Nothing the second time.
+        assert_eq!(profiles.reload_saved(), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_servers_key_stays_in_memory_with_its_address_and_goes_when_the_address_changes() {
+        let dir = std::env::temp_dir().join(format!("aie-reload-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (profiles, _) = held(&dir, &file(32768, true, "m"));
+        profiles.config.borrow_mut().local.as_mut().unwrap().api_key = Some("SECRET".into());
+        std::fs::write(dir.join("config.json"), file(65536, true, "m")).unwrap();
+        profiles.reload_saved().expect("changed");
+        assert_eq!(
+            profiles
+                .config
+                .borrow()
+                .local
+                .as_ref()
+                .unwrap()
+                .api_key
+                .as_ref()
+                .map(|k| k.expose().to_string()),
+            Some("SECRET".to_string())
+        );
+        let moved = edited(&file(65536, true, "m"), |v| {
+            v["local"]["url"] = serde_json::json!("http://127.0.0.1:10/v1");
+        });
+        std::fs::write(dir.join("config.json"), moved).unwrap();
+        profiles.reload_saved().expect("changed");
+        assert_eq!(
+            profiles
+                .config
+                .borrow()
+                .local
+                .as_ref()
+                .unwrap()
+                .api_key
+                .as_ref()
+                .map(|k| k.expose().to_string()),
+            None
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
