@@ -14,6 +14,7 @@ Date: 19. 12. 2026
     - Arming: no gun slot stays empty, and it says why it took or left each gun. It no longer picks up your chests by mistake.
     - Artillery: every loaded gun fires at the whole group of nests at once, never at dead nests or empty ground; also when you ask to clear nests. Each gun's mode is put back.
     - Artillery: turrets and walls go up round the gun before the first shot, and the engineer stays to hold it.
+    - Fortify: asked for a fortified artillery at a place, it puts a loaded gun there with turrets and walls round it.
     - Fortify: turrets and wall thickness by the attack expected; walls that really close, round what is in the way.
     - After an attack it repairs what was hit, and it won't leave the base under attack for a far trip.
     - Vehicles: explosive or plain ammo by distance and by what is near; a spidertron's targeting goes back to how you had it.
@@ -21,7 +22,7 @@ Date: 19. 12. 2026
     - Frozen planets: knows what would freeze and where heat reaches (Aquilo and modded planets).
     - Local models: long conversations are summarized instead of forgotten; OpenCode gets the right context limit.
     - Local models: the app asks for at least 32K of context (48K or more is best) and warns when it is too small.
-    - App: settings saved while it runs apply at once.
+    - App: settings saved while it runs apply at once, a replaced API key too.
     - Loading an older save: the AI knows that what came after it didn't happen.
     - OpenCode, Claude Code and Codex: when one stops answering, the log says so after a minute (and why, if it is known) and the engineer gives up after 4 minutes instead of 10.
     - Fixed: with Factorio in another language, the app didn't say that the mod wasn't loaded; it says it once, with what to do.

@@ -140,5 +140,32 @@ pub(super) async fn guns(server: &Server) -> R<()> {
             );
         }
     }
+    // The owner's own message names the chest the things are in and the place (a small model fortified the chest, two times of three): each
+    // point says what stands there, and the chest as the place to hold is asked about once.
+    let text = modl(
+        server,
+        "rcon.print(mod('marks').annotate(0, 0, 'place it there, the things are in [gps=6.5,6.5,nauvis] [gps=60,40,nauvis]'))",
+    )
+    .await?;
+    println!("guns| message: {text}");
+    check!(
+        "defense/guns",
+        text.contains("(6.5,6.5) [1 of your chests]") && text.trim_end().ends_with("(60,40)"),
+        "the links of a message say what stands there: {text}"
+    );
+    let at_chest = json!({"x": 6.5, "y": 6.5, "walls": false});
+    let told = feed.game.tool("fortify", at_chest.clone()).await?;
+    let again = feed.game.tool("fortify", at_chest).await?;
+    println!("guns| told: {} | again: {}", told.error, again.error);
+    check!(
+        "defense/guns",
+        !told.ok
+            && told.error.contains("fortify with x 60 y 40")
+            && !again.error.contains("Not started"),
+        "the other point is named once, and the second call is done as asked: {} / {}",
+        told.error,
+        again.error
+    );
+    feed.game.tool("stop", json!({})).await?;
     Ok(())
 }

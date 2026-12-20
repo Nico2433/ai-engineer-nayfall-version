@@ -17,6 +17,7 @@ local enemies = require("scripts.core.enemies")
 local M = {}
 
 local KEEP = 5
+local LINKS_READ = 4 -- how many links of a message are looked at for what stands there
 local RECENT = 2 * 60 * 60 -- a message gets its speaker's pings from this recent
 local TAG_RADIUS, MAX_TAGS = 256, 10
 local PER_MINUTE, TEXT_MAX, OWN_TAGS, PLACED_KEEP = 4, 60, 10, 10
@@ -127,19 +128,22 @@ local function describe(e, p)
 end
 
 -- `text` as engineer `id` gets it from player `index` (whose links without a surface are on `default`):
--- well-formed [gps] links as plain (x,y), "(x,y on <surface>)" off the engineer's surface, malformed ones left
+-- well-formed [gps] links as plain (x,y) and what stands there, "(x,y on <surface>)" off the engineer's surface, malformed ones left
 -- as they are; then that player's pings from the last RECENT ticks ("[Bob pinged (-65.5,-17.5) 20s ago]").
 function M.annotate(id, index, text, default)
   local rec = storage.engineers[id]
   local e = rec and rec.entity
   local here = e and e.valid and e.surface.name or nil
   default = default or here
+  local linked = 0
   local plain = tostring(text or ""):gsub(TAG, function(inner)
     local x, y, s = parse(inner)
     if not x then return nil end
     s = s or default
     if s and s ~= here then return at(x, y):sub(1, -2) .. " on " .. s .. ")" end
-    return at(x, y)
+    linked = linked + 1
+    local what = s and linked <= LINKS_READ and describe(e, {x = x, y = y}) or nil
+    return at(x, y) .. (what and (" [" .. what .. "]") or "")
   end)
   -- Places the owner names in the message itself ([gps] links, "(x, y)", "x,y") are the request's points too: the chests there are theirs
   -- to give (M.current), as the ones at a ping are.
@@ -281,6 +285,26 @@ function M.current(id)
   for _, p in ipairs((storage.request_points or {})[id] or {}) do out[#out + 1] = p end
   table.sort(out, function(a, b) return a.tick > b.tick end)
   return out
+end
+
+-- The point the request means when `at` is only where its chests are: `at` lies by a point of the current request with chests of the force's
+-- (the things are to be taken there), and one other point of it, away from that one, has none. nil when nothing tells them apart.
+local BY_POINT, APART = 8, 20
+function M.other_point(rec, at)
+  local e = rec.entity
+  local by_chests, other, others = false, nil, 0
+  for _, p in ipairs(M.current(rec.id)) do
+    if p.surface == e.surface.name then
+      local d = (p.x - at.x) ^ 2 + (p.y - at.y) ^ 2
+      local chests = M.chests_at and #M.chests_at(e.surface, e.force, {x = p.x, y = p.y}) or 0
+      if d <= BY_POINT ^ 2 and chests > 0 then by_chests = true
+      elseif d > APART ^ 2 and chests == 0 then
+        if not (other and (other.x - p.x) ^ 2 + (other.y - p.y) ^ 2 <= BY_POINT ^ 2) then others = others + 1 end
+        other = {x = p.x, y = p.y}
+      end
+    end
+  end
+  return by_chests and others == 1 and other or nil
 end
 
 -- The pings of whoever is ASKING (the owner, or the guest whose message it is answering: util.asking) of the last RECALL ticks, newest first, whether

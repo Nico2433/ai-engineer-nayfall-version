@@ -6,13 +6,24 @@ local defense = require("scripts.combat.defense")
 local clear = require("scripts.combat.clear")
 local vehicle = require("scripts.combat.vehicle")
 local memory = require("scripts.crew.memory")
+local marks = require("scripts.crew.marks")
 local deaths = require("scripts.crew.deaths")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local number_arg = common.number_arg
 -- Defense and vehicles (defense.lua, vehicle.lua).
 tools.defense = function(rec, args) return defense.run(rec, args) end
-tools.fortify = function(rec, args) return defense.fortify_tool(rec, args) end
+-- (A small model took the chest its owner pointed at for the things as the place to hold: told once per request, then done as called.)
+tools.fortify = function(rec, args)
+  local asked = (storage.msg_tick or {})[rec.id]
+  local other = type(args.x) == "number" and type(args.y) == "number" and rec.place_told ~= asked and marks.other_point(rec, args)
+  if other then
+    rec.place_told = asked
+    util.fail(string.format("Not started: (%g, %g) is where your owner's chests are (I take what I need from them by myself), and they pointed at (%g, %g) too. " ..
+      "If that is the place, call fortify with x %g y %g; call again as you did only if they want the chests fortified", args.x, args.y, other.x, other.y, other.x, other.y))
+  end
+  return defense.fortify_tool(rec, args)
+end
 -- A remembered vehicle (memory.lua) for the drive: `vehicle` may be the name the owner calls it. The job is
 -- vehicle.lua's; its start is wrapped to take that very one, and to remember the one driven.
 local drive_start = jobs.kinds.drive.start

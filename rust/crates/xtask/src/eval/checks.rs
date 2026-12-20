@@ -136,7 +136,7 @@ pub(super) async fn check(
             )
         }
         "nauvis-artillery-held" => {
-            // The gun near the place pointed at, loaded turrets round it, the nests gone, and the engineer and its chest still there.
+            // The gun at the place pointed at (not by the chest, 34 tiles from it), loaded turrets round it, the nests gone, and the engineer and its chest still there.
             let r = parse(
                 &world
                     .lua(
@@ -147,7 +147,7 @@ pub(super) async fn check(
             let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
             (
                 r["gun"] == true
-                    && n("far") <= 40.0
+                    && n("far") <= 10.0
                     && n("held") >= 2.0
                     && r["left"] == 0
                     && r["engineer"] == true
