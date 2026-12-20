@@ -28,6 +28,12 @@
       },
       "pilot": {
         "model": "claude-agent/sonnet"
+      },
+      "oracle": {
+        "model": "claude-agent/opus"
+      },
+      "designer": {
+        "model": "claude-agent/sonnet"
       }
     }
   },
