@@ -110,10 +110,6 @@ local function dispatch(id, name, args)
       "Only if your owner asks for something else now, call stop first (that drops the order)")
   end
   args = type(args) == "table" and args or {}
-  if INTO_ATTACK[name] and args.force ~= true then
-    local why = defense.attack_refusal(rec, args, name)
-    if why then util.fail("Not started: " .. why .. ". Fortify or fight first; pass force true only if you must go anyway.") end
-  end
   -- Natural names ("stone bricks") read as the prototype they mean, and said so in the result or the failure.
   -- (The caller's tables are copied when changed, never changed.)
   local read = {}
@@ -138,6 +134,10 @@ local function dispatch(id, name, args)
   end
   args = natural(args, name)
   if common.PLACED[name] then args = common.at_place(rec, args) end
+  if INTO_ATTACK[name] and args.force ~= true then
+    local why = defense.attack_refusal(rec, args, name)
+    if why then util.fail("Not started: " .. why .. ". Fortify or fight first; pass force true only if you must go anyway.") end
+  end
   if name == "steps" and type(args.steps) == "table" then
     local steps
     for i, step in ipairs(args.steps) do

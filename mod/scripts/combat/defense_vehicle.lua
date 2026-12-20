@@ -156,7 +156,7 @@ end
 
 ---------------------------------------------------------------------------
 -- Collisions of its vehicle with its own buildings, and the repairs afterwards
-local REPAIR_RANGE = 2.5
+local REPAIR_RANGE, REPAIR_LONGEST = 2.5, 5 * 3600
 -- An impact hurt something of ours: when a vehicle the engineer drives did it, the building is remembered for repair.
 function M.vehicle_hit(entity, event)
   local cause = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
@@ -182,7 +182,8 @@ local function repair_pack(e)
 end
 -- Walks to each damaged building, one at a time, and restores its health from a repair pack's durability. The game's own
 -- repair (a player's mouse with the pack in hand) isn't driven by a script character, so this is done by script: health up and
--- the pack's durability drained for it, one for one; packs are crafted when none is held and the recipe allows.
+-- the pack's durability drained for it, one for one; packs are crafted when none is held and the recipe allows. A vehicle that someone took
+-- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
   start = function(rec, args)
     local d = rec.defense or {}
@@ -198,9 +199,15 @@ jobs.kinds.repair = {
   tick = function(rec, job)
     local e = rec.entity
     local target = job.queue[1]
-    if not target then
+    job.began = job.began or game.tick
+    if not target or game.tick - job.began > REPAIR_LONGEST then
       return {repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10,
         by = "script: health restored and pack durability drained one for one"}
+    end
+    if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (target.get_driver() or target.speed ~= 0) then
+      table.remove(job.queue, 1)
+      job.current = nil
+      return nil
     end
     if not target.valid or target.health >= target.max_health then
       table.remove(job.queue, 1)

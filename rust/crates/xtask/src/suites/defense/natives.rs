@@ -262,7 +262,7 @@ pub(super) async fn lignumis_base(server: &Server, feed: &mut Feed, native: &str
     println!("lignumis fortify done: {result}");
     check_eq!(
         "defense/lignumis",
-        result["placed"]["turret"],
+        result["placed"]["basic-gun-turret"],
         json!(3),
         "three turrets placed: {result}"
     );
@@ -275,7 +275,7 @@ pub(super) async fn lignumis_base(server: &Server, feed: &mut Feed, native: &str
     check!(
         "defense/lignumis",
         started["walls"]["item"] == json!("wooden-wall")
-            && result["placed"]["wall"].as_i64().unwrap_or(0) > 0,
+            && result["placed"]["wooden-wall"].as_i64().unwrap_or(0) > 0,
         "wooden walls: {started} {result}"
     );
     // Natives at the base.

@@ -1,10 +1,12 @@
 -- Defense volley: artillery fired at a whole group of nests and worms, every loaded gun in manual reach at once. One state table `v` a volley
--- ({target, item, manual, group}), stepped by whoever runs it: the `volley` job (defense_artillery) and clear's artillery stage.
+-- ({target, item, manual, group = V.entries(...) or nil for what stands round the target}), stepped by whoever runs it: the `volley` job (defense_artillery) and clear's artillery stage.
 -- Aimed by density: each pass puts one flare per free loaded gun (the engine shares flares among the guns: measured, one shell per flare per
 -- gun), the point that hits most of what stands first, the next ones where that blast doesn't reach, and not at what a shell in flight
 -- will hit. A flare whose target died is taken away; `release` (done, failed, stopped, dead) takes the rest and puts each gun's mode back.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local enemies_of = require("scripts.core.enemies")
 local M = require("scripts.combat.defense_shared")
@@ -12,8 +14,10 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local ammo_count, ammo_inventory = defense_ammo.ammo_count, defense_ammo.ammo_inventory
 local V = {}
 
-local LONGEST, LINK, SEED, LOOK, PASS_EVERY, SHELL_SPEED, LAND_SLACK = 3 * 3600, 30, 14, 400, 30, 1.0, 40
+local IDLE, LONGEST = 3 * 3600, 20 * 3600 -- how long without a shot ends it, and how long it lasts at most
+local LINK, SEED, LOOK, PASS_EVERY, SHELL_SPEED, LAND_SLACK = 30, 14, 400, 30, 1.0, 40
 local FLARE_MAX_AGE, TOP_UP_TO, BLAST_MIN = 1500, 10, 3
+local FEED_REACH, FEED_TICKS = 100, 1200 -- how far it walks to an empty gun, and for how long
 V.BLAST_MIN = BLAST_MIN
 
 -- The guns whose manual range reaches `target`.
@@ -25,18 +29,26 @@ function V.guns_in_reach(e, target)
   end
   return out
 end
--- The nests and worms the point belongs to, once: those within SEED of it and everything linked to them, at most 400.
-local function group_of(e, target)
-  local all = enemies_of.near(e.surface, e.force, target, LOOK, enemies_of.BASE_TYPES)
-  table.sort(all, function(a, b) return a.unit_number < b.unit_number end)
-  local out, taken = {}, {}
+-- Nests and worms as a volley keeps them: where each stands is read once (they don't move, and reading it again for hundreds at every pass
+-- is what would cost).
+function V.entries(list)
+  local out = {}
+  for i, t in ipairs(list) do out[i] = {entity = t, x = t.position.x, y = t.position.y, unit = t.unit_number} end
+  return out
+end
+-- The nests and worms the point belongs to: those within SEED of it and everything linked to them, at most 400.
+function V.group_of(e, target)
+  local found = enemies_of.near(e.surface, e.force, target, LOOK, enemies_of.BASE_TYPES)
+  table.sort(found, function(a, b) return a.unit_number < b.unit_number end)
+  local all, out, taken = V.entries(found), {}, {}
+  local function near(a, b, d) return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 <= d * d end
   for i, t in ipairs(all) do
-    if util.distance(t.position, target) <= SEED then taken[i] = true; out[#out + 1] = t end
+    if near(t, target, SEED) then taken[i] = true; out[#out + 1] = t end
   end
   local k = 1
   while out[k] and #out < 400 do
     for i, t in ipairs(all) do
-      if not taken[i] and util.distance(out[k].position, t.position) <= LINK then taken[i] = true; out[#out + 1] = t end
+      if not taken[i] and near(out[k], t, LINK) then taken[i] = true; out[#out + 1] = t end
     end
     k = k + 1
   end
@@ -44,7 +56,7 @@ local function group_of(e, target)
 end
 local function standing(v)
   local out = {}
-  for _, t in ipairs(v.group or {}) do if t.valid then out[#out + 1] = t end end
+  for _, t in ipairs(v.group) do if t.entity.valid then out[#out + 1] = t end end
   v.group = out
   return out
 end
@@ -58,33 +70,42 @@ local function blast_of(item, guns)
   end
   return widest
 end
--- Aim points for up to `n` flares, {x, y, unit}: the standing targets a shell in flight won't hit (nor one a blast would reach ours from), scored by how many stand within the blast of each; the best
--- first, the next one only if its centre is outside the blast of the ones chosen. Work: one pass over pairs.
+-- Aim points for up to `n` flares, of the standing targets a shell in flight won't hit and a blast wouldn't reach ours from: scored by how many
+-- stand within the blast of each (counted by cells of the blast's size), the best first, the next one only outside the blast of the ones chosen.
 local function aim_points(v, targets, n, radius)
-  local live = {}
+  local r2, live, cells = radius * radius, {}, {}
+  local function cell(x, y) return math.floor(x / radius) * 1048576 + math.floor(y / radius) end
   for _, t in ipairs(targets) do
-    local covered = false
-    for _, s in ipairs(v.inflight or {}) do
-      if (s.x - t.position.x) ^ 2 + (s.y - t.position.y) ^ 2 <= radius ^ 2 then covered = true break end
+    local covered = v.unsafe and v.unsafe[t.unit] or false
+    for _, s in ipairs(v.inflight) do
+      if covered then break end
+      covered = (s.x - t.x) ^ 2 + (s.y - t.y) ^ 2 <= r2
     end
-    if not covered and not (v.unsafe and v.unsafe[t.unit_number]) then live[#live + 1] = t end
+    if not covered then
+      live[#live + 1] = {x = t.x, y = t.y, unit = t.unit}
+      local k = cell(t.x, t.y)
+      cells[k] = cells[k] or {}
+      table.insert(cells[k], live[#live])
+    end
   end
-  local score = {}
-  for i, t in ipairs(live) do
-    local c, p = 0, t.position
-    for _, u in ipairs(live) do local q = u.position if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= radius ^ 2 then c = c + 1 end end
-    score[i] = c
+  for i, p in ipairs(live) do
+    local c = 0
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        for _, q in ipairs(cells[cell(p.x + dx * radius, p.y + dy * radius)] or {}) do
+          if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= r2 then c = c + 1 end
+        end
+      end
+    end
+    p.hits, p.order = c, i
   end
+  table.sort(live, function(a, b) if a.hits ~= b.hits then return a.hits > b.hits end return a.order < b.order end)
   local out = {}
-  while #out < n do
-    local best
-    for i, t in ipairs(live) do
-      local far, p = true, t.position
-      for _, c in ipairs(out) do if (p.x - c.x) ^ 2 + (p.y - c.y) ^ 2 <= radius ^ 2 then far = false break end end
-      if far and (not best or score[i] > score[best]) then best = i end
-    end
-    if not best then break end
-    out[#out + 1] = {x = live[best].position.x, y = live[best].position.y, unit = live[best].unit_number}
+  for _, p in ipairs(live) do
+    if #out >= n then break end
+    local far = true
+    for _, c in ipairs(out) do if (p.x - c.x) ^ 2 + (p.y - c.y) ^ 2 <= r2 then far = false break end end
+    if far then out[#out + 1] = p end
   end
   return out, #live
 end
@@ -97,13 +118,23 @@ function V.release(v)
   end
   v.guns_seen = nil
 end
+-- The mode its owner had `gun` in: another engineer firing with it has it on manual for a while, and remembers what it was.
+local function owners_mode(gun)
+  for _, id in ipairs(util.engineer_order()) do
+    local job = storage.engineers[id].job
+    for _, v in ipairs({job or {}, job and job.volley or {}}) do
+      for _, g in ipairs(v.guns_seen or {}) do if g.id == gun.unit_number then return g.auto end end
+    end
+  end
+  return gun.artillery_auto_targeting
+end
 -- Each gun's mode as the owner had it, noted once; manual while the volley lasts when asked.
 local function note_modes(v, guns)
   v.guns_seen = v.guns_seen or {}
   local noted = {}
   for _, g in ipairs(v.guns_seen) do noted[g.id] = true end
   for _, g in ipairs(guns) do
-    if not noted[g.unit_number] then v.guns_seen[#v.guns_seen + 1] = {id = g.unit_number, entity = g, auto = g.artillery_auto_targeting} end
+    if not noted[g.unit_number] then v.guns_seen[#v.guns_seen + 1] = {id = g.unit_number, entity = g, auto = owners_mode(g)} end
     if v.manual then g.artillery_auto_targeting = false end
   end
 end
@@ -113,12 +144,12 @@ local function follow_flares(v, targets, radius)
   v.inflight = v.inflight or {}
   for _, f in ipairs(v.live or {}) do
     if not f.entity.valid then
-      v.shots = v.shots + 1
+      v.shots, v.last_shot = v.shots + 1, game.tick
       v.inflight[#v.inflight + 1] = {x = f.x, y = f.y, land = game.tick + math.ceil(f.dist / SHELL_SPEED) + LAND_SLACK}
     else
       local wanted = false
       for _, t in ipairs(targets) do
-        if (t.position.x - f.x) ^ 2 + (t.position.y - f.y) ^ 2 <= (radius + 2) ^ 2 then wanted = true break end
+        if (t.x - f.x) ^ 2 + (t.y - f.y) ^ 2 <= (radius + 2) ^ 2 then wanted = true break end
       end
       if wanted and game.tick - f.tick < FLARE_MAX_AGE then live[#live + 1] = f else f.entity.destroy() end
     end
@@ -129,22 +160,54 @@ end
 local function report(rec, v, guns, targets, why)
   local shells, where = 0, nil
   for _, g in ipairs(guns) do shells = shells + ammo_count(g) end
-  if targets[1] then where = {x = math.floor(targets[1].position.x), y = math.floor(targets[1].position.y)} end
+  if targets[1] then where = {x = math.floor(targets[1].x), y = math.floor(targets[1].y)} end
   local unsafe = 0
-  for _, t in ipairs(targets) do if v.unsafe and v.unsafe[t.unit_number] then unsafe = unsafe + 1 end end
+  for _, t in ipairs(targets) do if v.unsafe and v.unsafe[t.unit] then unsafe = unsafe + 1 end end
   return {guns_used = #guns, flares = v.flares, shells_fired = v.shots, group_size = v.total, targets_left = #targets, nearest_left = where,
     too_close_to_yours = unsafe > 0 and unsafe or nil, destroyed = v.total - #targets, shells_in_the_guns = shells,
     shells_in_my_pack = v.item and rec.entity.get_item_count(v.item) or nil, ended = why,
     note = v.total == 0 and "No nest or worm stands within " .. SEED .. " tiles of that point: nothing was fired at."
       or #targets > 0 and "Some nests or worms still stand; ask again for more shells or another way." or "Everything in the group round the target is destroyed."}
 end
--- A pass every PASS_EVERY ticks: nil while it goes on; at the end what it did ({ended, destroyed, targets_left, ...}), with everything released.
--- Fails (util.fail) when no gun is left or the very first shot is refused.
-function V.step(rec, v)
+-- Walks to the empty gun it is going to (`v.going`), as `job`'s current walk, until it can reach it: the shells are in the pack.
+local function walk_to_gun(rec, v, job)
+  local gun = v.going
+  if gun.valid and not rec.entity.can_reach_entity(gun) and game.tick - v.going_since < FEED_TICKS then
+    local ok, done = pcall(function()
+      job.current = job.current or jobs.kinds.walk.start(rec, {x = gun.position.x, y = gun.position.y})
+      return jobs.kinds.walk.tick(rec, job.current)
+    end)
+    if not ok and type(done) == "table" and done.pending then error(done, 0) end
+    if ok and done == nil then return end
+  end
+  if gun.valid and not rec.entity.can_reach_entity(gun) then
+    v.unreachable = v.unreachable or {}
+    v.unreachable[gun.unit_number] = true
+  end
+  v.going, job.current = nil, nil
+  engineer.halt(rec)
+end
+-- Guns that ran out are filled from the pack: those within reach at once, then the nearest one out of it is walked to.
+local function feed(rec, v, guns)
+  local e, empty, best, best_d = rec.entity, {}, nil, FEED_REACH
+  for _, g in ipairs(guns) do if ammo_count(g) == 0 then empty[#empty + 1] = g end end
+  if #empty == 0 then return end
+  M.top_up_guns(rec, empty, v.item, TOP_UP_TO)
+  if v.going or e.get_item_count(v.item) == 0 then return end
+  for _, g in ipairs(empty) do
+    local d = util.distance(e.position, g.position)
+    if ammo_count(g) == 0 and d < best_d and not e.can_reach_entity(g) and not (v.unreachable and v.unreachable[g.unit_number]) then best, best_d = g, d end
+  end
+  if best then v.going, v.going_since = best, game.tick end
+end
+-- One tick of the volley `v` run by `job`; it looks every PASS_EVERY ticks: nil while it goes on; at the end what it did ({ended, destroyed,
+-- targets_left, ...}), with everything released. Fails (util.fail) when no gun is left or every shot is refused.
+function V.step(rec, v, job)
+  if v.going then walk_to_gun(rec, v, job) end
   if game.tick % PASS_EVERY ~= 0 then return nil end
   local e = rec.entity
   v.began, v.flares, v.shots = v.began or game.tick, v.flares or 0, v.shots or 0
-  v.group = v.group or group_of(e, v.target)
+  v.group = v.group or V.group_of(e, v.target)
   v.total = v.total or #v.group
   local targets = standing(v)
   local guns = V.guns_in_reach(e, v.target)
@@ -157,14 +220,10 @@ function V.step(rec, v)
     return report(rec, v, guns, targets, why)
   end
   if #targets == 0 then return done("everything in the group round the target is destroyed") end
-  if game.tick - v.began > LONGEST then return done("time ran out") end
-  -- Guns that ran out are filled from the pack (those within my reach); the rest are fed by whoever feeds them.
-  if v.item then
-    local empty = {}
-    for _, g in ipairs(guns) do if ammo_count(g) == 0 then empty[#empty + 1] = g end end
-    if #empty > 0 then M.top_up_guns(rec, empty, v.item, TOP_UP_TO) end
-  end
-  local busy, free = #v.live > 0 or #v.inflight > 0, 0
+  if game.tick - v.began > LONGEST then return done("time ran out (20 minutes)") end
+  if game.tick - math.max(v.began, v.last_shot or 0, v.going_since or 0) > IDLE then return done("no gun fired for 3 minutes") end
+  if v.item then feed(rec, v, guns) end
+  local busy, free = #v.live > 0 or #v.inflight > 0 or v.going ~= nil, 0
   for _, g in ipairs(guns) do if ammo_count(g) > 0 then free = free + 1 end end
   if free == 0 and not busy then return done("the shells ran out") end
   free = free - #v.live
@@ -175,7 +234,7 @@ function V.step(rec, v)
   for _, g in ipairs(guns) do nearest = math.min(nearest, util.distance(g.position, v.target)) end
   for _, pt in ipairs(points) do
     local keep = {}
-    local ok, result = pcall(M.artillery, rec, {mode = "fire", x = pt.x, y = pt.y, keep = keep})
+    local ok, result = pcall(M.artillery, rec, {mode = "fire", x = pt.x, y = pt.y, keep = keep, guns = guns})
     if not ok then
       -- (Refused - something of ours in the blast there -: that one is left out, the others go on; every one refused is the caller's failure.)
       v.unsafe = v.unsafe or {}

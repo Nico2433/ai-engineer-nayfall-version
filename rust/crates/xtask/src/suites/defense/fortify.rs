@@ -50,7 +50,7 @@ pub(super) async fn fortify(server: &Server, feed: &mut Feed) -> R<()> {
     let result = &done["data"]["result"];
     check_eq!(
         "defense/fortify",
-        result["placed"]["turret"],
+        result["placed"]["gun-turret"],
         json!(4),
         "four turrets placed"
     );
@@ -62,7 +62,7 @@ pub(super) async fn fortify(server: &Server, feed: &mut Feed) -> R<()> {
     );
     check!(
         "defense/fortify",
-        result["placed"]["wall"].as_i64().unwrap_or(0) > 0,
+        result["placed"]["stone-wall"].as_i64().unwrap_or(0) > 0,
         "walls placed: {result}"
     );
     let geo = server

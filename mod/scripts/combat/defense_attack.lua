@@ -19,6 +19,7 @@ end
 -- the owner points at near it, to the attackers) - clearing the attackers is always allowed. `args.force` is tools.lua's to read.
 local ATTACK_RECENT, TRIP_NEAR = 600, 80
 function M.attack_refusal(rec, args, tool)
+  if args.remote == true then return nil end -- (a vehicle sent without it: the engineer stays)
   local e = rec.entity
   local last = rec.defense and rec.defense.last
   if not (e and e.valid and last and game.tick - last.tick < ATTACK_RECENT and (last.attackers or 0) > 0) then return nil end
@@ -42,27 +43,35 @@ function M.attack_refusal(rec, args, tool)
     math.floor(util.distance(dest, last.position)))
 end
 -- Something of ours hit in an attack (a turret, a wall, a vehicle parked by the base) is remembered for the repair job, which runs when the
--- engineer is idle with repair packs at hand (defense_vehicle's `repair`, the one that mends what a vehicle ran into too).
-local REPAIRS_MAX = 80
+-- engineer is idle with repair packs at hand (defense_vehicle's `repair`, the one that mends what a vehicle ran into too). Once, by the
+-- engineer whose home is nearest (within HOME_NEAR); a vehicle someone drives is its driver's to look after.
+local REPAIRS_MAX, HOME_NEAR = 80, 250
 function M.mark_damaged(entity)
   local unit = entity.unit_number
   if not unit then return end
-  for _, id in ipairs(util.engineer_order()) do
+  -- (Already marked: nothing to do, and nothing of the game's asked first.)
+  local order = util.engineer_order()
+  for _, id in ipairs(order) do
+    local d = storage.engineers[id].defense
+    if d and d.repairs and d.repairs[unit] then return end
+  end
+  if (entity.type == "car" or entity.type == "spider-vehicle") and entity.get_driver() then return end
+  local nearest, nearest_d = nil, HOME_NEAR
+  for _, id in ipairs(order) do
     local rec = storage.engineers[id]
-    local d = rec.defense
-    local list = d and d.repairs
-    -- (Already marked, or the list is full: nothing to do, and nothing of the game's asked first.)
-    if not (list and (list[unit] or (d.repairs_n or 0) >= REPAIRS_MAX)) then
-      local e = rec.entity
-      if e and e.valid and e.force == entity.force and e.surface == entity.surface then
-        d = d or {}
-        rec.defense = d
-        d.repairs = d.repairs or {}
-        d.repairs[unit] = entity
-        d.repairs_n = (d.repairs_n or 0) + 1
-      end
+    local e = rec.entity
+    if e and e.valid and e.force == entity.force and e.surface == entity.surface then
+      local away = util.distance(entity.position, locate.home(rec))
+      if away < nearest_d then nearest, nearest_d = rec, away end
     end
   end
+  if not nearest then return end
+  local d = nearest.defense or {}
+  nearest.defense = d
+  if (d.repairs_n or 0) >= REPAIRS_MAX then return end
+  d.repairs = d.repairs or {}
+  d.repairs[unit] = entity
+  d.repairs_n = (d.repairs_n or 0) + 1
 end
 -- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
 function M.note_attack(entity)
@@ -71,7 +80,7 @@ function M.note_attack(entity)
     local rec = storage.engineers[id]
     local e = rec.entity
     if e and e.valid and e.force == entity.force and e.surface == entity.surface and not (rec.job and rec.job.kind == "clear")
-      and util.distance(entity.position, locate.home(rec)) < 250 then
+      and util.distance(entity.position, locate.home(rec)) < HOME_NEAR then
       local d = rec.defense or {}
       rec.defense = d
       if d.kit_on == nil then d.kit_on = true end

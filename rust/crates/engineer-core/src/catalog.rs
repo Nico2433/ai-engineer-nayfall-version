@@ -811,6 +811,19 @@ fn local_limits(config: &Config, url: &str, model: &str) -> Option<(i64, i64)> {
     ))
 }
 
+/// The slot whose credential a profile is called with, when it takes one (a coding CLI only through the local model's own server).
+fn key_slot(config: &Config, p: &Profile) -> Option<Slot> {
+    match p {
+        Profile::Claude { .. } => Some(Slot::Anthropic),
+        Profile::Stored { profile, .. } => Some(profile.backend.slot()),
+        Profile::Cli { profile, .. } => profile
+            .opencode_local
+            .as_ref()
+            .filter(|l| profile.backend == CliKind::OpenCode && same_server(config, &l.url))
+            .map(|_| Slot::Local),
+    }
+}
+
 /// A profile's key: the one in memory when it's the active one's, else read now from the credentials module under its
 /// endpoint's binding. Errors when the settings expect one that can't be read, or Claude has none. `None`: no key.
 pub fn profile_key(
@@ -1335,9 +1348,13 @@ impl Profiles {
         }
         let env = self.options.env();
         let (before, after) = (list_profiles(&config, &env), list_profiles(&next, &env));
+        // (A replaced key is a change too: the profiles that are called with it, which read the same otherwise.)
         let changed = after
             .iter()
-            .filter(|p| before.iter().find(|b| b.name() == p.name()) != Some(*p))
+            .filter(|p| {
+                before.iter().find(|b| b.name() == p.name()) != Some(*p)
+                    || key_slot(&next, p).is_some_and(|slot| !same(slot))
+            })
             .map(|p| p.name().to_string());
         self.unreported.borrow_mut().extend(changed);
         *config = next;
@@ -1684,9 +1701,23 @@ mod reload_saved_tests {
             "\"appId\":\"a\"",
             "\"appId\":\"a\",\"credentials\":{\"anthropic\":{\"endpoint\":\"https://api.anthropic.com\",\"source\":\"saved\",\"id\":\"g9\"}}",
         );
-        std::fs::write(dir.join("config.json"), bound).unwrap();
-        profiles.reload_saved();
+        std::fs::write(dir.join("config.json"), &bound).unwrap();
+        let change = profiles.reload_saved().expect("changed");
         assert!(profiles.config.borrow().api_key.is_empty());
+        // And the engineers on Claude are told: a running backend holds the old key until it is remade.
+        let claude = |c: &SavedChange| {
+            profiles.list().iter().any(|p| {
+                matches!(p, Profile::Claude { .. }) && c.changed.iter().any(|n| n == p.name())
+            })
+        };
+        assert!(claude(&change), "{change:?}");
+        std::fs::write(dir.join("config.json"), bound.replace("g9", "g10")).unwrap();
+        let replaced = profiles.reload_saved().expect("changed");
+        assert!(
+            claude(&replaced),
+            "the same slot with another key: {replaced:?}"
+        );
+        assert_eq!(profiles.reload_saved(), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

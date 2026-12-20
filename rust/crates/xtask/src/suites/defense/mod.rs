@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 mod acid;
 mod arm;
 mod arms;
+mod artygun;
 mod artyhold;
 mod attacks;
 mod c79;
@@ -37,6 +38,7 @@ mod vehicle;
 use acid::*;
 use arm::*;
 use arms::*;
+use artygun::*;
 use artyhold::*;
 use attacks::*;
 use c79::*;
@@ -114,7 +116,7 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_CAPSULES), capsules)
                 .await?;
         }
-        // A gun that shells nests is held, and a whole group is fired at. `VA`: volley alone, or the measurements scene, cost and probe.
+        // A gun that shells nests is held, and a whole group is fired at. `VA`: volley or gun alone, or the measurements scene, cost and probe.
         if wanted("artyhold") {
             let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the scene against another commit's mod, for the before-and-after table.)
@@ -129,12 +131,15 @@ pub async fn run() -> R<()> {
             match std::env::var("VA").as_deref() {
                 Ok("scene") => session.server(o, scene).await?,
                 Ok("volley") => session.server(o, volley).await?,
+                Ok("gun") => session.server(o, guns).await?,
                 Ok("cost") => session.server(o, cost).await?,
                 Ok("probe") => session.server(o, probe).await?,
                 _ => {
                     session.server(o, artyhold).await?;
                     let o = StartOptions::port(ports::DEFENSE_CLEAR);
                     session.server(o, volley).await?;
+                    let o = StartOptions::port(ports::DEFENSE_CLEAR);
+                    session.server(o, guns).await?;
                 }
             }
         }

@@ -634,7 +634,7 @@ jobs.defense_result = function(rec, job)
   local placed, loaded, magazines = {}, 0, 0
   for _, d in ipairs(job.done_steps or {}) do
     local step = job.steps[d.step]
-    if step and step.action == "place" then placed[step.tag or "building"] = (placed[step.tag or "building"] or 0) + 1 end
+    if step and step.action == "place" then placed[step.item] = (placed[step.item] or 0) + 1 end
     if step and step.action == "insert" then loaded = loaded + 1; magazines = magazines + (d.result.inserted or 0) end
   end
   local skipped = {}
@@ -653,6 +653,11 @@ jobs.defense_result = function(rec, job)
     end
     table.sort(list, function(a, b) if a.at.x ~= b.at.x then return a.at.x < b.at.x end return a.at.y < b.at.y end)
     out.turrets_standing = list
+    for _, g in ipairs(M.artillery_of(rec.entity)) do
+      if util.distance(g.position, f) <= f.radius and not out.artillery then
+        out.artillery = {name = g.name, at = util.pos(g.position), shells = ammo_count(g)}
+      end
+    end
   end
   return out
 end
@@ -665,7 +670,8 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     local fire = job.then_fire
     local r = ok and jobs.defense_result(rec, job) or {}
     fire.held = {turrets_loaded = r.turrets_loaded or 0, ammo_put_in = r.ammo_put_in, skipped = r.skipped_total, not_built = (not ok) and "the fortify job failed" or nil}
-    M.start_volley(rec, fire, job)
+    local why = M.start_volley(rec, fire, job)
+    if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
     return true
   end
   if job.defense == "arty" then
@@ -674,7 +680,18 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     local result = {shells_in_the_artillery = n}
     -- (Placed and loaded by the tool's own plan: a volley of flares, which says how it ended as its own job.)
     if ok and job.then_fire and job.then_fire.volley then
-      M.start_volley(rec, job.then_fire, job)
+      local why = M.start_volley(rec, job.then_fire, job)
+      if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
+      return true
+    end
+    -- (fortify's gun is up: the turrets and walls round it.)
+    if ok and job.then_fortify then
+      local round, first = job.then_fortify, job.skipped and job.skipped[1]
+      local why
+      if n == 0 and first then why = tostring(first.action) .. " failed: " .. short(first.why) end
+      local started, res = pcall(M.fortify_tool, rec, round)
+      if not started then why = (why and (why .. "; ") or "") .. "no fortification round the artillery: " .. tostring(type(res) == "table" and res.message or res) end
+      if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
       return true
     end
     if ok and job.then_fire then

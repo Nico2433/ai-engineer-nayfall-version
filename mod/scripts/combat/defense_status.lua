@@ -234,7 +234,7 @@ function M.run(rec, args)
   if action == "stow" then return M.kit.stow(rec, args) end
   util.fail("action is status, arm, stow or artillery (fortify is its own tool)")
 end
--- The `fortify` tool (a job): a ring of turrets and walls round x, y; `urgent` arms first and keeps it small and quick (the
+-- The `fortify` tool (a job): a ring of turrets and walls round x, y, with a gun in the middle when `artillery` is set; `urgent` arms first and keeps it small and quick (the
 -- reaction to an attack). With no x, y: where the base was last attacked, else where the engineer stands.
 function M.fortify_tool(rec, args)
   rec.defense = rec.defense or {}
@@ -248,6 +248,7 @@ function M.fortify_tool(rec, args)
   if type(x) ~= "number" or type(y) ~= "number" then util.fail("x and y must be numbers: the center to protect") end
   local copy = copies.shallow(args)
   copy.x, copy.y = x, y
+  if args.artillery then return M.fortified_gun(rec, copy) end
   if args.urgent then
     copy.default_radius, copy.walls = 6, args.walls == true
     local armed = M.arm(rec)
