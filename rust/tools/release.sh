@@ -87,7 +87,7 @@ SUMS="rust/dist/SHA256SUMS.txt"
 for a in "${ASSETS[@]}"; do (cd "$(dirname "$a")" && sha256sum "$(basename "$a")"); done > "$SUMS"
 # The installs update themselves from these signatures (the trusted comment binds version, file kind and `min`). Nothing else is published.
 if [[ -n "${MINISIGN_KEY:-}" ]]; then
-  for f in "${ASSETS[@]:0:2}"; do [[ -f "$f.minisig" ]] && ASSETS+=("$f.minisig"); done
+  for f in "${ASSETS[@]:0:2}"; do [[ -f "$f.minisig" ]] || { echo "missing $f.minisig" >&2; exit 1; }; ASSETS+=("$f.minisig"); done
 fi
 ASSETS+=("$SUMS")
 

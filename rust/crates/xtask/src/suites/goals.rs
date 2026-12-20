@@ -112,7 +112,7 @@ async fn green(server: &Server) -> R<()> {
         if minutes >= next_dump {
             next_dump = minutes + 2.0;
             let job = server
-                .lua("__ai-engineer-nayfall__ local r=storage.engineers[0] local l=r.auto and r.auto.log or {} local o={} for i=math.max(1,#l-2),#l do o[#o+1]=tostring(type(l[i])==\"table\" and serpent.line(l[i]) or l[i]) end local f=game.forces.player local cr=f.current_research local lab=game.surfaces[1].find_entities_filtered{type=\"lab\"}[1] local ch=r.entity local inv=ch.get_main_inventory() rcon.print(serpent.line(r.job and (r.job.describe or r.job.kind) or \"no job\")..\" | research=\"..(cr and cr.name or \"-\")..\" \"..math.floor(f.research_progress*100)..\"% lab=\"..(lab and (lab.get_item_count(\"automation-science-pack\")..\" red, status \"..lab.status) or \"none\")..\" me: red \"..inv.get_item_count(\"automation-science-pack\")..\" fe \"..inv.get_item_count(\"iron-plate\")..\" cu \"..inv.get_item_count(\"copper-plate\")..\" | \"..table.concat(o,\" / \")..\" | auto:\"..(function() local x={} for k,v in pairs(r.auto or {}) do if type(v)~=\"table\" then x[#x+1]=k..\"=\"..tostring(v) end end table.sort(x) return table.concat(x,\",\") end)()..\" tick \"..game.tick..\" furnaces:\"..(function() local x={} for _,fu in pairs(game.surfaces[1].find_entities_filtered{type=\"furnace\"}) do x[#x+1]=\"(\"..fu.position.x..\",\"..fu.position.y..\" fuel \"..serpent.line(fu.get_fuel_inventory().get_contents(),{compact=true})..\" items \"..serpent.line(fu.get_inventory(defines.inventory.crafter_input).get_contents(),{compact=true})..\" out \"..serpent.line(fu.get_inventory(defines.inventory.crafter_output).get_contents(),{compact=true})..\")\" end return table.concat(x,\" \") end)())")
+                .lua("__ai-engineer-nayfall__ local r=storage.engineers[0] local l=r.auto and r.auto.log or {} local o={} for i=math.max(1,#l-2),#l do o[#o+1]=tostring(type(l[i])==\"table\" and serpent.line(l[i]) or l[i]) end local f=game.forces.player local cr=f.current_research local lab=game.surfaces[1].find_entities_filtered{type=\"lab\"}[1] local ch=r.entity local inv=ch.get_main_inventory() rcon.print(serpent.line(r.job and (r.job.describe or r.job.kind) or \"no job\")..\" | research=\"..(cr and cr.name or \"-\")..\" \"..math.floor(f.research_progress*100)..\"% lab=\"..(lab and (lab.get_item_count(\"automation-science-pack\")..\" red, status \"..lab.status) or \"none\")..\" me: red \"..inv.get_item_count(\"automation-science-pack\")..\" fe \"..inv.get_item_count(\"iron-plate\")..\" cu \"..inv.get_item_count(\"copper-plate\")..\" | \"..table.concat(o,\" / \")..\" | auto:\"..(function() local x={} for k,v in pairs(r.auto or {}) do if type(v)~=\"table\" then x[#x+1]=k..\"=\"..tostring(v) end end table.sort(x) return table.concat(x,\",\") end)()..\" tick \"..game.tick..\" furnaces:\"..(function() local x={} for _,fu in pairs(game.surfaces[1].find_entities_filtered{name={\"stone-furnace\",\"steel-furnace\",\"electric-furnace\"}}) do x[#x+1]=\"(\"..fu.position.x..\",\"..fu.position.y..\" fuel \"..serpent.line(fu.get_fuel_inventory().get_contents(),{compact=true})..\" items \"..serpent.line(fu.get_inventory(defines.inventory.crafter_input).get_contents(),{compact=true})..\" out \"..serpent.line(fu.get_inventory(defines.inventory.crafter_output).get_contents(),{compact=true})..\")\" end return table.concat(x,\" \") end)())")
                 .await?;
             println!(
                 "[{minutes:.1} min] {} next={} waiting={} blocked={} | {job}",
@@ -463,13 +463,13 @@ async fn body(server: &Server) -> R<()> {
     let smelted = server
         .lua_json(concat!(
             "local s=game.surfaces[1] local c={steel=0,brick=0,fueled=0,furnaces=0,brick_link=0,packs=0} ",
-            "for _,f in pairs(s.find_entities_filtered{type=\"furnace\"}) do c.furnaces=c.furnaces+1 ",
+            "for _,f in pairs(s.find_entities_filtered{name={\"stone-furnace\",\"steel-furnace\",\"electric-furnace\"}}) do c.furnaces=c.furnaces+1 ",
             "if f.get_fuel_inventory().get_item_count(\"coal\")>0 then c.fueled=c.fueled+1 end ",
             "if f.products_finished>0 then local r=f.get_recipe() or f.previous_recipe local n=r and (r.name or (r.prototype and r.prototype.name)) ",
             "if f.get_item_count(\"steel-plate\")>0 or n==\"steel-plate\" then c.steel=c.steel+1 end ",
             "if f.get_item_count(\"stone-brick\")>0 or n==\"stone-brick\" then c.brick=c.brick+1 end end end ",
             "for _,i in pairs(s.find_entities_filtered{name=\"inserter\"}) do local p,d=i.pickup_target,i.drop_target ",
-            "if p and d and p.type==\"furnace\" and d.type==\"assembling-machine\" and d.get_recipe().name==\"stone-wall\" then c.brick_link=c.brick_link+1 end end ",
+            "if p and d and p.name:find(\"furnace\") and d.type==\"assembling-machine\" and d.get_recipe().name==\"stone-wall\" then c.brick_link=c.brick_link+1 end end ",
             "for _,ch in pairs(s.find_entities_filtered{name=\"wooden-chest\"}) do c.packs=c.packs+ch.get_item_count(\"military-science-pack\") end ",
             "rcon.print(helpers.table_to_json(c))",
         ))
@@ -517,7 +517,7 @@ async fn body(server: &Server) -> R<()> {
         "the stone-wall goal was planned: {wall_goal}"
     );
     let character = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";
-    let furnace_stone = "local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type=\"furnace\",force=\"player\"}) do n=n+f.get_item_count(\"stone\") end rcon.print(n)";
+    let furnace_stone = "local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{name={\"stone-furnace\",\"steel-furnace\",\"electric-furnace\"},force=\"player\"}) do n=n+f.get_item_count(\"stone\") end rcon.print(n)";
     let stone_before = crate::case::number(
         &server
             .lua(&format!(

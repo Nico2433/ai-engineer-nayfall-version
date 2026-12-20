@@ -33,7 +33,7 @@ const RUN: &str = concat!(
 const COUNT: &str = concat!(
     "local plan=st.ore_plan local c={furnaces={},drills={},working=0} ",
     "for _,e in pairs(rec.built) do if e.valid and plan.parts[math.floor(e.position.x)..\",\"..math.floor(e.position.y)]==e.name then ",
-    "if e.type==\"furnace\" then local fx=bus.where(plan.frame,e.position) local ore=(fx<plan.frame.hook)==(not plan.layout.flip) and \"iron\" or \"copper\" c.furnaces[ore]=(c.furnaces[ore] or 0)+1 if e.status==defines.entity_status.working then c.working=c.working+1 end ",
+    "if e.name:find(\"furnace\") then local fx=bus.where(plan.frame,e.position) local ore=(fx<plan.frame.hook)==(not plan.layout.flip) and \"iron\" or \"copper\" c.furnaces[ore]=(c.furnaces[ore] or 0)+1 if e.status==defines.entity_status.working then c.working=c.working+1 end ",
     "elseif e.type==\"mining-drill\" then local r=next(e.surface.find_entities_filtered{type=\"resource\",position=e.position,radius=1.4}) local ore=e.mining_target and e.mining_target.name or \"?\" c.drills[ore]=(c.drills[ore] or 0)+1 end end end ",
 );
 

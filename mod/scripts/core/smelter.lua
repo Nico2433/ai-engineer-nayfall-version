@@ -14,7 +14,8 @@ local function is_set_by_recipe(name)
   local known = set_by_recipe[name]
   if known == nil then
     local p = prototypes.entity[name]
-    known = p ~= nil and p.type == "assembling-machine" and (p.crafting_categories or {})[M.CATEGORY] == true and #p.fluidbox_prototypes == 0
+    known = p ~= nil and p.type == "assembling-machine" and (p.crafting_categories or {})[M.CATEGORY] == true
+      and not p.crafting_categories.crafting and #p.fluidbox_prototypes == 0
     set_by_recipe[name] = known
   end
   return known
@@ -48,16 +49,18 @@ end
 function M.ready(rec, machine, item, recipe)
   if not M.by_recipe(machine) then return nil end
   local fuel = machine.get_fuel_inventory()
-  if fuel and fuel.can_insert({name = item}) then return nil end
+  if fuel and (fuel.can_insert({name = item}) or fuel.get_item_count(item) > 0) then return nil end -- (fuel, also with its slot full)
   local current = machine.get_recipe()
   if current and (not recipe or current.name == recipe) then
     for _, i in ipairs(current.ingredients) do if i.name == item then return nil end end
   end
-  local want = recipe or M.recipe_for(machine.force, machine.prototype, item)
-  if not want then return "nothing it can make now uses " .. item .. " alone" end
+  -- (Somebody else's, set by them: left as it is.)
+  if current and (rec.built or {})[machine.unit_number] ~= machine then return "its owner set it to " .. current.name .. ", which doesn't use it" end
   if current and (machine.is_crafting() or not machine.get_inventory(defines.inventory.crafter_input).is_empty()) then
     return "it is set to " .. current.name .. " and still has some to make", true
   end
+  local want = recipe or M.recipe_for(machine.force, machine.prototype, item)
+  if not want then return "nothing it can make now uses " .. item .. " alone" end
   local e = rec.entity
   for _, left in ipairs(machine.set_recipe(want) or {}) do
     local took = e.insert(left)
@@ -69,9 +72,19 @@ function M.ready(rec, machine, item, recipe)
   return nil
 end
 
--- A furnace set by recipe with none yet, fed by a drill that mines `item`: set to smelt it. Returns the recipe set, or nil.
+-- Whether `machine`, fed by a drill, waits for its recipe: none set yet, or (`own`, the engineer's) standing empty with the one of an earlier
+-- hand-fed batch. Cheap: asked of every pair at every survey.
+function M.unset(machine, own)
+  if not M.by_recipe(machine) then return false end
+  if not machine.get_recipe() then return true end
+  return own == true and not machine.is_crafting() and machine.get_inventory(defines.inventory.crafter_input).is_empty()
+    and machine.get_output_inventory().is_empty()
+end
+-- One fed by a drill that mines `item` is set to smelt it (M.unset said it waits for that). Returns the recipe set, or nil.
 function M.fed_with(machine, item)
-  if not (item and M.by_recipe(machine)) or machine.get_recipe() then return nil end
+  if not item then return nil end
+  local current = machine.get_recipe()
+  for _, i in ipairs(current and current.ingredients or {}) do if i.name == item then return current.name end end
   local want = M.recipe_for(machine.force, machine.prototype, item)
   if want then machine.set_recipe(want) end
   return want

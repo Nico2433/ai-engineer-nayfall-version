@@ -248,11 +248,12 @@ local function drill_output_note(drill)
 end
 
 -- A drill and a furnace just joined (`placed` is either): a furnace that takes nothing without a recipe is set to what the drill mines.
-function P.set_furnace(placed)
+-- `own`: the furnace is the engineer's (smelter.unset).
+function P.set_furnace(placed, own)
   if placed.type == "mining-drill" then
     local target = util.drill_target(placed)
-    if target then smelter.fed_with(target, mined_item(placed)) end
-  elseif smelter.by_recipe(placed) then
+    if target and smelter.unset(target, own) then smelter.fed_with(target, mined_item(placed)) end
+  elseif smelter.unset(placed, own) then
     for _, drill in ipairs(placed.surface.find_entities_filtered{type = "mining-drill", force = placed.force, position = placed.position, radius = 4}) do
       if util.drill_target(drill) == placed and smelter.fed_with(placed, mined_item(drill)) then return end
     end

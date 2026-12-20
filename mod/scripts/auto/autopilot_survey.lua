@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local jobs = require("scripts.job.jobs")
+local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local DRILL = ap_core.DRILL
@@ -81,6 +82,7 @@ local function survey(rec)
       elseif target and smelter.is(target) then
         local ore = ore_under(entity)
         fed[target.unit_number] = true
+        jobs_place_spot.set_furnace(entity, (rec.built or {})[target.unit_number] == target)
         if ore then add(w, "pair:" .. ore, entity) end
         w.electric_pairs[#w.electric_pairs + 1] = {drill = entity, furnace = target, ore = ore}
       elseif target and target.type == "container" and ore_under(entity) == "coal" then
@@ -112,6 +114,7 @@ local function survey(rec)
         links[entity.unit_number] = {drill = entity, target = target, ore = ore}
       elseif ore and kind then
         add(w, kind .. ":" .. ore, entity)
+        if kind == "pair" then jobs_place_spot.set_furnace(entity, (rec.built or {})[target.unit_number] == target) end
         if kind == "pair" then w.burner_pairs[#w.burner_pairs + 1] = {drill = entity, furnace = target, ore = ore, kind = "pair"}
         else w.burner_pairs[#w.burner_pairs + 1] = {drill = entity, chest = target, ore = ore, kind = "chest"} end
       elseif ore then

@@ -46,7 +46,7 @@ async fn body(server: &Server) -> R<()> {
             .await?;
         let drills = crate::case::number(
             &server
-                .lua("local n=0 for _,d in pairs(game.surfaces[1].find_entities_filtered{name=\"burner-mining-drill\"}) do local t=d.drop_target if t and t.type==\"furnace\" then n=n+1 end end rcon.print(n)")
+                .lua("local n=0 for _,d in pairs(game.surfaces[1].find_entities_filtered{name=\"burner-mining-drill\"}) do local t=d.drop_target if t and t.name:find(\"furnace\") then n=n+1 end end rcon.print(n)")
                 .await?,
         );
         println!("plates: {got} drills into furnaces: {drills}");

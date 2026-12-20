@@ -125,7 +125,7 @@ async fn lignumis_checks(
     let drills = number(
         &world
             .lua(&on(
-                r#"local n=0 for _,d in pairs(game.surfaces[@S@].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target if t and t.type=="furnace" then n=n+1 end end rcon.print(n)"#,
+                r#"local n=0 for _,d in pairs(game.surfaces[@S@].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target if t and t.name:find("furnace") then n=n+1 end end rcon.print(n)"#,
             ))
             .await?,
     );
