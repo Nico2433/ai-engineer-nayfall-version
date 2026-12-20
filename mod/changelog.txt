@@ -2,35 +2,38 @@
 Version: 0.2.80
 Date: 19. 12. 2026
   Changes:
-    - Travel: the engineer rides a rocket up to its ship and drops to other planets with the same limits as a player (armor and guns only; its pack stays in your chests).
-    - Travel: it remembers which ship is its own, can send it somewhere and puts its schedule back; its home, plans and memory are kept per planet.
-    - Blueprints: builds one it holds, finds in its chests, or that is in the game's shared library or the library of whoever asks.
-    - Multiplayer: anyone allowed to talk to an engineer can also set its chests, vehicles, places, ship and standing orders; the owner is told, and taking the permission away stops their orders.
-    - Multiplayer: anyone allowed to talk to an engineer can stop it (typed or with the button); the owner is told.
-    - Several chests per role (kit, ammo, building, storage), all of them used.
-    - Any vehicle a player can drive remotely comes when called, not only spidertrons.
-    - Clear: attacks on foot when it can win, and says why when it can't.
-    - Pings: it knows what is at each one (your chests, nests), and says which ping to use when it would go to the wrong one.
-    - Arming: no gun slot stays empty, and it says why it took or left each gun. It no longer picks up your chests by mistake.
-    - Artillery: every loaded gun fires at the whole group of nests at once, never at dead nests or empty ground; also when you ask to clear nests. Each gun's mode is put back.
-    - Artillery: turrets and walls go up round the gun before the first shot, and the engineer stays to hold it. Kept away from an empty gun, it goes back to load it once it can.
-    - Artillery: more turrets round the gun when many nests are shelled, by how many biters they can send.
-    - Fortify: asked for a fortified artillery at a place, it puts a loaded gun there with turrets and walls round it.
-    - Fortify: turrets and wall thickness by the attack expected; walls that really close, round what is in the way.
-    - After an attack it repairs what was hit, and it won't leave the base under attack for a far trip.
-    - Vehicles: explosive or plain ammo by distance and by what is near; a spidertron's targeting goes back to how you had it.
-    - When it refuses a fight, it says who would lose and why.
-    - Krastorio 2 and mods like it: furnaces that need their recipe set are set to what they are given (keep-busy stood still at the first plates).
-    - Keep-busy: with several sciences open at the start, the one it can make first.
-    - Frozen planets: knows what would freeze and where heat reaches (Aquilo and modded planets).
-    - Local models: long conversations are summarized instead of forgotten; OpenCode gets the right context limit.
-    - Local models: the app asks for at least 32K of context (48K or more is best) and warns when it is too small.
-    - App: settings saved while it runs apply at once, a replaced API key too.
-    - Loading an older save: the AI knows that what came after it didn't happen.
-    - OpenCode, Claude Code and Codex: when one stops answering, the log says so after a minute (and why, if it is known) and the engineer gives up after 4 minutes instead of 10.
-    - Fixed: with Factorio in another language, the app didn't say that the mod wasn't loaded; it says it once, with what to do.
-    - Fixed: labs that run on heat or fuel no longer "need power".
-    - Fixed: with big mod packs (Krastorio 2 and many planets) keep-busy could freeze the game for good while planning its next goal; planning is also much faster.
+    - Travel: the engineer rides a rocket up and lands by pod. Only worn armor and unloaded guns go with it.
+    - It can send its own ship to another planet and put the schedule back.
+    - It keeps a separate home and building plans on each planet.
+    - Blueprints: builds from its pack, chests, the shared library or the asker's library, including books.
+    - Guests can stop it, send it on trips and change its memory. The owner is told.
+    - Guests can also direct a pickup with /ai supply.
+    - Revoking access hides that guest's standing orders from the AI's memory list.
+    - You can name several chests for each role: gear, ammo, building or storage.
+    - It warns you when a chest is lost and leaves your chests in place when fetching items.
+    - It checks what's at each charted ping or map link to tell the gear from the target.
+    - Arming: fills spare slots with other guns it can use and explains its choices.
+    - Clear: fights on foot when the odds are good. If it refuses a fight, it tells you why.
+    - Artillery: guns in range shell whole groups together, even on Clear, then return to their old modes.
+    - When asked to shell nests, it first defends the gun against the biters they can send.
+    - It tries again if it can't reach an empty gun to reload it.
+    - Fortify: you can ask for a loaded artillery turret with walls and turrets around it.
+    - It sizes defenses for the expected attack, builds around obstacles and reports gaps in the walls.
+    - It repairs damage near home and avoids driving or clearing nests far away during an attack.
+    - It can call any empty vehicle that supports remote driving, not just spidertrons.
+    - Vehicles switch between plain and explosive ammo. Spidertrons get their targeting settings back.
+    - On cold planets it checks what would freeze and where heat reaches.
+    - Keep-busy starts with a science pack it can make when several are available.
+    - Long chats with local and OpenAI-compatible models now get a summary of older messages.
+    - The app warns about short context. For local models use at least 32K, preferably 48K or more.
+    - OpenCode can use the context limit you set for the same local model and server.
+    - Saved model settings and replacement API keys take effect on the next turn, without a restart.
+    - Load an older save and the AI leaves out later turns. Load the newer save and they're back.
+    - Claude Code, Codex and OpenCode: silence logged after 1 minute, stopped after 4 (6 on a local server).
+    - Fixed: keep-busy could freeze the game when recipes looped in large mod packs.
+    - Fixed: it sets furnace recipes to match the input in mods like Krastorio 2.
+    - Fixed: it no longer asks for electricity for labs that run on heat or fuel.
+    - Fixed: the app tells you once if the mod isn't loaded, whatever language Factorio uses.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

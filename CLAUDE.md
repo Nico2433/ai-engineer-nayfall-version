@@ -9,7 +9,7 @@ This file holds only what you must know before changing something. What each mod
 ## Owner's rules
 
 - **The game's own API first.** Before writing a search, count, transfer, connectivity check or cache by hand, look for the runtime API that does it (`doc-html/runtime-api.json` of the installed game, its 2.1 changelog) and use it. A workaround needs a reason in a comment.
-- **The engineer does what a player's character does**, through the same actions: walking state and pathfinder, mining state, `begin_crafting`, build checks, shooting state, `use_capsule`, stack transfers. A scripted shortcut only where no such action exists, and its result says so (`util.by_script`).
+- **The engineer does what a player's character does**, through the same actions: walking state and pathfinder, mining state, `begin_crafting`, build checks, shooting state, stack transfers. Explain any scripted exception and report it (`util.by_script`); see [decisions](docs/decisions.md#what-the-engineer-is).
 - **Nothing is built twice.** One owner per rule and per helper: look in `core/` and the codemaps first and extend the owner. Ammo, gun and turret choices belong to `combat/arms.lua`; damage and blast to `combat/threat.lua`; what it may take from chests to `jobs.allowed_chests`; placing to `job/build_site.lua`; who may do what to `core/access.lua`.
 - **No lists of item, planet or mod names.** Everything comes from the loaded prototypes and the map, so it works in any mod pack. What can't be derived goes into an optional pack in `compat/`.
 - **Files stay around 800 lines at most.** A bigger one gets a part `<name>_<part>.lua` beside it. New files get their row in the codemap in the same commit (`check` refuses a missing one).
@@ -31,13 +31,14 @@ Determinism and saves
 Engineers, players and apps
 - `rec.id` is the engineer (never reused), `rec.owner` the player's index (0: no player, only in tests; guard `game.get_player`). What an engineer has is kept by its id, what a player or an app has by theirs. Never use one for the other.
 - `/aie` is the app's channel and refuses players. `bridge.admit` checks protocol, pairing and ownership before anything runs.
-- Who may use an engineer is asked each time (`util.may_use`: owner, assigned, whitelist or everyone by the map setting; the blacklist wins). Whoever may use it may also stop it, set what it remembers and send it travelling, and the owner is told. Only the owner: cheats, model, pairing, creating, removing, naming and assigning engineers, autopilot, new chat. Who is asking now is `util.asking`; a guest's words are never passed on as the owner's.
+- Check access each time with `util.may_use`. Use `util.asking` for the speaker (the queued task's asker, otherwise the latest speaker). Don't treat a lapsed guest as the owner. Follow the [access rules](docs/decisions.md#who-may-do-what).
 - Texts players see are locale keys; texts for the model and the app are plain strings.
 
 Items, building and production
 - Move stacks, never `remove_item` plus `insert`: that loses quality, spoilage, ammo left and tags (`util.move_stack`, `move_items`, `move_from`).
 - A recipe has several `categories` in 2.1 (`util.categories`, `util.crafted_by`). Tool directions are 0-3, the game's are 0-15.
-- At most `HAND_MAX` of a patch's ore is mined by hand; more than that needs drills. What a planet lacks is asked of the owner, never counted as a supply.
+- Use `core/smelter.lua` to recognize furnaces and set recipes, and `util.energy_kind` to check how a machine runs.
+- For player orders, hand-mine at most `HAND_MAX` from an ore patch. The build order is exempt (`job/jobs_policy.lua`). Ask the owner for what a planet lacks; never count it as a supply.
 - A goal is done when its output was measured, not when it was built. Goals reserve their ground; check the reservation again right before building, others plan at the same time.
 - Place only where `util.can_build` allows: it also looks at farms' planting areas and at warmth on freezing planets.
 
@@ -49,18 +50,18 @@ Combat
 ## App and models
 
 - A change to a tool changes `net/catalog.lua` and its handler together; the tests compare with `suites/mod_catalog.json` (rewrite it with `UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). `PROTOCOL` (mod and app, now 8) goes up only when an old app or mod couldn't work with the new one.
-- Every reply costs the player money or time: let one call do more rather than adding turns. An engineer has one job at a time; a started job ends the turn and its event wakes the model.
+- Every reply costs the player money or time: let one call do more rather than adding turns. An engineer has one job at a time. The app uses the catalog's `job` flag to end the turn and wait for the job's event.
 - Conversations are append-only. What is sent is derived from the saved file (`compaction.rs`, `handoff.rs`); every tool call has its result, also after a stop. Claude's thinking blocks are bound to the exact prompt and tools.
 - Tool results and errors are read by small models: say what happened, whose it is and the next call to make, in one or two short sentences.
 - The coding CLIs (Claude Code, Codex, OpenCode) run locked down, in private folders, with only the game's tools; see [docs/coding-clis.md](docs/coding-clis.md). Never write to the owner's own CLI configuration.
-- Keys live in the system's keyring and never reach a log, a command line or an error message.
+- Use `credentials.rs` for keys. Never put one in `config.json`, a log, a command line or an error message.
 
 ## Commands
 
 Run the harness through `rust/tools/xtask.sh`, which caps memory; plain `cargo` commands run from `rust/`.
 
 ```sh
-rust/tools/xtask.sh check                 # format, build, unit tests, mod rules; no game needed
+rust/tools/xtask.sh check                 # format, build, unit tests, mod rules, codemaps and links; no game needed
 rust/tools/xtask.sh list                  # the game suites and the variables each takes
 rust/tools/xtask.sh test <suite>          # against a real headless Factorio in a throwaway world
 rust/tools/xtask.sh smoke-app             # the real app against a test server

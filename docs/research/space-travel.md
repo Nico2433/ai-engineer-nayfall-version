@@ -23,9 +23,10 @@ schedule, and `fly` the other way with two engineers leaving at once while the o
 unpaused (it says so); qualities and a spoilable (spoilage kept) go into the chest; the wiki agrees with the owner's rules (a character takes only its worn armor and guns, a
 deleted ship returns the player to the planet it came from). A fresh platform starts paused. Characters inside a hub are not found by `find_entities_filtered`.
 
-Not proven: mods' platforms; a player aboard the same ship (no player in the harness); multiplayer; death rules for players on another planet (the docs
-are silent: the engineer comes back on the planet it died on, with a pistol and two magazines).
+These tests use engineers, not real players. They don't establish player death rules, multiplayer behavior or how modded platforms work.
 
 ## How the mod uses it
 
-`fly` moves only the ship remembered as the engineer's, one claim per ship (`storage.ship_claims`), and puts the schedule back: our stop is known by its wait (3600 ticks, or 36000 for a ship called down, plus the engineer's id). A paused ship is never unpaused. Another pod in the air, or somebody standing where the pod would come down, makes it wait in the hub (a pod killed an engineer in a first test); after landing it steps aside.
+`fly` moves only the remembered ship. Engineers going to the same destination can share a claim (`storage.ship_claims`); a different destination must wait. The temporary stop is identified by its wait (3600 ticks, or 36000 for a recall, plus the engineer's id). The mod removes its stop and never unpauses the ship.
+
+The engineer waits in the hub if another pod is landing near the spot or someone is standing there. Deliveries elsewhere don't block it. After landing it steps aside.

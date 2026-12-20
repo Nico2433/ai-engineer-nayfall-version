@@ -4,9 +4,7 @@ This folder is the app (the Linux bundle; Windows is the single `AI-Engineer-<ve
 
 - **Window:** run `ai-engineer-desktop`. A first-run wizard asks where your game is and who plays your engineer.
 - **Console:** run `ai-engineer` (it plays), or `ai-engineer --help` for the commands: `settings`, `update`, `logs`, `pair`, `stop`...
-- **Updates:** the app checks this project's GitHub releases. Installing one is checked against a signed manifest and
-  SHA-256 sums, happens after you quit the app, and keeps the previous version: `ai-engineer update rollback` goes back.
-  `ai-engineer update status` says whether this copy updates itself. Installs made by a package manager are updated there.
-- **Your settings** are in your user config folder and are not touched by an update. Keys live in your system's credential store.
+- **Updates:** current GitHub releases ship the Linux AppImage, not the files needed to update this bundle folder. `ai-engineer update status` reports this copy's update status. Use your package manager for installs it manages.
+- **Your settings** are in your user config folder. Keys use your system's credential store by default.
 
 Licence: see `LICENSE`.

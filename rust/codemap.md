@@ -9,7 +9,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `ai-engineer-desktop` | The window and the tray. On Windows it is the only file, and also the console |
 | `xtask` | Checks, game tests, eval and packaging. Never released |
 
-`tools/`: `xtask.sh` (the harness with a memory cap), `package.sh` and `appimage.sh` (what is released), `release.sh` and `sign-release.sh` (releasing without CI), `winvm.sh` (tests in a Windows VM), `sync-version.sh`.
+`tools/`: `xtask.sh` (the harness with a memory cap), `package.sh` and `appimage.sh` (packaging), `release-notes.sh` (download links and changelog), `release.sh` and `sign-release.sh` (local release and signing), `winvm.sh` (tests in a Windows VM), `sync-version.sh`.
 
 ## engineer-core
 
@@ -19,7 +19,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `runner.rs` | Polls the game, decides when to start a turn and builds its input |
 | `agent.rs` | The conversation: requests, tool rounds, history, the text a small model needs to hear again |
 | `agent/turns.rs` | How a turn begins (its stamp, the older save found at a poll) and the conversation the model is shown |
-| `compaction.rs` | What a local model is sent of a long conversation |
+| `compaction.rs` | Batches older messages for a summary and shortens superseded observations mid-turn |
 | `room.rs` | How much context a local model has left for the conversation, and the warning when it is too little |
 | `rewound.rs` | An older save was loaded: which turns happened (the stamp the save holds), what the model is sent |
 | `handoff.rs` | The factual summary of a conversation, without asking a model |
@@ -33,8 +33,8 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `openai.rs` | Chat Completions servers |
 | `http.rs` | The HTTP client: no redirects |
 | `inference.rs` | One fair queue per local server |
-| `catalog.rs` | The models to choose from, and switching |
-| `profiles.rs` | Saved models in `config.json` |
+| `catalog.rs` | Model choices, switching, live settings reload and OpenCode's local limits |
+| `profiles.rs` | Saved model names, labels and key bindings in `config.json` |
 | `detect.rs` | What is installed and running on this computer |
 | `opencode_model.rs` | OpenCode's model names |
 | `config.rs` | `config.json` and its migrations |
@@ -60,7 +60,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `updater_fs.rs` | What the updater trusts on disk |
 | `cli/mod.rs` | Coding CLIs as the engineer ([docs/coding-clis.md](../docs/coding-clis.md)) |
 | `cli/backends.rs` | Each CLI's flags and output |
-| `cli/driver.rs` | One turn through a CLI |
+| `cli/driver.rs` | One turn through a CLI, including silence warnings and timeouts |
 | `cli/mcp.rs` | The game's tools, served to it |
 | `cli/proc.rs` | Its processes, ended with the app |
 | `cli/job_windows.rs` | The same on Windows |
@@ -107,4 +107,9 @@ Its design rules are in [docs/design.md](../docs/design.md).
 
 ## xtask
 
-`commands.rs` has the table of suites (`tools/xtask.sh list`), one module per suite in `suites/`. `check.rs` is the gate without Factorio, `server.rs` a throwaway headless server with the mod, `game.rs` the protocol as the tests speak it, `harness.rs`, `cleanup.rs` and `limits.rs` the runs, their processes, the lock and the memory caps, `timing.rs` timings on a busy PC, `planets.rs` the starts on each planet, `diag.rs` looks into a copy of a save, `smoke.rs` runs the real app against a test server, and `eval/` has the local model play. `fixtures/` holds saves and recordings of older versions.
+- `commands.rs` lists the suites (`tools/xtask.sh list`); `suites/` runs them, including `cold`, `travel` and `travel-flight`. `suites/mod_catalog.json` is the tool snapshot.
+- `check.rs` runs without Factorio. `docs.rs` checks codemap rows, local links and mentions of docs.
+- `server.rs` starts a throwaway headless server. `game.rs` speaks the protocol. `harness.rs`, `cleanup.rs` and `limits.rs` manage runs, processes, the lock and memory caps. `timing.rs` handles timing on a busy PC.
+- `planets.rs` sets up planet starts. `diag.rs` looks into a copy of a save. `fixtures/` holds saves and recordings of older versions.
+- `smoke.rs` runs the real app against a test server. `smoke_settings.rs` sets up live settings changes and an older save.
+- `eval/` has a local model play. `REPEAT` sets runs per scenario. `TIER=memory` uses long conversations from `eval/memory.rs` and isn't part of `TIER=all`.

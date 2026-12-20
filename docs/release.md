@@ -1,6 +1,6 @@
 # Releasing
 
-0.2.76 to 0.2.78 were published unsigned, so those apps refuse every update. The first release after them is the first signed one: it is installed by hand, and updates itself from then on. The CI jobs `release`, `sign` and `portal` ran for 0.2.79; a real self-update hasn't been tried yet.
+Versions 0.2.76 to 0.2.78 were unsigned and refuse updates. Install a signed release by hand. The first was 0.2.79, published through `release`, `sign` and `portal`. A real self-update is still [to be tried](roadmap.md#app).
 
 Nothing is published without the owner's OK.
 
@@ -21,14 +21,16 @@ The release is made from `main`: `development` is merged into it once the owner 
 
 1. Bump `mod/info.json`, the only source of the version, and run `rust/tools/sync-version.sh`. Changelog entry, `check`, commit, `git push origin main`.
 2. `git tag -a vX.Y.Z -m "AI Engineer (Nayfall version) X.Y.Z" && git push origin vX.Y.Z`.
-3. `.github/workflows/release.yml` checks, builds the Linux and Windows files and makes a **draft** release with `SHA256SUMS.txt`.
+3. `.github/workflows/release.yml` checks, builds the Linux and Windows files and makes a **draft** release with `SHA256SUMS.txt`. CI and the local release use `rust/tools/release-notes.sh` for the download links and the current changelog section.
 4. The job **sign** waits. The owner looks at the commit and the draft, then *Review deployments > release-signing > Approve and deploy*. It signs, publishes, and `portal.yml` uploads the mod to the Factorio portal.
 
 A run started by hand on a branch only checks and builds: use it to try the pipeline.
 
 **If it fails** before signing, there is at most a draft: fix, delete the draft and the tag, tag again, or re-run (a draft is replaced, a published release never). If it fails between signing and publishing, delete the draft's `.minisig` files and re-run.
 
-**Without CI:** `MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/sign-release.sh vX.Y.Z` signs and publishes CI's draft from the owner's PC. `rust/tools/release.sh` does everything locally: `--dry-run` first, then `--reuse-build`; `--no-portal` or `--no-github` for one of the two. It reads the portal key from `~/.config/factorio-mod-portal.key`.
+**Sign a CI draft locally:** `MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/sign-release.sh vX.Y.Z` signs and publishes the draft from the owner's PC.
+
+**Without CI:** set `MINISIGN_KEY` for both runs of `rust/tools/release.sh`: `--dry-run` first, then `--reuse-build` at the same commit. Without the key the script can publish unsigned files. `--no-portal` or `--no-github` skips one destination. The portal key comes from `~/.config/factorio-mod-portal.key`.
 
 ## Keys and settings (owner, once)
 
@@ -51,7 +53,9 @@ These six and nothing else: CI and `sign-release.sh` stop on any other file. (0.
 
 ## How the app updates itself
 
-It reads GitHub's latest release (never a draft or pre-release), downloads only from this repository's releases, and checks the signature with the key **built into the installed app**, then the version (strictly newer) and every file's SHA-256. The AppImage and the Windows file are written beside the old one, which stays as the way back, and *Restart now* starts the new one. A bundle folder (built locally, never published, so no release updates it) is switched by a helper once the app has exited, with the old one kept for `update rollback` and `update repair`.
+The app reads GitHub's latest release, never a draft or pre-release. It downloads the newer AppImage or Windows file and its `.minisig` from this repository's releases. It verifies the file with the key **built into the installed app** and checks the signed platform, version and minimum supported version. The new file goes beside the old one, which stays as the way back. *Restart now* starts the new one.
+
+Folder installs use a different updater: a signed manifest and each file's SHA-256. Releases no longer carry those files, so they can't update a local bundle folder.
 
 Refused, with the reason said: folders of a package manager or that others can write to, builds without `bundle.json`, an AppImage run with `--appimage-extract-and-run`. What is trusted on disk and why is in the comments of `updater.rs`, `updater_fs.rs` and `updater_appimage.rs`.
 

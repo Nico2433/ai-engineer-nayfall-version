@@ -15,7 +15,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/budget.lua` | The tick's planning budget and the turns that share it between engineers |
 | `core/containers.lua` | Which chests give stock and take it back |
 | `core/copy.lua` | Table copies |
-| `core/enemies.lua` | Enemy kinds, and where their bases are |
+| `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
 | `core/geometry.lua` | Positions, directions, boxes, and whether something can be built there |
@@ -24,7 +24,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, and guesses for wrong ones |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets |
-| `core/smelter.lua` | What is a furnace, also when a mod makes it a machine with a recipe to set |
+| `core/smelter.lua` | Recognizes furnaces and sets recipes for those that need one |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
 
@@ -40,8 +40,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
 | `crew/roster.lua` | Creating, removing, naming and assigning engineers; the one each viewer has selected |
 | `crew/memory.lua` | What it remembers: chests by role, vehicles, places, its ship, orders, notes |
-| `crew/memory_text.lua` | The `[Memory]` index the model reads every turn |
-| `crew/marks.lua` | Map pings and tags it can see, and its own |
+| `crew/memory_text.lua` | The `[Memory]` index: orders by speaker, local entries and those on other planets |
+| `crew/marks.lua` | Pings, map tags and message links; what stands at each charted point |
 | `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |
 | `crew/corpse.lua` | Going back for them when the way is safe |
 | `crew/chart.lua` | Reveals the map around it, as a player does |
@@ -76,10 +76,10 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_steps.lua` | A list of steps in turn |
 | `job/kind_ghosts.lua` | Building ghosts |
 | `job/kind_recover.lua` | Fetching its corpse |
-| `job/kind_travel.lua` | To a ship or a planet by rocket |
+| `job/kind_travel.lua` | Stows cargo, rides a rocket to the hub, manages temporary stops and lands by pod |
 | `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
 | `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
-| `job/tasks.lua` | The queue of jobs, ahead of autopilot |
+| `job/tasks.lua` | The queue of jobs and who asked for each, ahead of autopilot |
 | `job/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
 
 ## tool: what the model can call
@@ -92,7 +92,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `tool/tools_recipes.lua` | `recipes`, `items`, `craft` |
 | `tool/tools_research.lua` | `research`, `plan` |
 | `tool/tools_goal.lua` | `goal`, `mine_patch` |
-| `tool/tools_action.lua` | Walking, mining, placing, moving items, `queue`, `steps`, `stop` |
+| `tool/tools_action.lua` | Walking, mining, placing, moving items, `travel`, `queue`, `steps`, `stop`, `remind_me` |
 | `tool/tools_combat.lua` | `defense`, `fortify`, `clear`, `drive`, `recover_corpse` |
 | `tool/tools_blueprint.lua` | `blueprint` |
 | `tool/tools_cheat.lua` | `cheat_items`, `run_lua` |
@@ -104,7 +104,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 |---|---|
 | `net/bridge.lua` | `/aie`: admits a request (protocol, pairing, ownership) and dispatches it |
 | `net/bridge_app.lua` | Pairing; the protocol's number |
-| `net/bridge_ops.lua` | `hello`, `roster`, `poll`, `tool`, `say` and the rest |
+| `net/bridge_ops.lua` | `hello`, `roster`, `poll` (events and turn stamp), `tool`, `say` and the rest |
 | `net/bridge_chat.lua` | What players type: `/ai` and its subcommands |
 | `net/bridge_models.lua` | The app's models, and choosing one |
 | `net/bridge_test_ops.lua` | Operations that exist only in a test world |
@@ -131,7 +131,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 |---|---|
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
 | `production/goals_create.lua` | Adding a goal |
-| `production/goals_graph.lua` | How an item is made or supplied; by-products balanced |
+| `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
 | `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans |
@@ -168,7 +168,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/outpost_search.lua` | Sizing it and laying it out |
 | `production/outpost_site.lua` | Scanning the patch and ranking places |
 | `production/outpost_run.lua` | Keeping it running |
-| `production/salvage.lua` | Recycling by hand on Fulgora-like planets |
+| `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
 | `production/base_supply.lua` | Taking from the force's production, when the map setting allows it |
 | `production/site.lua` | Ground that looks free but isn't: planting areas, places that freeze |
 
@@ -234,12 +234,12 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_cover.lua` | Where the turrets go, so that every stretch of wall is covered |
 | `combat/defense_walls.lua` | Walls that really close, round what is in the way |
 | `combat/defense_fortify.lua` | Building it |
-| `combat/defense_artillery.lua` | Artillery: placing it, holding it, its modes |
-| `combat/defense_volley.lua` | Firing at a whole group with every gun |
-| `combat/defense_attack.lua` | What counts as an attack |
+| `combat/defense_artillery.lua` | Places and loads artillery, checks the guard and orders fire |
+| `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
+| `combat/defense_attack.lua` | Records base attacks, marks repairs and checks trips away from the fight |
 | `combat/defense_reaction.lua` | What it does when attacked |
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
-| `combat/defense_vehicle.lua` | Fighting from a vehicle; repairing what it hit |
+| `combat/defense_vehicle.lua` | Vehicle weapons and hits; repairs after collisions and attacks |
 | `combat/vehicle.lua` | The `drive` tool |
 | `combat/vehicle_route.lua` | Steering a car or tank along a path |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
@@ -281,18 +281,20 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 
 | Key | What it holds |
 |---|---|
-| `engineers[id]` | The engineer (`rec`): id, owner, number, entity, job, what it built (`built`), autopilot's state (`auto`), memory, trip |
+| `engineers[id]` | The engineer (`rec`): owner, number, entity, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
+| `engineers[id].auto_by_surface`, `engineers[id].defense_by_surface` | Build order and defense sites on other surfaces |
+| `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |
-| `apps`, `pairing`, `models`, `options` | The apps, their owners and their models |
-| `events`, `seq` | Events the apps haven't read, at most 100 per engineer |
+| `apps`, `pairing`, `app_pairing`, `models`, `options` | App owners, waiting codes, pairing generations, models and owner options |
+| `events`, `seq`, `event_lost` | Recent events (at most 100 per engineer), sequence and overflow tracking |
 | `cams`, `timelapses`, `session` | Filming; the game's identity for the app |
 | `schema` | The layout's version (2) |
 
 ## What a free engineer does first
 
-Corpse, then the queue, then `autopilot_decide`: upkeep; defense and repair (autopilot on); room in its pack; moving old columns to the bus; the owner's goals; with autopilot, its build order and its own goals. It waits until the model has been silent for three seconds. A `give` or `insert` that lacks material is set aside while it builds the drills for it.
+Corpse, then the queue, then `autopilot_decide`: upkeep; defense, scouting and rebuilding on the vanilla autopilot route; room in its pack; moving old columns to the bus; the player's goals; with autopilot, its build order and its own goals. It waits until the model has been silent for three seconds. A `give` or `insert` that lacks material is set aside while it builds the drills for it.
 
-A goal's tasks are `RESEARCH`, `POWER`, `SUPPLY`, `BUILD`, `VERIFY`, each read from the world. `VERIFY` counts one minute of production and asks for 80% of the rate. A finished goal is still fed and repaired. The owner's goals run with autopilot on or off.
+A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` tasks. Rate checks require 80% of the target over a minute. Malls verify product kinds and recycling counts items in the output chest. The player's goals run with autopilot on or off, on the engineer's current surface.
 
 ## Changing something
 

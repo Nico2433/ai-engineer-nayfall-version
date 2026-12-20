@@ -28,12 +28,12 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 | Command | What it does |
 |---|---|
-| `/ai stop` | Stops what it is doing, its plans and its goals |
-| `/ai clear` | Starts a new conversation; its memory and goals stay |
+| `/ai stop` | Cancels the job, pauses the queue and goals, and turns off autopilot |
+| `/ai clear` | Cancels the job and starts a new conversation; its memory and goals stay |
 | `/ai autopilot` | Autopilot on or off |
 | `/ai model [name]` | Lists your models, or switches |
 | `/ai list`, `select`, `create`, `remove`, `assign`, `unassign`, `name` | Several engineers |
-| `/ai supply [gps]` | Takes what the current job needs from that chest |
+| `/ai supply [gps=x,y,surface]`, `/ai supply off` | Directs one pickup from a plain chest for a delivery, insertion or gathering job, or cancels the pickup |
 | `/ai world` | What this planet offers |
 | `/ai help` | Every command, and the map settings in effect |
 | `/ai-pair`, `/ai-unpair` | Connects and releases the app |
@@ -41,37 +41,38 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 ## What it can do
 
-**Automate an item.** "Automate electronic circuits at 1/s". The mod plans it from the game you have loaded: research, recipes, machines, power and where it all fits. It builds it and calls it done only after measuring the rate for a minute. It makes columns of assemblers and furnaces, drill lines on belts, farms that replant themselves, recycling on Fulgora, and oil from the well to plastic, with advanced processing and cracking. If it doesn't fit, it builds what fits and says the rate. It says what is automatic and what it still carries by hand.
+**Automate an item.** "Automate electronic circuits at 1/s". The mod plans research, recipes, machines, power and layout from the game you loaded. For a production line it checks the output over a minute. It builds columns of assemblers and furnaces, drill lines on belts, farms that replant themselves, recycling on Fulgora, and oil from the well to plastic, with advanced processing and cracking. It reports rate limits and says what it still carries by hand.
 
 **Mine a patch** at the rate you ask, with a drill field fitted to its shape.
 
-**Build a blueprint** it holds, finds in its chests, or that is in the game's library or yours. It gathers what is missing. It also builds the ghosts you place.
+**Build a blueprint.** Ask what's available, then give the name and ping the site. It reads blueprints and books in its pack, in chests it can use, in the shared library and in the library of the player asking. It pastes ghosts and builds just those, reporting what it skipped. It doesn't deliver requested modules or fuel. You can also ask it to build ghosts you placed.
 
 **Keep busy by itself** with autopilot. On Nauvis it goes from burner drills to green science; on other planets it works toward their first science pack. Past that, expect it to slow down.
 
 **Arm itself** from the chests you point at: armor, a grid planned by its power, guns and ammo chosen against the enemies it will meet, robots, repair packs. Afterwards it puts back what it doesn't need.
 
-**Defend a place.** Turrets chosen and placed by the threat, walls, ammo kept loaded, artillery. It notices attacks, reacts and tells you.
+**Defend a place.** Ping the spot and ask for a fortification, with a loaded artillery turret if you like. It sizes the defenses for the expected attack, reports gaps in the walls and reloads by hand. When idle, it repairs damage near home.
 
-**Clear nests** you ping, the nearest ones, or those your pollution reaches: on foot, with turrets, artillery, a car, a tank or a spidertron. It estimates the fight first, and when it would lose it says what is missing.
+**Clear nests** you ping, the nearest ones, or those your pollution reaches: on foot, with turrets, artillery, a car, a tank or a spidertron. It estimates the fight first. Guns in range can shell a whole group together. If you ask it to shell nests, it checks how to hold the gun against the counterattack before firing.
 
-**Drive** cars, tanks and spidertrons, and bring from afar any vehicle a player could drive from the map.
+**Drive** cars, tanks and spidertrons. It can call an empty vehicle on the same planet if it supports remote driving, has fuel and has a safe route.
 
-**Travel to other planets** by rocket and ship with a player's limits: only its armor and guns go along. It can send its own ship somewhere, and puts its schedule back.
+**Travel to other planets.** Once space travel is unlocked, tell it which ship is its own. It needs a ready rocket and chest space for its pack and ammo. It takes only worn armor and unloaded guns, rides in the hub and lands by pod at the landing pad or the planet's spawn. It follows the ship's schedule unless you ask it to send the ship. Then it adds a temporary stop and removes it afterwards. It won't unpause a ship.
 
 **Survive.** It respawns and recovers its things when the way is safe, shelters from lightning, and knows what freezes on cold planets.
 
-**Remember**, saved with your game: its chests by role (gear, building, storage, ammo), its vehicles and ship, places by name, and your standing orders ("if your tank breaks, build a new one").
+**Remember**, saved with your game: several named chests per role (gear, building, storage, ammo), vehicles, ship, places and standing orders ("if your tank breaks, build a new one"). Each planet has its own home and building plans.
 
-Everything is read from the loaded game, so modded items, planets, enemies, turrets and vehicles work the same way. It is tested on Nauvis, Gleba, Gleba Reborn, Fulgora, Fulgora Extended, Lignumis and Obsidiax, and with several combat mods.
+It reads items, recipes, enemies and equipment from the loaded game, including mods. It is tested on Nauvis, Gleba, Gleba Reborn, Fulgora, Fulgora Extended, Lignumis and Obsidiax, and with several combat mods.
 
 **What it doesn't do yet:** trains, turrets fed by belts, machines fed by piped steam, large factories that grow by themselves.
 
 ## Playing with others
 
-- **Who may talk to your engineer** is a map setting: only you (the default), a whitelist, or everyone; plus a blacklist. `/ai assign` gives one engineer to one player.
-- Whoever may talk to it may also stop it, send it on a trip, and tell it what to remember; you are told who did. If that goes wrong, take the permission away: what they ordered stops counting.
-- **Only you** change its model, allow cheats, switch autopilot, clear the chat, and create or remove engineers.
+- **Who may talk to your engineer** is a map setting: only you (the default), a whitelist, or everyone. `/ai assign <id> <player>` also grants access under Owner only. The blacklist overrides all guest access.
+- Guests share the conversation. They can stop the engineer, direct a pickup, send it on a trip and set what it remembers. You get a notice for stops, trips and memory changes.
+- Guests share three standing orders per engineer. Your orders take priority. Revoking access hides that guest's orders from the AI's memory list, but automatic vehicle replacement can still run.
+- **Only you** choose the model, allow cheats, turn on autopilot, clear the chat, edit the queue and goals in the window, and manage engineers.
 - With a paid model, you pay for everybody's messages.
 
 ### Map settings
@@ -86,18 +87,20 @@ Settings → Mod settings → Map:
 | Take from the force's production: it may take from your automated chests and belts. Chests you point at are always allowed | Off |
 | Keep pollution away from nests, with autopilot on | On |
 | Chart the map around engineers | On |
-| Allow cheats: also has to be on for that model in the app, and only for your own requests | Off |
+| Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders | Off |
 
 ## Models
 
-The app asks for a model the first time. You can set up several and switch with `/ai model` or in either window; each engineer can have its own. A new model gets a summary of the conversation. Every model has its own reasoning and cheats settings.
+The app asks for a model the first time. Set up several and switch with `/ai model` or in either window. Each engineer can have its own model. The new model keeps the conversation if it can read it, or gets a summary. Changes saved in **Model & keys**, including a replacement key, apply on the next turn.
+
+Load an older save and the model no longer sees later turns. They stay in the app's conversation file, so loading the newer save brings them back.
 
 ### A free model on your computer
 
-No account and no cost, but it needs a graphics card, and it makes more mistakes than a large model. The one this mod is tested with is **Qwen3.5 9B**.
+No account or API bill. A graphics card helps with speed. Small models make more mistakes than large ones. The one this mod is tested with is **Qwen3.5 9B**.
 
 1. Install [Ollama](https://ollama.com/download) and run `ollama pull qwen3.5:9b` (a download of about 7 GB).
-2. **Raise the context length to 48K or more** in Ollama's settings. It is how much the model keeps in mind. The instructions, the tools and the room for a reply take some 26K, so with less than 32K it can't play, and with 32K it forgets early. If it doesn't fit your card together with the game, use a smaller model rather than a smaller context.
+2. **Set the context length to at least 32K, preferably 48K or more**, in Ollama's settings. With thinking on, instructions, tools and room for a reply can take about 26K. The app summarizes older messages and warns when little room remains. If the model and game don't fit together, try a smaller model rather than a shorter context.
 3. In the app choose the local model, pick it from the list and enter the same context length.
 
 Also works with llama.cpp (`llama-server` with `--jinja` and `-c 49152`), vLLM, LM Studio and local gateways: enter the address, and the app lists the models and detects the kind of server.

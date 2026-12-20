@@ -24,7 +24,7 @@ Two programs. The **mod** plans, builds, fights and remembers. The **app** carri
 
 1. A player writes "clear the nest I pinged". The mod checks that they may talk to this engineer and stores an event, with the ping.
 2. The app reads it (`poll`) and builds the turn: the message, the `[Memory]` index, what changed.
-3. The model calls a tool. The mod answers at once, or starts a job. An engineer has one job at a time, and the turn ends there.
+3. The model calls `clear`. The mod either refuses with a reason or starts a job. An engineer has one job at a time. The app ends the turn on a successful job tool unless a new message arrived.
 4. The job runs tick by tick in the game. When it ends, its event (`job_done`, `job_failed`) wakes the model, which tells the player or goes on.
 5. With nothing asked for, the mod keeps the owner's goals going and, with autopilot on, its own.
 
@@ -32,10 +32,10 @@ Two programs. The **mod** plans, builds, fights and remembers. The **app** carri
 
 | Place | What |
 |---|---|
-| The save (`storage`) | Engineers, goals, memory, the visible chat, who is paired. It decides what is true about the world |
+| The save (`storage`) | Engineers, goals, memory, visible chat, pairings and each engineer's last turn stamp |
 | The app's folder (`~/.config/ai-engineer` on Linux) | `config.json` without secrets, the conversations, the log |
-| The system's credential store | Keys and the RCON password |
+| The system's credential store | Keys and the RCON password by default; [fallbacks](README.md#is-the-app-safe) |
 
-An older save and the conversation don't go back together: the app notices that the game went back and tells the model.
+The app follows the [turn stamp](docs/protocol-8.md#turn-stamps) in the loaded save. It leaves later turns out of the model's input without deleting them from the conversation file.
 
 One app drives all the engineers of its owner, each with its own conversation and model. A friend may run another app for theirs. The mod and the app must speak the same protocol number; otherwise they say which one to update.

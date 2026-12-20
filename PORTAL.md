@@ -17,14 +17,14 @@ It walks, mines, crafts, builds and fights with what it carries or what you let 
 
 - **Autopilot:** keeps building and researching between your requests.
 - **Your mods:** it reads the items, recipes, planets, enemies and weapons of the game you have loaded.
-- **Friends:** you decide who can talk to it. Several engineers per player.
-- **Remembers** its chests, places, vehicles and your orders, saved with the game.
+- **Friends:** you decide who can talk to it, stop it and give it orders. Several engineers per player.
+- **Remembers** named chests, places, vehicles, its ship and your orders, saved with the game.
 
 ## It needs an app
 
 Mods can't use the internet, so a small app on your computer connects the game to an AI model:
 
-- **Free, on your own computer:** Ollama, llama.cpp and others. Needs a graphics card.
+- **Free, on your own computer:** Ollama, llama.cpp and others. Set at least 32K of context, preferably 48K or more.
 - **Claude** or any **OpenAI-compatible API**, with your key.
 - **Claude Code, Codex or OpenCode.** OpenCode has free models.
 
@@ -36,6 +36,6 @@ Mods can't use the internet, so a small app on your computer connects the game t
 
 Then `/ai <message>`, or Ctrl+Shift+E for its window.
 
-Only the host needs the app; friends need the same version of the mod. A player who wants an engineer of their own, played by their own model, runs the app too and connects it to the host's RCON.
+Friends can use your engineer without the app. Give them the identical mod zip. To play an engineer with their own model, they run the app too and connect it to the host's RCON.
 
 [Full guide and source code on GitHub](https://github.com/Nico2433/ai-engineer-nayfall-version)

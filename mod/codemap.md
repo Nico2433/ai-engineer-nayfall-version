@@ -9,26 +9,26 @@ The Factorio side: the engineers, their tools, goals, building, combat and memor
 | `settings.lua` | The map settings. Each is read when needed, so a change applies at once |
 | `data.lua` | The shortcut button, the window's key (Ctrl+Shift+E) and its icons |
 | `data-final-fixes.lua` | Copies into `mod-data` what the game doesn't tell a running mod: the Tips and Tricks, clouds and explosion chains, which vehicles can be driven remotely |
-| `locale/en/` | Every text a player sees |
+| `locale/en/locale.cfg` | English commands, help, window and settings labels |
 | `changelog.txt` | The changes of each version, for players: short lines |
 
 ## Life of a save
 
 - `on_init` creates `storage`; `on_configuration_changed` runs the migrations in order (models, engineer ids, window, goals, world caches). There is no `on_load`.
-- `/ai-pair` joins a player to an app and creates their first engineer. Codes last ten minutes of game time, and five wrong ones lock the player for that long. `/ai-unpair` leaves the engineers in the world.
-- A dead engineer comes back within two seconds while its owner is in the game; what it carried stays in the corpse.
+- `/ai-pair` joins a player to an app and creates their first engineer. Codes last ten game minutes. Five wrong attempts lock the player for the rest of the ten minutes from the first mistake. `/ai-unpair` leaves the engineers in the world.
+- A dead engineer respawns while its owner is online. A death on a platform uses the planet below, falling back to Nauvis. Losing the whole ship leaves no corpse and sends the engineer back to its departure planet.
 
 ## Periodic work
 
-`events/events_ticks.lua` owns it, spread so that no tick does two of these:
+`events/events_ticks.lua` runs the first row every tick. The four periodic groups run on different ticks:
 
 | Every | What |
 |---|---|
 | tick | Jobs, window, camera, compat packs, the base's supplies |
 | 30 ticks | Charting, corpses, the queue, autopilot |
 | 90 | Memory, replacing vehicles |
-| 120 | Respawn |
-| 150 | Ammo, kit and lightning |
+| 120 | Task views, stranded trips and lost ships, respawn, death notices |
+| 150 | Ammo, kit, repairs and lightning |
 
 An event is registered in one file only (a second registration replaces the first), with filters where the game allows them.
 

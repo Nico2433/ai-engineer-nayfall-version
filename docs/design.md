@@ -10,6 +10,6 @@ Rules for any change:
 - **Every error says what to do.** The last one stays until dismissed.
 - **The same names as in the game:** Stop, Model, Pairing.
 - **Keys show only as set or not set.**
-- Changes apply at once; nothing needs saving. A new model starts after the current turn, and it says so.
+- Use explicit Save buttons for keys, servers and the game connection. Say when a model change takes effect: after the current turn.
 - At least 720x480 (900x600 by default): text wraps, panels scroll only vertically. Body 13 px, headings 20 px, an 8 px grid, a visible focus ring, Tab in reading order.
 - Contrast above 12:1 for text on panels, 6:1 for muted text.
