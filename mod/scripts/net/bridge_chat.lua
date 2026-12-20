@@ -114,6 +114,20 @@ local function stop_all(id, player)
   if owned.owner ~= player.index then memory.told(owned, player.name, "stopped me: my job, queue, goals and autopilot are paused") end
 end
 
+-- `supply [gps]` / `supply off`: points the engineer's pending order at a chest (jobs.direct_supply checks the player may use it).
+-- Returns the usage message when the chest isn't a valid ping.
+local function supply_order(id, player, text, lower_text)
+  local x, y, surface
+  if not lower_text:match("^supply%s+off$") then
+    local inner = text:match("^%S+%s+%[[Gg][Pp][Ss]=([^%]]+)%]$")
+    if inner then x, y, surface = marks.parse(inner) end
+    if not x or math.abs(x) > 1000000 or math.abs(y) > 1000000 then return {"ai-engineer-chat.supply-usage"} end
+  end
+  local line = jobs.direct_supply(storage.engineers[id], player, x, y, surface or player.surface.name)
+  if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
+  return nil
+end
+
 -- Called from /ai and the chat panel; returns an error message for the player, or nil.
 function M.player_says(player, text, target)
   text = (text or ""):match("^%s*(.-)%s*$")
@@ -158,24 +172,16 @@ function M.player_says(player, text, target)
   end
   local mine = own and sel or nil
   local supply = lower_text == "supply" or lower_text:match("^supply%s+off$") or lower_text:match("^supply%s+%[gps=")
+  -- Stop and supply act the same for the engineer's owner and for a guest allowed to use it.
+  if sel then
+    if lower_text == "stop" then stop_all(sel, player) return nil end
+    if supply then return supply_order(sel, player, text, lower_text) end
+  end
   if sel and not own then
-    local lower_word = text:lower()
-    if lower_word == "stop" then stop_all(sel, player) return nil end
+    local lower_word = lower_text
     if lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
       or text:match("^[Nn][Aa][Mm][Ee]%s") then
       return {"ai-engineer-roster.owner-only-do", (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name, roster.label(storage.engineers[sel])}
-    end
-    if supply then
-      -- (A guest points the engineer's pending order at a chest as its owner does: jobs.direct_supply checks they may use it.)
-      local x, y, surface
-      if not lower_text:match("^supply%s+off$") then
-        local inner = text:match("^%S+%s+%[[Gg][Pp][Ss]=([^%]]+)%]$")
-        if inner then x, y, surface = marks.parse(inner) end
-        if not x or math.abs(x) > 1000000 or math.abs(y) > 1000000 then return {"ai-engineer-chat.supply-usage"} end
-      end
-      local line = jobs.direct_supply(storage.engineers[sel], player, x, y, surface or player.surface.name)
-      if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
-      return nil
     end
     local id = sel
     local name = engineer_name(id)
@@ -192,23 +198,11 @@ function M.player_says(player, text, target)
   end
   -- (An owner whose app is paired but who has no engineer has nobody to talk to.)
   if not mine then return M.not_paired(player) end
-  if supply then
-    local x, y, surface
-    if not lower_text:match("^supply%s+off$") then
-      local inner = text:match("^%S+%s+%[[Gg][Pp][Ss]=([^%]]+)%]$")
-      if inner then x, y, surface = marks.parse(inner) end
-      if not x or math.abs(x) > 1000000 or math.abs(y) > 1000000 then return {"ai-engineer-chat.supply-usage"} end
-    end
-    local line = jobs.direct_supply(storage.engineers[mine], player, x, y, surface or player.surface.name)
-    if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
-    return nil
-  end
   local lower = text:lower()
   if lower == "autopilot" or lower == "busy" or lower == "keep busy" then
     M.set_keep_busy(player, not M.keep_busy(mine))
     return nil
   end
-  if text:lower() == "stop" then stop_all(mine, player) return nil end
   if text:lower() == "clear" then
     M.clear(player)
     return nil

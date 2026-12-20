@@ -504,6 +504,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
             if w.advanced {
                 label_small(ui, LOCAL_CONTEXT_LABEL);
                 ui.add(field(&mut w.context, "", 100.0));
+                crate::widgets::context_note(ui, &w.context, w.think);
                 toggle(
                     ui,
                     &mut w.think,

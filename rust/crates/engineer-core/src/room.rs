@@ -46,19 +46,37 @@ pub fn hint(room: i64, context: i64) -> String {
     )
 }
 
-/// What the owner is told at start when the room is small.
+/// What the owner is told at start when the room is small (`settings`: where the context is set, or empty).
 pub fn warning(room: i64, context: i64, think: bool, settings: &str) -> String {
     format!(
-        "Only about {} are left for the conversation (its reply{}, my instructions and tools take the rest). The engineer will forget things and stop early. Raising the context length is what helps: run the model with more (llama-server -c {}, or Ollama's context length) and set the same \"context\" in Model & keys ({settings}){}.",
+        "Only about {} are left for the conversation (its reply{}, my instructions and tools take the rest). The engineer will forget things and stop early. Raising the context length is what helps: run the model with more (llama-server -c {}, or Ollama's context length) and set the same \"context\" in Model & keys{}{}.",
         of_context(room, context),
         if think { " and thinking" } else { "" },
         wanted_context(room, context),
+        if settings.is_empty() {
+            String::new()
+        } else {
+            format!(" ({settings})")
+        },
         if think {
             ", or set \"think\": false"
         } else {
             ""
         }
     )
+}
+
+/// Tokens the engineer's instructions and tools take of a model's context (measured on a live 32K model).
+pub const INSTRUCTIONS: i64 = 18_600;
+
+/// What a form says about a context the engineer needs more of than it has (under `LOCAL_CONTEXT`): the entry is accepted, and the
+/// room it leaves is told as at start (estimated: the instructions and tools aren't built yet). None when it is enough.
+pub fn form_warning(context: i64, think: bool) -> Option<String> {
+    if context >= crate::config::LOCAL_CONTEXT {
+        return None;
+    }
+    let room = context - crate::agent::local_output_tokens(context, think) - INSTRUCTIONS;
+    Some(warning(room, context, think, ""))
 }
 
 #[cfg(test)]
@@ -79,5 +97,18 @@ mod tests {
             hint(6000, 32768).contains("about 6,000 of 32,768 tokens are left for my conversation")
         );
         assert!(warning(6000, 32768, true, "config.json").contains("llama-server -c 45056"));
+        // A form accepts a small context and says so with the same words; enough context says nothing.
+        let said = form_warning(16384, false).expect("small");
+        assert!(
+            said.starts_with("Only about 0 of 16,384 tokens are left")
+                && said.contains("Model & keys."),
+            "{said}"
+        );
+        assert!(
+            form_warning(24576, true)
+                .unwrap()
+                .contains("of 24,576 tokens")
+        );
+        assert_eq!(form_warning(32768, true), None);
     }
 }

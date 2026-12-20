@@ -983,6 +983,9 @@ fn ask_local(
     )
     .to_lowercase()
     .starts_with('n');
+    if let Some(w) = crate::room::form_warning(valid_context(context, start_context), think) {
+        host.say(&format!("\n{w}"));
+    }
     explain(
         host,
         previous.is_none_or(|p| p.cheats.is_none()),
@@ -1099,6 +1102,12 @@ fn ask_openai(
             "when the map setting \"Allow cheats\" is on too.",
         ],
     );
+    if let Some(w) = crate::room::form_warning(
+        valid_context(context, start_context),
+        start.think.unwrap_or(false),
+    ) {
+        host.say(&format!("\n{w}"));
+    }
     let cheats = yes_no(host, "Offer cheats to the model?", start.cheats);
     explain(
         host,

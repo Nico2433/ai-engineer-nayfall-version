@@ -265,7 +265,8 @@ async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
         ));
         match rcon.connect().await {
             Ok(()) => {
-                if !quiet {
+                // (Said when the game had to be waited for too: a game that got the mod and was restarted is a new start.)
+                if !quiet || warned {
                     log(&format!("Connected to Factorio at {}:{}", r.host, r.port));
                 }
                 emit(Event::Connected {

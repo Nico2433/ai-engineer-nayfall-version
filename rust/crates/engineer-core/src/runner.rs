@@ -76,9 +76,9 @@ pub trait ProfileSwitcher {
     fn detection_ready(&self) -> bool {
         true
     }
-    /// The saved settings of the model in use changed on disk (Save in Model & keys) and are taken now: the name of the active
-    /// profile after that. None: nothing changed.
-    fn reload(&self) -> Option<String> {
+    /// The settings saved in config.json (Save in Model & keys) are taken now: the active profile and the profiles that
+    /// changed. None: nothing changed.
+    fn reload(&self) -> Option<crate::catalog::SavedChange> {
         None
     }
 }
@@ -978,6 +978,7 @@ impl Runner {
             let i = self.inner.borrow();
             (i.after, i.build_seen.unwrap_or(0), i.turn.is_some())
         };
+        let sent = self.agent.turn_stamp();
         let poll = self
             .game
             .poll(
@@ -986,11 +987,16 @@ impl Runner {
                     cheats: self.agent.cheats_setting(),
                     thinking,
                     build_after: build_seen,
+                    turn: sent,
                 },
             )
             .await?;
         if !poll.paired {
             return Err("This game isn't paired with the app anymore".into());
+        }
+        // The save says which turn of this conversation it is at (rewound.rs): an older one loaded is found out here, at once.
+        if let Some(line) = self.agent.turn_answered(sent, poll.turn) {
+            self.note(&line);
         }
         // The tools with nothing to do for this engineer now: taken between turns (a turn keeps the offer it started with).
         if !thinking {
@@ -1863,13 +1869,12 @@ impl Runner {
         let begun = if resume {
             self.agent.begin_resume()
         } else {
-            self.agent.begin_at(
+            self.agent.begin(
                 &input,
                 TurnRecord {
                     spoken: messages.clone(),
                     done: events.iter().filter_map(|e| e.done.clone()).collect(),
                 },
-                Some(self.inner.borrow().last_tick).filter(|t| *t > 0),
             )
         };
         let start = match begun {
@@ -1887,7 +1892,9 @@ impl Runner {
             if !resume {
                 i.awaiting = Some(Awaiting {
                     at: before,
-                    hash: wire::digest16(&[&input]),
+                    // (What the conversation holds, the paragraph about an older save included: after a restart it is
+                    // `unanswered()` that is compared with this.)
+                    hash: wire::digest16(&[start.appended()]),
                     tick: i.last_tick,
                     resumed: false,
                 });

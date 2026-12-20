@@ -473,17 +473,20 @@ pub fn save_server(
     apply_server(opts, &mut config, input, &mut changes)?;
     save(&mut config, opts, changes, allow_plaintext)?;
     let model = input.model.trim();
+    let small = engineer_core::room::form_warning(input.context, input.think)
+        .map(|w| format!(" {w}"))
+        .unwrap_or_default();
     if let Some(local) = config
         .local
         .as_ref()
         .filter(|_| input.backend == Backend::Local)
     {
         Ok(format!(
-            "Now using {model} via {}.",
+            "Now using {model} via {}.{small}",
             local.local_api.label()
         ))
     } else {
-        Ok(format!("Now using {model} on the server."))
+        Ok(format!("Now using {model} on the server.{small}"))
     }
 }
 

@@ -76,6 +76,64 @@ fn every_fixture_draws_at_the_minimum_and_the_default_size() {
 }
 
 #[test]
+fn the_banner_about_a_game_without_the_mod_stays_through_the_retries_and_goes_when_the_app_is_paired()
+ {
+    let (mut v, _) = fixture("stopped").unwrap();
+    let connected = Event::Connected {
+        host: "127.0.0.1".into(),
+        port: 27015,
+    };
+    let no_mod = Event::Disconnected(format!("{} here", engineer_core::game::NO_MOD));
+    // The app connects, finds no mod, and does it again every few seconds: the banner never flickers off.
+    for _ in 0..3 {
+        v.apply(&connected, "10:00");
+        let kept = v.error.clone();
+        v.apply(&no_mod, "10:00");
+        assert!(
+            v.error
+                .as_ref()
+                .is_some_and(|b| b.text.starts_with("Connected to Factorio, but "))
+        );
+        assert!(
+            kept.is_none()
+                || kept.is_some_and(|b| b.text.starts_with("Connected to Factorio, but "))
+        );
+    }
+    // Another kind of error is still cleared by a connection, and a pairing clears the banner.
+    v.apply(&Event::Disconnected("the socket closed".into()), "10:01");
+    v.apply(&connected, "10:01");
+    assert!(v.error.is_none());
+    v.apply(&no_mod, "10:02");
+    v.apply(&connected, "10:02");
+    assert!(v.error.is_some());
+    v.apply(
+        &Event::Paired {
+            owner: "Alex".into(),
+            save: "s".into(),
+        },
+        "10:02",
+    );
+    assert!(v.error.is_none());
+}
+
+#[test]
+fn a_context_under_what_the_engineer_needs_is_accepted_and_said_in_the_words_of_the_start_warning()
+{
+    let said = engineer_core::room::form_warning(16384, true).expect("small");
+    assert!(
+        said.contains("are left for the conversation")
+            && said.contains("Raising the context length")
+    );
+    // The same entry is still valid for the form (only the 8192 floor refuses).
+    let mut f = crate::openai::OpenaiForm::default();
+    f.url = "http://127.0.0.1:1/v1".into();
+    f.model = "m".into();
+    f.context = "16384".into();
+    assert!(f.problem().is_none());
+    assert_eq!(engineer_core::room::form_warning(32768, true), None);
+}
+
+#[test]
 fn events_move_the_state_and_the_status_says_what_to_do_next() {
     let (mut v, _) = fixture("stopped").unwrap();
     assert_eq!((v.state_word(), v.run), ("Stopped", RunState::Stopped));

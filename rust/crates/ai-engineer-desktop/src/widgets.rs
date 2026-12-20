@@ -178,6 +178,20 @@ pub fn label_small(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).color(MUTED).small());
 }
 
+/// Under a context length field: what a context the engineer needs more of than it has leaves it (accepted all the same), in the
+/// words of the warning at start.
+pub fn context_note(ui: &mut Ui, context: &str, think: bool) {
+    if let Some(w) = context
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|c| *c >= 8192)
+        .and_then(|c| engineer_core::room::form_warning(c, think))
+    {
+        ui.label(RichText::new(w).color(WARN).small());
+    }
+}
+
 /// A filled circle in `color`; the state is always also said in words beside it.
 pub fn dot(ui: &mut Ui, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());

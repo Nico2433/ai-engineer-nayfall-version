@@ -86,6 +86,10 @@ ops.poll = function(req)
   -- Events start a turn, and a running one keeps saying so: the build order waits for it.
   if id and (req.thinking == true or #items > 0) then ai_turn(id) end
   local rec = engineer.get(id)
+  -- The app's turn stamp (docs/protocol-8.md): kept per engineer in the save; the answer is what the save held before this write,
+  -- so an older save loaded under the app's conversation answers an older stamp.
+  local held = rec and rec.turn_stamp or nil
+  if rec and type(req.turn) == "number" then rec.turn_stamp = math.floor(req.turn) end
   -- The world facts' revision for the engineer's force and surface (world.lua): the app asks the world op
   -- again when it changes. A new surface marks its facts stale.
   local world_rev
@@ -104,7 +108,7 @@ ops.poll = function(req)
   -- (Events dropped after the cursor because the engineer's stream is bounded: the app is told, util.emit.)
   local overflow = ((storage.event_lost or {})[id] or 0) > after or nil
   return {memory = rec and memory.text(rec) or nil, pairing = pairing_of(req.app), overflow = overflow, clear_generation = (storage.engineers[id] or {}).chat_gen or 0,
-    paired = true, world_rev = world_rev, unavailable_tools = unavailable, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
+    paired = true, turn = held, world_rev = world_rev, unavailable_tools = unavailable, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = chat.keep_busy(id) or nil, name = rec and rec.name or nil,
     surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,

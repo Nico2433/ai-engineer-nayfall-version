@@ -118,6 +118,8 @@ pub struct Poll {
     pub clear_generation: Option<i64>,
     /// What the engineer remembers (the mod's `memory`: chests, places, orders, notes), as the text the model reads.
     pub memory: Option<String>,
+    /// The turn stamp the save held before this poll wrote its own (None: the mod holds none, or answers none).
+    pub turn: Option<i64>,
 }
 
 impl Poll {
@@ -170,6 +172,7 @@ impl Poll {
                 .and_then(|r| Some((r.get("id")?.as_i64()?, r.get("name")?.as_str()?.to_string()))),
             overflow: b("overflow"),
             clear_generation: v["clear_generation"].as_i64(),
+            turn: v["turn"].as_i64(),
             memory: v["memory"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -263,6 +266,8 @@ pub struct PollOptions {
     pub cheats: bool,
     pub thinking: bool,
     pub build_after: i64,
+    /// The stamp of the conversation's line of turns (rewound.rs): the mod keeps it in the save and answers the one it held.
+    pub turn: Option<i64>,
 }
 
 /// What the world op answered.
@@ -571,17 +576,17 @@ impl ScopedGame {
 #[async_trait(?Send)]
 impl Game for ScopedGame {
     async fn poll(&self, after: i64, o: PollOptions) -> Result<Poll, String> {
-        let r = self
-            .call(
-                "poll",
-                &[
-                    ("after", json!(after)),
-                    ("cheats", json!(o.cheats)),
-                    ("thinking", json!(o.thinking)),
-                    ("build_after", json!(o.build_after)),
-                ],
-            )
-            .await?;
+        let mut fields = vec![
+            ("after", json!(after)),
+            ("cheats", json!(o.cheats)),
+            ("thinking", json!(o.thinking)),
+            ("build_after", json!(o.build_after)),
+        ];
+        // (Only when there is one: a mod that doesn't know it never sees it.)
+        if let Some(turn) = o.turn {
+            fields.push(("turn", json!(turn)));
+        }
+        let r = self.call("poll", &fields).await?;
         Ok(Poll::from_value(&r))
     }
     async fn say(&self, text: &str, progress: bool) -> Result<(), String> {

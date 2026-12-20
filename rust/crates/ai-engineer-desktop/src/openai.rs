@@ -264,6 +264,7 @@ impl OpenaiForm {
         if show_more {
             label_small(ui, "Context length (tokens, at least 8192)");
             ui.add(field(&mut self.context, "", 110.0));
+            crate::widgets::context_note(ui, &self.context, false);
             label_small(ui, "Reasoning effort (none sends nothing)");
             segmented(ui, &mut self.effort, &["None", "Low", "Medium", "High"]);
         }
