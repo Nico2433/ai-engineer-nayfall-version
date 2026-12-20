@@ -29,9 +29,10 @@ end
 
 -- The places for the turrets of `shape` (at size `radius`, its wall at `rw`), each reaching `reach` tiles, `front` of them in reach of the
 -- attacked side, with the ones standing (`existing`: {x, y}) counted: at most `cap` new ones, in the order they matter. Returns
+-- (`min_new`: at least that many new ones, the extra spread out.)
 -- {chosen = points, count = how many in all (standing and new), met = whether every stretch has what it needs, short = the number of turrets-in-reach
 -- still missing summed over the stretches (0 when met), samples = how many stretches were looked at}.
-function M.plan(shape, radius, rw, reach, front, existing, cap)
+function M.plan(shape, radius, rw, reach, front, existing, cap, min_new)
   local samp = samples(shape, rw, front)
   local cover = {}
   for i, s in ipairs(samp) do
@@ -73,6 +74,21 @@ function M.plan(shape, radius, rw, reach, front, existing, cap)
   end
   local short = 0
   for i, s in ipairs(samp) do short = short + math.max(s.need - cover[i], 0) end
+  -- More than coverage asks for were asked (`min_new`): the rest as far from each other as the places allow, never nearer than they are.
+  while min_new and #chosen < math.min(min_new, cap) do
+    local best, best_d
+    for ci, c in ipairs(cands) do
+      if not used[ci] then
+        local d = math.huge
+        for _, t in ipairs(chosen) do d = math.min(d, (c.x - t.x) ^ 2 + (c.y - t.y) ^ 2) end
+        for _, t in ipairs(existing) do d = math.min(d, (c.x - t.x) ^ 2 + (c.y - t.y) ^ 2) end
+        if not best_d or d > best_d then best, best_d = ci, d end
+      end
+    end
+    if not best then break end
+    used[best] = true
+    chosen[#chosen + 1] = {x = cands[best].x, y = cands[best].y}
+  end
   return {chosen = chosen, count = #existing + #chosen, met = short == 0, short = short, samples = #samp}
 end
 

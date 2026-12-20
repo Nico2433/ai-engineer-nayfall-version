@@ -12,14 +12,20 @@ local MAX_DETOUR, MAX_LEAKS = 4, 4
 local SKIP = {unit = true, character = true, corpse = true, ["entity-ghost"] = true, resource = true, ["item-on-ground"] = true,
   ["construction-robot"] = true, ["logistic-robot"] = true, ["combat-robot"] = true, ["tile-ghost"] = true, ["highlight-box"] = true}
 
+local DETOUR_ROOM, INDEX_LIMIT = 8, 8000 -- tiles past the outer layer a detour may reach; the most entities one plan looks at
+local DX, DY = {1, -1, 0, 0}, {0, 0, 1, -1}
 local function tile_of(p) return math.floor(p.x), math.floor(p.y) end
-local function key(x, y) return x * 65536 + y end -- (x, y of a tile: far inside any map the engineer works on)
+local OFFSET = 32768
+local function key(x, y) return (x + OFFSET) * 65536 + (y + OFFSET) end -- (a tile within 32768 of the origin: far past any map the engineer works on)
+local function unkey(k) return math.floor(k / 65536) - OFFSET, k % 65536 - OFFSET end
 
 -- What a tile is for a wall: "free" (a wall can be built), "wall" (a wall or gate of ours stands), "solid" (units can't cross it: a cliff,
 -- water, a building of ours or a neighbour's), "nature" (a tree or rock: cut it), or "blocked" (something units can walk over that keeps
 -- a wall off: a land mine, a belt) with the thing and its place. ctx: {surface, force, wall (entity name), unit (a unit prototype)}.
+-- (With `ctx.index` - plan's one look at the area, entities by tile - the tile's list is read; else one find for the tile.)
 function M.state(ctx, p)
-  local ents = ctx.surface.find_entities_filtered{area = {{p.x - 0.45, p.y - 0.45}, {p.x + 0.45, p.y + 0.45}}}
+  local ents = ctx.index and (ctx.index[key(tile_of(p))] or {})
+    or ctx.surface.find_entities_filtered{area = {{p.x - 0.45, p.y - 0.45}, {p.x + 0.45, p.y + 0.45}}}
   local worst, why
   for _, ent in ipairs(ents) do
     if ent.valid and not SKIP[ent.type] then
@@ -72,6 +78,22 @@ end
 function M.plan(ctx, shape, rw, layers, gate)
   local loop = layout.wall_loop(shape, rw)
   local n = #loop
+  -- One look at the area for every tile asked below (a find per tile of a big ring is the cost of this whole plan), the entities by tile.
+  local c, reach = shape.center, math.ceil(rw + layers + DETOUR_ROOM)
+  local cx, cy = tile_of(c)
+  ctx.index = {}
+  for _, ent in ipairs(ctx.surface.find_entities_filtered{area = {{cx - reach, cy - reach}, {cx + reach + 1, cy + reach + 1}}, limit = INDEX_LIMIT}) do
+    if ent.valid and not SKIP[ent.type] then
+      local b = ent.bounding_box
+      for x = math.floor(b.left_top.x + 0.05), math.ceil(b.right_bottom.x - 0.05) - 1 do
+        for y = math.floor(b.left_top.y + 0.05), math.ceil(b.right_bottom.y - 0.05) - 1 do
+          local list = ctx.index[key(x, y)]
+          if not list then list = {}; ctx.index[key(x, y)] = list end
+          list[#list + 1] = ent
+        end
+      end
+    end
+  end
   local states, ents = {}, {}
   for i, p in ipairs(loop) do
     if gate and p.x == gate.x and p.y == gate.y then states[i] = "gate" else states[i], ents[i] = M.state(ctx, p) end
@@ -206,18 +228,20 @@ function M.leaks(ctx, shape, rw, layers, built, allowed)
   end
   local leaks = {}
   for _ = 1, MAX_LEAKS do
-    local parent, queue, head, found = {}, {{x0, y0}}, 1, nil
+    -- (Cells are queued as keys, no table per cell: this is the one fill of the plan, and the stretch of its cost that grows with the ring.)
+    local parent, queue, head, found = {}, {key(x0, y0)}, 1, nil
     parent[key(x0, y0)] = false
     while queue[head] and not found do
       local cur = queue[head]
       head = head + 1
-      for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
-        local nx, ny = cur[1] + d[1], cur[2] + d[2]
+      local cx0, cy0 = unkey(cur)
+      for d = 1, 4 do
+        local nx, ny = cx0 + DX[d], cy0 + DY[d]
         local k = key(nx, ny)
         if nx >= x0 and nx <= x1 and ny >= y0 and ny <= y1 and parent[k] == nil and not blocked[k] then
           parent[k] = cur
           if inside(nx, ny) then found = {nx, ny} break end
-          queue[#queue + 1] = {nx, ny}
+          queue[#queue + 1] = k
         end
       end
     end
@@ -229,7 +253,8 @@ function M.leaks(ctx, shape, rw, layers, built, allowed)
       local dx, dy = cell[1] + 0.5 - c.x, cell[2] + 0.5 - c.y
       local r = shape.name == "square" and math.max(math.abs(dx), math.abs(dy)) or math.sqrt(dx * dx + dy * dy)
       if r > rw + 0.5 then break end
-      cell = parent[key(cell[1], cell[2])]
+      local up = parent[key(cell[1], cell[2])]
+      if up then local ux, uy = unkey(up) cell = {ux, uy} else cell = nil end
     end
     local gap = {x = crossing[1] + 0.5, y = crossing[2] + 0.5}
     local ignore = allowed and math.abs(gap.x - allowed.x) <= 2 and math.abs(gap.y - allowed.y) <= 2

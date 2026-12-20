@@ -360,7 +360,7 @@ pub(super) async fn artillery(server: &Server, feed: &mut Feed) -> R<()> {
     let fired = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": nest["x"], "y": nest["y"], "hold": false}),
+        json!({"action": "artillery", "mode": "fire", "x": nest["x"], "y": nest["y"], "hold": false, "spot": true}),
     )
     .await?;
     println!("fire: {fired}");
@@ -380,7 +380,7 @@ pub(super) async fn artillery(server: &Server, feed: &mut Feed) -> R<()> {
         .game
         .tool(
             "defense",
-            json!({"action": "artillery", "mode": "fire", "x": -100.0 + manual + 50.0, "y": 100.0, "hold": false}),
+            json!({"action": "artillery", "mode": "fire", "x": -100.0 + manual + 50.0, "y": 100.0, "hold": false, "spot": true}),
         )
         .await?;
     check_match!(
@@ -399,7 +399,7 @@ pub(super) async fn artillery(server: &Server, feed: &mut Feed) -> R<()> {
     let both = tool(
         feed,
         "defense",
-        json!({"action": "artillery", "mode": "manual", "x": nest["x"], "y": nest["y"], "hold": false}),
+        json!({"action": "artillery", "mode": "manual", "x": nest["x"], "y": nest["y"], "hold": false, "spot": true}),
     )
     .await?;
     println!("manual with a target: {both}");
@@ -825,8 +825,8 @@ pub(super) async fn artillery_plan(server: &Server, feed: &mut Feed) -> R<()> {
     check_eq!(
         case,
         manual,
-        1.0,
-        "the gun is in manual mode (the target was past its automatic range)"
+        0.0,
+        "the gun's mode is put back as it was (auto) when the volley ends"
     );
     Ok(())
 }

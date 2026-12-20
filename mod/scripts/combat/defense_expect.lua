@@ -5,6 +5,7 @@
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local enemies_of = require("scripts.core.enemies")
+local sorted = require("scripts.core.sorted")
 local M = {}
 
 M.RECALL_TICKS = 30 * 3600 -- an attack or a shelling counts for half an hour
@@ -46,26 +47,26 @@ function M.wave(rec, center)
   -- The kinds of what is not in sight: those of the attack remembered, scaled to its count.
   if kinds and recalled > seen_n then
     local total = 0
-    for _, c in pairs(kinds) do total = total + c end
-    for name, c in pairs(kinds) do
-      if mobile(name) then by[name] = math.max(by[name] or 0, math.ceil(c * recalled / math.max(total, 1))) end
+    local names = sorted.keys(kinds)
+    for _, name in ipairs(names) do total = total + kinds[name] end
+    for _, name in ipairs(names) do
+      if mobile(name) then by[name] = math.max(by[name] or 0, math.ceil(kinds[name] * recalled / math.max(total, 1))) end
     end
   end
   -- The rest of the count is the strongest kind known, else what the nests there send.
+  local names = sorted.keys(by)
   local have = 0
-  for _, c in pairs(by) do have = have + c end
+  for _, name in ipairs(names) do have = have + by[name] end
   if n > have then
     local best, best_hp
-    for name in pairs(by) do
+    for _, name in ipairs(names) do
       local hp = prototypes.entity[name].get_max_health()
       if not best_hp or hp > best_hp then best, best_hp = name, hp end
     end
     best = best or (nearest_unit and nearest_unit.name)
     if best then by[best] = (by[best] or 0) + (n - have) end
   end
-  local names = {}
-  for name in pairs(by) do names[#names + 1] = name end
-  table.sort(names)
+  names = sorted.keys(by)
   local entries, biggest = {}, nil
   for _, name in ipairs(names) do
     local entry = threat.entry(prototypes.entity[name], by[name])
@@ -77,7 +78,7 @@ function M.wave(rec, center)
   if recalled > 0 then from[#from + 1] = recalled .. " in the attack " .. math.floor(ago / 3600) .. " min ago" end
   if shelled > 0 then from[#from + 1] = "nests just shelled can send " .. shelled end
   if nearby > 0 then from[#from + 1] = "nests within " .. NEST_REACH .. " tiles can send " .. nearby .. " (a quarter counted)" end
-  return {n = n, entries = entries, biggest = biggest, text = #from > 0 and table.concat(from, "; ") or "no enemy in sight or remembered"}
+  return {n = n, entries = entries, biggest = biggest, sends = nearest_unit and nearest_unit.name or nil, text = #from > 0 and table.concat(from, "; ") or "no enemy in sight or remembered"}
 end
 
 -- How long one wall tile lasts, in seconds, against the melee units of the wave with M.FRONT of them at it at once; how many of the wave

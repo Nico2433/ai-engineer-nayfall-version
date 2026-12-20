@@ -317,15 +317,12 @@ local function plan_emplacement(rec, target, args)
     note = "job_done says what was destroyed and how the hold went. Hitting nests sends their units to the gun and to me."}
 end
 
--- The volley: a flare every VOLLEY_GAP ticks at the next nest or worm still standing round the target, the guns topped up from the
--- pack between flares, until they are all destroyed, the shells end or VOLLEY_TICKS pass. Each flare is `M.artillery` fire (the guard, the
--- ranges), as `clear`'s artillery stage fires.
-local VOLLEY_GAP, VOLLEY_TICKS, VOLLEY_AREA = 420, 3 * 3600, 14
-local function standing(e, target)
-  local out = enemies_of.near(e.surface, e.force, target, VOLLEY_AREA, enemies_of.BASE_TYPES)
-  table.sort(out, function(a, b) return util.distance(a.position, target) < util.distance(b.position, target) end)
-  return out
-end
+-- The volley: the whole group of nests and worms the point belongs to (VOLLEY_LINK apart), aimed at by density: each pass puts one flare per
+-- free loaded gun in manual reach (the engine shares flares among the guns: measured, one shell per flare per gun), the point that hits
+-- most of what stands first, the next ones where that blast doesn't reach, and not at what a shell in flight will hit. A flare whose
+-- target died is taken away; at the end (done, failed, stopped, dead: `release`) the flares left go and each gun's mode is put back.
+local VOLLEY_TICKS, VOLLEY_LINK, VOLLEY_SEED, VOLLEY_LOOK, PASS_EVERY, SHELL_SPEED, LAND_SLACK = 3 * 3600, 30, 14, 400, 30, 1.0, 40
+local FLARE_MAX_AGE, TOP_UP_TO, BLAST_MIN, ENGINEER_SIGHT = 1500, 10, 3, 100 -- (SIGHT of clear_scan: what the engineer sees by itself)
 local function guns_in_reach(e, target)
   local out = {}
   for _, a in ipairs(artillery_of(e)) do
@@ -334,17 +331,83 @@ local function guns_in_reach(e, target)
   end
   return out
 end
+-- The nests and worms the point belongs to, once: those within VOLLEY_SEED of it and everything linked to them, at most 400.
+local function group_of(e, target)
+  local all = enemies_of.near(e.surface, e.force, target, VOLLEY_LOOK, enemies_of.BASE_TYPES)
+  table.sort(all, function(a, b) return a.unit_number < b.unit_number end)
+  local out, taken = {}, {}
+  for i, t in ipairs(all) do
+    if util.distance(t.position, target) <= VOLLEY_SEED then taken[i] = true; out[#out + 1] = t end
+  end
+  local k = 1
+  while out[k] and #out < 400 do
+    for i, t in ipairs(all) do
+      if not taken[i] and util.distance(out[k].position, t.position) <= VOLLEY_LINK then taken[i] = true; out[#out + 1] = t end
+    end
+    k = k + 1
+  end
+  return out
+end
+local function standing(job)
+  local out = {}
+  for _, t in ipairs(job.group or {}) do if t.valid then out[#out + 1] = t end end
+  job.group = out
+  return out
+end
+local function blast_of(item)
+  local info = item and threat.ammo(item)
+  return math.max(info and info.radius or 0, BLAST_MIN)
+end
+-- Aim points for up to `n` flares: the standing targets a shell in flight won't hit, scored by how many stand within the blast of each; the best
+-- first, the next one only if its centre is outside the blast of the ones chosen. Work: one pass over pairs.
+local function aim_points(job, targets, n, radius)
+  local live = {}
+  for _, t in ipairs(targets) do
+    local covered = false
+    for _, s in ipairs(job.inflight or {}) do
+      if (s.x - t.position.x) ^ 2 + (s.y - t.position.y) ^ 2 <= radius ^ 2 then covered = true break end
+    end
+    if not covered then live[#live + 1] = t.position end
+  end
+  local score = {}
+  for i, p in ipairs(live) do
+    local c = 0
+    for _, q in ipairs(live) do if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= radius ^ 2 then c = c + 1 end end
+    score[i] = c
+  end
+  local out = {}
+  while #out < n do
+    local best
+    for i, p in ipairs(live) do
+      local far = true
+      for _, c in ipairs(out) do if (p.x - c.x) ^ 2 + (p.y - c.y) ^ 2 <= radius ^ 2 then far = false break end end
+      if far and (not best or score[i] > score[best]) then best = i end
+    end
+    if not best then break end
+    out[#out + 1] = {x = live[best].x, y = live[best].y}
+  end
+  return out, #live
+end
+-- What the volley set on the world, taken away: our flares, each gun's mode as it was.
+local function volley_release(job)
+  for _, f in ipairs(job.live or {}) do if f.entity.valid then f.entity.destroy() end end
+  job.live = nil
+  for _, g in ipairs(job.guns_seen or {}) do
+    if g.entity.valid and job.manual then g.entity.artillery_auto_targeting = g.auto end
+  end
+  job.guns_seen = nil
+end
 jobs.kinds.volley = {
+  release = volley_release,
   start = function(rec, args)
-    return {target = args.target, item = args.item, manual = args.manual, began = game.tick, next_flare = 0, flares = 0, hold = args.hold, at = args.at,
+    return {target = args.target, item = args.item, manual = args.manual, began = game.tick, flares = 0, shots = 0, hold = args.hold, at = args.at,
       held = args.held, describe = "firing artillery at " .. serpent.line(util.pos(args.target))}
   end,
   tick = function(rec, job)
     local e = rec.entity
-    -- (Not `since`: jobs.resume wipes that name on a job with an item and a target - a volley set aside by an evade came back without it and
-    -- failed on the clock. Jobs saved by 0.2.80 still carry `since`, or nothing: both read.)
+    -- (Not `since`: jobs.resume wipes that name on a job with an item and a target. Jobs saved by 0.2.80 still carry `since`, or nothing.)
     job.began = job.began or job.since or game.tick
-    job.next_flare, job.flares = job.next_flare or 0, job.flares or 0
+    job.flares, job.shots = job.flares or 0, job.shots or 0
     -- After the last flare: staying to hold the gun, looked at once a second.
     if job.holding then
       if game.tick % 60 ~= 0 then return nil end
@@ -357,19 +420,51 @@ jobs.kinds.volley = {
         ended = quiet and "no enemy near the gun for 15 s" or "time limit (5 minutes)", turrets_loaded_round_it = loaded_turrets_near(e, job.at)}
       return r
     end
-    if game.tick < job.next_flare then return nil end
+    if game.tick % PASS_EVERY ~= 0 then return nil end
+    job.group = job.group or group_of(e, job.target)
+    job.total = job.total or #job.group
+    local targets = standing(job)
     local guns = guns_in_reach(e, job.target)
     if #guns == 0 then util.fail("The artillery that reached " .. serpent.line(util.pos(job.target)) .. " is gone") end
-    if job.manual then for _, g in ipairs(guns) do g.artillery_auto_targeting = false end end
-    local left = standing(e, job.target)
+    -- Each gun's mode as the owner had it, noted once; manual here when asked.
+    job.guns_seen = job.guns_seen or {}
+    local noted = {}
+    for _, g in ipairs(job.guns_seen) do noted[g.id] = true end
+    for _, g in ipairs(guns) do
+      if not noted[g.unit_number] then job.guns_seen[#job.guns_seen + 1] = {id = g.unit_number, entity = g, auto = g.artillery_auto_targeting} end
+      if job.manual then g.artillery_auto_targeting = false end
+    end
+    local radius = blast_of(job.item)
+    -- Flares: the ones taken by a gun are shells in flight; the ones whose target is dead (or that waited too long) are taken away.
+    local live = {}
+    for _, f in ipairs(job.live or {}) do
+      if not f.entity.valid then
+        job.shots = job.shots + 1
+        job.inflight = job.inflight or {}
+        job.inflight[#job.inflight + 1] = {x = f.x, y = f.y, land = game.tick + math.ceil(f.dist / SHELL_SPEED) + LAND_SLACK}
+      else
+        local wanted = false
+        for _, t in ipairs(targets) do
+          if (t.position.x - f.x) ^ 2 + (t.position.y - f.y) ^ 2 <= (radius + 2) ^ 2 then wanted = true break end
+        end
+        if wanted and game.tick - f.tick < FLARE_MAX_AGE then live[#live + 1] = f else f.entity.destroy() end
+      end
+    end
+    job.live = live
+    local flying = {}
+    for _, s in ipairs(job.inflight or {}) do if s.land > game.tick then flying[#flying + 1] = s end end
+    job.inflight = flying
     local function report(why)
-      local shells = 0
+      local shells, where = 0, nil
       for _, g in ipairs(guns) do shells = shells + ammo_count(g) end
-      return {flares = job.flares, targets_left = #left, shells_in_the_guns = shells, shells_in_my_pack = job.item and e.get_item_count(job.item) or nil,
-        ended = why, held = job.held, note = #left > 0 and "Some nests or worms still stand; ask again for more shells or another way." or "Everything round the target is destroyed."}
+      if #targets > 0 then where = {x = math.floor(targets[1].position.x), y = math.floor(targets[1].position.y)} end
+      return {guns_used = #guns, flares = job.flares, shells_fired = job.shots, group_size = job.total, targets_left = #targets, nearest_left = where,
+        destroyed = (job.total or 0) - #targets, shells_in_the_guns = shells, shells_in_my_pack = job.item and e.get_item_count(job.item) or nil, ended = why,
+        held = job.held, note = (job.total or 0) == 0 and "No nest or worm stands within " .. VOLLEY_SEED .. " tiles of that point: nothing was fired at." or #targets > 0 and "Some nests or worms still stand; ask again for more shells or another way." or "Everything in the group round the target is destroyed."}
     end
     -- (With the gun to hold, the job goes on after the last flare: `done` instead of ending.)
     local function done(why)
+      volley_release(job)
       local r = report(why)
       if job.hold and job.at then
         job.holding = {from = game.tick, quiet_from = game.tick, report = r}
@@ -378,17 +473,38 @@ jobs.kinds.volley = {
       end
       return r
     end
-    if #left == 0 then return done("everything round the target is destroyed") end
+    if #targets == 0 then return done("everything in the group round the target is destroyed") end
     if game.tick - job.began > VOLLEY_TICKS then return done("time ran out") end
-    if job.item then top_up(rec, guns, job.item, 1e9) end
-    local loaded = 0
-    for _, g in ipairs(guns) do loaded = loaded + ammo_count(g) end
-    if loaded == 0 then return done("the shells ran out") end
-    job.aim = (job.aim or 0) % #left + 1
-    local ok, result = pcall(M.artillery, rec, {mode = "fire", x = left[job.aim].position.x, y = left[job.aim].position.y})
-    if not ok then util.fail(type(result) == "table" and result.message or tostring(result)) end
-    job.flares = job.flares + (result.flares or 0)
-    job.next_flare = game.tick + VOLLEY_GAP
+    -- Guns that ran out are filled from the pack (those within my reach); the rest are fed by whoever feeds them.
+    if job.item then
+      local empty = {}
+      for _, g in ipairs(guns) do if ammo_count(g) == 0 then empty[#empty + 1] = g end end
+      if #empty > 0 then top_up(rec, empty, job.item, TOP_UP_TO) end
+    end
+    local free = 0
+    for _, g in ipairs(guns) do if ammo_count(g) > 0 then free = free + 1 end end
+    if free == 0 and #live == 0 and #flying == 0 then return done("the shells ran out") end
+    free = free - #live
+    if free <= 0 then return nil end
+    local points, aimable = aim_points(job, targets, free, radius)
+    if #points == 0 then
+      if #live == 0 and #flying == 0 and aimable == 0 then return done("nothing left to aim at") end
+      return nil
+    end
+    local nearest = math.huge
+    for _, g in ipairs(guns) do nearest = math.min(nearest, util.distance(g.position, job.target)) end
+    for _, pt in ipairs(points) do
+      local keep = {}
+      local ok, result = pcall(M.artillery, rec, {mode = "fire", x = pt.x, y = pt.y, keep = keep})
+      if not ok then
+        if #job.live == 0 and #flying == 0 and job.flares == 0 then util.fail(type(result) == "table" and result.message or tostring(result)) end
+        break
+      end
+      for _, f in ipairs(keep) do
+        job.live[#job.live + 1] = {entity = f, x = pt.x, y = pt.y, tick = game.tick, dist = nearest}
+        job.flares = job.flares + 1
+      end
+    end
     return nil
   end,
 }
@@ -498,6 +614,19 @@ function M.artillery(rec, args)
         serpent.line(util.pos(own.position)) .. " and the shells' blast reaches " .. math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN ..
         " margin). Aim further from your own buildings")
     end
+    -- From the tool: nothing standing within the blast of a charted spot is not fired at (force overrides); uncharted is said and allowed.
+    if args.from_tool and not args.force then
+      if util.distance(e.position, target) <= ENGINEER_SIGHT or e.force.is_chunk_charted(e.surface, {math.floor(x / 32), math.floor(y / 32)}) then
+        if #enemies_of.near(e.surface, e.force, target, widest + BLAST_MARGIN + BLAST_MIN, enemies_of.BASE_TYPES) == 0 then
+          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force), nil
+          for _, b in ipairs(near) do local d = util.distance(b.position, target); if not nd or d < nd then nd, out.nearest_base = d, util.pos(b.position) end end
+          util.fail("Not fired: no nest or worm stands within the blast of " .. serpent.line(util.pos(target)) .. (nd and (", the nearest one is at " ..
+            serpent.line(out.nearest_base) .. ", " .. math.floor(nd) .. " tiles away") or " or within 600 tiles of it") .. ". Pass force true to fire anyway")
+        end
+      else
+        out.uncharted = "that spot is not charted: I can't tell whether anything stands there"
+      end
+    end
     local reaching, loaded_far = 0, nil
     for _, a in ipairs(list) do
       local _, manual = ranges(a)
@@ -553,12 +682,27 @@ function M.artillery(rec, args)
       util.fail("No loaded artillery reaches " .. serpent.line(util.pos(target)) .. " (manual range " .. math.floor(manual_range) .. " tiles" ..
         (loaded_far and (", the nearest loaded one is " .. math.floor(loaded_far) .. " away") or ", none has shells: insert artillery-shell into them") .. ")")
     end
+    -- Not held (hold false) and not a single spot asked for (`spot`, or a `count` of shells for it): the same volley, at the group, without the turrets.
+    if args.from_tool and reaching > 0 and args.hold == false and not args.spot and not args.count then
+      local gun
+      for _, a in ipairs(guns_in_reach(e, target)) do if ammo_count(a) > 0 then gun = a break end end
+      local _, total = holdings(rec)
+      -- (No shells in the pack is fine: the guns hold their own, fed by whoever feeds them.)
+      local item = gun and shell_choice(rec, arms.turret_categories(gun), total)
+      if gun then
+        jobs.start(rec, "volley", {target = {x = target.x, y = target.y}, item = item, manual = args.mode == "manual" or util.distance(gun.position, target) > ranges(gun),
+          at = {x = gun.position.x, y = gun.position.y}})
+        out.started = "firing at the group of nests and worms round " .. serpent.line(util.pos(target)) .. " with every loaded gun that reaches it"
+        out.note = "job_done says how many were destroyed and how many stand; the flares are mine and are taken away at the end, each gun's mode put back."
+        return out
+      end
+    end
     local count = math.floor(math.min(math.max(args.count or 1, 1), 10))
     local made = 0
     for _ = 1, count do
       local f = e.surface.create_entity{name = flare, position = target, force = e.force, movement = {0, 0}, height = 0,
         vertical_speed = 0, frame_speed = 1}
-      if f then made = made + 1 end
+      if f then made = made + 1; if args.keep then args.keep[#args.keep + 1] = f end end
     end
     local auto_guns = 0
     for _, a in ipairs(list) do if a.artillery_auto_targeting then auto_guns = auto_guns + 1 end end

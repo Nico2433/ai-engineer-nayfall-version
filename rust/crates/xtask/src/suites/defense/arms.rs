@@ -192,7 +192,7 @@ pub(super) async fn armchests(server: &Server) -> R<()> {
     let fire = tool(
         &feed,
         "defense",
-        json!({"action": "artillery", "mode": "fire", "x": 120, "y": 0, "hold": false}),
+        json!({"action": "artillery", "mode": "fire", "x": 120, "y": 0, "hold": false, "spot": true}),
     )
     .await?;
     println!("armchests artillery: {fire}");

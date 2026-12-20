@@ -15,6 +15,7 @@ local defense_expect = require("scripts.combat.defense_expect")
 local walls = require("scripts.combat.defense_walls")
 local cover = require("scripts.combat.defense_cover")
 local enemies_of = require("scripts.core.enemies")
+local sorted = require("scripts.core.sorted")
 local AMMO_START = defense_ammo.AMMO_START
 local RADIUS_MAX = defense_ammo.RADIUS_MAX
 local RING_SLACK = defense_ammo.RING_SLACK
@@ -282,7 +283,7 @@ function M.fortify(rec, args)
   local function evaluate(r, cap)
     local sh = layout.shape(shape_name, center, theta, r)
     sh.radius = r
-    return sh, cover.plan(sh, r, r + WALL_GAP, reach_t, front_need, standing, cap)
+    return sh, cover.plan(sh, r, r + WALL_GAP, reach_t, front_need, standing, cap, cap < cover.TURRETS and want and math.max(want - #existing, 0) or nil)
   end
   local existing_walls = e.surface.count_entities_filtered{type = {"wall", "gate"}, force = e.force, position = center, radius = shape_reach(shape_name, radius) + WALL_GAP + 2}
   local sizes = {radius}
@@ -488,8 +489,9 @@ function M.fortify(rec, args)
     end
     local g = item_for(e.force, "gate", held, e)
     if g and gate_tile and can_have(g) > 0 then gate_item = g end
-    local unit_name = expected.biggest and expected.biggest.name
-    if not unit_name then for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "unit"}}) do unit_name = name break end end
+    -- (A unit the enemy here really sends: the biggest of the wave, else what the nearest nest sends, else the first unit prototype by name.)
+    local unit_name = expected.biggest and expected.biggest.name or expected.sends
+    if not unit_name then unit_name = sorted.keys(prototypes.get_entity_filtered{{filter = "type", type = "unit"}})[1] end
     local ctx = {surface = e.surface, force = e.force, wall = wall_entity, unit = prototypes.entity[unit_name]}
     local wp = walls.plan(ctx, shape, rw, layers, gate_tile)
     wall_needed = wp.need

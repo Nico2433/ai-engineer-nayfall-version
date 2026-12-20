@@ -500,3 +500,231 @@ pub(super) async fn scene(server: &Server) -> R<()> {
     }
     Ok(())
 }
+
+/// What the engine does with several flares and several guns (`CASE=artyhold VA=probe`), measured and printed: the flare prototype's fields, which
+/// guns fire when four flares go on four nests at once, when one flare goes on one nest, and what removing a flare does.
+pub(super) async fn probe(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(500, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    let proto = server
+        .lua("local p=prototypes.entity['artillery-flare'] local o={} for _,k in ipairs{'shots_per_flare','early_death_ticks','life_time','map_color'} do local ok,v=pcall(function() return p[k] end) o[#o+1]=k..'='..tostring(ok and v or 'n/a') end rcon.print(table.concat(o,' '))")
+        .await?;
+    println!("probe flare prototype: {proto}");
+    let stage = "local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end for _,x in pairs(s.find_entities_filtered{force='player'}) do x.destroy() end \
+        storage.guns={} for i=1,4 do local g=s.create_entity{name='artillery-turret',position={-20+i*8,0},force='player'} g.insert{name='artillery-shell',count=10} g.artillery_auto_targeting=false storage.guns[#storage.guns+1]=g end \
+        storage.nests={} for i=1,4 do local n=s.create_entity{name='biter-spawner',position={300+i*30,(i-2)*30},force='enemy'} n.destructible=false storage.nests[#storage.nests+1]=n end rcon.print(1)";
+    let used = "local o={} for i,g in ipairs(storage.guns) do o[#o+1]=(10-g.get_inventory(defines.inventory.turret_ammo).get_item_count()) end rcon.print(table.concat(o,','))";
+    // Four flares at once, four guns.
+    server.lua(stage).await?;
+    server.lua("local s=game.surfaces[1] for _,n in ipairs(storage.nests) do s.create_entity{name='artillery-flare',position=n.position,force='player',movement={0,0},height=0,vertical_speed=0,frame_speed=1} end rcon.print(1)").await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    for secs in [10u64, 20, 30] {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        println!(
+            "probe 4 flares / 4 guns, after about {secs} s of game time: shells used per gun {}",
+            server.lua(used).await?
+        );
+    }
+    // One flare, four guns.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server.lua(stage).await?;
+    server.lua("local s=game.surfaces[1] s.create_entity{name='artillery-flare',position=storage.nests[1].position,force='player',movement={0,0},height=0,vertical_speed=0,frame_speed=1} rcon.print(1)").await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    for secs in [10u64, 20, 30] {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        println!(
+            "probe 1 flare / 4 guns, after about {secs} s: shells used per gun {}",
+            server.lua(used).await?
+        );
+    }
+    // Four flares, one gun out of reach.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server.lua(stage).await?;
+    server.lua("storage.guns[4].teleport({-2000,0}) local s=game.surfaces[1] for _,n in ipairs(storage.nests) do s.create_entity{name='artillery-flare',position=n.position,force='player',movement={0,0},height=0,vertical_speed=0,frame_speed=1} end rcon.print(1)").await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    for secs in [10u64, 20, 30] {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        println!(
+            "probe 4 flares / 3 guns in reach + 1 out, after about {secs} s: shells used per gun {}",
+            server.lua(used).await?
+        );
+    }
+    println!(
+        "probe flares left on the map after that: {}",
+        server
+            .lua("rcon.print(#game.surfaces[1].find_entities_filtered{name='artillery-flare'})")
+            .await?
+    );
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// The volley against a big group (`CASE=artyhold VA=volley`, `GUNS`, `SHELLS` each, `NESTS`, `KITE_REF` for the old code): guns at the base, half
+/// of them in auto mode, a player's own flare far away, nests 450 tiles off. Prints the game time to the end, shells used, nests left, flares
+/// left and modes put back; then a fire at an empty spot.
+pub(super) async fn volley(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-volley"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(500, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() game.forces.player.chart(game.surfaces[1],{{-200,-200},{600,250}}) rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let guns = crate::suites::util::env_num("GUNS", 34.0) as u32;
+    let shells = crate::suites::util::env_num("SHELLS", 10.0) as u32;
+    let nests = crate::suites::util::env_num("NESTS", 119.0) as u32;
+    let label = if std::env::var("KITE_REF").is_ok() {
+        "old"
+    } else {
+        "new"
+    };
+    let setup = server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.teleport({{0,0}}) e.clear_items_inside() e.insert{{name='submachine-gun',count=1}} \
+             storage.guns={{}} for i=0,{guns}-1 do local g=s.create_entity{{name='artillery-turret',position={{-30+(i%8)*4,-30+math.floor(i/8)*4}},force='player'}} \
+               g.insert{{name='artillery-shell',count={shells}}} g.artillery_auto_targeting=(i%2==0) storage.guns[#storage.guns+1]=g end \
+             for i=0,{nests}-1 do local n=s.create_entity{{name=(i%6==0) and 'medium-worm-turret' or 'biter-spawner',position={{380+(i%12)*8,-40+math.floor(i/12)*8}},force='enemy'}} n.destructible=true end \
+             s.create_entity{{name='artillery-flare',position={{-300,300}},force='player',movement={{0,0}},height=0,vertical_speed=0,frame_speed=1}} rcon.print(1)"
+        ))
+        .await?;
+    println!("volley setup lua: {setup}");
+    println!("volley setup: {}", server.lua("local n=0 local sh=0 for _,g in ipairs(storage.guns) do if g.valid then n=n+1 sh=sh+g.get_inventory(defines.inventory.turret_ammo).get_item_count() end end rcon.print(n..' guns, '..sh..' shells, '..#game.surfaces[1].find_entities_filtered{force='enemy'}..' enemy things')").await?);
+    let t0 = num(server, "rcon.print(game.tick)").await?;
+    let r = feed.game.tool("defense", json!({"action": "artillery", "mode": "fire", "x": 425, "y": -40, "hold": false, "force": true})).await?;
+    println!("volley {label}: start ok {} {} {}", r.ok, r.error, r.result);
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let waited = feed
+        .until(server, "the volley", 300.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await;
+    println!(
+        "volley {label}: finished {} {} {:?}",
+        waited.is_ok(),
+        feed.kinds(),
+        feed.of("job_done").last()
+    );
+    println!(
+        "volley job: {}",
+        modl(server, "local j=storage.engineers[0].job if not j then rcon.print('no job') return end rcon.print(serpent.line({kind=j.kind,flares=j.flares,shots=j.shots,live=#(j.live or {}),inflight=#(j.inflight or {}),group=#(j.group or {}),total=j.total,tick=game.tick,began=j.began}))").await?
+    );
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let t1 = num(server, "rcon.print(game.tick)").await?;
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].to_string())
+        .or_else(|| {
+            feed.of("job_failed")
+                .last()
+                .map(|e| e["data"]["reason"].to_string())
+        })
+        .unwrap_or_default();
+    let m = server
+        .lua(
+            &"local s=game.surfaces[1] local used,auto=0,0 
+             for _,g in ipairs(storage.guns) do used=used+(%S-g.get_inventory(defines.inventory.turret_ammo).get_item_count()) \
+               if g.artillery_auto_targeting then auto=auto+1 end end \
+             rcon.print(string.format('nests left %d, flares left %d, guns in auto %d of %d, shells used %d', #s.find_entities_filtered{force='enemy',type={'unit-spawner','turret'}}, #s.find_entities_filtered{name='artillery-flare'}, auto, #storage.guns, used))"
+                .replace("%S", &shells.to_string()),
+        )
+        .await?;
+    println!(
+        "volley| {label} | guns {guns} | shells each {shells} | ticks {} | {m} | {result}",
+        t1 - t0
+    );
+    // An empty, charted spot is refused from the tool.
+    server
+        .lua(&format!("local f={E}.force f.chart(game.surfaces[1],{{{{100,80}},{{140,120}}}}) rcon.print(f.name)"))
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    println!(
+        "volley charted: {}",
+        server
+            .lua(
+                "rcon.print(tostring(game.forces.player.is_chunk_charted(game.surfaces[1],{3,3})))"
+            )
+            .await?
+    );
+    let empty = feed
+        .game
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 60, "y": 60, "hold": false}),
+        )
+        .await?;
+    check!(
+        "defense/artyhold",
+        !empty.ok && empty.error.contains("no nest or worm stands"),
+        "a charted empty spot is refused, saying where the nearest stands: {} {}",
+        empty.error,
+        empty.result
+    );
+    println!(
+        "volley {label}: empty spot ok {} {} {}",
+        empty.ok, empty.error, empty.result
+    );
+    Ok(())
+}
+
+/// The cost of the one tick in which `fortify` plans a ring of radius 40 with 3 layers on cluttered ground (`CASE=artyhold VA=cost`): a
+/// LuaProfiler round the call, written to the log ("COSTMS ...").
+pub(super) async fn cost(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-cost"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.teleport({{0,0}}) e.clear_items_inside() \
+             for _,i in ipairs({{{{'gun-turret',40}},{{'firearm-magazine',800}},{{'stone-wall',900}},{{'submachine-gun',1}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             for i=1,400 do local a=i*2.399 local r=8+(i%33) s.create_entity{{name=(i%3==0) and 'rock-big' or 'tree-01',position={{math.cos(a)*r*1.3,math.sin(a)*r*1.3}}}} end \
+             for i=1,24 do s.create_entity{{name='steel-chest',position={{math.cos(i)*(30+i%9)+0.5,math.sin(i)*(30+i%9)+0.5}},force='player'}} end \
+             for i=1,30 do s.create_entity{{name='land-mine',position={{math.cos(i*0.7)*(40+i%5)+0.5,math.sin(i*0.7)*(40+i%5)+0.5}},force='player'}} end \
+             local r=storage.engineers[0] r.defense=r.defense or {{}} r.defense.worst={{attackers=300,tick=game.tick,kinds={{['medium-biter']=300}}}} rcon.print(1)"
+        ))
+        .await?;
+    let base = std::time::Instant::now();
+    for _ in 0..5 {
+        server.lua("rcon.print(1)").await?;
+    }
+    let base_ms = base.elapsed().as_secs_f64() * 200.0;
+    let started = std::time::Instant::now();
+    println!(
+        "cost: {}",
+        modl(
+            server,
+            "local r=storage.engineers[0] local p=helpers.create_profiler() local ok,res=pcall(mod('defense').fortify, r, {x=0,y=0,radius=40,layers=3,layout='ring',walls=true}) p.stop() \
+             rcon.print(tostring(ok)..' '..(ok and serpent.line(res.walls or {}):sub(1,200) or tostring(res)))"
+        )
+        .await?
+    );
+    println!(
+        "COSTMS the call takes {:.1} ms, an empty rcon call {base_ms:.1} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    let head = "local W=mod('defense_walls') local L=mod('defense_layout') local sh=L.shape('ring',{x=0,y=0},0,40) local ctx={surface=game.surfaces[1],force=game.forces.player,wall='stone-wall',unit=prototypes.entity['medium-biter']} ";
+    for (name, code) in [
+        ("walls.plan x1", "W.plan(ctx,sh,43,3,nil)"),
+        ("walls.plan x3", "for i=1,3 do W.plan(ctx,sh,43,3,nil) end"),
+        ("leaks x1", "W.leaks(ctx,sh,43,3,{},nil)"),
+        ("empty", "local x=1"),
+    ] {
+        let at = std::time::Instant::now();
+        let r = modl(server, &format!("{head}{code} rcon.print(1)")).await?;
+        println!(
+            "COSTMS {name}: {:.1} ms ({})",
+            at.elapsed().as_secs_f64() * 1000.0,
+            r.trim()
+        );
+    }
+    Ok(())
+}

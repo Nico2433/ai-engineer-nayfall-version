@@ -45,16 +45,20 @@ end
 -- engineer is idle with repair packs at hand (defense_vehicle's `repair`, the one that mends what a vehicle ran into too).
 local REPAIRS_MAX = 80
 function M.mark_damaged(entity)
-  if not (entity.valid and entity.unit_number) then return end
+  local unit = entity.unit_number
+  if not unit then return end
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    local e = rec.entity
-    if e and e.valid and e.force == entity.force and e.surface == entity.surface then
-      local d = rec.defense or {}
-      rec.defense = d
-      d.repairs = d.repairs or {}
-      if not d.repairs[entity.unit_number] and (d.repairs_n or 0) < REPAIRS_MAX then
-        d.repairs[entity.unit_number] = entity
+    local d = rec.defense
+    local list = d and d.repairs
+    -- (Already marked, or the list is full: nothing to do, and nothing of the game's asked first.)
+    if not (list and (list[unit] or (d.repairs_n or 0) >= REPAIRS_MAX)) then
+      local e = rec.entity
+      if e and e.valid and e.force == entity.force and e.surface == entity.surface then
+        d = d or {}
+        rec.defense = d
+        d.repairs = d.repairs or {}
+        d.repairs[unit] = entity
         d.repairs_n = (d.repairs_n or 0) + 1
       end
     end

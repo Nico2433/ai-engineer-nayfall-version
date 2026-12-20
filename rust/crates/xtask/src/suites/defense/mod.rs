@@ -128,6 +128,12 @@ pub async fn run() -> R<()> {
             }
             if std::env::var("VA").is_ok_and(|v| v == "scene") {
                 session.server(o, scene).await?;
+            } else if std::env::var("VA").is_ok_and(|v| v == "volley") {
+                session.server(o, volley).await?;
+            } else if std::env::var("VA").is_ok_and(|v| v == "cost") {
+                session.server(o, cost).await?;
+            } else if std::env::var("VA").is_ok_and(|v| v == "probe") {
+                session.server(o, probe).await?;
             } else {
                 session.server(o, artyhold).await?;
             }
