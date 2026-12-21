@@ -180,6 +180,22 @@ async fn body(server: &Server) -> R<()> {
         "everyone sees the name, its force sees it on the map"
     );
 
+    // ---- Its own color (/ai color) paints the body and both names, opaque like a player's name.
+    let painted = j(
+        server,
+        "local W, rec = mod('where'), storage.engineers[20] local real = W.owner_player W.owner_player = function() return {color = {1, 1, 1}} end \
+         mod('engineer').set_color(rec, {r = 1, g = 0, b = 0, a = 0.5}) W.owner_player = real \
+         local function c(o) local k = o.color return {k.r, k.g, k.b, k.a} end \
+         rcon.print(helpers.table_to_json({head = c(rec.label), map = c(rec.marker_name), body = rec.entity.color.r}))",
+    )
+    .await?;
+    check_eq!(
+        "roster/color",
+        painted,
+        json!({"head": [1, 0, 0, 1], "map": [1, 0, 0, 1], "body": 1}),
+        "the engineer's color is on its body and its names"
+    );
+
     // ---- The cap: three by default; a fourth is refused; lowering it deletes nobody and blocks the next.
     check_match!(
         "roster/cap",
