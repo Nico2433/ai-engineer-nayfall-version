@@ -134,4 +134,5 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 ## Tests
 
 - (open) **Milestones with a local model alone.** First pack reached on Lignumis and Nauvis, 1 of 2 runs on Obsidiax, not on Fulgora. Then reach the second pack and a rocket.
+- (open) **`planets/replan` on Obsidiax is flaky** (2026-12-21: failed 2 of 4 runs on the same code, BLOCKED on NEEDS_IMPORT coal and NO_SOURCE copper after `obsidiax-welcome`). Inspect a failed world in `.local/failed-saves/` and fix the engineer's start inventory in the test.
 - (open) Check sensitivity to host load in `fluid-lines` (1.5 ms limit) and `defense` (`CASE=vehammo VA=wide-tank` and `CASE=fights`).
