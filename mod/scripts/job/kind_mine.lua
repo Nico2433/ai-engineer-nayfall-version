@@ -7,6 +7,7 @@ local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
+local site = require("scripts.production.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
@@ -22,7 +23,27 @@ local ROAMING = enemies.ROAMING_TYPES
 
 -- A finished hand-mine: counted per item in the autopilot's record (`rec.auto.hand_mined`, what a recurring raw demand is made of), from the job's
 -- own result, not from what the inventory held before and after.
-local function mined_result(rec, result)
+-- Item counts in the engineer's main inventory by name (quality summed).
+local function held(e)
+  local out, inv = {}, e.get_main_inventory()
+  for _, s in ipairs(inv and inv.get_contents() or {}) do out[s.name] = (out[s.name] or 0) + s.count end
+  return out
+end
+
+-- Everything the job added to the inventory, {{item, count}, ...} sorted by name: a mined entity can drop several
+-- items (gold stromatolite: a remnant, gold ore, seeds), and `item` names only the first.
+local function gained(e, job)
+  local out, now = {}, held(e)
+  for name, count in pairs(now) do
+    local d = count - ((job.start_held or {})[name] or 0)
+    if d > 0 then out[#out + 1] = {item = name, count = d} end
+  end
+  table.sort(out, function(a, b) return a.item < b.item end)
+  return out
+end
+
+local function mined_result(rec, result, job)
+  if job then result.got = gained(rec.entity, job) end
   if result.item and (result.mined or 0) > 0 and rec.auto then
     rec.auto.hand_mined = rec.auto.hand_mined or {}
     rec.auto.hand_mined[result.item] = (rec.auto.hand_mined[result.item] or 0) + 1
@@ -55,6 +76,7 @@ local kind_mine = {
     -- some, like Fulgora's vault, drop many things).
     if args.targets then job.targets, job.wanted = true, args.targets end
     job.start_count = item and rec.entity.get_item_count(item) or 0
+    job.start_held = held(rec.entity)
     -- Sources giving the item only now and then (peat's wood) are mined only when no sure one is in reach.
     if item and #names > 1 then job.first, job.rest = sources.by_yield(item, names) end
     return job
@@ -73,7 +95,7 @@ local kind_mine = {
       local plate = job.named and job.item and smelts_into(e.force, job.item)
       return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, next = plate and ("It's in your inventory, which no furnace takes from. To get " ..
         plate .. ", insert the " .. job.item .. " into a fueled furnace, then take the " .. plate ..
-        " out; or call give or insert with " .. plate .. " and a count, which does all of that") or nil})
+        " out; or call give or insert with " .. plate .. " and a count, which does all of that") or nil}, job)
     end
     -- Biters roaming close (not just nests): stop and go back before they kill the engineer, which
     -- once died hand-mining a rock far from base.
@@ -89,7 +111,7 @@ local kind_mine = {
         local at = geometry.tile_text
         local why = "biters came within " .. BITER_RADIUS .. " tiles at " .. at(job.fleeing) ..
           ", so the engineer went back to " .. at(job.home)
-        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "Stopped early: " .. why}) end
+        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "Stopped early: " .. why}, job) end
         util.fail("Stopped mining: " .. why)
       end
     end
@@ -105,12 +127,21 @@ local kind_mine = {
       target = nil
       -- (Asked for by item with several kinds of source, rocks and patches: yield counts, not distance alone.)
       local want = job.named and not job.targets and #job.names > 1 and {item = job.item, count = job.wanted - progress} or nil
+      -- A plant growing in any agricultural tower's planting area is the tower's crop: never taken (the owner asked
+      -- to spare them). Skipped like a stalled target, then the search goes on.
+      local function pick(names)
+        for _ = 1, 50 do
+          local t = M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want)
+          if not (t and site.in_tower_field(t)) then return t end
+          job.skip[t.position.x .. "," .. t.position.y] = true
+        end
+      end
       if job.first then
-        target = M.nearest(e.surface, job.first, e.position, job.skip, nil, avoid, job.home, want)
+        target = pick(job.first)
         -- (None within reach: by-products only from now on, without these wide searches again.)
         if not target then job.first = nil end
       end
-      target = target or M.nearest(e.surface, job.rest or job.names, e.position, job.skip, nil, avoid, job.home, want)
+      target = target or pick(job.rest or job.names)
       job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
       -- Still "mining" the last target, the character can't select another (after a rock it never mines
       -- again): let go for a tick first.
@@ -120,7 +151,7 @@ local kind_mine = {
         engineer.halt(rec)
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
-        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}) end
+        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}, job) end
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then

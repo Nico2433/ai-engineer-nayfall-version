@@ -67,7 +67,7 @@ local function upkeep(rec, e)
   local arty = owned(rec, ARTILLERY_TYPES)
   local d = rec.defense or {}
   rec.defense = d
-  if #turrets == 0 and #arty == 0 then d.short, d.low = nil, nil; return end
+  if #turrets == 0 and #arty == 0 then d.short, d.low, d.last_craft = nil, nil, nil; return end
   local low = {}
   for _, t in ipairs(turrets) do
     -- Ammo whose blast reaches the turret or what stands round it is taken out (into the pack, or left where it lies if the pack is
@@ -86,7 +86,7 @@ local function upkeep(rec, e)
     if n < SHELL_LOW then low[#low + 1] = {t = t, n = n, fill = SHELL_FILL} end
   end
   d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
-  if #low == 0 then d.short = nil; return end
+  if #low == 0 then d.short, d.last_craft = nil, nil; return end
   if rec.job then fight_topup(e, low) end
   -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
   -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
@@ -154,9 +154,21 @@ local function upkeep(rec, e)
     return
   end
   local makes = sorted.keys(need_craft)
+  -- Crafting is for a real shortage only: not while the pack already holds as many as would be made (it is held, the turrets just aren't taking
+  -- it), and not again after a craft until the held count is back to what it was before that craft (nothing loaded it, so another
+  -- craft would only pile up more).
+  local waiting
   for _, make in ipairs(makes) do
-    if craft(rec, make, math.min(need_craft[make], 20), true) > 0 then d.short = nil; return end
+    local want, held = math.min(need_craft[make], 20), e.get_item_count(make)
+    local last = d.last_craft
+    if held >= want or (last and last.item == make and held > last.before) then
+      waiting = true
+    else
+      local started = craft(rec, make, want, true)
+      if started > 0 then d.last_craft = {item = make, before = held}; d.short = nil; return end
+    end
   end
+  if waiting then return end
   -- Nothing to load and nothing to make.
   d.short = {turrets_low = #low, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
   if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then

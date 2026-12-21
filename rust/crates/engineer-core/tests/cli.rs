@@ -391,6 +391,28 @@ fn a_resumed_claude_code_run_names_its_session_codex_and_opencode_too() {
     assert_eq!(after(&oc, "--session"), "ses_1");
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn the_codex_catalog_copy_never_offers_the_exec_tool_of_code_mode_only_models() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("codex-catalog");
+    let bin = dir.join("codex");
+    std::fs::write(
+        &bin,
+        "#!/bin/sh\nprintf '%s' '{\"models\":[{\"slug\":\"gpt-6-luna\",\"tool_mode\":\"code_mode_only\",\"apply_patch_tool_type\":\"freeform\"},{\"slug\":\"other\"}]}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let text = codex_catalog(&BTreeMap::new(), dir.path(), bin.to_str().unwrap())
+        .await
+        .unwrap();
+    let c: Value = serde_json::from_str(&text).unwrap();
+    for m in c["models"].as_array().unwrap() {
+        assert_eq!(m["tool_mode"], "direct");
+        assert_eq!(m["apply_patch_tool_type"], Value::Null);
+    }
+}
+
 #[test]
 fn codex_is_started_with_the_users_config_ignored_a_read_only_sandbox_no_approvals_and_its_shell_and_other_tools_off()
  {

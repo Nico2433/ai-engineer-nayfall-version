@@ -389,6 +389,9 @@ pub async fn codex_catalog(
         model["apply_patch_tool_type"] = serde_json::Value::Null;
         model["experimental_supported_tools"] = serde_json::json!([]);
         model["supports_search_tool"] = serde_json::json!(false);
+        // 0.179 catalogs say `code_mode_only` for the gpt-6 models, which offers the model one `exec` tool (JavaScript that
+        // calls the others) whatever features.code_mode says. `direct` is the plain tool list.
+        model["tool_mode"] = serde_json::json!("direct");
     }
     let text = wire::stringify(&catalog);
     *CATALOG.lock().unwrap() = Some(text.clone());
