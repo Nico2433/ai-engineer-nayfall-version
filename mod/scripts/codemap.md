@@ -68,6 +68,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining |
 | `job/kind_craft.lua` | Hand-crafting |
+| `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, as one steps job, reserved for the request |
 | `job/crafts.lua` | The hand-crafting queue's one owner: the only caller of begin/cancel_crafting; `stop crafting` holds the automatic kinds until a request or the autopilot resumes |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |

@@ -30,6 +30,7 @@ M.decorate = body.decorate
 M.arm = body.arm
 M.allocate = body.allocate
 M.spawn_at = body.spawn_at
+M.set_color = body.set_color
 M.create = body.create
 M.spawn = body.spawn
 M.safe_respawn_spot = body.safe_respawn_spot

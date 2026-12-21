@@ -48,7 +48,7 @@ M.list = {
   {name = "inventory", description = "The engineer's inventory, free and total slots, and crafting queue length.", input_schema = object()},
   {
     name = "craft",
-    description = "Queue hand-crafting from the engineer's inventory (crafts intermediates automatically, like a player). Returns at once; a crafting_done event comes when the queue empties. It can walk and mine while crafting.",
+    description = "Queue hand-crafting from the engineer's inventory (crafts intermediates automatically, like a player). Returns at once; a crafting_done event comes when the queue empties. It can walk and mine while crafting. Short of materials, it first fetches them from the engineer's own buildings, given chests or the base as one job (wait for its job_done); what can't be had it names.",
     input_schema = object({recipe = item_name(), count = int(1, 200)}, {"recipe"}),
   },
   {

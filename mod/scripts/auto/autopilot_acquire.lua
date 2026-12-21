@@ -53,6 +53,8 @@ local function plan_crafts(e, list)
   return raw, crafts
 end
 
+P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
+
 local function craft(rec, recipe, count)
   if count <= 0 then return end
   triggers.update(rec)
