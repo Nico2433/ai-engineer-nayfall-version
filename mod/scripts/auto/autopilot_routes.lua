@@ -134,9 +134,10 @@ function P.carry_out(rec, w, intent)
     if action then return action end
     return nil, why, code and why or nil, code
   elseif intent.kind == "automate" then
-    -- (A goal for it the owner or the model cancelled here (keep-busy's own too): never added again.)
+    -- (A goal for it the owner or the model cancelled here (keep-busy's own too): never added again. Only the
+    -- cancel tool marks that: a goal the planner dropped itself (replanned, blocked and replaced) is not a refusal.)
     for _, g in ipairs(goals.list(rec.id)) do
-      if g.item == intent.pack and g.surface == rec.entity.surface.name and (g.origin == "PLAYER" or g.owner_cancelled) and g.status == "CANCELLED"
+      if g.item == intent.pack and g.surface == rec.entity.surface.name and g.owner_cancelled and g.status == "CANCELLED"
           and not M.goal_making(rec, intent.pack) then
         return nil, nil, "you cancelled your goal for " .. intent.pack .. " here; left alone", "CANCELLED"
       end
