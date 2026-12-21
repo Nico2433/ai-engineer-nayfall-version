@@ -6,6 +6,7 @@ local geometry = require("scripts.core.geometry")
 local engineer = require("scripts.crew.engineer")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
+local crafts = require("scripts.job.crafts")
 local jobs_policy = require("scripts.job.jobs_policy")
 local short_note = jobs_policy.short_note
 local jobs_machines = require("scripts.job.jobs_machines")
@@ -55,7 +56,7 @@ local kind_take = {
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
-      on_purpose = args.tag == nil or nil}
+      on_purpose = args.tag == nil or nil, external = args.external}
   end,
   tick = function(rec, job)
     local e = rec.entity
@@ -117,7 +118,14 @@ local kind_take = {
     if job.on_purpose then
       rec.defense = rec.defense or {}
       rec.defense.taken = rec.defense.taken or {}
-      for _, t in ipairs(taken) do rec.defense.taken[t.name] = game.tick end
+      local set_aside = {}
+      for _, t in ipairs(taken) do
+        rec.defense.taken[t.name] = game.tick
+        set_aside[t.name] = (set_aside[t.name] or 0) + t.count
+      end
+      -- (What a request fetched is kept for its craft: the automatic crafts don't spend it, crafts.lua.)
+      -- (Only a take of the model's tool call, `external`: autopilot's own take steps reserve nothing.)
+      if job.external then crafts.reserve(rec, "request", set_aside) end
     end
     local you_have = job.item and e.get_item_count(job.item) or nil
     local blocked = job.item and output_blocked(job.target, job.item)

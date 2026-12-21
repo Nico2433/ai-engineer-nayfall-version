@@ -108,7 +108,7 @@ end
 -- may stop it (owner's decision, 2026-12-19: a friend can halt it when it does harm); the owner is told when it wasn't them.
 local function stop_all(id, player)
   local rec = engineer.get(id)
-  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec) end
+  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec); crafts.stop(rec) end -- (the hand-crafting queue too, like the stop tool)
   tasks.act(id, "pause")
   if M.keep_busy(id) then M.switch_busy(id, false) end
   gui.said(id, player, "stop")

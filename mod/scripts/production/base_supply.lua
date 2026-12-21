@@ -4,8 +4,9 @@
 --
 -- Sources, within RADIUS tiles of the engineer, on its surface and of its force (the engineer's own
 -- buildings, `rec.built`, are its own tier in jobs.lua; here they count like anyone's):
--- - machines: a furnace's or assembler's output inventory only;
--- - chests: plain containers fed by an inserter from a same-force machine or belt. An inserter picking up
+-- - machines: a furnace's or assembler's output inventory, an agricultural tower's harvest inventory;
+-- - chests: plain containers fed by an inserter from a same-force machine, tower or belt, or that a same-force
+--   mining drill's drop position lands on (its `drop_position`; one that can't be read rules the chest out). An inserter picking up
 --   from the chest (any force, even idle), a feeder taking from anything else, a loader beside it, or no
 --   feeder at all rule it out. Logistic containers never count. With any inserter whose reach can't be
 --   read from its prototype (custom vectors) or is past MAX_REACH, no chest counts (fail closed);
@@ -31,6 +32,7 @@ M.TTL = 60
 M.CELL = 8
 M.CELLS_PER_TICK = 8
 M.UNITS_PER_TICK = 12
+M.DRILL_REACH = 5 -- a drill centre is within this many tiles of what it drops on (the biggest drills are 5x5)
 M.MAX_REACH = 6 -- inserters reaching further than this (tiles) make chests fail closed
 -- Left in each source: a few in a chest, one in a result slot or on a belt tile.
 M.FLOOR = {chest = 5, machine = 1, belt = 1}
@@ -38,7 +40,7 @@ M.MAX_AGE = 600 -- a cell older than TTL is scanned again but still served meanw
 M.VIEW_TTL = 60 -- an engineer's view (its entries in range) is rebuilt after this long, or once it moves
 M.VIEW_CELLS = 40 -- cells (and a cell's worth per 4 entries) put into views a tick, in all
 
-local FEEDER_TYPES = {"furnace", "assembling-machine", "transport-belt", "underground-belt", "splitter"}
+local FEEDER_TYPES = {"furnace", "assembling-machine", "agricultural-tower", "transport-belt", "underground-belt", "splitter"}
 local LOADER_TYPES = {"loader", "loader-1x1", "linked-belt"}
 
 function M.on()
@@ -124,7 +126,18 @@ local function chest_ok(chest)
       fed = true
     end
   end
-  return fed, cost
+  if fed then return true, cost end
+  -- A same-force mining drill dropping straight into the chest.
+  local d = M.DRILL_REACH
+  local drills = surface.find_entities_filtered{area = {{x0 - d, y0 - d}, {x1 + 1 + d, y1 + 1 + d}}, type = "mining-drill", force = chest.force}
+  cost = cost + 1
+  for _, drill in ipairs(drills) do
+    cost = cost + 1
+    local ok, drop = pcall(function() return drill.drop_position end)
+    if not ok or not drop then return false, cost end
+    if on_tiles(drop, x0, y0, x1, y1) then return true, cost end
+  end
+  return false, cost
 end
 
 -- A terminal belt tile unloaded by an inserter into a qualifying chest: that chest (else nil), and the cost.
@@ -197,6 +210,10 @@ local function classify(entity)
     -- One whose output still holds items (a recipe taken off it) stays.
     if inv.is_empty() and entity.get_recipe() == nil and (t ~= "furnace" or entity.previous_recipe == nil) then return nil, 1 end
     return entry_of("machine", entity, inv), 1
+  end
+  if t == "agricultural-tower" then
+    local inv = entity.get_inventory(defines.inventory.agricultural_tower_output)
+    return inv and entry_of("machine", entity, inv) or nil, 1
   end
   if t == "container" then
     local ok, cost = chest_ok(entity)
@@ -308,7 +325,10 @@ local function inventory_of(entry)
   if inv and inv.valid then return inv end
   local e = entry.entity
   if not e.valid then return nil end
-  if entry.kind == "machine" then return e.get_output_inventory() end
+  if entry.kind == "machine" then
+    if e.type == "agricultural-tower" then return e.get_inventory(defines.inventory.agricultural_tower_output) end
+    return e.get_output_inventory()
+  end
   if entry.kind == "chest" then return e.get_inventory(defines.inventory.chest) end
 end
 

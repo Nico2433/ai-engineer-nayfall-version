@@ -47,6 +47,7 @@ script.on_configuration_changed(function()
   -- Prototypes may have changed: cached world facts and fuels are worked out again.
   world.reset()
   storage.fuel_for = {}
+  storage.base_supply = nil -- (its cache layout changed: scanned again)
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
