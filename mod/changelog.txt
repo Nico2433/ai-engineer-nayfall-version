@@ -5,13 +5,20 @@ Date: 19. 12. 2026
     - Travel: the engineer rides a rocket up and lands by pod. Only worn armor and unloaded guns go with it.
     - It can send its own ship to another planet and put the schedule back.
     - It keeps a separate home and building plans on each planet.
+    - /ai color red or /ai color 0 128 255 changes your engineer's color. It keeps it after respawning.
     - Blueprints: builds from its pack, chests, the shared library or the asker's library, including books.
     - Guests can stop it, send it on trips and change its memory. The owner is told.
     - Guests can also direct a pickup with /ai supply.
-    - Revoking access hides that guest's standing orders from the AI's memory list.
+    - Revoking access puts that guest's standing orders on hold, including vehicle replacement.
+    - Multiplayer: the game keeps the same asker for a turn, even if someone else speaks.
     - You can name several chests for each role: gear, ammo, building or storage.
+    - One ping can give it a whole group of chests. You can also say how far a saved place extends.
     - It warns you when a chest is lost and leaves your chests in place when fetching items.
-    - It checks what's at each charted ping or map link to tell the gear from the target.
+    - It uses the asker's pings and checks what's there to tell the gear from the target.
+    - Ask it to craft something and it can fetch missing materials and set them aside for the job.
+    - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
+    - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
+    - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.
     - Clear: fights on foot when the odds are good. If it refuses a fight, it tells you why.
     - Artillery: guns in range shell whole groups together, even on Clear, then return to their old modes.
@@ -23,7 +30,14 @@ Date: 19. 12. 2026
     - It can call any empty vehicle that supports remote driving, not just spidertrons.
     - Vehicles switch between plain and explosive ammo. Spidertrons get their targeting settings back.
     - On cold planets it checks what would freeze and where heat reaches.
+    - You can suggest a site for a production line or retry a goal that ran out of room.
+    - At an existing farm it chooses a seed that can grow around the tower.
+    - Ask it to keep labs supplied or machines fueled around home or a ping, even with autopilot off.
+    - Before mining fuel it checks its own stock, your supply chests and, if allowed, the base's production.
+    - The base's production now includes drill-fed chests and agricultural tower harvests.
     - Keep-busy starts with a science pack it can make when several are available.
+    - Keep-busy retries temporary setbacks and looks for other work while waiting for imports.
+    - Off Nauvis, keep-busy tells a cancelled science goal from one it needs to replan.
     - Long chats with local and OpenAI-compatible models now get a summary of older messages.
     - The app warns about short context. For local models use at least 32K, preferably 48K or more.
     - OpenCode can use the context limit you set for the same local model and server.
@@ -33,6 +47,8 @@ Date: 19. 12. 2026
     - Fixed: keep-busy could freeze the game when recipes looped in large mod packs.
     - Fixed: it sets furnace recipes to match the input in mods like Krastorio 2.
     - Fixed: it no longer asks for electricity for labs that run on heat or fuel.
+    - Fixed: it could keep crafting ammo that its turrets weren't using.
+    - Fixed: Codex gets the game's tools directly instead of its own JavaScript tool.
     - Fixed: the app tells you once if the mod isn't loaded, whatever language Factorio uses.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79

@@ -20,7 +20,7 @@ under another protocol gets `Protocol mismatch: ...`). Protocol 8 differs from 7
   `default_model` (the model new engineers start with), `clear_generation` per engineer (a new chat while the app was offline), `default_request` (`{id, name}`: the owner's choice of a new default, until the app
   acknowledges it in `models`), `cheats_allowed`. Each engineer entry also carries `model_active` (what its host confirmed; absent: it follows the
   default), `model_pending` (its switch in progress), `model_unavailable` (the host can't run it) and `model_request` (`{id, name}`: the owner's choice for it, until its host acknowledges it in `model`).
-- `tools`: the mod's catalog, including schemas and job and cheat flags. `queue` accepts tools marked `job` except `follow_me`. `blueprint` and `defense` can start jobs but aren't marked `job`.
+- `tools`: the mod's catalog, including schemas and job and cheat flags. `queue` accepts tools marked `job` except `follow_me`. For the app's one-job rule, `Catalog::is_job` also checks `job_actions`: `blueprint` build and `defense` arm or artillery. A `craft` that needs a fetch can start a job but has neither flag.
 - `poll`: `items` are events after `after` (`id`, `kind`, `data`, `tick`), at most 100 kept per engineer. `overflow` means events after the cursor were dropped. The reply includes `clear_generation`, the [turn stamp](#turn-stamps), state (`alive`, `busy`, `crafting`, `keep_busy`, `autopilot`, `surface`, `build_log`), `memory` (the turn's `[Memory]` index) and `cheats_allowed`.
 - `world_rev` in `poll` tells the app when to ask `world` again, including after a surface change. For local models, `world` can hide `mine_patch` where there are no patches and `poll` can hide `recover_corpse` when there is no corpse record, both through `unavailable_tools`.
 - Models: the catalog and the default are the app's (`models`: `catalog`, `default`, `pending` (its own switch of the default), `ack` of the default's request);
@@ -32,6 +32,26 @@ under another protocol gets `Protocol mismatch: ...`). Protocol 8 differs from 7
 Ids are save-local, monotonic and never recycled; `storage.engineers[id]` with `rec.owner` the player index. The app keeps one
 conversation, saved state and runner per `(save session, owner, id)`; the first engineer of a save that had one engineer adopts the
 old conversation once.
+
+## Who is asking
+
+The mod keeps the speaker index on each message event, not in the `poll` reply. `access.bind_speaker` binds the turn to the messages the app takes, not to the last player who typed. If a batch mixes speakers, the mod uses the first guest's permissions. With `thinking: true`, the mod holds the next speaker until the first poll without `thinking: true`, even if that poll has no new events. Events without messages don't change the asker by themselves.
+
+**Open mismatch:** the app can pass a new message to the model alongside a tool result in the running turn. It also gives the owner's words priority in a mixed batch. The request the model sees as current can therefore differ from the one whose permissions the mod uses.
+
+Queued tasks keep their own asker. `util.asking` rechecks guest access. `marks.current` and `marks.recalled` use only that asker's points; the `marks` list can still show other players' pings.
+
+## Tool examples
+
+These are tool inputs, not chat commands. For what to say in chat, see [What it can do](../README.md#what-it-can-do).
+
+| Tool | Input | Effect |
+|---|---|---|
+| `memory` | `{"action":"chest","role":"storage","x":20,"y":8}` | Assigns the role to the group of chests at the point |
+| `memory` | `{"action":"place","name":"peat production","x":20,"y":8,"radius":10}` | Remembers a supply area for chests; a new place defaults to 4 tiles |
+| `memory` | `{"action":"order","keep":"both","x":20,"y":8,"radius":30}` | Keeps labs supplied with the current research packs and burners fueled. `keep` can also be `labs` or `fuel`. Without coordinates it uses home; radius defaults to 60 and is clamped to 5–100 |
+| `goal` | `{"action":"add","item":"iron-gear-wheel","x":120,"y":40}` | Starts the production site's search near that point. For a farm product, coordinates on a tower select it |
+| `goal` | `{"action":"resume","id":"g1","x":150,"y":80}` | Retries a `NO_PLACEMENT` goal at a new site; omit both coordinates to retry without changing the site |
 
 ## Turn stamps
 

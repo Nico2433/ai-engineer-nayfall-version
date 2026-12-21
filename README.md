@@ -28,11 +28,12 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 | Command | What it does |
 |---|---|
-| `/ai stop` | Cancels the job, pauses the queue and goals, and turns off autopilot |
+| `/ai stop` | Cancels the job and hand crafts, pauses the task queue, goals and keep-fed orders, and turns off autopilot |
 | `/ai clear` | Cancels the job and starts a new conversation; its memory and goals stay |
 | `/ai autopilot` | Autopilot on or off |
 | `/ai model [name]` | Lists your models, or switches |
 | `/ai list`, `select`, `create`, `remove`, `assign`, `unassign`, `name` | Several engineers |
+| `/ai color red`, `/ai color 0 128 255` | Changes the selected engineer's body color (owner only). Use a name or `r g b [a]` on a scale of 0–1 or 0–255. It keeps the color after respawning |
 | `/ai supply [gps=x,y,surface]`, `/ai supply off` | Directs one pickup from a plain chest for a delivery, insertion or gathering job, or cancels the pickup |
 | `/ai world` | What this planet offers |
 | `/ai help` | Every command, and the map settings in effect |
@@ -43,7 +44,13 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 **Automate an item.** "Automate electronic circuits at 1/s". The mod plans research, recipes, machines, power and layout from the game you loaded. For a production line it checks the output over a minute. It builds columns of assemblers and furnaces, drill lines on belts, farms that replant themselves, recycling on Fulgora, and oil from the well to plastic, with advanced processing and cracking. It reports rate limits and says what it still carries by hand.
 
-**Mine a patch** at the rate you ask, with a drill field fitted to its shape.
+**Choose a site.** "Automate gears near 120,40." The engineer looks for room around those coordinates. If a goal stopped for lack of room (`NO_PLACEMENT`), try "Resume goal g1 near 150,80." For a farm, point at an existing agricultural tower to use it.
+
+**Keep machines fed.** "Keep the labs supplied and the furnaces fueled within 30 tiles of my ping." This is a standing order, even with autopilot off. You can ask for just science packs for the current research, just fuel, or both. By default it checks within 60 tiles of home. It checks your force's labs and fuel-burning furnaces, boilers, drills, assemblers and inserters, whoever built them.
+
+**Craft by hand.** It can fetch missing materials from its own stock, chests you give it and, if allowed, the base's production. After `/ai stop`, keep-fed orders and automatic crafting for the kit, turret upkeep and autopilot wait for a new message or for you to turn autopilot on. It can still craft armor and lightning protection for itself.
+
+**Mine a patch** at the rate you ask, with a drill field fitted to its shape. When mining by hand it reports what it gained and skips plants in agricultural towers' fields.
 
 **Build a blueprint.** Ask what's available, then give the name and ping the site. It reads blueprints and books in its pack, in chests it can use, in the shared library and in the library of the player asking. It pastes ghosts and builds just those, reporting what it skipped. It doesn't deliver requested modules or fuel. You can also ask it to build ghosts you placed.
 
@@ -63,6 +70,8 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 **Remember**, saved with your game: several named chests per role (gear, building, storage, ammo), vehicles, ship, places and standing orders ("if your tank breaks, build a new one"). Each planet has its own home and building plans.
 
+One ping can give a role to several chests: it includes chests within 4 tiles and their touching groups. A name goes to the nearest one. It remembers up to 12 chests in all. You can also say "Remember this as peat production, radius 10." Chests in a saved place (default radius 4) can supply crafts, fuel and lab packs even with the map setting below off.
+
 It reads items, recipes, enemies and equipment from the loaded game, including mods. It is tested on Nauvis, Gleba, Gleba Reborn, Fulgora, Fulgora Extended, Lignumis and Obsidiax, and with several combat mods.
 
 **What it doesn't do yet:** trains, turrets fed by belts, machines fed by piped steam, large factories that grow by themselves.
@@ -71,7 +80,8 @@ It reads items, recipes, enemies and equipment from the loaded game, including m
 
 - **Who may talk to your engineer** is a map setting: only you (the default), a whitelist, or everyone. `/ai assign <id> <player>` also grants access under Owner only. The blacklist overrides all guest access.
 - Guests share the conversation. They can stop the engineer, direct a pickup, send it on a trip and set what it remembers. You get a notice for stops, trips and memory changes.
-- Guests share three standing orders per engineer. Your orders take priority. Revoking access hides that guest's orders from the AI's memory list, but automatic vehicle replacement can still run.
+- Guests share three standing orders per engineer. Your orders take priority. Revoking access puts that guest's orders on hold, including vehicle replacement and feeding machines. Restoring access makes them count again.
+- **Take turns when sharing an engineer.** The game uses the asker's pings and permissions for the turn. The model can see another player's message before the turn ends, while those permissions still apply. If messages arrive together, the game uses the first guest's permissions.
 - **Only you** choose the model, allow cheats, turn on autopilot, clear the chat, edit the queue and goals in the window, and manage engineers.
 - With a paid model, you pay for everybody's messages.
 
@@ -84,7 +94,7 @@ Settings → Mod settings → Map:
 | Who can talk to engineers, Whitelist, Blacklist | Owner only |
 | Engineers per player | 3 |
 | Teleport the engineer when it's stuck | On |
-| Take from the force's production: it may take from your automated chests and belts. Chests you point at are always allowed | Off |
+| Take from the force's production: nearby furnace, assembler and agricultural tower outputs, plain chests fed by inserters or drills, and belt ends feeding those chests. Chests you give it don't need this setting | Off |
 | Keep pollution away from nests, with autopilot on | On |
 | Chart the map around engineers | On |
 | Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders | Off |

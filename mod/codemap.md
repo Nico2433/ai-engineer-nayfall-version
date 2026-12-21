@@ -26,7 +26,7 @@ The Factorio side: the engineers, their tools, goals, building, combat and memor
 |---|---|
 | tick | Jobs, window, camera, compat packs, the base's supplies |
 | 30 ticks | Charting, corpses, the queue, autopilot |
-| 90 | Memory, replacing vehicles |
+| 90 | Memory, replacing vehicles and checking for work from keep-fed orders |
 | 120 | Task views, stranded trips and lost ships, respawn, death notices |
 | 150 | Ammo, kit, repairs and lightning |
 

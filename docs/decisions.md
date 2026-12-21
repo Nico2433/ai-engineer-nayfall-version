@@ -17,9 +17,9 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 
 - **The same access rules for every model** (2026-11-28). The owner always has access. The blacklist denies anyone else, even if assigned. Assignment works even under Owner only (the default). The map can also allow a whitelist or everyone. The owner pays for all messages on a paid model.
 - **Whoever may talk to the engineer may also** stop it, direct a pickup, send it on a trip and set or forget chests, vehicles, places, its ship and standing orders (owner, 2026-12-19). The owner gets notices for stops, trips and memory changes. Guests share three order slots per engineer. The owner's orders take priority. Removing access hides a guest's orders from the turn index without deleting them.
-- **Owner only:** cheats, the model, pairing, creating, removing, naming and assigning engineers, turning autopilot on, a new chat, and editing the queue and goals in the window. Cheats are refused while a guest's order is active.
+- **Owner only:** cheats, the model, pairing, creating, removing, naming, coloring and assigning engineers, turning autopilot on, a new chat, and editing the queue and goals in the window. Cheats are refused while a guest's order is active.
 - **Several engineers per player** (owner, 2026-11-30), capped by a map setting, all driven by one app, each with its chat, goals, memory and model. The host may assign one to another player, who needs no app; any player may instead run their own app. An engineer used by several players has one shared conversation with the speakers' names.
-- **Use the asker's pings and personal blueprint library** (owner, 2026-12-19). The shared shelf is for all. A lapsed guest gives no access to a personal library. See [open access issues](roadmap.md#players-and-memory).
+- **Use the asker's pings and personal blueprint library** (owner, 2026-12-19). The [poll that takes the messages](protocol-8.md#who-is-asking) sets the asker for the turn. The shared shelf is for all. A lapsed guest gives no access to a personal library. Standing orders to feed machines or replace vehicles apply only while their author still has access.
 
 ## Items and trips
 
