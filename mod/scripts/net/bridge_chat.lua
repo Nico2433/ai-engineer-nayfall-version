@@ -24,7 +24,7 @@ local MAX_MESSAGE = 2000
 -- to the app: the poll that hands it over binds the requester (access.bind_speaker).
 local function emit_message(id, data, speaker)
   local rec = storage.engineers[id]
-  if rec then crafts.resume(rec) end -- (a new request: automatic crafting stopped by `stop crafting` may go on)
+  if rec then rec.keep_held = nil; crafts.resume(rec) end -- (a new request: automatic crafting stopped by `stop crafting` and standing keep-fed orders held by `stop` may go on)
   util.emit(id, "message", data)
   storage.events[#storage.events].speaker = speaker and speaker.index or 0
 end
@@ -108,7 +108,7 @@ end
 -- may stop it (owner's decision, 2026-12-19: a friend can halt it when it does harm); the owner is told when it wasn't them.
 local function stop_all(id, player)
   local rec = engineer.get(id)
-  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec); crafts.stop(rec) end -- (the hand-crafting queue too, like the stop tool)
+  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec); crafts.stop(rec); rec.keep_held = true end -- (the hand-crafting queue too, like the stop tool)
   tasks.act(id, "pause")
   if M.keep_busy(id) then M.switch_busy(id, false) end
   gui.said(id, player, "stop")
@@ -295,7 +295,7 @@ local function set_busy(id, on)
   storage.keep_busy[id] = on or nil
   local rec = engineer.get(id)
   if rec then
-    if on then crafts.resume(rec) end
+    if on then rec.keep_held = nil; crafts.resume(rec) end
     autopilot.reset(rec, on)
   end
 end

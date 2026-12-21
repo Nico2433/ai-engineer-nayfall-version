@@ -15,25 +15,43 @@ local LAB_LOW = ap_core.LAB_LOW
 local P = {}
 
 P.CHECK_TICKS = 300 -- between two looks at the machines of one engineer
-P.RADIUS, P.MAX_RADIUS = 60, 200
 local LAB_FILL = 50 -- packs of one kind a low lab is filled to (cells' hand feeding gives up to 50 too)
 local MAX_LABS = 12 -- labs fed in one trip; the rest next round
 local SOURCES = 12 -- most sources one pack is taken from
-local FUEL_TYPES = {"boiler", "furnace", "mining-drill", "lab", "assembling-machine", "inserter"}
+local BURNER_TYPES = {"boiler", "furnace", "mining-drill", "assembling-machine", "inserter"}
 
--- The force's machines of the order on the engineer's surface, by unit number: {labs, burners}.
+-- The names of the entity prototypes that burn fuel (from the loaded prototypes: no list of machines), built once.
+local burner_names
+local function burners_by_name()
+  if not burner_names then
+    burner_names = {}
+    for _, t in ipairs(BURNER_TYPES) do
+      for name, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = t}}) do
+        if proto.burner_prototype then burner_names[#burner_names + 1] = name end
+      end
+    end
+    table.sort(burner_names)
+  end
+  return burner_names
+end
+
+-- The force's labs and burning machines of the order on the engineer's surface, by unit number: {labs, burners}. Looked up once a tick per
+-- order (autopilot's decide asks again in the same tick).
+local seen = {tick = -1}
 local function machines(rec, k)
   local e = rec.entity
   if k.surface ~= e.surface.name then return {}, {} end
-  local labs, burners = {}, {}
-  local found = e.surface.find_entities_filtered{type = FUEL_TYPES, position = {x = k.x, y = k.y}, radius = k.r, force = e.force}
-  table.sort(found, function(a, b) return a.unit_number < b.unit_number end)
-  for _, m in ipairs(found) do
-    if m.valid then
-      if m.type == "lab" then labs[#labs + 1] = m end
-      if m.get_fuel_inventory() then burners[#burners + 1] = m end
-    end
-  end
+  local key = rec.id .. ":" .. k.x .. "," .. k.y .. "," .. k.r
+  if seen.tick == game.tick and seen[key] then return seen[key][1], seen[key][2] end
+  if seen.tick ~= game.tick then seen = {tick = game.tick} end
+  local at = {x = k.x, y = k.y}
+  local labs = e.surface.find_entities_filtered{type = "lab", position = at, radius = k.r, force = e.force}
+  local names = burners_by_name()
+  local burners = #names > 0 and e.surface.find_entities_filtered{name = names, position = at, radius = k.r, force = e.force} or {}
+  local function by_unit(a, b) return a.unit_number < b.unit_number end
+  table.sort(labs, by_unit)
+  table.sort(burners, by_unit)
+  seen[key] = {labs, burners}
   return labs, burners
 end
 
@@ -100,7 +118,7 @@ end
 
 -- The action the standing keep-fed orders ask for now, or nil. Looks at most every CHECK_TICKS.
 function P.action(rec)
-  if not rec.memory or game.tick < (rec.keep_at or 0) then return nil end
+  if not rec.memory or rec.keep_held or game.tick < (rec.keep_at or 0) then return nil end
   local orders = memory.keeping(rec)
   if #orders == 0 then return nil end
   rec.keep_at = game.tick + P.CHECK_TICKS
@@ -123,7 +141,7 @@ end
 function P.tick(busy)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    if rec.entity and rec.entity.valid and rec.memory and not where.aboard(rec) and not busy(rec) then
+    if rec.entity and rec.entity.valid and rec.memory and not rec.keep_held and not where.aboard(rec) and not busy(rec) then
       local action = P.action(rec)
       if action then
         local ok = pcall(jobs.start, rec, action.kind, action.args)

@@ -1,0 +1,56 @@
+-- The standing keep-fed orders and the chests a point or place covers.
+-- Part of memory (facade): this file's functions are installed on the facade table by init(M, shared).
+
+local gui = require("scripts.ui.gui")
+local marks = require("scripts.crew.marks")
+local containers = require("scripts.core.containers")
+local CHEST_TYPES = containers.CHEST_TYPES
+
+local P = {}
+local M, shared -- (the facade and its local helpers, set by init)
+
+-- The standing keep-fed orders that count now (a guest's only while they may still talk to the engineer).
+function P.keeping(rec)
+  local out = {}
+  for _, e in ipairs(shared.peek(rec) and rec.memory.entries or {}) do
+    if e.keep and M.followed(rec, e) then out[#out + 1] = e end
+  end
+  return out
+end
+
+-- What a keep-fed order can't do (no packs, no fuel), told to the owner when it changes; nil when it can.
+function P.keep_note(rec, order, why)
+  if order.keep.missing == why then return end
+  order.keep.missing = why
+  if why then gui.log(rec.id, rec.name or "Engineer", "I can't keep the machines fed yet: " .. why) end
+  shared.changed(rec)
+end
+
+-- The chests a ping/point covers, nearest first: the ones marks says "N of your chests" for; else the one exactly there (a starter chest); else a refusal.
+function P.chests_at(rec, position)
+  local list = marks.chests_at and marks.chests_at(rec.entity.surface, rec.entity.force, position) or {}
+  return #list > 0 and list or {M.chest_at(rec, position)}
+end
+
+-- Gives every chest the point covers the role. A name goes to the nearest only (names are unique); `instead` clears the old ones once.
+function P.designate_at(rec, position, role, opts)
+  local out = {}
+  for i, chest in ipairs(M.chests_at(rec, position)) do
+    local o = {name = i == 1 and opts.name or nil, instead = i == 1 and opts.instead, by = opts.by}
+    out[i] = {entity = chest, entry = M.designate(rec, chest, role, o)}
+  end
+  return out
+end
+
+-- The chests inside a saved place (its radius; places saved before it had one use the default), nearest first.
+function P.place_chests(rec, p)
+  local s = game.surfaces[p.surface]
+  return s and s.find_entities_filtered{position = {x = p.x, y = p.y}, radius = p.radius or marks.CHEST_RADIUS, force = rec.entity.force, type = CHEST_TYPES} or {}
+end
+
+function P.init(facade, helpers)
+  M, shared = facade, helpers
+  for k, v in pairs(P) do if k ~= "init" then M[k] = v end end
+end
+
+return P

@@ -58,7 +58,6 @@ function P.find(rec, item, quality, need, opts)
   local id = {name = item, quality = quality}
   local skip = skipped(opts.exclude)
   local max = opts.max_tier or 3
-  local res = base_supply.reservations(rec.entity.surface)
   local own = jobs_own_stock.own_sources(rec)
   local function pack(tier, m, n, inv)
     return {tier = tier, entity = m, inv = inv, avail = n, x = m.position.x, y = m.position.y, unit = m.unit_number}

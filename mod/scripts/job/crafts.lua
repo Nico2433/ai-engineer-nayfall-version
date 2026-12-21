@@ -82,18 +82,18 @@ end
 
 -- Queues `count` of `recipe` quietly (the callers keep their own triggers.update around it). Returns how many were
 -- queued; 0 when an automatic kind is refused: crafting was stopped, or one craft's ingredients are reserved for a request.
--- A request craft uses up the request's reservation of those ingredients.
+-- A request craft lets go of the request's whole reservation.
 function M.start(rec, recipe, count, by)
   if AUTOMATIC[by] then
     if M.held(rec) then return 0 end
-    if live(rec) then
+    if by ~= "upkeep" and live(rec) then -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
       for item, n in pairs(ingredients(recipe, 1) or {}) do
         if M.free(rec, item) < n then return 0 end
       end
     end
   end
   local started = rec.entity.begin_crafting{recipe = recipe, count = count, silent = true}
-  if by == "request" and started > 0 and live(rec) then M.release(rec, "request", ingredients(recipe, started)) end
+  if by == "request" and started > 0 and live(rec) then M.release(rec, "request") end -- (the whole reservation: the raw materials behind the recipe were set aside too)
   return started
 end
 

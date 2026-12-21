@@ -40,6 +40,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
 | `crew/roster.lua` | Creating, removing, naming and assigning engineers; the one each viewer has selected |
 | `crew/memory.lua` | What it remembers: chests by role, vehicles, places, its ship, orders, notes |
+| `crew/memory_chests.lua` | Part of memory: the standing keep-fed orders, the chests a point or a saved place covers |
 | `crew/memory_text.lua` | The `[Memory]` index: orders by speaker, local entries and those on other planets |
 | `crew/marks.lua` | Pings, map tags and message links; what stands at each charted point |
 | `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |

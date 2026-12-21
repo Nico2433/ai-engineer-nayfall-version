@@ -172,7 +172,7 @@ function M.next(cache, key, rev, tick, read)
   -- (A skip also ends when the choice expired: a blocked placement or the like is tried again every REFRESH_TICKS, so
   -- one intent stuck for a while never leaves the engineer with nothing but a request to the owner.)
   if cache.key ~= key then cache.skip = nil
-  elseif (cache.rev ~= rev or tick >= (cache.till or 0)) and cache.skip then
+  elseif (cache.rev ~= rev or tick >= (cache.skip_till or 0)) and cache.skip then
     local keep = {}
     for k, v in pairs(cache.skip) do
       if v.sticky and v.world == world_part(rev) then keep[k] = v end
@@ -184,6 +184,7 @@ function M.next(cache, key, rev, tick, read)
   local list = candidates(snap)
   i = pick(list, cache.key == key and i and i.key or nil, cache.skip)
   cache.key, cache.rev, cache.till, cache.intent, cache.list, cache.again = key, rev, tick + M.REFRESH_TICKS, i, list, nil
+  if not cache.skip_till or tick >= cache.skip_till then cache.skip_till = tick + M.REFRESH_TICKS end -- (skips expire on their own clock: unskip's `till = 0` only forces a read)
   return i, true
 end
 

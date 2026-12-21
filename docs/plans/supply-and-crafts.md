@@ -14,7 +14,7 @@ Plan for roadmap items 6, 7, 9, 10, 11 and 13 (the owner's game of 2026-12-20), 
 - `production/supply.lua`, the facade: `find(rec, item, quality, need, opts)` -> `{tier, entity, inv, avail, x, y}` / nil / `"scanning"`, ordered by tier, distance, unit number, with today's exclusions (siblings, goal reservations, `exclude`, `no_harvest`); `available`; `withdraw` (tiers 1-2 recheck and move, tier 3 `base_supply.withdraw`). No storage of its own.
 - `production/supply_given.lua`, tier 2: lists and ranks only; `jobs_chests.allowed_chests` stays the owner of what may be taken. Cached per engineer (`rec.given_view`, TTL), one bounded query per place.
 - `base_supply`: split first without behaviour change (`base_supply_scan.lua`, `base_supply_view.lua`; the file is past 800 lines). New kinds: a chest a same-force drill drops into (prototype drop vector, fail closed; an inserter taking from it still rules it out); agricultural towers' output, and chests an inserter fills from a tower. Drop `storage.base_supply` on configuration change.
-- Tower fields: `production/site.lua` owns the geometry (`site.in_tower_field`, done on fix-081 for `mine`).
+- Tower fields: `production/site.lua` owns the geometry (`site.tower_areas`, passed to `jobs_find.nearest` by `mine`).
 
 ## Steps
 

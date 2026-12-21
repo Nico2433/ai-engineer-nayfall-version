@@ -21,13 +21,22 @@ function M.care(rec)
   local armor = e.get_inventory(defines.inventory.character_armor)
   if armor and armor.is_empty() then
     -- The best armor held or hand-craftable now, by the combat code's own value (no enemies at hand: resistances and grid).
-    local defense = require("scripts.combat.defense").h -- (here, not at the top: defense requires the engineer)
-    local pick, best = nil, -1
-    for _, a in ipairs(defense.items_of_type("armor")) do
-      local v = defense.armor_value(a, {})
-      if v > best and (e.get_item_count(a) > 0 or defense.can_craft(e, a)) then pick, best = a, v end
+    local defense = F.armor_help -- (set by defense_arm.lua: defense requires the engineer, and nothing is required at runtime)
+    local pick, best, held = nil, -1, false
+    if defense then
+      -- Wear the best armor held; only when none is held, craft the best craftable.
+      for _, a in ipairs(defense.items_of_type("armor")) do
+        local v = defense.armor_value(a, {})
+        if v > best and e.get_item_count(a) > 0 then pick, best, held = a, v, true end
+      end
+      if not held then
+        for _, a in ipairs(defense.items_of_type("armor")) do
+          local v = defense.armor_value(a, {})
+          if v > best and defense.can_craft(e, a) then pick, best = a, v end
+        end
+      end
     end
-    if pick and e.get_item_count(pick) > 0 then
+    if pick and held then
       local stack = e.get_main_inventory().find_item_stack(pick)
       if stack and armor[1].transfer_stack(stack) then
         local player = locate.owner_player(rec)

@@ -43,7 +43,7 @@ local function gained(e, job)
 end
 
 local function mined_result(rec, result, job)
-  if job then result.got = gained(rec.entity, job) end
+  if job and job.start_held then result.got = gained(rec.entity, job) end -- (a job from an old save has no start_held)
   if result.item and (result.mined or 0) > 0 and rec.auto then
     rec.auto.hand_mined = rec.auto.hand_mined or {}
     rec.auto.hand_mined[result.item] = (rec.auto.hand_mined[result.item] or 0) + 1
@@ -129,12 +129,13 @@ local kind_mine = {
       local want = job.named and not job.targets and #job.names > 1 and {item = job.item, count = job.wanted - progress} or nil
       -- A plant growing in any agricultural tower's planting area is the tower's crop: never taken (the owner asked
       -- to spare them). Skipped like a stalled target, then the search goes on.
+      -- (The tower areas collected once, then filtered inside the search: one pass, not one search per plant skipped.)
+      local towers = site.tower_areas(e.surface, e.position, sources.REACH + 32)
+      if util.distance(job.home, e.position) > 1 then
+        for _, b in ipairs(site.tower_areas(e.surface, job.home, sources.REACH + 32)) do towers[#towers + 1] = b end
+      end
       local function pick(names)
-        for _ = 1, 50 do
-          local t = M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want)
-          if not (t and site.in_tower_field(t)) then return t end
-          job.skip[t.position.x .. "," .. t.position.y] = true
-        end
+        return M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want, towers)
       end
       if job.first then
         target = pick(job.first)

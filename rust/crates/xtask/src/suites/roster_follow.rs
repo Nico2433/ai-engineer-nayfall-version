@@ -402,12 +402,25 @@ pub async fn run(server: &Server) -> R<()> {
 
     // ---- With no name: whoever asked (a guest), else the owner; the owner speaking, or three minutes, ends the guest's claim.
     setting(server, "ai-engineer-access", json!("everyone")).await?;
-    let said = |text: &'static str, who: i64| {
+    // The requester is bound when the app's poll takes the message, not when it is sent: a message is sent, then the owner's app polls.
+    server
+        .raw("ro-follow", "test_pair", json!({"owner": 181}))
+        .await?;
+    let app = server.game("ro-follow");
+    let said = async |text: &'static str, who: i64| -> R<()> {
+        let seen = lua(server, "local m = 0 for _, e in ipairs(storage.events) do m = math.max(m, e.id) end rcon.print(helpers.table_to_json({m = m}))").await?;
         raw_ok(
             server,
             "test_say",
             json!({"as": who, "text": text, "window": 191}),
         )
+        .await?;
+        app.call(
+            "poll",
+            json!({"engineer": 191, "after": seen["m"].as_i64().unwrap_or(0), "cheats": false, "thinking": false, "build_after": 0}),
+        )
+        .await?;
+        Ok(())
     };
     said("ven aquí", 183).await?;
     let spoke = lua(server, "rcon.print(helpers.table_to_json({i = storage.engineers[191].speaker and storage.engineers[191].speaker.index}))").await?;
