@@ -35,9 +35,9 @@ old conversation once.
 
 ## Who is asking
 
-The mod keeps the speaker index on each message event, not in the `poll` reply. `access.bind_speaker` binds the turn to the messages the app takes, not to the last player who typed. If a batch mixes speakers, the mod uses the first guest's permissions. With `thinking: true`, the mod holds the next speaker until the first poll without `thinking: true`, even if that poll has no new events. Events without messages don't change the asker by themselves.
+The mod keeps the speaker index on each message event, not in the `poll` reply. `access.bind_speaker` binds the turn to the messages the app takes, not to the last player who typed. If a batch mixes speakers, the mod uses the first guest's permissions. With `thinking: true` the app usually passes the new message into the running turn, so a guest in that batch becomes the asker at once. An owner-only batch is held until the first poll without `thinking: true`, even if that poll has no new events: the owner's rights never come back mid-turn. Events without messages don't change the asker by themselves.
 
-**Open mismatch:** the app can pass a new message to the model alongside a tool result in the running turn. It also gives the owner's words priority in a mixed batch. The request the model sees as current can therefore differ from the one whose permissions the mod uses.
+**Open mismatch:** the app gives the owner's words priority in a mixed batch, so the request the model sees as current can differ from the one whose permissions the mod uses (the guest's, the narrower).
 
 Queued tasks keep their own asker. `util.asking` rechecks guest access. `marks.current` and `marks.recalled` use only that asker's points; the `marks` list can still show other players' pings.
 

@@ -10,7 +10,7 @@ Date: 19. 12. 2026
     - Guests can stop it, send it on trips and change its memory. The owner is told.
     - Guests can also direct a pickup with /ai supply.
     - Revoking access puts that guest's standing orders on hold, including vehicle replacement.
-    - Multiplayer: the game keeps the same asker for a turn, even if someone else speaks.
+    - Multiplayer: when a guest speaks, the turn runs with the guest's rights. The owner's come back from the next turn.
     - You can name several chests for each role: gear, ammo, building or storage.
     - One ping can give it a whole group of chests. You can also say how far a saved place extends.
     - It warns you when a chest is lost and leaves your chests in place when fetching items.

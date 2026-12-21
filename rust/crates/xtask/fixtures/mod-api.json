@@ -333,6 +333,11 @@
     "H": "table",
     "init": "function"
   },
+  "autopilot_keep": {
+    "CHECK_TICKS": "number",
+    "action": "function",
+    "tick": "function"
+  },
   "autopilot_layout": {
     "PASSABLE": "table",
     "RING": "table",
@@ -1249,6 +1254,7 @@
     "SCHEMA": "number",
     "allocate": "function",
     "arm": "function",
+    "armor_help": "table",
     "care": "function",
     "create": "function",
     "decorate": "function",
@@ -2152,6 +2158,7 @@
     "release": "function"
   },
   "memory": {
+    "MAX_CHESTS": "number",
     "NOTE_TTL": "number",
     "ROLES": "table",
     "add": "function",
@@ -2171,6 +2178,8 @@
     "full_said": "function",
     "get": "function",
     "guest_orders": "function",
+    "keep_note": "function",
+    "keeping": "function",
     "list": "function",
     "migrate": "function",
     "missing": "function",
@@ -2194,6 +2203,14 @@
     "vehicle": "function",
     "vehicle_at": "function",
     "vehicle_by_id": "function"
+  },
+  "memory_chests": {
+    "chests_at": "function",
+    "designate_at": "function",
+    "init": "function",
+    "keep_note": "function",
+    "keeping": "function",
+    "place_chests": "function"
   },
   "memory_text": {
     "render": "function"
@@ -2332,6 +2349,7 @@
     "surface_ok": "function"
   },
   "replace": {
+    "busy": "function",
     "placed": "function",
     "tick": "function"
   },
@@ -2410,7 +2428,6 @@
     "frozen_hint": "function",
     "heat_help": "function",
     "heaters": "function",
-    "in_tower_field": "function",
     "known_seed": "function",
     "nearest_heat": "function",
     "needs": "function",
