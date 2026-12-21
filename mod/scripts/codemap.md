@@ -173,6 +173,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/base_supply.lua` | Taking from the force's production, when the map setting allows it: source kinds, reservations, withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
+| `production/supply.lua` | Where to get an item near the engineer, by tier (1 own, 2 given, 3 the force's production): `find`, `available`, `withdraw`; fuel upkeep uses tiers 1-2 |
+| `production/supply_given.lua` | Tier 2: the owner's chests (`allowed_chests`) and the chests inside remembered places, listed per engineer (`rec.given_view`) |
 | `production/site.lua` | Ground that looks free but isn't: planting areas, places that freeze |
 
 ## auto: what it does by itself

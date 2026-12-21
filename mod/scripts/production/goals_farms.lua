@@ -215,10 +215,11 @@ function P.init(M, shared)
     local proto = tower.prototype
     -- The seed and plant: the item itself as a seed, else the first seed (by name) the tower takes whose plant gives it.
     local it = prototypes.item[item]
-    local seed, plant
+    local cands = {}
     if it and it.plant_result then
-      seed, plant = item, site.seed_plant(tower.name, item)
-      if not plant then util.fail("The " .. tower.name .. " doesn't take " .. item) end
+      local p = site.seed_plant(tower.name, item)
+      if not p then util.fail("The " .. tower.name .. " doesn't take " .. item) end
+      cands[1] = {seed = item, plant = p}
     else
       local names = {}
       for name, si in pairs(prototypes.item) do
@@ -228,25 +229,33 @@ function P.init(M, shared)
       end
       table.sort(names)
       for _, name in ipairs(names) do
-        if not seed then
-          plant = site.seed_plant(tower.name, name)
-          if plant then seed = name end
-        end
+        local p = site.seed_plant(tower.name, name)
+        if p then cands[#cands + 1] = {seed = name, plant = p} end
       end
-      if not seed then util.fail("No seed the " .. tower.name .. " takes grows into " .. item) end
+      if #cands == 0 then util.fail("No seed the " .. tower.name .. " takes grows into " .. item) end
     end
-    -- (Cells growing the crop already count: the tower harvests them and plants again. None free and none
-    -- growing it: the ground or what stands on it.)
-    local n, total = site.plantable(surface, tower.name, tower.position, {plant = plant, free = true})
-    local growing = 0
-    if n == 0 then
-      growing = site.plantable(surface, tower.name, tower.position, {plant = plant})
-      if growing == 0 then
-        local needs = site.needs(plant)
-        util.fail("None of the " .. total .. " cells around the " .. tower.name .. " at " .. where .. " can grow " .. seed ..
-          (needs and (": " .. needs .. ", or water or buildings in them") or " (water or buildings in them)"))
-      end
+    -- The seed whose plant grows on the cells around this tower (site.plantable is the one owner of that): cells
+    -- growing the crop already count (the tower harvests them and plants again), else free cells. Of those that
+    -- fit, one held or in a starter chest first, then by name. None fits: the first one's reason, said.
+    local supplies = #cands > 1 and M.farm_supplies(e, locate.home(rec)) or {held = {}, chest = {}}
+    for _, c in ipairs(cands) do
+      c.n, c.total = site.plantable(surface, tower.name, tower.position, {plant = c.plant, free = true})
+      c.growing = c.n == 0 and site.plantable(surface, tower.name, tower.position, {plant = c.plant}) or 0
+      c.fits = c.n > 0 or c.growing > 0
+      c.at_hand = (supplies.held[c.seed] or supplies.chest[c.seed]) and true or false
     end
+    local best
+    for _, c in ipairs(cands) do
+      if c.fits and (not best or (c.at_hand and not best.at_hand)) then best = c end
+    end
+    if not best then
+      local c = cands[1]
+      local needs = site.needs(c.plant)
+      util.fail("None of the " .. c.total .. " cells around the " .. tower.name .. " at " .. where .. " can grow " .. c.seed ..
+        (needs and (": " .. needs .. ", or water or buildings in them") or " (water or buildings in them)") ..
+        (#cands > 1 and (" (nor any of the " .. #cands .. " seeds giving " .. item .. ")") or ""))
+    end
+    local seed, plant = best.seed, best.plant
     -- Claimed already: any owner's goal (not cancelled) farming this tower, by its unit number or its position
     -- (farm.at, or a farm's own site). The same owner's for the same seed is that goal; anything else is refused.
     local book = ledger(rec.id)
