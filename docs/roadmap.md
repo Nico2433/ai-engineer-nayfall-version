@@ -34,6 +34,17 @@ Details for players: [changelog](../mod/changelog.txt).
 - App smoke checks for re-pairing, live settings and older saves; repeatable evals and a memory tier.
 - `check` verifies codemap rows and links; release scripts check the exact set of downloads.
 
+## Found in the owner's game on 2026-12-20 (Lignumis, 226 mods, Codex gpt-6-luna)
+
+Evidence: the app log of that day, 19:40-20:55. Fixer lanes were started and stopped for the weekly quota; their partial diff is in `.local/partial-fixes-2026-12-20.patch` (unchecked).
+
+1. (open) **Codex lock-down.** After a chat clear Codex started its own `exec`; the app's guard stopped it, but the launch must not offer it (`engineer-core/src/cli`).
+2. (open) **Off-planet need stalls autopilot.** It waited for 10 xy-golden-research-data from Frozeta for golden-science-pack and did nothing else; "skip it" can't be done. A need from another planet must not block other work, and a cancelled goal must stay cancelled.
+3. (open) **Build site for a goal.** `NO_PLACEMENT: no clear 7x24 area near home` with no way to name a site; `goal` x/y is read as a tower position. A blocked goal can't be resumed.
+4. (open) **Tree farm plant choice.** A tower on Lignumis asked for wood looked for mushell cells; it must pick a plant the tower's cells accept.
+5. (open) **`memory chest` at a ping.** A ping that covers 10 chests is refused for not being exactly on one; take the chests the ping covers.
+6. (open) **Labs and furnaces run dry.** Asked four times to keep them fed, it fed them once each time; find why the build-order steps didn't keep them supplied.
+
 ## Next, after 0.2.80
 
 1. (open) **Tools by request for local models.** Compare the [options](plans/tool-groups.md) at 32K and 65K. Ship only if wrong calls fall.
