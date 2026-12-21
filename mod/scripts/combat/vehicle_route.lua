@@ -1,6 +1,6 @@
 -- How a car or tank is taken along a path: the request for one made for its own collision box, the steering from `riding_state`,
 -- the stuck checks (back up and ask again). One code for the engineer in the seat and for the vehicle sent by remote with nobody in it
--- (the engine moves an empty car by `riding_state` as well: tested, `CASE=remoteprobe`). A part of vehicle.lua.
+-- (the engine moves an empty car by `riding_state` as well: tested, `CASE=remote-engine`). A part of vehicle.lua.
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local M = {}

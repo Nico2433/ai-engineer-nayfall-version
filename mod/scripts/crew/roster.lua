@@ -7,6 +7,7 @@ local names = require("scripts.core.names")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local ship = require("scripts.crew.ship")
+local crafts = require("scripts.job.crafts")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
@@ -184,11 +185,7 @@ local function hand_back(rec, forced)
   local e = rec.entity
   local carried, spilled, stuck = 0, 0, 0
   -- Queued crafts: cancelling them gives the ingredients back to its inventory (native); one that can't be cancelled is stuck.
-  for _ = 1, 500 do
-    if e.crafting_queue_size == 0 then break end
-    local item = e.crafting_queue[e.crafting_queue_size]
-    e.cancel_crafting{index = item.index, count = item.count}
-  end
+  crafts.cancel(rec, "all")
   if e.crafting_queue_size > 0 then return nil, e.crafting_queue_size end
   local dest = forced or M.destination(rec)
   for _, kind in ipairs({defines.inventory.character_main, defines.inventory.character_guns, defines.inventory.character_ammo,
@@ -362,6 +359,42 @@ local function parse_id(player, word)
   return tonumber(word)
 end
 
+-- The color names the game's /color takes (its player-color presets; no runtime list of them exists), alpha as a player's.
+local COLORS = {
+  default = {0.869, 0.5, 0.130}, red = {0.815, 0.024, 0}, green = {0.093, 0.768, 0.172}, blue = {0.155, 0.540, 0.898},
+  orange = {0.869, 0.5, 0.130}, yellow = {0.835, 0.666, 0.077}, pink = {0.929, 0.386, 0.514}, purple = {0.485, 0.111, 0.659},
+  white = {0.8, 0.8, 0.8}, black = {0.1, 0.1, 0.1}, gray = {0.4, 0.4, 0.4}, brown = {0.3, 0.117, 0}, cyan = {0.275, 0.755, 0.712},
+  acid = {0.559, 0.761, 0.157},
+}
+
+-- A color as /color takes it: a name, or `r g b [a]` (each 0-1, or 0-255 when any is above 1). `words`: what follows "color".
+-- Nil when it isn't one (the text is then a message for the engineer).
+local function parse_color(words)
+  if #words == 1 then
+    local c = COLORS[words[1]:lower()]
+    return c and {r = c[1], g = c[2], b = c[3], a = 0.5} or nil
+  end
+  if #words < 3 or #words > 4 then return nil end
+  local n, top = {}, 0
+  for i, w in ipairs(words) do
+    n[i] = tonumber(w)
+    if not n[i] or n[i] < 0 or n[i] > 255 then return nil end
+    top = math.max(top, n[i])
+  end
+  local scale = top > 1 and 255 or 1
+  return {r = n[1] / scale, g = n[2] / scale, b = n[3] / scale, a = (n[4] or scale) / scale}
+end
+
+-- /ai color <color>: the selected engineer's body color (its owner only).
+function M.color(player, color)
+  local id = M.selected(player)
+  local rec = id and storage.engineers[id]
+  if not rec then return L("list-none") end
+  if rec.owner ~= player.index then return L("only-owner-color", name_of(rec.owner), M.label(rec)) end
+  engineer.set_color(rec, color)
+  return L("colored", M.label(rec))
+end
+
 -- The /ai roster commands. Returns the lines to show, or nil when `text` is not one of them (it is a message for the engineer):
 -- list, select <id>, create ["name"], remove <id> confirm, assign <id> <player>, unassign <id> <player>.
 function M.command(player, text)
@@ -373,6 +406,12 @@ function M.command(player, text)
     local id = parse_id(player, words[2])
     if not id then return {L("not-usable", words[2])} end
     return {select(2, M.select(player, id))}
+  end
+  if verb == "color" then
+    local rest = {}
+    for i = 2, #words do rest[#rest + 1] = words[i] end
+    local color = parse_color(rest)
+    if color then return {M.color(player, color)} end
   end
   -- (A name is quoted: "create a furnace" is a message for the engineer, not a new engineer called "a".)
   if verb == "create" and (#words == 1 or text:match('^create%s+"[^"]+"%s*$')) then

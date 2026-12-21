@@ -6,6 +6,7 @@ local engineer = require("scripts.crew.engineer")
 local world = require("scripts.knowledge.world")
 local tasks = require("scripts.job.tasks")
 local jobs = require("scripts.job.jobs")
+local crafts = require("scripts.job.crafts")
 local gui = require("scripts.ui.gui")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -19,10 +20,13 @@ local M = {}
 
 local MAX_MESSAGE = 2000
 
--- Who spoke last, for follow_me and come_to_me with no name (jobs_policy.asker): a guest, until the owner speaks or 3 minutes pass.
-function M.note_speaker(id, speaker)
+-- Queues a message event of engineer `id` and marks it with its speaker's player index (0: the owner), kept on the queued event and not sent
+-- to the app: the poll that hands it over binds the requester (access.bind_speaker).
+local function emit_message(id, data, speaker)
   local rec = storage.engineers[id]
-  if rec then rec.speaker = (speaker and speaker.index ~= rec.owner) and {index = speaker.index, tick = game.tick} or nil end
+  if rec then crafts.resume(rec) end -- (a new request: automatic crafting stopped by `stop crafting` may go on)
+  util.emit(id, "message", data)
+  storage.events[#storage.events].speaker = speaker and speaker.index or 0
 end
 
 -- Messages for engineer `id`'s app, kept in the same sequence as events.
@@ -31,9 +35,8 @@ end
 -- the engineer's owner is speaking (the test stand-in).
 function M.push_message(id, text, speaker)
   local rec = storage.engineers[id]
-  M.note_speaker(id, speaker)
-  util.emit(id, "message", {text = marks.annotate(id, speaker and speaker.index or (rec and rec.owner), text,
-    speaker and speaker.surface and speaker.surface.name)})
+  emit_message(id, {text = marks.annotate(id, speaker and speaker.index or (rec and rec.owner), text,
+    speaker and speaker.surface and speaker.surface.name)}, speaker)
   if speaker then marks.record(speaker, text, id) end
 end
 
@@ -105,7 +108,7 @@ end
 -- may stop it (owner's decision, 2026-12-19: a friend can halt it when it does harm); the owner is told when it wasn't them.
 local function stop_all(id, player)
   local rec = engineer.get(id)
-  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec) end
+  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec); crafts.stop(rec) end -- (the hand-crafting queue too, like the stop tool)
   tasks.act(id, "pause")
   if M.keep_busy(id) then M.switch_busy(id, false) end
   gui.said(id, player, "stop")
@@ -191,8 +194,7 @@ function M.player_says(player, text, target)
     gui.said(id, player, text)
     echo(player, id, text)
     if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", {"ai-engineer-chat.got-it", text}}) end
-    M.note_speaker(id, player)
-    util.emit(id, "message", {text = marks.annotate(id, player.index, text, player.surface.name), from = player.name})
+    emit_message(id, {text = marks.annotate(id, player.index, text, player.surface.name), from = player.name}, player)
     marks.record(player, text, id)
     return nil
   end
@@ -292,7 +294,10 @@ local function set_busy(id, on)
   storage.keep_busy = storage.keep_busy or {}
   storage.keep_busy[id] = on or nil
   local rec = engineer.get(id)
-  if rec then autopilot.reset(rec, on) end
+  if rec then
+    if on then crafts.resume(rec) end
+    autopilot.reset(rec, on)
+  end
 end
 
 -- Autopilot of engineer `id` on or off, its owner's window following.

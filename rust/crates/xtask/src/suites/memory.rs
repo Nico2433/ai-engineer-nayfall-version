@@ -97,7 +97,7 @@ async fn first(server: &Server) -> R<String> {
     server.lua(FLAT).await?;
     app.test_spawn(Some((0.0, 0.0)), None, None).await?;
     lua(server, concat!(
-        "for _, c in ipairs({{'wooden-chest', 10}, {'steel-chest', 14}, {'wooden-chest', 18}}) do s.create_entity{name = c[1], position = {c[2] + 0.5, 0.5}, force = rec.entity.force} end ",
+        "for _, c in ipairs({{'wooden-chest', 10, 0.5}, {'steel-chest', 14, -4.5}, {'wooden-chest', 18, 0.5}}) do s.create_entity{name = c[1], position = {c[2] + 0.5, c[3]}, force = rec.entity.force} end ",
         "rec.entity.insert{name = 'iron-ore', count = 120} rcon.print('ok')",
     ))
     .await?;
@@ -115,7 +115,7 @@ async fn first(server: &Server) -> R<String> {
     );
     memory(
         &app,
-        json!({"action": "chest", "x": 14, "y": 0, "role": "build"}),
+        json!({"action": "chest", "x": 14, "y": -4, "role": "build"}),
     )
     .await?;
     memory(
@@ -477,10 +477,10 @@ async fn first(server: &Server) -> R<String> {
 /// to visit (fewest stops); the cached text of an old save is rendered again.
 async fn several_chests(server: &Server, app: &Game) -> R<()> {
     let case = "memory/several";
-    lua(server, "for _, x in ipairs({22, 26, 30}) do s.create_entity{name = 'wooden-chest', position = {x + 0.5, 0.5}, force = rec.entity.force} end rec.entity.teleport({0, 0}) rcon.print('ok')").await?;
+    lua(server, "for _, c in ipairs({{22, 8.5}, {26, 0.5}, {30, 8.5}}) do s.create_entity{name = 'wooden-chest', position = {c[1] + 0.5, c[2]}, force = rec.entity.force} end rec.entity.teleport({0, 0}) rcon.print('ok')").await?;
     let first = memory(
         app,
-        json!({"action": "chest", "x": 22, "y": 0, "role": "kit", "name": "spare"}),
+        json!({"action": "chest", "x": 22, "y": 8, "role": "kit", "name": "spare"}),
     )
     .await?;
     let second = memory(
@@ -514,14 +514,14 @@ async fn several_chests(server: &Server, app: &Game) -> R<()> {
     let text = block(server).await?;
     check!(
         case,
-        text.contains("kit chests: (18.5,0.5), (22.5,0.5) 'spare', (26.5,0.5) 'far'"),
+        text.contains("kit chests: (18.5,0.5), (22.5,8.5) 'spare', (26.5,0.5) 'far'"),
         "the block lists them on one line: {text}"
     );
     let got = memory(app, json!({"action": "get", "name": "spare"})).await?;
     check_eq!(
         case,
         got["position"],
-        json!({"x": 22.5, "y": 0.5}),
+        json!({"x": 22.5, "y": 8.5}),
         "get by name: {got}"
     );
     let all = memory(app, json!({"action": "get", "name": "kit"})).await?;
@@ -534,7 +534,7 @@ async fn several_chests(server: &Server, app: &Game) -> R<()> {
     let dup = app
         .tool(
             "memory",
-            json!({"action": "chest", "x": 30, "y": 0, "role": "kit", "name": "Far"}),
+            json!({"action": "chest", "x": 30, "y": 8, "role": "kit", "name": "Far"}),
         )
         .await?;
     check!(
@@ -632,7 +632,7 @@ async fn several_chests(server: &Server, app: &Game) -> R<()> {
         "a role with several is not guessed: {}",
         amb.error
     );
-    memory(app, json!({"action": "forget", "x": 22, "y": 0})).await?;
+    memory(app, json!({"action": "forget", "x": 22, "y": 8})).await?;
     memory(app, json!({"action": "forget", "name": "far"})).await?;
     check_eq!(
         case,
@@ -646,7 +646,7 @@ async fn several_chests(server: &Server, app: &Game) -> R<()> {
     );
     memory(
         app,
-        json!({"action": "chest", "x": 30, "y": 0, "role": "ammo"}),
+        json!({"action": "chest", "x": 30, "y": 8, "role": "ammo"}),
     )
     .await?;
     memory(app, json!({"action": "forget", "name": "ammo"})).await?;
@@ -660,7 +660,7 @@ async fn several_chests(server: &Server, app: &Game) -> R<()> {
     // "Instead": only when said.
     memory(
         app,
-        json!({"action": "chest", "x": 22, "y": 0, "role": "kit", "instead": true}),
+        json!({"action": "chest", "x": 22, "y": 8, "role": "kit", "instead": true}),
     )
     .await?;
     check_eq!(
@@ -675,7 +675,7 @@ async fn several_chests(server: &Server, app: &Game) -> R<()> {
     );
     memory(
         app,
-        json!({"action": "chest", "x": 22, "y": 0, "role": "kit", "name": "solo", "instead": true}),
+        json!({"action": "chest", "x": 22, "y": 8, "role": "kit", "name": "solo", "instead": true}),
     )
     .await?;
     // (The replaced chest's own name may go to the new one.)
@@ -707,7 +707,7 @@ async fn several_chests(server: &Server, app: &Game) -> R<()> {
         text.contains("kit chest: (18.5,0.5)") && !text.contains("chest kit: at"),
         "migrated: {text}"
     );
-    lua(server, "for _, x in ipairs({22, 26, 30}) do for _, c in ipairs(s.find_entities_filtered{position = {x + 0.5, 0.5}, radius = 0.5, name = 'wooden-chest'}) do c.destroy() end end rcon.print('ok')").await?;
+    lua(server, "for _, x in ipairs({22, 26, 30}) do for _, c in ipairs(s.find_entities_filtered{position = {x + 0.5, 4.5}, radius = 4.5, name = 'wooden-chest'}) do c.destroy() end end rcon.print('ok')").await?;
     Ok(())
 }
 

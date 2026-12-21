@@ -6,7 +6,7 @@ Nothing is published without the owner's OK.
 
 ## Before the final tests of every release
 
-The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the final test run starts only when the first four are done, because everything they change has to be tested. Steps 3 and 4 are the `documenter` agent's (its only job, owner 2026-12-20): it runs once per release, because its model costs many tokens: one call with everything that changed since the last tag (what was tried and dropped too), and corrections in that same session, never a new one. It edits documents only; what it writes is read before the final tests.
+The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the final test run starts only when the first four are done, because everything they change has to be tested. Steps 3 and 4 are the `documenter` agent's (its only job, owner 2026-12-20): it runs once per release, because its model costs many tokens: one call with everything that changed since the last tag (what was tried and dropped too), and corrections in that same session, never a new one. It edits documents only; what it writes is read before the final tests. Where it finds code that disagrees with the docs and can't settle it, each finding goes to a `fixer` (owner 2026-12-20), in lanes that don't share files, before the final tests.
 
 1. **Clean up what changed since the last tag** (`git diff v<last>..HEAD`): duplicated logic merged into its one owner, dead code and leftovers of tries removed, files split that passed about 800 lines, each helper in the module the codemap gives it, no item, planet or mod name lists, the cost per tick of new code measured.
 2. **Audit it** with someone who didn't write it (bugs, multiplayer determinism, old saves, permissions); what it finds is fixed and looked at again. Anything that comes in after the audit gets the same two steps, however small.
@@ -17,9 +17,9 @@ The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the fi
 
 ## Publishing (CI)
 
-The release is made from `main`: `development` is merged into it once the owner has tried the build and said OK.
+The release is made from `main`: `development` is merged into it once the owner has tried the build and said OK, through a pull request the owner merges (GitHub rulesets, 2026-12-21: `main` takes changes by pull request only and can't be deleted or force-pushed; `development` can't be deleted or force-pushed; `v*` tags only by the owner).
 
-1. Bump `mod/info.json`, the only source of the version, and run `rust/tools/sync-version.sh`. Changelog entry, `check`, commit, `git push origin main`.
+1. Bump `mod/info.json`, the only source of the version, and run `rust/tools/sync-version.sh`. Changelog entry, `check`, commit on `development`, `git push origin development`, then the pull request `development` → `main`, merged by the owner.
 2. `git tag -a vX.Y.Z -m "AI Engineer (Nayfall version) X.Y.Z" && git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` checks, builds the Linux and Windows files and makes a **draft** release with `SHA256SUMS.txt`. CI and the local release use `rust/tools/release-notes.sh` for the download links and the current changelog section.
 4. The job **sign** waits. The owner looks at the commit and the draft, then *Review deployments > release-signing > Approve and deploy*. It signs, publishes, and `portal.yml` uploads the mod to the Factorio portal.

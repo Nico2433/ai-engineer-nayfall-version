@@ -1,5 +1,5 @@
 //! The system prompt's deliberate departures from the frozen fixtures, shared by `prompt.rs` and `parity.rs`.
-//! The fixtures stay as they are on disk: a new sentence is one more entry in `REVISIONS`.
+//! The fixtures stay as they are on disk: a new sentence is one more entry in `REVISIONS`, a changed one in `REWORDINGS`.
 
 /// Deliberate departures from the frozen TS prompt, as (baseline sentence, guidance added right after it).
 const REVISIONS: &[(&str, &str)] = &[
@@ -39,6 +39,18 @@ const REVISIONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Deliberate rewordings of the frozen TS prompt, as (baseline text, its replacement), applied before `REVISIONS`.
+const REWORDINGS: &[(&str, &str)] = &[
+    // No Factorio version in the prompt.
+    ("owner's Factorio 2.0 game", "owner's Factorio game"),
+    ("- Factorio 2.0 unlocks early", "- Factorio unlocks early"),
+    // It can clear nests (it was told it couldn't).
+    (
+        "You can't directly attack a nest; if asked, say so plainly.",
+        "To clear nests call clear: it weighs the fight first and says what is missing when it would lose.",
+    ),
+];
+
 /// Only Nauvis had the obsolete bare-take example.
 pub fn revise_world_notes(text: &str) -> String {
     if text.starts_with("\n\nOn Nauvis:\n") {
@@ -56,6 +68,10 @@ pub fn revise_world_notes(text: &str) -> String {
 pub fn revise(baseline: &str, text: &str) -> Option<String> {
     let rest = text.strip_prefix(baseline)?;
     let mut out = baseline.to_string();
+    for (old, new) in REWORDINGS {
+        assert_eq!(out.matches(old).count(), 1, "reworded: {old}");
+        out = out.replacen(old, new, 1);
+    }
     for (after, added) in REVISIONS {
         assert_eq!(out.matches(after).count(), 1, "anchor: {after}");
         out = out.replacen(after, &format!("{after}{added}"), 1);

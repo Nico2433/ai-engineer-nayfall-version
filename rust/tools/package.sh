@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Builds the release files of the Rust app: for Linux the bundle (folder, tar.gz, manifest), for Windows the ONE program file
+# Builds the app's files: for Linux a local bundle (folder, tar.gz, manifest), for Windows the ONE program file
 # `AI-Engineer-<version>-windows.exe` (the desktop program; `AI-Engineer-<version>-windows.exe cli <args>` is the console, as the
 # AppImage's `cli`). Nothing is published and nothing is signed with a key that isn't yours: signing happens only if you point
-# MINISIGN_KEY at your own secret key.
+# MINISIGN_KEY at your own secret key. A release carries only the Windows exe, the AppImage, the mod zip, SHA256SUMS.txt and the two
+# .minisig (see release.sh); the bundle, manifests and tar.gz here are local build products.
 #
 #   rust/tools/package.sh [--out DIR] [--min-version V] [target ...]
 #
@@ -15,10 +16,10 @@
 #
 # Output in DIR (default rust/dist):
 #   AI-Engineer-<version>-windows.exe (+ .minisig when signed: its trusted comment binds version and `min`, like the AppImage's)
-#   (Linux) release/    what to attach to the GitHub release: manifest-<target>.json (+ .minisig), and each file as
+#   (Linux) release/    local only, not attached to the release: manifest-<target>.json (+ .minisig), each file as
 #                       <name>-<version>-<target><ext>, SHA256SUMS.txt
 #   (Linux) bundle-<target>/    the bundle as an installed folder: console + desktop binaries, README.md, LICENSE, bundle.json
-#   (Linux) ai-engineer-<version>-<target>.tar.gz   the same folder, for people who download by hand
+#   (Linux) ai-engineer-<version>-<target>.tar.gz   the same folder (local build product, not published)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

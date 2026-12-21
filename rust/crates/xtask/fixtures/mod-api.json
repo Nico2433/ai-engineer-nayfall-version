@@ -3,6 +3,7 @@
     "SPEAKER_TICKS": "number",
     "asker_name": "function",
     "asking": "function",
+    "bind_speaker": "function",
     "default_model": "function",
     "find_engineer": "function",
     "find_player": "function",
@@ -172,6 +173,7 @@
     "lines_make": "function",
     "outlet_productive": "function",
     "outlets": "function",
+    "plan_crafts": "function",
     "producing": "function",
     "queue": "function"
   },
@@ -452,6 +454,7 @@
   "base_supply": {
     "CELL": "number",
     "CELLS_PER_TICK": "number",
+    "DRILL_REACH": "number",
     "FLOOR": "table",
     "MAX_AGE": "number",
     "MAX_REACH": "number",
@@ -482,6 +485,12 @@
     "tick": "function",
     "touch": "function",
     "withdraw": "function"
+  },
+  "base_supply_scan": {
+    "<module>": "function"
+  },
+  "base_supply_view": {
+    "<module>": "function"
   },
   "belt_line": {
     "TRIES": "number",
@@ -557,7 +566,6 @@
     "help": "function",
     "keep_busy": "function",
     "not_paired": "function",
-    "note_speaker": "function",
     "player_says": "function",
     "push_message": "function",
     "refresh_tasks": "function",
@@ -807,6 +815,19 @@
     "post_died": "function",
     "tick": "function"
   },
+  "craft_gather": {
+    "plan": "function"
+  },
+  "crafts": {
+    "cancel": "function",
+    "free": "function",
+    "held": "function",
+    "release": "function",
+    "reserve": "function",
+    "resume": "function",
+    "start": "function",
+    "stop": "function"
+  },
   "danger": {
     "assess": "function",
     "assess_route": "function",
@@ -884,6 +905,7 @@
     "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
+    "turrets_to_hold": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -968,6 +990,7 @@
     "kinds_near": "function",
     "layers_for": "function",
     "solve": "function",
+    "stop_shelled": "function",
     "wall_life": "function",
     "wave": "function"
   },
@@ -1024,6 +1047,7 @@
     "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
+    "turrets_to_hold": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1108,6 +1132,7 @@
     "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
+    "turrets_to_hold": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1167,6 +1192,7 @@
     "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
+    "turrets_to_hold": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1216,6 +1242,7 @@
     "near_route": "function",
     "note_aggressor": "function",
     "reach": "function",
+    "sends": "function",
     "spawned": "function"
   },
   "engineer": {
@@ -1245,6 +1272,7 @@
     "respawn_dead": "function",
     "safe_respawn_spot": "function",
     "select_gun": "function",
+    "set_color": "function",
     "shoot_guard": "function",
     "spawn": "function",
     "spawn_at": "function",
@@ -1269,10 +1297,12 @@
     "owned": "function",
     "owner_of": "function",
     "rec": "function",
+    "release_job": "function",
     "require": "function",
     "respawn": "function",
     "respawn_dead": "function",
     "safe_respawn_spot": "function",
+    "set_color": "function",
     "spawn": "function",
     "spawn_at": "function",
     "talk_target": "function"
@@ -1871,6 +1901,8 @@
     "collected": "function",
     "kind_collect": "table",
     "machines_with": "function",
+    "own_ok": "function",
+    "own_sources": "function",
     "stocked": "function"
   },
   "jobs_place_spot": {
@@ -1885,6 +1917,7 @@
     "in_the_way": "function",
     "next_in_the_way": "function",
     "own_drill": "function",
+    "set_furnace": "function",
     "snapped": "function",
     "tile_of": "function"
   },
@@ -2105,6 +2138,7 @@
     "tips": "function"
   },
   "marks": {
+    "CHEST_RADIUS": "number",
     "annotate": "function",
     "chests_at": "function",
     "current": "function",
@@ -2126,8 +2160,10 @@
     "chest": "function",
     "chest_at": "function",
     "chests": "function",
+    "chests_at": "function",
     "count": "function",
     "designate": "function",
+    "designate_at": "function",
     "destroyed": "function",
     "drove": "function",
     "followed": "function",
@@ -2138,6 +2174,7 @@
     "list": "function",
     "migrate": "function",
     "missing": "function",
+    "place_chests": "function",
     "prune": "function",
     "refresh_all": "function",
     "replaced": "function",
@@ -2185,6 +2222,7 @@
     "skip": "function",
     "skip_for": "function",
     "skipped": "function",
+    "skipped_unasked": "function",
     "text": "function",
     "unskip": "function"
   },
@@ -2301,6 +2339,7 @@
     "accessible": "function",
     "assign": "function",
     "cap": "function",
+    "color": "function",
     "command": "function",
     "create": "function",
     "destination": "function",
@@ -2371,6 +2410,7 @@
     "frozen_hint": "function",
     "heat_help": "function",
     "heaters": "function",
+    "in_tower_field": "function",
     "known_seed": "function",
     "nearest_heat": "function",
     "needs": "function",
@@ -2385,6 +2425,17 @@
     "tower_refusal": "function",
     "towers_over": "function",
     "warm": "function"
+  },
+  "smelter": {
+    "CATEGORY": "string",
+    "TYPES": "table",
+    "by_recipe": "function",
+    "fed_with": "function",
+    "is": "function",
+    "placed_with": "function",
+    "ready": "function",
+    "recipe_for": "function",
+    "unset": "function"
   },
   "sorted": {
     "keys": "function"
@@ -2426,6 +2477,15 @@
     "stormy": "function",
     "struck": "function",
     "tick": "function"
+  },
+  "supply": {
+    "available": "function",
+    "find": "function",
+    "withdraw": "function"
+  },
+  "supply_given": {
+    "list": "function",
+    "nearest": "function"
   },
   "tasks": {
     "QUEUEABLE": "table",

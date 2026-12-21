@@ -8,6 +8,7 @@ local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
+local crafts = require("scripts.job.crafts")
 local M = {}
 
 local LOOK = 64          -- attractors looked for around a spot (no attractor reaches farther)
@@ -87,7 +88,7 @@ local function start_crafting_rod(rec)
   local name = craftable_rod(e)
   if not name then return false end
   triggers.update(rec)
-  local n = e.begin_crafting{recipe = name, count = 1, silent = true}
+  local n = crafts.start(rec, name, 1, "care") -- (survival: allowed while automatic crafting is stopped)
   triggers.update(rec)
   if n > 0 then rec.crafting, rec.crafting_quiet = true, true end
   return n > 0

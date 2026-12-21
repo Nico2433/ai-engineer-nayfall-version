@@ -94,6 +94,7 @@ end
 -- chest rule's radius: `M.chests_at`, which jobs_chests sets - it requires this file), an enemy base (nests and worms near), else its own
 -- buildings, ore, or nil for nothing special. Counts are capped. Once per message and ping.
 local COUNT_CAP = 50
+M.CHEST_RADIUS = 4 -- the tiles around a point its chests are counted in (jobs_chests and memory read it)
 -- (A chunk charted, or asked to be charted a moment ago - a headless game with nobody connected never finishes the second: the same ground.)
 local function seen(force, surface, x, y)
   local c = {math.floor(x / 32), math.floor(y / 32)}
@@ -275,14 +276,30 @@ function M.put(rec, args)
   return {tagged = {x = x, y = y}, text = tag.text}
 end
 
--- The pings of the owner's current request for engineer `id`: those made since the message before it (annotate), newest first.
+-- The player index of whoever is ASKING `rec` now (util.asking): the owner's, the guest's, nil when that guest has lapsed. The one filter of
+-- whose pings count, for the current request and for the remembered ones alike.
+local function asker_index(rec)
+  local who, state = util.asking(rec)
+  return state == "owner" and rec.owner or (state == "guest" and who.index) or nil
+end
+
+-- The pings of the asker's current request for engineer `id`: those made since the message before it (annotate), newest first; only the
+-- asker's own and still valid, never a third player's.
 function M.current(id)
+  local rec = storage.engineers[id]
+  local index = rec and asker_index(rec)
+  if not index then return {} end
+  local e = rec.entity
   local since = (storage.request_since or {})[id] or 0
   local out = {}
   for _, p in ipairs((storage.pings or {})[id] or {}) do
-    if p.tick > since then out[#out + 1] = {x = p.x, y = p.y, surface = p.surface, tick = p.tick, by = p.by, index = p.index} end
+    if p.tick > since and p.index == index and still_ok(rec, e, p) then
+      out[#out + 1] = {x = p.x, y = p.y, surface = p.surface, tick = p.tick, by = p.by, index = p.index}
+    end
   end
-  for _, p in ipairs((storage.request_points or {})[id] or {}) do out[#out + 1] = p end
+  for _, p in ipairs((storage.request_points or {})[id] or {}) do
+    if p.index == index then out[#out + 1] = p end
+  end
   table.sort(out, function(a, b) return a.tick > b.tick end)
   return out
 end
@@ -315,8 +332,7 @@ local RECALL = 5 * 60 * 60
 function M.recalled(rec)
   local out = {}
   local e = rec.entity
-  local who, state = util.asking(rec)
-  local index = state == "owner" and rec.owner or (state == "guest" and who.index) or nil
+  local index = asker_index(rec)
   if not index then return out end
   for _, p in ipairs((storage.pings or {})[rec.id] or {}) do
     if p.index == index and game.tick - p.tick <= RECALL and still_ok(rec, e, p) then

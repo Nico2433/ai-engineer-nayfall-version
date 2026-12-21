@@ -305,7 +305,7 @@ jobs:
           fi
           gh release create "$TAG" --draft --verify-tag --title "AI Engineer (Nayfall version) $VERSION" \
             --notes-file notes.md release-files/*
-          echo "Draft $TAG created. Next, on the owner's PC: MINISIGN_KEY=... rust/tools/sign-release.sh $TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Draft $TAG created. Next: approve the release-signing environment (Actions run page). The sign job then signs and publishes it." >> "$GITHUB_STEP_SUMMARY"
 
   # Waits here for the required reviewer (Settings > Environments > release-signing). Only then are the environment's secrets
   # handed to the job. Nothing from the build jobs runs here: it signs what the draft holds, after checking every hash.

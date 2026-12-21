@@ -85,7 +85,7 @@ function P.init(M, shared)
     local n = #recipes
     -- Burner cells (no poles) need no network: as near home as a clear area allows.
     if cells_kit and not cells_kit.pole then
-      local home = s.home or e.position
+      local home = goal.site or s.home or e.position
       local avoid = keep_out(rec, s, h)
       -- Where machines freeze (Obsidiax), the column goes where every part of it stays warm: also searched
       -- around the nearest liquid of each kind (lava shores) and heat source, turned or mirrored to follow them.
@@ -178,9 +178,10 @@ function P.init(M, shared)
           ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
           "clear the rock plants and buildings along that shore, or heat a clear spot near home:" .. site.heat_help(e.surface, home) .. ")") or "")
     end
-    local c = on_bus(rec, s, recipes, product, machines, h)
+    -- (A site the owner named: the column goes there, not on the bus.)
+    local c = not goal.site and on_bus(rec, s, recipes, product, machines, h)
     if c then return c end
-    local home = s.home or e.position
+    local home = goal.site or s.home or e.position
     local poles = network_poles(e, home)
     local wire = wire_reach() - 0.5
     local avoid = keep_out(rec, s, h)
@@ -199,7 +200,7 @@ function P.init(M, shared)
           local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
           local c = try and column(o, recipes, product, machines)
           if c then
-            local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position, cells_kit and not cells_kit.pole)
+            local belt_ok = belt_makeable(e.force, e.surface, goal.site or s.home or e.position, cells_kit and not cells_kit.pole)
             settle(c, false, can_long_kit(e.force, cells_kit), belt_ok, belt_ok)
           end
           if c and clear(e, c.area, avoid) then

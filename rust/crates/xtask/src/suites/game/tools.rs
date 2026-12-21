@@ -204,14 +204,21 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
                 && v["take_from"].as_array().is_some_and(|a| !a.is_empty())),
         "observe lists plates ready to take"
     );
-    refused(
-        c,
+    // (Plates ready in a furnace: craft fetches them itself and crafts, one job.)
+    let chests = inventory_count(c, "iron-chest").await?;
+    let started = c.game.tool("craft", json!({"recipe":"iron-chest"})).await?;
+    check!(
         drill,
-        "craft",
-        json!({"recipe":"iron-chest"}),
-        "ready in machines: take them from",
-    )
-    .await?;
+        started.ok,
+        "craft fetches the plates ready in machines: {}",
+        started.error
+    );
+    done(c, drill, 120_000).await?;
+    check!(
+        drill,
+        inventory_count(c, "iron-chest").await? > chests,
+        "craft made the chest from the furnace's plates"
+    );
     for fuel in ["wood", "solid-fuel"] {
         refused(
             c,
@@ -238,11 +245,41 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     }
     c.lua(r###"for _,e in pairs(game.surfaces[1].find_entities_filtered{name="copper-ore"}) do e.destroy() end"###).await?;
     mining_and_crafting(c).await?;
+    craft_gathers(c).await?;
     orders(c).await?;
     ghosts(c).await?;
     reserved_ghosts(c).await?;
     power_and_steps(c).await?;
     enemies(c).await
+}
+
+/// `craft` with the ingredients in a chest the owner gave (memory, role storage) and none held: one job fetches them and crafts;
+/// nothing else in the inventory changes.
+async fn craft_gathers(c: &Ctx<'_>) -> R<()> {
+    let case = "game/craft-gathers";
+    let snap = r###"local e = storage.engineers[storage.test_rec].entity local t = {} for _, s in ipairs(e.get_main_inventory().get_contents()) do if s.name ~= "iron-plate" and s.name ~= "iron-chest" then t[s.name] = (t[s.name] or 0) + s.count end end rcon.print(helpers.table_to_json({others = t, plates = e.get_item_count("iron-plate"), chests = e.get_item_count("iron-chest")}))"###;
+    let before = parsed(&c.modlua(&format!(r###"local rec for _,r in pairs(storage.engineers) do rec=r end storage.test_rec = rec.id local e = rec.entity local s = e.surface e.remove_item{{name="iron-plate",count=100000}} e.remove_item{{name="iron-chest",count=100000}} local p = s.find_non_colliding_position("wooden-chest", {{e.position.x + 6, e.position.y}}, 8, 1) local chest = s.create_entity{{name="wooden-chest", position=p, force=e.force}} chest.insert{{name="iron-plate", count=8}} storage.test_chest = chest mod("memory").designate(rec, chest, "storage") {snap}"###)).await?)?;
+    c.tool("craft", json!({"recipe":"iron-chest"})).await?;
+    let r = done(c, case, 120_000).await?;
+    let after = parsed(&c.modlua(snap).await?)?;
+    check!(
+        case,
+        r["data"]["result"]["steps_done"] == json!(2),
+        "one job: a take, then the craft: {r}"
+    );
+    check!(
+        case,
+        after["chests"] == json!(1) && after["plates"] == json!(0),
+        "crafted from the fetched plates: {after}"
+    );
+    check_eq!(
+        case,
+        after["others"],
+        before["others"],
+        "the rest of the kit is unchanged"
+    );
+    c.modlua(r###"local chest = storage.test_chest if chest and chest.valid then chest.destroy() end storage.test_chest, storage.test_rec = nil, nil rcon.print(1)"###).await?;
+    Ok(())
 }
 
 async fn mining_and_crafting(c: &Ctx<'_>) -> R<()> {

@@ -1073,7 +1073,7 @@ pub fn runs() -> Vec<Run> {
             "keep-busy: its first trigger researched, then a pack target or an explained block",
             "",
             |g| past_first(g.probe),
-            After::BlockedDedupe,
+            After::CancelStays,
         ),
         keep_busy(
             "fulgora",

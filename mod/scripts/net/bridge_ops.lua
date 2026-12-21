@@ -1,5 +1,6 @@
 -- The app's ops: hello, pair, unpair, roster, poll, say, log, status, tool, world, tools, tips.
 local util = require("scripts.core.util")
+local access = require("scripts.core.access")
 local engineer = require("scripts.crew.engineer")
 local tools = require("scripts.tool.tools")
 local memory = require("scripts.crew.memory")
@@ -77,12 +78,15 @@ ops.poll = function(req)
   storage.options = storage.options or {}
   storage.options[owner] = {cheats = req.cheats == true or nil}
   local after = tonumber(req.after) or 0
-  local items = {}
+  local items, taken = {}, {}
   for _, ev in ipairs(storage.events) do
     if id and ev.engineer == id and ev.id > after then
       items[#items + 1] = {id = ev.id, kind = ev.kind, data = ev.data, tick = ev.tick}
+      taken[#taken + 1] = ev
     end
   end
+  -- The turn that answers this batch is its speaker's (access.bind_speaker).
+  if #taken > 0 and storage.engineers[id] then access.bind_speaker(storage.engineers[id], taken) end
   -- Events start a turn, and a running one keeps saying so: the build order waits for it.
   if id and (req.thinking == true or #items > 0) then ai_turn(id) end
   local rec = engineer.get(id)

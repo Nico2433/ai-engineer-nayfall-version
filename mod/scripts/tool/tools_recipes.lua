@@ -2,6 +2,10 @@
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local triggers = require("scripts.job.triggers")
+local crafts = require("scripts.job.crafts")
+local gather = require("scripts.job.craft_gather")
+local jobs = require("scripts.job.jobs")
+local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 local imports = require("scripts.knowledge.imports")
 local reach = require("scripts.knowledge.reach")
@@ -245,6 +249,18 @@ tools.craft = function(rec, args)
   end
   local wanted = args.count or 1
   local can = e.get_craftable_count(args.recipe)
+  -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
+  local short
+  if can < wanted then
+    local steps
+    steps, short = gather.plan(rec, recipe, wanted)
+    if steps then
+      local started = jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
+      started.recipe, started.asked = args.recipe, wanted
+      started.note = "It lacked materials: fetching them, then crafting, as one job. Wait for its job_done; start nothing else."
+      return started
+    end
+  end
   if can == 0 then
     local import = away()
     if import then util.fail(import) end
@@ -262,10 +278,14 @@ tools.craft = function(rec, args)
         missing[#missing + 1] = i.name .. " (have " .. have .. ", need " .. i.amount .. " each; " .. how .. ")"
       end
     end
+    -- (Raw materials behind a hand-craftable intermediate: named too, with where they could come from.)
+    for _, item in ipairs(short and sorted.keys(short) or {}) do
+      if #missing == 0 then missing[1] = item .. " (short " .. short[item] .. "; " .. how_to_get(rec, item, ctx) .. ")" end
+    end
     util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
   end
   triggers.update(rec)
-  local started = e.begin_crafting{recipe = args.recipe, count = math.min(wanted, can), silent = true}
+  local started = crafts.start(rec, args.recipe, math.min(wanted, can), "request")
   triggers.update(rec)
   rec.crafting, rec.crafting_quiet = true, nil -- the AI's crafting always reports back
   return {crafting = started, recipe = args.recipe, asked = wanted,

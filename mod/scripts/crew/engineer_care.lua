@@ -2,6 +2,7 @@
 local locate = require("scripts.core.where")
 local threat = require("scripts.combat.threat")
 local triggers = require("scripts.job.triggers")
+local crafts = require("scripts.job.crafts")
 local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
 local M = {}
@@ -31,7 +32,7 @@ function M.care(rec)
       if recipe and recipe.enabled and e.get_craftable_count("light-armor") > 0 then
         -- Queued quietly (not rec.crafting): its end doesn't wake the AI.
         triggers.update(rec)
-        e.begin_crafting{recipe = "light-armor", count = 1, silent = true}
+        crafts.start(rec, "light-armor", 1, "care") -- (survival: allowed while automatic crafting is stopped)
         triggers.update(rec)
       end
     end

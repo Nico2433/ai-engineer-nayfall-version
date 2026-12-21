@@ -47,6 +47,8 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 ## App
 
 - **One Rust app: a desktop window and a console that do the same** (owner, 2026-12-02): native (egui), nothing web, with tray, start with the OS and signed updates; Linux and Windows. Its rules are in [design.md](design.md).
+- **Commands** (owner, 2026-12-20): `/ai <command>` in the game chat, `/<command>` in the app's chat, `/ai @name` addresses an engineer (name completed when possible), plain `/ai` the selected one.
+- **Autopilot first, then the agent reuses it** (owner, 2026-12-20): automation is perfected in autopilot; the agent's tools call the same systems and functions (supply, scaling, layouts) instead of their own versions, so one fix serves both.
 - **Any backend, one per engineer** (owner, 2026-11-30 and 2026-12-05): a local server, Claude, any OpenAI-compatible API, or Claude Code, Codex and OpenCode with their own tools off. Reuse compatible history on a switch; otherwise hand over a summary.
 - **Apply saved model changes between turns** (2026-12-20). `Profiles::merge_saved` reads changes from disk before preparing, committing or reloading a profile. This keeps a running session from writing over newer settings.
 - **Its own HTTP client, no provider SDK** (owner, 2026-12-03): the SDKs tried follow redirects, which could send a key to another server.

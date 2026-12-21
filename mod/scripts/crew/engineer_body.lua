@@ -135,6 +135,13 @@ local function new_body(surface, force, near, color)
   return entity
 end
 
+-- The color of the engineer's body, kept in its record (`rec.color`) so every new body (respawn, a new spawn) gets it back; the
+-- body in the world takes it now.
+function M.set_color(rec, color)
+  rec.color = color
+  if rec.entity and rec.entity.valid then rec.entity.color = color end
+end
+
 -- Gives record `rec` that body: a respawn keeps id, name, goals, queue and kit. A job that was running when the old body vanished without dying
 -- (a script took it) is released first: what it had set on the world goes back (M.release_job: jobs.release, set by jobs.lua).
 local function embody(rec, entity)
@@ -150,7 +157,7 @@ end
 -- new record (the creation service of the roster).
 function M.spawn_at(owner, surface, force, near, color, name, want_id)
   local rec = M.first_of(owner)
-  if rec then return embody(rec, new_body(surface, force, near, color)) end
+  if rec then return embody(rec, new_body(surface, force, near, rec.color or color)) end
   return M.create(owner, surface, force, near, color, name, want_id)
 end
 
@@ -234,7 +241,7 @@ function M.respawn(player, rec)
   end
   local spawn = player.force.get_spawn_position(surface)
   local at, why = M.safe_respawn_spot(surface, player.force, spawn)
-  local out = embody(rec, new_body(surface, player.force, at, player.color))
+  local out = embody(rec, new_body(surface, player.force, at, rec.color or player.color))
   rec.respawn_note = why and ("Came back " .. why .. " at " .. serpent.line(util.pos(rec.entity.position)) ..
     ", not at the starting area: enemies are near it.") or nil
   return out

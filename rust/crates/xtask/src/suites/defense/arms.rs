@@ -137,7 +137,7 @@ pub(super) async fn armchests(server: &Server) -> R<()> {
         .await?;
     // The owner pings the spot (one request): all three chests there count.
     server
-        .mod_lua("storage.pings=storage.pings or {} storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}} rcon.print(1)")
+        .mod_lua("storage.pings=storage.pings or {} storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',force='player',index=storage.engineers[0].owner}} rcon.print(1)")
         .await?;
     let started = tool(&feed, "defense", json!({"action": "arm"})).await?;
     println!("armchests: {started}");
@@ -186,7 +186,7 @@ pub(super) async fn armchests(server: &Server) -> R<()> {
         .lua("local s=game.surfaces[1] local t=s.create_entity{name='artillery-turret',position={14,14},force='player'} for _,c in ipairs(s.find_entities_filtered{name='steel-chest',position={7,7},radius=4}) do c.insert{name='artillery-shell',count=20} break end rcon.print(t and 1 or 0)")
         .await?;
     server
-        .mod_lua("storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}} rcon.print(1)")
+        .mod_lua("storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',force='player',index=storage.engineers[0].owner}} rcon.print(1)")
         .await?;
     let done = feed.count("job_done");
     let fire = tool(
@@ -223,7 +223,7 @@ pub(super) async fn armchests(server: &Server) -> R<()> {
               s.create_entity{name='tank',position={-8,-8},force='player'} for _,c in ipairs(s.find_entities_filtered{name='steel-chest',position={7,7},radius=4}) do c.insert{name='coal',count=50} c.insert{name='cannon-shell',count=20} break end rcon.print(1)")
         .await?;
     server
-        .mod_lua("storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}} rcon.print(1)")
+        .mod_lua("storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',force='player',index=storage.engineers[0].owner}} rcon.print(1)")
         .await?;
     let done = feed.count("job_done");
     let failed = feed.count("job_failed");

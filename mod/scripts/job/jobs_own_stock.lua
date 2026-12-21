@@ -260,6 +260,7 @@ local kind_collect = {
 P.base_ready = base_ready
 P.collected = collected
 P.machines_with = machines_with
+P.own_ok, P.own_sources = own_ok, own_sources -- (production/supply.lua's tier 1)
 P.stocked = stocked
 P.kind_collect = kind_collect
 

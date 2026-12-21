@@ -20,6 +20,7 @@ pub enum After {
     PeatDrillAndScienceRate,
     BlockedDedupe,
     OwnerGoal,
+    CancelStays,
     IdleDecision,
 }
 
@@ -40,6 +41,7 @@ pub async fn check(
         After::PeatDrillAndScienceRate => peat_drill_and_science_rate(world).await,
         After::BlockedDedupe => blocked_dedupe(world, log).await,
         After::OwnerGoal => owner_goal(world).await,
+        After::CancelStays => cancel_stays(world, log).await,
         After::IdleDecision => idle_decision(world, log).await,
     }
 }
@@ -502,6 +504,48 @@ async fn owner_goal(world: &World<'_>) -> R<String> {
     );
     Ok(format!(
         "the owner's stone-brick goal {id} took over (\"{seen}\"), then cancelled"
+    ))
+}
+
+/// A keep-busy goal the model cancels (the goal tool) isn't planned again for that item: carry_out gives it up as CANCELLED.
+async fn cancel_stays(world: &World<'_>, log: &[String]) -> R<String> {
+    const CASE: &str = "planet-goals/cancel-stays";
+    let added = world
+        .lua(
+            &(modlua("M.G = mod('goals')")
+                + concat!(
+                    r#"local ok, g = pcall(M.G.add, storage.engineers[0], "iron-plate", 5, "AUTONOMOUS") "#,
+                    r#"rcon.print(ok and type(g) == "table" and g.id or "")"#,
+                )),
+        )
+        .await?;
+    check!(
+        CASE,
+        !added.is_empty(),
+        "a keep-busy goal for iron-plate was added"
+    );
+    world
+        .game
+        .tool("goal", json!({"action": "cancel", "id": added}))
+        .await?;
+    let code = world
+        .lua(
+            &(modlua("M.A = mod('autopilot')")
+                + concat!(
+                    r#"local _, _, _, code = M.A.carry_out(storage.engineers[0], nil, {kind = "automate", key = "automate:iron-plate", pack = "iron-plate", text = "t"}) "#,
+                    r#"rcon.print(code or "none")"#,
+                )),
+        )
+        .await?;
+    check_eq!(
+        CASE,
+        code.as_str(),
+        "CANCELLED",
+        "the cancelled goal isn't added again"
+    );
+    Ok(format!(
+        "cancelled goal {added} stays cancelled; {}",
+        blocked_dedupe(world, log).await?
     ))
 }
 

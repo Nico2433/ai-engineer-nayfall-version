@@ -194,12 +194,25 @@ local function maintenance(rec, w, refuel_only)
       -- back), the mine job failed at once, again after each pause, and the refuelling went first every time: the goals starved for good.
       local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
         or M.outlet_productive(rec, fuel_item)
-      local action = reachable and (fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE)) or nil)
-        or M.feeder_fuel(rec, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
-        or M.from_chests(rec, w, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
-        or (reachable and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
+      -- What the engineer's buildings and the chests it was given hold (supply tiers 1-2: a drill's chest, one inside a saved place) is taken
+      -- before anything is mined or fetched; of coal, a trip only for 10 or more (get_coal's own threshold at the mine's chests).
+      local want = math.min(math.max(need, COAL_RESERVE), 50)
+      local action = M.from_chests(rec, w, fuel_item, want, fuel_item == "coal" and math.min(want, 10) or 1)
+      -- Then the force's production (tier 3, its map setting on), the errand get_items uses: before get_coal's and the mine's hand-mining.
+      -- While the base is still being looked through (`looking`), nothing is mined or said: it decides again once the view is made.
+      local looking
+      if not action and M.base.on() then
+        local why
+        action, why = M.from_base(rec, {{fuel_item, e.get_item_count(fuel_item) + want}}, {})
+        looking = not action and why
+      end
+      if not action and not looking then
+        action = reachable and (fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE)) or nil)
+          or M.feeder_fuel(rec, fuel_item, want)
+          or (reachable and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
+      end
       if action then return action end
-      if not reachable and not state(rec).no_fuel_said then
+      if not looking and not reachable and not state(rec).no_fuel_said then
         state(rec).no_fuel_said = true
         tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
       end

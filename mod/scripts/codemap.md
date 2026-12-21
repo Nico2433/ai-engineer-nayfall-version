@@ -68,6 +68,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining |
 | `job/kind_craft.lua` | Hand-crafting |
+| `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, as one steps job, reserved for the request |
+| `job/crafts.lua` | The hand-crafting queue's one owner: the only caller of begin/cancel_crafting; `stop crafting` holds the automatic kinds until a request or the autopilot resumes |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
@@ -169,7 +171,11 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/outpost_site.lua` | Scanning the patch and ranking places |
 | `production/outpost_run.lua` | Keeping it running |
 | `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
-| `production/base_supply.lua` | Taking from the force's production, when the map setting allows it |
+| `production/base_supply.lua` | Taking from the force's production, when the map setting allows it: source kinds, reservations, withdrawal |
+| `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
+| `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
+| `production/supply.lua` | Where to get an item near the engineer, by tier (1 own, 2 given, 3 the force's production): `find`, `available`, `withdraw`; fuel upkeep uses tiers 1-2 |
+| `production/supply_given.lua` | Tier 2: the owner's chests (`allowed_chests`) and the chests inside remembered places, listed per engineer (`rec.given_view`) |
 | `production/site.lua` | Ground that looks free but isn't: planting areas, places that freeze |
 
 ## auto: what it does by itself

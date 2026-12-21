@@ -2,6 +2,7 @@
 
 local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
+local supply = require("scripts.production.supply")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
@@ -193,22 +194,20 @@ function P.recurring_outlet(rec, w, item, count)
   return nil
 end
 
--- What the engineer's own chests hold of `item` (a fuel drill's chest, a drill's output), taken before mining it by hand: a trip for what they hold,
--- up to `count`. Nil when they hold none.
-function P.from_chests(rec, w, item, count)
-  local todo, got = {}, 0
-  for _, chest in ipairs(w.chests or {}) do
-    -- (Never a line's, outpost's or seed loop's fuel chest: that is for its own arms.)
-    -- (Counted first: fuel_chest walks every goal, so only chests holding the item ask it.)
-    local n = chest.valid and chest.get_item_count(item) or 0
-    if n > 0 and goals.fuel_chest(chest) then n = 0 end
-    if n > 0 and got < count then
-      n = math.min(n, count - got)
-      todo[#todo + 1] = take(chest, item, n)
-      got = got + n
-    end
+-- What the engineer's own buildings and the chests it was given hold of `item` (a fuel drill's chest, a drill's output, a chest inside
+-- a place it remembers), taken before mining it by hand: a trip for what they hold, up to `count`, the nearest first (production/supply.lua
+-- tiers 1 and 2; the force's production, tier 3, is an errand, not a take). Nil when they hold none, or fewer than `least` (default 1).
+function P.from_chests(rec, w, item, count, least)
+  local todo, got, used = {}, 0, {}
+  while got < count and #todo < 20 do
+    local src = supply.find(rec, item, "normal", count - got, {exclude = used, max_tier = 2})
+    if type(src) ~= "table" then break end
+    used[src.unit] = true
+    local n = math.min(src.avail, count - got)
+    todo[#todo + 1] = take(src.entity, item, n)
+    got = got + n
   end
-  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the chests") end
+  if got > 0 and got >= (least or 1) then return route(rec, todo, "collecting " .. item .. " from the chests") end
 end
 
 -- A mine job for `count` of `item`, searching around the same center minable_near checked.

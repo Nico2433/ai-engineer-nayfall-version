@@ -7,6 +7,7 @@ local hostility = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
+local crafts = require("scripts.job.crafts")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local pollution = require("scripts.auto.pollution")
@@ -211,6 +212,7 @@ tools.observe = function(rec, args)
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
       job = jobs.describe(rec),
       crafting_queue = e.crafting_queue_size > 0 and e.crafting_queue_size or nil,
+      automatic_crafting = crafts.held(rec) and "stopped (a new request or the autopilot turned on resumes it)" or nil,
       build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},
     radius = radius,
   }
@@ -457,11 +459,14 @@ tools.memory = function(rec, args)
   if action == "chest" then
     local at = spot()
     if not at then util.fail("chest needs x, y: the chest that was pointed at") end
-    local chest = memory.chest_at(rec, at)
-    local c = memory.designate(rec, chest, args.role, {name = args.name, instead = args.instead == true, by = by})
-    memory.told(rec, by, "gave me the " .. chest.name .. " at " .. serpent.line(util.pos(chest.position)) .. " as my " .. c.role .. " chest")
+    -- (Every chest the point covers, as the ping's "N of your chests" counts them: a ping is never exactly on one.)
+    local done = memory.designate_at(rec, at, args.role, {name = args.name, instead = args.instead == true, by = by})
+    local chest, c = done[1].entity, done[1].entry
+    local what = #done > 1 and (#done .. " chests round " .. serpent.line(util.pos(at))) or ("the " .. chest.name .. " at " .. serpent.line(util.pos(chest.position)))
+    memory.told(rec, by, "gave me " .. what .. " as my " .. c.role .. " chest" .. (#done > 1 and "s" or ""))
     local same = memory.count(rec, c.role)
     local out = {remembered = c.role .. " chest", id = c.id, name = c.name, chest = chest.name, position = util.pos(chest.position),
+      chests = #done > 1 and #done or nil, named = #done > 1 and c.name and "the name is the nearest chest's" or nil,
       contents = util.contents(chest.get_inventory(defines.inventory.chest)),
       same_role = same > 1 and (same .. " " .. c.role .. " chests now: all are used") or nil}
     if c.role == "storage" then

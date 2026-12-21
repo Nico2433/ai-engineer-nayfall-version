@@ -169,8 +169,10 @@ function M.next(cache, key, rev, tick, read)
   end
   -- (What was given up on is tried again once research, goals or the place changed; what this world can't
   -- do (sticky) only once research did.)
+  -- (A skip also ends when the choice expired: a blocked placement or the like is tried again every REFRESH_TICKS, so
+  -- one intent stuck for a while never leaves the engineer with nothing but a request to the owner.)
   if cache.key ~= key then cache.skip = nil
-  elseif cache.rev ~= rev and cache.skip then
+  elseif (cache.rev ~= rev or tick >= (cache.till or 0)) and cache.skip then
     local keep = {}
     for k, v in pairs(cache.skip) do
       if v.sticky and v.world == world_part(rev) then keep[k] = v end
@@ -415,6 +417,18 @@ function M.skipped(id, n)
   for k, v in pairs(cache and cache.skip or {}) do out[#out + 1] = k .. ": " .. tostring(v.why) end
   table.sort(out)
   while #out > (n or 3) do table.remove(out) end
+  return out
+end
+
+-- The sorted keys given up on here that weren't asked of the owner (`requests`: the record's): work that is tried
+-- again by itself, not something to wait for the owner on.
+function M.skipped_unasked(id, requests)
+  local cache = storage.milestones and storage.milestones[id]
+  local out = {}
+  for k in pairs(cache and cache.skip or {}) do
+    if not (requests or {})[k] then out[#out + 1] = k end
+  end
+  table.sort(out)
   return out
 end
 
