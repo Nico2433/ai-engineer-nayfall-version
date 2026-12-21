@@ -1,6 +1,7 @@
 -- Job part, job kind craft (hand-crafting).
 local util = require("scripts.core.util")
 local triggers = require("scripts.job.triggers")
+local crafts = require("scripts.job.crafts")
 
 local P = {}
 
@@ -14,7 +15,7 @@ local kind_craft = {
       util.fail("Can't hand-craft " .. args.count .. " " .. args.recipe .. " from what's in the inventory")
     end
     triggers.update(rec)
-    e.begin_crafting{recipe = args.recipe, count = count, silent = true}
+    crafts.start(rec, args.recipe, count, "request")
     triggers.update(rec)
     return {item = args.recipe, count = count, describe = "crafting " .. count .. " " .. args.recipe}
   end,

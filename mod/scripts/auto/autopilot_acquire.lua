@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
+local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local stash = require("scripts.auto.stash")
@@ -55,7 +56,7 @@ end
 local function craft(rec, recipe, count)
   if count <= 0 then return end
   triggers.update(rec)
-  rec.entity.begin_crafting{recipe = recipe, count = count, silent = true}
+  crafts_queue.start(rec, recipe, count, "autopilot")
   triggers.update(rec)
 end
 

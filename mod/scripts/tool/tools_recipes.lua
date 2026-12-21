@@ -2,6 +2,7 @@
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local triggers = require("scripts.job.triggers")
+local crafts = require("scripts.job.crafts")
 local plan = require("scripts.knowledge.plan")
 local imports = require("scripts.knowledge.imports")
 local reach = require("scripts.knowledge.reach")
@@ -265,7 +266,7 @@ tools.craft = function(rec, args)
     util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
   end
   triggers.update(rec)
-  local started = e.begin_crafting{recipe = args.recipe, count = math.min(wanted, can), silent = true}
+  local started = crafts.start(rec, args.recipe, math.min(wanted, can), "request")
   triggers.update(rec)
   rec.crafting, rec.crafting_quiet = true, nil -- the AI's crafting always reports back
   return {crafting = started, recipe = args.recipe, asked = wanted,

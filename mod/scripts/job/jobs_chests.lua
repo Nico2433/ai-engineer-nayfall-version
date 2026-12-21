@@ -169,7 +169,7 @@ local kind_order_supply = {
 -- build, storage, ammo); and every container of the force within PING_CHEST_RADIUS of a spot the owner pinged in the current request
 -- (marks.current) or, for the arming and combat callers (`recall`) when the request has none, the asker's own pings of the last five minutes (marks.recalled), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
 -- base's production otherwise. `item`: only those holding it; `exclude`: a unit number left out. Nearest first.
-local PING_CHEST_RADIUS = 4
+local PING_CHEST_RADIUS = marks.CHEST_RADIUS
 
 -- A ping or a kit chest names the whole group of chests there: the containers touching one another (flood fill from each one within
 -- PING_CHEST_RADIUS of the spot), at most GROUP_MAX of them and GROUP_REACH tiles from where it starts.

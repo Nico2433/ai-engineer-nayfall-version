@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
+local crafts = require("scripts.job.crafts")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
 local common = require("scripts.tool.tools_common")
@@ -26,14 +27,8 @@ tools.stop = function(rec, args)
   end
   local cancelled = 0
   if args.crafting then
-    local e = rec.entity
     triggers.update(rec)
-    while e.crafting_queue_size > 0 do
-      local before = e.crafting_queue_size
-      e.cancel_crafting{index = 1, count = e.crafting_queue[1].count}
-      cancelled = cancelled + 1
-      if e.crafting_queue_size >= before then break end
-    end
+    cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
     triggers.reset(rec)
     rec.crafting = false
   end

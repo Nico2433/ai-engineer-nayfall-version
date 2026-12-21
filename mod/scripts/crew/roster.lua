@@ -7,6 +7,7 @@ local names = require("scripts.core.names")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local ship = require("scripts.crew.ship")
+local crafts = require("scripts.job.crafts")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
@@ -184,11 +185,7 @@ local function hand_back(rec, forced)
   local e = rec.entity
   local carried, spilled, stuck = 0, 0, 0
   -- Queued crafts: cancelling them gives the ingredients back to its inventory (native); one that can't be cancelled is stuck.
-  for _ = 1, 500 do
-    if e.crafting_queue_size == 0 then break end
-    local item = e.crafting_queue[e.crafting_queue_size]
-    e.cancel_crafting{index = item.index, count = item.count}
-  end
+  crafts.cancel(rec, "all")
   if e.crafting_queue_size > 0 then return nil, e.crafting_queue_size end
   local dest = forced or M.destination(rec)
   for _, kind in ipairs({defines.inventory.character_main, defines.inventory.character_guns, defines.inventory.character_ammo,

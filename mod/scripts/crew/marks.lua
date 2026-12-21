@@ -94,6 +94,7 @@ end
 -- chest rule's radius: `M.chests_at`, which jobs_chests sets - it requires this file), an enemy base (nests and worms near), else its own
 -- buildings, ore, or nil for nothing special. Counts are capped. Once per message and ping.
 local COUNT_CAP = 50
+M.CHEST_RADIUS = 4 -- the tiles around a point its chests are counted in (jobs_chests and memory read it)
 -- (A chunk charted, or asked to be charted a moment ago - a headless game with nobody connected never finishes the second: the same ground.)
 local function seen(force, surface, x, y)
   local c = {math.floor(x / 32), math.floor(y / 32)}

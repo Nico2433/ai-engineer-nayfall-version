@@ -530,13 +530,14 @@ local function place_index(m, name)
   end
 end
 
-function M.set_place(rec, name, position, surface, by)
+function M.set_place(rec, name, position, surface, by, radius)
   name = clip(name, MAX_NAME)
   if name == "" then util.fail("place needs a name") end
   local m = store(rec)
   local i = place_index(m, name)
   if not i and #m.places >= MAX.places then util.fail("You already remember " .. #m.places .. " places: forget one first") end
-  local p = {id = i and m.places[i].id or new_id(m), name = name, x = position.x, y = position.y, surface = surface, by = by}
+  local p = {id = i and m.places[i].id or new_id(m), name = name, x = position.x, y = position.y, surface = surface, by = by,
+    radius = radius or (i and m.places[i].radius) or marks.CHEST_RADIUS}
   -- What it stands for: the goal working nearest, else the ore there.
   local near
   for _, goal in ipairs(goals.list(rec.id)) do
@@ -776,6 +777,28 @@ function M.chest_at(rec, position)
   end
   if not best then util.fail("No chest of yours at " .. at(position) .. " on " .. e.surface.name) end
   return best
+end
+
+-- The chests a ping/point covers, nearest first: the ones marks says "N of your chests" for; else the one exactly there (a starter chest); else a refusal.
+function M.chests_at(rec, position)
+  local list = marks.chests_at and marks.chests_at(rec.entity.surface, rec.entity.force, position) or {}
+  return #list > 0 and list or {M.chest_at(rec, position)}
+end
+
+-- Gives every chest the point covers the role. A name goes to the nearest only (names are unique); `instead` clears the old ones once.
+function M.designate_at(rec, position, role, opts)
+  local out = {}
+  for i, chest in ipairs(M.chests_at(rec, position)) do
+    local o = {name = i == 1 and opts.name or nil, instead = i == 1 and opts.instead, by = opts.by}
+    out[i] = {entity = chest, entry = M.designate(rec, chest, role, o)}
+  end
+  return out
+end
+
+-- The chests inside a saved place (its radius; places saved before it had one use the default), nearest first.
+function M.place_chests(rec, p)
+  local s = game.surfaces[p.surface]
+  return s and s.find_entities_filtered{position = {x = p.x, y = p.y}, radius = p.radius or marks.CHEST_RADIUS, force = rec.entity.force, type = CHEST_TYPES} or {}
 end
 
 return M

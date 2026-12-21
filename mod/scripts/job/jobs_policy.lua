@@ -5,6 +5,7 @@ local state = shared.state
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local triggers = require("scripts.job.triggers")
+local crafts = require("scripts.job.crafts")
 local sources = require("scripts.knowledge.sources")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -136,7 +137,7 @@ end
 -- Hand-craft one of a building, as a player's build would.
 local function craft_one(rec, name)
   triggers.update(rec)
-  rec.entity.begin_crafting{recipe = name, count = 1, silent = true}
+  crafts.start(rec, name, 1, "request") -- (a job's own build: never refused, even by the build order)
   triggers.update(rec)
   -- The build order's own crafting ends quietly (no crafting_done to wake the AI), unless the AI's is queued too.
   if not rec.crafting then rec.crafting_quiet = by_build_order(rec) or nil end

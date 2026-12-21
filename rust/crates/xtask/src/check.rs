@@ -59,6 +59,20 @@ fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBu
     }
 }
 
+/// Whether a Lua line (outside job/crafts.lua, outside a `--` comment) calls the hand-crafting queue directly.
+fn crafting_outside_owner(shown: &str, line: &str) -> bool {
+    if shown == "mod/scripts/job/crafts.lua" {
+        return false;
+    }
+    let code = line.split("--").next().unwrap_or("");
+    [
+        concat!("begin", "_crafting"),
+        concat!("cancel", "_crafting"),
+    ]
+    .iter()
+    .any(|n| code.contains(n))
+}
+
 /// Rules the mod's layout and the harness rely on (no Factorio): no hand-written module lookups in the harness, unique file
 /// basenames under mod/scripts (the harness finds a module by its basename), none named like a folder there, one `require` form, and
 /// no merge markers in any tracked file.
@@ -219,6 +233,21 @@ pub fn mod_rules() -> R<()> {
             }
         }
     }
+    // (f) the hand-crafting queue has one owner: job/crafts.lua.
+    let mut mod_lua = vec![];
+    files_under(&repo.join("mod"), "lua", &mut mod_lua);
+    for f in mod_lua {
+        let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        for (i, line) in text.lines().enumerate() {
+            if crafting_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: begin/cancel_crafting only in job/crafts.lua (use crafts.start / crafts.cancel)",
+                    i + 1
+                ));
+            }
+        }
+    }
     // (e) no conflict markers of a half-done merge, in any tracked text file.
     let tracked = std::process::Command::new("git")
         .args(["grep", "-nIE", "^(<{7}|>{7}) "])
@@ -273,4 +302,28 @@ pub fn all() -> R<()> {
     )?;
     println!("check: all steps passed");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::crafting_outside_owner;
+
+    #[test]
+    fn hand_crafting_calls_belong_to_crafts_lua() {
+        let call = concat!("e.begin", "_crafting{recipe = r}");
+        assert!(crafting_outside_owner(
+            "mod/scripts/job/kind_craft.lua",
+            call
+        ));
+        assert!(crafting_outside_owner(
+            "mod/scripts/crew/roster.lua",
+            concat!("e.cancel", "_crafting{index = 1}")
+        ));
+        assert!(!crafting_outside_owner("mod/scripts/job/crafts.lua", call));
+        let comment = concat!("-- queued with begin", "_crafting");
+        assert!(!crafting_outside_owner(
+            "mod/scripts/job/kind_craft.lua",
+            comment
+        ));
+    }
 }

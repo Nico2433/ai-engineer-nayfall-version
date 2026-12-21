@@ -8,6 +8,7 @@
 local util = require("scripts.core.util")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
+local crafts = require("scripts.job.crafts")
 local danger = require("scripts.combat.danger")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade -- (the jobs facade: `allowed_chests` is read from it at call time)
@@ -34,10 +35,9 @@ end
 
 -- What the pack, ammo slots and trash hold, by item: {item, count}; a craft in the queue is cancelled first (its ingredients come back). (A character with no
 -- player has no cursor.)
-local function load_of(e, settle)
-  if settle then
-    for i = e.crafting_queue_size, 1, -1 do e.cancel_crafting{index = i, count = e.crafting_queue[i].count} end
-  end
+local function load_of(rec, settle)
+  local e = rec.entity
+  if settle then crafts.cancel(rec, "all") end
   local by, order = {}, {}
   for _, inv in ipairs(util.inventories(e)) do
     for _, st in ipairs(inv.get_contents()) do
@@ -58,7 +58,7 @@ end
 
 -- The placements for everything it carries, or nil and what stays over.
 local function plan_pack(rec, settle)
-  local items = load_of(rec.entity, settle)
+  local items = load_of(rec, settle)
   if #items == 0 then return {}, {} end
   return memory.store_plan(rec, chest_tiers(rec), items)
 end
@@ -222,7 +222,7 @@ local kind_travel = {
           job.tries = (job.tries or 0) + 1
           local plan, left = plan_pack(rec, true)
           if job.tries > 4 or #left > 0 then
-            util.fail("I can't leave everything I carry: " .. describe_left(#left > 0 and left or load_of(e)) .. ". I don't drop things on the ground, so I'm not boarding")
+            util.fail("I can't leave everything I carry: " .. describe_left(#left > 0 and left or load_of(rec)) .. ". I don't drop things on the ground, so I'm not boarding")
           end
           job.plan = plan
           return nil

@@ -6,6 +6,7 @@ local engineer = require("scripts.crew.engineer")
 local world = require("scripts.knowledge.world")
 local tasks = require("scripts.job.tasks")
 local jobs = require("scripts.job.jobs")
+local crafts = require("scripts.job.crafts")
 local gui = require("scripts.ui.gui")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -22,6 +23,8 @@ local MAX_MESSAGE = 2000
 -- Queues a message event of engineer `id` and marks it with its speaker's player index (0: the owner), kept on the queued event and not sent
 -- to the app: the poll that hands it over binds the requester (access.bind_speaker).
 local function emit_message(id, data, speaker)
+  local rec = storage.engineers[id]
+  if rec then crafts.resume(rec) end -- (a new request: automatic crafting stopped by `stop crafting` may go on)
   util.emit(id, "message", data)
   storage.events[#storage.events].speaker = speaker and speaker.index or 0
 end
@@ -291,7 +294,10 @@ local function set_busy(id, on)
   storage.keep_busy = storage.keep_busy or {}
   storage.keep_busy[id] = on or nil
   local rec = engineer.get(id)
-  if rec then autopilot.reset(rec, on) end
+  if rec then
+    if on then crafts.resume(rec) end
+    autopilot.reset(rec, on)
+  end
 end
 
 -- Autopilot of engineer `id` on or off, its owner's window following.
