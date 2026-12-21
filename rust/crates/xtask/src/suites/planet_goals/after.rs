@@ -519,7 +519,11 @@ async fn cancel_stays(world: &World<'_>, log: &[String]) -> R<String> {
                 )),
         )
         .await?;
-    check!(CASE, !added.is_empty(), "a keep-busy goal for iron-plate was added");
+    check!(
+        CASE,
+        !added.is_empty(),
+        "a keep-busy goal for iron-plate was added"
+    );
     world
         .game
         .tool("goal", json!({"action": "cancel", "id": added}))
@@ -533,7 +537,12 @@ async fn cancel_stays(world: &World<'_>, log: &[String]) -> R<String> {
                 )),
         )
         .await?;
-    check_eq!(CASE, code.as_str(), "CANCELLED", "the cancelled goal isn't added again");
+    check_eq!(
+        CASE,
+        code.as_str(),
+        "CANCELLED",
+        "the cancelled goal isn't added again"
+    );
     Ok(format!(
         "cancelled goal {added} stays cancelled; {}",
         blocked_dedupe(world, log).await?

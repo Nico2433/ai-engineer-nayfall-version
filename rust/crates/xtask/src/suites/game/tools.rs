@@ -204,14 +204,21 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
                 && v["take_from"].as_array().is_some_and(|a| !a.is_empty())),
         "observe lists plates ready to take"
     );
-    refused(
-        c,
+    // (Plates ready in a furnace: craft fetches them itself and crafts, one job.)
+    let chests = inventory_count(c, "iron-chest").await?;
+    let started = c.game.tool("craft", json!({"recipe":"iron-chest"})).await?;
+    check!(
         drill,
-        "craft",
-        json!({"recipe":"iron-chest"}),
-        "ready in machines: take them from",
-    )
-    .await?;
+        started.ok,
+        "craft fetches the plates ready in machines: {}",
+        started.error
+    );
+    done(c, drill, 120_000).await?;
+    check!(
+        drill,
+        inventory_count(c, "iron-chest").await? > chests,
+        "craft made the chest from the furnace's plates"
+    );
     for fuel in ["wood", "solid-fuel"] {
         refused(
             c,
@@ -260,8 +267,17 @@ async fn craft_gathers(c: &Ctx<'_>) -> R<()> {
         r["data"]["result"]["steps_done"] == json!(2),
         "one job: a take, then the craft: {r}"
     );
-    check!(case, after["chests"] == json!(1) && after["plates"] == json!(0), "crafted from the fetched plates: {after}");
-    check_eq!(case, after["others"], before["others"], "the rest of the kit is unchanged");
+    check!(
+        case,
+        after["chests"] == json!(1) && after["plates"] == json!(0),
+        "crafted from the fetched plates: {after}"
+    );
+    check_eq!(
+        case,
+        after["others"],
+        before["others"],
+        "the rest of the kit is unchanged"
+    );
     c.modlua(r###"local chest = storage.test_chest if chest and chest.valid then chest.destroy() end storage.test_chest, storage.test_rec = nil, nil rcon.print(1)"###).await?;
     Ok(())
 }
