@@ -173,6 +173,7 @@
     "lines_make": "function",
     "outlet_productive": "function",
     "outlets": "function",
+    "plan_crafts": "function",
     "producing": "function",
     "queue": "function"
   },
@@ -453,6 +454,7 @@
   "base_supply": {
     "CELL": "number",
     "CELLS_PER_TICK": "number",
+    "DRILL_REACH": "number",
     "FLOOR": "table",
     "MAX_AGE": "number",
     "MAX_REACH": "number",
@@ -483,6 +485,12 @@
     "tick": "function",
     "touch": "function",
     "withdraw": "function"
+  },
+  "base_supply_scan": {
+    "<module>": "function"
+  },
+  "base_supply_view": {
+    "<module>": "function"
   },
   "belt_line": {
     "TRIES": "number",
@@ -806,6 +814,19 @@
     "died": "function",
     "post_died": "function",
     "tick": "function"
+  },
+  "craft_gather": {
+    "plan": "function"
+  },
+  "crafts": {
+    "cancel": "function",
+    "free": "function",
+    "held": "function",
+    "release": "function",
+    "reserve": "function",
+    "resume": "function",
+    "start": "function",
+    "stop": "function"
   },
   "danger": {
     "assess": "function",
@@ -1251,6 +1272,7 @@
     "respawn_dead": "function",
     "safe_respawn_spot": "function",
     "select_gun": "function",
+    "set_color": "function",
     "shoot_guard": "function",
     "spawn": "function",
     "spawn_at": "function",
@@ -1280,6 +1302,7 @@
     "respawn": "function",
     "respawn_dead": "function",
     "safe_respawn_spot": "function",
+    "set_color": "function",
     "spawn": "function",
     "spawn_at": "function",
     "talk_target": "function"
@@ -1878,6 +1901,8 @@
     "collected": "function",
     "kind_collect": "table",
     "machines_with": "function",
+    "own_ok": "function",
+    "own_sources": "function",
     "stocked": "function"
   },
   "jobs_place_spot": {
@@ -2113,6 +2138,7 @@
     "tips": "function"
   },
   "marks": {
+    "CHEST_RADIUS": "number",
     "annotate": "function",
     "chests_at": "function",
     "current": "function",
@@ -2134,8 +2160,10 @@
     "chest": "function",
     "chest_at": "function",
     "chests": "function",
+    "chests_at": "function",
     "count": "function",
     "designate": "function",
+    "designate_at": "function",
     "destroyed": "function",
     "drove": "function",
     "followed": "function",
@@ -2146,6 +2174,7 @@
     "list": "function",
     "migrate": "function",
     "missing": "function",
+    "place_chests": "function",
     "prune": "function",
     "refresh_all": "function",
     "replaced": "function",
@@ -2193,6 +2222,7 @@
     "skip": "function",
     "skip_for": "function",
     "skipped": "function",
+    "skipped_unasked": "function",
     "text": "function",
     "unskip": "function"
   },
@@ -2309,6 +2339,7 @@
     "accessible": "function",
     "assign": "function",
     "cap": "function",
+    "color": "function",
     "command": "function",
     "create": "function",
     "destination": "function",
@@ -2379,6 +2410,7 @@
     "frozen_hint": "function",
     "heat_help": "function",
     "heaters": "function",
+    "in_tower_field": "function",
     "known_seed": "function",
     "nearest_heat": "function",
     "needs": "function",
@@ -2445,6 +2477,15 @@
     "stormy": "function",
     "struck": "function",
     "tick": "function"
+  },
+  "supply": {
+    "available": "function",
+    "find": "function",
+    "withdraw": "function"
+  },
+  "supply_given": {
+    "list": "function",
+    "nearest": "function"
   },
   "tasks": {
     "QUEUEABLE": "table",
