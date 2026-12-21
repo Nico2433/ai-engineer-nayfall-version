@@ -382,7 +382,7 @@ fn wanted(case: &str) -> bool {
 /// The owner pings a spot (this request): the chests within a few tiles of it are the engineer's to take from (jobs.allowed_chests).
 async fn ping_at(server: &Server, x: f64, y: f64) -> R<()> {
     server
-        .mod_lua(&format!("storage.pings=storage.pings or {{}} storage.pings[0]={{{{x={x},y={y},surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}}}} rcon.print(1)"))
+        .mod_lua(&format!("storage.pings=storage.pings or {{}} storage.pings[0]={{{{x={x},y={y},surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=storage.engineers[0].owner}}}} rcon.print(1)"))
         .await?;
     Ok(())
 }

@@ -322,7 +322,7 @@ pub(super) async fn target(server: &Server) -> R<()> {
         .await?;
     // Two new pings, as the owner made: the enemies, and the chests.
     server
-        .mod_lua("storage.pings=storage.pings or {} storage.pings[0]={{x=90,y=0,surface=game.surfaces[1].name,tick=game.tick+2,by='owner',index=1},{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}} rcon.print(1)")
+        .mod_lua("storage.pings=storage.pings or {} storage.pings[0]={{x=90,y=0,surface=game.surfaces[1].name,tick=game.tick+2,by='owner',index=storage.engineers[0].owner},{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=storage.engineers[0].owner}} rcon.print(1)")
         .await?;
     let started = tool(&feed, "defense", json!({"action": "arm"})).await?;
     let fetching = started["fetching"].to_string();

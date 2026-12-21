@@ -3,6 +3,7 @@
     "SPEAKER_TICKS": "number",
     "asker_name": "function",
     "asking": "function",
+    "bind_speaker": "function",
     "default_model": "function",
     "find_engineer": "function",
     "find_player": "function",
@@ -557,7 +558,6 @@
     "help": "function",
     "keep_busy": "function",
     "not_paired": "function",
-    "note_speaker": "function",
     "player_says": "function",
     "push_message": "function",
     "refresh_tasks": "function",
@@ -884,6 +884,7 @@
     "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
+    "turrets_to_hold": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -968,6 +969,7 @@
     "kinds_near": "function",
     "layers_for": "function",
     "solve": "function",
+    "stop_shelled": "function",
     "wall_life": "function",
     "wave": "function"
   },
@@ -1024,6 +1026,7 @@
     "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
+    "turrets_to_hold": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1108,6 +1111,7 @@
     "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
+    "turrets_to_hold": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1167,6 +1171,7 @@
     "top_up_guns": "function",
     "trunk_of": "function",
     "tune_vehicle_ammo": "function",
+    "turrets_to_hold": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1216,6 +1221,7 @@
     "near_route": "function",
     "note_aggressor": "function",
     "reach": "function",
+    "sends": "function",
     "spawned": "function"
   },
   "engineer": {
@@ -1269,6 +1275,7 @@
     "owned": "function",
     "owner_of": "function",
     "rec": "function",
+    "release_job": "function",
     "require": "function",
     "respawn": "function",
     "respawn_dead": "function",
@@ -1885,6 +1892,7 @@
     "in_the_way": "function",
     "next_in_the_way": "function",
     "own_drill": "function",
+    "set_furnace": "function",
     "snapped": "function",
     "tile_of": "function"
   },
@@ -2385,6 +2393,17 @@
     "tower_refusal": "function",
     "towers_over": "function",
     "warm": "function"
+  },
+  "smelter": {
+    "CATEGORY": "string",
+    "TYPES": "table",
+    "by_recipe": "function",
+    "fed_with": "function",
+    "is": "function",
+    "placed_with": "function",
+    "ready": "function",
+    "recipe_for": "function",
+    "unset": "function"
   },
   "sorted": {
     "keys": "function"
