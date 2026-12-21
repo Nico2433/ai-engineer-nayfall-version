@@ -31,6 +31,7 @@
       },
       "oracle": {
         "model": "claude-agent/opus",
+        "variant": "xhigh",
         "skills": [
           "simplify"
         ]
