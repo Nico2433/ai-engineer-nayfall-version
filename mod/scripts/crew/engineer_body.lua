@@ -93,11 +93,14 @@ function M.decorate(rec)
     if rec[key] and rec[key].valid then rec[key].destroy() end
   end
   local e = rec.entity
+  -- (Its own color when it has one, opaque like a player's name; else the owner's.)
+  local c = rec.color
+  local color = c and {r = c.r or c[1] or 1, g = c.g or c[2] or 1, b = c.b or c[3] or 1, a = 1} or player.color
   rec.label = rendering.draw_text{text = rec.name, surface = e.surface, target = {entity = e, offset = {0, -2.6}},
-    color = player.color, alignment = "center", scale = 1.1}
+    color = color, alignment = "center", scale = 1.1}
   -- On the map: an icon on the engineer, with the name to its right like a player's. Both keep their
   -- screen size at any zoom, so the leading spaces keep the name clear of the icon.
-  local chart = {surface = e.surface, target = e, color = player.color, forces = {e.force}, render_mode = "chart",
+  local chart = {surface = e.surface, target = e, color = color, forces = {e.force}, render_mode = "chart",
     scale_with_zoom = true, scale = 1.1, vertical_alignment = "middle", use_rich_text = true}
   chart.text, chart.alignment = "[img=entity/character]", "center"
   rec.marker = rendering.draw_text(chart)
@@ -140,6 +143,7 @@ end
 function M.set_color(rec, color)
   rec.color = color
   if rec.entity and rec.entity.valid then rec.entity.color = color end
+  M.decorate(rec)
 end
 
 -- Gives record `rec` that body: a respawn keeps id, name, goals, queue and kit. A job that was running when the old body vanished without dying
