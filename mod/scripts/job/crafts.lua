@@ -3,6 +3,7 @@
 -- are refused, a request (the owner's or the AI's own craft/build order) is not. A new owner message or the autopilot being
 -- switched on resumes. `by`: request | kit | upkeep | autopilot | care.
 -- Survival crafts (care: armor, storm: lightning rod) stay allowed while held: the owner will decide whether `stop` covers them.
+local triggers = require("scripts.job.triggers")
 local M = {}
 
 local AUTOMATIC = {kit = true, upkeep = true, autopilot = true}
@@ -81,13 +82,13 @@ local function ingredients(recipe, n)
 end
 
 -- Queues `count` of `recipe` quietly (the callers keep their own triggers.update around it). Returns how many were
--- queued; 0 when an automatic kind is refused: crafting was stopped, or one craft's ingredients are reserved for a request.
+-- queued; 0 when an automatic kind is refused: crafting was stopped, or the batch's ingredients are reserved for a request.
 -- A request craft lets go of the request's whole reservation.
 function M.start(rec, recipe, count, by)
   if AUTOMATIC[by] then
     if M.held(rec) then return 0 end
     if by ~= "upkeep" and live(rec) then -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
-      for item, n in pairs(ingredients(recipe, 1) or {}) do
+      for item, n in pairs(ingredients(recipe, count) or {}) do
         if M.free(rec, item) < n then return 0 end
       end
     end
@@ -102,6 +103,7 @@ end
 function M.cancel(rec, index)
   local e = rec.entity
   local cancelled = 0
+  triggers.update(rec) -- (crafts finished so far count; the cancelled ones must not)
   if index == "all" then
     for _ = 1, 500 do
       local before = e.crafting_queue_size
@@ -114,6 +116,7 @@ function M.cancel(rec, index)
     e.cancel_crafting{index = index, count = e.crafting_queue[index].count}
     cancelled = 1
   end
+  triggers.reset(rec)
   return cancelled
 end
 

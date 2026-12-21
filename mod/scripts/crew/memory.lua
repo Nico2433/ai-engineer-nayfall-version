@@ -19,6 +19,7 @@ local ROLE_ORDER = {"kit", "build", "storage", "ammo"}
 local CHEST_TYPES = containers.CHEST_TYPES
 -- Caps: the block is sent with every turn.
 local MAX = {chests = 12, vehicles = 6, places = 12, order = 10, note = 8}
+M.MAX_CHESTS = MAX.chests
 local MAX_TEXT, MAX_NAME, MAX_BLOCK = 160, 40, 1000
 M.NOTE_TTL = 3 * 60 * 60 * 60 -- (three game hours)
 -- A place links to a goal whose site is this near, else to ore this near it.

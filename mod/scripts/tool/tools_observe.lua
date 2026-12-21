@@ -399,10 +399,12 @@ tools.find = function(rec, args)
   local found = {}
   -- (Once per call: the farming path for an item living things give, from reach's tables.)
   local note = plant_note(rec, args.name)
+  -- (Plants in a tower's field are its crop, never offered: the boxes jobs.nearest skips, as mine does.)
+  local towers = site.tower_areas(e.surface, e.position, 512)
   for _, names in pairs(kinds) do
     local skip = {}
     for _ = 1, math.min(args.limit or 3, 10) do
-      local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512)
+      local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512, nil, nil, nil, towers)
       if not entity then break end
       skip[entity.position.x .. "," .. entity.position.y] = true
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)

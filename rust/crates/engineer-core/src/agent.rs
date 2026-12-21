@@ -2277,7 +2277,14 @@ impl Agent {
                 } else if !is_error {
                     *succeeded.entry(key.clone()).or_insert(0) += 1;
                 }
-                if is_job && !is_error {
+                // (`craft` is a job only when it was short of materials and fetched them first: its result says `started`.)
+                let fetches = name == "craft"
+                    && !is_error
+                    && result["content"]
+                        .as_str()
+                        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+                        .is_some_and(|r| r["started"].is_string());
+                if (is_job || fetches) && !is_error {
                     job_started = true;
                 }
                 let input_text = stringify_input(&tool_input);

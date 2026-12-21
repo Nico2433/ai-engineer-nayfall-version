@@ -96,9 +96,10 @@ end
 -- batch, each message carrying `speaker` (the player index; 0: the owner). The turn that answers the batch is that speaker's. A batch with no
 -- message leaves it as it was (a job's event is not a request). A batch mixing speakers goes to the guest, the first one in it: of the
 -- two readings that is the one that grants least (a guest's order never runs with the owner's privileges), and nobody's words are dropped.
--- `midturn` (the poll says a turn is running): the binding is not touched, the batch's speaker is held in `rec.speaker_next` (the same rule over
--- every batch taken since: any guest wins, the first one) and applied by the first poll that is not mid-turn, the one that starts the next turn
--- (the app only asks `thinking` while a turn runs, and holds what it took then for the next one). Call it on every poll, with no events too.
+-- `midturn` (the poll says a turn is running): the app may fold the batch into that running turn, so a guest in it binds at once (least
+-- privilege: never the owner's rights for a guest's words); an owner-only batch does not upgrade the binding, it is held in `rec.speaker_next`
+-- (the same rule over every batch taken since: any guest wins, the first one) and applied by the first poll that is not mid-turn, the one that
+-- starts the next turn. Call it on every poll, with no events too.
 function M.bind_speaker(rec, events, midturn)
   local said, guest = false, nil
   local held = rec.speaker_next
@@ -111,6 +112,9 @@ function M.bind_speaker(rec, events, midturn)
   end
   if midturn then
     rec.speaker_next = said and {guest = guest} or nil
+    -- The app folds what it takes mid-turn into the running turn (or holds it for the next, if the turn is ending): either way a guest's
+    -- words may run now, so the downgrade is immediate; an owner-only batch never upgrades the binding before the next turn.
+    if guest then rec.speaker = {index = guest, tick = game.tick} end
     return
   end
   rec.speaker_next = nil

@@ -154,7 +154,8 @@ function P.init(M, shared)
       if (pack == "mall" or prototypes.item[pack]) and not made then
         local tried = false
         for _, goal in ipairs(book.list) do
-          if goal.item == pack and goal.status ~= "CANCELLED" then tried = true end
+          -- (A goal the owner cancelled here is never planned again, the way autopilot_routes' automate does.)
+          if goal.item == pack and (goal.status ~= "CANCELLED" or (goal.owner_cancelled and goal.surface == rec.entity.surface.name)) then tried = true end
         end
         if not tried then return pack end
       end
@@ -206,10 +207,10 @@ function P.init(M, shared)
       new.status = "CANCELLED"
       M.touch(new, rec.id) -- (unindexed under its own id)
       new.status = "ACTIVE"
-      local id, created = old.id, old.created
+      local id, created, site = old.id, old.created, old.site
       for k in pairs(old) do old[k] = nil end
       for k, v in pairs(new) do old[k] = v end
-      old.id, old.created = id, created
+      old.id, old.created, old.site = id, created, old.site or site
       old.trace[#old.trace + 1] = "planned again: nothing blocks it now"
       M.touch(old, rec.id)
       if M.on_unblocked then M.on_unblocked(rec, old) end

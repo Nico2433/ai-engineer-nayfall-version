@@ -547,7 +547,7 @@ function M.tick(rec, e)
     if recipe and recipe.enabled and H.can_craft(e, name) and H.surplus_ok(rec, name) then
       -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
       local n = math.max(1, math.min(def.want - def.have, e.get_craftable_count(name) - 1, 5))
-      if H.craft(rec, name, n, true) > 0 then return end
+      if H.craft(rec, name, n, true, "kit") > 0 then return end
     end
   end
 end

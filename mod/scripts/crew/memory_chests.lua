@@ -1,6 +1,7 @@
 -- The standing keep-fed orders and the chests a point or place covers.
 -- Part of memory (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local util = require("scripts.core.util")
 local gui = require("scripts.ui.gui")
 local marks = require("scripts.crew.marks")
 local containers = require("scripts.core.containers")
@@ -34,8 +35,24 @@ end
 
 -- Gives every chest the point covers the role. A name goes to the nearest only (names are unique); `instead` clears the old ones once.
 function P.designate_at(rec, position, role, opts)
-  local out = {}
-  for i, chest in ipairs(M.chests_at(rec, position)) do
+  local out, list = {}, M.chests_at(rec, position)
+  -- (The limit first: all of them registered or none.)
+  M.prune(rec)
+  local have, fresh, replaced = #((rec.memory or {}).chests or {}), 0, 0
+  local covered = {}
+  for _, chest in ipairs(list) do
+    covered[chest] = true
+    if not M.role_of(rec, chest) then fresh = fresh + 1 end
+  end
+  if opts.instead then
+    for _, c in ipairs((rec.memory or {}).chests or {}) do
+      if c.role == role and not covered[c.entity] then replaced = replaced + 1 end
+    end
+  end
+  if have - replaced + fresh > M.MAX_CHESTS then
+    util.fail("That's " .. fresh .. " more chests and you already have " .. have .. " (at most " .. M.MAX_CHESTS .. "): forget some first")
+  end
+  for i, chest in ipairs(list) do
     local o = {name = i == 1 and opts.name or nil, instead = i == 1 and opts.instead, by = opts.by}
     out[i] = {entity = chest, entry = M.designate(rec, chest, role, o)}
   end
