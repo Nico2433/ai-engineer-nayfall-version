@@ -30,8 +30,8 @@
         "model": "claude-agent/sonnet"
       },
       "oracle": {
-        "model": "claude-agent/opus",
-        "variant": "xhigh",
+        "model": "claude-agent/fable",
+        "variant": "high",
         "skills": [
           "simplify"
         ]
