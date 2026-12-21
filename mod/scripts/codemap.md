@@ -213,6 +213,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `auto/pollution.lua` | Keeps the cloud away from nests |
 | `auto/stash.lua` | Puts away what it doesn't use |
 | `auto/replace.lua` | The order to replace a destroyed vehicle |
+| `auto/autopilot_keep.lua` | The standing order to keep the labs and burners round a point fed, autopilot on or off |
 
 ## combat
 

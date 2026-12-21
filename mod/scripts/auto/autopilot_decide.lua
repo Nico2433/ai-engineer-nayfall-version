@@ -13,6 +13,7 @@ local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
+local keep_fed = require("scripts.auto.autopilot_keep")
 local ap_build = require("scripts.auto.autopilot_build")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_steam = require("scripts.auto.autopilot_steam")
@@ -96,7 +97,7 @@ local function decide(rec, w, keep_busy)
   -- (Defense, scouting, the build order's repairs and storage chests are the vanilla route's; maintenance
   -- runs everywhere.)
   local vanilla = keep_busy and s.route == "vanilla"
-  local action = maintenance(rec, w) or (vanilla and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
+  local action = keep_fed.action(rec) or maintenance(rec, w) or (vanilla and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.

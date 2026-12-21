@@ -598,7 +598,8 @@ end
 
 -- An order of the owner's or a note of the engineer's. A note about `subject` (or the spot its text names)
 -- replaces the earlier one about it.
-function M.add(rec, kind, text, subject, replace, by)
+-- `keep` {what = "labs" | "fuel" | "both", x, y, r}: a standing order to keep the machines round the point fed (auto/autopilot_keep.lua).
+function M.add(rec, kind, text, subject, replace, by, keep)
   -- (A guest's words go to the model and to the owner's chat: no brackets or rich text in them.)
   if by then text = names.clean(text, true) end
   text = clip(text, MAX_TEXT)
@@ -618,7 +619,28 @@ function M.add(rec, kind, text, subject, replace, by)
     e.vehicle, e.replace = vehicle.id, replace
     changed(rec)
   end
+  if kind == "order" and keep then
+    e.keep = {what = keep.what, x = keep.x, y = keep.y, r = keep.r, surface = rec.entity.surface.name}
+    changed(rec)
+  end
   return e
+end
+
+-- The standing keep-fed orders that count now (a guest's only while they may still talk to the engineer).
+function M.keeping(rec)
+  local out = {}
+  for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
+    if e.keep and M.followed(rec, e) then out[#out + 1] = e end
+  end
+  return out
+end
+
+-- What a keep-fed order can't do (no packs, no fuel), told to the owner when it changes; nil when it can.
+function M.keep_note(rec, order, why)
+  if order.keep.missing == why then return end
+  order.keep.missing = why
+  if why then gui.log(rec.id, rec.name or "Engineer", "I can't keep the machines fed yet: " .. why) end
+  changed(rec)
 end
 
 -- The order waiting for a new vehicle, or nil (a guest's only while they may still talk to the engineer: M.followed).

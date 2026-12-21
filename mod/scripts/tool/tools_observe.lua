@@ -505,7 +505,14 @@ tools.memory = function(rec, args)
   end
   if action == "order" or action == "note" then
     -- (An order keeps who gave it; a note is the engineer's own.)
-    local e = memory.add(rec, action, args.text, args.name, args.replace, action == "order" and by or nil)
+    -- (`keep`: a standing order to keep the labs and/or burners round x, y (home by default) fed: auto/autopilot_keep.lua.)
+    local keep, text = nil, args.text
+    if action == "order" and args.keep then
+      local at = spot() or locate.home_or_spawn(rec)
+      keep = {what = args.keep, x = at.x, y = at.y, r = math.min(math.max(tonumber(args.radius) or 60, 5), 200)}
+      text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. serpent.line(util.pos(at)))
+    end
+    local e = memory.add(rec, action, text, args.name, args.replace, action == "order" and by or nil, keep)
     if action == "order" then memory.told(rec, by, "gave me a standing order: " .. e.text) end
     return {remembered = e.text, id = e.id}
   end

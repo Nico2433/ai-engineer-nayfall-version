@@ -16,6 +16,7 @@ local chart = require("scripts.crew.chart")
 local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local replace = require("scripts.auto.replace")
+local keep_fed = require("scripts.auto.autopilot_keep")
 local ship = require("scripts.crew.ship")
 
 local M = {}
@@ -46,7 +47,7 @@ local function respawn()
 end
 M.SLOTS = {
   {period = 30, offset = 0, run = keep_busy},
-  {period = 90, offset = 10, run = function() memory.tick() replace.tick() end},
+  {period = 90, offset = 10, run = function() memory.tick() replace.tick() keep_fed.tick(replace.busy) end},
   {period = 120, offset = 20, run = respawn},
   {period = defense.UPKEEP_TICKS, offset = 5, run = upkeep},
 }
