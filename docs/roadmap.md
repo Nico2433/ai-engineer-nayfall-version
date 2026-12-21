@@ -59,6 +59,7 @@ Evidence: the app log of that day, 19:40-20:55. Fixer lanes were started and sto
 2. (open) **Reply room.** At 32K with thinking on, compare a 4,096-token reply reserve with today's 8,192.
 3. (open) **Vehicle setup for `clear`.** Take a tank or spidertron from a chest, place it, fit the grid, load and fuel it.
 4. (open) **Split large app files.** More of `agent.rs`, plus `runner.rs`, `config.rs`, `setup.rs` and `supervisor.rs`.
+5. (open, owner 2026-12-20) **Commands with a slash.** In the app's chat window commands start with `/` (`/help`, `/world`, `/list`...); in the game they go after `/ai` (`/ai help`, `/ai world`), today's form. A command typed in the game shows in the game chat like a message to the engineer. `/ai <message>` talks to your selected engineer; `/ai <engineer name> <message>` to a given one. Decide how a command or a name is told from a message in the game (today `roster.command` guesses: `create "x"` must be quoted): `/ai /help` and `/ai @name` would remove the guess. Tab completion: Factorio completes player names and command names only, no API for a command's arguments (check it), so accept a unique start of the name instead (`/ai Eln ...`), or a dropdown in the window.
 
 ## Production
 
