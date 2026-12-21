@@ -17,9 +17,9 @@ The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the fi
 
 ## Publishing (CI)
 
-The release is made from `main`: `development` is merged into it once the owner has tried the build and said OK.
+The release is made from `main`: `development` is merged into it once the owner has tried the build and said OK, through a pull request the owner merges (GitHub rulesets, 2026-12-21: `main` takes changes by pull request only and can't be deleted or force-pushed; `development` can't be deleted or force-pushed; `v*` tags only by the owner).
 
-1. Bump `mod/info.json`, the only source of the version, and run `rust/tools/sync-version.sh`. Changelog entry, `check`, commit, `git push origin main`.
+1. Bump `mod/info.json`, the only source of the version, and run `rust/tools/sync-version.sh`. Changelog entry, `check`, commit on `development`, `git push origin development`, then the pull request `development` → `main`, merged by the owner.
 2. `git tag -a vX.Y.Z -m "AI Engineer (Nayfall version) X.Y.Z" && git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` checks, builds the Linux and Windows files and makes a **draft** release with `SHA256SUMS.txt`. CI and the local release use `rust/tools/release-notes.sh` for the download links and the current changelog section.
 4. The job **sign** waits. The owner looks at the commit and the draft, then *Review deployments > release-signing > Approve and deploy*. It signs, publishes, and `portal.yml` uploads the mod to the Factorio portal.
