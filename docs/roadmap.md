@@ -61,8 +61,8 @@ Evidence: the app log of that day, 19:40-20:55. Fixer lanes were started and sto
 - (open) Use beacons in production layouts.
 - (open) **Keep-busy.** Go past green science on Nauvis and the first packs elsewhere. Add planet advice for Vulcanus, Fulgora, Gleba, Aquilo and Lignumis.
 - (open) Start a tree farm earlier on Lignumis-like starts. Gathering wood by hand takes about 13 game minutes.
-- (open) **Search cost.** Measure the frame and update rate drops during keep-busy in the owner's 226-mod game. Spread or cache the costly source, site and layout searches.
-- (open) **First plan after research.** It can still take 2.5 s in one tick after wood science on Lignumis with those mods. Measure `goals_graph.choose`, especially `merge` and `tech_path`, on a copy of that save. Budget the work over ticks or defer merging research lists.
+- (open, owner priority 2026-12-20, with the next item) **Search cost.** The owner feels lag while autopilot works and researches. Measure the frame and update rate drops during keep-busy in the owner's 226-mod game. Spread or cache the costly source, site and layout searches.
+- (open) **First plan after research.** It can still take 2.5 s in one tick after wood science on Lignumis with those mods. Measure `goals_graph.choose`, especially `merge` and `tech_path`, on a copy of that save. Budget the work over ticks or defer merging research lists. Both are measured on a copy of the owner's save with the 226 mods linked (`verify2/.local/hang`: `run.sh`, `redeploy.sh instr` for per-line counters and long-tick logs).
 - (open) Hand-feed carried ore even when there's no site for a drill pair and no spare furnace.
 - (open) **Imports.** Blocked goals report `ask_owner`. Give player-requested goals the same follow-up on delivery as keep-busy.
 - (open) Use the request's point when `goal` omits `x,y`, rather than picking a nearby site such as the wrong farm tower.
@@ -99,7 +99,7 @@ Evidence: the app log of that day, 19:40-20:55. Fixer lanes were started and sto
 ## App
 
 - (blocked until 0.2.80 is published) Try a signed self-update from 0.2.79.
-- (open) **Turn end for mixed tools.** `blueprint` and `defense` can start jobs without the catalog's `job` flag. The app doesn't apply its usual one-job guard to those calls.
+- (in progress, branch fix-080: `job_actions`, `Catalog::is_job`) **Turn end for mixed tools.** `blueprint` and `defense` can start jobs without the catalog's `job` flag. The app doesn't apply its usual one-job guard to those calls.
 - (open) A new message still waits for a silent coding CLI's turn to end. Stop cuts it short. Review the [silence limits](coding-clis.md) in play.
 - (open) Move argument checks, event texts, turn policy and the prompt to the mod as in [minimal relay](minimal-relay.md).
 - (blocked on a Mac for testing) No macOS build yet.
