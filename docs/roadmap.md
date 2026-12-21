@@ -1,6 +1,6 @@
 # Roadmap
 
-The owner's aim: a small local model that plays like another player, on any planet and mod pack, alone or in a group. Checked against 0.2.80 on 2026-12-20. See [decisions](decisions.md) for settled choices and [release](release.md#before-the-final-tests-of-every-release) for the review steps.
+The owner's aim: a small local model that plays like another player, on any planet and mod pack, alone or in a group. The way there (owner, 2026-12-20): perfect autopilot's automation first, then reuse its systems and functions as the agent's tools, so what the model asks for runs on the same tested code. Checked against 0.2.80 on 2026-12-20. See [decisions](decisions.md) for settled choices and [release](release.md#before-the-final-tests-of-every-release) for the review steps.
 
 ## Done in 0.2.80 (not published yet)
 
