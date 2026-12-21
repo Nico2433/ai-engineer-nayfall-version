@@ -59,7 +59,7 @@ Evidence: the app log of that day, 19:40-20:55. Fixer lanes were started and sto
 ## Production
 
 - (open) **Bus mall.** In `bus` it sometimes waits over 25 game minutes for gears despite the gear goal measuring 1/s. It can finish in 8 minutes. Both happened in 0.2.78 too. Find who takes the gears.
-- (open) **Scale and layout.** Add furnaces and labs at bottlenecks, including on Lignumis. Share a producer across the consumers its rate covers.
+- (open, owner priority 2026-12-20) **Scale and layout.** Add furnaces and labs at bottlenecks, including on Lignumis. Share a producer across the consumers its rate covers. Seen in the owner's game: autopilot built another wood-lab (22:00) instead of feeding the labs already there; "4x the wood science" planned a whole new 7x24 block instead of adding machines to the existing one. The mod already sizes a new block by rates (`lines.lua`, `cells_build.lua`: machines from crafting speed and recipe time), but each goal builds its own: grow an existing block (more machines on the same inputs) before a new one, and size shared producers by the summed demand of their consumers (one furnace for several assemblers, as a ratio calculator would). Use the force's existing labs and machines (with item 7's supply index) before placing new ones.
 - (open) **Belts.** Split ore and fuel onto separate belts when one lane is too slow. Let `mine_patch` feed a given machine or belt instead of a new chest.
 - (open) **Fluids.** Several pumpjacks per line, tanks, startup stock, Aquilo's brine and heated wells, Fulgora's cracking and piped steam for machines on Lignumis.
 - (open) Use beacons in production layouts.
