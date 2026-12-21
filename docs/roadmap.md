@@ -44,6 +44,7 @@ Evidence: the app log of that day, 19:40-20:55. Fixer lanes were started and sto
 4. (open) **Tree farm plant choice.** A tower on Lignumis asked for wood looked for mushell cells; it must pick a plant the tower's cells accept.
 5. (open) **`memory chest` at a ping.** A ping that covers 10 chests is refused for not being exactly on one; take the chests the ping covers.
 6. (open) **Labs and furnaces run dry.** Asked four times to keep them fed, it fed them once each time; find why the build-order steps didn't keep them supplied.
+7. (open) **Hand-mines peat beside a peat production.** After the owner saved their peat chests as the place "peat production" (20:51), autopilot still mined peat by hand for fuel (21:14). Likely cause, to confirm: `autopilot_upkeep` takes fuel from `w.chests` (`autopilot_sources.from_chests`), which holds only the engineer's own built chests (`autopilot_survey`, `rec.built`), and nothing in autopilot reads saved places or memory chests. Fix: fuel and other items come first from the chests the owner gave it (memory roles, and a saved place's chests), before mining by hand.
 
 ## Next, after 0.2.80
 
