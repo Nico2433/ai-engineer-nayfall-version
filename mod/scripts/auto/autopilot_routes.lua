@@ -134,9 +134,9 @@ function P.carry_out(rec, w, intent)
     if action then return action end
     return nil, why, code and why or nil, code
   elseif intent.kind == "automate" then
-    -- (A goal for it the owner cancelled here: never added again.)
+    -- (A goal for it the owner or the model cancelled here (keep-busy's own too): never added again.)
     for _, g in ipairs(goals.list(rec.id)) do
-      if g.item == intent.pack and g.surface == rec.entity.surface.name and g.origin == "PLAYER" and g.status == "CANCELLED"
+      if g.item == intent.pack and g.surface == rec.entity.surface.name and (g.origin == "PLAYER" or g.owner_cancelled) and g.status == "CANCELLED"
           and not M.goal_making(rec, intent.pack) then
         return nil, nil, "you cancelled your goal for " .. intent.pack .. " here; left alone", "CANCELLED"
       end
@@ -293,7 +293,14 @@ function P.general(rec, w)
       local asks = {}
       local keys = sorted.keys(r.requests)
       for _, k in ipairs(keys) do asks[#asks + 1] = M.milestones.request_text(r.requests[k]) end
-      if #asks > 0 then return M.settle(rec, r, "needs_owner", table.concat(asks, "; ")) end
+      if #asks > 0 then
+        -- (Other work only waiting to be tried again isn't the owner's to unblock: the request stays asked, the engineer goes on.)
+        local retry = M.milestones.skipped_unasked(rec.id, r.requests)
+        if #retry > 0 then
+          return M.settle(rec, r, "waiting", "trying " .. retry[1] .. " again soon; asked for: " .. table.concat(asks, "; "))
+        end
+        return M.settle(rec, r, "needs_owner", table.concat(asks, "; "))
+      end
       local skipped = M.milestones.skipped(rec.id, 3)
       return M.settle(rec, r, "nothing_left", "nothing left it can research or automate here by itself" ..
         (#skipped > 0 and (" (left: " .. table.concat(skipped, "; ") .. ")") or ""))

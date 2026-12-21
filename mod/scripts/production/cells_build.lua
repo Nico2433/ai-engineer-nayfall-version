@@ -42,8 +42,8 @@ function P.init(M, shared)
     if not goal.block then
       local b, code, why
       -- (A belt line's site is searched for over several calls, a bounded share each: belt_line.step.)
-      if belt then b, code, why = belt_line.step(rec, goal, s.home or e.position, keep_out(rec, s, h))
-      else b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h)) end
+      if belt then b, code, why = belt_line.step(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h))
+      else b, why = lines.place(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h)) end
       if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
       if not b then return nil, why, true, code end
       goal.block = b goals.touch(goal, rec.id)
@@ -184,7 +184,7 @@ function P.init(M, shared)
 
   local function build_fluid(rec, w, goal, h)
     local s, e = h.state(rec), rec.entity
-    local home = s.home or e.position
+    local home = goal.site or s.home or e.position
     if not goal.block then
       -- (Stepped: a share of the search a tick, one goal at a time across owners; the claims are read when it starts and
       -- again as the layout is published, and the block is kept in the same tick.)
@@ -358,7 +358,7 @@ function P.init(M, shared)
     local s, e = h.state(rec), rec.entity
     local F = b.fluid
     -- (Where the line was planned from: the starter chests are looked for there, wherever the engineer is.)
-    local home = F.home or s.home or e.position
+    local home = F.home or goal.site or s.home or e.position
     local d = goal.fluid_diag or {}
     local code, text, structural = d.code, d.text, d.structural
     -- (Said once per break: the key is the code, so a count going down as parts come back isn't said again.)
@@ -575,8 +575,8 @@ function P.init(M, shared)
         for _, r in ipairs(goal.products) do product[r] = true end
       end
       local burner_kit = goal.kit ~= nil and not goal.kit.pole
-      local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, s.home or e.position, burner_kit), product,
-        belt_makeable(e.force, e.surface, s.home or e.position, burner_kit))
+      local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
+        belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit))
       local rs, ms = {}, {}
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
       local c, why, searching = find_column(rec, s, rs, product, ms, h, goal.kit, goal)

@@ -13,6 +13,11 @@ local pack_goal_note = advice.pack_goal_note
 local technology_not_item = advice.technology_not_item
 -- Goals the engineer works on by itself (goals.lua plans them, cells.lua builds and runs them).
 local GOAL_ACTIONS = {add = true, status = true, pause = true, resume = true, cancel = true}
+-- x,y as a position, or nil when neither is given.
+local function site_arg(args)
+  if args.x == nil and args.y == nil then return nil end
+  return {x = number_arg(args, "x"), y = number_arg(args, "y")}
+end
 tools.goal = function(rec, args)
   local action = args.action or (args.item and "add" or "status")
   if not GOAL_ACTIONS[action] then util.fail("action must be add, status, pause, resume or cancel") end
@@ -46,10 +51,16 @@ tools.goal = function(rec, args)
       if g.item == args.item and g.status == "COMPLETE" and g.surface == rec.entity.surface.name then done_before = g.id end
     end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
-    elseif args.x ~= nil or args.y ~= nil then
-      -- An agricultural tower standing at x,y farms it (goals.add_farm_at checks it's usable).
-      goal, existing = goals.add_farm_at(rec, args.item, {x = number_arg(args, "x"), y = number_arg(args, "y")}, rate, "PLAYER")
-    else goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
+    else
+      local at = site_arg(args)
+      -- A farm item with an agricultural tower at x,y: the tower farms it (goals.add_farm_at checks it's usable).
+      -- Anything else: x,y is where the goal builds (its site search starts there).
+      if at and goals.farm_item(args.item) and rec.entity.surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1] then
+        goal, existing = goals.add_farm_at(rec, args.item, at, rate, "PLAYER")
+        at = nil
+      else goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
+      if at and not goal.farm then goal.site = at end
+    end
     if asked and not existing and not goal.capped then goal.asked_per_second = asked end
     goals.evaluate(rec, goal)
     -- The next step and why it's blocked, not the whole plan (goal status has that): a small local model's
@@ -95,8 +106,14 @@ tools.goal = function(rec, args)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, an outpost whose part the owner took away: only an explicit resume puts it back.)
     goal.status, goal.paused_from, goal.reason, goal.evaluated = goal.paused_from or "ACTIVE", nil, nil, nil
+  elseif action == "resume" and goal.status == "BLOCKED" and goal.reason and goal.reason:find("^NO_PLACEMENT") then
+    -- (No room for it: tried again, from the site x,y name if given.)
+    goal.site = site_arg(args) or goal.site
+    goal.status, goal.reason, goal.evaluated, goal.column_search = "ACTIVE", nil, nil, nil
   elseif action == "cancel" then
-    goal.status = "CANCELLED" goals.touch(goal, rec.id)
+    -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
+    goal.status, goal.owner_cancelled = "CANCELLED", true
+    goals.touch(goal, rec.id)
     if goal.farm then goals.farm_release(goal) end
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)
