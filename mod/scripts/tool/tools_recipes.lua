@@ -250,11 +250,13 @@ tools.craft = function(rec, args)
   local wanted = args.count or 1
   local can = e.get_craftable_count(args.recipe)
   -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
-  local short
+  local short, scanning
   if can < wanted then
     local steps
-    steps, short = gather.plan(rec, recipe, wanted)
-    if steps then
+    steps, short, scanning = gather.plan(rec, recipe, wanted, rec.job ~= nil)
+    if steps and rec.job then
+      util.fail("A job is running (" .. (rec.job.describe or rec.job.kind or "job") .. "): call craft again after its job_done, it then fetches what " .. args.recipe .. " needs")
+    elseif steps then
       local started = jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
       started.recipe, started.asked = args.recipe, wanted
       started.note = "It lacked materials: fetching them, then crafting, as one job. Wait for its job_done; start nothing else."
@@ -280,7 +282,10 @@ tools.craft = function(rec, args)
     end
     -- (Raw materials behind a hand-craftable intermediate: named too, with where they could come from.)
     for _, item in ipairs(short and sorted.keys(short) or {}) do
-      if #missing == 0 then missing[1] = item .. " (short " .. short[item] .. "; " .. how_to_get(rec, item, ctx) .. ")" end
+      if #missing == 0 then
+        missing[1] = item .. (scanning and scanning[item] and " (still looking through the base for it: ask again in a moment)"
+          or " (short " .. short[item] .. "; " .. how_to_get(rec, item, ctx) .. ")")
+      end
     end
     util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
   end

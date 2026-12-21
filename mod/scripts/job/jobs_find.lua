@@ -41,15 +41,25 @@ end
 -- going for each next rock nearest the engineer drifted further from the base with every one.
 -- With `want` ({item, count}), it's the least effort per useful item on that trip (sources.effort) instead,
 -- looking wider while something farther could still be better, up to 128 tiles once anything was found.
-function M.nearest(surface, names, from, skip, max_radius, bases, home, want)
+-- `towers` (boxes, site.tower_areas): plants inside one are a tower's crop and never taken.
+function M.nearest(surface, names, from, skip, max_radius, bases, home, want, towers)
   local limit = max_radius or sources.REACH
   local best, best_d = nil, math.huge
+  local function in_tower(entity)
+    if not (towers and entity.type == "plant") then return false end
+    local p = entity.position
+    for _, b in ipairs(towers) do
+      if p.x >= b.left_top.x and p.x <= b.right_bottom.x and p.y >= b.left_top.y and p.y <= b.right_bottom.y then return true end
+    end
+    return false
+  end
   for _, step in ipairs({16, 48, 128, limit}) do
     local radius = want and math.min(step, limit) or step
     local function consider(entity)
       local key = entity.position.x .. "," .. entity.position.y
       -- (A plant still growing would give nothing and be gone.)
-      if not (skip and skip[key]) and not (bases and util.base_near(bases, entity.position)) and not sources.growing(entity) then
+      if not (skip and skip[key]) and not (bases and util.base_near(bases, entity.position)) and not sources.growing(entity)
+        and not in_tower(entity) then
         local d = util.distance(from, entity.position) + (home and util.distance(entity.position, home) or 0)
         if want then d = sources.effort(entity, want.item, want.count, d) end
         if d < best_d then best, best_d = entity, d end

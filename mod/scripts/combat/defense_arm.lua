@@ -99,6 +99,8 @@ function M.wear_best(rec)
   return name
 end
 engineer.wear_best = M.wear_best
+-- (engineer_care reads these through the facade: it can't require defense at runtime.)
+engineer.armor_help = {items_of_type = items_of_type, armor_value = armor_value, can_craft = can_craft}
 -- Why a gun has no ammo loaded, said truthfully: ammo of its kind held in the pack (kept out of the gun next to own buildings when its blast
 -- would reach them, loaded once away), or none at all.
 local function unloaded_text(e, gun)
@@ -293,7 +295,14 @@ function M.arm(rec, args)
     if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and can_craft(e, a) then better_armor = a end
   end
   if better_armor and make(better_armor, 1) > 0 then crafting[#crafting + 1] = better_armor end
-  if not worn.valid_for_read and not better_armor then missing[#missing + 1] = "armor: " .. why_not(e, "light-armor") end
+  if not worn.valid_for_read and not better_armor then
+    -- (The best armor against these enemies by value, whatever the game has: not a fixed name.)
+    local top
+    for _, a in ipairs(items_of_type("armor")) do
+      if not top or armor_value(a, incoming) > armor_value(top, incoming) then top = a end
+    end
+    if top then missing[#missing + 1] = "armor: " .. why_not(e, top) end
+  end
 
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
   local notes = {}

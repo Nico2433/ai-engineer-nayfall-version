@@ -19,22 +19,35 @@ function M.care(rec)
   local e = rec.entity
   if F.wear_best and not rec.job then F.wear_best(rec) end -- (defense.lua: better armor handed over)
   local armor = e.get_inventory(defines.inventory.character_armor)
-  if armor and armor.is_empty() and prototypes.item["light-armor"] then
-    if e.get_item_count("light-armor") > 0 then
-      local stack = e.get_main_inventory().find_item_stack("light-armor")
+  if armor and armor.is_empty() then
+    -- The best armor held or hand-craftable now, by the combat code's own value (no enemies at hand: resistances and grid).
+    local defense = F.armor_help -- (set by defense_arm.lua: defense requires the engineer, and nothing is required at runtime)
+    local pick, best, held = nil, -1, false
+    if defense then
+      -- Wear the best armor held; only when none is held, craft the best craftable.
+      for _, a in ipairs(defense.items_of_type("armor")) do
+        local v = defense.armor_value(a, {})
+        if v > best and e.get_item_count(a) > 0 then pick, best, held = a, v, true end
+      end
+      if not held then
+        for _, a in ipairs(defense.items_of_type("armor")) do
+          local v = defense.armor_value(a, {})
+          if v > best and defense.can_craft(e, a) then pick, best = a, v end
+        end
+      end
+    end
+    if pick and held then
+      local stack = e.get_main_inventory().find_item_stack(pick)
       if stack and armor[1].transfer_stack(stack) then
         local player = locate.owner_player(rec)
-        if player and player.connected then gui.note(rec.id, "Put on light armor.") end
+        if player and player.connected then gui.note(rec.id, "Put on " .. pick .. ".") end
       end
-    elseif not rec.job and not rec.crafting and e.crafting_queue_size == 0 and not (rec.defense and rec.defense.low) then
+    elseif pick and not rec.job and not rec.crafting and e.crafting_queue_size == 0 and not (rec.defense and rec.defense.low) then
       -- (Not while its turrets are short of ammo: defense.lua's upkeep needs the same plates for magazines, ammo first.)
-      local recipe = e.force.recipes["light-armor"]
-      if recipe and recipe.enabled and e.get_craftable_count("light-armor") > 0 then
-        -- Queued quietly (not rec.crafting): its end doesn't wake the AI.
-        triggers.update(rec)
-        crafts.start(rec, "light-armor", 1, "care") -- (survival: allowed while automatic crafting is stopped)
-        triggers.update(rec)
-      end
+      -- Queued quietly (not rec.crafting): its end doesn't wake the AI.
+      triggers.update(rec)
+      crafts.start(rec, pick, 1, "care") -- (survival: allowed while automatic crafting is stopped)
+      triggers.update(rec)
     end
   end
   -- Healing: whatever the game says heals (threat.heal: a use-on-self capsule's negative damage), worn when health is low (half; sooner

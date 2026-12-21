@@ -399,10 +399,12 @@ tools.find = function(rec, args)
   local found = {}
   -- (Once per call: the farming path for an item living things give, from reach's tables.)
   local note = plant_note(rec, args.name)
+  -- (Plants in a tower's field are its crop, never offered: the boxes jobs.nearest skips, as mine does.)
+  local towers = site.tower_areas(e.surface, e.position, 512)
   for _, names in pairs(kinds) do
     local skip = {}
     for _ = 1, math.min(args.limit or 3, 10) do
-      local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512)
+      local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512, nil, nil, nil, towers)
       if not entity then break end
       skip[entity.position.x .. "," .. entity.position.y] = true
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
@@ -499,13 +501,20 @@ tools.memory = function(rec, args)
   end
   if action == "place" then
     if type(args.name) ~= "string" then util.fail("place needs name") end
-    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by)
+    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by, tonumber(args.radius))
     memory.told(rec, by, "named a place \"" .. p.name .. "\" at " .. serpent.line(util.pos(p)))
     return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
   end
   if action == "order" or action == "note" then
     -- (An order keeps who gave it; a note is the engineer's own.)
-    local e = memory.add(rec, action, args.text, args.name, args.replace, action == "order" and by or nil)
+    -- (`keep`: a standing order to keep the labs and/or burners round x, y (home by default) fed: auto/autopilot_keep.lua.)
+    local keep, text = nil, args.text
+    if action == "order" and args.keep then
+      local at = spot() or locate.home_or_spawn(rec)
+      keep = {what = args.keep, x = at.x, y = at.y, r = math.min(math.max(tonumber(args.radius) or 60, 5), 100)}
+      text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. serpent.line(util.pos(at)))
+    end
+    local e = memory.add(rec, action, text, args.name, args.replace, action == "order" and by or nil, keep)
     if action == "order" then memory.told(rec, by, "gave me a standing order: " .. e.text) end
     return {remembered = e.text, id = e.id}
   end

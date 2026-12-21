@@ -25,7 +25,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `handoff.rs` | The factual summary of a conversation, without asking a model |
 | `prompt.rs` | The system prompt, from `prompts/` and what the mod says of the planet |
 | `tips.rs` | The planet's Tips and Tricks, fitted into it |
-| `tools.rs` | The mod's tool catalog, and checking a call against it |
+| `tools.rs` | The mod's tool catalog, call checks and `Catalog::is_job` (`job` or a matching `job_actions` entry) |
 | `game.rs` | The `/aie` protocol: `PROTOCOL`, `RconGame` (the app's calls), `ScopedGame` (an engineer's) |
 | `rcon.rs` | The RCON client |
 | `api.rs` | What a model backend has to do |
@@ -60,7 +60,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `updater_fs.rs` | What the updater trusts on disk |
 | `cli/mod.rs` | Coding CLIs as the engineer ([docs/coding-clis.md](../docs/coding-clis.md)) |
 | `cli/backends.rs` | Each CLI's flags and output |
-| `cli/driver.rs` | One turn through a CLI, including silence warnings and timeouts |
+| `cli/driver.rs` | One turn through a CLI, silence warnings and timeouts, Codex's private model catalog with direct tools |
 | `cli/mcp.rs` | The game's tools, served to it |
 | `cli/proc.rs` | Its processes, ended with the app |
 | `cli/job_windows.rs` | The same on Windows |

@@ -23,10 +23,9 @@ The app serves the game's tools on `127.0.0.1`, with a random port and a passwor
 
 A computer with administrator policy files for the CLI (such as `/etc/claude-code/managed-settings.json`), which the app can't keep out, is refused unless you allow it (setup asks).
 
-Two exceptions to know:
+**Codex** gets a private copy of its model catalog with `tool_mode` set to `direct` for every model. This gives it the game's tools directly instead of the JavaScript `exec` tool that some models would otherwise use.
 
-- Codex keeps its JavaScript tool, which can't be switched off. It has no files, network or processes, and sees only the game's tools.
-- OpenCode's free gateway refuses a request without one of OpenCode's own tools, so it is offered `read` on a path that doesn't exist.
+**OpenCode's free gateway** refuses a request without one of OpenCode's own tools, so it is offered `read` on a path that doesn't exist.
 
 ## For developers
 

@@ -11,7 +11,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `core/util.lua` | The facade: re-exports everything below |
-| `core/access.lua` | Who may talk to, use or select an engineer; who is asking now; which app is whose |
+| `core/access.lua` | Who may use an engineer; `bind_speaker` at poll time, `asking` for a turn or queued task; which app is whose |
 | `core/budget.lua` | The tick's planning budget and the turns that share it between engineers |
 | `core/containers.lua` | Which chests give stock and take it back |
 | `core/copy.lua` | Table copies |
@@ -33,15 +33,16 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `crew/engineer.lua` | Facade: the engineer is a character entity owned by a player |
-| `crew/engineer_body.lua` | Identity, spawn, respawn, labels, leaving a vehicle |
-| `crew/engineer_care.lua` | Light armor, fish, healing |
+| `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle |
+| `crew/engineer_care.lua` | When unarmored, chooses held armor before hand-craftable armor from the prototypes; fish and healing |
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves moved to engineers with ids |
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
-| `crew/roster.lua` | Creating, removing, naming and assigning engineers; the one each viewer has selected |
-| `crew/memory.lua` | What it remembers: chests by role, vehicles, places, its ship, orders, notes |
+| `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
+| `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
+| `crew/memory_chests.lua` | Keep-fed orders and their shortage notes; designating a ping's whole chest group and finding chests inside saved places |
 | `crew/memory_text.lua` | The `[Memory]` index: orders by speaker, local entries and those on other planets |
-| `crew/marks.lua` | Pings, map tags and message links; what stands at each charted point |
+| `crew/marks.lua` | Pings, map tags and message links; what stands at a charted point; the asker's current and recalled pings |
 | `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |
 | `crew/corpse.lua` | Going back for them when the way is safe |
 | `crew/chart.lua` | Reveals the map around it, as a player does |
@@ -66,10 +67,10 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not |
 | `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
 | `job/kind_walk.lua` | Walk, follow, come |
-| `job/kind_mine.lua` | Hand-mining |
+| `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, as one steps job, reserved for the request |
-| `job/crafts.lua` | The hand-crafting queue's one owner: the only caller of begin/cancel_crafting; `stop crafting` holds the automatic kinds until a request or the autopilot resumes |
+| `job/crafts.lua` | Owns `begin_crafting` and `cancel_crafting`, request reservations and the hold on automatic crafts |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
@@ -91,9 +92,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `tool/tools.lua` | Runs a tool; refuses to load if the handlers and the catalog differ |
 | `tool/tools_common.lua` | What the handler files share |
 | `tool/tools_observe.lua` | `observe`, `find`, `marks`, `memory`, `inventory` |
-| `tool/tools_recipes.lua` | `recipes`, `items`, `craft` |
+| `tool/tools_recipes.lua` | `recipes`, `items`, `craft` (queue now or start a fetch-and-craft job) |
 | `tool/tools_research.lua` | `research`, `plan` |
-| `tool/tools_goal.lua` | `goal`, `mine_patch` |
+| `tool/tools_goal.lua` | `goal` (build site or existing tower, `NO_PLACEMENT` retry, explicit cancellation), `mine_patch` |
 | `tool/tools_action.lua` | Walking, mining, placing, moving items, `travel`, `queue`, `steps`, `stop`, `remind_me` |
 | `tool/tools_combat.lua` | `defense`, `fortify`, `clear`, `drive`, `recover_corpse` |
 | `tool/tools_blueprint.lua` | `blueprint` |
@@ -106,7 +107,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 |---|---|
 | `net/bridge.lua` | `/aie`: admits a request (protocol, pairing, ownership) and dispatches it |
 | `net/bridge_app.lua` | Pairing; the protocol's number |
-| `net/bridge_ops.lua` | `hello`, `roster`, `poll` (events and turn stamp), `tool`, `say` and the rest |
+| `net/bridge_ops.lua` | `hello`, `roster`, `poll` (events, turn speaker and stamp), `tool`, `say` and the rest |
 | `net/bridge_chat.lua` | What players type: `/ai` and its subcommands |
 | `net/bridge_models.lua` | The app's models, and choosing one |
 | `net/bridge_test_ops.lua` | Operations that exist only in a test world |
@@ -136,14 +137,14 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
 | `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
-| `production/goals_farms.lua` | Farm, seed, recycling and sorting plans |
+| `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_view.lua` | A goal in words |
 | `production/cells.lua` | Facade: a goal's column of machines |
 | `production/cells_geometry.lua` | Where its machines, inserters and poles go |
-| `production/cells_search.lua` | Looking for its place, spread over ticks |
+| `production/cells_search.lua` | Column site search over ticks; an explicit `goal.site` takes precedence over the bus and home |
 | `production/cells_sites.lua` | What to keep clear of; pole lines; lanes to the bus |
 | `production/cells_build.lua` | Building it |
 | `production/cells_feed.lua` | Feeding it by hand |
@@ -171,12 +172,12 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/outpost_site.lua` | Scanning the patch and ranking places |
 | `production/outpost_run.lua` | Keeping it running |
 | `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
-| `production/base_supply.lua` | Taking from the force's production, when the map setting allows it: source kinds, reservations, withdrawal |
+| `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
-| `production/supply.lua` | Where to get an item near the engineer, by tier (1 own, 2 given, 3 the force's production): `find`, `available`, `withdraw`; fuel upkeep uses tiers 1-2 |
-| `production/supply_given.lua` | Tier 2: the owner's chests (`allowed_chests`) and the chests inside remembered places, listed per engineer (`rec.given_view`) |
-| `production/site.lua` | Ground that looks free but isn't: planting areas, places that freeze |
+| `production/supply.lua` | `find`, `available`, `withdraw` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
+| `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, excluding kit groups and siblings' buildings (`rec.given_view`) |
+| `production/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
 
 ## auto: what it does by itself
 
@@ -188,7 +189,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `auto/autopilot_steps.lua` | The build order as tables |
 | `auto/autopilot_build_order.lua` | The next step and the next research |
 | `auto/autopilot_decide.lua` | What a free engineer does, in order |
-| `auto/autopilot_routes.lua` | Build order or goals, by planet |
+| `auto/autopilot_routes.lua` | Build order or goals by planet; milestone work while imports wait, explicit cancellations versus replans |
 | `auto/autopilot_survey.lua` | What it has built, by role |
 | `auto/autopilot_acquire.lua` | Getting what a step needs |
 | `auto/autopilot_sources.lua` | Where to get it |
@@ -199,7 +200,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `auto/autopilot_footprint.lua` | What a part occupies and may clear |
 | `auto/autopilot_claims.lua` | Ground it has planned |
 | `auto/autopilot_build.lua` | Drills with their furnaces; putting back what was destroyed |
-| `auto/autopilot_upkeep.lua` | Fuel and plates |
+| `auto/autopilot_upkeep.lua` | Plates and fuel: carried fuel, own and given stock, opt-in base errand, then local fuel lines or hand-mining |
+| `auto/autopilot_keep.lua` | Standing orders for research packs and burner fuel around home or a point, with or without autopilot |
 | `auto/autopilot_steam.lua` | The power plant and its coal |
 | `auto/autopilot_coal.lua` | Coal to it by belt |
 | `auto/autopilot_electric.lua` | Electric drills replacing burner ones; the load on the network |
@@ -208,7 +210,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `auto/autopilot_belts.lua` | Their belt routes |
 | `auto/autopilot_science.lua` | The lab and red science |
 | `auto/autopilot_defend.lua` | Turrets where it was attacked, radar, scouting |
-| `auto/milestones.lua` | What comes next on other planets |
+| `auto/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
 | `auto/unlock.lua` | Research done by doing something |
 | `auto/pollution.lua` | Keeps the cloud away from nests |
 | `auto/stash.lua` | Puts away what it doesn't use |
@@ -234,7 +236,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_arm.lua` | Arming itself |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |
-| `combat/defense_upkeep.lua` | Keeping turrets loaded |
+| `combat/defense_upkeep.lua` | Keeping turrets loaded without repeatedly crafting ammo they don't take |
 | `combat/defense_layout.lua` | The shape of a fortification |
 | `combat/defense_expect.lua` | The attack to expect, and how many turrets and wall layers hold it |
 | `combat/defense_cover.lua` | Where the turrets go, so that every stretch of wall is covered |
@@ -287,7 +289,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 
 | Key | What it holds |
 |---|---|
-| `engineers[id]` | The engineer (`rec`): owner, number, entity, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
+| `engineers[id]` | The engineer (`rec`): owner, number, entity, color, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
+| `engineers[id].speaker`, `speaker_next` | Guest asking now and the next batch's speaker, if a poll took messages mid-turn |
+| `engineers[id].crafts`, `keep_held` | Automatic craft hold and reservations; a separate hold on keep-fed orders |
 | `engineers[id].auto_by_surface`, `engineers[id].defense_by_surface` | Build order and defense sites on other surfaces |
 | `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |
@@ -298,7 +302,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 
 ## What a free engineer does first
 
-Corpse, then the queue, then `autopilot_decide`: upkeep; defense, scouting and rebuilding on the vanilla autopilot route; room in its pack; moving old columns to the bus; the player's goals; with autopilot, its build order and its own goals. It waits until the model has been silent for three seconds. A `give` or `insert` that lacks material is set aside while it builds the drills for it.
+Corpse, then the queue, then `autopilot_decide`: keep-fed orders before ordinary upkeep; defense, scouting and rebuilding on the vanilla autopilot route; room in its pack; moving old columns to the bus; the player's goals; with autopilot, its build order and its own goals. It waits until the model has been silent for three seconds. A `give` or `insert` that lacks material is set aside while it builds the drills for it.
 
 A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` tasks. Rate checks require 80% of the target over a minute. Malls verify product kinds and recycling counts items in the output chest. The player's goals run with autopilot on or off, on the engineer's current surface.
 
@@ -308,4 +312,4 @@ A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` t
 - **A new thing to automate:** knowing the recipe (`goals_graph`) and being able to build it (`goals_capabilities`, then cells, lines or fluid lines) are two different steps.
 - **A layout:** keep frames, reserved ground and the layouts of old saves.
 - **New state:** old saves don't have it; read it with a default.
-- **Crafting:** call `triggers.update` before and after changing the queue.
+- **Crafting:** change the queue only through `job/crafts.lua`. Call `triggers.update` before and after adding crafts; on cancellation reset the counts so cancelled crafts don't earn research credit.

@@ -31,7 +31,7 @@ Determinism and saves
 Engineers, players and apps
 - `rec.id` is the engineer (never reused), `rec.owner` the player's index (0: no player, only in tests; guard `game.get_player`). What an engineer has is kept by its id, what a player or an app has by theirs. Never use one for the other.
 - `/aie` is the app's channel and refuses players. `bridge.admit` checks protocol, pairing and ownership before anything runs.
-- Check access each time with `util.may_use`. Use `util.asking` for the speaker (the queued task's asker, otherwise the latest speaker). Don't treat a lapsed guest as the owner. Follow the [access rules](docs/decisions.md#who-may-do-what).
+- Check access each time with `util.may_use`. Use `util.asking` for the speaker (the queued task's asker, otherwise the speaker bound when the app took the message: a guest at once, the owner only from the next turn). Don't treat a lapsed guest as the owner. Follow the [access rules](docs/decisions.md#who-may-do-what).
 - Texts players see are locale keys; texts for the model and the app are plain strings.
 
 Items, building and production

@@ -19,6 +19,7 @@ local ROLE_ORDER = {"kit", "build", "storage", "ammo"}
 local CHEST_TYPES = containers.CHEST_TYPES
 -- Caps: the block is sent with every turn.
 local MAX = {chests = 12, vehicles = 6, places = 12, order = 10, note = 8}
+M.MAX_CHESTS = MAX.chests
 local MAX_TEXT, MAX_NAME, MAX_BLOCK = 160, 40, 1000
 M.NOTE_TTL = 3 * 60 * 60 * 60 -- (three game hours)
 -- A place links to a goal whose site is this near, else to ore this near it.
@@ -598,7 +599,8 @@ end
 
 -- An order of the owner's or a note of the engineer's. A note about `subject` (or the spot its text names)
 -- replaces the earlier one about it.
-function M.add(rec, kind, text, subject, replace, by)
+-- `keep` {what = "labs" | "fuel" | "both", x, y, r}: a standing order to keep the machines round the point fed (auto/autopilot_keep.lua).
+function M.add(rec, kind, text, subject, replace, by, keep)
   -- (A guest's words go to the model and to the owner's chat: no brackets or rich text in them.)
   if by then text = names.clean(text, true) end
   text = clip(text, MAX_TEXT)
@@ -616,6 +618,10 @@ function M.add(rec, kind, text, subject, replace, by)
   local e = add_entry(rec, kind, text, key, by)
   if vehicle then
     e.vehicle, e.replace = vehicle.id, replace
+    changed(rec)
+  end
+  if kind == "order" and keep then
+    e.keep = {what = keep.what, x = keep.x, y = keep.y, r = keep.r, surface = rec.entity.surface.name}
     changed(rec)
   end
   return e
@@ -779,26 +785,6 @@ function M.chest_at(rec, position)
   return best
 end
 
--- The chests a ping/point covers, nearest first: the ones marks says "N of your chests" for; else the one exactly there (a starter chest); else a refusal.
-function M.chests_at(rec, position)
-  local list = marks.chests_at and marks.chests_at(rec.entity.surface, rec.entity.force, position) or {}
-  return #list > 0 and list or {M.chest_at(rec, position)}
-end
-
--- Gives every chest the point covers the role. A name goes to the nearest only (names are unique); `instead` clears the old ones once.
-function M.designate_at(rec, position, role, opts)
-  local out = {}
-  for i, chest in ipairs(M.chests_at(rec, position)) do
-    local o = {name = i == 1 and opts.name or nil, instead = i == 1 and opts.instead, by = opts.by}
-    out[i] = {entity = chest, entry = M.designate(rec, chest, role, o)}
-  end
-  return out
-end
-
--- The chests inside a saved place (its radius; places saved before it had one use the default), nearest first.
-function M.place_chests(rec, p)
-  local s = game.surfaces[p.surface]
-  return s and s.find_entities_filtered{position = {x = p.x, y = p.y}, radius = p.radius or marks.CHEST_RADIUS, force = rec.entity.force, type = CHEST_TYPES} or {}
-end
+require("scripts.crew.memory_chests").init(M, {peek = peek, changed = changed})
 
 return M

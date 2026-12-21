@@ -55,6 +55,8 @@ local function busy(rec)
   return #enemies.near(e.surface, e.force, e.position, ENEMY_NEAR) > 0
 end
 
+M.busy = busy -- (the standing keep-fed order starts only when it's free too: autopilot_keep.tick)
+
 local function step(rec)
   local order = memory.replacing(rec)
   if not order then return end

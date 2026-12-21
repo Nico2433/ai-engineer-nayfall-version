@@ -1,40 +1,35 @@
 # Supply and crafts
 
-Plan for roadmap items 6, 7, 9, 10, 11 and 13 (the owner's game of 2026-12-20), reviewed by the oracle on 2026-12-21. Removed once done; what stays goes to the codemaps and decisions.
+From the owner's Lignumis game of 2026-12-20. Status in 0.2.80, 2026-12-21. See the [roadmap](../roadmap.md) for the reports still open and the [mod map](../../mod/scripts/codemap.md) for the modules. Remove this plan once the remaining steps and checks are done.
 
-## Shape
+## What uses which supply
 
-- The crafting-queue owner comes first and stands alone: reservations and a `stop` that sticks fix items 10, 11 and 13 without the supply index.
-- "Where can I get X near here" is a thin facade over the owners that exist, not a bigger `base_supply`: tier 1 `jobs_own_stock.own_sources` (`rec.built`), tier 2 what the owner gave (memory chests of every role, chests and outputs inside a saved place), tier 3 `base_supply` (only with its map setting on, as today). `base_supply` only gains source kinds.
-- A saved place is a point today (`crew/memory.lua`): tier 2 needs a radius or an area stored with it (to decide).
+`production/supply.lua` searches in this order, without an index of its own:
 
-## Modules
+1. **Own:** `jobs_own_stock.own_sources` lists nearby furnaces, assemblers and chests the engineer built, plus nearby build and storage chests.
+2. **Given:** `supply_given` starts with `jobs.allowed_chests` and adds eligible chests in saved places. It leaves out kit groups and other engineers' buildings. `rec.given_view` lasts 30 ticks. A place includes chests, not machine outputs; the default radius is 4 tiles.
+3. **Force:** `base_supply`, only with *Take from the force's production* on. The scan covers 64 tiles around the engineer and leaves stock behind. `find` can return `"scanning"` while the view is being built.
 
-- `job/crafts.lua`, the only caller of `begin_crafting` (a `check` rule refuses it elsewhere). `rec.crafts = {list = {{item, count, by, task}}, held = {by, tick}, reserved = {[task] = {[item] = n, until}}}`; `by` is `request | kit | upkeep | autopilot | care`. API: `start`, `free` (held minus other tasks' reservations), `reserve`, `release`, `list`, `cancel(index | "all")`, `stop`, `resume`. Automatic kinds are refused while held or when their ingredients aren't free. Reservations end with their task or a TTL. `stop crafting` (`tool/tools_action.lua`) moves here; recipe expansion reuses `autopilot_acquire.plan_crafts`.
-- `production/supply.lua`, the facade: `find(rec, item, quality, need, opts)` -> `{tier, entity, inv, avail, x, y}` / nil / `"scanning"`, ordered by tier, distance, unit number, with today's exclusions (siblings, goal reservations, `exclude`, `no_harvest`); `available`; `withdraw` (tiers 1-2 recheck and move, tier 3 `base_supply.withdraw`). No storage of its own.
-- `production/supply_given.lua`, tier 2: lists and ranks only; `jobs_chests.allowed_chests` stays the owner of what may be taken. Cached per engineer (`rec.given_view`, TTL), one bounded query per place.
-- `base_supply`: split first without behaviour change (`base_supply_scan.lua`, `base_supply_view.lua`; the file is past 800 lines). New kinds: a chest a same-force drill drops into (prototype drop vector, fail closed; an inserter taking from it still rules it out); agricultural towers' output, and chests an inserter fills from a tower. Drop `storage.base_supply` on configuration change.
-- Tower fields: `production/site.lua` owns the geometry (`site.in_tower_field`, done on fix-081 for `mine`).
+`craft_gather` and `autopilot_keep` search all three tiers for raw materials and research packs. They plan `take` steps for the first two and `collect` for the third. For the world's fuel, upkeep uses what it carries, then `from_chests` (tiers 1–2, normally at least 10 for a trip), then `from_base` (tier 3). It waits for the scan before falling back to local fuel lines and hand-mining. Other fuels use `get_items`.
 
 ## Steps
 
-Each ships alone with `check` and the game suites green, and its own test.
+Status describes the implementation, not a test run.
 
-1. `crafts.lua` as a pure wrapper; the seven callers routed through it. Test: the `check` rule, kit/defense/autopilot suites.
-2. `stop` sticks. Test: low turret, craftable ammo, `stop crafting`, N upkeep rounds with an empty queue; `resume` crafts again.
-3. Reservations: a request's `take` reserves what it fetched; kit and upkeep use `free`. Test: item 11 replayed with autopilot off (recipe picked from prototypes): the craft succeeds, the kit stock is unchanged.
-4. Dart runaway: trace on a copy of the owner's save why held ammo wasn't loaded, then fix in `arms` or upkeep (a guard is on fix-081). Test: a turret that won't take the held ammo; the held count stays bounded.
-5. Tower-field plants left by `mine` (done on fix-081). Test: tower with grown plants and a wild tree; mine wood; the plants stay.
-6. Split `base_supply`. Test: its suite.
-7. Drill-fed chests and tower output in tier 3. Tests: drill into chest found; tower -> inserter -> chest found; a chest emptied by an inserter not found.
-8. `supply.lua` with tiers 1-3, used by fuel upkeep. Test (item 7): setting off, a saved place round a drill-fed fuel chest, a burner low: it takes from the chest, no mine job.
-9. get_items, kit restock and job stock stages on `supply`, their own chains deleted. Tests: autopilot, kit, give/insert suites; memory before force; own before memory.
-10. Later and apart: reuse and growth of existing labs and blocks (Scale and layout), querying `supply` and goal blocks.
+1. **Done.** `job/crafts.lua` alone starts and cancels hand crafts. `check` refuses direct calls elsewhere.
+2. **Done.** `/ai stop` and the `stop` tool with `crafting: true` hold kit, upkeep and autopilot crafts. A new message or turning autopilot on releases the hold. Request and care crafts are exempt. `/ai stop` also holds keep-fed orders.
+3. **Done for `craft` requests.** `craft_gather` expands intermediates with `autopilot_acquire.plan_crafts`, reserves planned pickups and ends the steps job with the craft. A separate `take` does not reserve anything. Starting a request craft or stopping crafting clears the reservation; otherwise it expires after three game minutes. Upkeep is exempt, and kit restock currently uses that exemption too. `game/craft-gathers` checks a storage chest, a craft and the rest of the inventory.
+4. **Guard done; investigation open.** Turret upkeep checks the held count before crafting more ammo. Trace why the turrets didn't take the darts on a copy of the owner's save. Test that the count stays bounded.
+5. **Done.** `mine` passes `site.tower_areas` to `jobs_find.nearest` to skip plants in tower fields. Check a grown crop beside a wild tree.
+6. **Done.** `base_supply_scan` and `base_supply_view` split from `base_supply`. A configuration change drops the cache.
+7. **Done.** Tier 3 includes drill-fed chests, tower output and chests fed from towers by inserter. Check that an inserter taking from a chest still rules it out.
+8. **Done.** Fuel upkeep and standing orders use the sources above. Check a low burner with a drill-fed chest in a saved place and force production off: no mine job.
+9. **Open.** Move `get_items`, kit restock and job stock stages to `supply`. Keep `no_harvest`, `seed_pending`, farm `carried` counts and destination exclusions. Check own before given before force in autopilot, kit, give and insert.
+10. **Open, separate work.** Reuse and grow existing labs and blocks before building new ones ([Scale and layout](../roadmap.md#production)).
 
-## Risks
+## Checks still needed
 
-- Desync: order by tier, distance, unit number only; `ipairs` over memory lists.
-- Saves: `rec.crafts == nil` is empty; `test reload` and `test migration`.
-- Lag: more entries (towers, drills) and a drill query per chest. Measure on the owner's 226-mod save: units and cells per tick, entries per view, view rebuild ticks, frame time during keep-busy, before and after step 7.
-- Combat: `stop` can starve turrets: ask the owner whether survival crafts (`care`, `storm`) are exempt; observe says "automatic crafting stopped". Reservations need a TTL.
-- Autopilot: get_items' source order changes (today: memory build chest, storage, stash, goal outputs); farm `carried` accounting, `seed_pending`, fuel's "reachable" and `no_fuel_said` must keep working; tier 1-2 withdraws don't pass `base_supply`'s setting check.
+- Stop while a low turret needs craftable ammo. Check several upkeep rounds, then resume. Confirm the exception for armor and lightning protection with the owner.
+- Replay the wood-armor request with autopilot off. Check kit crafts against reservations, including batches and ingredients behind intermediates. Check a refused or interrupted fetch releases its claim.
+- Check old saves with `test reload` and `test migration`. A missing `rec.crafts` means no hold or reservation.
+- On a copy of the owner's 226-mod save, compare scan work, entries per view, rebuild ticks and frame time during keep-busy before and after adding drills and towers.

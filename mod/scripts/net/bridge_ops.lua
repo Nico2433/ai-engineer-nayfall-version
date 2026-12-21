@@ -85,8 +85,8 @@ ops.poll = function(req)
       taken[#taken + 1] = ev
     end
   end
-  -- The turn that answers this batch is its speaker's (access.bind_speaker).
-  if #taken > 0 and storage.engineers[id] then access.bind_speaker(storage.engineers[id], taken) end
+  -- The turn that answers this batch is its speaker's (access.bind_speaker): mid-turn a guest binds at once, an owner-only batch waits for the next turn.
+  if id and storage.engineers[id] then access.bind_speaker(storage.engineers[id], taken, req.thinking == true) end
   -- Events start a turn, and a running one keeps saying so: the build order waits for it.
   if id and (req.thinking == true or #items > 0) then ai_turn(id) end
   local rec = engineer.get(id)

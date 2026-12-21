@@ -44,13 +44,6 @@ function M.towers_over(surface, area)
   return out
 end
 
--- Whether a plant entity grows in some tower's planting area (any force's): those are the tower's crop, not wild.
-function M.in_tower_field(entity)
-  if entity.type ~= "plant" then return false end
-  local p = entity.position
-  return #M.towers_over(entity.surface, {left_top = {x = p.x - 0.1, y = p.y - 0.1}, right_bottom = {x = p.x + 0.1, y = p.y + 0.1}}) > 0
-end
-
 -- The planting areas of towers within `radius` of `center`, as keep-out boxes (cells.keep_out).
 function M.tower_areas(surface, center, radius)
   local out = {}

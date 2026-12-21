@@ -172,11 +172,11 @@ function P.init(M, shared)
       end
       growth.now = GROWTH_CELLS
       goal.column_search = nil
-      return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near home" ..
+      return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near " .. (goal.site and "the site" or "home") ..
         (cold and (" that stays warm (machines freeze here away from heat; " ..
           (near_lava and ("the nearest lava is " .. math.floor(near_lava) .. " tiles from home") or "no lava within 96 tiles of home") ..
           ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
-          "clear the rock plants and buildings along that shore, or heat a clear spot near home:" .. site.heat_help(e.surface, home) .. ")") or "")
+          "clear the rock plants and buildings along that shore, or heat a clear spot near " .. (goal.site and "the site" or "home") .. ":" .. site.heat_help(e.surface, home) .. ")") or "")
     end
     -- (A site the owner named: the column goes there, not on the bus.)
     local c = not goal.site and on_bus(rec, s, recipes, product, machines, h)

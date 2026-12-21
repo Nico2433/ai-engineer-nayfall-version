@@ -195,9 +195,9 @@ local function maintenance(rec, w, refuel_only)
       local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
         or M.outlet_productive(rec, fuel_item)
       -- What the engineer's buildings and the chests it was given hold (supply tiers 1-2: a drill's chest, one inside a saved place) is taken
-      -- before anything is mined or fetched; of coal, a trip only for 10 or more (get_coal's own threshold at the mine's chests).
+      -- before anything is mined or fetched; a trip only for 10 or more (get_coal's own threshold at the mine's chests).
       local want = math.min(math.max(need, COAL_RESERVE), 50)
-      local action = M.from_chests(rec, w, fuel_item, want, fuel_item == "coal" and math.min(want, 10) or 1)
+      local action = M.from_chests(rec, w, fuel_item, want, math.min(want, 10))
       -- Then the force's production (tier 3, its map setting on), the errand get_items uses: before get_coal's and the mine's hand-mining.
       -- While the base is still being looked through (`looking`), nothing is mined or said: it decides again once the view is made.
       local looking
