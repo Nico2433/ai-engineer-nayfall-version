@@ -71,7 +71,7 @@ tools.deconstruct = function(rec, args)
     if ok and nature then
       ok = t.force.name == "neutral" and (want_name ~= nil or want_type ~= nil or (tree and args.trees == true) or (rock and args.rocks == true))
     elseif ok then
-      ok = t.force == force and t.minable and not containers.hands_off(t)
+      ok = t.force == force and t.minable and not containers.stays(t)
     end
     if ok then
       if action == "mark" then

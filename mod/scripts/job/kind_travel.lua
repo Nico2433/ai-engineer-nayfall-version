@@ -10,6 +10,8 @@ local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
 local crafts = require("scripts.job.crafts")
 local danger = require("scripts.combat.danger")
+local compat = require("scripts.compat.loader")
+local travel_ride = require("scripts.job.travel_ride")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade -- (the jobs facade: `allowed_chests` is read from it at call time)
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -98,6 +100,28 @@ local function where_chests(rec, left_at)
   return table.concat(parts, "; ")
 end
 
+-- Walks to the chest of job.plan's next step and leaves that there; the plan is made again when the chest can't take it all.
+local function drop_off(rec, job)
+  local e = rec.entity
+  local step = job.plan[1]
+  if not (step.chest.valid and step.chest.surface == e.surface) then job.plan = nil return end
+  if not approach(rec, job, step.chest.position, CHEST_REACH) then return end
+  local moved = move_into(e, step.chest, step.item, step.count)
+  job.left_at = job.left_at or {}
+  local entry
+  for _, c in ipairs(job.left_at) do if c.chest == step.chest then entry = c end end
+  if not entry then entry = {chest = step.chest, count = 0}; job.left_at[#job.left_at + 1] = entry end
+  entry.count = entry.count + moved
+  table.remove(job.plan, 1)
+  if moved < step.count then
+    -- (It didn't all fit: the rest is planned again, a few times at most.)
+    job.tries = (job.tries or 0) + 1
+    if job.tries > 6 then util.fail("My chests keep filling up: I can't leave everything I carry, so I'm not boarding") end
+    job.plan = nil
+  end
+end
+travel_ride.init(chest_tiers)
+
 local kind_travel = {
   start = function(rec, args)
     local e = rec.entity
@@ -107,9 +131,6 @@ local kind_travel = {
     local by, who = util.asker_name(rec)
     if who == "lapsed" then
       util.fail("Nobody I can answer is asking me to travel now (the one who asked left, or may not talk to me any more): ask again")
-    end
-    if not force.unlock_travel_to_space_platforms then
-      util.fail("Your force hasn't unlocked travelling to space platforms yet: nobody can ride a rocket up")
     end
     if rec.travel and rec.travel.stage == "pod" then util.fail("I'm in a cargo pod right now: wait for it to land") end
     if type(args.to) ~= "string" or args.to == "" then
@@ -129,6 +150,16 @@ local kind_travel = {
           util.fail((why and why:find("^Several") and why or ("No planet or ship called '" .. args.to .. "'. Planets: " .. ship.planets_text() .. ". Ships: " .. ship.list_text(rec))))
         end
       end
+    end
+    -- A one-way rocket of a mod, where no ship of its own can take it from here.
+    local ride = kind == "planet" and compat.ride(here)
+    if ride and ride.planet() == target.name and (ride.has(force, here) or not force.unlock_travel_to_space_platforms) then
+      local mine = ship.remembered(rec)
+      local above = mine and mine.space_location and here.planet and mine.space_location.name == here.planet.name
+      if not (above and force.unlock_travel_to_space_platforms and ship.silo(rec)) then return travel_ride.start(rec, ride, args, by) end
+    end
+    if not force.unlock_travel_to_space_platforms then
+      util.fail("Your force hasn't unlocked travelling to space platforms yet: nobody can ride a rocket up")
     end
     if kind == "planet" and not force.is_space_location_unlocked(target.name) then
       util.fail(target.name .. " isn't unlocked for your force yet: the game doesn't let anyone fly there")
@@ -191,6 +222,7 @@ local kind_travel = {
   end,
   tick = function(rec, job)
     local e = rec.entity
+    if job.kind_of == "ride" then return travel_ride.tick(rec, job, drop_off) end
     local carrier = platform_by_index(rec, job.ship)
     if not carrier then util.fail("The ship " .. job.ship_name .. " is gone") end
     local t = ship.update(rec)
@@ -213,8 +245,7 @@ local kind_travel = {
     end
     if job.stage == "store" then
       job.plan = job.plan or plan_pack(rec, true)
-      local step = job.plan[1]
-      if not step then
+      if not job.plan[1] then
         if not empty_pack(rec) then
           -- (Something came into the pack on the way, or a chest filled: plan again.)
           job.tries = (job.tries or 0) + 1
@@ -228,21 +259,7 @@ local kind_travel = {
         job.stage = "silo"
         return nil
       end
-      if not (step.chest.valid and step.chest.surface == e.surface) then job.plan = nil return nil end
-      if not approach(rec, job, step.chest.position, CHEST_REACH) then return nil end
-      local moved = move_into(e, step.chest, step.item, step.count)
-      job.left_at = job.left_at or {}
-      local entry
-      for _, c in ipairs(job.left_at) do if c.chest == step.chest then entry = c end end
-      if not entry then entry = {chest = step.chest, count = 0}; job.left_at[#job.left_at + 1] = entry end
-      entry.count = entry.count + moved
-      table.remove(job.plan, 1)
-      if moved < step.count then
-        -- (It didn't all fit: the rest is planned again, a few times at most.)
-        job.tries = (job.tries or 0) + 1
-        if job.tries > 6 then util.fail("My chests keep filling up: I can't leave everything I carry, so I'm not boarding") end
-        job.plan = nil
-      end
+      drop_off(rec, job)
       return nil
     end
     if job.stage == "silo" then

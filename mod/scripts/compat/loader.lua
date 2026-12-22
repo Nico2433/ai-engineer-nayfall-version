@@ -13,10 +13,13 @@
 --   heats_on(surface) -> bool: whether `heats` can be true anywhere on that surface (not given: it may)
 --   site_bonus(surface, tower, cells) -> number: how much better a farm site is for this planet, given the
 --     plantable cells' centers (Obsidiax: cells on frozen ground also give ice). General scoring stays neutral.
+--   ride(surface) -> a one-way ride off that surface that the game's travel doesn't cover, or nil: {flight = ticks, planet() -> name,
+--     has(force, surface), ready(force, surface) -> rockets {silo, hold}, refusal(force) -> why not, leave(rocket): it is used up}
 local M = {}
 
 local packs = {}
 if script.active_mods["obsidiax"] then packs[#packs + 1] = require("scripts.compat.obsidiax") end
+if script.active_mods["lignumis"] then packs[#packs + 1] = require("scripts.compat.lignumis") end
 
 -- The names of the loaded packs, sorted.
 function M.loaded()
@@ -71,6 +74,13 @@ function M.site_bonus(surface, tower, cells)
     if pack.site_bonus then n = n + (pack.site_bonus(surface, tower, cells) or 0) end
   end
   return n
+end
+
+function M.ride(surface)
+  for _, pack in ipairs(packs) do
+    local ride = pack.ride and pack.ride(surface)
+    if ride then return ride end
+  end
 end
 
 function M.tick()
