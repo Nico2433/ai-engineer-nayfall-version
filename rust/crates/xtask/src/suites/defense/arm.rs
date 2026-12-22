@@ -415,6 +415,18 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
             samples.push(server.lua(&format!("local e={E} e.walking_state={{walking=true,direction=defines.direction.east}} rcon.print(math.floor(e.position.x)..' flying='..tostring(e.is_flying)..' h='..tostring(e.flight_height))")).await?.trim().to_string());
         }
         println!("loadout flight walk east over a lake (x 206..226) in {armor}: {samples:?}");
+        // (On the ground before the armor comes off: taking flight armor off in the air kills the engineer.)
+        server.lua(&format!("local e={E} e.walking_state={{walking=false}} e.teleport({{200,200}}) rcon.print(1)")).await?;
+        server
+            .until("the engineer landing", 30.0, async || {
+                Ok((server
+                    .lua(&format!("local e={E} rcon.print(tostring(e.is_flying))"))
+                    .await?
+                    .trim()
+                    == "false")
+                    .then_some(()))
+            })
+            .await?;
         let control = server.lua(&format!("local e={E} e.get_inventory(defines.inventory.character_armor).clear() e.teleport({{200,200}}) e.walking_state={{walking=true,direction=defines.direction.east}} rcon.print(1)")).await?;
         let _ = control;
         tokio::time::sleep(std::time::Duration::from_secs(6)).await;
