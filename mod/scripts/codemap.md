@@ -64,7 +64,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/jobs_own_stock.lua` | What its own machines and chests hold |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
-| `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not |
+| `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not; what construction robots can do without it |
 | `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |

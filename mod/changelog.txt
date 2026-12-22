@@ -4,6 +4,7 @@ Date: 19. 12. 2026
   Changes:
     - Blueprints: with construction robots covering the spot (or its personal roboport, once charged), it leaves the ghosts for them instead of walking, and hands the rest of a hand job over when they can take it. ghosts: true does that always.
     - It can place a single building as a ghost for robots to build.
+    - It leaves ghosts to construction robots only when they also have the items, and builds the rest itself.
     - build_ghosts leaves ghosts to free construction robots when they cover them (by_hand: true to build them itself), and counts what robots built meanwhile instead of "nothing built".
     - Travel: the engineer rides a rocket up and lands by pod. Only worn armor and unloaded guns go with it.
     - Its personal construction robots: before a long walk, a ride or a rocket trip it waits (up to 15 seconds) for them to come back, instead of leaving them behind.

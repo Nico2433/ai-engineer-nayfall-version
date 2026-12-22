@@ -20,6 +20,7 @@ local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another tar
 local BITER_RADIUS = 24 -- biters this close stop a mine job
 
 local ROAMING = enemies.ROAMING_TYPES
+local AVOID_UNITS = 50 -- the nearest roaming units kept clear of
 
 -- A finished hand-mine: counted per item in the autopilot's record (`rec.auto.hand_mined`, what a recurring raw demand is made of), from the job's
 -- own result, not from what the inventory held before and after.
@@ -120,10 +121,12 @@ local kind_mine = {
       if job.target then job.mined = job.mined + 1 end
       -- Nests, and biters out roaming now, rule out what's near them.
       local avoid = {table.unpack(job.bases)}
+      local roaming = {}
       for i, unit in ipairs(enemies.near(e.surface, e.force, e.position, 300, ROAMING)) do
-        if i > 50 then break end
-        avoid[#avoid + 1] = {name = unit.name, position = unit.position}
+        roaming[i] = {name = unit.name, position = unit.position, d = util.distance(e.position, unit.position), unit = unit.unit_number}
       end
+      table.sort(roaming, function(a, b) if a.d ~= b.d then return a.d < b.d end return (a.unit or 0) < (b.unit or 0) end)
+      for i = 1, math.min(#roaming, AVOID_UNITS) do avoid[#avoid + 1] = roaming[i] end
       target = nil
       -- (Asked for by item with several kinds of source, rocks and patches: yield counts, not distance alone.)
       local want = job.named and not job.targets and #job.names > 1 and {item = job.item, count = job.wanted - progress} or nil
