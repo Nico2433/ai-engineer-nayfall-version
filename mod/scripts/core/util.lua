@@ -29,6 +29,7 @@ M.unlockers = proto.unlockers
 M.categories = proto.categories
 M.crafted_by = proto.crafted_by
 M.drill_target = proto.drill_target
+M.gives_fluid = proto.gives_fluid
 M.energy_kind = proto.energy_kind
 M.status_name = proto.status_name
 M.settled = proto.settled

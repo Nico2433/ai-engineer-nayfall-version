@@ -357,11 +357,13 @@ function P.init(M, shared)
       kept = b.row_fresh or {}
       b.row_fresh = kept
     end
-    -- Whoever is asked first takes the tick's budget: the first slot is a different one each call (`b.diag_cursor`, kept with
-    -- the block, for the ordinary sweeps as for the fresh ones), so none is left behind a slot that always has work.
+    -- Whoever is asked first takes the tick's budget: the first slot moves on once a tick (`b.diag_cursor`, kept with the block, for
+    -- the ordinary sweeps as for the fresh ones). Moved on every call, two calls a tick began with the same slot every tick and
+    -- the other never got any.
+    local tick = M.clock or game.tick
     local start = b.diag_cursor or 1
     if start > n then start = 1 end
-    b.diag_cursor = start % n + 1
+    if b.diag_tick ~= tick then b.diag_tick, b.diag_cursor = tick, start % n + 1 end
     local results, pending = {}, false
     for i = 0, n - 1 do
       local k = (start - 1 + i) % n + 1
@@ -394,6 +396,17 @@ function P.init(M, shared)
   -- Whether the line is built and the pump feeds this machine's planned input (2.1: get_fluid_source_fluid, then
   -- port_state), with its recipe set, its output inserter and chest there and power for an electric machine:
   -- diagnose has no structural code. True, or false and why; nil while the sweep it asks for (a fresh one, budgeted) goes on.
+  -- Whether a sweep of the line (diagnose) is under way. It goes on only when asked again: an engineer must not wait longer between
+  -- decisions meanwhile, or a long line's fresh answers expire before the round is done.
+  function M.sweeping(b)
+    if not (b and b.fluid) then return false end
+    if b.row_fresh then return true end
+    for _, F in ipairs(M.fluids(b)) do
+      if F.sweep or F.fresh_at then return true end
+    end
+    return false
+  end
+
   function M.built(rec, goal)
     local code, why, structural, pending = M.diagnose(rec, goal, "fresh")
     if pending then return nil end
