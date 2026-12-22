@@ -93,7 +93,8 @@ fn complete(g: &Got) -> Option<String> {
 // from (before, it spoke of a locked three-stage variant and space travel).
 fn steam_blocked(g: &Got) -> Option<String> {
     let said = g.status == "BLOCKED"
-        && g.reason.starts_with("UNKNOWN_CAPABILITY: the steam-assembling-machine")
+        && g.reason
+            .starts_with("UNKNOWN_CAPABILITY: the steam-assembling-machine")
         && g.reason
             .contains("the recipe moist-stromatolite-remnant-desiccation")
         && !g.reason.contains("; ");
