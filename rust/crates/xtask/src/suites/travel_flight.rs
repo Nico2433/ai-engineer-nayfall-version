@@ -342,10 +342,12 @@ async fn body(server: &Server) -> R<()> {
             && done["result"]["at"] == json!("the spawn"),
         "down at Vulcanus' spawn: {done}"
     );
-    // (The game itself makes the surface when the ship arrives at the planet: nothing of ours was needed, so nothing is said to be by script.)
+    // (The game itself makes the surface when the ship arrives at the planet: of what is said to be by script, leaving the hub is all.)
     check!(
         T,
-        done["result"]["by_script"].is_null(),
+        done["result"]["by_script"]
+            .as_str()
+            .is_some_and(|b| b.contains("ship's hub") && !b.contains("the surface of")),
         "the game made Vulcanus' surface when the ship came, not us: {done}"
     );
     check_eq!(
