@@ -326,6 +326,58 @@ local n = inv.get_item_count() for i = 1, #inv do if inv[i].valid_for_read then 
     )
     .await?;
 
+    // A pinged hold is no chest: what doesn't fit goes to a chest of its own though the hold is nearer, and with none it isn't going.
+    let hold = r#"s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {20, 0}, radius = 1}[1]"#;
+    let held = format!(
+        r#"(function() local h = {hold} return h.get_item_count("iron-gear-wheel") .. " " .. h.get_item_count() end)()"#
+    );
+    lua(server, &format!(r#"storage.events = {{}} game.speed = 1 {hold}.insert{{name = "iron-gear-wheel", count = 100}} local c = s.create_entity{{name = "steel-chest", position = {{-8.5, 4.5}}, force = f}} mod("memory").designate(a, c, "build") mod("marks").annotate(a.id, a.owner, "that rocket (20.5,-1.0)") rcon.print("{{}}")"#)).await?;
+    check_eq!(
+        T,
+        say(server, r#"go(a, {to = "nauvis"})"#).await?.as_str(),
+        "",
+        "the trip on the named rocket starts"
+    );
+    let chest = r#"s.find_entities_filtered{name = "steel-chest", position = {-8.5, 4.5}, radius = 0.5}[1]"#;
+    server
+        .until("what doesn't fit to be left", 60.0, async || {
+            check_eq!(
+                T,
+                say(server, &held).await?.as_str(),
+                "100 100",
+                "the hold is as it was before boarding"
+            );
+            Ok((say(
+                server,
+                &format!(r#"{chest}.get_item_count("coal") .. " " .. count(a.entity, "coal")"#),
+            )
+            .await?
+                == "2000 0")
+                .then_some(()))
+        })
+        .await?;
+    check_eq!(
+        T,
+        say(server, &held).await?.as_str(),
+        "100 100",
+        "the overflow is in the chest, not the hold"
+    );
+    lua(server, &format!(r#"mod("jobs").cancel(a) {chest}.destroy() a.entity.insert{{name = "coal", count = 2000}} rcon.print("{{}}")"#)).await?;
+    let none = say(server, &format!(r#"(function() local before = pack(a) local said = go(a, {{to = "nauvis"}}) return said .. " | pack " .. tostring(pack(a) == before) .. " hold " .. {held} end)()"#)).await?;
+    check!(
+        T,
+        none.contains("nowhere to leave the rest") && none.ends_with("| pack true hold 100 100"),
+        "no chest but the hold: not going, nothing moved: {none}"
+    );
+    lua(server, &format!(r#"{hold}.clear_items_inside() mod("marks").annotate(a.id, a.owner, "thanks") rcon.print("{{}}")"#)).await?;
+    // (Had it got back to the rocket before the cancel, its unused copy goes by itself.)
+    server
+        .until("no copy of a silo left", 60.0, async || {
+            Ok((say(server, "#copies()").await? == "0").then_some(()))
+        })
+        .await?;
+    lua(server, r#"game.speed = 10 rcon.print("{}")"#).await?;
+
     refusal(server, "nowhere to leave the rest").await?;
     lua(server, r##"local c = s.create_entity{name = "steel-chest", position = {-8.5, 0.5}, force = f} mod("memory").designate(a, c, "storage") local c2 = s.create_entity{name = "steel-chest", position = {-8.5, 2.5}, force = f} mod("memory").designate(b, c2, "storage") rcon.print("{}")"##).await?;
 
