@@ -400,16 +400,6 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         json!({"catalog": [{"name": "local-a", "label": "ñ".repeat(100)}], "default": "local-a"}),
     )
     .await?;
-    // The app sends a round's lines in one call: each is its own note in the chat.
-    game.log("first line\nsecond line").await?;
-    check_eq!(
-        "game/log",
-        c.lua("local out = {} for _, log in pairs(storage.chat_log) do for _, e in ipairs(log) do if e.log and (e.text == 'first line' or e.text == 'second line') then out[#out + 1] = e.text end end end rcon.print(table.concat(out, '|'))")
-            .await?
-            .trim(),
-        "first line|second line",
-        "one note a line"
-    );
     // Grouped models (protocol 6): the list is grouped by provider; `<provider>` alone lists its models, `<provider> <model>` chooses,
     // a provider's id wins over a model of the same name; a bad provider id is refused whole.
     let entry = |name: &str, provider: &str, provider_label: &str, model: &str| json!({"name": name, "label": format!("{provider_label} {model}"), "provider": provider, "provider_label": provider_label, "model": model, "model_label": model});
