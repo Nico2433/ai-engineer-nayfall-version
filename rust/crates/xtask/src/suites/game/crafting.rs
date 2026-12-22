@@ -323,6 +323,9 @@ reset({["iron-plate"] = 7, stone = 10})
 C.for_builds(function() C.order(rec, {recipe = "iron-gear-wheel", count = 3, by = "autopilot"}) C.order(rec, {recipe = "stone-furnace", count = 1, by = "autopilot"})
   return nil, nil, false end)(rec, nil, drill, "a")
 out.queued = rec.crafts.build ~= nil and C.free(rec, "stone") == 5
+local function built(k, ask) reset({["iron-plate"] = 7, stone = 10}) gather(rec, nil, drill, "a") e.insert{name = "burner-mining-drill"} ask()
+  gather(rec, nil, {{"burner-inserter", 1}}, "b") out[k] = rec.crafts.build.key end
+built("asked_again", function() gather(rec, nil, drill, "a") end) built("not_asked", function() C.tick(rec) end)
 reset({}) rcon.print(helpers.table_to_json(out))"#,
     )
     .await?;
@@ -330,7 +333,7 @@ reset({}) rcon.print(helpers.table_to_json(out))"#,
     check_eq!(
         case,
         s,
-        json!({"plain":all,"held":spare,"kit":0,"own":1,"nested":"burner-mining-drill","ended":all,"given_up":all,"again":spare,"at_hand":all,"second":true,"lone":true,"holder":"burner-mining-drill","turn":"burner-inserter","queued":true}),
+        json!({"plain":all,"held":spare,"kit":0,"own":1,"nested":"burner-mining-drill","ended":all,"given_up":all,"again":spare,"at_hand":all,"second":true,"lone":true,"holder":"burner-mining-drill","turn":"burner-inserter","queued":true,"asked_again":"burner-inserter","not_asked":"burner-inserter"}),
         "{s}"
     );
     Ok(())

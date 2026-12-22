@@ -115,9 +115,15 @@ local function takes(e, list)
 end
 
 -- Once all a build's list is at hand and none of its crafts still waits (a waiting order has not taken its ingredients), it lets go.
+-- (Looked at each tick too: who asked may not ask again, or ask next for a shorter list.)
 local function let_go(rec)
   local c = rec.crafts
-  if not (c and c.build and c.build.done) then return end
+  if not (c and c.build) then return end
+  if not c.build.done then
+    for _, x in ipairs(c.build.list or {}) do
+      if rec.entity.get_item_count(x[1]) < x[2] then return end
+    end
+  end
   for _, o in ipairs(c.list or {}) do
     if o.build then return end
   end
@@ -127,7 +133,7 @@ end
 
 -- Sets aside what `need` is, under `key`. False when it holds nothing: nothing to craft, another build's turn, or given up lately.
 -- One build holds at a time. One given up leaves a minute for anyone's feeding, then another may hold; itself only after HOLD.
-local function hold(rec, key, need)
+local function hold(rec, key, need, list)
   local c = rec.crafts
   local h = c and c.build
   if h and game.tick >= h.till then
@@ -137,13 +143,21 @@ local function hold(rec, key, need)
   end
   if h and h.key ~= key then return false end
   if c and c.barred and c.barred.key == key and game.tick < c.barred.till then return false end
-  if not next(need) then return false end
+  if not next(need) then -- (nothing left to craft)
+    if h then
+      h.done = true
+      let_go(rec)
+    end
+    return false
+  end
   h = h or {key = key, till = game.tick + HOLD}
   local have = 0
   for item, n in pairs(need) do have = have + math.min(n, rec.entity.get_item_count(item)) end
   if have > (h.best or have) then h.till = game.tick + HOLD end
   h.best = math.max(have, h.best or 0)
   h.items, h.done = need, nil
+  h.list = {}
+  for i, x in ipairs(list) do h.list[i] = {x[1], x[2]} end
   rec.crafts = rec.crafts or {}
   rec.crafts.build = h
   return true
@@ -162,7 +176,7 @@ function M.for_builds(gather)
     end
     local key = table.concat(placed, ",")
     local need = takes(rec.entity, list)
-    if key == "" or not hold(rec, key, need) then
+    if key == "" or not hold(rec, key, need, list) then
       local h = set_aside(rec)
       for item, n in pairs(h and need or {}) do
         -- (Only what is carried but spoken for: what isn't carried at all it may gather.)
