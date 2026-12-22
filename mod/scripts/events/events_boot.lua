@@ -58,6 +58,7 @@ script.on_configuration_changed(function()
   storage.base_supply = nil -- (its cache layout changed: scanned again)
   storage.sources_sets = nil -- (an older version's cache)
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
+  storage.mined = nil -- (from before goals_supply.lua: nothing reads it)
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]

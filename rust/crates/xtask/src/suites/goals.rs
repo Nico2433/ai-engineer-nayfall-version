@@ -120,17 +120,25 @@ async fn green(server: &Server) -> R<()> {
         if (minutes >= 40.0 || status["status"] == "COMPLETE") && !checked_40 {
             checked_40 = true;
             let (share, now) = (fuel_share(server).await?, research(server).await?);
-            println!("at {minutes:.1} game min: {share:.2} of the time on fuel, research {now:.2} (1: done; at 30 min {at_30:?})");
+            println!(
+                "at {minutes:.1} game min: {share:.2} of the time on fuel, research {now:.2} (1: done; at 30 min {at_30:?})"
+            );
             if share >= 1.0 / 3.0 {
-                return Err(format!("[goals/green] fuel takes {share:.2} of the engineer's time"));
+                return Err(format!(
+                    "[goals/green] fuel takes {share:.2} of the engineer's time"
+                ));
             }
             if now < 1.0 && at_30.is_some_and(|before| now <= before) {
-                return Err(format!("[goals/green] research doesn't advance: {now:.2} at {minutes:.1} game min"));
+                return Err(format!(
+                    "[goals/green] research doesn't advance: {now:.2} at {minutes:.1} game min"
+                ));
             }
         }
         if status["status"] == "COMPLETE" {
             let share = fuel_share(server).await?;
-            println!("green science goal COMPLETE at {minutes:.1} game min, {share:.2} of the time on fuel");
+            println!(
+                "green science goal COMPLETE at {minutes:.1} game min, {share:.2} of the time on fuel"
+            );
             return held(server, &game, &id, minutes).await;
         }
         if minutes >= next_dump {
@@ -465,9 +473,19 @@ async fn body(server: &Server) -> R<()> {
         "no goals besides the owner's"
     );
     // A young goal with a small hand-fed input (gears: 12 iron plates a minute) is short of nothing: no supply goal, no word.
-    let gears = tool(&game, "goal", json!({"item": "iron-gear-wheel", "per_minute": 6})).await?;
+    let gears = tool(
+        &game,
+        "goal",
+        json!({"item": "iron-gear-wheel", "per_minute": 6}),
+    )
+    .await?;
     tokio::time::sleep(Duration::from_secs(15)).await;
-    let seen = tool(&game, "goal", json!({"action": "status", "id": gears["id"]})).await?;
+    let seen = tool(
+        &game,
+        "goal",
+        json!({"action": "status", "id": gears["id"]}),
+    )
+    .await?;
     let listed = tool(&game, "goal", json!({"action": "status"})).await?;
     let told = server
         .lua("__ai-engineer-nayfall__ local n=0 for _,l in ipairs(storage.engineers[0].auto.log or {}) do if serpent.line(l):find('short of iron') and serpent.line(l):find('gear') then n=n+1 end end rcon.print(n)")
@@ -479,7 +497,30 @@ async fn body(server: &Server) -> R<()> {
             && told.trim() == "0",
         "a small hand-fed input of a young goal is no shortage ({seen}; {listed}; told {told})"
     );
-    tool(&game, "goal", json!({"action": "cancel", "id": gears["id"]})).await?;
+    tool(
+        &game,
+        "goal",
+        json!({"action": "cancel", "id": gears["id"]}),
+    )
+    .await?;
+
+    // Upkeep held back for the goals goes on when keep-busy finds nothing else to do (asked in one tick, its general route
+    // stubbed to find nothing).
+    let upkeep = server
+        .lua(concat!(
+            "__ai-engineer-nayfall__ local AP,D,S,B=mod('autopilot'),mod('autopilot_decide'),mod('autopilot_survey'),mod('built') ",
+            "local r=storage.engineers[0] local e=r.entity local at=e.surface.find_non_colliding_position('stone-furnace',{e.position.x+6,e.position.y},20,1,true) ",
+            "local m=e.surface.create_entity{name='stone-furnace',position=at,force=e.force} B.add(r,m) e.insert{name='coal',count=20} ",
+            "local s=r.auto or {} r.auto=s local route,after=s.route,s.upkeep_after s.route,s.upkeep_after='general',game.tick+18000 ",
+            "local g=AP.general AP.general=function() return nil,'nothing' end local a=D.decide(r,S.survey(r),true) AP.general=g ",
+            "s.route,s.upkeep_after=route,after B.remove(r,m.unit_number) m.destroy() rcon.print(a and (a.describe or a.kind) or 'none')",
+        ))
+        .await?;
+    check!(
+        "goals/held-upkeep",
+        upkeep.contains("refuel"),
+        "idle with a machine low on fuel: refuelled ({upkeep})"
+    );
 
     // A paused goal stops its work; resumed, it carries on (and stays complete).
     check_eq!(

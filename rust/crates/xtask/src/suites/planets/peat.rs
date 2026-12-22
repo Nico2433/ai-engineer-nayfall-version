@@ -221,7 +221,11 @@ pub(super) async fn check_peat_ring(w: &World<'_>) -> R<String> {
             && first[i]["fuel"] == second[i]["fuel"]
             && first[i]["mined"] == second[i]["mined"]
     });
-    check!(case, stuck, "the peat ring has stopped ({first} then {second})");
+    check!(
+        case,
+        stuck,
+        "the peat ring has stopped ({first} then {second})"
+    );
     Ok(format!("peat ring stops for good: {second}"))
 }
 

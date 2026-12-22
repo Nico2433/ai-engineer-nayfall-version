@@ -5,6 +5,7 @@
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local smelter = require("scripts.core.smelter")
+local built = require("scripts.core.built")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -63,9 +64,10 @@ function P.init(M, shared)
     local e = rec.entity
     if base_supply.on() then return e.surface.find_entities_filtered{force = e.force, type = TYPES} end
     local out = {}
-    for _, unit in ipairs(sorted.keys(rec.built or {})) do
-      local x = rec.built[unit]
-      if x.valid and x.surface == e.surface then out[#out + 1] = x end
+    for _, t in ipairs(TYPES) do
+      for _, x in pairs(built.of(rec, t)) do
+        if x.valid and x.surface == e.surface then out[#out + 1] = x end
+      end
     end
     return out
   end

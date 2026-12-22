@@ -92,13 +92,13 @@ local function autonomous(rec, w)
 end
 
 -- The next job, or nil and what it's waiting for. With keep-busy off it only works on the owner's goals.
-local function decide(rec, w, keep_busy)
+-- The next thing to do and, with none, what is waited for. `held`: upkeep just made a trip, so the goals go first.
+local function choose(rec, w, keep_busy, held)
   local s, e = state(rec), rec.entity
   -- (Defense, scouting, the build order's repairs and storage chests are the vanilla route's; maintenance
   -- runs everywhere.)
   local vanilla = keep_busy and s.route == "vanilla"
   local action = keep_fed.action(rec) or M.line_fuel_drill(rec, w)
-  local held = game.tick < (s.upkeep_after or 0)
   if not action and not held then
     action = maintenance(rec, w)
     if action then action.info = action.info or {upkeep = game.tick} end
@@ -130,10 +130,7 @@ local function decide(rec, w, keep_busy)
     action, why_starter = M.starter(rec, w)
     if action or why_starter then return action, why_starter end
   end
-  if not keep_busy then
-    -- (Nothing for the goals: the upkeep held back for them goes on.)
-    return held and maintenance(rec, w) or nil, why_player
-  end
+  if not keep_busy then return nil, why_player end
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
   if s.route ~= "vanilla" then return M.general(rec, w) end
   -- While pollution is held back from nests: no new drills, boilers or production (the owner's goals still run).
@@ -200,6 +197,14 @@ local function decide(rec, w, keep_busy)
     gears(rec, why)
     if e.get_item_count("wood") < WOOD_RESERVE then return mine("wood", 10, "collecting wood for poles") end
   end
+  return action, why
+end
+
+-- Upkeep is held back after a trip so the goals get their turn; with nothing for them or anything else to do, it goes on.
+local function decide(rec, w, keep_busy)
+  local held = game.tick < (state(rec).upkeep_after or 0)
+  local action, why = choose(rec, w, keep_busy, held)
+  if not action and held then action = maintenance(rec, w) end
   return action, why
 end
 
