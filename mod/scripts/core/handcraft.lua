@@ -31,7 +31,16 @@ end
 function M.makes(recipe, item)
   local n = 0
   for _, p in ipairs(recipe.products) do
-    if p.name == item then n = n + (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1) end
+    if p.name == item then n = n + proto.average(p) end
+  end
+  return n
+end
+
+-- How many of `item` one craft of `recipe` gives for certain (0 for a roll): what the crafts for a count are worked out by.
+function M.sure(recipe, item)
+  local n = 0
+  for _, p in ipairs(recipe.products) do
+    if p.name == item and proto.chance(p) >= 1 then n = n + (p.amount or p.amount_min or 1) end
   end
   return n
 end
@@ -77,7 +86,7 @@ function M.expand(e, list, opts)
     end
     if n <= 0 or (opts.leaf and opts.leaf(name, n, depth)) then return end
     local recipe = e.force.recipes[name]
-    local makes = depth < limit and not path[name] and M.can(e, recipe) and M.makes(recipe, name) or 0
+    local makes = depth < limit and not path[name] and M.can(e, recipe) and M.sure(recipe, name) or 0
     if makes <= 0 then
       out.raw[name] = (out.raw[name] or 0) + n
       return

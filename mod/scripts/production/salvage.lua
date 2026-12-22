@@ -63,7 +63,7 @@ local function walk(c, item, n, depth)
     local route = reach.recycle_for(c.ctx, name)
     if route and route.item == name then todo.leaf = todo.leaf or {item = name, n = short, route = route}; return true end
     local recipe = e.force.recipes[name]
-    if handcraft.can(e, recipe) and handcraft.makes(recipe, name) > 0 then return false end
+    if handcraft.can(e, recipe) and handcraft.sure(recipe, name) > 0 then return false end
     local smelt = c.h.smelt_recipe(c.rec, name, 0, true)
     if smelt then
       walk(c, c.h.fuel_item(e), 2, at + 1)

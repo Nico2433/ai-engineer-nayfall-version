@@ -1,7 +1,7 @@
 //! The second part of the game suite: the goal planner on made-up recipe graphs (`test_plan`), fluid line layouts on a pond, real
 //! prototypes, goals from the real game data and the plan tool.
 use super::Ctx;
-use crate::suites::util::{engines_agree, list, num, und, undefined};
+use crate::suites::util::{engines_agree, list, modj, num, und, undefined};
 use crate::{R, check, check_eq, check_match};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -198,6 +198,20 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
             p["recipes"]
         );
     }
+    // Hand-crafting for a count goes by what a craft gives for certain: nothing for a roll, the low end of a range.
+    let hand = modj(
+        c.server,
+        "local h=mod('handcraft') local function p(t) local r={products={t}} return {h.makes(r,'x'),h.sure(r,'x')} end \
+         rcon.print(helpers.table_to_json({p{name='x',amount=1,extra_count_fraction=0.5},p{name='x',amount=2,independent_probability=0.25},p{name='x',amount_min=1,amount_max=3}}))",
+    )
+    .await?;
+    let hand: Vec<f64> = list(&hand).iter().flat_map(list).map(|v| num(&v)).collect();
+    check_eq!(
+        "game/planner",
+        hand,
+        vec![1.5, 1.0, 0.5, 0.0, 2.0, 1.0],
+        "average and sure amounts"
+    );
     let rate = resolve("gear", json!({"rate": 120})).await?;
     check_eq!(
         "game/planner",
