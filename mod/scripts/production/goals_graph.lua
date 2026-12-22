@@ -615,6 +615,8 @@ function P.init(M, shared)
           or differ(first, planned(item, pins), item .. " (from the pins)", {})
       end
     end
+    -- (What this asked of the map is forgotten: hundreds of answers that would come due together and be served stale, one refreshed a tick.)
+    storage.sources_seen, storage.sources_counts, storage.fuel_for = nil, nil, {}
     return out
   end
 
