@@ -32,6 +32,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     vehicles_stop_and_are_shared(server).await?;
     built_index(server).await?;
     triggers_and_kit(server).await?;
+    siege_filters_released(server, &feed).await?;
     Ok(())
 }
 
@@ -176,7 +177,7 @@ rcon.print(helpers.table_to_json(out))"###).await?;
 /// valuation it replaced.
 async fn triggers_and_kit(server: &Server) -> R<()> {
     let case = "defense/audit-cheap";
-    let r = ask(server, r###"local A, T = mod("arms"), mod("triggers") local out = {}
+    let r = ask(server, r###"local A, T, H = mod("arms"), mod("triggers"), mod("handcraft") local out = {}
 for _, n in ipairs({0, 1}) do local held = function(i) return i == "gun-turret" and n or 0 end
   local recipe = e.force.recipes["gun-turret"] local was = recipe.enabled
   for _, on in ipairs({false, true}) do recipe.enabled = on out[#out + 1] = A.available(e.force, "ammo-turret", held) == (A.item_for(e.force, "ammo-turret", held, e) ~= nil) end
@@ -186,10 +187,44 @@ local tech, item for name, t in pairs(prototypes.technology) do local tr = t.res
 local ft = e.force.technologies[tech] local was = ft.researched ft.researched = false
 for _, p in pairs(ft.prerequisites) do p.researched = true end
 local before = T.progress(e.force, tech) local recipe
-for name, p in pairs(prototypes.recipe) do if T.makes(p, item) > 0 and (not recipe or name == item) then recipe = name end end
-rec.queued = {[recipe] = 1} T.update(rec)
+for name, p in pairs(prototypes.recipe) do if H.makes(p, item) > 0 and (not recipe or name == item) then recipe = name end end
+rec.queued = {[recipe] = 1} T.update(rec, {})
 out[#out + 1] = ft.researched or T.progress(e.force, tech) > before ft.researched = was
 rcon.print(helpers.table_to_json(out))"###).await?;
     check_eq!(case, r, json!([true, true, true, true, true]), "{r}");
+    Ok(())
+}
+
+/// A job holding a siege's filtered turrets, ended half way by `stop` or by another job: every turret back to targeting as it likes.
+async fn siege_filters_released(server: &Server, feed: &Feed) -> R<()> {
+    let case = "defense/audit-siege-release";
+    const HELD: &str = r###"e.teleport({0, 0}) storage.audit_turrets = storage.audit_turrets or {s.create_entity{name = "gun-turret", position = {4, 4}, force = e.force}, s.create_entity{name = "gun-turret", position = {8, 4}, force = e.force}}
+rec.job = nil mod("jobs").start(rec, "walk", {x = 60, y = 0}) mod("defense").set_target_filter(storage.audit_turrets, {"small-biter", "medium-biter"})
+rec.job.siege = {filtered = {storage.audit_turrets[1], storage.audit_turrets[2]}} rcon.print(helpers.table_to_json({ok = true}))"###;
+    const TURRETS: &str = r###"local out = {} for i, t in ipairs(storage.audit_turrets) do out[i] = {#t.priority_targets, t.ignore_unprioritised_targets} end
+rcon.print(helpers.table_to_json({turrets = out, job = rec.job and rec.job.kind or "none"}))"###;
+    let free = json!([[0, false], [0, false]]);
+    ask(server, HELD).await?;
+    let held = ask(server, TURRETS).await?;
+    check_eq!(
+        case,
+        held["turrets"],
+        json!([[2, true], [2, true]]),
+        "filtered: {held}"
+    );
+    feed.game.tool("stop", json!({})).await?;
+    let stopped = ask(server, TURRETS).await?;
+    check_eq!(case, stopped["turrets"], free, "after stop: {stopped}");
+    check_eq!(case, stopped["job"], json!("none"), "stopped: {stopped}");
+    ask(server, HELD).await?;
+    ask(server, r###"mod("jobs").start(rec, "walk", {x = -60, y = 0}) rcon.print(helpers.table_to_json({ok = true}))"###).await?;
+    let replaced = ask(server, TURRETS).await?;
+    check_eq!(
+        case,
+        replaced["turrets"],
+        free,
+        "after another job: {replaced}"
+    );
+    modl(server, &format!("{PRELUDE} mod('jobs').cancel(rec) for _, t in ipairs(storage.audit_turrets) do t.destroy() end storage.audit_turrets = nil rcon.print(1)")).await?;
     Ok(())
 }

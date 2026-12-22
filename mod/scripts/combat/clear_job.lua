@@ -19,6 +19,7 @@ local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
 local containers = require("scripts.core.containers")
+local gunproto = require("scripts.core.gun_proto")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
@@ -262,7 +263,7 @@ function stages.hunt(rec, job)
   if hurt(rec, job) then return end
   local gun = e.selected_gun_index or 1
   local ap = e.get_inventory(defines.inventory.character_guns)[gun]
-  local range = ap.valid_for_read and ap.prototype.attack_parameters.range or 15
+  local range = ap.valid_for_read and gunproto.attack(ap.prototype).range or 15
   local nearest, nd
   for _, u in ipairs(units) do
     local d = util.distance(e.position, u.position)
@@ -367,7 +368,7 @@ function M.sizer(rec, list)
   local function mag(ammo) return math.max(prototypes.item[ammo].magazine_size or 1, 1) end
   -- The engineer's own gun: the rounds for every enemy's health, as `fight` counts them (the nests' units included).
   function sizer.gun(gun, ammo)
-    local ap = prototypes.item[gun].attack_parameters
+    local ap = gunproto.attack(prototypes.item[gun])
     local st = threat.shot_stats(e.force, ap, ammo)
     local seconds = fight(all, ammo, st.rate, st.mult, {})
     if not seconds then return nil end
@@ -376,7 +377,7 @@ function M.sizer(rec, list)
   -- Turrets: as turret_plan counts them, group by group (the most turrets any group takes, the rounds of all of them), so the ammo
   -- is the job's, not a fixed floor.
   function sizer.turrets(proto, ammo)
-    local stats = threat.shot_stats(e.force, proto.attack_parameters, ammo, proto.name)
+    local stats = threat.shot_stats(e.force, gunproto.attack(proto), ammo, proto.name)
     local n, rounds, damage = 2, 0, 0
     for _, g in ipairs(found) do
       local seconds, incoming = fight(foes(e, g), ammo, stats.rate, stats.mult, threat.resistances(proto))

@@ -29,6 +29,8 @@ tools.stop = function(rec, args)
   if args.crafting then
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
   end
+  -- Dead: the job ended with the body, but its task and the queue are still there.
+  if not (rec.entity and rec.entity.valid) then stopped = tasks.stopped_while_dead(rec.id) or stopped end
   return {stopped = stopped, crafting_cancelled = cancelled > 0 or nil}
 end
 

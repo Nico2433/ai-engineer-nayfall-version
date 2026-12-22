@@ -19,6 +19,7 @@ local remote = require("scripts.combat.vehicle_remote")
 local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
 local containers = require("scripts.core.containers")
 local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
 local M = {}
 local ARRIVE, brake = route.ARRIVE, route.brake
 
@@ -144,7 +145,7 @@ local function wanted_from_chests(rec, v)
     if f then out[#out + 1] = {chest = f.chest, item = f.item, count = math.min(f.count, FUEL_FILL)} end
   end
   local inv = containers.ammo_of(v)
-  local okg, guns = pcall(function() return v.prototype.indexed_guns end)
+  local okg, guns = pcall(function() return gunproto.guns(v.prototype) end)
   if inv and okg and guns then
     -- The ammo of each empty gun comes from arms.pick, as for the guns it is loaded into (defense.fill_vehicle): by what it does against
     -- the enemies near the vehicle, never area ammo whose blast would reach something of ours there, never ammo of no damage.
@@ -156,7 +157,7 @@ local function wanted_from_chests(rec, v)
     for i = 1, #inv do
       local gun = guns[i]
       if gun and not inv[i].valid_for_read then
-        local name, chest, n = arms.in_chests(chests, {cats = arms.categories(gun.attack_parameters), enemies = enemies, e = e, at = v.position, ignore = v,
+        local name, chest, n = arms.in_chests(chests, {cats = arms.categories(gunproto.attack(gun)), enemies = enemies, e = e, at = v.position, ignore = v,
           filter = function(n) return e.get_item_count(n) == 0 and next(threat.ammo(n).damage) ~= nil end})
         if name then out[#out + 1] = {chest = chest, item = name, count = math.min(n, 2 * (prototypes.item[name].stack_size or 10))} end
       end

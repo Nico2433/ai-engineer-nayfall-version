@@ -84,7 +84,7 @@ async fn tidy(server: &Server) -> R<()> {
     Ok(())
 }
 
-fn sub(case: &str) -> bool {
+fn sub(case: &'static str) -> bool {
     wanted("c79") || wanted(case)
 }
 
