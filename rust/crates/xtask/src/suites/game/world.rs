@@ -329,7 +329,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         json!({"catalog": good, "default": "nope", "ack": id}),
         json!({"catalog": good, "default": "claude-sonnet", "pending": 5, "ack": id}),
         json!({"catalog": good, "default": "claude-sonnet", "ack": id.to_string()}),
-        json!({"catalog": with(json!({"name": "x", "label": "y".repeat(121)})), "default": "claude-sonnet", "ack": id}),
+        json!({"catalog": with(json!({"name": "x", "label": ""})), "default": "claude-sonnet", "ack": id}),
         json!({"catalog": with(json!({"name": "x"})), "default": "claude-sonnet", "ack": id}),
         json!({"catalog": with(json!({"name": "claude-sonnet", "label": "again"})), "default": "claude-sonnet", "ack": id}),
         json!({"catalog": with(json!("x")), "default": "claude-sonnet", "ack": id}),
@@ -395,6 +395,9 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         undefined(),
         "the app's answer does"
     );
+    // A label longer than the mod keeps is trimmed between letters, never a reason to refuse the list.
+    game.models(json!({"catalog": [{"name": "local-a", "label": "ñ".repeat(100)}], "default": "local-a"}))
+        .await?;
     // Grouped models (protocol 6): the list is grouped by provider; `<provider>` alone lists its models, `<provider> <model>` chooses,
     // a provider's id wins over a model of the same name; a bad provider id is refused whole.
     let entry = |name: &str, provider: &str, provider_label: &str, model: &str| json!({"name": name, "label": format!("{provider_label} {model}"), "provider": provider, "provider_label": provider_label, "model": model, "model_label": model});
@@ -838,6 +841,26 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         json!({"code": "engineer.remove_item{name = 'iron-plate', count = 5}"}),
     )
     .await?;
+    // Someone else's request is running (the owner's later words wait for the next turn): no cheats for it.
+    server
+        .command(
+            "/sc __ai-engineer-nayfall__ for _, r in pairs(storage.engineers) do r.speaker = {index = 99, tick = game.tick} end",
+        )
+        .await?;
+    let guest = game
+        .tool("cheat_items", json!({"item": "iron-plate"}))
+        .await?;
+    check!(
+        "game/cheats",
+        !guest.ok && guest.error.contains("owner's requests"),
+        "a guest's turn gets no cheats: {}",
+        guest.error
+    );
+    server
+        .command(
+            "/sc __ai-engineer-nayfall__ for _, r in pairs(storage.engineers) do r.speaker = nil end",
+        )
+        .await?;
     check_eq!(
         "game/cheats",
         game.poll(0).await?["name"],

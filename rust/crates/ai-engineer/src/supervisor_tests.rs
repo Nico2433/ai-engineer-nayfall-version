@@ -1045,7 +1045,12 @@ fn engineers_added_to_the_roster_later_are_hosted_with_their_own_files_and_a_lab
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.sup.ids(), vec![11, 14], "ids are the roster's, in order");
-        assert_eq!(r.sup.host(14).unwrap().number, 2);
+        assert_eq!(r.sup.host(14).unwrap().number(), 2);
+        // `/ai name` in game: the row and the log prefix follow.
+        r.modd.roster.borrow_mut().engineers[1].name = "Delta".into();
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.host(14).unwrap().name(), "Delta");
+        assert!(r.sup.rows().iter().any(|row| row.name == "Delta"));
         let mut q: VecDeque<i64> = r.sup.ids().into();
         assert_eq!(q.pop_front(), Some(11));
     });

@@ -995,7 +995,7 @@ pub fn create_backend_in(
                 base_url: ANTHROPIC_ENDPOINT.into(),
                 api_key: key.into(),
                 max_retries: 3,
-                timeout: std::time::Duration::from_secs(600),
+                timeout: crate::http::IDLE_LIMIT,
             });
             let settings = AgentConfig {
                 provider: Some("anthropic".into()),

@@ -159,6 +159,7 @@ async fn body(server: &Server) -> R<()> {
     corpse_grabbed_under_attack(&ctx).await?;
     engineer_charts_the_map(&ctx).await?;
     ai_message_without_window(&ctx).await?;
+    tools::started_is_said(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
     Ok(())

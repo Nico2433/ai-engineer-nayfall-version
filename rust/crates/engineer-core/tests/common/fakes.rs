@@ -100,7 +100,14 @@ impl TestHooks {
             said: RefCell::new(vec![]),
             tools: RefCell::new(vec![]),
             inbox: RefCell::new(vec![]),
-            handler: RefCell::new(Box::new(|name, _| Ok(ToolResult::Ok(json!({"ok": name}))))),
+            // (As the mod: a job it starts is said with `started`.)
+            handler: RefCell::new(Box::new(|name, input| {
+                Ok(ToolResult::Ok(if catalog().is_job(name, input) {
+                    json!({"started": name})
+                } else {
+                    json!({"ok": name})
+                }))
+            })),
             spent: Cell::new(0.0),
             logs: RefCell::new(vec![]),
             waits: RefCell::new(vec![]),
@@ -391,6 +398,8 @@ impl Game for FakeGame {
         };
         Ok(match handler {
             Some(h) => h(args.clone()).await,
+            // (As the mod: a job it starts is said with `started`.)
+            None if catalog().is_job(name, args) => ToolResult::Ok(json!({"started": name})),
             None => ToolResult::Ok(json!({"done": name})),
         })
     }

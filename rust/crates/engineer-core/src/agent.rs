@@ -13,7 +13,7 @@ use crate::prompt::*;
 use crate::rewound::Rewound;
 use crate::room;
 use crate::tips::Tip;
-use crate::tools::Catalog;
+use crate::tools::{Catalog, started_job};
 use crate::wire;
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -1009,6 +1009,16 @@ pub struct Agent {
 }
 
 mod turns;
+
+/// How the result of a tool call the game never answered begins.
+const NO_ANSWER: &str = "The game didn't respond";
+
+/// What a model is told when a tool call got no answer: the game may have run it.
+pub(crate) fn no_answer(why: &str) -> String {
+    format!(
+        "{NO_ANSWER}: {why}. It may have run: check with observe or goal status before repeating it."
+    )
+}
 pub use turns::TurnStart;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2200,14 +2210,25 @@ impl Agent {
                     failed.clear();
                     self.st.borrow_mut().jobs = JobMemory::default();
                 }
+                // (The mod's result says whether a job began, whatever the catalog expected of the call.)
+                let started = !is_error
+                    && result["content"]
+                        .as_str()
+                        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+                        .is_some_and(|r| started_job(&r));
+                // A call the game never answered may have run: it isn't a failure to remember.
+                let unheard = is_error
+                    && result["content"]
+                        .as_str()
+                        .is_some_and(|t| t.starts_with(NO_ANSWER));
                 {
                     let mut s = self.st.borrow_mut();
                     let text = result["content"].as_str().unwrap_or("");
                     if is_job && is_error {
-                        if !signal.aborted() && !text.starts_with("The game didn't respond") {
+                        if !signal.aborted() && !unheard {
                             s.jobs.fail(job_key.clone(), text);
                         }
-                    } else if is_job {
+                    } else if started {
                         s.jobs.running = Some(job_key);
                         s.jobs.refused = 0;
                     } else if !is_error
@@ -2268,7 +2289,7 @@ impl Agent {
                         s.fresh_goals.insert(goal_id.to_string(), Instant::now());
                     }
                 }
-                if is_error && result["content"].is_string() {
+                if is_error && !unheard && result["content"].is_string() {
                     let text = result["content"].as_str().unwrap().to_string();
                     failed.insert(key.clone(), text.clone());
                     if let Some(more) = failure_guard(&mut failure_counts, name, &text) {
@@ -2277,19 +2298,7 @@ impl Agent {
                 } else if !is_error {
                     *succeeded.entry(key.clone()).or_insert(0) += 1;
                 }
-                // (`craft` is a job only when it was short of materials and fetched them first: its result says `started`.)
-                let fetches = name == "craft"
-                    && !is_error
-                    && result["content"]
-                        .as_str()
-                        .and_then(|t| serde_json::from_str::<Value>(t).ok())
-                        .is_some_and(|r| r["started"].is_string());
-                // (A job tool that left its work to construction robots says `started: false`: no job event will come.)
-                let left_to_robots = result["content"]
-                    .as_str()
-                    .and_then(|t| serde_json::from_str::<Value>(t).ok())
-                    .is_some_and(|r| r["started"] == Value::Bool(false));
-                if (is_job || fetches) && !is_error && !left_to_robots {
+                if started {
                     job_started = true;
                 }
                 let input_text = stringify_input(&tool_input);
@@ -2548,7 +2557,7 @@ impl Agent {
                 json!({"type": "tool_result", "tool_use_id": id, "content": wire::stringify(&r)})
             }
             Ok(ToolResult::Err(e)) => error(e),
-            Err(caught) => error(format!("The game didn't respond: {caught}")),
+            Err(caught) => error(no_answer(&caught)),
         }
     }
 
@@ -2977,8 +2986,10 @@ impl CliTurn<'_> {
                 ));
             }
         }
+        let started;
         let mut text = match self.hooks.tool(name, args).await {
             Ok(ToolResult::Ok(result)) => {
+                started = started_job(&result);
                 wire::stringify(&if result.is_null() { json!({}) } else { result })
             }
             Ok(ToolResult::Err(e)) => {
@@ -2995,7 +3006,7 @@ impl CliTurn<'_> {
                 st.failed.clear();
             }
             *st.succeeded.entry(key).or_insert(0) += 1;
-            if is_job {
+            if started {
                 st.job_started = true;
                 text.push_str("\n[Job started: it runs in the game and you'll be woken with job_done or job_failed. Tell your owner what you started in one short sentence and stop.]");
             }

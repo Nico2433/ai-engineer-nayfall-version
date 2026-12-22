@@ -7,6 +7,7 @@ use crate::config::redact_url;
 use crate::game::{Game, Poll, PollItem, PollOptions};
 use crate::prompt::{WorldFacts, by_priority, world_facts, world_key};
 use crate::tips::{TIP_MAX, TIPS_MAX, fit_tips};
+use crate::tools::started_job;
 use crate::wire;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -704,9 +705,7 @@ impl Hooks for RunnerHooks {
             }
         }
         let result = r.game.tool(name, input).await?;
-        if matches!(result, ToolResult::Ok(_))
-            && (catalog.is_job(name, input) || name == "remind_me")
-        {
+        if matches!(&result, ToolResult::Ok(r) if started_job(r) || name == "remind_me") {
             self.turn.continuing.set(true);
         }
         Ok(result)
@@ -1352,9 +1351,9 @@ impl Runner {
             } else {
                 let now = poll.tick.unwrap_or(0);
                 let since = *i.idle_since.get_or_insert(now);
-                if now - since
-                    >= (IDLE_NUDGE_TICKS * 2i64.pow(i.idle_nudges)).min(IDLE_NUDGE_MAX_TICKS)
-                {
+                // (The exponent is bounded: the count isn't, and past the cap it changes nothing.)
+                let wait = IDLE_NUDGE_TICKS * 2i64.pow(i.idle_nudges.min(16));
+                if now - since >= wait.min(IDLE_NUDGE_MAX_TICKS) {
                     i.events.push(QueuedEvent {
                         text: IDLE.into(),
                         wake: true,

@@ -366,7 +366,13 @@ impl RconGame {
         if scope.is_some_and(|s| s.get()) {
             return Err(NOT_SENT.into());
         }
-        let reply = rcon.command(&text).await.map_err(|e| e.0);
+        // (Losing the roster or a poll drops the session and every engineer's paid turn: those two are waited for longer.)
+        let reply = if matches!(op, "roster" | "poll") {
+            rcon.command_patiently(&text).await
+        } else {
+            rcon.command(&text).await
+        }
+        .map_err(|e| e.0);
         if scope.is_some_and(|s| s.get()) {
             return Err(SENT_UNHEARD.into());
         }

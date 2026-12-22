@@ -25,7 +25,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `handoff.rs` | The factual summary of a conversation, without asking a model |
 | `prompt.rs` | The system prompt, from `prompts/` and what the mod says of the planet |
 | `tips.rs` | The planet's Tips and Tricks, fitted into it |
-| `tools.rs` | The mod's tool catalog, call checks and `Catalog::is_job` (`job` or a matching `job_actions` entry) |
+| `tools.rs` | The mod's tool catalog, call checks and `Catalog::is_job` (may start a job: `job` or a matching `job_actions` entry) and `started_job` (the result says one did) |
 | `game.rs` | The `/aie` protocol: `PROTOCOL`, `RconGame` (the app's calls), `ScopedGame` (an engineer's) |
 | `rcon.rs` | The RCON client |
 | `api.rs` | What a model backend has to do |
