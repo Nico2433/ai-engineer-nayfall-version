@@ -53,10 +53,24 @@ function P.init(M, shared)
     return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
   end
 
-  local function cells_of(rec, recipe)
+  -- Whether `entity` is one of `goal`'s own machines: it stands where one of its block's cells has its machine.
+  local function own_machine(goal, entity)
+    local b = goal.block
+    if not b or entity.surface.name ~= goal.surface then return false end
+    local p = entity.position
+    for i in ipairs(b.cells or {}) do
+      local at = M.machine_pos(b, i)
+      if math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then return true end
+    end
+    return false
+  end
+
+  -- The engineer's machines making `recipe`; with `goal`, only that goal's own (another's column of the same recipe is that goal's).
+  local function cells_of(rec, recipe, goal)
     local out = {}
     for _, entity in pairs(rec.built or {}) do
-      if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe then
+      if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe
+          and (not goal or own_machine(goal, entity)) then
         out[#out + 1] = entity
       end
     end
@@ -75,10 +89,10 @@ function P.init(M, shared)
 
   -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
   -- doesn't make it go backwards).
-  -- The goal's machines making `recipe`: a fluid line's own machine only (this block's), else every cell of it.
+  -- The goal's machines making `recipe`: a fluid line's own machine, else the cells of its own block.
   local function goal_machines(rec, goal, recipe)
     if goal.fluid then return fluid_line.machines(rec, goal) end
-    return cells_of(rec, recipe)
+    return cells_of(rec, recipe, goal)
   end
 
   local function sample(rec, goal)
@@ -223,7 +237,7 @@ function P.init(M, shared)
         local waiting = false
         for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
         local powered = 0
-        for _, m in ipairs(cells_of(rec, t.target)) do
+        for _, m in ipairs(cells_of(rec, t.target, goal)) do
           if M.hooked_up(m) then powered = powered + 1 end
         end
         t.built = powered
@@ -234,7 +248,7 @@ function P.init(M, shared)
         -- The mall: done once every item has come out of its machine.
         local made = 0
         for _, r in ipairs(goal.products) do
-          for _, m in ipairs(cells_of(rec, r)) do
+          for _, m in ipairs(cells_of(rec, r, goal)) do
             if m.products_finished > 0 then made = made + 1; break end
           end
         end

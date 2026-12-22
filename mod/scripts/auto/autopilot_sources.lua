@@ -238,13 +238,13 @@ P.SEED_HOLD = 9000 -- (two and a half minutes of game time)
 function P.seed_pending(rec)
   local d = rec.deciding_goal
   if d and d.for_farm then return false end
+  local harvested = 0
+  for _, g in ipairs(goals.list(rec.id)) do
+    if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
+  end
   for _, goal in ipairs(goals.list(rec.id)) do
     -- (Bounded: the harvest rots to stone in its chest in five minutes, so the reservation lasts SEED_HOLD ticks from the first harvest that
     -- came while the seed goal was still unbuilt; after that the goal that can use it takes it, whatever the seed goal is doing.)
-    local harvested = 0
-    for _, g in ipairs(goals.list(rec.id)) do
-      if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
-    end
     if harvested > 0 and not goal.reserve_since then goal.reserve_since = game.tick end
     local idle = (goal.reserve_since and game.tick - goal.reserve_since > M.SEED_HOLD) or game.tick - (goal.created or game.tick) > M.SEED_LIMIT
     if goal.for_farm and goal.status == "ACTIVE" and goal ~= d and not (goal.block and goal.block.placed) and not idle then return true end

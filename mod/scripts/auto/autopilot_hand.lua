@@ -40,7 +40,7 @@ function P.hand_machine(rec, recipe)
   if furnace and util.crafted_by(recipe, furnace.crafting_categories) then return FURNACE end
   -- (Kept for the tick, as belt_makeable: asked for each recipe of an item many times in a decision.)
   if M.machine_tick ~= game.tick then M.machine_tick, M.machine_cache = game.tick, {} end
-  local key = e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
+  local key = rec.id .. "|" .. e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
   if M.machine_cache[key] ~= nil then return M.machine_cache[key] or nil end
   local found = false
   -- (Items in and out only: a fluid recipe isn't something to feed by hand.)
@@ -142,7 +142,7 @@ end
 function P.machine_fuel(rec, proto, recipe)
   local e = rec.entity
   if M.fuel_tick ~= game.tick then M.fuel_tick, M.fuel_cache, M.fuel_busy = game.tick, {}, {} end
-  local key = e.force.index .. "|" .. proto.name
+  local key = rec.id .. "|" .. e.force.index .. "|" .. proto.name
   local hit = M.fuel_cache[key]
   if hit ~= nil then return hit[1], hit[2] end
   -- (Asked again inside itself, through the smelting of a fuel: that is the cycle.)

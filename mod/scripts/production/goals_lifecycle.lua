@@ -226,6 +226,32 @@ function P.init(M, shared)
     for _, book in pairs(storage.goals or {}) do book.replan_at = 0 end
   end
 
+  -- Cancelled goals that hold nothing are forgotten after PRUNE_TICKS (most passes walk the whole ledger): not one with a block, a farm,
+  -- an outpost or a chest of its own, one the owner cancelled, one keep-busy replaced or a scale goal (its index counts), nor one another
+  -- goal names.
+  M.PRUNE_TICKS, M.PRUNE_EVERY = 5 * 3600, 1800
+
+  function M.prune(rec, book)
+    local named = {}
+    for _, goal in ipairs(book.list) do
+      for _, id in pairs(goal.farm_fed or {}) do named[id] = true end
+      if goal.farm and goal.farm.seed_goal then named[goal.farm.seed_goal] = true end
+    end
+    for i = #book.list, 1, -1 do
+      local goal = book.list[i]
+      if goal.status == "CANCELLED" and not (goal.owner_cancelled or goal.replaced or goal.tag or goal.add_tag or goal.block or goal.farm or goal.outpost
+          or (goal.recycle and goal.recycle.at) or named[goal.id]) then
+        goal.cancelled_at = goal.cancelled_at or game.tick
+        if game.tick - goal.cancelled_at >= M.PRUNE_TICKS then
+          M.touch(goal, rec.id)
+          table.remove(book.list, i)
+        end
+      elseif goal.status ~= "CANCELLED" then
+        goal.cancelled_at = nil
+      end
+    end
+  end
+
   -- Called every 30 ticks for each engineer: a pass over the ledger is due (`replan_at` reached), a few goals a call.
   function M.replan_tick(rec)
     local book = (storage.goals or {})[rec.id]
@@ -234,6 +260,11 @@ function P.init(M, shared)
     if M.farm_upkeep and game.tick >= (book.upkeep_at or 0) then
       book.upkeep_at = game.tick + 600
       M.farm_upkeep(rec, book)
+    end
+    -- (Not during a pass: its cursor counts places in the list.)
+    if not book.replan_cursor and game.tick >= (book.prune_at or 0) then
+      book.prune_at = game.tick + M.PRUNE_EVERY
+      M.prune(rec, book)
     end
     if not book.replan_cursor then
       if game.tick < (book.replan_at or REPLAN_TICKS) then return end

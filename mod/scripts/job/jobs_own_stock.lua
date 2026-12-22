@@ -43,7 +43,10 @@ local function own_sources(rec)
   local e = rec.entity
   local pos = e.position
   local v = rec.own_view
-  if v and game.tick - v.tick < OWN_TTL and v.x == pos.x and v.y == pos.y then return v.list end
+  if v and game.tick - v.tick < OWN_TTL and v.x == pos.x and v.y == pos.y then
+    for i = #v.list, 1, -1 do if not v.list[i].valid then table.remove(v.list, i) end end
+    return v.list
+  end
   local res = base_supply.reservations(e.surface)
   local list = {}
   -- (Where each own building stands and whether it's a source kind, read once: they don't move, so the far

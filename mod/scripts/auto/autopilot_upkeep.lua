@@ -78,17 +78,24 @@ end
 
 -- A drill of the engineer's stopped because its output is full (status waiting_for_space_in_destination) and nothing takes it away: told once
 -- each, with what to do. One into a chest is emptied when its item is needed (from_drills, acquire); one dropping on the ground (nothing under its
--- drop position) needs a chest there.
+-- drop position) needs a chest there. Told again once it has run since, at most every RETELL ticks.
+local RETELL = 36000
+
 function P.report_stuck_drills(rec)
   local s = state(rec)
   s.told_drills = s.told_drills or {}
   for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "mining-drill" and entity.status == defines.entity_status.waiting_for_space_in_destination
-        and not s.told_drills[entity.unit_number] then
+    local drill = entity.valid and entity.type == "mining-drill"
+    local stuck = drill and entity.status == defines.entity_status.waiting_for_space_in_destination
+    local told = drill and s.told_drills[entity.unit_number]
+    -- (`true`: a mark from before the tick was kept.)
+    if told and not stuck and game.tick - (tonumber(told) or 0) >= RETELL then
+      s.told_drills[entity.unit_number] = nil
+    elseif stuck and not told then
       local target = util.drill_target(entity)
       local ore = ore_under(entity)
       local at = serpent.line(util.pos(entity.position))
-      s.told_drills[entity.unit_number] = true
+      s.told_drills[entity.unit_number] = game.tick
       if target and target.type == "container" then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
       elseif not target then

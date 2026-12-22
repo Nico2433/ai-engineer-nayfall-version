@@ -69,6 +69,21 @@ local function revealer(force, surface, home)
   return function(cx, cy) return surface.is_chunk_generated({cx, cy}) end
 end
 
+-- Whether no nest can ever be here: the surface's map generation places no spawner (enemy bases off, or none belongs to this planet)
+-- and none stands.
+local function nestless(surface)
+  local gen = surface.map_gen_settings
+  for _, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = "unit-spawner"}}) do
+    local auto = proto.autoplace_specification
+    if auto then
+      local control = auto.control and gen.autoplace_controls[auto.control]
+      -- (A spawner placed without a control of its own counts as placed.)
+      if not auto.control or (control and control.size > 0) or (not control and gen.default_enable_all_autoplace_controls) then return false end
+    end
+  end
+  return #surface.find_entities_filtered{type = "unit-spawner", limit = 1} == 0
+end
+
 -- Measure: per chunk of nests, how many chunk steps away the nearest polluted chunk is.
 local function measure(rec, home, last)
   local e = rec.entity
@@ -101,6 +116,10 @@ local function measure(rec, home, last)
   local ordered = {}
   for _, nest in pairs(nests) do ordered[#ordered + 1] = nest end
   table.sort(ordered, function(a, b) if a.cx ~= b.cx then return a.cx < b.cx end return a.cy < b.cy end)
+  if #ordered == 0 and nestless(surface) then
+    p.off = true
+    return p
+  end
   local seen = {}
   local function amount(cx, cy)
     local k = cx .. "," .. cy

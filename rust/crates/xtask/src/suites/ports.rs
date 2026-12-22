@@ -4,6 +4,7 @@
 
 pub const GOALS: u16 = 34420;
 pub const BUS: u16 = 34430;
+pub const AUDIT: u16 = 34428;
 pub const POLLUTION: u16 = 34430;
 pub const BUS_TURNED: u16 = 34432;
 pub const SMELTER: u16 = 34434;

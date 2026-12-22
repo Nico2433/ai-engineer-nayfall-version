@@ -55,6 +55,8 @@ Date: 19. 12. 2026
     - Fixed: it could keep crafting ammo that its turrets weren't using.
     - Fixed: Codex gets the game's tools directly instead of its own JavaScript tool.
     - Fixed: the app tells you once if the mod isn't loaded, whatever language Factorio uses.
+    - Goals: a second goal for the same thing builds its own machines instead of counting the first one's.
+    - No more holding back for pollution on maps with enemy bases off.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026
