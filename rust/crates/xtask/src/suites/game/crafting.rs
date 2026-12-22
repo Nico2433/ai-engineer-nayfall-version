@@ -355,13 +355,16 @@ local big, before, names = nil, {}, {} for name, t in pairs(f.technologies) do l
 table.sort(names) big = f.technologies[names[1]] for name, t in pairs(big.prerequisites) do before[name] = t.researched t.researched = true end
 f.research_queue = {big.name} local n = big.research_unit_count out.short, out.covered = at(n - 1), at(n)
 f.research_queue = {} for name, done in pairs(before) do f.technologies[name].researched = done end f.research_queue = queue pre.researched = was rec.built = built lab.destroy() box.destroy()
+local M, r = mod("milestones"), {requests = {}, told = {}}
+local function ask(goal) return M.request(r, "import:x", {items = {"stone"}, count = 10, planets = {"nauvis"}, what = "stone (goal " .. goal .. ")"}) end
+out.first, out.replanned = ask("g1"), ask("g2")
 rcon.print(helpers.table_to_json(out))"#,
     )
     .await?;
     check_eq!(
         case,
         s,
-        json!({"under":false,"floor":true,"asked":false,"proving":false,"short":false,"covered":true}),
+        json!({"under":false,"floor":true,"asked":false,"proving":false,"short":false,"covered":true,"first":"new","replanned":false}),
         "{s}"
     );
     Ok(())
