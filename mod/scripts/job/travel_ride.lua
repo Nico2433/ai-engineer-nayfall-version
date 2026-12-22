@@ -1,7 +1,9 @@
 -- Job kind travel on a one-way ride a compat pack offers (compat/loader.lua `ride`), where there's no ship: its own rocket, one each.
--- What of its pack wouldn't go into the rocket's hold is left in chests first; it walks to the rocket, stands by it for the flight and is
--- then on the other planet with its pack, the rocket used up. By script, and said so: such a rocket has no launch a character without a
--- player can do. The pack never leaves it, so a stop or a failure on the way loses nothing.
+-- What of its pack wouldn't go into the rocket's hold is left in chests first; it walks to the rocket, rides it up in its cargo pod and,
+-- after a player's flight time, is taken out and stands on the other planet with its pack, as such a rocket's player is. By script, and
+-- said so: the silo it launches is the pack's copy (the real one launches only by a player's button), and the arrival is a teleport.
+-- Everything that can refuse is asked before the launch; from there the flight is `rec.ride`, run by `sweep` whatever becomes of the job,
+-- with `rec.travel` as in any pod (crew/ship.lua). The pack never leaves the character.
 local util = require("scripts.core.util")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
@@ -79,6 +81,11 @@ local function pick(rec, ride)
     or "no rocket of yours here is ready (each of us needs their own)"
 end
 
+-- Where it will stand on `surface`: free ground near the spawn, else nil.
+local function landing(rec, surface)
+  return surface.find_non_colliding_position("character", rec.entity.force.get_spawn_position(surface), 64, 0.5)
+end
+
 -- The job, or a failure with why not. `args.force`: go though it leaves the others without a rocket, or it looks risky there.
 function P.start(rec, ride, args, by)
   local e = rec.entity
@@ -111,9 +118,32 @@ function P.start(rec, ride, args, by)
       "my pack goes with me in the rocket's hold; what doesn't fit is left in chests"}}
 end
 
+-- What is asked again right before the launch: the landing spot there, or a failure with why not.
+local function last_checks(rec, job)
+  local surface = game.planets[job.planet].surface
+  local risk = dangerous(rec, surface, rec.entity.force.get_spawn_position(surface), job.force)
+  if risk then util.fail("Not going: " .. risk) end
+  local spot = landing(rec, surface)
+  if not spot then util.fail("There is no free ground near the spawn of " .. job.planet .. " to land on") end
+  return surface, spot
+end
+
+local function arrived(rec, job)
+  local e = rec.entity
+  if e.surface.name ~= job.planet then util.fail("The rocket didn't take me to " .. job.planet .. ": I'm on " .. e.surface.name) end
+  return util.by_script({arrived_on = job.planet, position = util.pos(e.position), warnings = job.warnings,
+    note = "I'm on " .. job.planet .. " with what I carried and wear. This was one way: what I built on " .. job.from .. " stays there."},
+    "the ready silo was swapped by script for one a character can launch, and I was taken from the pod to " .. job.planet ..
+    " by script, as its player is")
+end
+
 -- `drop_off` (kind_travel): walks to the next chest of job.plan and leaves that there.
 function P.tick(rec, job, drop_off)
   local e = rec.entity
+  if job.stage == "fly" then
+    if rec.ride then return nil end
+    return arrived(rec, job)
+  end
   local ride = compat.ride(e.surface)
   if not ride then util.fail("I'm not where that rocket stands any more") end
   local rocket = job.rocket
@@ -132,30 +162,63 @@ function P.tick(rec, job, drop_off)
     drop_off(rec, job)
     return nil
   end
-  if not approach(rec, job, rocket.silo.position, REACH) then job.launch_at = nil return nil end
+  if not approach(rec, job, rocket.silo.position, REACH) then return nil end
   if wait_for_robots(rec, job) then return nil end
-  if not job.launch_at then
-    job.launch_at = game.tick + ride.flight
-    job.describe = "riding the rocket to " .. job.planet
+  if #overflow(rec, #hold_of(rocket)) > 0 then job.stage = "store" return nil end
+  local surface, spot = last_checks(rec, job)
+  if not (job.copy and job.copy.valid) then
+    job.copy = ride.prepare(rocket)
+    if not job.copy then util.fail("I couldn't ready the rocket: nothing was used, it stands as before") end
+    job.ready_by = game.tick + ride.ready_wait - 1
+    job.describe = "boarding the rocket to " .. job.planet
+    return nil
   end
-  if game.tick < job.launch_at then return nil end
-  if #overflow(rec, #hold_of(rocket)) > 0 then job.stage, job.launch_at = "store", nil return nil end
-  local surface = game.planets[job.planet].surface
-  local spawn = e.force.get_spawn_position(surface)
-  local risk = dangerous(rec, surface, spawn, job.force)
-  if risk then util.fail("Not going: " .. risk) end
-  local spot = surface.find_non_colliding_position("character", spawn, 64, 0.5)
-  if not spot then util.fail("There is no free ground near the spawn of " .. job.planet .. " to land on") end
+  if not ride.is_ready(job.copy) then
+    if game.tick >= job.ready_by then
+      job.copy.destroy()
+      util.fail("The rocket didn't get ready: nothing was used, it stands as before")
+    end
+    return nil
+  end
   crafts.cancel(rec, "all")
-  local from = e.surface.name
-  e.driving = false
-  if not e.teleport(spot, surface) then util.fail("I couldn't get to " .. job.planet) end
-  ride.leave(rocket)
   engineer.halt(rec)
-  ship.switch_surface(rec, from, surface.name)
-  return util.by_script({arrived_on = surface.name, position = util.pos(e.position), warnings = job.warnings,
-    note = "I'm on " .. surface.name .. " with what I carried and wear. This was one way: what I built on " .. from .. " stays there."},
-    "moved to " .. job.planet .. " and the rocket used up by script: its launch button works only for a player")
+  e.driving = false
+  job.from = e.surface.name
+  if not ride.launch(job.copy, rocket, e, {type = defines.cargo_destination.surface, surface = surface, position = spot}) then
+    job.copy.destroy()
+    util.fail("The rocket wouldn't launch: nothing was used, it stands as before")
+  end
+  rec.travel = {name = job.planet, from = job.from, at = job.from, stage = "pod"}
+  rec.ride = {unit = e.unit_number, from = job.from, planet = job.planet, spot = spot, at = game.tick + ride.flight}
+  job.stage, job.describe = "fly", "riding the rocket to " .. job.planet
+  return nil
+end
+
+-- Every tick: a flight whose time is up is over, its passenger on the other planet.
+function P.sweep()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local flight = rec.ride
+    if flight then
+      local e = rec.entity
+      if not (e and e.valid and e.unit_number == flight.unit) then
+        rec.ride = nil -- (it died: ship.died has ended the trip)
+      elseif game.tick >= flight.at then
+        local pod = e.cargo_pod
+        if pod then
+          pod.set_passenger(nil)
+          pod.destroy()
+        end
+        local surface = game.planets[flight.planet].surface
+        local spawn = e.force.get_spawn_position(surface)
+        if e.teleport(landing(rec, surface) or spawn, surface) then
+          rec.ride, rec.travel = nil, nil
+          engineer.halt(rec)
+          ship.switch_surface(rec, flight.from, surface.name)
+        end
+      end
+    end
+  end
 end
 
 -- `tiers(rec)`: the chests kind_travel leaves things in.

@@ -14,7 +14,9 @@
 --   site_bonus(surface, tower, cells) -> number: how much better a farm site is for this planet, given the
 --     plantable cells' centers (Obsidiax: cells on frozen ground also give ice). General scoring stays neutral.
 --   ride(surface) -> a one-way ride off that surface that the game's travel doesn't cover, or nil: {flight = ticks, planet() -> name,
---     has(force, surface), ready(force, surface) -> rockets {silo, hold}, refusal(force) -> why not, leave(rocket): it is used up}
+--     has(force, surface), ready(force, surface) -> rockets {silo, hold}, refusal(force) -> why not, prepare(rocket) -> the silo that will
+--     launch (nil: it couldn't be made), ready_wait = ticks it may take, is_ready(silo), launch(silo, rocket, character, destination) ->
+--     bool: the rocket is used up}
 local M = {}
 
 local packs = {}

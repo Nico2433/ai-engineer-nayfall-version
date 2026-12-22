@@ -19,6 +19,7 @@ local replace = require("scripts.auto.replace")
 local keep_fed = require("scripts.auto.autopilot_keep")
 local ship = require("scripts.crew.ship")
 local warm = require("scripts.knowledge.warm")
+local travel_ride = require("scripts.job.travel_ride")
 
 local M = {}
 
@@ -62,6 +63,7 @@ script.on_event(defines.events.on_tick, function(event)
   gui.tick()
   director.tick(event)
   compat.tick()
+  travel_ride.sweep()
   base_supply.tick()
   defense.kit.step_all()
   for _, slot in ipairs(M.SLOTS) do
