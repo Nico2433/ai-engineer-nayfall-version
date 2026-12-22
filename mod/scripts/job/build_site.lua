@@ -7,6 +7,7 @@ local util = require("scripts.core.util")
 local triggers = require("scripts.job.triggers")
 local compat = require("scripts.compat.loader")
 local shared = require("scripts.job.jobs_shared")
+local by_type = require("scripts.core.built")
 
 local M = {}
 
@@ -39,9 +40,7 @@ end
 -- A building of the engineer's came to exist (placed, or a ghost revived): its own build list, and every hook of a build.
 function M.registered(rec, entity)
   if entity.unit_number then
-    rec.built = rec.built or {}
-    rec.built[entity.unit_number] = entity
-    rec.built_index = nil -- (combat/defense_ammo.lua's by-type view of it)
+    by_type.add(rec, entity)
   end
   -- (A farm's tower is bound to its goal: farm.placed, set as on_placed by control.lua.)
   if shared.facade.on_placed then shared.facade.on_placed(rec, entity) end

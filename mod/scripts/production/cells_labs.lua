@@ -8,6 +8,7 @@ local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local reach = require("scripts.knowledge.reach")
 local unlock = require("scripts.auto.unlock")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -314,8 +315,8 @@ function P.init(M, shared)
   -- ones that work (M.lab_group).
   function M.placed_labs(rec, tech)
     local n = 0
-    for _, entity in pairs(rec.built or {}) do
-      if entity.valid and entity.type == "lab" and entity.surface == rec.entity.surface and lab_takes(entity.prototype, tech) then n = n + 1 end
+    for _, entity in pairs(by_type.of(rec, "lab")) do
+      if entity.valid and entity.surface == rec.entity.surface and lab_takes(entity.prototype, tech) then n = n + 1 end
     end
     return n
   end
@@ -445,8 +446,8 @@ function P.init(M, shared)
   -- Recipes the engineer's assemblers make.
   local function made_by_machines(rec)
     local out = {}
-    for _, entity in pairs(rec.built or {}) do
-      if entity.valid and entity.type == "assembling-machine" and not smelter.is(entity) then
+    for _, entity in pairs(by_type.of(rec, "assembling-machine")) do
+      if entity.valid and not smelter.is(entity) then
         local r = entity.get_recipe()
         if r then out[r.name] = true end
       end

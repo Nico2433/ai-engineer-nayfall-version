@@ -72,6 +72,14 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 4. (open) **Split large app files.** `config.rs`, `setup.rs` and `supervisor.rs`.
 5. (open, owner 2026-12-20, decided) **Commands.** Game chat: `/ai help`, `/ai world`... (a command word right after `/ai`). The app's chat window: `/help`, `/world`... `/ai <message>` talks to the selected engineer; `/ai @name <message>` to a given one, with Tab completion of the name if the game allows it (it completes player names and command names; check for command arguments), else a unique start of the name (`/ai @Eln`). A command typed in the game shows in the game chat like a message. A message that starts with a command word ("list what you carry") must still reach the engineer: a command is only its exact form (word count and arguments), as `roster.command` does today.
 6. (open, owner 2026-12-20) **Engineer color.** Extend `/ai color` to `/ai @name color <color>` and `/color` in the app's chat when those command forms exist.
+7. (open, only if a base needs it) **Staged autopilot survey.** Grouping the buildings by type (`core/built.lua`) brought a pass on 3,969 buildings from 24 to 1.9 ms on a realistic mix, and from 56 to 20 ms when nearly all are drills, furnaces and machines. If real bases get near the second, scan about 100 buildings a tick (~1.2 ms) with the unit list, a cursor and the partial result in `storage`; inserters first (belt-fed and hand-fed depend on all of them), the closing passes staged too; decide only when the scan is complete, reading fuel, contents and `.valid` again where it acts; our own builds and removals restart it; callers that can't wait use the last complete one. Not an index kept by events: belts, poles, ore depletion, recipes, wires, goal state and fuel change without one of ours. The work is in every reader of the result, which assumes the entities are valid.
+
+   | Survey pass (ms) | before | after |
+   |---|---|---|
+   | realistic, 1,024 | 6.0 | 0.42 |
+   | realistic, 3,969 | 24.2 | 1.9 |
+   | drills and machines, 1,024 | 9.8 | 3.7 |
+   | drills and machines, 3,969 | 55.7 | 20.0 |
 
 ## Production
 
