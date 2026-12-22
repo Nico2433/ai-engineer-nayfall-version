@@ -4,7 +4,6 @@
 -- memo still lacks when it's needed, its owner builds then.
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
-local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
@@ -28,15 +27,26 @@ local WARMERS = {
   function() return reach.warm(SLICE) end,
   function() return sources.warm(SLICE) end,
   function() return core_proto.warm(SLICE) end,
-  -- (Plan's recipe index, built whole; then each engineer's surface's recipe structure.)
+  -- (Each engineer's surface's recipe structure.)
   function()
     local e = engineer()
-    if e then plan.context(e.force) end
+    return not e or imports.warm(e.surface, SLICE)
+  end,
+  -- (What that surface's map generation gives, and where else things come from.)
+  function()
+    local e = engineer()
+    if e then imports.unplaced(e.surface) end
     return true
   end,
   function()
     local e = engineer()
-    return not e or imports.warm(e.surface, SLICE)
+    if e then imports.from_map(e.surface) end
+    return true
+  end,
+  function()
+    local e = engineer()
+    if e then imports.others(e.surface) end
+    return true
   end,
 }
 

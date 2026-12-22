@@ -399,6 +399,7 @@ local kind_travel = {
       local result = {arrived_on = e.surface.name, at = job.landing, position = util.pos(e.position), warnings = job.warnings,
         note = "I'm on " .. e.surface.name .. " with my armor and guns only. What I built there earlier is still there; my goals of the planet I left wait for my return.",
         ship_cargo = "The ship's cargo stays aboard: I take nothing down from it."}
+      util.by_script(result, "moved from the ship's hub into its pod (a character without a player has no action to leave a hub); the pod flew by itself")
       if job.made_surface then util.by_script(result, "the surface of " .. job.planet .. " didn't exist yet: it was made by script, as the game does when a pod lands there") end
       return result
     end

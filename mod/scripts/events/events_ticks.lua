@@ -57,6 +57,7 @@ function M.due(tick, slot) return (tick + slot.offset) % slot.period == 0 end
 
 script.on_event(defines.events.on_tick, function(event)
   warm.tick()
+  autopilot.milestones.tick()
   jobs.tick(event)
   gui.tick()
   director.tick(event)

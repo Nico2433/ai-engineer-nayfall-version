@@ -243,6 +243,8 @@ function M.scout(rec, home)
   return not p.off and p.scout or nil
 end
 
+-- (By script: a drill has no switch of its own, and taking it down or cutting its power would stop its neighbours or lose its place. Its
+-- status in the game says why it is off.)
 local function pause(entity, why)
   entity.disabled_by_script = true
   entity.custom_status = {diode = defines.entity_status_diode.yellow, label = why}

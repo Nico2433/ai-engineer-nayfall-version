@@ -121,7 +121,7 @@ end
 
 -- Whether the 7x7 chunks around `center` are generated (asking for them when not).
 
--- Once per engineer, chosen around the force's spawn on the engineer's surface (home), not where it first
+-- The starting items, given by script (status says so) as a scenario gives a player's. Once per engineer, chosen around the force's spawn on the engineer's surface (home), not where it first
 -- stands beside its owner. While the land there isn't generated yet it waits (care() asks again every 15
 -- ticks), so a fresh map doesn't get a smaller kit forever.
 function M.give_kit(rec)

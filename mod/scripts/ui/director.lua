@@ -70,7 +70,7 @@ local function cam_off(player)
   if player.controller_type ~= defines.controllers.spectator then return end
   local body = cam.body
   if not (body and body.valid) then
-    -- Someone removed the parked character: a new one at the starting area.
+    -- Someone removed the parked character: a new one at the starting area (by script: a player without a body has no action for it).
     local surface = game.surfaces.nauvis or player.surface
     local spawn = player.force.get_spawn_position(surface)
     body = surface.create_entity{name = "character", force = player.force,

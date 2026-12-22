@@ -7,7 +7,7 @@
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
-use crate::suites::util::{int, space_age};
+use crate::suites::util::{int, modj, space_age};
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -157,6 +157,7 @@ async fn body(server: &Server) -> R<()> {
     robots::run(&ctx).await?;
     builds::run(&ctx).await?;
     base::run(&ctx).await?;
+    nested_walk_gets_its_path(&ctx).await?;
     respawn_in_any_controller(&ctx).await?;
     owner_presence_and_sources(&ctx).await?;
     corpse_grabbed_under_attack(&ctx).await?;
@@ -169,10 +170,32 @@ async fn body(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The pathfinder's answer reaches a walk wherever it sits in the job: an insert making its item first walks two jobs down.
+async fn nested_walk_gets_its_path(c: &Ctx<'_>) -> R<()> {
+    let got = modj(
+        c.server,
+        concat!(
+            "local walk = {request = 991001, target = {x = 1, y = 1}} ",
+            "local rec = {job = {current = {making = {current = {gather = {walk = walk}}}}}} ",
+            "storage.path_requests[991001] = rec ",
+            "mod('jobs').path_finished{id = 991001, path = {{position = {x = 1, y = 1}}}} ",
+            "rcon.print(helpers.table_to_json({path = walk.path ~= nil, asked = walk.request ~= nil}))"
+        ),
+    )
+    .await?;
+    check_eq!(
+        "game/nested-walk",
+        got,
+        json!({"path": true, "asked": false}),
+        "{got}"
+    );
+    Ok(())
+}
+
 /// A dead engineer comes back whenever its owner is connected, whatever the owner is in: the map editor (the live game that never respawned
 /// it), god, spectator, remote view. A stand-in player (a headless server has none), and the error text for a dead engineer says what's true.
 async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
-    let r = crate::suites::util::modj(
+    let r = modj(
         c.server,
         &r#"local E = mod("engineer") local util = mod("util") local s = game.surfaces[1] local out = {}
             local rec = E.create(77, s, game.forces.player, {x = 0, y = 0}, {1, 1, 1}, "Respawn test", 770)
@@ -347,7 +370,7 @@ async fn owner_presence_and_sources(c: &Ctx<'_>) -> R<()> {
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
-    let second = crate::suites::util::modj(
+    let second = modj(
         c.server,
         r#"local M = mod("marks") local f = game.forces.player local s = game.surfaces[1] local out = {}
         storage.pings[0] = {{by = "Owner", index = 0, force = f.name, x = 665, y = 665, surface = s.name, tick = game.tick}}

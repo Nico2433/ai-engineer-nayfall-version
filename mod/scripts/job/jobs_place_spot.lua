@@ -38,7 +38,8 @@ local function next_in_the_way(e, job, rec)
         and rec and goals.in_farm_area(rec, thing.position) then
       -- (left standing)
     elseif thing.valid and thing.type == "item-entity" then
-      -- (What fits, with its state; the rest stays on the ground.)
+      -- (What fits, with its state; the rest stays on the ground. By script, as the game itself hands a builder what lies where it
+      -- builds; `picking_state` would take everything within its reach, off belts too.)
       util.move_stack(thing.stack, e.get_main_inventory())
       if thing.valid and not thing.stack.valid_for_read then thing.destroy() end
     elseif thing.valid and thing.minable and not (job.unclearable and job.unclearable[thing.unit_number or 0]) then
