@@ -42,6 +42,7 @@ pub mod stash;
 pub mod tasks;
 pub mod travel;
 pub mod travel_flight;
+pub mod travel_lignumis;
 pub mod util;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;

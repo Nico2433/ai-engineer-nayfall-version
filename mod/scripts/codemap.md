@@ -84,6 +84,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_steps.lua` | A list of steps in turn |
 | `job/kind_ghosts.lua` | Building ghosts |
 | `job/kind_recover.lua` | Fetching its corpse |
+| `job/travel_ride.lua` | `travel` by a compat pack's one-way ride |
 | `job/kind_travel.lua` | Stows cargo, rides a rocket to the hub, manages temporary stops and lands by pod |
 | `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
 | `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
@@ -294,6 +295,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `events/events_gui.lua` | Clicks; players joining and leaving |
 | `events/events_wiring.lua` | Hooks between modules |
 | `compat/loader.lua` | Loads a planet mod's pack when that mod is active |
+| `compat/lignumis.lua` | Lignumis: its one-way wooden rocket, for `travel` |
 | `compat/obsidiax.lua` | Obsidiax: tips, and lava heat for what it builds |
 
 ## What is in the save (`storage`)
