@@ -28,6 +28,14 @@ local function step_failure(job, result)
     (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done.") or ""))
 end
 
+-- An `optional` step (a take of what a machine held when the trip was planned: an inserter or another trip may
+-- have emptied it) is passed over when it fails; the steps after it do what they can, and the next decision looks again.
+local function pass_over(rec, job)
+  M.release(job.current)
+  job.current = nil
+  engineer.halt(rec)
+end
+
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
 -- its reason, and so is every later step of the same `group` (a turret's ammo when the turret didn't go up). The job's
 -- result then comes from `defense_result` (set by defense.lua), so a partly done batch says exactly what was done.
@@ -87,6 +95,7 @@ local kind_steps = {
       job.index = job.index + 1
       local ok, sub = pcall(kinds[kind].start, rec, step)
       if not ok and type(sub) == "table" and sub.pending then error(sub, 0) end
+      if not ok and step.optional then pass_over(rec, job); return nil end
       if not ok and job.tolerant then skip_step(job, step, sub); return nil end
       if not ok then step_failure(job, sub) end
       sub.kind = kind
@@ -99,6 +108,10 @@ local kind_steps = {
     end
     local ok, result = pcall(kinds[job.current.kind].tick, rec, job.current)
     if not ok and type(result) == "table" and result.pending then error(result, 0) end
+    if not ok and job.steps[job.index].optional then
+      pass_over(rec, job)
+      return nil
+    end
     if not ok and job.tolerant then
       skip_step(job, job.steps[job.index], result)
       engineer.halt(rec)
