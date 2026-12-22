@@ -10,11 +10,10 @@ function M.is_chest(type)
   return type == "container" or type == "logistic-container"
 end
 
--- A chest the game keeps automation out of (its prototype says nothing may take from it or fill it): somebody's to handle, like a
--- hold loaded for a one-way rocket. The engineer neither takes from, fills, mines nor marks one.
+-- A chest the game lets no automation take from (its prototype's flag): somebody's to handle, like a hold loaded for a one-way rocket.
+-- The engineer neither takes from, fills, mines nor marks one. (One that only refuses to be filled is a machine's output: free to take.)
 function M.hands_off(entity)
-  local p = entity.prototype
-  return M.is_chest(entity.type) and (p.has_flag("no-automated-item-removal") or p.has_flag("no-automated-item-insertion"))
+  return M.is_chest(entity.type) and entity.prototype.has_flag("no-automated-item-removal")
 end
 
 -- A vehicle's trunk and ammo slots (a car or tank, else a spidertron).
