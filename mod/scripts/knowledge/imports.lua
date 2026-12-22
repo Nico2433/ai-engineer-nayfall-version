@@ -182,10 +182,23 @@ local results = {}
 function M.native(surface, found, found_fluids)
   local mgs = surface.map_gen_settings
   local signature = property_signature(surface)
-  -- (Every minable natural entity: one without map generation counts when it's found near home.)
-  local entities, key = {}, {signature}
-  for _, e in ipairs(M.protos().minable) do
-    if placed(mgs, e.name) or found(e.name) then entities[#entities + 1] = e; key[#key + 1] = e.name end
+  -- (Every minable natural entity: one without map generation counts when it's found near home. `found` is a wide search, so it isn't
+  -- asked about one that could add nothing: all it gives the placed ones already do, which leaves the set the same.)
+  local entities, key, given = {}, {signature}, {}
+  local protos = M.protos().minable
+  local here = {}
+  for i, e in ipairs(protos) do
+    if placed(mgs, e.name) then
+      here[i] = true
+      for _, g in ipairs(e.gives) do given[g] = true end
+    end
+  end
+  for i, e in ipairs(protos) do
+    local use = here[i]
+    for _, g in ipairs(use and NONE or e.gives) do
+      if not given[g] then use = found(e.name); break end
+    end
+    if use then entities[#entities + 1] = e; key[#key + 1] = e.name end
   end
   key[#key + 1] = "|"
   local fluids = sorted_keys(found_fluids or NONE)

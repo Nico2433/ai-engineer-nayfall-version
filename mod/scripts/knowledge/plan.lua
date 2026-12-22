@@ -148,7 +148,7 @@ end
 -- Also `in_list` / `out_list`: {name, index (the recipe's explicit fluidbox_index, or nil)} in the recipe's own
 -- order, which is the order the game gives its fluids to the machine's boxes.
 -- Works on prototypes and on goals' fixture recipes alike (both list `type` per ingredient and product).
-local function recipe_fluids(recipe)
+local function read_fluids(recipe)
   local ins, outs, seen = {}, {}, {}
   local in_list, out_list = {}, {}
   for _, i in ipairs(recipe.ingredients or {}) do
@@ -169,6 +169,20 @@ local function recipe_fluids(recipe)
   table.sort(ins)
   table.sort(outs)
   return {inputs = ins, outputs = outs, in_list = in_list, out_list = out_list}
+end
+
+-- (A prototype's are kept for the load, false for none: a plan asks each time it looks a machine up, and callers only read them.
+-- A force's or a fixture's recipe is read afresh.)
+local fluids_of = {}
+local function recipe_fluids(recipe)
+  if recipe.object_name ~= "LuaRecipePrototype" then return read_fluids(recipe) end
+  local name = recipe.name
+  local cached = fluids_of[name]
+  if cached == nil then
+    cached = read_fluids(recipe) or false
+    fluids_of[name] = cached
+  end
+  return cached or nil
 end
 
 -- Which fluid box (its `index`, else its place in the list) takes each fluid of `fl` (recipe_fluids): {inputs =

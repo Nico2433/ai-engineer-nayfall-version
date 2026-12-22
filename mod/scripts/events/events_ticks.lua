@@ -18,6 +18,7 @@ local memory = require("scripts.crew.memory")
 local replace = require("scripts.auto.replace")
 local keep_fed = require("scripts.auto.autopilot_keep")
 local ship = require("scripts.crew.ship")
+local warm = require("scripts.knowledge.warm")
 
 local M = {}
 
@@ -55,6 +56,7 @@ M.SLOTS = {
 function M.due(tick, slot) return (tick + slot.offset) % slot.period == 0 end
 
 script.on_event(defines.events.on_tick, function(event)
+  warm.tick()
   jobs.tick(event)
   gui.tick()
   director.tick(event)

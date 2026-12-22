@@ -377,24 +377,15 @@ end
 -- while it isn't done (the same step runs again). Which step runs is all the job's own, so every peer does the
 -- same work at the same call.
 local STEPS = {}
-local WARM_SLICE, TECH_SLICE = 500, 150
--- 1-6: what only the prototypes decide, warmed a slice a call (pure memos, so one load rebuilds them the
--- same: a step already warm is done at once). Each returns false until its memo is complete.
-STEPS[1] = function() return F.protos_step(WARM_SLICE) end
-STEPS[2] = function() return tech_static(TECH_SLICE) end
-STEPS[3] = function(job, force, surface) return imports.warm(surface, WARM_SLICE) end
-STEPS[4] = function() reach.drills("") end -- (reach's own tables: built whole, in a call of their own)
-STEPS[5] = function(job, force) plan.context(force) end -- (plan's recipe index)
-STEPS[6] = function() sources.of("") end -- (sources' index of what drops what)
-STEPS[7] = function(job, force, surface, center) job.raw = resources(surface, center) end
-STEPS[8] = function(job, force, surface, center) job.kinds = nature(surface, center) end
-STEPS[9] = function(job, force, surface, center) job.fluids = fluids_here(surface, center) end
-STEPS[10] = function(job, force, surface, center)
+STEPS[1] = function(job, force, surface, center) job.raw = resources(surface, center) end
+STEPS[2] = function(job, force, surface, center) job.kinds = nature(surface, center) end
+STEPS[3] = function(job, force, surface, center) job.fluids = fluids_here(surface, center) end
+STEPS[4] = function(job, force, surface, center)
   job.here, job.fluid_near = native_here(surface, job.raw, job.kinds, job.fluids)
   job.raw, job.kinds, job.fluids = nil, nil, nil
 end
--- 11: what the packs and the triggers need, and what's doable.
-STEPS[11] = function(job, force, surface, center)
+-- 5: what the packs and the triggers need, and what's doable.
+STEPS[5] = function(job, force, surface, center)
   local rctx = reach.context(force, surface, center, {fluids = true})
   local here, fluid_near = job.here, job.fluid_near
   local triggers, in_labs = frontier(force)
@@ -442,14 +433,14 @@ STEPS[11] = function(job, force, surface, center)
   job.facts = trigger_facts(rctx, checks, decided, here, fluid_near)
   job.here, job.fluid_near = nil, nil
 end
-STEPS[12] = function(job, force, surface, center)
+STEPS[6] = function(job, force, surface, center)
   job.top, job.usable = tiers_top(force, reach.context(force, surface, center, {fluids = true}))
 end
-STEPS[13] = function(job, force)
+STEPS[7] = function(job, force)
   job.tier, job.to_goal = tiers_walk(force, job.top)
   job.top = nil
 end
-STEPS[14] = function(job, force, surface, center)
+STEPS[8] = function(job, force, surface, center)
   local rctx = reach.context(force, surface, center, {fluids = true})
   local labs, facts, tier, to_goal, usable = job.labs, job.facts, job.tier, job.to_goal, job.usable
   for _, l in ipairs(labs) do l.tier, l.to_goal = tier[l.tech] or 0, to_goal[l.tech] end
@@ -486,6 +477,9 @@ STEPS[14] = function(job, force, surface, center)
   job.result = {triggers = facts, labs = labs}
   job.labs, job.facts, job.tier, job.to_goal, job.usable = nil, nil, nil, nil, nil
 end
+
+-- The technologies' static facts, a slice a call (knowledge/warm.lua).
+function M.warm(budget) return tech_static(budget and math.ceil(budget / 2)) end
 
 -- One step of the frontier's facts for `job` (a table kept in storage between calls, empty to start): the
 -- facts when the last step is done, else nil.

@@ -24,6 +24,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, and guesses for wrong ones |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, which recipes make or take an item |
+| `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/smelter.lua` | Recognizes furnaces and sets recipes for those that need one |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
@@ -125,6 +126,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `knowledge/world.lua` | Facade: the world's profile, per planet and around home |
 | `knowledge/world_facts.lua` | The facts it is made from |
 | `knowledge/world_profile.lua` | What can be made from them; the research frontier |
+| `knowledge/warm.lua` | The once-per-load prototype memos, a slice a tick after a load |
 | `knowledge/world_text.lua` | The profile in words |
 | `knowledge/world_cache.lua` | Its caches, and when they go stale |
 
