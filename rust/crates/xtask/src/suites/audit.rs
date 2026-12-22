@@ -4,7 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, replan, turns, farm, cancel, emptied, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -346,9 +346,33 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
     emptied(server).await?;
+    stale(server).await?;
     built_farm(server).await?;
     refuel(server, &game).await?;
     Ok(())
+}
+
+// A farm saved by an earlier build (chest_max, no reach) doesn't count its chest twice, and a fluid line's fresh check that
+// nobody follows up is dropped: it neither counts as a sweep under way nor answers the next request.
+async fn stale(server: &Server) -> R<()> {
+    case(
+        server,
+        "stale",
+        r#"local c = put('wooden-chest', 40, 40) c.insert{name = 'wood', count = 8}
+        local F = {chest = 'wooden-chest', inserter = 'burner-inserter', tower = 'wooden-chest', seed = 'wood', plant = 'tree-plant', force = f.name,
+          chest_base = 3, chest_max = 5, harvested = 5, site = {chest = c.position, inserter = {x = 40.5, y = 45.5}, tower = {x = 45.5, y = 45.5}}}
+        local g = {id = 'g1', item = 'wood', status = 'PAUSED', surface = s.name, farm = F, trace = {}, tasks = {{kind = 'BUILD'}, {kind = 'VERIFY'}}}
+        G.evaluate_farm(rec, g) assert(F.chest_max == 5, 'counted twice: ' .. F.chest_max)
+        local L = mod('fluid_line') local old = game.tick - 10000
+        local b = {fluid = {fresh_at = old, fresh_asked = old, swept = old, sweep = {i = 1, n = 1}, verdict = {code = 'OLD', tick = old + 10}}}
+        assert(not L.sweeping(b), 'an abandoned check counts as under way')
+        b.fluid.fresh_asked = game.tick assert(L.sweeping(b), 'a followed one does not')
+        b.fluid.fresh_asked = old storage.tick_budget = {tick = game.tick, used = 24}
+        local code, _, _, pending = L.diagnose(rec, {block = b}, 'fresh')
+        assert(pending and not code, 'an old verdict answered a new request: ' .. tostring(code))
+        storage.tick_budget = nil"#,
+    )
+    .await
 }
 
 /// An outpost whose chest an inserter empties as it fills is still measured: by what its working drill mines.

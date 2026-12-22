@@ -191,8 +191,13 @@ function M.idle_stamp(rec)
   return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface)
 end
 
+-- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
+local SEARCHING = {"planning the ", "looking for a clear spot", "looking through the base for "}
+
 local function searching(rec, why)
-  if why and (why:find("planning ", 1, true) or why:find("looking ", 1, true)) then return true end
+  for _, phrase in ipairs(why and SEARCHING or {}) do
+    if why:find(phrase, 1, true) then return true end
+  end
   for _, x in ipairs(storage.outpost_turn and storage.outpost_turn.q or {}) do
     local mine = tostring(x[1]):match("^(%d+):(.*)$")
     if mine and tonumber(mine) == rec.id and x[1] ~= rec.id .. ":lines" then return true end
