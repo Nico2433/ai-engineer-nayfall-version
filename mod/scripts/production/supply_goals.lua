@@ -48,7 +48,15 @@ end
 
 local function a_minute(n) return math.floor(n + 0.5) end
 
--- What to say and do about one shortage: (the goal's text, "building" or "cannot", why).
+-- The engineer's own smelting columns grow as they're kept busy (autopilot_ore_lines.lua): no second line beside them.
+local function columns_grow(rec, ore)
+  local s = rec.auto
+  local plan = s and s.route == "vanilla" and (storage.keep_busy or {})[rec.id] and s.ore_plan
+  local blocked = s and s.grow_blocked or {}
+  return plan and plan.done and plan.layout and plan.fields and plan.fields[ore] and not (blocked[ore] or blocked["column:" .. ore])
+end
+
+-- What to say and do about one shortage: (the goal's text, "building" or "cannot", why; "hand" or "grows": nothing to say).
 local function raise(rec, goal, short)
   local item, surface = short.item, goal.surface
   local head = "short of " .. item .. ": " .. a_minute(short.have) .. " of " .. a_minute(short.need) .. " a minute"
@@ -67,10 +75,13 @@ local function raise(rec, goal, short)
   end
   if last and last.owner_cancelled then return head, "cannot", "you cancelled " .. last.id .. ", which was to make it" end
   if last and last.status == "ACTIVE" then return head, "building", last.id end
-  if n >= MAX then return head, "cannot", "the " .. n .. " goals made for it don't give enough" end
+  if columns_grow(rec, short.ore.name) then return head, "grows" end
   local key = surface .. "|" .. item
   rec.supply_tried = rec.supply_tried or {}
   local tried = rec.supply_tried[key]
+  -- (No line fits here: by hand, quietly, however often it's looked at again.)
+  if tried and tried.by_hand and (n >= MAX or game.tick - tried.tick < RETRY_TICKS) then return head, "hand" end
+  if n >= MAX then return head, "cannot", "the " .. n .. " goals made for it don't give enough" end
   -- (Asked once: the answer may come later, and is then found above by its item.)
   if tried and game.tick - tried.tick < RETRY_TICKS then return head, tried.why and "cannot" or "building", tried.why end
   -- (No more burners where the fuel for those there already can't be mined.)
@@ -90,8 +101,8 @@ local function raise(rec, goal, short)
   if g.add_tag == "supply" .. (n + 1) and g.status == "ACTIVE" and not g.line then
     g.add_tag, g.status = nil, "CANCELLED"
     goals.touch(g, rec.id)
-    rec.supply_tried[key].why = g.no_line or "no drills and furnaces can make it by themselves here"
-    return head, "cannot", rec.supply_tried[key].why
+    rec.supply_tried[key].by_hand = true
+    return head, "hand"
   end
   if g.status == "BLOCKED" then
     rec.supply_tried[key].why = tostring(g.reason)
@@ -110,9 +121,11 @@ function M.step(rec, goal, tell)
   for _, short in ipairs(goals.supply_short(rec, goal)) do
     local head, state, what = raise(rec, goal, short)
     said[#said + 1] = head .. (state == "cannot" and ("; I can't make more: " .. tostring(what))
+      or state == "hand" and "; brought by hand"
+      or state == "grows" and "; the smelting columns grow for it"
       or ("; building " .. (what and (what .. " (" .. short.item .. ")") or "more of it") .. " first"))
     goal.supply_told = goal.supply_told or {}
-    if goal.supply_told[short.item] ~= state and built(goal) and game.tick - (goal.created or 0) >= TELL_AFTER then
+    if (state == "building" or state == "cannot") and goal.supply_told[short.item] ~= state and built(goal) and game.tick - (goal.created or 0) >= TELL_AFTER then
       goal.supply_told[short.item] = state
       tell(rec, "The " .. words(goal.item) .. " goal is short of " .. words(short.item) .. ": " .. a_minute(short.have) .. " of "
         .. a_minute(short.need) .. " a minute. " .. (state == "cannot" and ("I can't make more: " .. plain(what) .. ".")
