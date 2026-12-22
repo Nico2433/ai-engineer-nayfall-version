@@ -68,6 +68,18 @@ local INDEX = setmetatable({}, {__index = function(_, item)
   return list or nil
 end})
 
+-- Whether the force has recipe `name` enabled. A job that pins what it reads (ctx.pins) reads it once.
+local function enabled(ctx, name)
+  local pins = ctx.pins
+  local v = pins and pins.recipe[name]
+  if v == nil then
+    local r = ctx.force.recipes[name]
+    v = r ~= nil and r.enabled
+    if pins then pins.recipe[name] = v end
+  end
+  return v
+end
+
 -- The recipe to plan with: one the force has, then the one named after the item, then the main product.
 local function recipe_for(ctx, item)
   local best, best_score
@@ -88,7 +100,7 @@ local function recipe_for(ctx, item)
         end
         native = (possible and 16 or 0) + (possible and ready and 4 or 0)
       end
-      local score = native + (ctx.force.recipes[recipe.name].enabled and 4 or 0) + (recipe.name == item and 2 or 0) +
+      local score = native + (enabled(ctx, recipe.name) and 4 or 0) + (recipe.name == item and 2 or 0) +
         (recipe.main_product and recipe.main_product.name == item and 1 or 0) - #recipe.ingredients * 0.01
       if not best_score or score > best_score then best, best_score = recipe, score end
     end
@@ -98,7 +110,7 @@ end
 
 local function have_recipe_for(ctx, item)
   for _, recipe in ipairs(ctx.index[item] or {}) do
-    if ctx.force.recipes[recipe.name].enabled then return true end
+    if enabled(ctx, recipe.name) then return true end
   end
   return false
 end
@@ -648,15 +660,17 @@ end
 
 -- For goals.lua, which plans from the same recipes.
 M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
+M.enabled = enabled
 M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
 M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes, M.live_order = recipe_fluids, boxes_fit, proto_boxes, bind_boxes, live_order
--- `M.fuel_ok_for(force, surface, center)`: set by reach.lua when it loads (it requires plan, so plan can't require it):
+-- `M.fuel_ok_for(force, surface, center, pins, memo)`: set by reach.lua when it loads (it requires plan, so plan can't require it):
 -- a check that something obtainable on the surface fuels a burner machine.
 -- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, and machines whose
 -- surface conditions it doesn't meet, for every caller (goals, cells, the plan tool, tools' messages) alike.
-function M.context(force, surface, center)
-  local ctx = {force = force, index = INDEX, machines = {}, surface = surface}
-  if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface, center) end
+-- `pins` (a job's, sources.pinned): recipes and the fuel check read through them, its reach memo pins[`memo`].
+function M.context(force, surface, center, pins, memo)
+  local ctx = {force = force, index = INDEX, machines = {}, surface = surface, pins = pins}
+  if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface, center, pins, memo or "reach_fuel") end
   return ctx
 end
 

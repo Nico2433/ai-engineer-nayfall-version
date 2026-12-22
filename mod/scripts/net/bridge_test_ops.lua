@@ -104,10 +104,7 @@ ops.test_plan = function(req)
   test_world("test_plan")
   local supplied = {}
   for _, item in ipairs(req.supplied or {}) do supplied[item] = true end
-  local opts = {recipe = req.recipe, supplied = supplied}
-  local p = goals.resolve(goals.fixture_graph(req.fixture or {}), req.item, req.rate or 60, opts)
-  local differs = goals.engine_difference(function() return goals.fixture_graph(req.fixture or {}) end, req.item, req.rate or 60, opts)
-  if differs then util.fail("The two searches differ: " .. differs) end
+  local p = goals.resolve(goals.fixture_graph(req.fixture or {}), req.item, req.rate or 60, {recipe = req.recipe, supplied = supplied})
   -- (What the executor would refuse: fluid recipes are planned but not built yet.)
   p.refused = goals.refusals(p)
   p.graph_shape = goals.graph_summary(p)

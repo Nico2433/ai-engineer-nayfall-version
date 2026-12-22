@@ -178,9 +178,12 @@ function M.surface_ok(proto, surface)
 end
 
 -- A context for makeable questions: `center` is the search center (the engineer's home). `opts.fluids`
--- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only.
+-- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only. `opts.pins` and `opts.memo`: a job's
+-- pins and the table its answers are kept in (its storage, so a peer that rebuilds the context has the same ones).
 function M.context(force, surface, center, opts)
-  return {force = force, surface = surface, center = center, plan = plan.context(force), memo = {}, open = {},
+  local pc = plan.context(force)
+  pc.pins = opts and opts.pins
+  return {force = force, surface = surface, center = center, plan = pc, memo = opts and opts.memo or {}, open = {},
     fluids = opts and opts.fluids or nil, works = {}}
 end
 
@@ -268,7 +271,7 @@ local function by_recipe(ctx, item, depth)
   local function try(list)
     for _, recipe in ipairs(list or NONE) do
       local r = ctx.force.recipes[recipe.name]
-      if r and r.enabled and works(ctx, "r:", recipe) then
+      if r and plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) then
         local craftable = handcraft.by_hand(recipe, hand)
         if not craftable then
           for _, c in ipairs(util.categories(recipe)) do
@@ -464,7 +467,7 @@ local function salvage(ctx, item, depth, seen, recycling)
   local found
   for _, s in ipairs(T.salvaged[item] or NONE) do
     local r = ctx.force.recipes[s.recipe.name]
-    if r and (recycling or r.enabled) and works(ctx, "r:", s.recipe) and (recycling and T.recycled[s.from] ~= nil or not recycling and M.makeable(ctx, s.from)) then
+    if r and (recycling or plan.enabled(ctx.plan, s.recipe.name)) and works(ctx, "r:", s.recipe) and (recycling and T.recycled[s.from] ~= nil or not recycling and M.makeable(ctx, s.from)) then
       found = salvage_setup(ctx, s.recipe)
       found.item, found.from, found.yield = item, s.from, s.yield
       break
@@ -473,7 +476,7 @@ local function salvage(ctx, item, depth, seen, recycling)
   -- Else through an enabled recipe of its own whose missing ingredients all come out of salvage (a lab's).
   for _, recipe in ipairs(not found and ctx.plan.index[item] or NONE) do
     local r = ctx.force.recipes[recipe.name]
-    if r and r.enabled and works(ctx, "r:", recipe) then
+    if r and plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) then
       local first, all = nil, true
       for _, i in ipairs(recipe.ingredients) do
         if i.type ~= "item" then all = all and ctx.fluids and M.fluid_makeable(ctx, i.name) or false
@@ -566,13 +569,21 @@ function M.fuel_for(proto, surface, force, center, ctx)
   local burner = M.burner(proto)
   if not (burner and burner.fuel_categories) then return nil end
   center = center or force.get_spawn_position(surface)
-  storage.fuel_for = storage.fuel_for or {}
-  local cache = storage.fuel_for
-  local key = surface.index .. "|" .. force.index .. "|" .. proto.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y)
-  local hit = cache[key]
-  if hit and game.tick < hit.till then return hit.fuel or nil end
-  for k, v in pairs(cache) do
-    if game.tick >= v.till then cache[k] = nil end
+  -- (A job pins it, and neither reads nor writes the cache.)
+  local pins = ctx and ctx.plan.pins
+  local cache, key = nil, proto.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y)
+  if pins then
+    local v = pins.fuel[key]
+    if v ~= nil then return v or nil end
+  else
+    storage.fuel_for = storage.fuel_for or {}
+    cache = storage.fuel_for
+    key = surface.index .. "|" .. force.index .. "|" .. key
+    local hit = cache[key]
+    if hit and game.tick < hit.till then return hit.fuel or nil end
+    for k, v in pairs(cache) do
+      if game.tick >= v.till then cache[k] = nil end
+    end
   end
   tables()
   ctx = ctx or M.context(force, surface, center)
@@ -582,7 +593,8 @@ function M.fuel_for(proto, surface, force, center, ctx)
     for _, c in ipairs(f.categories) do if burner.fuel_categories[c] then fits = true; break end end
     if fits and M.makeable(ctx, f.name) then fuel = f.name; break end
   end
-  cache[key] = {fuel = fuel, till = game.tick + FUEL_TICKS}
+  if pins then pins.fuel[key] = fuel
+  else cache[key] = {fuel = fuel, till = game.tick + FUEL_TICKS} end
   return fuel or nil
 end
 
@@ -703,10 +715,10 @@ end
 
 -- plan.context's fuel check (plan can't require reach), asked around `center` (the spawn when there is none): one reach context per plan
 -- context.
-plan.fuel_ok_for = function(force, surface, center)
+plan.fuel_ok_for = function(force, surface, center, pins, memo)
   local rctx
   return function(p)
-    rctx = rctx or M.context(force, surface, center or force.get_spawn_position(surface))
+    rctx = rctx or M.context(force, surface, center or force.get_spawn_position(surface), pins and {pins = pins, memo = pins[memo]})
     return M.fuel_for(p, surface, force, rctx.center, rctx) ~= nil
   end
 end

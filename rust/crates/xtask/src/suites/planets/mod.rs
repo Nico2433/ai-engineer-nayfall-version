@@ -9,7 +9,7 @@ use crate::harness::with_session;
 use crate::planets::{NAMES, RADIUS, World, options, start_planet};
 use crate::server::Server;
 use crate::suites::ports;
-use crate::suites::util::{engines_agree, list, tpl, und};
+use crate::suites::util::{list, pins_agree, tpl, und};
 use crate::{check, check_eq, check_match};
 use engineer_core::tips::{TIP_MAX, TIPS_MAX, clean_text, fit_tips};
 use engineer_core::wire;
@@ -928,7 +928,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
         .borrow_mut()
         .insert(name.to_string(), brief.clone());
     println!("  {line}");
-    engines_agree(
+    pins_agree(
         w.server,
         &format!("game.surfaces[{}]", json!(w.surface)),
         60,

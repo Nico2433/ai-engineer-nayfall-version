@@ -1,7 +1,7 @@
 //! The second part of the game suite: the goal planner on made-up recipe graphs (`test_plan`), fluid line layouts on a pond, real
 //! prototypes, goals from the real game data and the plan tool.
 use super::Ctx;
-use crate::suites::util::{engines_agree, list, modj, num, und, undefined};
+use crate::suites::util::{list, modj, num, pins_agree, und, undefined};
 use crate::{R, check, check_eq, check_match};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -1093,7 +1093,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "a fluid resource stays a resource"
     );
 
-    engines_agree(c.server, "game.surfaces[1]", usize::MAX).await?;
+    pins_agree(c.server, "game.surfaces[1]", usize::MAX).await?;
 
     super::fluid::fluid_lines_and_goals(c).await
 }

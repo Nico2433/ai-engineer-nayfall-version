@@ -392,7 +392,7 @@ function P.init(M, shared)
     if not shared_choices then shared_choices = {memo = {}, cyclic = {}}; g.choices[sig] = shared_choices end
     local ctx = {g = g, memo = shared_choices.memo, cyclic = shared_choices.cyclic, made = {}, made_order = {}, raw = {}, raw_order = {},
       supplied = supplied, only = opts.recipe and {[item] = opts.recipe} or nil,
-      root = opts.engine == "recursive" and search.recursive_root or search.root}
+      root = search.root}
     -- (A name that's only a fluid is planned as one.)
     local kind = g.kind and g.kind(item) or "item"
     local top = ctx.root(ctx, item, kind)
@@ -573,46 +573,46 @@ function P.init(M, shared)
       research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows}
   end
 
-  -- Test only, until the recursive search goes: `item` planned by both on a graph of its own each (`make()`), and the first place they
-  -- differ (the plan, the memos or the count of nodes weighed), or nil.
-  function M.engine_difference(make, item, rate, opts)
-    local out = {}
-    for i, engine in ipairs({"machine", "recursive"}) do
-      local g = make()
-      local o = copies.shallow(opts or {})
-      o.engine = engine
-      out[i] = {plan = M.resolve(g, item, rate, o), choices = g.choices}
+  -- Test only: `count` of the items some recipe makes on `surface` (from the `from`-th by `stride`), each planned as `add` asks for a
+  -- goal without pins, with fresh pins, and again on a new graph from those pins (what a peer that loads mid-plan does): the plans and
+  -- what each search remembered must be the same. {total, compared, differs}.
+  function M.pins_compare(surface, from, stride, count)
+    local force = game.forces.player
+    local home = force.get_spawn_position(surface)
+    local made, all = plan.context(force).index, {}
+    for _, name in ipairs(sorted.keys(prototypes.item)) do
+      if made[name] then all[#all + 1] = name end
     end
-    local seen = {}
-    local function differ(a, b, path)
+    local function planned(item, pins)
+      sources.pinned = pins
+      local g = M.game_graph(force, surface, home, nil, pins)
+      local ok, out = pcall(function()
+        return {plan = M.resolve(g, item, 60, {supplied = M.supplied_here(g, item), parts = M.CELL_PARTS}), choices = g.choices}
+      end)
+      sources.pinned = nil
+      if not ok then error(out, 0) end
+      return out
+    end
+    local function differ(a, b, path, seen)
       if a == b then return nil end
       if type(a) ~= "table" or type(b) ~= "table" then return path .. ": " .. tostring(a) .. " / " .. tostring(b) end
       if seen[a] == b then return nil end
       seen[a] = b
       for k, v in pairs(a) do
-        local d = differ(v, b[k], path .. "." .. tostring(k))
+        local d = differ(v, b[k], path .. "." .. tostring(k), seen)
         if d then return d end
       end
-      for k in pairs(b) do if a[k] == nil then return path .. "." .. tostring(k) .. ": only the recursive one has it" end end
-    end
-    return differ(out[1], out[2], item)
-  end
-
-  -- Test only, until the recursive search goes: M.engine_difference on the loaded game's graph, as `add` asks for a goal, for `count` of
-  -- the items some recipe makes, from the `from`-th by `stride`: {total, compared, differs}.
-  function M.engines_compare(surface, from, stride, count)
-    local force = game.forces.player
-    local function make() return M.game_graph(force, surface, force.get_spawn_position(surface)) end
-    local made, all = plan.context(force).index, {}
-    for _, name in ipairs(sorted.keys(prototypes.item)) do
-      if made[name] then all[#all + 1] = name end
+      for k in pairs(b) do if a[k] == nil then return path .. "." .. tostring(k) .. ": only in the second" end end
     end
     local out = {total = #all, compared = 0, differs = {}}
     for k = 0, count - 1 do
       local item = all[from + k * stride]
       if item then
         out.compared = out.compared + 1
-        out.differs[#out.differs + 1] = M.engine_difference(make, item, 60, {supplied = M.supplied_here(make(), item), parts = M.CELL_PARTS})
+        local plain, pins = planned(item), M.new_pins()
+        local first = planned(item, pins)
+        out.differs[#out.differs + 1] = differ(plain, first, item .. " (fresh pins)", {})
+          or differ(first, planned(item, pins), item .. " (from the pins)", {})
       end
     end
     return out

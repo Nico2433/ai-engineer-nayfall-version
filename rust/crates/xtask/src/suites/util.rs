@@ -23,12 +23,12 @@ pub async fn modj(server: &Server, code: &str) -> R<Value> {
     })
 }
 
-/// Until the recursive planner search goes: both searches on the game's own graph for about `take` of the items a recipe makes on
-/// `surface` (a Lua expression), spread over them.
-pub async fn engines_agree(server: &Server, surface: &str, take: usize) -> R<()> {
+/// The planner's pins on the game's own graph, for about `take` of the items a recipe makes on `surface` (a Lua expression), spread
+/// over them: the same plan without pins, with fresh ones, and built again from them.
+pub async fn pins_agree(server: &Server, surface: &str, take: usize) -> R<()> {
     let ask = |from: usize, stride: usize, count: usize| {
         format!(
-            "rcon.print(helpers.table_to_json(mod('goals').engines_compare({surface}, {from}, {stride}, {count})))"
+            "rcon.print(helpers.table_to_json(mod('goals').pins_compare({surface}, {from}, {stride}, {count})))"
         )
     };
     let total = int(&modj(server, &ask(1, 1, 0)).await?["total"]).max(0) as usize;
@@ -42,11 +42,11 @@ pub async fn engines_agree(server: &Server, surface: &str, take: usize) -> R<()>
         from += 10 * stride;
     }
     println!(
-        "  searches compared on {surface}: {compared} of {total} items, {} differ",
+        "  pinned plans compared on {surface}: {compared} of {total} items, {} differ",
         differs.len()
     );
     if !differs.is_empty() || compared == 0 {
-        return Err(format!("planner searches differ on {surface}: {differs:?}"));
+        return Err(format!("pinned plans differ on {surface}: {differs:?}"));
     }
     Ok(())
 }
