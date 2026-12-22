@@ -334,6 +334,7 @@ local function get_items(rec, w, list, label, opts)
   return nil, nil, false
 end
 
+get_items = crafts_queue.for_builds(get_items)
 P.get_items = get_items -- (maintenance, above, asks for fuel with it)
 
 -- get_items' turn at the force's production (base_supply.lua, its map setting on): what's short of `list`

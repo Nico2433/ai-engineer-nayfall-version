@@ -74,6 +74,9 @@ Date: 19. 12. 2026
     - No more holding back for pollution on maps with enemy bases off.
     - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
     - An order is no longer put off again and again by refueling.
+    - What it gathered to build something is kept for it: feeding machines and its own small crafts take only what is spare.
+    - Keep-busy no longer hand-feeds its own science machines once enough packs are in stock.
+    - It asks you only once for something from another planet.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026
