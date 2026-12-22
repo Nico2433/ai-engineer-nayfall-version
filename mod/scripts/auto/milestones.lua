@@ -14,12 +14,17 @@
 -- - idle: nothing left here.
 local world = require("scripts.knowledge.world")
 local sorted = require("scripts.core.sorted")
+local util = require("scripts.core.util")
 local M = {}
 
 -- How long a choice stands without anything changing (research, home, goals bump it sooner).
 M.REFRESH_TICKS = 18000
 -- How long before a choice expires its next facts start being made, a step a call.
 local AHEAD_TICKS = 7200
+-- No job step runs until this long after a new game or a mod change (`storage.jobs_from`), longer than the
+-- prototype memos take to warm (knowledge/warm.lua), so the jobs asked for then don't build them all in their
+-- first step. A fixed time in storage, never how warm this peer is.
+M.WARM_TICKS = 900
 
 local VERBS = {["mine-entity"] = "mine", ["craft-item"] = "craft", ["build-entity"] = "build", ["craft-fluid"] = "produce"}
 -- Intents kept while still candidates (an import yields to anything doable here).
@@ -152,8 +157,9 @@ function M.choose(snap)
   return pick(candidates(snap), snap.current, snap.skip)
 end
 
--- The research part of a revision ("<research rev>/<world rev>|<goals>").
+-- The research part of a revision ("<research rev>/<world rev>|<goals>"): what the frontier's facts depend on.
 local function world_part(rev) return tostring(rev):match("^([^/|]*)") end
+local function facts_part(rev) return tostring(rev):match("^([^|]*)") end
 
 -- What was given up on is tried again, except what is sticky for this research.
 local function drop_skips(cache, rev)
@@ -164,56 +170,89 @@ local function drop_skips(cache, rev)
   cache.skip = next(keep) and keep or nil
 end
 
--- The cached intent for `key` (force, surface, home) at revision `rev` ("<research rev>/<world rev>|<goals>"), or a new
--- one. The frontier is read (`read()`: a snapshot without tick, current and skip) only when the place or
--- revision moved, REFRESH_TICKS passed or the intent's plants are grown; after a skip the cached candidate
--- list is chosen from again without reading. `cache` is the owner's table in storage. Returns the intent and
--- whether it read.
-function M.next(cache, key, rev, tick, read, step)
+-- What of `list` still holds with facts older than the research: work whose technology isn't researched yet
+-- (`done(tech)`). Requests to the owner (import, recycle) wait for the new facts: research may have made
+-- local what they ask for.
+local function still(list, done)
+  local out = {}
+  for _, c in ipairs(list) do
+    if KEEP[c.kind] and not done(c.tech) then out[#out + 1] = c end
+  end
+  return out
+end
+
+-- The intent for `key` (force, surface, home) at revision `rev` ("<research rev>/<world rev>|<goals>"), from
+-- `cache` (the owner's table in storage). The frontier's facts are never read here: when the place or the
+-- research part of the revision moved, the choice expired (REFRESH_TICKS, or AHEAD_TICKS before), or the
+-- intent's plants are grown, a job is asked for (`cache.job`, made by `M.tick` a step a tick) and, until it's
+-- done, the old facts are chosen from: as they are while only their age is wrong; after research, only what
+-- still holds (`still`). Returns the intent (nil: nothing true to say until the facts are made) and whether
+-- new facts were taken up. `automated`: the items goals make; `job`: what the job needs besides `key`, `rev`.
+function M.next(cache, key, rev, tick, automated, job, done)
+  local facts_rev = facts_part(rev)
+  local got = cache.job and cache.job.result
+  local read = false
+  if got and cache.job.key == key then
+    cache.facts, cache.facts_key, cache.facts_rev = got, key, cache.job.rev
+    cache.till, cache.job, read = tick + M.REFRESH_TICKS, nil, true
+  end
   local i = cache.intent
-  local fresh = i and cache.key == key and cache.rev == rev and tick < (cache.till or 0) and not (i.ready_at and tick >= i.ready_at)
-  if fresh and not cache.again then
-    -- (The choice is about to expire: the next facts are made a step a call meanwhile (`step(job)`: one step of
-    -- `read`'s, the facts when done), the job kept in `cache`, so no one call does all of it. Research, goals or
-    -- the place moving ends the job: that read is made at once, as before.)
-    if step and tick >= (cache.till or 0) - AHEAD_TICKS then
-      local job = cache.job
-      if not (job and job.key == key and job.rev == rev) then job = {key = key, rev = rev}; cache.job = job end
-      local snap = step(job)
-      if snap then
-        cache.job = nil
-        snap.tick = tick
-        local list = candidates(snap)
-        if cache.skip then drop_skips(cache, rev) end
-        cache.intent, cache.list = pick(list, i.key, cache.skip), list
-        cache.till = tick + M.REFRESH_TICKS
-        cache.skip_till = tick + M.REFRESH_TICKS
-        return cache.intent, true
-      end
-    end
-    return i, false
+  local here = cache.facts ~= nil and cache.facts_key == key
+  local old = here and cache.facts_rev ~= facts_rev
+  local due = not here or old or tick >= (cache.till or 0) - AHEAD_TICKS
+    or (i and i.ready_at and tick >= i.ready_at and not read)
+  -- (A job under way for this place is let finish, whatever research did meanwhile: it's taken up and the next
+  -- one started, so research finishing faster than a job takes never leaves the facts unmade.)
+  if due and not (cache.job and cache.job.key == key) then
+    job.key, job.rev = key, facts_rev
+    cache.job = job
   end
-  cache.job = nil
-  if fresh then
-    cache.again = nil
-    cache.intent = pick(cache.list or {}, nil, cache.skip)
-    return cache.intent, false
+  if not here then
+    cache.intent, cache.list, cache.key = nil, nil, nil
+    return nil, read
   end
+  if i and cache.key == key and cache.rev == rev and not (read or cache.again or old) then return i, false end
   -- (What was given up on is tried again once research, goals or the place changed; what this world can't
   -- do (sticky) only once research did.)
   -- (A skip also ends when the choice expired: a blocked placement or the like is tried again every REFRESH_TICKS, so
   -- one intent stuck for a while never leaves the engineer with nothing but a request to the owner.)
-  if cache.key ~= key then cache.skip = nil
+  if cache.skip_key ~= key then cache.skip, cache.skip_key = nil, key
   elseif (cache.rev ~= rev or tick >= (cache.skip_till or 0)) and cache.skip then
     drop_skips(cache, rev)
   end
-  local snap = read()
-  snap.tick = tick
-  local list = candidates(snap)
-  i = pick(list, cache.key == key and i and i.key or nil, cache.skip)
-  cache.key, cache.rev, cache.till, cache.intent, cache.list, cache.again = key, rev, tick + M.REFRESH_TICKS, i, list, nil
   if not cache.skip_till or tick >= cache.skip_till then cache.skip_till = tick + M.REFRESH_TICKS end -- (skips expire on their own clock: unskip's `till = 0` only forces a read)
-  return i, true
+  local list = candidates({automated = automated, triggers = cache.facts.triggers, labs = cache.facts.labs})
+  if old then list = still(list, done) end
+  local current = cache.key == key and i and i.key or nil
+  if cache.again then current = nil end
+  cache.key, cache.rev, cache.list, cache.again = key, rev, list, nil
+  if old and #list == 0 then
+    cache.intent = nil
+    return nil, read
+  end
+  cache.intent = pick(list, current, cache.skip)
+  -- (All that still holds was given up on: not "nothing left" while the new facts are on their way.)
+  if old and cache.intent.kind == "idle" then cache.intent = nil end
+  return cache.intent, read
+end
+
+-- One step of one job (an engineer's `cache.job`, the first by engineer order without its result), each tick:
+-- the facts keep-busy chooses from, never in one tick.
+function M.tick()
+  local all = storage.milestones
+  if not all or game.tick < (storage.jobs_from or 0) then return end
+  for _, id in ipairs(util.engineer_order()) do
+    local cache = all[id]
+    local job = cache and cache.job
+    if job and not job.result then
+      local force, surface = game.forces[job.force or 0], game.get_surface(job.surface or 0)
+      if not (force and surface) then cache.job = nil
+      else
+        world.frontier_step(job, force, surface, job.center)
+        return
+      end
+    end
+  end
 end
 
 -- Gives up on the intent `key` here (the executor can't do it: an unsupported trigger, a blocked goal):
@@ -401,7 +440,7 @@ end
 function M.unskip(id, key)
   local cache = cache_of(id)
   if cache.skip then cache.skip[key] = nil end
-  cache.till = 0
+  cache.till, cache.again = 0, true
 end
 
 -- The record as observe's base_progress lines.
@@ -432,16 +471,9 @@ function M.current(rec, center, goal_list)
   -- (The place is the key, so the current target carries over a change of goals; the goals move the revision.)
   local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y)
   local rev = M.research_rev(force) .. "/" .. world.rev(force, surface) .. "|" .. table.concat(names, ",")
-  return M.next(cache_of(rec.id), key, rev, game.tick, function()
-    local snap = world.frontier_facts(force, surface, center)
-    snap.automated = automated
-    return snap
-  end, function(job)
-    job.sliced = true
-    local snap = world.frontier_step(job, force, surface, center)
-    if snap then snap.automated = automated end
-    return snap
-  end)
+  return M.next(cache_of(rec.id), key, rev, game.tick, automated,
+    {force = force.index, surface = surface.index, center = {x = center.x, y = center.y}, sliced = true},
+    function(tech) return force.technologies[tech].researched end)
 end
 
 -- What was given up on here and why ("<key>: <why>"), sorted, at most `n`.
