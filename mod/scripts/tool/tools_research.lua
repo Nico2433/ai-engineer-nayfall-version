@@ -1,5 +1,6 @@
 -- Tools about research and the plan: research, plan.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local locate = require("scripts.core.where")
 local power = require("scripts.knowledge.power")
 local plan = require("scripts.knowledge.plan")
@@ -77,7 +78,7 @@ tools.plan = function(rec, args)
   local here = {}
   function here.recipe_ok(recipe)
     if not reach.surface_ok(recipe, surface) then return false end
-    if util.crafted_by(recipe, hand) then return true end
+    if handcraft.by_hand(recipe, hand) then return true end
     for _, c in ipairs(util.categories(recipe)) do if category_ok(c) then return true end end
     return false
   end

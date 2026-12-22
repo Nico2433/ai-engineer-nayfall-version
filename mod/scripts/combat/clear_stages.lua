@@ -1,6 +1,7 @@
 -- Clear job stages: pick, guard, prepare, approach, wait, reload, recover, board, advance, fight.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
 local H = defense.h
@@ -120,10 +121,9 @@ function stages.artillery(rec, job)
 end
 function stages.prepare(rec, job)
   local e, plan = rec.entity, job.plan
-  if e.crafting_queue_size > 0 then return end
   for _, want in ipairs({{plan.turret, plan.n}, {plan.ammo, plan.n * plan.each}}) do
     local short = want[2] - e.get_item_count(want[1])
-    if short > 0 and H.craft(rec, want[1], short, true) > 0 then return end
+    if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   job.at, job.stand, job.safe, job.first = nil, nil, nil, nil
   local at, stand, safe, first = positions(e, job.group, plan.range)

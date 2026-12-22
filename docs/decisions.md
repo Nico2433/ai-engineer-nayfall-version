@@ -11,6 +11,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **General logic; what a planet mod needs goes into a pack** (2026-11-29). Everything comes from the loaded prototypes and the map. What can't be derived (tips for a mod that ships none, integration code) lives in `mod/scripts/compat/`, loads only with its mod, and that mod is an optional dependency.
 - **Plan for the current planet** (owner, 2026-11-29). Small models follow whatever is in front of them. Keep local advice and production separate from imports, travel destinations and memory entries on other planets.
 - **An import is asked for, never counted as a supply.**
+- **One queue for every hand craft, the urgent first** (owner, 2026-12-21): `job/crafts.lua` orders them by survival care, turret and repair upkeep, the asked-for craft, autopilot, then the kit. Only care and upkeep interrupt a craft that runs, which carries on afterwards, and only when what the game gives back fits in the inventory (with no room it spills it on the ground). The asked-for craft goes before what waits. The rules of what can be crafted by hand are in `core/handcraft.lua`; `check` refuses the game's crafting calls elsewhere.
 - **The mod owns the logic, the app relays** (2026-11-28): Lua has no network, so an outside process is unavoidable, and it stays as dumb as possible. What is still in the app: [minimal-relay.md](minimal-relay.md).
 - **A small local model is the target** (owner, 2026-11-30): every feature must work with a 9B model; a bigger one just does better.
 
