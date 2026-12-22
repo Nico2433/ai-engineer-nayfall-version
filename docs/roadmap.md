@@ -83,8 +83,8 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 - (open) Use beacons in production layouts.
 - (open) **Keep-busy.** Go past green science on Nauvis and the first packs elsewhere. Add planet advice for Vulcanus, Fulgora, Gleba, Aquilo and Lignumis.
 - (open, owner 2026-12-22, next version) **Farms in a line.** A farm goal makes one tower with a chest. When the rate needs more, build a line that grows by a module: a tower per reach (15 tiles), supply (seeds on one lane, fuel on the other) and harvest on separate belts, a splitter per tower.
-  - Seeds go back at the tower itself, never filtered at the end of the harvest belt: in the owner's gold farm the ore backed up and 53 seeds stayed behind it while two towers had none.
-  - Overflow chests at the end for product and by-products. Branches cross planted cells underground (reach 4 is enough for one cell), so a tower loses one cell of 24, not two.
+  - Seeds go back at the tower itself, never filtered at the end of the harvest belt: in the owner's gold farm the ore backed up and 54 seeds stayed behind it while two towers had none.
+  - Overflow chests at the end for product and by-products. Branches cross planted cells underground (reach 4 should do for one cell if the trunk stands a tile further out: try it in game), so a tower loses one cell of 24, not two.
   - Place towers by how many cells have the plant's soil. Measured plans of the owner's wood and gold farms: `.local/runs/references/farm-line-reference.md`.
 - (open) Start a tree farm earlier on Lignumis-like starts. Gathering wood by hand takes about 13 game minutes.
 - (open, owner priority 2026-12-20, with the next item) **Search cost.** The owner feels lag while autopilot works and researches. Measure the frame and update rate drops during keep-busy in the owner's 226-mod game. Spread or cache the costly source, site and layout searches.
