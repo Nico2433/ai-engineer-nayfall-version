@@ -14,6 +14,7 @@ Date: 19. 12. 2026
     - Finding things (the nearest coal, or an ore that isn't there) no longer makes the game stutter.
     - Planning ore lines, machine columns and belt lines no longer makes the game stutter.
     - Placing furnaces and labs on frozen planets no longer freezes the game, and looking for a spot for a row of machines is smoother.
+    - The first keep-busy choice after loading a save no longer freezes the game; loading takes about a second longer with many mods instead.
     - Fix: stop now also works while the engineer waits to respawn, so it does not carry on with that work afterwards.
     - Fix: a long stutter while artillery picked and fired at targets.
     - build_ghosts leaves ghosts to free construction robots when they cover them (by_hand: true to build them itself), and counts what robots built meanwhile instead of "nothing built".

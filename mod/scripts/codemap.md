@@ -133,7 +133,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `knowledge/world.lua` | Facade: the world's profile, per planet and around home |
 | `knowledge/world_facts.lua` | The facts it is made from |
 | `knowledge/world_profile.lua` | What can be made from them; the research frontier |
-| `knowledge/warm.lua` | The once-per-load prototype memos, a slice a tick after a load |
+| `knowledge/warm.lua` | The once-per-load prototype memos: built while the save loads, the per-surface ones a slice a tick after |
 | `knowledge/world_text.lua` | The profile in words |
 | `knowledge/world_cache.lua` | Its caches, and when they go stale |
 
