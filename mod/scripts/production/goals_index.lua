@@ -299,7 +299,18 @@ function P.init(M, shared)
   end
 
   -- `owner`: the ledger's owner when the caller knows it (else looked up).
+  -- A cancelled goal holds no search (their cursors can be big) and, with nothing of it standing, no slot of the bus (cells).
+  local function drop_work(goal, owner)
+    goal.column_search, goal.fluid_search, goal.fluid_cache, goal.row_retries = nil, nil, nil, nil
+    local O = goal.outpost
+    if O then O.search, O.slist, O.sj, O.sbest, O.sd = nil, nil, nil, nil, nil end
+    if goal.farm then goal.farm.search = nil end
+    if M.bus_release and owner ~= nil then M.bus_release(goal, owner) end
+  end
+
+  -- Every way of cancelling a goal ends here.
   function M.touch(goal, owner)
+    if goal.status == "CANCELLED" then drop_work(goal, owner) end
     local surface = goal.surface
     if not surface then return end -- (a stand-in goal of a test, with no surface: nothing reserved on any)
     storage.layout_revs = storage.layout_revs or {}

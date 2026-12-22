@@ -109,13 +109,14 @@ function P.init(M, shared)
     local surface = e.surface
     local present_n, absent, foreign = parts_state(rec, O)
     O.missing, O.foreign = absent, #foreign
-    local drills, powered, reason = 0, 0, nil
+    local drills, powered, reason, working = 0, 0, nil, 0
     for _, p in ipairs(O.drills) do
       local d = util.standing(surface, e.force, O.drill.entity, p)
       if d then
         drills = drills + 1
         if O.mode == "burner" or d.is_connected_to_electric_network() then powered = powered + 1 end
         local st = d.status
+        if st == defines.entity_status.working then working = working + 1 end
         if st == defines.entity_status.no_fuel then reason = "NO_FUEL"
         elseif st == defines.entity_status.no_power or st == defines.entity_status.low_power then reason = "INSUFFICIENT_POWER" end
       end
@@ -127,9 +128,25 @@ function P.init(M, shared)
     -- (Room by what an insertion would really do, not a stack count: the chest may hold other things.)
     local full = chest ~= nil and not chest.get_inventory(defines.inventory.chest).can_insert{name = O.product, count = 1}
     O.full = full
-    O.delivered = O.delivered or 0
-    if O.last and n > O.last then O.delivered = O.delivered + (n - O.last) end
-    O.last = chest and n or nil
+    O.reach = O.reach or {total = O.delivered or 0, last = O.last}
+    -- A chest something takes from as it fills can't tell what reached it (an inserter of the owner's keeps it empty for ever, and the
+    -- goal waited for ore that had long gone through): then what the working drills mine counts, and the goal says so.
+    local took = chest and O.reach.last and n < O.reach.last
+    for _, i in ipairs(chest and surface.find_entities_filtered{type = "inserter", position = O.chest, radius = 3} or {}) do
+      if i.pickup_target == chest then took = true end
+    end
+    if took then O.drained = game.tick end
+    O.last = nil
+    local before = O.reach.total
+    if chest then goals.arrived(O.reach, n) else O.reach.last = nil end
+    local drained = O.drained and game.tick - O.drained < 2 * VERIFY_TICKS
+    if drained and O.looked and drills > 0 then
+      local mined = O.expect_s * working / #O.drills * math.min(game.tick - O.looked, 2 * EVAL) / 60
+      O.reach.total = before + math.max(O.reach.total - before, mined)
+    end
+    O.looked = game.tick
+    O.delivered = O.reach.total
+    O.counting = drained and ("its chest is emptied as it fills, so what its working drills mine is counted (" .. working .. " of " .. #O.drills .. " working)") or nil
     goal.samples = goal.samples or {}
     if built and not full then
       local s = goal.samples
@@ -179,6 +196,7 @@ function P.init(M, shared)
         t.measured = rate and math.floor(rate * 100 + 0.5) / 100 or nil
         t.status = (built and rate and rate >= VERIFY_SHARE * O.expect_s) and "COMPLETE" or (built and "VERIFYING" or "BLOCKED")
         t.reason = (built and not rate and op ~= "RUNNING" and op) or ((built and rate and rate < VERIFY_SHARE * O.expect_s) and reason) or nil
+        t.detail = t.status ~= "COMPLETE" and O.counting or nil
       end
       if t.status ~= before then t.changed = game.tick end
     end
@@ -327,7 +345,7 @@ function P.init(M, shared)
       O.product .. "/s) onto a belt into a " .. O.kit.chest .. " at " .. serpent.line(util.pos(O.chest)) .. "; " ..
       (O.mode == "electric" and ("powered: " .. (O.field_poles + O.line_poles) .. " poles") or ("burner drills fed " .. O.fuel .. " off a lane, the lane's chest filled by the engineer")) ..
       (O.rows == 2 and "; two shifted rows" or "") ..
-      (O.operating and O.operating ~= "RUNNING" and ("; operating now: " .. O.operating) or "")
+      (O.operating and O.operating ~= "RUNNING" and ("; operating now: " .. O.operating) or "") .. (O.counting and ("; " .. O.counting) or "")
   end
 
   -- A player (or a robot on a player's order) mined one of an outpost's own parts: the owner's choice, so every outpost it

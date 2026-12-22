@@ -6,6 +6,8 @@ local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
+local memory = require("scripts.crew.memory")
+local stash = require("scripts.auto.stash")
 
 local P = {}
 
@@ -264,6 +266,12 @@ function P.init(M, shared)
       add_loop(rec, goal, h, tower)
       local action, why = supply(rec, w, goal, h, tower)
       if action then return action, why end
+      local chest = own_chest(rec, F, surface)
+      if chest then
+        action, why = unload(rec, w, goal, h, C, chest)
+        F.chest_full = not action and why or nil
+        if action or why then return action, why end
+      end
     end
     local list = places(F)
     local missing = {}
@@ -367,22 +375,32 @@ function P.init(M, shared)
 
   goals.farm_inserted = M.inserted
 
+  -- The farm's own harvest chest: the one at its chest spot that is bound to it (M.placed). A farm of an older save binds it once, when
+  -- the engineer built what stands there. Nil for anyone else's: nothing is ever taken from a chest only because it stands there.
+  local function own_chest(rec, F, surface)
+    local chest = F.site and find(surface, F.chest, F.site.chest, rec.entity.force)
+    if not chest then return nil end
+    if not F.chest_unit and (rec.built or {})[chest.unit_number] == chest then F.chest_unit = chest.unit_number end
+    return F.chest_unit == chest.unit_number and chest or nil
+  end
+
+  M.own_chest = own_chest
+
   -- The harvest chest stalls the tower's inserter once it is full, whatever fills it: a plant gives byproducts nobody asked for beside its
   -- product and seed (Lignumis's stromatolite gives 25 moist-stromatolite-remnant a plant; a farm of 20 plants fills a wooden chest in
-  -- about 6 harvests). The farm's own upkeep: once the chest is nearly full (at most a quarter of its usable slots empty, two at least),
-  -- every other item in it is cut down to one stack, the rest thrown away and counted in F.discarded (the goal's description says so,
-  -- with what the item is good for). What is wanted is never touched: the goal's product, what spoils from it, the seed.
-  -- (A chest can't filter by item (LuaInventory.supports_filters is false for it) and a burner inserter has no filter slots; the bar
-  -- only limits the slots, not which item takes them.)
-  local function drain_byproducts(rec, F, goal, chest)
+  -- about 6 harvests), and then the tower stops harvesting. No filter helps (a filter on the farm's arm only fills the tower's own output
+  -- slots, and chests have none), so once the chest is nearly full (at most a quarter of its usable slots empty, two at least) the
+  -- engineer carries everything past one stack of each to a storage chest, placing one when none has room. Nothing is thrown away. What is
+  -- wanted stays: the goal's product, what spoils from it, the seed, what another farm of the engineer's grows, the world's fuel.
+  local function unload(rec, w, goal, h, C, chest)
+    local F, e = goal.farm, rec.entity
     local inv = chest.get_inventory(defines.inventory.chest)
-    if not inv then return end
     local bar = inv.supports_bar() and inv.get_bar() or (#inv + 1)
     local usable = math.min(#inv, bar - 1)
     -- (Counted slot by slot up to the bar: count_empty_stacks counts the barred slots too unless told not to.)
     local free = 0
     for i = 1, usable do if not inv[i].valid_for_read then free = free + 1 end end
-    if free > math.max(2, math.floor(usable / 4)) then return end
+    if free > math.max(2, math.floor(usable / 4)) then return nil end
     local wanted = {[F.seed] = true, [goal.item] = true}
     if F.product then wanted[F.product] = true end
     for _, x in ipairs(goals.spoils_chain(goal.item)) do wanted[x] = true end
@@ -391,24 +409,45 @@ function P.init(M, shared)
       local G = other.farm
       if G and other ~= goal and other.status ~= "CANCELLED" and G.product then wanted[G.product] = true end
     end
-    local names = {}
-    -- (Nor what another farm of the engineer's grows, nor the world's fuel.)
-    local fuel = goals.fuel_item(rec.entity.surface, rec.entity.force)
+    local fuel = goals.fuel_item(e.surface, e.force)
+    local surplus = {}
     for _, st in ipairs(inv.get_contents()) do
-      if not wanted[st.name] and st.name ~= fuel then names[#names + 1] = st.name end
-    end
-    table.sort(names)
-    for _, name in ipairs(names) do
-      local keep = prototypes.item[name].stack_size
-      local n = inv.get_item_count(name) - keep
-      if n > 0 then
-        local removed = inv.remove{name = name, count = n}
-        if removed > 0 then
-          F.discarded = F.discarded or {}
-          F.discarded[name] = (F.discarded[name] or 0) + removed
-        end
+      local n = not wanted[st.name] and st.name ~= fuel and inv.get_item_count(st.name) - prototypes.item[st.name].stack_size or 0
+      if n > 0 and not surplus[st.name] then
+        surplus[st.name] = n
+        surplus[#surplus + 1] = st.name
       end
     end
+    if #surplus == 0 then return nil end
+    table.sort(surplus)
+    local s = h.state(rec)
+    local to
+    for _, list in ipairs({memory.chests(rec, "storage"), stash.chests(rec, s)}) do
+      for _, c in ipairs(list) do
+        if not to and c ~= chest and c.get_inventory(defines.inventory.chest).can_insert{name = surplus[1], count = 1} then to = c.position end
+      end
+    end
+    local steps = {}
+    if not to then
+      to = stash.spot(rec, s, h, C.keep_out(rec, s, h))
+      if not to then return nil, "the " .. goal.item .. " farm's chest is filling with " .. surplus[1] .. ": no storage chest has room and there's no spot for another" end
+      local action, waiting, place = h.place_all(rec, w, {{stash.CHEST, {position = to}}}, nil, "storage chest")
+      if not place then return action, waiting end
+      for _, step in ipairs(place) do steps[#steps + 1] = step end
+      s.stash = s.stash or {}
+      s.stash[#s.stash + 1] = to
+    end
+    local main, p = e.get_main_inventory(), chest.position
+    for _, name in ipairs(surplus) do
+      -- (What is already carried goes with it.)
+      local n = math.min(surplus[name], main.get_insertable_count(name))
+      if n > 0 then
+        steps[#steps + 1] = {action = "take", item = name, count = n, x = p.x, y = p.y}
+        steps[#steps + 1] = {action = "insert", item = name, count = n, x = to.x, y = to.y}
+      end
+    end
+    if #steps == 0 then return nil, "the " .. goal.item .. " farm's chest is filling and I have no room to carry any of it away" end
+    return job(goal, steps, "carrying " .. table.concat(surplus, ", ") .. " from the " .. goal.item .. " farm's chest to storage")
   end
 
   -- The farm's status from the world: built (tower, chest, inserter, power for an electric tower), what its
@@ -428,7 +467,11 @@ function P.init(M, shared)
     local out = tower and tower.get_inventory(defines.inventory.agricultural_tower_output)
     -- (Stock is only the delivery check: the most of it the chest itself has held past its start.)
     F.seen = (chest and chest.get_item_count(goal.item) or 0) + (out and out.get_item_count(goal.item) or 0)
-    F.chest_max = math.max(F.chest_max or 0, (chest and chest.get_item_count(goal.item) or 0) - (F.chest_base or 0))
+    if chest then
+      F.reach = F.reach or {total = F.chest_max or 0, last = F.chest_base or 0}
+      F.chest_max = goals.arrived(F.reach, chest.get_item_count(goal.item))
+    end
+    F.chest_max = F.chest_max or 0
     F.harvested = F.harvested or 0
     local supplies = goals.farm_supplies(e, F.home or e.position)
     -- The seed loop, in stages. Returned: what the assembler made that is no longer in it or in the arm back,
@@ -460,7 +503,6 @@ function P.init(M, shared)
     F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +
       (out and out.get_item_count(F.seed) or 0) + (chest and chest.get_item_count(F.seed) or 0)
     F.growing = F.area and surface.count_entities_filtered{name = F.plant, area = F.area} or 0
-    if chest then drain_byproducts(rec, F, goal, chest) end
     for _, t in ipairs(goal.tasks) do
       local before = t.status
       if t.kind == "BUILD" then
@@ -481,20 +523,6 @@ function P.init(M, shared)
           or F.self_seeding and "self-seeding" or ("finite (" .. F.seeds_left .. " left)")))
     end
   end
-
-  -- Every farm goal that runs: its harvest chest kept clear of byproducts (goals.replan_tick calls this, so a busy engineer doesn't leave it).
-  function M.upkeep(rec, book)
-    local surface = rec.entity.surface
-    for _, goal in ipairs(book.list) do
-      local F = goal.farm
-      if F and F.site and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and goal.surface == surface.name then
-        local chest = find(surface, F.chest, F.site.chest, F.force)
-        if chest then drain_byproducts(rec, F, goal, chest) end
-      end
-    end
-  end
-
-  goals.farm_upkeep = M.upkeep
 
   goals.evaluate_farm = M.evaluate
 end

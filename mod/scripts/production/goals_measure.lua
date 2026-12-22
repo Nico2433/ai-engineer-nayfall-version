@@ -20,6 +20,14 @@ function P.init(M, shared)
   ---------------------------------------------------------------------------
   -- Status from the world
 
+  -- How much of a goal's product has reached its chest, `n` being what the chest holds now: the rises summed, so what someone takes
+  -- out doesn't undo it. `t` is {total, last}; with no `last` this look only sets it. Returns the total.
+  function M.arrived(t, n)
+    if t.last then t.total = t.total + math.max(0, n - t.last) end
+    t.last = n
+    return t.total
+  end
+
   -- Where cell i of a column has its machine: an assembler fills the 3x3 cell; a 2x2 furnace sits in its
   -- lower right (in the column's terms, frame.lua's b.m), where the output inserter and the inserter to the
   -- next cell pick up from.
@@ -182,7 +190,10 @@ function P.init(M, shared)
       local R = goal.recycle
       local surface = game.surfaces[goal.surface]
       local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
-      if chest then R.collected = math.max(R.collected, chest.get_item_count(goal.item)) end
+      if chest then
+        R.reach = R.reach or {total = R.collected, last = R.collected}
+        R.collected = M.arrived(R.reach, chest.get_item_count(goal.item))
+      end
       local build, verify = goal.tasks[1], goal.tasks[2]
       build.status = R.at and "COMPLETE" or "AVAILABLE"
       verify.measured = R.collected

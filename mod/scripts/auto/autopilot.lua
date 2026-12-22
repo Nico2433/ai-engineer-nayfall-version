@@ -178,7 +178,7 @@ M.reconcile_science = P_routes.reconcile_science
 M.route = P_routes.route
 M.settle = P_routes.settle
 
-M.LINES_UNITS = 16 -- of the tick's planning budget (util.take) an ore-line planning step takes
+M.LINES_UNITS = util.SEARCH_UNITS -- of the tick's planning budget (util.take) an ore-line planning step takes
 
 -- With nothing to do for the same reason again, it looks less often (waits double up to IDLE_MAX ticks); a change (util.stir, a goal
 -- added or changed, a job, craft or message) wakes it at once. Never while a search runs over its decisions.

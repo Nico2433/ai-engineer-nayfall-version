@@ -290,7 +290,7 @@ function P.init(M, shared)
         -- (An ordinary sweep leaves some of the tick's budget for the engineer's own work, a supplier search among it: a line of many
         -- machines sweeps a slice a slot a tick and would otherwise take it all.)
         local want = M.PART_COST * M.PART_SLICE
-        if mode == nil then want = math.min(want, util.budget_left(M.clock) - 10) end
+        if mode == nil then want = math.min(want, util.budget_left(M.clock) - util.SEARCH_UNITS) end
         if want < M.PART_COST then return wait() end
         limit = math.floor(util.take(want, M.clock) / M.PART_COST)
         if limit < 1 then return wait() end

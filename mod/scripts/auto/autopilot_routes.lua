@@ -179,7 +179,8 @@ function P.carry_out(rec, w, intent)
     return nil, why, stuck and why or nil
   elseif intent.kind == "recycle" then
     -- (Nil, nil: the engineer can't do it here, and M.general asks.)
-    return M.salvage.advance(rec, w, intent, H, M.unlock.advance)
+    local action, why = M.salvage.advance(rec, w, intent, H, M.unlock.advance)
+    return action, why
   elseif intent.kind == "import" then
     -- (Item names kept as they are for the delivery check; fluids apart, only said.)
     local items, fluids, said = {}, {}, {}

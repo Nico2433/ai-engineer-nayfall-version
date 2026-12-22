@@ -210,15 +210,15 @@ end
 M.TRIES = 6 -- place jobs for one site before the owner is asked instead
 
 -- Builds what's missing of the site (`lab` too when named), getting the parts first. Returns the site's tile
--- once it all stands; else nil, the action, why; all nil when it can't be built here.
+-- once it all stands; else nil, the action, why. When it can't be built here: nil, nil, why, the code a goal is blocked with.
 local function build(c, step, lab)
   local rec, h = c.rec, c.h
   local e = rec.entity
   local parts = {pole = part(step.pole), machine = part(step.machine), power = part(step.power),
     accumulator = part(step.accumulator), lab = part(lab or "lab"), chest = part(step.chest)}
-  if not (parts.pole and parts.machine and parts.power) then return nil end
+  if not (parts.pole and parts.machine and parts.power) then return nil, nil, "there's no pole, recycler or power source to set up", "NO_PLACEMENT" end
   local tile = find_site(c, parts)
-  if not tile then return nil end
+  if not tile then return nil, nil, "no room near home for the recycler, its pole and its power", "NO_PLACEMENT" end
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
   local near = {pole = "electric-pole", power = false, accumulator = "accumulator"}
   local function standing(key)
@@ -245,7 +245,8 @@ local function build(c, step, lab)
   end
   local s = h.state(rec)
   if #places == 0 then s.salvage_tries = nil return tile end
-  if todo.leaf or (s.salvage_tries or 0) >= M.TRIES then return nil end
+  if todo.leaf then return nil, nil, "a part of the recycler's site needs " .. todo.leaf.item .. ", which only a recycler gives here", "NO_MATERIAL" end
+  if (s.salvage_tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
   local action, why = get(c)
   if action ~= false then return nil, action, why end
   local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
@@ -265,7 +266,8 @@ local function recycle(c, leaf)
   local rec, h = c.rec, c.h
   local e = rec.entity
   local step = leaf.route
-  local tile, action, why = build(c, step)
+  local tile, action, why, code = build(c, step)
+  if code then return nil, why, code end
   if not tile then return answer(action, why) end
   local r = util.standing(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), 0.3)
   if not r or r.force ~= e.force then return nil end
@@ -541,7 +543,7 @@ local function cell_build(c, R, step)
   local e = rec.entity
   local parts = cell_parts(R, step)
   local o = find_cell(c, parts)
-  if not o then return nil, nil, "no room near home for the sorting cell" end
+  if not o then return nil, nil, "no room near home for the sorting cell", "NO_PLACEMENT" end
   local places, counts, order = {}, {}, {}
   local function need(key, item, entity, dir, recipe)
     if not entity_at(e, o, key, entity) then
@@ -585,7 +587,7 @@ local function cell_build(c, R, step)
   local todo = new_todo(c)
   for _, item in ipairs(order) do walk(c, item, counts[item], 0) end
   if todo.leaf then return nil, recycle(c, todo.leaf) end
-  if (s.sort_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries" end
+  if (s.sort_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
   local action, why = get(c)
   if action == nil and why == nil and todo.stuck then why = "waiting: can't get " .. todo.stuck .. " for the sorting cell" end
   if action ~= false then return nil, action, why end
@@ -648,8 +650,8 @@ end
 local function sort_step(c, goal, step)
   local R, rec, h = goal.recycle, c.rec, c.h
   local e = rec.entity
-  local o, action, why = cell_build(c, R, step)
-  if not o then return action, why end
+  local o, action, why, code = cell_build(c, R, step)
+  if not o then return action, why, code end
   local chest = prototypes.item[R.chest].place_result.name
   -- (The filters' product is the copper plate, the goal's item or, for packs, what the packs are made of.)
   cell_filters(e, o, R, step.item, step)
@@ -731,8 +733,11 @@ local function prerequisite(c, goal, goals)
     local unit = tech.research_unit_ingredients[1]
     local want = item or (unit and unit.name)
     local step = route or (want and reach.recycle_for(c.ctx, want))
-    a, why = M.advance(rec, c.w, {tech = tech.name, recycle = step or {}}, h, h.unlock_advance)
-    if not a and not why then
+    local cant, code
+    a, why, cant, code = M.advance(rec, c.w, {tech = tech.name, recycle = step or {}}, h, h.unlock_advance)
+    if code and not trigger then
+      goals.block(rec, goal, code, "I can't do " .. tech.name .. " by myself here: " .. cant)
+    elseif not a and not why then
       if trigger then by_executor() else
         goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here (" .. tostring(want) .. " needs a recycler step I can't run)")
       end
@@ -769,9 +774,13 @@ function M.goal_step(rec, w, goal, h, goals)
     -- (The chest was chosen when the goal was added, maybe before what it takes was researched: chosen again until the cell stands.)
     if not R.at then R.chest = goals.cell_kit(e.force, false, c.ctx).chest end
     step.chest = R.chest
-    return sort_step(c, goal, step)
   end
-  return recycle(c, {item = goal.item, n = math.max(R.count - R.collected, 1), route = step, goal = R})
+  local action, why, code
+  if R.sort then action, why, code = sort_step(c, goal, step)
+  else action, why, code = recycle(c, {item = goal.item, n = math.max(R.count - R.collected, 1), route = step, goal = R}) end
+  -- (A site that can't be built is not waited for.)
+  if code and not action then goals.block(rec, goal, code, why) end
+  return action, why
 end
 
 -- The next job toward `intent` (a recycle intent), or nil and what it waits for; nil, nil when the engineer
@@ -808,20 +817,23 @@ function M.advance(rec, w, intent, h, unlock)
   for k, v in pairs(intent.recycle) do step[k] = v end
   local acc = e.force.recipes.accumulator
   if acc and acc.enabled then step.accumulator = "accumulator" end
-  local tile, action, why = build(c, step)
+  local tile, action, why, code = build(c, step)
+  if code then return nil, nil, why, code end
   if not tile then return answer(action, why) end
   if step.accumulator and e.surface.count_entities_filtered{type = "accumulator", position = at(tile, "accumulator"), radius = 0.3, limit = 1} == 0 then
     local a, waiting, held = hold(c, {{step.accumulator, 1}})
     if a or waiting then return a, waiting end
     if held then
-      tile, action, why = build(c, step)
+      tile, action, why, code = build(c, step)
+      if code then return nil, nil, why, code end
       if not tile then return answer(action, why) end
     end
   end
   if e.surface.count_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3, limit = 1} == 0 then
     local a, waiting, held = hold(c, {{"lab", 1}})
     if not held then return a, waiting end
-    tile, action, why = build(c, step, "lab")
+    tile, action, why, code = build(c, step, "lab")
+    if code then return nil, nil, why, code end
     if not tile then return answer(action, why) end
   end
   local lab = e.surface.find_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3}[1]

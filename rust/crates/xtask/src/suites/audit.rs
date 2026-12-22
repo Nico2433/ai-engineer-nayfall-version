@@ -1,8 +1,9 @@
 //! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass: a goal counts its own
 //! machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests, cancelled goals are pruned, an
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
-//! an order waiting on refueling trips gets done.
-//! `ONLY=<name>` runs one (goals, sources, pollution, prune, idle, column, replan, refuel).
+//! an order waiting on refueling trips gets done, one search that can't run doesn't
+//! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
+//! `ONLY=<name>` runs one (goals, sources, pollution, prune, idle, column, replan, turns, farm, cancel, emptied, refuel).
 use super::util::{flat, modl};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -213,7 +214,123 @@ async fn body(server: &Server) -> R<()> {
         storage.engineers[7], storage.goals, storage.test_replans = nil, {}, nil"#,
     )
     .await?;
+    // A search that can't be served doesn't block the queue, and a big one isn't starved by small ones.
+    case(
+        server,
+        "turns",
+        r#"local util = mod('util')
+        storage.outpost_turn, storage.tick_budget = nil, nil
+        assert(not util.turn("big", 1000, false))
+        assert(util.turn("small", 1000, true), "one that isn't ready held the queue")
+        storage.outpost_turn = nil
+        local served = {}
+        for t = 2000, 2199 do
+          -- (Four small ones ask first every tick, the one that needs the whole budget last.)
+          for _, id in ipairs({"b", "c", "d", "e", "a"}) do
+            local need = id == "a" and util.SEARCH_UNITS or 4
+            if util.turn(id, t, util.budget_left(t) >= need) then util.take(need, t) served[id] = (served[id] or 0) + 1 end
+          end
+          assert(util.budget_left(t) >= 0)
+        end
+        for _, id in ipairs({"a", "b", "c", "d", "e"}) do assert((served[id] or 0) >= 20, id .. " served " .. tostring(served[id])) end
+        storage.outpost_turn = nil
+        for t = 3000, 3009 do assert(util.turn("alone", t, true), "one alone is served every tick") end
+        storage.outpost_turn, storage.tick_budget = nil, nil"#,
+    )
+    .await?;
+
+    // Nothing is taken from a chest just because it stands at a farm's chest spot: not by script, not the owner's.
+    case(
+        server,
+        "farm",
+        r#"local chest = put("wooden-chest", 20.5, -20.5) chest.insert{name = "stone", count = 800}
+        local F = {tower = "agricultural-tower", entity = "agricultural-tower", chest = "wooden-chest", inserter = "burner-inserter", seed = "iron-gear-wheel",
+          plant = "tree-01", site = {tower = {x = 20.5, y = -23.5}, chest = {x = 20.5, y = -20.5}, inserter = {x = 20.5, y = -21.5}}}
+        local goal = {id = "g60", item = "iron-plate", status = "ACTIVE", surface = s.name, origin = "PLAYER", farm = F, tasks = {{id = "g60/v", kind = "VERIFY"}}}
+        storage.goals = {[0] = {next = 61, list = {goal}}}
+        G.evaluate_farm(rec, goal)
+        assert(chest.get_item_count("stone") == 800, "the owner's chest lost " .. (800 - chest.get_item_count("stone")))
+        rec.built = rec.built or {} rec.built[chest.unit_number] = chest
+        goal.evaluated = nil G.evaluate_farm(rec, goal)
+        assert(chest.get_item_count("stone") == 800, "items removed by script")
+        storage.goals = {}"#,
+    )
+    .await?;
+
+    // Cancelling drops the search cursors and the bus slot of a goal nothing of which stands.
+    case(
+        server,
+        "cancel",
+        r#"local st = mod('autopilot_core').state(rec)
+        local goal = {id = "g70", item = "iron-gear-wheel", status = "CANCELLED", surface = s.name, column_search = {}, fluid_search = {}, fluid_cache = {},
+          outpost = {search = {}, slist = {}, sj = 1}}
+        G.touch(goal, 0)
+        assert(goal.column_search == nil and goal.fluid_search == nil and goal.fluid_cache == nil and goal.outpost.search == nil and goal.outpost.slist == nil,
+          "a cursor stayed")
+        local was = {st.ore_plan, st.bus_slots, st.science_lanes, st.science_head}
+        st.ore_plan = {done = true, site = {x = 0, y = 0}, chests = {{x = 16.5, y = 0.5}, {x = 16.5, y = 12.5}}}
+        st.bus_slots, st.science_lanes, st.science_head = {["0"] = "g71", ["1"] = "g72"}, {["automation-science-pack"] = "south"}, 30
+        local function bus_goal(id, slot) return {id = id, status = "CANCELLED", surface = s.name, block = {bus = {slot = slot}, recipes = {"iron-gear-wheel"},
+          area = {left_top = {x = 40, y = 40}, right_bottom = {x = 41, y = 41}}, science = {pack = "automation-science-pack", lane = "south"},
+          outputs = {{cell = 1}}}} end
+        local a = bus_goal("g71", 0)
+        G.touch(a, 0)
+        assert(st.bus_slots["0"] == nil and st.bus_slots["1"] == "g72", "the slot stayed taken")
+        assert(next(st.science_lanes) == nil and st.science_head == nil, "the lane stayed taken")
+        local b = bus_goal("g72", 1) b.block.placed, b.block.science = true, nil
+        G.touch(b, 0)
+        assert(st.bus_slots["1"] == "g72", "a built one gave its slot back")
+        st.ore_plan, st.bus_slots, st.science_lanes, st.science_head = was[1], was[2], was[3], was[4]"#,
+    )
+    .await?;
+    emptied(server).await?;
     refuel(server, &game).await?;
+    Ok(())
+}
+
+/// An outpost whose chest an inserter empties as it fills is still measured: by what its working drill mines.
+async fn emptied(server: &Server) -> R<()> {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    if !only.is_empty() && only != "emptied" {
+        return Ok(());
+    }
+    modl(
+        server,
+        &[HEAD, r#"for x = 29, 31 do for y = 29, 31 do s.create_entity{name = 'iron-ore', position = {x + 0.5, -y + 0.5}, amount = 5000} end end
+          local d = put('burner-mining-drill', 30, -29) d.get_fuel_inventory().insert{name = 'coal', count = 50}
+          local at = {x = math.floor(d.drop_position.x) + 0.5, y = math.floor(d.drop_position.y) + 0.5} local c = put('wooden-chest', at.x, at.y)
+          local i = s.create_entity{name = 'burner-inserter', position = {at.x, at.y - 1}, direction = defines.direction.south, force = f}
+          i.get_fuel_inventory().insert{name = 'coal', count = 50} put('wooden-chest', at.x, at.y - 2)
+          local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
+            chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
+            mode = 'burner', fuel = 'coal', product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
+          storage.goals = {[0] = {next = 81, list = {{id = 'g80', item = 'iron-ore', status = 'ACTIVE', surface = s.name, origin = 'PLAYER', outpost = O, trace = {},
+            tasks = {{id = 'g80/build', kind = 'BUILD', target = 'iron-ore'}, {id = 'g80/verify', kind = 'VERIFY', target = 'iron-ore'}}}}}}
+          game.speed = 20 rcon.print(1)"#]
+        .concat(),
+    )
+    .await?;
+    let measured = server
+        .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
+            let out = modl(
+                server,
+                &format!("{HEAD}local g = storage.goals[0].list[1] G.evaluate_outpost(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
+            )
+            .await?;
+            Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))
+        })
+        .await?;
+    modl(
+        server,
+        &format!("{HEAD}game.speed = 1 storage.goals = {{}} rcon.print(1)"),
+    )
+    .await?;
+    check!(
+        "audit",
+        measured > 0.2 && measured < 0.3,
+        "emptied: measured {measured} of 0.25/s"
+    );
+    println!("ok emptied ({measured:.3}/s)");
     Ok(())
 }
 

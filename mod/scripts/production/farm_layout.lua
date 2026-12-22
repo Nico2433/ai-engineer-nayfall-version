@@ -82,6 +82,13 @@ function P.init(M, shared)
             and entity.type == "inserter" then set_filter(entity, part.filter) end
         end
       end
+      -- (Its harvest chest too: the only one the engineer carries byproducts out of, farm_run.lua.)
+      local cp = F and F.site and F.site.chest
+      local chest = cp and prototypes.item[F.chest].place_result
+      if chest and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and entity.name == chest.name
+          and math.abs(cp.x - p.x) < 0.6 and math.abs(cp.y - p.y) < 0.6 then
+        F.chest_unit = entity.unit_number
+      end
       if at and F.bind and not F.unit and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name
         and entity.name == F.entity and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then
         F.unit, F.force, F.harvested = entity.unit_number, entity.force.name, 0

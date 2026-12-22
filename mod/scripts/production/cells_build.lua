@@ -23,6 +23,7 @@ function P.init(M, shared)
   local arrange = shared.arrange
   local belt_makeable = shared.belt_makeable
   local block_places = shared.block_places
+  local CELL_STEP = shared.CELL_STEP
   local can_long_kit = shared.can_long_kit
   local cell_tasks = shared.cell_tasks
   local find_column = shared.find_column
@@ -550,6 +551,35 @@ function P.init(M, shared)
     return "RATE_LIMIT: only " .. built .. " of " .. asked .. " machines fit " .. (lava and "where it stays warm, at " or "in a clear area, at ") .. at ..
       "; running at " .. util.rate_text(goal.rate) .. " of the asked " .. util.rate_text(goal.full.rate)
   end
+
+  -- A bus goal cancelled before anything of it stands gives back its slot and its lane to the labs.
+  local function bus_release(goal, owner)
+    local rec = (storage.engineers or {})[owner]
+    local b, s = goal.block, rec and rec.auto
+    if not (b and b.bus and not b.placed and s and s.bus_slots and s.bus_slots[tostring(b.bus.slot)] == goal.id) then return end
+    local e = rec.entity
+    local g = e and e.valid and e.surface.name == goal.surface and bus.geometry(s.ore_plan)
+    if not g then return end
+    local k = b.bus.slot
+    if e.surface.count_entities_filtered{area = b.area, force = e.force, limit = 1} > 0 then return end
+    local taken = {}
+    for slot in pairs(s.bus_slots) do if tonumber(slot) ~= k then taken[tonumber(slot)] = true end end
+    local places = bus.slot(g, k, taken, 10 + CELL_STEP * (#b.recipes - 1) + 1)
+    if b.science then
+      for _, pl in ipairs((bus.riser(g, k, b.science.lane, 10 + CELL_STEP * (b.outputs[#b.outputs].cell - 1)))) do places[#places + 1] = pl end
+    end
+    for _, pl in ipairs(places) do
+      if util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position) then return end
+    end
+    s.bus_slots[tostring(k)] = nil
+    if b.science and s.science_lanes then
+      s.science_lanes[b.science.pack] = nil
+      if not next(s.science_lanes) then s.science_head = nil end
+    end
+    goal.block = nil
+  end
+
+  goals.bus_release = bus_release
 
   local function build(rec, w, goal, h)
     if goal.line then return build_line(rec, w, goal, h) end

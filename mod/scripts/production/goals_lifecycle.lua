@@ -260,11 +260,6 @@ function P.init(M, shared)
   function M.replan_tick(rec)
     local book = (storage.goals or {})[rec.id]
     if not book or not (rec.entity and rec.entity.valid) then return end
-    -- (The farms' harvest chests, whatever the engineer is busy with: farm.lua's upkeep, every ten seconds.)
-    if M.farm_upkeep and game.tick >= (book.upkeep_at or 0) then
-      book.upkeep_at = game.tick + 600
-      M.farm_upkeep(rec, book)
-    end
     -- (Not during a pass: its cursor counts places in the list.)
     if not book.replan_cursor and game.tick >= (book.prune_at or 0) then
       book.prune_at = game.tick + M.PRUNE_EVERY

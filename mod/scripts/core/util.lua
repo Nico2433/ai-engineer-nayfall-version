@@ -71,6 +71,7 @@ M.turn = budget.turn
 M.TICK_UNITS = budget.TICK_UNITS
 M.budget_left = budget.budget_left
 M.take = budget.take
+M.SEARCH_UNITS = budget.SEARCH_UNITS
 M.afford = budget.afford
 M.decision_order = budget.decision_order
 M.decision_turn = budget.decision_turn

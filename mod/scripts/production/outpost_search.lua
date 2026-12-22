@@ -49,7 +49,7 @@ function P.init(M, shared)
 
   local KIT_READ = 3 -- inserter prototypes weighed a call
 
-  local OUTPOST_UNITS = 16 -- of the tick's shared budget (util.take; a unit is about 50 microseconds) one step takes
+  local OUTPOST_UNITS = util.SEARCH_UNITS -- of the tick's shared budget (util.take; a unit is about 50 microseconds) one step takes
 
   local ORDER, PICK = 400, 100 -- patch tiles bucketed a call, distance buckets read a call
 
