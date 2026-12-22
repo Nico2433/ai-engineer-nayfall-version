@@ -575,7 +575,7 @@ local function signature(rec, e, d)
   local ping = marks.current(rec.id)[1]
   local p = e.position
   for _, v in ipairs({(storage.research_rev or {})[e.force.index] or 0, e.surface.index, math.floor(p.x / 32), math.floor(p.y / 32),
-      defense.any_hostile(e, 45) and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
+      defense.any_hostile(e, 45) and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
       ping and (ping.x .. "," .. ping.y) or "", d.low and 1 or 0, d.short and 1 or 0,
       jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0}) do
     parts[#parts + 1] = tostring(v)
@@ -676,8 +676,7 @@ function M.tick(rec, e)
     return
   end
   d.kit_idle = nil
-  d.kit_run = {stage = 1, sig = sig, tick = game.tick, unit = e.unit_number, surface = e.surface.index}
-  step(rec)
+  d.kit_run = {stage = 1, sig = sig, tick = game.tick, unit = e.unit_number, surface = e.surface.index} -- (step_all, from the next tick)
 end
 -- One line for observe: the guns by role, and what the kit lacks.
 function M.line(rec)
