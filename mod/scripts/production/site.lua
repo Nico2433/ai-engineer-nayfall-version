@@ -7,6 +7,42 @@ local containers = require("scripts.core.containers")
 local compat = require("scripts.compat.loader")
 local M = {}
 
+-- While M.scanning runs: what towers and heat sources each area holds, asked once. A spot search asks about thousands of
+-- spots and builds nothing meanwhile; one query of each a spot was a long tick.
+local scope
+local CELL = 64 -- tiles: an area's query is widened to these, so neighboring spots share it
+
+-- fn(...) with the towers and heat sources asked once per area. Only for code that builds nothing.
+function M.scanning(fn, ...)
+  if scope then return fn(...) end
+  scope = {towers = {}, heat = {}}
+  local r = table.pack(pcall(fn, ...))
+  scope = nil
+  if not r[1] then error(r[2], 0) end
+  return table.unpack(r, 2, r.n)
+end
+
+-- `read(entity)` of every entity of `types` in the box (x0, y0, x1, y1), nils left out; while scanning, of every one in
+-- the cells round it (more than asked for: the caller tests each against its own box).
+local function seen(kind, surface, types, read, x0, y0, x1, y1)
+  local key
+  if scope then
+    x0, y0 = math.floor(x0 / CELL), math.floor(y0 / CELL)
+    x1, y1 = math.floor(x1 / CELL), math.floor(y1 / CELL)
+    key = surface.index .. ":" .. x0 .. "," .. y0 .. "," .. x1 .. "," .. y1
+    local known = scope[kind][key]
+    if known then return known end
+    x0, y0, x1, y1 = x0 * CELL, y0 * CELL, (x1 + 1) * CELL, (y1 + 1) * CELL
+  end
+  local out = {}
+  for _, e in ipairs(surface.find_entities_filtered{type = types, area = {{x0, y0}, {x1, y1}}}) do
+    local v = read(e)
+    if v then out[#out + 1] = v end
+  end
+  if key then scope[kind][key] = out end
+  return out
+end
+
 ---------------------------------------------------------------------------
 -- Agricultural towers
 
@@ -28,16 +64,18 @@ M.overlaps = overlaps
 -- Every tower (any force) on the surface whose planting area overlaps `area`, with that area: {entity, box}.
 -- Sorted by position so every peer answers the same.
 local REACH = 32 -- (more than any tower's half area: vanilla's is 10.5)
+local function read_tower(t)
+  local box = M.tower_box(t.prototype, t.position)
+  return box and {entity = t, box = box, at = t.position}
+end
 function M.towers_over(surface, area)
   local out = {}
-  local found = surface.find_entities_filtered{type = "agricultural-tower", area = {
-    {area.left_top.x - REACH, area.left_top.y - REACH}, {area.right_bottom.x + REACH, area.right_bottom.y + REACH}}}
-  for _, t in ipairs(found) do
-    local box = M.tower_box(t.prototype, t.position)
-    if box and overlaps(box, area) then out[#out + 1] = {entity = t, box = box} end
+  for _, t in ipairs(seen("towers", surface, "agricultural-tower", read_tower, area.left_top.x - REACH, area.left_top.y - REACH,
+      area.right_bottom.x + REACH, area.right_bottom.y + REACH)) do
+    if overlaps(t.box, area) then out[#out + 1] = t end
   end
   table.sort(out, function(a, b)
-    local p, q = a.entity.position, b.entity.position
+    local p, q = a.at, b.at
     if p.x ~= q.x then return p.x < q.x end
     return p.y < q.y
   end)
@@ -68,7 +106,6 @@ local LOGISTICS = {inserter = true, ["transport-belt"] = true, ["underground-bel
 local CONTAINERS = containers.CHEST_SET
 local ADJACENT = 1
 M.FARM_ADJACENT = 2
-M.LOGISTICS = LOGISTICS
 
 local function inside(a, b)
   return a.left_top.x >= b.left_top.x and a.right_bottom.x <= b.right_bottom.x
@@ -113,9 +150,13 @@ function util.tower_ok(surface, name, p, dir, adjacent, own)
   local proto = prototypes.entity[name]
   if not proto or LOGISTICS[proto.type] or proto.type == "plant" then return true end
   local h = math.max(proto.tile_width or 1, proto.tile_height or 1) / 2 + REACH
-  if surface.count_entities_filtered{type = "agricultural-tower", area = {{p.x - h, p.y - h}, {p.x + h, p.y + h}}, limit = 1} == 0 then
-    return true
+  local none
+  if scope then
+    none = #seen("towers", surface, "agricultural-tower", read_tower, p.x - h, p.y - h, p.x + h, p.y + h) == 0
+  else
+    none = surface.count_entities_filtered{type = "agricultural-tower", area = {{p.x - h, p.y - h}, {p.x + h, p.y + h}}, limit = 1} == 0
   end
+  if none then return true end
   return M.blocking(surface, proto, p, dir, adjacent, own) == nil
 end
 
@@ -320,18 +361,24 @@ local function sources_over(surface, area)
   local out = {}
   local m = 16
   local freezing = freezing_temperature()
-  for _, s in ipairs(surface.find_entities_filtered{type = HEAT_TYPES, area = {
-      {area.left_top.x - m, area.left_top.y - m}, {area.right_bottom.x + m, area.right_bottom.y + m}}}) do
+  local function read(s)
     local proto = s.prototype
     local radius = proto.heating_radius or 0
     if radius > 0 and (s.temperature or 0) > freezing then
       local half = math.max(proto.tile_width or 1, 1) / 2 + radius
-      local p = s.position
-      local box = geometry.box_around(p, half)
-      if overlaps(box, area) then out[#out + 1] = {entity = s, box = box} end
+      return {entity = s, box = geometry.box_around(s.position, half)}
     end
   end
+  for _, s in ipairs(seen("heat", surface, HEAT_TYPES, read, area.left_top.x - m, area.left_top.y - m,
+      area.right_bottom.x + m, area.right_bottom.y + m)) do
+    if overlaps(s.box, area) then out[#out + 1] = s end
+  end
   return out
+end
+
+-- Whether anything could keep a building in `area` warm: a heat source reaching into it, or a pack that heats by itself.
+function M.heat_reaches(surface, area)
+  return compat.may_heat(surface) or #sources_over(surface, area) > 0
 end
 
 -- Whether `name` at p facing dir would be kept warm by a heat source.

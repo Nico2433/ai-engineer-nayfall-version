@@ -1,11 +1,13 @@
 -- Keep-researching, moving cells to the bus, and decide: a goal's next job.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local farm = require("scripts.production.farm")
 local salvage = require("scripts.production.salvage")
 local outpost = require("scripts.production.outpost")
+local supply_goals = require("scripts.production.supply_goals")
 
 local P = {}
 
@@ -19,7 +21,6 @@ function P.init(M, shared)
   local keep_fluid = shared.keep_fluid
   local kit = shared.kit
   local next_research = shared.next_research
-  local present = shared.present
   local research = shared.research
 
   -- Machines fed by hand (built before the bus) move onto the main bus: each goal column that isn't on it,
@@ -86,7 +87,7 @@ function P.init(M, shared)
         local entities = {}
         for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
           if pl[1] ~= POLE then
-            local ent = present(surface, prototypes.item[pl[1]].place_result.name, pl[2].position)
+            local ent = util.standing(surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
             if ent and (rec.built or {})[ent.unit_number] then entities[#entities + 1] = ent end
           end
         end
@@ -127,7 +128,7 @@ function P.init(M, shared)
     for _, o in ipairs(b.outputs or {}) do if o.chest then spots[#spots + 1] = o.chest end end
     local takes = {}
     for _, p in ipairs(spots) do
-      local chest = present(rec.entity.surface, kit(b).chest, p)
+      local chest = util.standing(rec.entity.surface, rec.entity.force, kit(b).chest, p)
       if chest and chest.unit_number and (rec.built or {})[chest.unit_number] == chest then
         for _, it in ipairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
           if not allowed[it.name] then takes[#takes + 1] = h.take(chest, it.name, it.count) end
@@ -243,6 +244,7 @@ function P.init(M, shared)
 
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
   function M.decide(rec, w, goal, h)
+    supply_goals.step(rec, goal, h.tell)
     rec.deciding_goal = goal
     local ok, action, why = pcall(decide_goal, rec, w, goal, h)
     rec.deciding_goal = nil

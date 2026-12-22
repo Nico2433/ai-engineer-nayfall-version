@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
+local proto = require("scripts.core.proto")
 
 -- What each equipment type does for the plan. Belt immunity and night vision don't stack: one of each at most.
 local KINDS = {["solar-panel-equipment"] = "power", ["generator-equipment"] = "power", ["battery-equipment"] = "battery",
@@ -25,6 +26,33 @@ local function read(eq, field)
   local ok, v = pcall(function() return eq[field] end)
   if ok then return v end
   return nil
+end
+-- Whether `eq` (an equipment prototype) goes into `grid` as it is now: a category the grid takes and free cells of its shape
+-- (LuaEquipmentGrid has no such check of its own).
+local function has_room(grid, eq)
+  local takes = {}
+  for _, c in ipairs(grid.prototype.equipment_categories) do takes[c] = true end
+  local fits = false
+  for _, c in ipairs(eq.equipment_categories) do fits = fits or takes[c] end
+  if not fits then return false end
+  local shape, cells = eq.shape, {}
+  if shape.points and #shape.points > 0 then
+    for _, p in ipairs(shape.points) do cells[#cells + 1] = {p.x or p[1], p.y or p[2]} end
+  else
+    for x = 0, shape.width - 1 do
+      for y = 0, shape.height - 1 do cells[#cells + 1] = {x, y} end
+    end
+  end
+  for x = 0, grid.width - shape.width do
+    for y = 0, grid.height - shape.height do
+      local free = true
+      for _, c in ipairs(cells) do
+        if grid.get({x + c[1], y + c[2]}) then free = false break end
+      end
+      if free then return true end
+    end
+  end
+  return false
 end
 -- The construction robots an inventory holds (what a personal roboport has to charge).
 local function robots_in(inv)
@@ -397,9 +425,8 @@ local function fuel_for(inv, categories)
   local best, value
   for _, s in ipairs(inv.get_contents()) do
     local it = prototypes.item[s.name]
-    local power, burns = read(it, "fuel_value") or 0, false
-    for k, v in pairs(read(it, "fuel_categories") or {}) do burns = burns or categories[type(k) == "string" and k or v] == true end
-    if burns and power > 0 and (not value or power > value) then best, value = s.name, power end
+    local power = read(it, "fuel_value") or 0
+    if proto.burns(it, categories) and power > 0 and (not value or power > value) then best, value = s.name, power end
   end
   return best
 end
@@ -422,6 +449,84 @@ local function refuel(grid, inv)
   return put
 end
 M.refuel = refuel
+-- The item a fitted piece is, and the key everything about pieces is counted by: item and quality.
+local function item_of(q) return q.prototype.take_result and q.prototype.take_result.name or q.name end
+local function key_of(item, quality) return item .. "/" .. quality end
+-- Takes piece `q` out of `grid` into `inv` (the caller has made room), with what its own burner holds. (LuaEquipmentGrid moves no stack:
+-- take returns what came out and it is inserted; quality stays, the charge doesn't, which is why what stays is moved instead.)
+local function take_to(grid, q, inv)
+  local burner = read(q, "burner")
+  for _, held in ipairs(burner and {burner.inventory, burner.burnt_result_inventory} or {}) do
+    for i = 1, #held do
+      local st = held[i]
+      if st.valid_for_read then
+        local n = inv.insert(st)
+        if n >= st.count then st.clear() else st.count = st.count - n end
+      end
+    end
+  end
+  local got = grid.take{equipment = q}
+  if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
+end
+-- Puts one `item` (equipment `eq`) of `quality` from `inv` into `grid`: out of the inventory first, so nothing is put that isn't there,
+-- and back when the grid takes none. (put takes no stack: there is no transfer into a grid.) Returns the piece, or nil.
+local function put_from(grid, inv, item, eq, quality, position)
+  if inv.remove{name = item, count = 1, quality = quality} == 0 then return nil end
+  local q = grid.put{name = eq, quality = quality, position = position}
+  if not q then inv.insert{name = item, count = 1, quality = quality} end
+  return q
+end
+-- Lays the whole grid out as `plan` when what is missing didn't fit round what stays: each piece is moved to its place (grid.move keeps
+-- its charge); only one that stands in another's way comes out, and gets its charge written back when it goes in again (no call of the
+-- game's puts a charged piece in). Returns {[key] = how many of the plan couldn't be put}.
+local function relayout(grid, inv, plan)
+  local pieces = {}
+  for _, q in ipairs(grid.equipment) do
+    if KINDS[q.type] then
+      local k = key_of(item_of(q), quality_name(q.quality))
+      pieces[k] = pieces[k] or {}
+      table.insert(pieces[k], q)
+    end
+  end
+  for _, list in pairs(pieces) do table.sort(list, function(a, b) return a.energy > b.energy end) end
+  local moving, placing = {}, {}
+  for _, p in ipairs(plan) do
+    local list = pieces[key_of(p.c.item, p.c.quality)]
+    if list and #list > 0 then moving[#moving + 1] = {p = p, q = table.remove(list, 1)}
+    else placing[#placing + 1] = {p = p} end
+  end
+  for _, k in ipairs(sorted.keys(pieces)) do
+    for _, q in ipairs(pieces[k]) do take_to(grid, q, inv) end
+  end
+  while #moving > 0 do
+    local moved = false
+    for i = #moving, 1, -1 do
+      local m = moving[i]
+      local at = m.q.position
+      if (at.x == m.p.x and at.y == m.p.y) or grid.move{equipment = m.q, position = {m.p.x, m.p.y}} then
+        table.remove(moving, i)
+        moved = true
+      end
+    end
+    if not moved then
+      local m = table.remove(moving)
+      placing[#placing + 1] = {p = m.p, energy = m.q.energy}
+      take_to(grid, m.q, inv)
+    end
+  end
+  local failed = {}
+  for _, m in ipairs(placing) do
+    local p = m.p
+    local q = put_from(grid, inv, p.c.item, p.c.eq, p.c.quality, {p.x, p.y})
+    if q then
+      if m.energy then q.energy = math.min(m.energy, q.max_energy) end
+    else
+      local k = key_of(p.c.item, p.c.quality)
+      failed[k] = (failed[k] or 0) + 1
+    end
+  end
+  return failed
+end
 -- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
 -- add, what is in stays put; a vehicle's grid is the owner's). Returns the names added, the ones left out of the grid though held,
 -- and the ones taken out. Items leave the inventory only when they went in.
@@ -433,12 +538,18 @@ local function grid_fill(grid, inv, keep, carry, only)
     if keep or not KINDS[q.type] then fixed[#fixed + 1] = q
     else
       mine[#mine + 1] = q
-      pool_add(pool, q.prototype.take_result and q.prototype.take_result.name or q.name, quality_name(q.quality), 1)
+      pool_add(pool, item_of(q), quality_name(q.quality), 1)
     end
   end
+  local left = {}
+  for name, n in pairs(only or {}) do left[name] = n end
   for _, s in ipairs(inv.get_contents()) do
     if not only then pool_add(pool, s.name, s.quality, s.count)
-    elseif only[s.name] then pool_add(pool, s.name, s.quality, math.min(s.count, only[s.name])) end
+    elseif (left[s.name] or 0) > 0 then
+      local n = math.min(s.count, left[s.name])
+      left[s.name] = left[s.name] - n
+      pool_add(pool, s.name, s.quality, n)
+    end
   end
   -- (The robots there are: held, in the network, carried over. A roboport already fitted stays while the engineer has any robots at all
   -- or its fitted roboport had them - it is never taken out because they are all in it.)
@@ -448,15 +559,21 @@ local function grid_fill(grid, inv, keep, carry, only)
   end
   local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots, M.fuel_in(inv),
     function(name) local r = remote_for(name) return r ~= nil and inv.get_item_count(r) > 0 end)
-  local before, after = {}, {}
+  local before, after, names = {}, {}, {}
   for _, q in ipairs(mine) do
-    local item = q.prototype.take_result and q.prototype.take_result.name or q.name
-    before[item] = (before[item] or 0) + 1
+    local quality = quality_name(q.quality)
+    local k = key_of(item_of(q), quality)
+    before[k] = (before[k] or 0) + 1
+    names[k] = item_of(q) .. (quality ~= "normal" and (" (" .. quality .. ")") or "")
   end
-  for _, p in ipairs(plan) do after[p.c.item] = (after[p.c.item] or 0) + 1 end
+  for _, p in ipairs(plan) do
+    local k = key_of(p.c.item, p.c.quality)
+    after[k] = (after[k] or 0) + 1
+    names[k] = p.c.item .. (p.c.quality ~= "normal" and (" (" .. p.c.quality .. ")") or "")
+  end
   local same = true
-  for name, n in pairs(before) do same = same and after[name] == n end
-  for name, n in pairs(after) do same = same and before[name] == n end
+  for k, n in pairs(before) do same = same and after[k] == n end
+  for k, n in pairs(after) do same = same and before[k] == n end
   local fitted, removed, nofit = {}, {}, {}
   if not same then
     -- (Room for all of it first: nothing is dropped.)
@@ -464,60 +581,33 @@ local function grid_fill(grid, inv, keep, carry, only)
     -- What stays stays where it is, with the charge it has: only the surplus comes out (the least charged first) and only what is
     -- missing goes in (put where it fits). Taking everything out and putting it back left every piece empty - exoskeletons without a
     -- charge, no movement bonus - and moved what the plan kept. If the missing pieces don't fit round the kept ones, the whole grid is
-    -- laid out as planned, each kind getting back the charges it had (the fullest first).
-    local function item_of(q) return q.prototype.take_result and q.prototype.take_result.name or q.name end
-    local charges = {}
-    for _, q in ipairs(mine) do
-      local k = item_of(q)
-      charges[k] = charges[k] or {}
-      table.insert(charges[k], q.energy)
-    end
-    for _, list in pairs(charges) do table.sort(list, function(a, b) return a > b end) end
+    -- laid out as planned (relayout).
     local order = {}
     for _, q in ipairs(mine) do order[#order + 1] = q end
     table.sort(order, function(a, b) return a.energy > b.energy end)
     local kept = {}
     for _, q in ipairs(order) do
-      local k = item_of(q)
+      local k = key_of(item_of(q), quality_name(q.quality))
       if (kept[k] or 0) < (after[k] or 0) then kept[k] = (kept[k] or 0) + 1
-      else
-        local got = grid.take{equipment = q}
-        if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
-      end
+      else take_to(grid, q, inv) end
     end
     local used, fits = {}, true
     for _, p in ipairs(plan) do
-      local k = p.c.item
+      local k = key_of(p.c.item, p.c.quality)
       if (used[k] or 0) < (kept[k] or 0) then used[k] = (used[k] or 0) + 1
-      elseif fits then
-        if grid.put{name = p.c.eq, quality = p.c.quality} then inv.remove{name = k, count = 1, quality = p.c.quality} else fits = false end
-      end
+      elseif fits then fits = put_from(grid, inv, p.c.item, p.c.eq, p.c.quality) ~= nil end
     end
     if not fits then
-      for _, q in ipairs(grid.equipment) do
-        if KINDS[q.type] then
-          local got = grid.take{equipment = q}
-          if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
-        end
-      end
-      for _, p in ipairs(plan) do
-        local q = grid.put{name = p.c.eq, quality = p.c.quality, position = {p.x, p.y}}
-        if q then
-          inv.remove{name = p.c.item, count = 1, quality = p.c.quality}
-          local list = charges[p.c.item]
-          if list and #list > 0 then q.energy = math.min(table.remove(list, 1), q.max_energy) end
-        end
-      end
+      for k, n in pairs(relayout(grid, inv, plan)) do after[k] = after[k] - n end
     end
-    for name, n in pairs(after) do
-      if n > (before[name] or 0) then fitted[#fitted + 1] = name .. " x" .. (n - (before[name] or 0)) end
-    end
-    for name, n in pairs(before) do
-      if n > (after[name] or 0) then removed[#removed + 1] = name .. " x" .. (n - (after[name] or 0)) end
+    for _, k in ipairs(sorted.keys(names)) do
+      local n = (after[k] or 0) - (before[k] or 0)
+      if n > 0 then fitted[#fitted + 1] = names[k] .. " x" .. n
+      elseif n < 0 then removed[#removed + 1] = names[k] .. " x" .. -n end
     end
   end
   for _, p in ipairs(pool) do
-    if (after[p.item] or 0) < p.count then nofit[#nofit + 1] = p.item end
+    if (after[key_of(p.item, p.quality)] or 0) < p.count then nofit[#nofit + 1] = p.item end
   end
   table.sort(fitted); table.sort(removed); table.sort(nofit)
   local fuelled = refuel(grid, inv)
@@ -571,4 +661,4 @@ end
 ---------------------------------------------------------------------------
 -- arm
 
-return {KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near, vehicles_with_grid = vehicles_with_grid}
+return {has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near, vehicles_with_grid = vehicles_with_grid}

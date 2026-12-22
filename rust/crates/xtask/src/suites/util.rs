@@ -225,3 +225,44 @@ pub fn cut(s: &str, n: usize) -> String {
 pub fn text(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
+
+/// A flat grass world around spawn with the early research done (reload's and join's saves are built on it).
+pub const FLAT: &str = concat!(
+    r#"local s=game.surfaces[1] s.peaceful_mode=true s.request_to_generate_chunks({0,0},4) s.force_generate_chunk_requests() "#,
+    r#"for _,e in pairs(s.find_entities_filtered{area={{-80,-80},{80,80}}}) do if e.type~="character" then e.destroy() end end "#,
+    r#"for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end "#,
+    r#"local t={} for x=-80,80 do for y=-80,80 do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) "#,
+    r#"local f=game.forces.player for _,n in pairs({'steam-power','electronics','automation-science-pack','automation','logistics'}) do f.technologies[n].researched=true end "#,
+    r#"f.chart(s,{{-96,-96},{96,96}}) rcon.print("ok")"#,
+);
+
+/// `own_goals(book)`: a book's goals without those raised for the plates another one is short of, nor one of them it dropped: they come
+/// and go by themselves, so they say nothing about what a load or a respawn keeps.
+pub const LUA_OWN_GOALS: &str = "local function own_goals(book) local kept = {} for _, g in ipairs((book or {}).list or {}) do if not tostring(g.add_tag):find('^supply') and (g.status ~= 'CANCELLED' or g.owner_cancelled) then kept[#kept + 1] = g end end return kept end ";
+
+/// Lua `obj(x)`: a LuaObject as its class, name, position, unit number and index, the same text in two runs of one save.
+pub const LUA_OBJ: &str = concat!(
+    "local function obj(x) local function g(k) local ok, v = pcall(function() return x[k] end) if ok then return v end end ",
+    "local n = tostring(g('object_name')) if g('valid') == false then return n .. ':invalid' end ",
+    "local nm = g('name') if type(nm) == 'string' then n = n .. ':' .. nm end ",
+    "local p = g('position') if p then n = n .. '@' .. p.x .. ',' .. p.y end ",
+    "local un = g('unit_number') if un then n = n .. '#' .. un end ",
+    "local i = g('index') if type(i) == 'number' then n = n .. ' i' .. i end ",
+    "local sf = g('surface') if sf then n = n .. ' on ' .. sf.name end return n end ",
+);
+
+/// What a Factorio log says when a script died or a mod didn't load.
+const ERRORS: [&str; 5] = [
+    "Error while running event",
+    "stack traceback",
+    "non-recoverable error",
+    "Failed to load mod",
+    "Error when running interface function",
+];
+
+pub fn errors_in(log: &str) -> Vec<String> {
+    log.lines()
+        .filter(|l| ERRORS.iter().any(|e| l.contains(e)))
+        .map(str::to_string)
+        .collect()
+}

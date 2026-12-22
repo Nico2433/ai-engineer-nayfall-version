@@ -434,7 +434,7 @@ async fn first(server: &Server) -> R<String> {
     memory(&app, json!({"action": "order", "text": "if your car breaks, make a new one", "name": "my car", "replace": "same"})).await?;
     lua(
         server,
-        "storage.ai_turn = {} M.vehicle(rec, 'my car').entity.destroy() rcon.print('ok')",
+        "storage.ai_turn = {} M.vehicle(rec, 'my car').entity.die() rcon.print('ok')",
     )
     .await?;
     until(

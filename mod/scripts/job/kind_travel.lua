@@ -10,10 +10,12 @@ local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
 local crafts = require("scripts.job.crafts")
 local danger = require("scripts.combat.danger")
+local compat = require("scripts.compat.loader")
+local travel_ride = require("scripts.job.travel_ride")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade -- (the jobs facade: `allowed_chests` is read from it at call time)
 local jobs_walking = require("scripts.job.jobs_walking")
-local approach = jobs_walking.approach
+local approach, wait_for_robots = jobs_walking.approach, jobs_walking.wait_for_robots
 
 local P = {}
 
@@ -24,11 +26,8 @@ local ASIDE, ASIDE_TICKS = 9, 600 -- after landing: how far it steps aside, and 
 local BLOCK_WAIT = 30 * 60 -- somebody stands where it would land: it waits this long, then says so
 local HATCH_WAIT = 60 * 60    -- no cargo hatch free at the hub for this long: fails
 
-local function platform_by_index(rec, index)
-  for _, p in ipairs(ship.platforms(rec.entity.force)) do
-    if p.index == index then return p end
-  end
-end
+local function platform_by_index(rec, index) return ship.platform(rec.entity.force, index) end
+local WAIT_LOOK = 30 -- ticks between looks while it only waits for a ship
 
 ---------------------------------------------------------------------------
 -- The pack: nothing but what is equipped goes up (the owner's rule, stricter than the engine's, which lets a character carry anything).
@@ -90,7 +89,7 @@ local function empty_pack(rec)
   for _, inv in ipairs(util.inventories(e)) do
     if not inv.is_empty() then return false end
   end
-  return e.crafting_queue_size == 0
+  return not crafts.busy(rec)
 end
 
 local function where_chests(rec, left_at)
@@ -101,6 +100,28 @@ local function where_chests(rec, left_at)
   return table.concat(parts, "; ")
 end
 
+-- Walks to the chest of job.plan's next step and leaves that there; the plan is made again when the chest can't take it all.
+local function drop_off(rec, job)
+  local e = rec.entity
+  local step = job.plan[1]
+  if not (step.chest.valid and step.chest.surface == e.surface) then job.plan = nil return end
+  if not approach(rec, job, step.chest.position, CHEST_REACH) then return end
+  local moved = move_into(e, step.chest, step.item, step.count)
+  job.left_at = job.left_at or {}
+  local entry
+  for _, c in ipairs(job.left_at) do if c.chest == step.chest then entry = c end end
+  if not entry then entry = {chest = step.chest, count = 0}; job.left_at[#job.left_at + 1] = entry end
+  entry.count = entry.count + moved
+  table.remove(job.plan, 1)
+  if moved < step.count then
+    -- (It didn't all fit: the rest is planned again, a few times at most.)
+    job.tries = (job.tries or 0) + 1
+    if job.tries > 6 then util.fail("My chests keep filling up: I can't leave everything I carry, so I'm not boarding") end
+    job.plan = nil
+  end
+end
+travel_ride.init(chest_tiers)
+
 local kind_travel = {
   start = function(rec, args)
     local e = rec.entity
@@ -110,9 +131,6 @@ local kind_travel = {
     local by, who = util.asker_name(rec)
     if who == "lapsed" then
       util.fail("Nobody I can answer is asking me to travel now (the one who asked left, or may not talk to me any more): ask again")
-    end
-    if not force.unlock_travel_to_space_platforms then
-      util.fail("Your force hasn't unlocked travelling to space platforms yet: nobody can ride a rocket up")
     end
     if rec.travel and rec.travel.stage == "pod" then util.fail("I'm in a cargo pod right now: wait for it to land") end
     if type(args.to) ~= "string" or args.to == "" then
@@ -132,6 +150,16 @@ local kind_travel = {
           util.fail((why and why:find("^Several") and why or ("No planet or ship called '" .. args.to .. "'. Planets: " .. ship.planets_text() .. ". Ships: " .. ship.list_text(rec))))
         end
       end
+    end
+    -- A one-way rocket of a mod, where no ship of its own can take it from here.
+    local ride = kind == "planet" and compat.ride(here)
+    if ride and ride.planet() == target.name and (ride.has(force, here) or not force.unlock_travel_to_space_platforms) then
+      local mine = ship.remembered(rec)
+      local above = mine and mine.space_location and here.planet and mine.space_location.name == here.planet.name
+      if not (above and force.unlock_travel_to_space_platforms and ship.silo(rec)) then return travel_ride.start(rec, ride, args, by) end
+    end
+    if not force.unlock_travel_to_space_platforms then
+      util.fail("Your force hasn't unlocked travelling to space platforms yet: nobody can ride a rocket up")
     end
     if kind == "planet" and not force.is_space_location_unlocked(target.name) then
       util.fail(target.name .. " isn't unlocked for your force yet: the game doesn't let anyone fly there")
@@ -194,9 +222,11 @@ local kind_travel = {
   end,
   tick = function(rec, job)
     local e = rec.entity
+    if job.kind_of == "ride" then return travel_ride.tick(rec, job, drop_off) end
     local carrier = platform_by_index(rec, job.ship)
     if not carrier then util.fail("The ship " .. job.ship_name .. " is gone") end
     local t = ship.update(rec)
+    if (job.stage == "recall" or job.stage == "wait_ship") and game.tick % WAIT_LOOK ~= 0 then return nil end
     if job.stage == "recall" then
       -- (Only for the ship named mine: a temporary stop above this planet.)
       if carrier.paused and not rec.recall_token then
@@ -215,8 +245,7 @@ local kind_travel = {
     end
     if job.stage == "store" then
       job.plan = job.plan or plan_pack(rec, true)
-      local step = job.plan[1]
-      if not step then
+      if not job.plan[1] then
         if not empty_pack(rec) then
           -- (Something came into the pack on the way, or a chest filled: plan again.)
           job.tries = (job.tries or 0) + 1
@@ -228,24 +257,9 @@ local kind_travel = {
           return nil
         end
         job.stage = "silo"
-        job.left_at = job.left_at or nil
         return nil
       end
-      if not (step.chest.valid and step.chest.surface == e.surface) then job.plan = nil return nil end
-      if not approach(rec, job, step.chest.position, CHEST_REACH) then return nil end
-      local moved = move_into(e, step.chest, step.item, step.count)
-      job.left_at = job.left_at or {}
-      local entry
-      for _, c in ipairs(job.left_at) do if c.chest == step.chest then entry = c end end
-      if not entry then entry = {chest = step.chest, count = 0}; job.left_at[#job.left_at + 1] = entry end
-      entry.count = entry.count + moved
-      table.remove(job.plan, 1)
-      if moved < step.count then
-        -- (It didn't all fit: the rest is planned again, a few times at most.)
-        job.tries = (job.tries or 0) + 1
-        if job.tries > 6 then util.fail("My chests keep filling up: I can't leave everything I carry, so I'm not boarding") end
-        job.plan = nil
-      end
+      drop_off(rec, job)
       return nil
     end
     if job.stage == "silo" then
@@ -269,6 +283,7 @@ local kind_travel = {
       if not (at and e.surface.planet and at.name == e.surface.planet.name) then
         util.fail(carrier.name .. " left: it is " .. ship.where(carrier))
       end
+      if wait_for_robots(rec, job) then return nil end
       if not empty_pack(rec) then util.fail("My pack isn't empty: I don't board with anything but what I wear") end
       -- To the hub itself, as a player goes: it stays inside it.
       local ok = silo.launch_rocket({type = defines.cargo_destination.station, station = carrier.hub}, e)
@@ -298,6 +313,7 @@ local kind_travel = {
         -- (A trip that left it beside the hub: back in before anything else.)
         if game.tick < (job.retry_at or 0) then return nil end
         local ok, why = ship.enter_hub(rec, carrier)
+        if not ok and not rec.travel then util.fail(why) end -- (the exit left it off the platform: the trip is over)
         job.retry_at = game.tick + ship.RETRY
         job.outside = (job.outside or 0) + 1
         if not ok and job.outside > 20 then util.fail(why) end
@@ -334,11 +350,16 @@ local kind_travel = {
       end
       local planet = game.planets[job.planet]
       local surface = planet.surface
-      local pads = surface and surface.find_entities_filtered{type = "cargo-landing-pad", force = e.force} or {}
+      -- (The pad found is kept: while somebody stands there it is asked again every half second, on the whole surface.)
+      local pad = job.pad
+      if not (pad and pad.valid and pad.surface == surface) then
+        pad = surface and surface.find_entities_filtered{type = "cargo-landing-pad", force = e.force, limit = 1}[1]
+        job.pad = pad
+      end
       local spawn = e.force.get_spawn_position(surface or game.surfaces[1])
       -- A cargo landing pad of the force there, else the spawn of that planet: no other place, and none chosen.
-      local landing = #pads > 0 and {type = defines.cargo_destination.station, station = pads[1]} or nil
-      local spot = landing and pads[1].position or spawn
+      local landing = pad and {type = defines.cargo_destination.station, station = pad} or nil
+      local spot = landing and pad.position or spawn
       if surface and not job.dangers_seen then
         local a = danger.assess(surface, spot, e.force)
         if a.level == "deadly" or (a.level == "risky" and not job.force) then
@@ -364,6 +385,7 @@ local kind_travel = {
       end
       local ok, why = ship.leave_hub(rec, carrier, landing or {type = defines.cargo_destination.surface, surface = surface, position = spawn})
       if not ok then
+        if not rec.travel then util.fail(why) end
         job.hatch = job.hatch or game.tick
         if game.tick - job.hatch > HATCH_WAIT then util.fail(why) end
         job.retry_at = game.tick + ship.RETRY
@@ -394,6 +416,7 @@ local kind_travel = {
       local result = {arrived_on = e.surface.name, at = job.landing, position = util.pos(e.position), warnings = job.warnings,
         note = "I'm on " .. e.surface.name .. " with my armor and guns only. What I built there earlier is still there; my goals of the planet I left wait for my return.",
         ship_cargo = "The ship's cargo stays aboard: I take nothing down from it."}
+      util.by_script(result, "moved from the ship's hub into its pod (a character without a player has no action to leave a hub); the pod flew by itself")
       if job.made_surface then util.by_script(result, "the surface of " .. job.planet .. " didn't exist yet: it was made by script, as the game does when a pod lands there") end
       return result
     end

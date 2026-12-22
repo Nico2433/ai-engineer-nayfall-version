@@ -66,7 +66,8 @@ pub(super) async fn done(c: &Ctx<'_>, case: &str, ms: u64) -> R<Value> {
 }
 
 pub async fn run(c: &Ctx<'_>) -> R<()> {
-    c.lua(r###"game.surfaces[1].create_entity{name="fire-flame",position={4,4}}"###)
+    // (Back to where it began: the goals of the cases before had it walk off for coal, farther the slower the PC, and out of sight of the trees.)
+    c.lua(r###"local s = game.surfaces[1] local e = s.find_entities_filtered{type="character"}[1] e.teleport(s.find_non_colliding_position("character", {2, 0}, 16, 0.5)) s.create_entity{name="fire-flame",position={4,4}}"###)
         .await?;
     let seen = c.tool("observe", json!({"radius":32})).await?;
     check_eq!(
@@ -78,7 +79,9 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/observe",
         find(&seen["nature"], "name", "trees").is_some(),
-        "sees trees"
+        "sees trees: {} (engineer {})",
+        seen["nature"],
+        seen["engineer"]["position"]
     );
     check!(
         "game/observe",
@@ -1104,6 +1107,8 @@ async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
             water["position"]
         );
     }
+    silo_keeps_out_of_trash(c).await?;
+    stuck_teleport(c).await?;
     c.lua(r###"game.surfaces[1].create_entity{name="crude-oil", position={-40.5,-40.5}, amount=300000} rcon.print(1)"###).await?;
     let oil = c.tool("find", json!({"name":"crude-oil"})).await?;
     check_eq!(
@@ -1252,6 +1257,84 @@ async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
     Ok(())
 }
 
+/// More than a silo's slot holds stays in the pack: its trash slots would take the rest, and robots carry that off.
+async fn silo_keeps_out_of_trash(c: &Ctx<'_>) -> R<()> {
+    let out = c
+        .lua(r###"__ai-engineer-nayfall__ local e = game.surfaces[1].find_entities_filtered{type="character"}[1] local s = e.surface
+            local silo = s.create_entity{name="rocket-silo", position=s.find_non_colliding_position("rocket-silo", e.position, 120, 1), force=e.force}
+            silo.set_recipe("rocket-part") local pack = game.create_inventory(20) pack.insert{name="rocket-fuel", count=150}
+            local I = mod("core.inventory") local moved = I.move_items(pack, silo, "rocket-fuel")
+            local again = I.move_items(pack, silo, "rocket-fuel") local input = silo.get_inventory(defines.inventory.crafter_input)
+            local trash = silo.get_inventory(defines.inventory.rocket_silo_trash)
+            rcon.print(helpers.table_to_json({moved=moved, again=again, input=input.get_item_count("rocket-fuel"), trash=trash and trash.get_item_count() or -1,
+              left=pack.get_item_count("rocket-fuel")})) pack.destroy() silo.destroy()"###)
+        .await?;
+    let v = parsed(&out)?;
+    println!("silo filled past its slot: {v}");
+    check!(
+        "game/silo-trash",
+        num(&v["moved"]) > 0. && v["input"] == v["moved"],
+        "the slot took what it holds: {v}"
+    );
+    check_eq!(
+        "game/silo-trash",
+        v["trash"],
+        json!(0),
+        "nothing in its trash"
+    );
+    check!(
+        "game/silo-trash",
+        num(&v["left"]) + num(&v["input"]) == 150.,
+        "the rest stays in the pack: {v}"
+    );
+    Ok(())
+}
+
+/// A walk inside another job (an `insert`) with water all round the engineer: with the teleport setting off the job says it is stuck;
+/// with it on it goes on and its result says it was carried over by script. (The chest is out of reach from the shore.) The ground is put back.
+async fn stuck_teleport(c: &Ctx<'_>) -> R<()> {
+    c.lua(
+        r###"local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] local p=s.find_non_colliding_position("rocket-silo",e.position,120,1) storage.stuck={from=e.position,tiles={}} e.teleport(p) local set={} for x=-6,6 do for y=-6,6 do if math.max(math.abs(x),math.abs(y))>=4 then local at={x=math.floor(p.x)+x,y=math.floor(p.y)+y} storage.stuck.tiles[#storage.stuck.tiles+1]={name=s.get_tile(at.x,at.y).name,position=at} set[#set+1]={name="deepwater",position=at} end end end s.set_tiles(set) local c=s.create_entity{name="iron-chest",position=s.find_non_colliding_position("iron-chest",{p.x+22,p.y},8,1),force="player"} storage.stuck.chest=c e.insert{name="coal",count=10} rcon.print(c.position.x..","..c.position.y)"###,
+    )
+    .await?;
+    let at = c
+        .lua(r#"local p=storage.stuck.chest.position rcon.print(p.x..","..p.y)"#)
+        .await?;
+    let (x, y) = at
+        .trim()
+        .split_once(',')
+        .ok_or_else(|| format!("[game/stuck] invalid chest position {at}"))?;
+    let args = json!({"x": crate::case::number(x), "y": crate::case::number(y), "item": "coal", "count": 5});
+    for on in [false, true] {
+        c.lua(&format!(r#"__ai-engineer-nayfall__ settings.global["ai-engineer-teleport-when-stuck"] = {{value = {on}}} rcon.print(1)"#)).await?;
+        c.tool("insert", args.clone()).await?;
+        let end = c.wait_for(JOB, 60_000).await?;
+        check_eq!(
+            "game/stuck",
+            end["kind"],
+            json!(if on { "job_done" } else { "job_failed" }),
+            "an insert across water with teleport {on}: {end}"
+        );
+        let said = if on {
+            &end["data"]["result"]["by_script"]
+        } else {
+            &end["data"]["reason"]
+        };
+        check_match!(
+            "game/stuck",
+            text(said),
+            if on {
+                r"^teleported \d+ tiles when stuck"
+            } else {
+                r"^Stuck"
+            },
+            "what it says with teleport {on}: {end}"
+        );
+    }
+    c.lua(r###"local k=storage.stuck game.surfaces[1].set_tiles(k.tiles) k.chest.destroy() game.surfaces[1].find_entities_filtered{type="character"}[1].teleport(k.from) storage.stuck=nil rcon.print(1)"###).await?;
+    Ok(())
+}
+
 async fn enemies(c: &Ctx<'_>) -> R<()> {
     let case = "game/enemies";
     c.lua(r###"local c=game.surfaces[1].find_entities_filtered{type="character"}[1] storage.test_biter=game.surfaces[1].create_entity{name="small-biter",position={c.position.x+8,c.position.y},force="enemy"}"###).await?;
@@ -1305,5 +1388,101 @@ async fn enemies(c: &Ctx<'_>) -> R<()> {
     );
     c.lua(r#"if storage.test_biter.valid then storage.test_biter.destroy() end"#)
         .await?;
+    Ok(())
+}
+
+/// The app ends a turn on `started` as text and on nothing else, so every tool the catalog marks as able to start a job says it
+/// whenever one is running after its call. A new job tool needs a sample here.
+/// Run last: it leaves jobs and events behind in the shared world.
+pub(super) async fn started_is_said(c: &Ctx<'_>) -> R<()> {
+    let case = "game/started";
+    // (tool, args, whether it must start a job here: None, either way)
+    let samples: &[(&str, Value, Option<bool>)] = &[
+        ("walk_to", json!({"x": 40, "y": 40}), Some(true)),
+        ("come_to_me", json!({}), None),
+        ("follow_me", json!({}), None),
+        ("mine", json!({"name": "wood", "count": 50}), Some(true)),
+        (
+            "place",
+            json!({"item": "wooden-chest", "x": 6, "y": 6}),
+            None,
+        ),
+        ("pick_up", json!({"x": 6, "y": 6}), None),
+        (
+            "insert",
+            json!({"x": 6, "y": 6, "item": "coal", "count": 1}),
+            None,
+        ),
+        (
+            "take",
+            json!({"x": 6, "y": 6, "item": "coal", "count": 1}),
+            None,
+        ),
+        ("give", json!({"item": "coal", "count": 1}), None),
+        ("recover_corpse", json!({"forget": true}), Some(false)),
+        (
+            "steps",
+            json!({"steps": [{"action": "walk_to", "x": 40, "y": 40}]}),
+            Some(true),
+        ),
+        ("build_ghosts", json!({}), None),
+        ("defense", json!({"action": "arm"}), None),
+        (
+            "defense",
+            json!({"action": "artillery", "mode": "auto"}),
+            Some(false),
+        ),
+        ("fortify", json!({"x": 10, "y": 10}), None),
+        ("clear", json!({}), None),
+        ("drive", json!({"leave": true}), Some(false)),
+        ("blueprint", json!({"action": "list"}), Some(false)),
+        ("deconstruct", json!({"action": "clear"}), None),
+        ("travel", json!({"to": "nauvis"}), None),
+    ];
+    for tool in crate::suites::util::expected_catalog()?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["job"] == true || t["job_actions"].is_array())
+    {
+        check!(
+            case,
+            samples.iter().any(|(name, ..)| tool["name"] == *name),
+            "no sample call for the job tool {}",
+            tool["name"]
+        );
+    }
+    // Healthy and left alone: what earlier cases did to the engineer or left on the map is not what this one is about.
+    c.server
+        .mod_lua("for _, x in ipairs(game.surfaces[1].find_entities_filtered{force = 'enemy'}) do x.destroy() end local e = storage.engineers[0].entity e.health = e.max_health rcon.print(1)")
+        .await?;
+    for (name, args, must) in samples {
+        c.tool("stop", json!({})).await?;
+        let r = c.game.tool(name, args.clone()).await?;
+        let said = r.ok && r.result["started"].is_string();
+        if let Some(must) = must {
+            check_eq!(case, said, *must, "{name} {args}: {} {}", r.result, r.error);
+        }
+        if r.ok && !said {
+            let seen = c.tool("observe", json!({"radius": 8})).await?;
+            check!(
+                case,
+                seen["engineer"].get("job").is_none_or(falsy),
+                "{name} {args} left a job running and didn't say `started`: {}",
+                r.result
+            );
+        }
+    }
+    // Asked again while it runs, the same mine says it is still the job being waited for.
+    c.tool("stop", json!({})).await?;
+    let args = json!({"name": "wood", "count": 50});
+    c.tool("mine", args.clone()).await?;
+    let again = c.tool("mine", args).await?;
+    check!(
+        case,
+        again["already_running"] == true && again["started"].is_string(),
+        "{again}"
+    );
+    c.tool("stop", json!({})).await?;
     Ok(())
 }

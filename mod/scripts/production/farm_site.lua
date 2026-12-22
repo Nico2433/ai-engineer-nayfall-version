@@ -2,6 +2,7 @@
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
@@ -27,70 +28,100 @@ function P.init(M, shared)
   -- Where the tower goes: candidates nearest home first (the plant's planting tiles when it names any, else a
   -- grid), each buildable, out of the keep-out areas, warm, with its inserter and chest; scored by the cells it
   -- can plant (none lost to its own logistics) plus the compat packs' bonus; the best wins (nearest on a tie).
+  -- What one turn of the site search spends: a spot asked about 1, one whose parts and cells are looked at 15.
+  local SITE_WORK = 100
+
+  -- The farm's spot near home, looked for a slice a turn (F.search, its turn and share of the tick's budget as every search): the
+  -- site, or nil and why, or nil, what it is doing and true while it goes on.
   function M.find_site(rec, goal, h, C)
     local F, e = goal.farm, rec.entity
     local surface, force = e.surface, e.force
+    local doing = "planning the " .. goal.item .. " farm's site"
+    if not util.turn(rec.id .. ":" .. tostring(goal.id) .. ":site", nil, util.budget_left() >= util.SEARCH_UNITS) then return nil, doing, true end
+    util.take(util.SEARCH_UNITS)
     local proto = prototypes.entity[F.entity]
-    local home = F.home or e.position
+    local S = F.search
+    local home = S and S.home or F.home or util.pos(e.position)
     local own = site.tower_box(proto, {x = 0, y = 0})
     local half_tiles = (proto.tile_width or 3) / 2
     local g = proto.growth_grid_tile_size or 3
     local keep = C.keep_out(rec, h.state(rec), h)
-    local odd = (proto.tile_width or 3) % 2 == 1
-    local function snap(v) return odd and (math.floor(v) + 0.5) or math.floor(v + 0.5) end
-    local cands, seen = {}, {}
-    local function add(x, y)
-      local p = {x = snap(x), y = snap(y)}
-      local k = p.x .. "," .. p.y
-      if not seen[k] then seen[k] = true; cands[#cands + 1] = p end
-    end
     local tiles = site.plant_tiles(F.plant)
-    if tiles then
-      -- Growing radii, the tiles of each sorted nearest first: the nearest MAX_CANDIDATES cells' worth, without reading
-      -- every tile out to TILE_SEARCH when some are close.
-      for _, r in ipairs({32, 64, 128, TILE_SEARCH}) do
-        local found = surface.find_tiles_filtered{name = tiles, position = home, radius = r}
-        if #found > 0 then
-          local list = {}
-          for _, t in ipairs(found) do list[#list + 1] = t.position end
-          table.sort(list, function(a, b)
-            local da, db = util.distance(a, home), util.distance(b, home)
-            if da ~= db then return da < db end
-            if a.x ~= b.x then return a.x < b.x end
-            return a.y < b.y
-          end)
-          cands, seen = {}, {}
-          for _, t in ipairs(list) do
-            add(math.floor(t.x / g) * g + g / 2, math.floor(t.y / g) * g + g / 2)
-            if #cands >= MAX_CANDIDATES then break end
+    if not S or S.surface ~= surface.name or game.tick - S.tick > 3600 then
+      local odd = (proto.tile_width or 3) % 2 == 1
+      local function snap(v) return odd and (math.floor(v) + 0.5) or math.floor(v + 0.5) end
+      local cands, seen = {}, {}
+      local function add(x, y)
+        local p = {x = snap(x), y = snap(y)}
+        local k = p.x .. "," .. p.y
+        if not seen[k] then seen[k] = true; cands[#cands + 1] = p end
+      end
+      if tiles then
+        -- Growing radii, the tiles of each sorted nearest first: the nearest MAX_CANDIDATES cells' worth, without reading
+        -- every tile out to TILE_SEARCH when some are close.
+        for _, r in ipairs({32, 64, 128, TILE_SEARCH}) do
+          local found = surface.find_tiles_filtered{name = tiles, position = home, radius = r}
+          if #found > 0 then
+            -- (Each grid cell ranked by its nearest tile: one pass over the tiles, a sort of the cells only.)
+            local nearest, list = {}, {}
+            for _, t in ipairs(found) do
+              local p = t.position
+              local x, y = p.x, p.y
+              local d, cx, cy = (x - home.x) ^ 2 + (y - home.y) ^ 2, math.floor(x / g), math.floor(y / g)
+              local k = cx * 1000000 + cy
+              local n = nearest[k]
+              if not n then
+                n = {d = d, x = x, y = y, cx = cx, cy = cy}
+                nearest[k], list[#list + 1] = n, n
+              elseif d < n.d or (d == n.d and (x < n.x or (x == n.x and y < n.y))) then
+                n.d, n.x, n.y = d, x, y
+              end
+            end
+            table.sort(list, function(a, b)
+              if a.d ~= b.d then return a.d < b.d end
+              if a.x ~= b.x then return a.x < b.x end
+              return a.y < b.y
+            end)
+            cands, seen = {}, {}
+            for _, c in ipairs(list) do
+              add(c.cx * g + g / 2, c.cy * g + g / 2)
+              if #cands >= MAX_CANDIDATES then break end
+            end
+            if #cands >= MAX_SITES then break end
           end
-          if #cands >= MAX_SITES then break end
+        end
+      else
+        for x = -GRID_SEARCH, GRID_SEARCH, g do
+          for y = -GRID_SEARCH, GRID_SEARCH, g do add(home.x + x, home.y + y) end
         end
       end
-    else
-      for x = -GRID_SEARCH, GRID_SEARCH, g do
-        for y = -GRID_SEARCH, GRID_SEARCH, g do add(home.x + x, home.y + y) end
-      end
+      table.sort(cands, function(a, b)
+        local da, db = util.distance(a, home), util.distance(b, home)
+        if da ~= db then return da < db end
+        if a.x ~= b.x then return a.x < b.x end
+        return a.y < b.y
+      end)
+      S = {surface = surface.name, home = home, cands = cands, i = 1, scored = {}, cold = false, blocked = 0, tried = 0}
+      F.search = S
     end
-    table.sort(cands, function(a, b)
-      local da, db = util.distance(a, home), util.distance(b, home)
-      if da ~= db then return da < db end
-      if a.x ~= b.x then return a.x < b.x end
-      return a.y < b.y
-    end)
-    local scored, cold, blocked, tried = {}, false, 0, 0
-    for i, t in ipairs(cands) do
-      if #scored >= MAX_SITES or tried >= MAX_TRIED or i > MAX_CANDIDATES then break end
+    S.tick = game.tick
+    local cands, scored = S.cands, S.scored
+    local work = SITE_WORK
+    while S.i <= #cands and #scored < MAX_SITES and S.tried < MAX_TRIED and S.i <= MAX_CANDIDATES do
+      if work <= 0 then return nil, doing, true end
+      work = work - 1
+      local t = cands[S.i]
+      S.i = S.i + 1
       local box = {left_top = {x = t.x + own.left_top.x, y = t.y + own.left_top.y},
         right_bottom = {x = t.x + own.right_bottom.x, y = t.y + own.right_bottom.y}}
       if not overlaps_any(box, keep) and util.can_place_cold(surface, force, F.entity, t, 0) then
         if not warm(surface, F.entity, t, 0) then
-          cold = true
+          S.cold = true
         else
-          tried = tried + 1
+          S.tried, work = S.tried + 1, work - 15
           local parts = parts_layout(e, F, t, half_tiles)
           if parts then
-            local n, total, centers = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
+            local _, total, centers = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
             -- (Cells its own logistics take.)
             local lost = {}
             for _, p in ipairs({parts.inserter, parts.chest, parts.pole}) do
@@ -108,11 +139,13 @@ function P.init(M, shared)
                 order = #scored}
             end
           else
-            blocked = blocked + 1
+            S.blocked = S.blocked + 1
           end
         end
       end
     end
+    local cold, blocked = S.cold, S.blocked
+    F.search = nil
     table.sort(scored, function(a, b)
       if a.score ~= b.score then return a.score > b.score end
       return a.order < b.order
@@ -179,15 +212,12 @@ function P.init(M, shared)
       return a.position.y < c.position.y
     end)
     -- (By where it picks up and drops: an inserter's targets are only set once it has run.)
-    local function on(p, box)
-      return p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y
-    end
     for _, ins in ipairs(inserters) do
       local drop = ins.drop_target or surface.find_entities_filtered{position = ins.drop_position, force = e.force,
         type = containers.CHEST_TYPES}[1]
       local ii = ins.prototype.items_to_place_this
       local ci = drop and drop.prototype.items_to_place_this
-      if (ins.pickup_target == tower or on(ins.pickup_position, b)) and drop and (containers.is_chest(drop.type))
+      if (ins.pickup_target == tower or geometry.inside(ins.pickup_position, b)) and drop and (containers.is_chest(drop.type))
           and drop.force == e.force and ii and ii[1] and ci and ci[1] then
         F.inserter, F.chest = ii[1].name, ci[1].name
         -- (Its own fuel, not the kit inserter's; and what the chest held already isn't harvest.)

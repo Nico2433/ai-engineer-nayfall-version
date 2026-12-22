@@ -4,6 +4,7 @@
 
 pub const GOALS: u16 = 34420;
 pub const BUS: u16 = 34430;
+pub const AUDIT: u16 = 34428;
 pub const POLLUTION: u16 = 34430;
 pub const BUS_TURNED: u16 = 34432;
 pub const SMELTER: u16 = 34434;
@@ -58,6 +59,7 @@ pub const DEFENSE_PERFCHART: u16 = 34476;
 pub const DEFENSE_SLOTS: u16 = 34477;
 pub const DEFENSE_DAMAGESCOPE: u16 = 34478;
 pub const DEFENSE_KEEPWAIT: u16 = 34479;
+pub const DEFENSE_AUDIT: u16 = 34702;
 pub const DEFENSE_REMOTE: u16 = 34700;
 pub const MIGRATION: u16 = 34480;
 pub const MIGRATION_2: u16 = 34482;
@@ -110,3 +112,5 @@ mod tests {
 pub const TRAVEL: u16 = 34482;
 pub const TRAVEL_2: u16 = 34484;
 pub const TRAVEL_FLIGHT: u16 = 34486;
+pub const JOIN: u16 = 34488;
+pub const JOIN_2: u16 = 34490;

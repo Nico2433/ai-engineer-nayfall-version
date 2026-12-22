@@ -1,4 +1,5 @@
 -- Storage set-up, on_init and on_configuration_changed (split out of control.lua; each event is registered once, in one file: a later registration replaces the earlier).
+local warm = require("scripts.knowledge.warm")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local bridge = require("scripts.net.bridge")
@@ -6,6 +7,7 @@ local gui = require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
 local memory = require("scripts.crew.memory")
 local world = require("scripts.knowledge.world")
+local milestones = require("scripts.auto.milestones")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -33,12 +35,17 @@ local function init_storage()
   storage.session = storage.session or string.format("%x-%x", game.surfaces[1].map_gen_settings.seed or 0, game.tick)
 end
 
+-- The prototype memos are made while the save loads (knowledge/warm.lua): nothing in `storage` or the game.
+script.on_load(warm.load)
+
 script.on_init(function()
   init_storage()
+  storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
 end)
 script.on_configuration_changed(function()
   init_storage()
+  storage.jobs_from = game.tick + milestones.WARM_TICKS
   bridge.migrate_models() -- (the app's active model is its default now)
   engineer.migrate() -- first: the GUI and goal migrations and everything after address engineers by id
   gui.migrate()
@@ -48,7 +55,9 @@ script.on_configuration_changed(function()
   world.reset()
   storage.fuel_for = {}
   storage.base_supply = nil -- (its cache layout changed: scanned again)
+  storage.sources_sets = nil -- (an older version's cache)
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
+  storage.mined = nil -- (from before goals_supply.lua: nothing reads it)
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]

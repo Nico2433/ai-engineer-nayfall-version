@@ -7,7 +7,7 @@
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
-use crate::suites::util::{int, space_age};
+use crate::suites::util::{int, modj, space_age};
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -15,8 +15,12 @@ use std::time::Duration;
 
 mod base;
 mod blueprints;
+mod builds;
+mod crafting;
+mod deconstruct;
 mod fluid;
 mod planner;
+mod robots;
 mod tools;
 mod world;
 
@@ -149,21 +153,50 @@ async fn body(server: &Server) -> R<()> {
     planner::run(&ctx).await?;
     tools::run(&ctx).await?;
     blueprints::run(&ctx).await?;
+    deconstruct::run(&ctx).await?;
+    robots::run(&ctx).await?;
+    builds::run(&ctx).await?;
     base::run(&ctx).await?;
+    nested_walk_gets_its_path(&ctx).await?;
     respawn_in_any_controller(&ctx).await?;
+    stop_while_dead(&ctx).await?;
     owner_presence_and_sources(&ctx).await?;
     corpse_grabbed_under_attack(&ctx).await?;
     engineer_charts_the_map(&ctx).await?;
     ai_message_without_window(&ctx).await?;
+    tools::started_is_said(&ctx).await?;
+    crafting::run(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
+    Ok(())
+}
+
+/// The pathfinder's answer reaches a walk wherever it sits in the job: an insert making its item first walks two jobs down.
+async fn nested_walk_gets_its_path(c: &Ctx<'_>) -> R<()> {
+    let got = modj(
+        c.server,
+        concat!(
+            "local walk = {request = 991001, target = {x = 1, y = 1}} ",
+            "local rec = {job = {current = {making = {current = {gather = {walk = walk}}}}}} ",
+            "storage.path_requests[991001] = rec ",
+            "mod('jobs').path_finished{id = 991001, path = {{position = {x = 1, y = 1}}}} ",
+            "rcon.print(helpers.table_to_json({path = walk.path ~= nil, asked = walk.request ~= nil}))"
+        ),
+    )
+    .await?;
+    check_eq!(
+        "game/nested-walk",
+        got,
+        json!({"path": true, "asked": false}),
+        "{got}"
+    );
     Ok(())
 }
 
 /// A dead engineer comes back whenever its owner is connected, whatever the owner is in: the map editor (the live game that never respawned
 /// it), god, spectator, remote view. A stand-in player (a headless server has none), and the error text for a dead engineer says what's true.
 async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
-    let r = crate::suites::util::modj(
+    let r = modj(
         c.server,
         &r#"local E = mod("engineer") local util = mod("util") local s = game.surfaces[1] local out = {}
             local rec = E.create(77, s, game.forces.player, {x = 0, y = 0}, {1, 1, 1}, "Respawn test", 770)
@@ -180,7 +213,7 @@ async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
             rec.entity.destroy()
             local ok, err = pcall(E.require, 770)
             out.error = type(err) == "table" and err.message or tostring(err)
-            storage.engineers[770] = nil util.roster_changed()
+            storage.engineers[770] = nil
             rcon.print(helpers.table_to_json(out))"#
             .replace('\n', " "),
     )
@@ -216,6 +249,37 @@ async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
         "isn't in the world right now",
         "a dead engineer's error: {r}"
     );
+    Ok(())
+}
+
+/// `stop` said while the engineer waits to respawn holds, by the tool and by the chat: the drills-first order, the order held for a
+/// refuel, the task it was on and the queue are all let go or paused, and automatic crafting waits.
+async fn stop_while_dead(c: &Ctx<'_>) -> R<()> {
+    let r = crate::suites::util::modj(
+        c.server,
+        &r#"local E = mod("engineer") local tools = mod("tools") local chat = mod("bridge_chat") local tasks = mod("tasks") local s = game.surfaces[1] local out = {}
+            for _, how in ipairs({"tool", "chat"}) do
+              local rec = E.create(78, s, game.forces.player, {x = 6, y = 6}, {1, 1, 1}, "Stop test", 780)
+              rec.starter = {order = {kind = "take", args = {item = "iron-plate", count = 1}}}
+              rec.held_order = {describe = "an order"}
+              storage.tasks = storage.tasks or {}
+              storage.tasks[780] = {paused = false, next = 3, list = {{id = 1, title = "was running", tool = "walk_to", args = {x = 1, y = 1}, status = "running"}, {id = 2, title = "next", tool = "walk_to", args = {x = 2, y = 2}, status = "queued"}}}
+              rec.entity.die()
+              local ok, err = true, nil
+              if how == "tool" then ok, err = pcall(tools.run, 780, "stop", {crafting = true})
+              else ok, err = pcall(chat.player_says, {index = 78, name = "t", valid = true, connected = true, admin = true, color = {1, 1, 1}, force = game.forces.player, surface = s, position = {x = 0, y = 0}, gui = {screen = {}}, print = function() end}, "stop", 780) end
+              local q = storage.tasks[780]
+              out[how] = {ok = ok, err = not ok and serpent.line(err) or nil, starter = rec.starter ~= nil, held = rec.held_order ~= nil, paused = q.paused == true, first = q.list[1].status, held_crafts = rec.crafts ~= nil and rec.crafts.held ~= nil}
+              storage.tasks[780] = nil storage.engineers[780] = nil
+            end
+            rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    let held = json!({"ok": true, "starter": false, "held": false, "paused": true, "first": "queued", "held_crafts": true});
+    for how in ["tool", "chat"] {
+        check_eq!("game/stop-dead", r[how], held, "{how}: {r}");
+    }
     Ok(())
 }
 
@@ -338,7 +402,7 @@ async fn owner_presence_and_sources(c: &Ctx<'_>) -> R<()> {
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
-    let second = crate::suites::util::modj(
+    let second = modj(
         c.server,
         r#"local M = mod("marks") local f = game.forces.player local s = game.surfaces[1] local out = {}
         storage.pings[0] = {{by = "Owner", index = 0, force = f.name, x = 665, y = 665, surface = s.name, tick = game.tick}}
@@ -420,11 +484,12 @@ async fn corpse_grabbed_under_attack(c: &Ctx<'_>) -> R<()> {
 }
 
 /// An engineer walking into land nobody charted reveals it as it goes (a script character charts nothing by itself; only radars do):
-/// the chunks along its path are charted, with the setting on; with it off, none.
+/// the chunks along its path are charted, with the setting on; with it off, none. (Indestructible meanwhile: the walk goes through
+/// nests, and this is about the chart.)
 async fn engineer_charts_the_map(c: &Ctx<'_>) -> R<()> {
     let line = |y: i64| {
         format!(
-            "local rec = storage.engineers[0] local e = rec.entity local s = e.surface rec.job = nil e.teleport({{x = 4000.5, y = {y}.5}}) rec.chart = nil rcon.print(1)"
+            "local rec = storage.engineers[0] local e = rec.entity local s = e.surface rec.job = nil e.destructible = false e.teleport({{x = 4000.5, y = {y}.5}}) rec.chart = nil rcon.print(1)"
         )
     };
     let charted = |y: i64, x: i64| {
@@ -468,7 +533,7 @@ async fn engineer_charts_the_map(c: &Ctx<'_>) -> R<()> {
     tokio::time::sleep(Duration::from_millis(4000)).await;
     let off = c.lua(&charted(-4000, -4000)).await?;
     c.server
-        .mod_lua("settings.global['ai-engineer-chart-around-engineers'] = {value = true} local e = storage.engineers[0].entity e.teleport({x = 0.5, y = 20.5}) rcon.print(1)")
+        .mod_lua("settings.global['ai-engineer-chart-around-engineers'] = {value = true} local e = storage.engineers[0].entity e.teleport({x = 0.5, y = 20.5}) e.destructible = true rcon.print(1)")
         .await?;
     check_eq!(
         "game/chart",

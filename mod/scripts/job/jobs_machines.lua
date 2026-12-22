@@ -3,30 +3,32 @@ local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
-local SMELTING, smelts_into = jobs_find.SMELTING, jobs_find.smelts_into
+local smelts_into = jobs_find.smelts_into
 
 local P = {}
+
+-- `recipe` when `item` is among its products.
+local function makes(recipe, item)
+  for _, p in ipairs(recipe and recipe.products or {}) do
+    if p.name == item then return recipe end
+  end
+end
 
 -- The recipe a furnace or assembler is making `item` with: crafting it now, or (a furnace just given ore
 -- starts on its next update) fueled with its ore in.
 local function making(machine, item)
   if not (machine.valid and (machine.type == "furnace" or machine.type == "assembling-machine")) then return nil end
-  local function makes(recipe)
-    for _, p in ipairs(recipe and recipe.products or {}) do
-      if p.name == item then return recipe end
-    end
-  end
-  if machine.is_crafting() then return makes(machine.get_recipe()) end
+  if machine.is_crafting() then return makes(machine.get_recipe(), item) end
   if not smelter.is(machine) then return nil end
   -- Out of fuel: an empty slot with nothing burning (a single coal leaves the slot at once to burn).
   local fuel = machine.get_fuel_inventory()
   if fuel and fuel.is_empty() and not (machine.burner and machine.burner.remaining_burning_fuel > 0) then return nil end
   local input = machine.get_inventory(defines.inventory.crafter_input)
   for _, stack in ipairs(input and input.get_contents() or {}) do
-    for _, r in pairs(machine.force.recipes) do
+    for _, name in ipairs(smelter.by_input(stack.name)) do
+      local r = machine.force.recipes[name]
       -- (The full amount of the ingredient, not just its name: one stone left over can't start a two-stone craft.)
-      if r.enabled and util.crafted_by(r, SMELTING) and r.ingredients[1] and r.ingredients[1].name == stack.name
-          and stack.count >= (r.ingredients[1].amount or 1) and makes(r) then return r end
+      if r and r.enabled and stack.count >= (r.ingredients[1].amount or 1) and makes(r, item) then return r end
     end
   end
 end
@@ -37,9 +39,10 @@ local function short_input(machine, item)
   if not (machine.valid and smelter.is(machine) and not machine.is_crafting()) then return nil end
   local input = machine.get_inventory(defines.inventory.crafter_input)
   for _, stack in ipairs(input and input.get_contents() or {}) do
-    for _, r in pairs(machine.force.recipes) do
-      local ing = r.ingredients[1]
-      if r.enabled and util.crafted_by(r, SMELTING) and ing and ing.name == stack.name and stack.count < (ing.amount or 1) then
+    for _, name in ipairs(smelter.by_input(stack.name)) do
+      local r = machine.force.recipes[name]
+      local ing = r and r.ingredients[1]
+      if r and r.enabled and stack.count < (ing.amount or 1) then
         for _, p in ipairs(r.products or {}) do
           if p.name == item then
             return stack.count .. " " .. stack.name .. " left; insert " .. ((ing.amount or 1) - stack.count) .. " more for the next " .. item
@@ -59,17 +62,12 @@ local function output_blocked(machine, item)
   if not (machine.valid and (machine.type == "furnace" or machine.type == "assembling-machine")) then return nil end
   local output = machine.get_output_inventory()
   if not output or output.is_empty() then return nil end
-  local function makes(recipe)
-    for _, p in ipairs(recipe and recipe.products or {}) do
-      if p.name == item then return recipe end
-    end
-  end
-  local recipe = makes(machine.get_recipe())
+  local recipe = makes(machine.get_recipe(), item)
   if not recipe and machine.type == "furnace" then
     local ok, prev = pcall(function() return machine.previous_recipe end)
     local name = ok and prev and prev.name
     if type(name) ~= "string" then name = name and name.name end
-    recipe = name and makes(machine.force.recipes[name])
+    recipe = name and makes(machine.force.recipes[name], item)
   end
   recipe = recipe or making(machine, item)
   if not recipe then return nil end

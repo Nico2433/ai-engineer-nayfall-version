@@ -1,6 +1,7 @@
 -- Getting anything else, by hand: hand machines and furnaces, hand smelting from sources and the obtain step (acquire's last resort).
 
 local util = require("scripts.core.util")
+local crafts_queue = require("scripts.job.crafts")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -11,10 +12,12 @@ local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
+local compat = require("scripts.compat.loader")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_sources = require("scripts.auto.autopilot_sources")
+local by_type = require("scripts.core.built")
 local FURNACE = ap_core.FURNACE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
@@ -25,6 +28,7 @@ local route = ap_actions.route
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
+local REACH = 20 -- tiles: how far offsets() reaches each way
 local get_items = ap_acquire.get_items
 local place_all = ap_place.place_all
 local H = ap_helpers.H
@@ -40,7 +44,7 @@ function P.hand_machine(rec, recipe)
   if furnace and util.crafted_by(recipe, furnace.crafting_categories) then return FURNACE end
   -- (Kept for the tick, as belt_makeable: asked for each recipe of an item many times in a decision.)
   if M.machine_tick ~= game.tick then M.machine_tick, M.machine_cache = game.tick, {} end
-  local key = e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
+  local key = rec.id .. "|" .. e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
   if M.machine_cache[key] ~= nil then return M.machine_cache[key] or nil end
   local found = false
   -- (Items in and out only: a fluid recipe isn't something to feed by hand.)
@@ -108,15 +112,30 @@ function P.hand_made(rec, item)
   return false
 end
 
+-- The entity types whose prototypes burn fuel (not the character's): from the prototypes alone.
+local burner_types
+local function fuel_types()
+  if not burner_types then
+    local seen = {}
+    for _, p in pairs(prototypes.entity) do
+      if p.burner_prototype and p.type ~= "character" then seen[p.type] = true end
+    end
+    burner_types = sorted.keys(seen)
+  end
+  return burner_types
+end
+
 -- The engineer's own burner (rec.built) holding the most of fuel `item` in its fuel slots, other than the hand machines: where the cubes a
 -- model put into a tower or a foundry by hand are taken back from. entity, count; nil when none holds any.
 function P.reclaimable(rec, item)
   local best, most
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.surface == rec.entity.surface and not M.is_hand_machine(rec, entity) then
-      local fi = entity.get_fuel_inventory()
-      local n = fi and fi.get_item_count(item) or 0
-      if n > 0 and (not best or n > most or (n == most and entity.unit_number < best.unit_number)) then best, most = entity, n end
+  for _, t in ipairs(fuel_types()) do -- (the unit number breaks ties: the order of these doesn't matter)
+    for _, entity in pairs(by_type.of(rec, t)) do
+      if entity.valid and entity.surface == rec.entity.surface and not M.is_hand_machine(rec, entity) then
+        local fi = entity.get_fuel_inventory()
+        local n = fi and fi.get_item_count(item) or 0
+        if n > 0 and (not best or n > most or (n == most and entity.unit_number < best.unit_number)) then best, most = entity, n end
+      end
     end
   end
   return best, most
@@ -125,8 +144,8 @@ end
 -- Where `item` sits in fuel slots of the force's machines that aren't the engineer's own (a player's, left alone): " (it sits in ...)" or "".
 function P.fuel_sitting(rec, item)
   local e, out = rec.entity, {}
-  for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force}) do
-    local fi = entity.type ~= "character" and entity.get_fuel_inventory()
+  for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force, type = fuel_types()}) do
+    local fi = entity.get_fuel_inventory()
     if fi and fi.get_item_count(item) > 0 and (rec.built or {})[entity.unit_number] ~= entity then
       out[#out + 1] = fi.get_item_count(item) .. " in the " .. entity.name .. " at " .. math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)
     end
@@ -142,7 +161,7 @@ end
 function P.machine_fuel(rec, proto, recipe)
   local e = rec.entity
   if M.fuel_tick ~= game.tick then M.fuel_tick, M.fuel_cache, M.fuel_busy = game.tick, {}, {} end
-  local key = e.force.index .. "|" .. proto.name
+  local key = rec.id .. "|" .. e.force.index .. "|" .. proto.name
   local hit = M.fuel_cache[key]
   if hit ~= nil then return hit[1], hit[2] end
   -- (Asked again inside itself, through the smelting of a fuel: that is the cycle.)
@@ -278,7 +297,7 @@ function P.hand_furnace_spot(rec)
 end
 
 -- The same for any building `name` (a burner lab): a tile's margin round it; odd sizes centered on a tile.
-function P.hand_spot(rec, name)
+local function hand_spot(rec, name)
   local s, e = state(rec), rec.entity
   local home = s.home or e.position
   local avoid = cells.keep_out(rec, s, H)
@@ -289,21 +308,39 @@ function P.hand_spot(rec, name)
   -- its compat pack heats) and heat source, as a column's (cells.find_column). Heat is only looked for with a heat source within reach
   -- of the spots, as before, else the first spot.)
   local cold = proto and M.site.needs_heat(e.surface, proto)
-  local anchors = {home}
-  if cold then
+  -- (No heat source within reach of any ring below, and no pack heating here: nothing can be warm.)
+  if cold and not M.site.heat_reaches(e.surface, geometry.box_around(home, 256 + REACH + half + 1)) then return nil end
+  local anchors, liquids_due = {home}, cold
+  local function add_liquids()
+    liquids_due = false
     local near = power.nearest_fluids(e.surface, home, 256)
-    local labels = sorted.keys(near)
-    for _, label in ipairs(labels) do anchors[#anchors + 1] = near[label].position end
+    for _, label in ipairs(sorted.keys(near)) do anchors[#anchors + 1] = near[label].position end
+  end
+  if cold then
+    -- (A shore only warms where a pack heats it: elsewhere the liquids, a long search, are asked last, when nothing else has room.)
+    if compat.may_heat(e.surface) then add_liquids() end
     local heat = M.site.nearest_heat(e.surface, home, 64)
     if heat then anchors[#anchors + 1] = heat.position end
   end
+  -- (A cold machine with no warm spot at all isn't put where it would freeze, unless a heat source is near enough to build on.)
+  local fallback = not cold or M.site.nearest_heat(e.surface, home, 24) ~= nil
   local first
-  for _, anchor in ipairs(anchors) do
+  local i = 0
+  while true do
+    i = i + 1
+    if not anchors[i] and liquids_due then add_liquids() end
+    local anchor = anchors[i]
+    if not anchor then break end
     local hx, hy = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
-    for _, o in ipairs(offsets()) do
+    -- (A ring no heat reaches has no warm spot: looked through only for the fallback.)
+    local heated = not cold or M.site.heat_reaches(e.surface, geometry.box_around({x = hx, y = hy}, REACH + half + 1))
+    local ring = (heated or (fallback and not first)) and offsets() or {}
+    for _, o in ipairs(ring) do
       local p = {x = hx + o[1] + odd, y = hy + o[2] + odd}
       local area = geometry.box_around(p, half)
-      local clear = not s.skip[p.x .. "," .. p.y]
+      -- (With the fallback settled only a warm spot can still win: asked first, it costs least.)
+      local warm = cold and M.site.stays_warm(e.surface, name, p, 0)
+      local clear = (not cold or warm or (fallback and not first)) and not s.skip[p.x .. "," .. p.y]
       for _, a in ipairs(avoid) do
         if clear and a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
             and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then clear = false end
@@ -311,15 +348,15 @@ function P.hand_spot(rec, name)
       if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
           and util.can_place_cold(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
         -- (A spot that doesn't stay warm is the fallback `first` below, not a refused one.)
-        if not cold or M.site.stays_warm(e.surface, name, p, 0) then return p end
+        if not cold or warm then return p end
         first = first or p
       end
     end
   end
-  -- (A cold machine with no warm spot at all isn't put where it would freeze, unless a heat source is near enough to build on.)
-  if cold and not M.site.nearest_heat(e.surface, home, 24) then return nil end
-  return first
+  if fallback then return first end
 end
+-- (It asks about towers and heat at every spot of a wide ring: once an area, site.scanning.)
+function P.hand_spot(rec, name) return M.site.scanning(hand_spot, rec, name) end
 
 -- A burner lab `name` (cells.lab_for chose it: it takes the research's packs) near home, without poles,
 -- fueled with the world's fuel where it burns that, else its own (reach.fuel_for). Planned once (kept
@@ -398,7 +435,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
     return nil, "waiting for the goal making the " .. ore .. " farm's seeds to be built: the " .. ore .. " is kept for it"
   end
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
-    local avail = e.get_item_count(ore) + goals.farm_stock(rec, ore)
+    local avail = crafts_queue.free(rec, ore) + goals.farm_stock(rec, ore)
     if avail < per then
       return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"
     end

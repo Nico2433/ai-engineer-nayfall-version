@@ -7,9 +7,11 @@
 -- choices. Presence on the map goes through sources.present (storage). No time-based cut-offs: only the
 -- depth and memo guards.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
+local staged = require("scripts.core.staged")
 local M = {}
 
 M.MAX_DEPTH = 6
@@ -18,11 +20,7 @@ local RECYCLING = {recycling = true}
 
 local T
 
-local function add(t, k, v)
-  local list = t[k]
-  if not list then list = {}; t[k] = list end
-  list[#list + 1] = v
-end
+local add = sorted.push
 
 local sorted_keys = sorted.keys
 
@@ -41,113 +39,128 @@ local function expected(p)
 end
 local POWER = {["lightning-attractor"] = 1, ["solar-panel"] = 2, ["burner-generator"] = 3, generator = 4}
 
-local function build()
-  T = {drills = {}, machines = {}, pumps = {}, towers = {}, seeds = {}, earlier = {}, recycled = {}, fluid_tiles = {}}
-  for _, name in ipairs(sorted_keys(prototypes.item)) do
-    local it = prototypes.item[name]
-    local e = it.place_result
-    if e then
-      local entry = {item = name, entity = e.name}
-      if e.type == "mining-drill" then
-        entry.fluid_input = #(e.fluidbox_prototypes or NONE) > 0
-        for _, c in ipairs(sorted_keys(e.resource_categories or NONE)) do add(T.drills, c, entry) end
-      elseif e.type == "offshore-pump" then
-        local fb = e.fluidbox_prototypes and e.fluidbox_prototypes[1]
-        entry.fluid = fb and fb.filter and fb.filter.name
-        T.pumps[#T.pumps + 1] = entry
-      elseif e.type == "agricultural-tower" then
-        -- accepts: the seeds it takes (nil: any seed). Obsidiax's tower takes only rock seeds, vanilla's not those.
-        local ok, list = pcall(function() return e.accepted_seeds end)
-        if ok and list then
-          entry.accepts = {}
-          for _, s in pairs(list) do entry.accepts[type(s) == "table" and s.name or s] = true end
+local STAGES = {
+  {list = function(_, budget) return staged.names("item", budget) end,
+    each = function(out, name)
+      local it = prototypes.item[name]
+      local e = it.place_result
+      if e then
+        local entry = {item = name, entity = e.name}
+        if e.type == "mining-drill" then
+          entry.fluid_input = #(e.fluidbox_prototypes or NONE) > 0
+          for _, c in ipairs(sorted_keys(e.resource_categories or NONE)) do add(out.drills, c, entry) end
+        elseif e.type == "offshore-pump" then
+          local fb = e.fluidbox_prototypes and e.fluidbox_prototypes[1]
+          entry.fluid = fb and fb.filter and fb.filter.name
+          out.pumps[#out.pumps + 1] = entry
+        elseif e.type == "agricultural-tower" then
+          -- accepts: the seeds it takes (nil: any seed). Obsidiax's tower takes only rock seeds, vanilla's not those.
+          local ok, list = pcall(function() return e.accepted_seeds end)
+          if ok and list then
+            entry.accepts = {}
+            for _, s in pairs(list) do entry.accepts[type(s) == "table" and s.name or s] = true end
+          end
+          out.towers[#out.towers + 1] = entry
         end
-        T.towers[#T.towers + 1] = entry
+        if e.crafting_categories and e.type ~= "character" then
+          for _, c in ipairs(sorted_keys(e.crafting_categories)) do add(out.machines, c, entry) end
+        end
       end
-      if e.crafting_categories and e.type ~= "character" then
-        for _, c in ipairs(sorted_keys(e.crafting_categories)) do add(T.machines, c, entry) end
+      if it.plant_result then add(out.seeds, it.plant_result.name, name) end
+    end},
+  {list = function(_, budget) return staged.names("entity", budget) end,
+    each = function(out, name)
+      local proto = prototypes.entity[name]
+      local props = proto.mineable_properties
+      if props and props.minable and not props.required_fluid then
+        local ok, remains = pcall(function() return proto.remains_when_mined end)
+        for _, r in ipairs(ok and remains or NONE) do add(out.parents, r.name, name) end
       end
-    end
-    if it.plant_result then add(T.seeds, it.plant_result.name, name) end
-  end
-  local parents = {}
-  for _, name in ipairs(sorted_keys(prototypes.entity)) do
-    local proto = prototypes.entity[name]
-    local props = proto.mineable_properties
-    if props and props.minable and not props.required_fluid then
-      local ok, remains = pcall(function() return proto.remains_when_mined end)
-      for _, r in ipairs(ok and remains or NONE) do add(parents, r.name, name) end
-    end
-  end
-  for _, child in ipairs(sorted_keys(parents)) do
-    local seen, list, todo = {[child] = true}, {}, {child}
-    while #todo > 0 do
-      local n = table.remove(todo)
-      for _, p in ipairs(parents[n] or NONE) do
-        if not seen[p] then seen[p] = true; list[#list + 1] = p; todo[#todo + 1] = p end
+    end},
+  -- (Every earlier breakdown stage of each entity something turns into, once all parents are known.)
+  {list = function(out) return sorted_keys(out.parents) end,
+    each = function(out, name)
+      local seen, list, todo = {[name] = true}, {}, {name}
+      while #todo > 0 do
+        local n = table.remove(todo)
+        for _, p in ipairs(out.parents[n] or NONE) do
+          if not seen[p] then seen[p] = true; list[#list + 1] = p; todo[#todo + 1] = p end
+        end
       end
-    end
-    table.sort(list)
-    T.earlier[child] = list
-  end
-  for _, name in ipairs(sorted_keys(prototypes.recipe)) do
-    local r = prototypes.recipe[name]
-    if not r.hidden and util.crafted_by(r, RECYCLING) then
-      local seen = {}
-      for _, p in ipairs(r.products) do
-        if not seen[p.name] then seen[p.name] = true; add(T.recycled, p.name, r) end
+      table.sort(list)
+      out.earlier[name] = list
+    end},
+  {list = function(_, budget) return staged.names("recipe", budget) end,
+    each = function(out, name)
+      local r = prototypes.recipe[name]
+      if not r.hidden and util.crafted_by(r, RECYCLING) then
+        local seen = {}
+        for _, p in ipairs(r.products) do
+          if not seen[p.name] then seen[p.name] = true; add(out.recycled, p.name, r) end
+        end
       end
-    end
-  end
-  T.salvaged = {}
-  for _, name in ipairs(sorted_keys(prototypes.recipe)) do
-    local r = prototypes.recipe[name]
-    local i = r.hidden and util.crafted_by(r, RECYCLING) and #r.ingredients == 1 and r.ingredients[1]
-    if i and i.type == "item" then
-      for _, p in ipairs(r.products) do
-        if p.type == "item" and p.name ~= i.name then add(T.salvaged, p.name, {recipe = r, from = i.name, yield = expected(p) / i.amount}) end
+    end},
+  {list = function(_, budget) return staged.names("recipe", budget) end,
+    each = function(out, name)
+      local r = prototypes.recipe[name]
+      local i = r.hidden and util.crafted_by(r, RECYCLING) and #r.ingredients == 1 and r.ingredients[1]
+      if i and i.type == "item" then
+        for _, p in ipairs(r.products) do
+          if p.type == "item" and p.name ~= i.name then add(out.salvaged, p.name, {recipe = r, from = i.name, yield = expected(p) / i.amount}) end
+        end
       end
-    end
-  end
-  for _, list in pairs(T.salvaged) do
-    table.sort(list, function(a, b) if a.yield ~= b.yield then return a.yield > b.yield end return a.recipe.name < b.recipe.name end)
-  end
-  T.power, T.accumulators, T.poles = {}, {}, {}
-  for _, name in ipairs(sorted_keys(prototypes.item)) do
-    local e = prototypes.item[name].place_result
-    if e then
-      local entry = {item = name, entity = e.name, type = e.type}
-      -- (A natural attractor has no buffer: it converts nothing.)
-      local source = POWER[e.type] and e.electric_energy_source_prototype
-      if POWER[e.type] and (e.type ~= "lightning-attractor" or (source and (source.buffer_capacity or 0) > 0)) then T.power[#T.power + 1] = entry
-      elseif e.type == "accumulator" then T.accumulators[#T.accumulators + 1] = entry
-      elseif e.type == "electric-pole" then T.poles[#T.poles + 1] = entry end
-    end
-  end
-  table.sort(T.power, function(a, b) if POWER[a.type] ~= POWER[b.type] then return POWER[a.type] < POWER[b.type] end return a.item < b.item end)
-  for _, name in ipairs(sorted_keys(prototypes.tile)) do
-    local f = prototypes.tile[name].fluid
-    if f then add(T.fluid_tiles, f.name, name) end
-  end
+    end},
+  {list = function(_, budget) return staged.names("item", budget) end,
+    each = function(out, name)
+      local e = prototypes.item[name].place_result
+      if e then
+        local entry = {item = name, entity = e.name, type = e.type}
+        -- (A natural attractor has no buffer: it converts nothing.)
+        local source = POWER[e.type] and e.electric_energy_source_prototype
+        if POWER[e.type] and (e.type ~= "lightning-attractor" or (source and (source.buffer_capacity or 0) > 0)) then out.power[#out.power + 1] = entry
+        elseif e.type == "accumulator" then out.accumulators[#out.accumulators + 1] = entry
+        elseif e.type == "electric-pole" then out.poles[#out.poles + 1] = entry end
+      end
+    end},
+  {list = function(_, budget) return staged.names("tile", budget) end,
+    each = function(out, name)
+      local f = prototypes.tile[name].fluid
+      if f then add(out.fluid_tiles, f.name, name) end
+    end},
   -- Fuel items that aren't buildings, by fuel value (highest first) then name, with their fuel categories
   -- (2.1: a list on the item; 2.0: one `fuel_category`).
-  T.fuels = {}
-  for _, name in ipairs(sorted_keys(prototypes.item)) do
-    local it = prototypes.item[name]
-    if (it.fuel_value or 0) > 0 and not it.hidden and not it.place_result then
-      local ok, list = pcall(function() return it.fuel_categories end)
-      if not ok or type(list) ~= "table" then
-        local ok1, one = pcall(function() return it.fuel_category end)
-        list = ok1 and one and {one} or {}
+  {list = function(_, budget) return staged.names("item", budget) end,
+    each = function(out, name)
+      local it = prototypes.item[name]
+      if (it.fuel_value or 0) > 0 and not it.hidden and not it.place_result then
+        local ok, list = pcall(function() return it.fuel_categories end)
+        if not ok or type(list) ~= "table" then
+          local ok1, one = pcall(function() return it.fuel_category end)
+          list = ok1 and one and {one} or {}
+        end
+        out.fuels[#out.fuels + 1] = {name = name, value = it.fuel_value, categories = list}
       end
-      T.fuels[#T.fuels + 1] = {name = name, value = it.fuel_value, categories = list}
-    end
+    end},
+}
+local build = staged.new(STAGES, function()
+  return {drills = {}, machines = {}, pumps = {}, towers = {}, seeds = {}, earlier = {}, recycled = {}, fluid_tiles = {},
+    parents = {}, salvaged = {}, power = {}, accumulators = {}, poles = {}, fuels = {}}
+end, function(out)
+  out.parents = nil
+  for _, list in pairs(out.salvaged) do
+    table.sort(list, function(a, b) if a.yield ~= b.yield then return a.yield > b.yield end return a.recipe.name < b.recipe.name end)
   end
-  table.sort(T.fuels, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
+  table.sort(out.power, function(a, b) if POWER[a.type] ~= POWER[b.type] then return POWER[a.type] < POWER[b.type] end return a.item < b.item end)
+  table.sort(out.fuels, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
+end)
+-- The tables a slice at a time (core/staged.lua), for callers that spread the build over ticks.
+function M.warm(budget)
+  T = T or build(budget)
+  return T ~= nil
 end
 
 local function tables()
-  if not T then build() end
+  if not T then T = build() end
   return T
 end
 
@@ -173,12 +186,29 @@ end
 -- Drills placed by an item that mine `category`: {item, entity, fluid_input}, by item name.
 function M.drills(category) return tables().drills[category] or NONE end
 
--- Whether entity `name`, or an earlier breakdown stage of it (a ruin that becomes it when mined), is
--- within sources.REACH of the center (cached in storage by sources.present).
-function M.present(ctx, name)
+-- What standing for entity `name` means: it, or an earlier breakdown stage of it (a ruin that becomes it when mined).
+local function stages(name)
   local names = {name}
   for _, n in ipairs(tables().earlier[name] or NONE) do names[#names + 1] = n end
-  return sources.present(ctx.surface, "entity:" .. name, names, ctx.center)
+  return {key = "entity:" .. name, names = names}
+end
+
+-- Whether entity `name` (or a stage of it) is within sources.REACH of the center (cached in storage by sources.present).
+function M.present(ctx, name)
+  local g = stages(name)
+  return sources.present(ctx.surface, g.key, g.names, ctx.center)
+end
+
+-- M.present for many entities at once (one wide search for them together, sources.prime): the set of those within reach.
+function M.present_set(ctx, names)
+  local groups = {}
+  for i, name in ipairs(names) do groups[i] = stages(name) end
+  sources.prime(ctx.surface, groups, ctx.center)
+  local found = {}
+  for i, g in ipairs(groups) do
+    if sources.present(ctx.surface, g.key, g.names, ctx.center) then found[names[i]] = true end
+  end
+  return found
 end
 
 -- surface_ok, remembered in the context ("r:" recipes, "e:" entities: a recipe and an entity can share a name).
@@ -243,7 +273,7 @@ local function by_recipe(ctx, item, depth)
     for _, recipe in ipairs(list or NONE) do
       local r = ctx.force.recipes[recipe.name]
       if r and r.enabled and works(ctx, "r:", recipe) then
-        local craftable = util.crafted_by(recipe, hand) ~= nil
+        local craftable = handcraft.by_hand(recipe, hand)
         if not craftable then
           for _, c in ipairs(util.categories(recipe)) do
             local ok, t = any_made(ctx, T.machines[c], item, depth)

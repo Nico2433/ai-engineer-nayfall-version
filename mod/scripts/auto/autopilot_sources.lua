@@ -1,7 +1,9 @@
 -- Getting anything else, where it comes from: the search centre, what is minable or farmable near, drills/chests/outlets that make an item, and the fuel the engineer's own drills supply.
 
 local jobs = require("scripts.job.jobs")
+local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
+local sources = require("scripts.knowledge.sources")
 local supply = require("scripts.production.supply")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -125,7 +127,7 @@ function P.fuel_drill(rec, w, wanted)
     if u.ore == res and u.drill.valid and (s.fuel_drill_repairs[u.drill.unit_number] or 0) < M.FUEL_DRILL_TRIES then
       local p = u.drill.drop_position
       if e.get_item_count(CHEST) == 0 then
-        if e.get_craftable_count(CHEST) == 0 then return nil end
+        if handcraft.count(e, CHEST) == 0 then return nil end
         craft(rec, CHEST, 1)
       end
       -- (A budget per drill: one that can't be finished doesn't use up the next one's.)
@@ -143,6 +145,49 @@ function P.fuel_drill(rec, w, wanted)
     if action.goal then s.fuel_drill_tries = (s.fuel_drill_tries or 0) + 1 end
     return action
   end
+end
+
+-- The goals' burner lines aren't fuelled by mining by hand. Where the fuel comes out alone: a ring of four drills, which keeps
+-- itself going (more loops where a ring has no room), get_coal taking the load they hold (`rec.fuel_loops`: they stand).
+-- Where something comes with it: drills into chests of their own, emptied and refuelled by maintenance.
+-- `rec.no_fuel_mine`: why none can be built.
+function P.line_fuel_drill(rec, w)
+  local s, e = state(rec), rec.entity
+  local fuel = goals.fuel_item(e.surface, e.force)
+  local res = fuel and M.fuel_resource(fuel)
+  local drills = res and goals.fuel_drills(rec, fuel) or 0
+  local ring = res and sources.feeds_drills(res, fuel)
+  local looped = ring and w.count["loop:" .. res] or 0
+  rec.fuel_loops = drills > 0 and looped > 0 or nil
+  local goal
+  if drills > 0 and not w.count.coal_belt then
+    if not ring then
+      if (w.count["chest:" .. res] or 0) < drills then
+        goal = {kind = "chest", ore = res, target = drills, label = fuel .. " drill and chest", burn = fuel, fuel = {drill = 10, furnace = 0}}
+      end
+    elseif not s.skipped["ring:" .. res] then
+      local rings = math.ceil(drills / 4)
+      if (w.count["ring:" .. res] or 0) < rings then
+        goal = {kind = "ring", ore = res, target = rings, label = "ring of four " .. fuel .. " drills", burn = fuel}
+      end
+    elseif looped < drills then
+      goal = {kind = "loop", ore = res, target = drills, label = fuel .. " loop", burn = fuel}
+    end
+  end
+  if not goal then
+    rec.no_fuel_mine = nil
+    return nil
+  end
+  if s.skipped[goal.kind .. ":" .. res] and goal.kind ~= "ring" or not M.ore_patch_near(rec, fuel) or not unlocked(e.force, {DRILL}) then
+    rec.no_fuel_mine = "there's no room or patch here for " .. fuel .. " drills"
+    return nil
+  end
+  local action, why, stuck = build(rec, w, goal)
+  if stuck then
+    s.skipped[goal.kind .. ":" .. res] = true
+    if goal.kind ~= "ring" then rec.no_fuel_mine = why end
+  end
+  return action
 end
 
 -- The resource that gives `fuel`: the entity a fuel drill is placed on.
@@ -194,6 +239,12 @@ function P.recurring_outlet(rec, w, item, count)
   return nil
 end
 
+-- Whether `other` comes out of the ground along with fuel `item`.
+local function byproduct(rec, item, other)
+  local res = item == goals.fuel_item(rec.entity.surface, rec.entity.force) and M.fuel_resource(item)
+  return res and sources.yield(res, other) > 0 or false
+end
+
 -- What the engineer's own buildings and the chests it was given hold of `item` (a fuel drill's chest, a drill's output, a chest inside
 -- a place it remembers), taken before mining it by hand: a trip for what they hold, up to `count`, the nearest first (production/supply.lua
 -- tiers 1 and 2; the force's production, tier 3, is an errand, not a take). Nil when they hold none, or fewer than `least` (default 1).
@@ -206,6 +257,11 @@ function P.from_chests(rec, w, item, count, least)
     local n = math.min(src.avail, count - got)
     todo[#todo + 1] = take(src.entity, item, n)
     got = got + n
+    -- (What else a fuel drill dropped in its chest comes along, or the chest fills and the drill stops.)
+    local inv = src.entity.type == "container" and src.entity.get_inventory(defines.inventory.chest)
+    for _, other in ipairs(inv and inv.get_contents() or {}) do
+      if other.name ~= item and byproduct(rec, item, other.name) then todo[#todo + 1] = take(src.entity, other.name, other.count) end
+    end
   end
   if got > 0 and got >= (least or 1) then return route(rec, todo, "collecting " .. item .. " from the chests") end
 end
@@ -238,13 +294,13 @@ P.SEED_HOLD = 9000 -- (two and a half minutes of game time)
 function P.seed_pending(rec)
   local d = rec.deciding_goal
   if d and d.for_farm then return false end
+  local harvested = 0
+  for _, g in ipairs(goals.list(rec.id)) do
+    if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
+  end
   for _, goal in ipairs(goals.list(rec.id)) do
     -- (Bounded: the harvest rots to stone in its chest in five minutes, so the reservation lasts SEED_HOLD ticks from the first harvest that
     -- came while the seed goal was still unbuilt; after that the goal that can use it takes it, whatever the seed goal is doing.)
-    local harvested = 0
-    for _, g in ipairs(goals.list(rec.id)) do
-      if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
-    end
     if harvested > 0 and not goal.reserve_since then goal.reserve_since = game.tick end
     local idle = (goal.reserve_since and game.tick - goal.reserve_since > M.SEED_HOLD) or game.tick - (goal.created or game.tick) > M.SEED_LIMIT
     if goal.for_farm and goal.status == "ACTIVE" and goal ~= d and not (goal.block and goal.block.placed) and not idle then return true end

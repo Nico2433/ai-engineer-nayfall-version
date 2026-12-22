@@ -32,9 +32,10 @@ function P.init(M, shared)
 
   local MAKE_CHECK = 1800
 
-  local function find(surface, item, p)
+  -- A farm's part at p, of `force` (nil: whoever's, as the tower is looked for: another's there is told apart).
+  local function find(surface, item, p, force)
     local e = prototypes.item[item] and prototypes.item[item].place_result
-    return e and surface.find_entities_filtered{name = e.name, position = p, radius = 0.6}[1] or nil
+    return e and util.standing(surface, force, e.name, p) or nil
   end
 
   -- The farm's tower at p: only the tower bound to it (F.unit, F.force): the standing one a farm was added on,
@@ -80,6 +81,13 @@ function P.init(M, shared)
           if part.filter and math.abs(part.position.x - p.x) < 0.1 and math.abs(part.position.y - p.y) < 0.1
             and entity.type == "inserter" then set_filter(entity, part.filter) end
         end
+      end
+      -- (Its harvest chest too: the only one the engineer carries byproducts out of, farm_run.lua.)
+      local cp = F and F.site and F.site.chest
+      local chest = cp and prototypes.item[F.chest].place_result
+      if chest and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and entity.name == chest.name
+          and math.abs(cp.x - p.x) < 0.6 and math.abs(cp.y - p.y) < 0.6 then
+        F.chest_unit = entity.unit_number
       end
       if at and F.bind and not F.unit and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name
         and entity.name == F.entity and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then

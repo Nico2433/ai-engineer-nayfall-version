@@ -64,6 +64,17 @@ M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "
   "explosion", "sticker"}
 
 -- The box from (l, t) to (r, b).
+-- Whether the 7x7 chunks round `center` are generated.
+function M.chunks_ready(surface, center)
+  local cx, cy = math.floor(center.x / 32), math.floor(center.y / 32)
+  for dx = -3, 3 do
+    for dy = -3, 3 do
+      if not surface.is_chunk_generated({cx + dx, cy + dy}) then return false end
+    end
+  end
+  return true
+end
+
 function M.box(l, t, r, b)
   return {left_top = {x = l, y = t}, right_bottom = {x = r, y = b}}
 end
@@ -79,6 +90,19 @@ function M.overlaps(a, b, margin)
   local m = margin or 0
   return a.left_top.x < b.right_bottom.x - m and b.left_top.x < a.right_bottom.x - m
     and a.left_top.y < b.right_bottom.y - m and b.left_top.y < a.right_bottom.y - m
+end
+
+-- Whether p is in a box, its edges included.
+function M.inside(p, box)
+  return p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y
+end
+
+-- The point `distance` tiles from `from` on the way to `toward` (west of it when they are the same spot).
+function M.toward(from, toward, distance)
+  local x, y = toward.x - from.x, toward.y - from.y
+  local len = math.sqrt(x * x + y * y)
+  if len < 0.1 then x, y, len = -1, 0, 1 end
+  return {x = from.x + x / len * distance, y = from.y + y / len * distance}
 end
 
 -- What a building of `proto` takes at p facing dir (0-3, as util.can_build), shrunk 0.05 so neighbours that touch do not count.

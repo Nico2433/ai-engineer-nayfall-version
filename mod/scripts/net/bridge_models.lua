@@ -1,7 +1,6 @@
 -- The app's models: the list the owner's window shows, choosing and switching (/ai model, the window's picker), the models and model ops.
 local util = require("scripts.core.util")
 local naming = require("scripts.core.names")
-local catalog = require("scripts.net.catalog")
 local gui = require("scripts.ui.gui")
 local roster = require("scripts.crew.roster")
 local link = require("scripts.net.bridge_app")
@@ -53,8 +52,7 @@ gui.models_of = models_view
 
 -- A string from the app or a player, safe to show: no rich text brackets or control characters, cut to `max`.
 local function plain(text, max)
-  text = naming.clean(text, true)
-  return #text > max and text:sub(1, max) or text
+  return naming.cut(naming.clean(text, true), max)
 end
 
 -- The label of a model by its name in `view`.
@@ -256,7 +254,8 @@ ops.models = function(req)
     if type(name) ~= "string" or #name > MAX_MODEL_NAME or not name:match("^[%w%._%-]+$") or known[name] then
       util.fail("Bad model name")
     end
-    if type(label) ~= "string" or label == "" or #label > MAX_MODEL_LABEL then util.fail("Bad model label") end
+    -- (A long one is trimmed below, never refused: the app counts it in other units than these bytes, and the list would be lost.)
+    if type(label) ~= "string" or label == "" then util.fail("Bad model label") end
     known[name] = true
     label = plain(label, MAX_MODEL_LABEL)
     -- The grouping (protocol 6): a provider's id and label, the model's short id and label; all optional text, shown plain.

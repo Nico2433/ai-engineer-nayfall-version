@@ -42,7 +42,8 @@ local function recent_deaths(surface, position)
 end
 
 -- {level = "safe" | "risky" | "deadly", reasons = {...}} for the engineer of `force` standing at `position`.
-function M.assess(surface, position, force)
+-- `bases` (a route's, `bases_along`): the nests and worms to judge by, instead of searching round the spot.
+function M.assess(surface, position, force, bases)
   local hostile = enemies.forces(force)
   if #hostile == 0 then return {level = "safe"} end
   local level, reasons = 0, {}
@@ -50,13 +51,13 @@ function M.assess(surface, position, force)
     level = math.max(level, LEVELS[to])
     reasons[#reasons + 1] = why
   end
-  for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = hostile,
+  for _, enemy in ipairs(bases or surface.find_entities_filtered{position = position, radius = SEARCH, force = hostile,
     type = enemies.BASE_TYPES}) do
     local d, r = util.distance(enemy.position, position), reach(enemy)
     if enemy.type == "unit-spawner" then
       -- A spawner doesn't shoot: it is its defenders that kill. Units out round it (awake, or still coming) make its whole clearance
       -- deadly; a quiet one only the ground next to it (where they come out the moment someone is there).
-      local awake = surface.count_entities_filtered{position = enemy.position, radius = SPAWNER_UNITS, force = hostile, type = ROAMING, limit = 1} > 0
+      local awake = enemies.any_near(surface, force, enemy.position, SPAWNER_UNITS, ROAMING)
       if d < SPAWNER_QUIET or (awake and d < r) then
         worse("deadly", "within reach of an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away" .. (awake and ", its units are out" or "") .. ")")
       elseif d < r then
@@ -89,15 +90,36 @@ function M.assess(surface, position, force)
   return {level = name, reasons = #reasons > 0 and reasons or nil, warnings = warnings}
 end
 
+-- The nests and worms within SEARCH of anywhere on the line from `from` to `to`, each once: a few wide searches along it (their
+-- circles cover the band) instead of one of SEARCH tiles at every step of the route.
+local function bases_along(surface, from, to, force)
+  local hostile = enemies.forces(force)
+  if #hostile == 0 then return {} end
+  local n = math.max(1, math.ceil(util.distance(from, to) / SEARCH))
+  local out, seen = {}, {}
+  for i = 0, n do
+    local at = {x = from.x + (to.x - from.x) * i / n, y = from.y + (to.y - from.y) * i / n}
+    for _, b in ipairs(surface.find_entities_filtered{position = at, radius = math.sqrt(SEARCH ^ 2 + (SEARCH / 2) ^ 2), force = hostile,
+      type = enemies.BASE_TYPES}) do
+      if not seen[b.unit_number] then
+        seen[b.unit_number] = true
+        out[#out + 1] = b
+      end
+    end
+  end
+  return out
+end
+
 -- The worst spot on the straight line from `from` to `to` (the path walked can differ, but it goes the same way).
 function M.assess_route(surface, from, to, force)
   local d = util.distance(from, to)
   local steps = math.max(1, math.ceil(d / ROUTE_STEP))
   local worst = {level = "safe"}
+  local bases = bases_along(surface, from, to, force)
   for i = 1, steps do
     local t = i / steps
     local at = {x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t}
-    local a = M.assess(surface, at, force)
+    local a = M.assess(surface, at, force, bases)
     if LEVELS[a.level] > LEVELS[worst.level] then
       worst = a
       worst.at = util.pos(at)

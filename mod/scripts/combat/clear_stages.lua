@@ -1,6 +1,7 @@
 -- Clear job stages: pick, guard, prepare, approach, wait, reload, recover, board, advance, fight.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
 local H = defense.h
@@ -8,7 +9,9 @@ local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
+local gunproto = require("scripts.core.gun_proto")
 local choose = clear_estimate.choose
+local board_load = clear_estimate.board_load
 local CALM = clear_scan.CALM
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local NO_PROGRESS = clear_scan.NO_PROGRESS
@@ -45,7 +48,7 @@ function stages.pick(rec, job)
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
   if seat and seat.valid and plan.vehicle ~= seat then seat.set_driver(nil) end
-  job.group, job.plan, job.since = group, plan, game.tick
+  job.group, job.plan, job.since, job.loaded = group, plan, game.tick, nil
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
   if plan.method == "on foot" or plan.method == "vehicle" then job.stock = stock(rec, job) end
@@ -119,10 +122,9 @@ function stages.artillery(rec, job)
 end
 function stages.prepare(rec, job)
   local e, plan = rec.entity, job.plan
-  if e.crafting_queue_size > 0 then return end
   for _, want in ipairs({{plan.turret, plan.n}, {plan.ammo, plan.n * plan.each}}) do
     local short = want[2] - e.get_item_count(want[1])
-    if short > 0 and H.craft(rec, want[1], short, true) > 0 then return end
+    if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   job.at, job.stand, job.safe, job.first = nil, nil, nil, nil
   local at, stand, safe, first = positions(e, job.group, plan.range)
@@ -269,6 +271,7 @@ function stages.board(rec, job)
     v.set_driver(e)
   end
   if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. v.name, rec) end
+  board_load(rec, job)
   job.full = v.health
   job.home = job.home or util.pos(v.position)
   job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
@@ -353,7 +356,7 @@ function stages.fight(rec, job)
     end
     if job.close then
       gun = plan.alt
-      range = e.get_inventory(defines.inventory.character_guns)[gun].prototype.attack_parameters.range
+      range = gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype).range
     end
   end
   e.selected_gun_index = gun

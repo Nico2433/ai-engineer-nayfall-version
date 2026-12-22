@@ -4,14 +4,17 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 
 ## What the engineer is
 
-- **It does what a player's character does, through the game's own actions** (owner, 2026-12-18): walking, mining, crafting, build checks, shooting, stack transfers. A scripted shortcut stays only where the API has no such action for a character without a player, or where it was measured clearly better, with a comment saying which; its result says so (`util.by_script`). Known ones: building (one builder, `job/build_site.lua`, which also runs the hooks a player's build triggers), throwing capsules (a scripted projectile, because `use_capsule` throws at any range at once), and repair packs.
+- **It does what a player's character does, through the game's own actions** (owner, 2026-12-18): walking, mining, crafting, build checks, shooting, stack transfers. A scripted shortcut stays only where the API has no such action for a character without a player, or where it was measured clearly better, with a comment saying which; its result says so (`util.by_script`). Known ones: building (one builder, `job/build_site.lua`, which also runs the hooks a player's build triggers) and repair packs (`repair_state` does nothing without a player; the script restores at the pack's repair speed). Capsules are thrown with `use_capsule`, with the mod's own cooldown and range check, since the game keeps neither for a character.
+- **Robots get only what they can finish** (2026-12-22): ghosts are left to construction robots when a network (busy robots count) covers them and holds their items, or a robot is already on its way; a personal roboport is judged by its owner's charge and inventory. The engineer builds what they lack and hands over the rest.
 - **The game's API first** (owner, 2026-12-02): engine filters, native transfers, events, fluid segments, electric networks, instead of hand-made scans and caches. When a native call and a cache compete, both are measured.
 - **One owner per helper, rule and list** (owner, 2026-12-18): two copies that differ are resolved to one behaviour, the one that is right for a player.
 - **General logic; what a planet mod needs goes into a pack** (2026-11-29). Everything comes from the loaded prototypes and the map. What can't be derived (tips for a mod that ships none, integration code) lives in `mod/scripts/compat/`, loads only with its mod, and that mod is an optional dependency.
 - **Plan for the current planet** (owner, 2026-11-29). Small models follow whatever is in front of them. Keep local advice and production separate from imports, travel destinations and memory entries on other planets.
 - **An import is asked for, never counted as a supply.**
+- **One queue for every hand craft, the urgent first** (owner, 2026-12-21): `job/crafts.lua` orders them by survival care, turret and repair upkeep, the asked-for craft, autopilot, then the kit. Only care and upkeep interrupt a craft that runs, which carries on afterwards, and only when what the game gives back fits in the inventory (with no room it spills it on the ground). The asked-for craft goes before what waits. The rules of what can be crafted by hand are in `core/handcraft.lua`; `check` refuses the game's crafting calls elsewhere.
 - **The mod owns the logic, the app relays** (2026-11-28): Lua has no network, so an outside process is unavoidable, and it stays as dumb as possible. What is still in the app: [minimal-relay.md](minimal-relay.md).
 - **A small local model is the target** (owner, 2026-11-30): every feature must work with a 9B model; a bigger one just does better.
+- **One adaptive system on every planet** (owner, 2026-12-22): what is planned from the game's own recipes, technologies and map prevails over any preset order. The fixed opening keep-busy still follows on Nauvis comes from the original mod and is to be retired, in the version after 0.2.80, once the general route does at least as well there ([roadmap](roadmap.md#next-after-0280)). New work goes into the general route, never into the fixed one.
 
 ## Who may do what
 
@@ -54,6 +57,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **Apply saved model changes between turns** (2026-12-20). `Profiles::merge_saved` reads changes from disk before preparing, committing or reloading a profile. This keeps a running session from writing over newer settings.
 - **Its own HTTP client, no provider SDK** (owner, 2026-12-03): the SDKs tried follow redirects, which could send a key to another server.
 - **Keep keys out of `config.json`, the map and mod settings** (owner, 2026-11-30). Every player receives the map settings. Use the system credential store by default; [fallbacks](../README.md#is-the-app-safe).
+- **The engineer only waits on a machine for what passes by itself** (2026-12-22): a craft under way or power that comes back. No fuel, frozen or no power connection is said; after five minutes without progress its own machine gives the input back, or the reason is said. One rule, `core/smelter.lua`.
 
 ## Project
 

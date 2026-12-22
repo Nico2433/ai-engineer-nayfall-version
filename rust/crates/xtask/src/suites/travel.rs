@@ -28,6 +28,7 @@ pub async fn run() -> R<()> {
         again.save = Some(save.clone());
         s.server(again, async |server: &Server| part_two(server).await)
             .await?;
+        super::travel_lignumis::run(s).await?;
         println!("Travel test passed.");
         Ok(())
     })

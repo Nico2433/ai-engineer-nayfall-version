@@ -9,6 +9,7 @@ local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
 local site = require("scripts.production.site")
+local staged = require("scripts.core.staged")
 local F = {}
 local NATURE_MAX, IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, FUELS_MAX, KIND_MAX, PLANTING_MAX = 8, 5, 12, 5, 8, 8, 3
 local START_MAX = 2
@@ -21,12 +22,6 @@ local KINDS = {"drills", "furnaces", "assemblers", "labs", "pumps", "power"}
 local KIND_OF = {["mining-drill"] = "drills", furnace = "furnaces", ["assembling-machine"] = "assemblers", lab = "labs",
   ["offshore-pump"] = "pumps", boiler = "power", generator = "power", ["burner-generator"] = "power", ["solar-panel"] = "power"}
 local RECYCLING = {recycling = true}
-
--- A prototype field that may not exist for this prototype type (the API raises instead of returning nil).
-local function get(object, key)
-  local ok, value = pcall(function() return object[key] end)
-  if ok then return value end
-end
 
 local sorted_keys = sorted.keys
 
@@ -44,33 +39,28 @@ local names_of = core_names.names_of
 -- storage", like reach.lua's): machine items by kind, fluid tiles by fluid, natural entities
 -- with map generation, and per crafting category the usable recipes making an item.
 local P
-local function protos()
-  if P then return P end
-  P = {machines = {}, fluid_tiles = {}, natural = {}, crafts = {}}
-  for _, name in ipairs(sorted_keys(prototypes.item)) do
+local STAGES = {
+  {list = function(_, budget) return staged.names("item", budget) end, each = function(out, name)
     local it = prototypes.item[name]
     local e = it.place_result
     if not it.hidden then
       if e and KIND_OF[e.type] then
-        P.machines[#P.machines + 1] = {item = name, entity = e.name, kind = KIND_OF[e.type],
+        out.machines[#out.machines + 1] = {item = name, entity = e.name, kind = KIND_OF[e.type],
           categories = (e.type == "assembling-machine" or e.type == "furnace") and sorted_keys(e.crafting_categories or NONE) or nil}
       end
     end
-  end
-  P.fluid_tiles = core_proto.fluid_tiles()
-  P.natural = imports.protos().natural
+  end},
   -- For the source summary: made[item] (a usable recipe that isn't recycling makes it), recycles[item] (a
   -- visible recycling recipe takes it), plants (plant entities grown from a seed item), linked[location] (the
   -- technologies unlocking a space location) and mined_by[entity] (technologies a mine trigger of which names it).
-  P.made, P.recycles, P.plants, P.linked, P.mined_by = {}, {}, {}, {}, {}
-  for _, name in ipairs(sorted_keys(prototypes.recipe)) do
+  {list = function(_, budget) return staged.names("recipe", budget) end, each = function(out, name)
     local r = prototypes.recipe[name]
     local recycling = util.crafted_by(r, RECYCLING) ~= nil
     if recycling and not r.hidden then
       -- (Only one turning it into something else: a recipe recycling an item into itself gives nothing new.)
       for _, i in ipairs(r.ingredients) do
         for _, p in ipairs(r.products) do
-          if p.name ~= i.name then P.recycles[i.name] = true; break end
+          if p.name ~= i.name then out.recycles[i.name] = true; break end
         end
       end
     end
@@ -79,41 +69,55 @@ local function protos()
       for _, p in ipairs(r.products) do
         if p.type == "item" then
           item = true
-          if not recycling then P.made[p.name] = true end
+          if not recycling then out.made[p.name] = true end
         end
       end
       if item then
         for _, c in ipairs(util.categories(r)) do
-          local list = P.crafts[c] or {}
+          local list = out.crafts[c] or {}
           list[#list + 1] = r
-          P.crafts[c] = list
+          out.crafts[c] = list
         end
       end
     end
-  end
-  for _, name in ipairs(sorted_keys(prototypes.item)) do
+  end},
+  {list = function(_, budget) return staged.names("item", budget) end, each = function(out, name)
     local plant = prototypes.item[name].plant_result
-    if plant then P.plants[plant.name] = true end
-  end
-  for _, name in ipairs(sorted_keys(prototypes.technology)) do
+    if plant then out.plants[plant.name] = true end
+  end},
+  {list = function(_, budget) return staged.names("technology", budget) end, each = function(out, name)
     local t = prototypes.technology[name]
     for _, e in ipairs(t.effects or NONE) do
       if e.type == "unlock-space-location" and e.space_location then
-        local list = P.linked[e.space_location] or {}
+        local list = out.linked[e.space_location] or {}
         list[#list + 1] = name
-        P.linked[e.space_location] = list
+        out.linked[e.space_location] = list
       end
     end
     local tr = t.research_trigger
     if tr and tr.type == "mine-entity" then
       for _, e in ipairs(tr.entities or (tr.entity and {tr.entity}) or NONE) do
         local entity = type(e) == "table" and e.name or e
-        local list = P.mined_by[entity] or {}
+        local list = out.mined_by[entity] or {}
         list[#list + 1] = name
-        P.mined_by[entity] = list
+        out.mined_by[entity] = list
       end
     end
-  end
+  end},
+}
+local build = staged.new(STAGES, function()
+  return {machines = {}, fluid_tiles = core_proto.fluid_tiles(), natural = imports.protos().natural, crafts = {},
+    made = {}, recycles = {}, plants = {}, linked = {}, mined_by = {}}
+end)
+-- One slice of the build (`budget` names; all when nil): whether it's complete (imports' index first).
+local function protos_step(budget)
+  if P then return true end
+  if not imports.protos_step(budget) then return false end
+  P = build(budget)
+  return P ~= nil
+end
+local function protos()
+  while not protos_step() do end
   return P
 end
 
@@ -190,7 +194,7 @@ local function static_facts(surface)
     local proto = prototypes.entity[name]
     local ok = placed(mgs, name)
     if not ok and tiles and reach.surface_ok(proto, surface) then
-      local spec = get(proto, "autoplace_specification")
+      local spec = core_proto.field(proto, "autoplace_specification")
       for _, r in ipairs(spec and spec.tile_restriction or NONE) do
         if r.first and tiles[r.first] then ok = true; break end
       end
@@ -375,9 +379,7 @@ local function frontier(force)
   for _, name in ipairs(names) do
     local tech = force.technologies[name]
     if tech.enabled and not tech.researched then
-      local ok = true
-      for _, pre in pairs(tech.prerequisites) do if not pre.researched then ok = false; break end end
-      ready[name] = ok
+      ready[name] = core_proto.prerequisites_done(tech)
     end
   end
   for _, name in ipairs(names) do
@@ -415,22 +417,20 @@ F.NATURE_MAX = NATURE_MAX
 F.IMPORTS_MAX = IMPORTS_MAX
 F.MATERIALS_MAX = MATERIALS_MAX
 F.RESEARCH_MAX = RESEARCH_MAX
-F.FUELS_MAX = FUELS_MAX
 F.KIND_MAX = KIND_MAX
 F.PLANTING_MAX = PLANTING_MAX
-F.START_MAX = START_MAX
 F.PLANTING_CHARS = PLANTING_CHARS
-F.SCAN_LIMIT = SCAN_LIMIT
 F.WALK_DEPTH = WALK_DEPTH
 F.NONE = NONE
 F.KINDS = KINDS
 F.VANILLA = VANILLA
-F.get = get
+F.get = core_proto.field
 F.sorted_keys = sorted_keys
 F.cap = cap
 F.plain = plain
 F.names_of = names_of
 F.protos = protos
+F.protos_step = protos_step
 F.placed = placed
 F.ticks_text = ticks_text
 F.spoils = spoils

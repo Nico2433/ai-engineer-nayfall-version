@@ -11,12 +11,18 @@ function M.contents(inventory)
   return list
 end
 
+-- Whether an inventory is one the game throws out of (a silo's or vehicle's trash slots): it accepts what the full slot refuses.
+local function throws_out(inv)
+  local name = inv.name or ""
+  return name:find("_trash$") ~= nil or name:find("_dump$") ~= nil
+end
+
 -- Moving items without losing what they are: never removed by name and
 -- count and made again (that loses spoilage, durability, tags), and what doesn't fit stays where it was.
 --
 -- The inventory of `dst` an item goes into: `dst` itself when it's an inventory; a character's main one; for
 -- other entities as LuaEntity.insert would choose: the fuel slot for fuel it burns, else the first inventory
--- that takes it but a crafting machine's output.
+-- that takes it but a crafting machine's output and trash slots.
 local function target_inventory(dst, stack)
   if dst.object_name == "LuaInventory" then return dst end
   -- (A player with no character - remote view, the map editor - is itself the receiver: LuaPlayer has no `type`.)
@@ -29,7 +35,9 @@ local function target_inventory(dst, stack)
   local out = crafter and dst.get_output_inventory()
   for i = 1, dst.get_max_inventory_index() do
     local inv = dst.get_inventory(i)
-    if inv and not (out and inv.index == out.index) and not (fuel and inv.index == fuel.index) and inv.can_insert(stack) then return inv end
+    if inv and not (out and inv.index == out.index) and not (fuel and inv.index == fuel.index) and not throws_out(inv) and inv.can_insert(stack) then
+      return inv
+    end
   end
 end
 

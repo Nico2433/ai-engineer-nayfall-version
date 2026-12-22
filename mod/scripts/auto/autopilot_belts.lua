@@ -78,10 +78,10 @@ end
 -- to_dir), as straight as it goes (TURN belts per turn), staying out of the `keep_out` boxes and `reserved`
 -- tiles ("x,y"): a list of {position, direction} from `from` to `to`, or nil and why. With `ug` (underground
 -- belts are researched) it can also go under whatever is in its way, a pair of underground belts at a time
--- (those entries carry item and belt_type). `world` (belt_world) saves scanning the map again when it covers
--- the search area. The engineer's own buildings in `removable` (unit numbers as keys) don't block it: they
--- get picked up (CLEAR_COST more per tile), since a straight, short belt is worth more than where they stand.
-local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug, world, removable)
+-- (those entries carry item and belt_type). The engineer's own buildings in `removable` (unit numbers as keys)
+-- don't block it: they get picked up (CLEAR_COST more per tile), since a straight, short belt is worth more than
+-- where they stand.
+local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug, removable)
   local surface = e.surface
   -- States are tile * 8 + heading, plus 4 for an underground entrance (fed straight from behind).
   local UG_GAP = ug and (prototypes.entity["underground-belt"].max_underground_distance - 1) or 0
@@ -93,10 +93,7 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
   local function idx(x, y) return (x - x0) * H + (y - y0) end
   local function inside(x, y) return x >= x0 and x <= x1 and y >= y0 and y <= y1 end
   local area = {{x0, y0}, {x1 + 1, y1 + 1}}
-  if not (world and world.removable == removable and world.area[1][1] <= x0 and world.area[1][2] <= y0
-      and world.area[2][1] >= x1 + 1 and world.area[2][2] >= y1 + 1) then
-    world = M.belt_world(surface, area, removable)
-  end
+  local world = M.belt_world(surface, area, removable)
   local blocked, under, clear = {}, {}, {}
   local solid = world.solid
   for x = x0, x1 do

@@ -4,7 +4,6 @@ local M = shared.facade
 local state = shared.state
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local sources = require("scripts.knowledge.sources")
 local goals = require("scripts.production.goals")
@@ -136,12 +135,8 @@ end
 
 -- Hand-craft one of a building, as a player's build would.
 local function craft_one(rec, name)
-  triggers.update(rec)
-  crafts.start(rec, name, 1, "request") -- (a job's own build: never refused, even by the build order)
-  triggers.update(rec)
-  -- The build order's own crafting ends quietly (no crafting_done to wake the AI), unless the AI's is queued too.
-  if not rec.crafting then rec.crafting_quiet = by_build_order(rec) or nil end
-  rec.crafting = true
+  -- (A job's own build: never refused, even by the build order, whose own crafting ends quietly: no crafting_done to wake the AI.)
+  crafts.order(rec, {recipe = name, count = 1, by = "request", quiet = by_build_order(rec)})
 end
 
 -- Hand items to the owner, or to another player by name when the map settings let them talk to the

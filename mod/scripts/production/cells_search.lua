@@ -74,9 +74,28 @@ function P.init(M, shared)
     return out
   end
 
-  -- A cold site's search for a column (find_column) looks at thousands of spots, turned every way: COLUMN_WORK units of it a decision (a spot 1,
-  -- its warmth and room 4, each way it can be turned 10), resumed at the next from goal.column_search. All in one tick hung the game.
-  local COLUMN_WORK = 1500
+  -- A search for a column (find_column) looks at thousands of spots: COLUMN_WORK units of it a decision (a spot 1, its warmth and room 4,
+  -- each way it can be turned or each try beside a pole 10, a line of poles to it 50), resumed at the next from goal.column_search.
+  -- All in one tick hung the game.
+  M.COLUMN_WORK = 1500
+
+  -- The area a column takes at a spot (at.x + 0.5 form) turned by m: the same wherever it stands, so settled once a turn
+  -- (and growth room). Most spots fail on their area alone, and building the column to learn it costs far more.
+  local function areas(recipes, product, machines, long, belt_ok)
+    local known = {[0] = {}, [GROWTH_CELLS] = {}}
+    return function(o, m)
+      local of = known[growth.now]
+      local a = of[m or false]
+      if not a then
+        local c = column({x = 0.5, y = 0.5}, recipes, product, machines, m or nil)
+        settle(c, false, long, belt_ok, belt_ok)
+        a = c.area
+        of[m or false] = a
+      end
+      local dx, dy = o.x - 0.5, o.y - 0.5
+      return {left_top = {x = a.left_top.x + dx, y = a.left_top.y + dy}, right_bottom = {x = a.right_bottom.x + dx, y = a.right_bottom.y + dy}}
+    end
+  end
 
   -- Where a goal's column goes: on the main bus when there is one, else as near home as possible with its
   -- first pole in wire reach of a powered pole, else further out with a line of poles to it.
@@ -91,34 +110,37 @@ function P.init(M, shared)
       -- around the nearest liquid of each kind (lava shores) and heat source, turned or mirrored to follow them.
       local cold = false
       for _, name in ipairs(machines) do cold = cold or site.needs_heat(e.surface, prototypes.entity[name]) end
-      local anchors, frames = {home}, {false}
+      local belt_ok = belt_makeable(e.force, e.surface, home, true)
+      -- The first try keeps the two growth cells clear; a cold site that has none for it takes the column without that room.
+      -- (Its anchors are found once, when it starts, and kept with the cursor: found again each call, the cursor would point
+      -- into another list, and finding them costs more than the budget.)
+      local want = table.concat(recipes, ",")
+      local S = goal.column_search
+      if not (S and S.recipes == want and S.spots) then
+        S = {recipes = want, pass = 1, a = 1, d = 1, seen = {}, spots = {util.pos(home)}}
+        if cold then
+          local near = power.nearest_fluids(e.surface, home, 256)
+          for _, label in ipairs(sorted.keys(near)) do S.spots[#S.spots + 1] = near[label].position end
+          local heat = site.nearest_heat(e.surface, home, 64)
+          if heat then S.spots[#S.spots + 1] = heat.position end
+          -- (More anchors where it's cold: sampled tiles of each liquid kind round home, not only the nearest tile, whose shore may
+          -- be too short or too blocked for a 7-wide column.)
+          for _, label in ipairs(power.labels()) do
+            local samples = power.shore_samples(e.surface, home, label, 96, 12)
+            for _, p in ipairs(samples) do S.spots[#S.spots + 1] = p end
+            if label == "lava" and samples[1] then S.near_lava = util.distance(home, samples[1]) end
+          end
+        end
+      end
+      local anchors, frames = S.spots, {false}
       if cold then
-        local near = power.nearest_fluids(e.surface, home, 256)
-        local labels = sorted.keys(near)
-        for _, label in ipairs(labels) do anchors[#anchors + 1] = near[label].position end
-        local heat = site.nearest_heat(e.surface, home, 64)
-        if heat then anchors[#anchors + 1] = heat.position end
         for dir = 0, 3 do
           frames[#frames + 1] = frame.make(dir, false)
           frames[#frames + 1] = frame.make(dir, true)
         end
       end
-      local belt_ok = belt_makeable(e.force, e.surface, home, true)
-      -- (More anchors where it's cold: sampled tiles of each liquid kind round home, not only the nearest tile, whose shore may be too short
-      -- or too blocked for a 7-wide column.)
-      local near_lava
-      if cold then
-        for _, label in ipairs(power.labels()) do
-          local samples = power.shore_samples(e.surface, home, label, 96, 12)
-          for _, p in ipairs(samples) do anchors[#anchors + 1] = p end
-          if label == "lava" and samples[1] then near_lava = util.distance(home, samples[1]) end
-        end
-      end
-      -- The first try keeps the two growth cells clear; a cold site that has none for it takes the column without that room.
-      local want = table.concat(recipes, ",")
-      local S = goal.column_search
-      if not (S and S.recipes == want) then S = {recipes = want, pass = 1, a = 1, d = 1, seen = {}} end
-      local work, offs = COLUMN_WORK, h.offsets()
+      local work, offs = M.COLUMN_WORK, h.offsets()
+      local area_at = areas(recipes, product, machines, cells_kit.long ~= nil, belt_ok)
       local first = prototypes.entity[machines[1]]
       for pass = S.pass, cold and 2 or 1 do
         growth.now = pass == 1 and GROWTH_CELLS or 0
@@ -145,10 +167,10 @@ function P.init(M, shared)
               end
               for _, m in ipairs(ok and frames or {}) do
                 work = work - 10
-                local c = column(o, recipes, product, machines, m or nil)
-                settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
-                c.kit = cells_kit
-                if clear(e, c.area, avoid) then
+                if clear(e, area_at(o, m), avoid) then
+                  local c = column(o, recipes, product, machines, m or nil)
+                  settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
+                  c.kit = cells_kit
                   local fits = true
                   for _, pl in ipairs(cold and block_places(c, {}) or {}) do
                     if not stays_warm(e.surface, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then
@@ -172,48 +194,72 @@ function P.init(M, shared)
       end
       growth.now = GROWTH_CELLS
       goal.column_search = nil
+      local near_lava = S.near_lava
       return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near " .. (goal.site and "the site" or "home") ..
         (cold and (" that stays warm (machines freeze here away from heat; " ..
           (near_lava and ("the nearest lava is " .. math.floor(near_lava) .. " tiles from home") or "no lava within 96 tiles of home") ..
           ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
           "clear the rock plants and buildings along that shore, or heat a clear spot near " .. (goal.site and "the site" or "home") .. ":" .. site.heat_help(e.surface, home) .. ")") or "")
     end
-    -- (A site the owner named: the column goes there, not on the bus.)
-    local c = not goal.site and on_bus(rec, s, recipes, product, machines, h)
-    if c then return c end
     local home = goal.site or s.home or e.position
-    local poles = network_poles(e, home)
+    local want = table.concat(recipes, ",")
+    local S = goal.column_search
+    if not (S and S.recipes == want and S.anchors) then
+      -- (A site the owner named: the column goes there, not on the bus.)
+      local c = not goal.site and on_bus(rec, s, recipes, product, machines, h)
+      if c then return c end
+      local poles = network_poles(e, home)
+      -- A generator with no pole yet (a plant just built by the goal's power task): the line starts with a pole of its own beside it.
+      local virtual = #poles == 0
+      if virtual then poles = generator_poles(e, home, keep_out(rec, s, h)) end
+      if #poles == 0 then return nil, "there's no powered pole to connect to" end
+      -- (The poles tried, nearest first, kept while the search goes on.)
+      S = {recipes = want, pass = 1, a = 1, d = 1, anchors = {}, virtual = virtual}
+      for i = 1, math.min(#poles, 25) do S.anchors[i] = util.pos(poles[i].position) end
+    end
     local wire = wire_reach() - 0.5
     local avoid = keep_out(rec, s, h)
-    -- A generator with no pole yet (a plant just built by the goal's power task): the line starts with a pole of its own beside it.
-    local virtual = #poles == 0
-    if virtual then poles = generator_poles(e, home, avoid) end
-    if #poles == 0 then return nil, "there's no powered pole to connect to" end
+    local work, offs = M.COLUMN_WORK, h.offsets()
     -- First right by a pole (any of the 25 nearest home), then up to 20 tiles from one of the 5 nearest,
     -- every third tile (each try searches an area, so this is kept to about a thousand).
-    for pass, reach in ipairs({wire, 40}) do
-      for i = 1, math.min(#poles, pass == 1 and 25 or 5) do
-        local anchor = poles[i].position
+    local reaches = {wire, 40}
+    local belt_ok = belt_makeable(e.force, e.surface, home, cells_kit and not cells_kit.pole)
+    local long = can_long_kit(e.force, cells_kit)
+    local area_at = areas(recipes, product, machines, long, belt_ok)
+    for pass = S.pass, 2 do
+      for i = S.a, math.min(#S.anchors, pass == 1 and 25 or 5) do
+        local anchor = S.anchors[i]
         local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
-        for _, off in ipairs(h.offsets()) do
+        for di = S.d, #offs do
+          local off = offs[di]
           local o = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
-          local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
-          local c = try and column(o, recipes, product, machines)
-          if c then
-            local belt_ok = belt_makeable(e.force, e.surface, goal.site or s.home or e.position, cells_kit and not cells_kit.pole)
-            settle(c, false, can_long_kit(e.force, cells_kit), belt_ok, belt_ok)
+          local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reaches[pass]
+          if try then
+            if work <= 0 then
+              S.pass, S.a, S.d = pass, i, di
+              goal.column_search = S
+              return nil, "looking for a clear spot for the " .. goal.item .. " machines", true
+            end
+            work = work - 10
           end
-          if c and clear(e, c.area, avoid) then
+          if try and clear(e, area_at(o), avoid) then
+            local c = column(o, recipes, product, machines)
+            settle(c, false, long, belt_ok, belt_ok)
+            work = work - 50
             local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
             if line then
-              if virtual then table.insert(line, 1, anchor) end
+              if S.virtual then table.insert(line, 1, anchor) end
               c.line = line
+              goal.column_search = nil
               return c
             end
           end
         end
+        S.d = 1
       end
+      S.a = 1
     end
+    goal.column_search = nil
     return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near the power network"
   end
 
@@ -266,6 +312,7 @@ function P.init(M, shared)
   shared.block_places = block_places
   shared.cell_tasks = cell_tasks
   shared.find_column = find_column
+  M.find_column = find_column
 end
 
 return P

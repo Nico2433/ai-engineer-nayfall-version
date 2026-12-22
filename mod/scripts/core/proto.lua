@@ -1,5 +1,6 @@
 -- Prototype and entity reads: recipe categories, entity status names, drill targets (split from util.lua).
 local sorted = require("scripts.core.sorted")
+local staged = require("scripts.core.staged")
 
 local M = {}
 
@@ -30,6 +31,25 @@ function M.crafted_by(recipe, set)
   end
 end
 
+-- Whether item prototype `item` burns in `categories` (a burner's fuel_categories: a set by name).
+function M.burns(item, categories)
+  local ok, cats = pcall(function() return item.fuel_categories end)
+  for k, v in pairs(ok and cats or {}) do
+    if categories[type(k) == "string" and k or v] then return true end
+  end
+  return false
+end
+
+-- The names of the items `want(prototype, what it places)` picks, hidden ones left out, sorted (from prototypes: callers keep them).
+function M.item_names(want)
+  local out = {}
+  for name, it in pairs(prototypes.item) do
+    if not it.hidden and want(it, it.place_result) then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
 -- What an entity prototype's energy comes from, read from the prototype: "burner" (fuel), "electric", "heat" (a heat source
 -- reaching it), "fluid", "void" (nothing needed), nil for a building with none. The one place the kinds are told apart.
 function M.energy_kind(proto)
@@ -44,6 +64,15 @@ function M.energy_kind(proto)
   if has("fluid_energy_source_prototype") then return "fluid" end
   if has("void_energy_source_prototype") then return "void" end
   return nil
+end
+
+-- Whether what the drill mines comes out as fluid: it drops nothing anywhere, so no drop target is no fault of its.
+function M.gives_fluid(drill)
+  local t = drill.mining_target
+  local products = t and t.valid and t.prototype.mineable_properties.products
+  if not (products and products[1]) then return false end
+  for _, p in ipairs(products) do if p.type ~= "fluid" then return false end end
+  return true
 end
 
 -- The building a drill drops its output into, or nil when it drops on the ground. drop_target isn't
@@ -100,6 +129,86 @@ function M.fluid_tiles()
     end
   end
   return out
+end
+
+-- The recipes (not hidden) that make an item or fluid, and that take it as an ingredient, as recipe
+-- names: a memo of prototypes only, built on first use (a scan of every recipe, once per load), so the same
+-- on every peer. Callers read the force's recipe (enabled and the rest) by the name.
+local push = sorted.push
+local build = staged.new({
+  {list = function() return staged.raw_names("recipe") end,
+    each = function(out, name)
+      local r = prototypes.recipe[name]
+      if r.hidden then return end
+      for _, side in ipairs({{r.products, out.made_by}, {r.ingredients, out.used_in}}) do
+        local seen = {}
+        for _, x in ipairs(side[1]) do
+          if not seen[x.name] then
+            seen[x.name] = true
+            push(side[2], x.name, name)
+          end
+        end
+      end
+    end},
+}, function() return {made_by = {}, used_in = {}} end)
+local index
+-- The index a slice at a time (core/staged.lua): whether it is complete.
+function M.warm(budget)
+  index = index or build(budget)
+  return index ~= nil
+end
+local NONE = {}
+-- (Built in the prototypes' own order, which planning goes by; a name's list is sorted when first asked for.)
+local sorted_lists = {made_by = {}, used_in = {}}
+local function by_name(side, item)
+  local out = sorted_lists[side][item]
+  if not out then
+    if not index then M.warm() end
+    local list = index[side][item]
+    if not list then return NONE end
+    out = {}
+    for i, name in ipairs(list) do out[i] = name end
+    table.sort(out)
+    sorted_lists[side][item] = out
+  end
+  return out
+end
+function M.recipes_making(item) return by_name("made_by", item) end
+function M.recipes_using(item) return by_name("used_in", item) end
+-- The same as recipes_making, in the prototypes' own order.
+function M.recipes_making_raw(item)
+  if not index then M.warm() end
+  return index.made_by[item] or NONE
+end
+
+-- Whether everything a technology asks for first is researched.
+function M.prerequisites_done(tech)
+  for _, pre in pairs(tech.prerequisites) do if not pre.researched then return false end end
+  return true
+end
+
+-- A field that may not exist for this type of prototype (the API raises instead of returning nil).
+function M.field(object, key)
+  local ok, value = pcall(function() return object[key] end)
+  if ok then return value end
+end
+
+-- The technologies (names, sorted) whose research unlocks `recipe`: an index of the prototypes, built once.
+local unlock_index
+function M.unlockers(recipe)
+  if not unlock_index then
+    unlock_index = {}
+    for name, tech in pairs(prototypes.technology) do
+      for _, effect in ipairs(tech.effects or {}) do
+        if effect.type == "unlock-recipe" then
+          unlock_index[effect.recipe] = unlock_index[effect.recipe] or {}
+          table.insert(unlock_index[effect.recipe], name)
+        end
+      end
+    end
+    for _, list in pairs(unlock_index) do table.sort(list) end
+  end
+  return unlock_index[recipe] or {}
 end
 
 return M

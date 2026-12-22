@@ -1,0 +1,436 @@
+//! The conversation on disk and across models: load, save, hand-off, switch and repair.
+use super::*;
+
+impl Agent {
+    pub(super) fn load(&self, saved: Value, config: &AgentConfig) -> Result<(), String> {
+        let (fingerprint, messages, object) = match &saved {
+            Value::Array(a) => (None, a.clone(), None),
+            Value::Object(o) => match o.get("messages").and_then(Value::as_array) {
+                Some(m) => (
+                    o.get("fingerprint")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                    m.clone(),
+                    Some(o),
+                ),
+                None => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        let mut s = self.st.borrow_mut();
+        s.messages = messages;
+        // Files from before the tag: unknown, so every block is checked against the backend in use.
+        s.format = match object.and_then(|o| o.get("format")).and_then(Value::as_str) {
+            Some("claude") => Some(Format::Claude),
+            Some("plain") => Some(Format::Plain),
+            _ => None,
+        };
+        if let Some(o) = object {
+            if let Some(h) = o.get("handoff").and_then(Value::as_array) {
+                s.handoff = h
+                    .iter()
+                    .filter_map(|e| {
+                        Some(HandoffEntry {
+                            kind: e["kind"].as_str()?.into(),
+                            text: e["text"].as_str()?.into(),
+                        })
+                    })
+                    .collect();
+            }
+            if let Some(c) = o.get("cliSessions").and_then(Value::as_object) {
+                s.cli_sessions = c
+                    .iter()
+                    .filter_map(|(k, v)| {
+                        v.as_str()
+                            .filter(|v| !v.is_empty())
+                            .map(|v| (k.clone(), v.to_string()))
+                    })
+                    .collect();
+            }
+        }
+        let spoken_of = |v: &Value| -> Vec<Spoken> {
+            v.as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| {
+                            Some(Spoken {
+                                at: usize::try_from(
+                                    x.get("at").filter(|a| wire::is_integer(a))?.as_f64()? as i64,
+                                )
+                                .ok()?,
+                                text: x.get("text")?.as_str()?.into(),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        match object
+            .and_then(|o| o.get("spoken"))
+            .filter(|v| v.is_array())
+        {
+            Some(sp) => {
+                s.spoken = spoken_of(sp);
+                s.spoken_from = object
+                    .and_then(|o| o.get("spokenFrom"))
+                    .filter(|v| wire::is_integer(v))
+                    .and_then(Value::as_f64)
+                    .map(|f| f as usize)
+                    .unwrap_or(0);
+                if let Some(d) = object.and_then(|o| o.get("done")).filter(|v| v.is_array()) {
+                    s.done = spoken_of(d);
+                }
+            }
+            None => s.spoken_from = s.messages.len(),
+        }
+        s.rewound = Rewound::load_from(object, s.messages.len());
+        s.compaction = object
+            .and_then(|o| o.get("compaction"))
+            .map(|c| Compaction::from_value(c, &s.messages))
+            .unwrap_or_default();
+        let stale = fingerprint.as_deref()
+            != Some(prompt_fingerprint(config.humor, &self.catalog, &s.world).as_str());
+        let has = !s.messages.is_empty();
+        drop(s);
+        if stale && has {
+            self.forget_thinking();
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    /// After an update changed the system prompt or tools, the saved thinking can no longer be replayed. Remove it once,
+    /// keeping every message and its text and tool calls. A message that is only thinking keeps its blocks.
+    pub(super) fn forget_thinking(&self) {
+        for message in self.st.borrow_mut().messages.iter_mut() {
+            if message["role"] != "assistant" {
+                continue;
+            }
+            let Some(content) = message["content"].as_array() else {
+                continue;
+            };
+            let kept: Vec<Value> = content
+                .iter()
+                .filter(|b| b["type"] != "thinking" && b["type"] != "redacted_thinking")
+                .cloned()
+                .collect();
+            if !kept.is_empty() {
+                message["content"] = Value::Array(kept);
+            }
+        }
+    }
+
+    /// Start a new conversation (the owner cleared the chat). Only call between turns.
+    pub fn reset(&self) -> Result<(), String> {
+        {
+            let mut s = self.st.borrow_mut();
+            s.messages.clear();
+            s.handoff.clear();
+            s.spoken.clear();
+            s.done.clear();
+            s.spoken_from = 0;
+            s.compaction = Compaction::default();
+            s.rewound.clear();
+            s.hand_over = false;
+            s.one_time = None;
+            s.automate = None;
+            s.open_request = None;
+            s.jobs = JobMemory::default();
+            s.fresh_goals.clear();
+            s.owner_cancels = false;
+            s.owner_takes_all = false;
+            // The CLIs' own sessions, with their private homes, go with the conversation.
+            match &s.cli {
+                Some(cli) => cli.forget(&self.key),
+                None if !s.cli_sessions.is_empty() => {
+                    if let Ok(root) = crate::cli::driver::cli_root() {
+                        crate::cli::driver::forget_conversation(&self.key, &root);
+                    }
+                }
+                None => {}
+            }
+            s.cli_sessions.clear();
+            s.format = Some(format_of(s.config.provider.as_deref()));
+        }
+        self.save()
+    }
+
+    /// The owner pressed stop: nothing is left open.
+    pub fn stopped(&self) {
+        let mut s = self.st.borrow_mut();
+        s.open_request = None;
+        s.automate = None;
+        s.jobs = JobMemory::default();
+    }
+
+    /// Continues the conversation on another backend (only between turns): the history as it is when the new backend
+    /// takes its blocks and tool pairs, else a summary of it and a fresh history. The world notes are fitted to the new
+    /// backend's context. One conversation per session, whichever model speaks.
+    pub fn switch_backend(
+        &self,
+        api: Rc<dyn MessagesApi>,
+        config: AgentConfig,
+        cli: Option<Rc<dyn CliHandle>>,
+    ) -> Result<SwitchOutcome, String> {
+        // A call left unanswered gets its result first (appended, as on load; valid for either backend).
+        self.repair()?;
+        let before = self.snapshot();
+        let result = (|| -> Result<SwitchOutcome, String> {
+            // Everything is prepared in memory first; the conversation is written once, at the end.
+            let to = format_of(config.provider.as_deref());
+            let mut outcome = SwitchOutcome::Reused;
+            let old = self.st.borrow().messages.clone();
+            let format = self.st.borrow().format;
+            if !old.is_empty() && !accepts(to, format, &old) {
+                self.hand_off(to);
+                outcome = SwitchOutcome::Summarized;
+            }
+            if self.st.borrow().messages.is_empty() {
+                self.st.borrow_mut().format = Some(to);
+            }
+            {
+                let mut s = self.st.borrow_mut();
+                // A model with at least twice the context doesn't keep the smaller one's cut (the summary and the live
+                // part stay; the batches decide again for its own room).
+                if let (Some(was), Some(now)) = (context_of(&s.config), context_of(&config))
+                    && now >= was * 2
+                {
+                    s.compaction.cut = 0;
+                }
+                s.api = api;
+                s.config = config;
+                s.cli = cli;
+            }
+            let facts = self.facts();
+            let notes = self.fit_notes(facts.as_ref());
+            if notes != self.st.borrow().world {
+                self.st.borrow_mut().world = notes;
+                if !self.st.borrow().messages.is_empty() {
+                    self.forget_thinking();
+                }
+            }
+            if outcome == SwitchOutcome::Summarized {
+                self.write_hand_off(&old)?;
+            } else {
+                self.save()?;
+            }
+            Ok(outcome)
+        })();
+        if result.is_err() {
+            // The history couldn't be written: everything stays as it was, on the old backend.
+            let _ = self.restore(before, false);
+        }
+        result
+    }
+
+    /// Everything a switch changes, to undo it.
+    pub fn snapshot(&self) -> AgentSnapshot {
+        let s = self.st.borrow();
+        AgentSnapshot {
+            api: s.api.clone(),
+            config: s.config.clone(),
+            cli: s.cli.clone(),
+            cli_sessions: s.cli_sessions.clone(),
+            format: s.format,
+            world: s.world.clone(),
+            handoff: s.handoff.clone(),
+            spoken: s.spoken.clone(),
+            done: s.done.clone(),
+            spoken_from: s.spoken_from,
+            compaction: s.compaction,
+            rewound: s.rewound.clone(),
+            messages: s.messages.clone(),
+        }
+    }
+
+    /// Undoes a switch (the runner, when saving the new active profile failed): the old backend and history, written
+    /// back when `write` (the history file had already been switched).
+    pub fn restore(&self, state: AgentSnapshot, write: bool) -> Result<(), String> {
+        {
+            let mut s = self.st.borrow_mut();
+            s.api = state.api;
+            s.config = state.config;
+            s.cli = state.cli;
+            s.cli_sessions = state.cli_sessions;
+            s.format = state.format;
+            s.world = state.world;
+            s.handoff = state.handoff;
+            s.spoken = state.spoken;
+            s.done = state.done;
+            s.spoken_from = state.spoken_from;
+            s.compaction = state.compaction;
+            s.rewound = state.rewound;
+            s.messages = state.messages;
+        }
+        if write {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    /// Replaces the history with handoff lines for a backend that can't take it (in memory: write_hand_off saves it).
+    pub(super) fn hand_off(&self, to: Format) {
+        let (messages, spoken, done) = self.seen();
+        let mut s = self.st.borrow_mut();
+        let mut all = s.handoff.clone();
+        all.extend(handoff_entries(
+            &messages,
+            Some(&spoken),
+            Some(s.spoken_from),
+            &done,
+        ));
+        s.handoff = all[all.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
+        s.messages.clear();
+        s.spoken.clear();
+        s.done.clear();
+        s.spoken_from = 0;
+        s.compaction = Compaction::default();
+        s.rewound.clear();
+        s.format = Some(to);
+    }
+
+    /// Writes a handoff: the old history next to the conversation (the last one handed over), then the conversation, once.
+    pub(super) fn write_hand_off(&self, old: &[Value]) -> Result<(), String> {
+        let name = self.file.display().to_string();
+        let prev = format!("{}.prev.json", name.strip_suffix(".json").unwrap_or(&name));
+        crate::fsx::write_atomic(
+            std::path::Path::new(&prev),
+            wire::stringify(&Value::Array(old.to_vec())).as_bytes(),
+            crate::fsx::Mode::Private,
+        )?;
+        self.save()
+    }
+
+    /// The summary of what came before the last handoff, fitted to the backend in use ("" when there's none).
+    pub fn handoff_summary(&self) -> String {
+        let handoff = self.st.borrow().handoff.clone();
+        if handoff.is_empty() {
+            return String::new();
+        }
+        let chars = match self.local() {
+            Some(local) => MIN_HANDOFF_CHARS.max(
+                LOCAL_HANDOFF_CHARS.min(self.local_room_with(&local, &self.world_text()) / 4 * 3),
+            ),
+            None => HANDOFF_CHARS,
+        };
+        handoff_text(&handoff, chars)
+    }
+
+    /// The history as sent: the handoff summary first, when there is one.
+    pub(super) fn with_handoff(&self, messages: Vec<Value>) -> Vec<Value> {
+        Self::with_summary(messages, self.handoff_summary())
+    }
+
+    /// `messages` with `summary` (when there is one) as the first block of the first user message.
+    pub(super) fn with_summary(messages: Vec<Value>, summary: String) -> Vec<Value> {
+        if summary.is_empty() {
+            return messages;
+        }
+        let block = json!({"type": "text", "text": summary});
+        match messages.first() {
+            Some(first) if is_user(first) => {
+                let mut content = vec![block];
+                content.extend(blocks_of(first));
+                let mut out = vec![json!({"role": "user", "content": content})];
+                out.extend(messages[1..].iter().cloned());
+                out
+            }
+            _ => {
+                let mut out = vec![json!({"role": "user", "content": [block]})];
+                out.extend(messages);
+                out
+            }
+        }
+    }
+
+    pub(super) fn append(&self, message: Value) -> Result<(), String> {
+        {
+            let mut s = self.st.borrow_mut();
+            let assistant = message["role"] == "assistant";
+            s.messages.push(message);
+            if assistant {
+                s.format = Some(format_of(s.config.provider.as_deref()));
+            }
+        }
+        self.save()
+    }
+
+    pub(super) fn save(&self) -> Result<(), String> {
+        let s = self.st.borrow();
+        let mut saved = Map::new();
+        if let Some(f) = s.format {
+            saved.insert("format".into(), json!(f.as_str()));
+        }
+        saved.insert(
+            "fingerprint".into(),
+            json!(prompt_fingerprint(
+                s.config.humor,
+                &self.offered_for(&s),
+                &s.world
+            )),
+        );
+        saved.insert("messages".into(), Value::Array(s.messages.clone()));
+        if !s.handoff.is_empty() {
+            saved.insert(
+                "handoff".into(),
+                Value::Array(s.handoff.iter().map(HandoffEntry::to_value).collect()),
+            );
+        }
+        saved.insert(
+            "spoken".into(),
+            Value::Array(s.spoken.iter().map(Spoken::to_value).collect()),
+        );
+        if !s.done.is_empty() {
+            saved.insert(
+                "done".into(),
+                Value::Array(s.done.iter().map(Spoken::to_value).collect()),
+            );
+        }
+        if s.spoken_from != 0 {
+            saved.insert("spokenFrom".into(), json!(s.spoken_from));
+        }
+        if let Some(c) = s.compaction.to_value() {
+            saved.insert("compaction".into(), c);
+        }
+        s.rewound.save_into(&mut saved);
+        if !s.cli_sessions.is_empty() {
+            saved.insert(
+                "cliSessions".into(),
+                Value::Object(
+                    s.cli_sessions
+                        .iter()
+                        .map(|(k, v)| (k.clone(), json!(v)))
+                        .collect(),
+                ),
+            );
+        }
+        let text = wire::stringify(&Value::Object(saved));
+        drop(s);
+        crate::fsx::write_atomic(&self.file, text.as_bytes(), crate::fsx::Mode::Private)
+    }
+
+    /// A turn cut short (stop, crash) can leave tool calls without results, which the API rejects. Answer them by
+    /// appending, never by editing earlier messages.
+    pub fn repair(&self) -> Result<bool, String> {
+        let pending: Vec<Value> = {
+            let s = self.st.borrow();
+            let Some(last) = s.messages.last().filter(|m| m["role"] == "assistant") else {
+                return Ok(false);
+            };
+            let Some(content) = last["content"].as_array() else {
+                return Ok(false);
+            };
+            content
+                .iter()
+                .filter(|b| b["type"] == "tool_use")
+                .map(|b| b["id"].clone())
+                .collect()
+        };
+        if pending.is_empty() {
+            return Ok(false);
+        }
+        let results: Vec<Value> = pending.iter().map(|id| json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": "Interrupted."})).collect();
+        self.append(json!({"role": "user", "content": results}))?;
+        Ok(true)
+    }
+}

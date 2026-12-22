@@ -4,7 +4,7 @@ local smelter = require("scripts.core.smelter")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local hostility = require("scripts.core.enemies")
-local engineer = require("scripts.crew.engineer")
+require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
 local crafts = require("scripts.job.crafts")
@@ -16,7 +16,7 @@ local site = require("scripts.production.site")
 local marks = require("scripts.crew.marks")
 local base_supply = require("scripts.production.base_supply")
 local defense = require("scripts.combat.defense")
-local vehicle = require("scripts.combat.vehicle")
+require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
@@ -51,7 +51,7 @@ local function machine_details(entity)
   end
   local fuel = entity.get_fuel_inventory()
   if fuel then d.fuel = util.contents(fuel) end
-  if entity.type == "mining-drill" then
+  if entity.type == "mining-drill" and not util.gives_fluid(entity) then
     local target = util.drill_target(entity)
     d.feeds = target and (target.name .. " at " .. serpent.line(util.pos(target.position))) or "nothing (drops on the ground)"
     d.outlet = jobs.drill_outlet_state(entity, target)
@@ -211,7 +211,7 @@ tools.observe = function(rec, args)
       start_kit = start_kit_note(rec),
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
       job = jobs.describe(rec),
-      crafting_queue = e.crafting_queue_size > 0 and e.crafting_queue_size or nil,
+      crafting_queue = crafts.busy(rec) and crafts.size(rec) or nil,
       automatic_crafting = crafts.held(rec) and "stopped (a new request or the autopilot turned on resumes it)" or nil,
       build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},
     radius = radius,
@@ -227,8 +227,10 @@ tools.observe = function(rec, args)
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
   local resources, nature, machines, structures, enemies, neutral, ghosts = {}, {}, {}, {}, {}, {}, {}
+  local marked = 0
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius}) do
     local t = entity.type
+    if t ~= "resource" and t ~= "character" and entity.to_be_deconstructed() then marked = marked + 1 end
     if t == "resource" then
       local r = resources[entity.name] or {name = entity.name, tiles = 0, amount = 0}
       r.tiles, r.amount = r.tiles + 1, r.amount + entity.amount
@@ -303,6 +305,7 @@ tools.observe = function(rec, args)
   end
   result.resources, result.nature, result.structures = list(resources), list(nature), list(structures)
   result.ghosts = ghost_summary(rec, ghosts)
+  result.marked_for_deconstruction = marked > 0 and marked or nil
   if #neutral > 0 then
     table.sort(neutral, function(a, b) return a.d < b.d end)
     local out = {}
@@ -534,6 +537,6 @@ tools.inventory = function(rec)
   local on = base_supply.on()
   local surplus = on and base_supply.surplus(rec, 8) or nil
   return {inventory = util.contents(main), free_slots = main.count_empty_stacks(), total_slots = #main,
-    weapons = weapons(e), crafting_queue = e.crafting_queue_size,
+    weapons = weapons(e), crafting_queue = crafts.size(rec),
     base_surplus = (on and surplus == nil) and "still being looked through: ask again in a moment" or (surplus and #surplus > 0 and surplus or nil)}
 end

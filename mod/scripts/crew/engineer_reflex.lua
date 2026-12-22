@@ -1,6 +1,8 @@
 -- Its own defence: aiming at the nearest biter, a vehicle's gun reach (hooks set by defense/kit/capsule are read through the facade).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
+local containers = require("scripts.core.containers")
+local gunproto = require("scripts.core.gun_proto")
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
 function M.init(facade) F = facade end
@@ -9,14 +11,14 @@ function M.init(facade) F = facade end
 -- Nests and worms are left alone (shooting them with a pistol only starts a fight it can't win).
 -- The farthest reach of a vehicle's guns that have ammo (0 when none): its indexed guns against the ammo slot of the same index.
 function M.vehicle_range(v)
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
-  local guns = v.prototype.indexed_guns
+  local inv = containers.ammo_of(v)
+  local guns = gunproto.guns(v.prototype)
   if not (inv and guns) then return 0, nil end
   local best, ammo_name = 0, nil
   for i = 1, #inv do
     local gun, slot = guns[i], inv[i]
     if gun and slot.valid_for_read then
-      local range = gun.attack_parameters.range or 0
+      local range = gunproto.attack(gun).range or 0
       if range > best then best, ammo_name = range, slot.name end
     end
   end
@@ -59,7 +61,7 @@ function M.defend(rec)
   local ammo = index and e.get_inventory(defines.inventory.character_ammo)[index]
   local target
   if gun and gun.valid_for_read and ammo and ammo.valid_for_read then
-    local range = gun.prototype.attack_parameters.range
+    local range = gunproto.attack(gun.prototype).range
     local best_d
     -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
     -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)

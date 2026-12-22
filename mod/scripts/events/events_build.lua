@@ -1,6 +1,7 @@
 -- Build, mine, rotate and destroy events that goals and fluid lines watch (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
 local compat = require("scripts.compat.loader")
 local goals = require("scripts.production.goals")
+local util = require("scripts.core.util")
 local outpost = require("scripts.production.outpost")
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
@@ -12,6 +13,7 @@ local outpost = require("scripts.production.outpost")
 -- An agricultural tower's planting area is something a fluid line's final check keeps clear of: the revision it reads moves
 -- when one is built, by a player, a robot, a script or a revive.
 local function tower_built(event)
+  util.stir()
   local entity = event.entity
   if entity and entity.valid and entity.type == "agricultural-tower" then goals.bump(entity.surface.name) end
   goals.outlet_event(entity)
@@ -21,10 +23,11 @@ script.on_event(defines.events.on_built_entity, function(event)
   tower_built(event)
 end)
 script.on_event({defines.events.on_robot_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
-script.on_event(defines.events.script_raised_destroy, function(event) goals.outlet_event(event.entity) end)
+script.on_event(defines.events.script_raised_destroy, function(event) util.stir() goals.outlet_event(event.entity) end)
 -- A pump or an underground end turned toward a tank changes what is connected to it.
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
+  util.stir()
   compat.removed(event.entity.unit_number)
   goals.part_removed(event.entity)
   goals.outlet_event(event.entity)

@@ -2,10 +2,26 @@
 Version: 0.2.80
 Date: 19. 12. 2026
   Changes:
+    - Its little factory for belts, inserters and the like no longer stalls when it runs short of a few parts.
+    - It no longer stands still for minutes while making something from plates or ore.
+    - Goals: short of iron or copper plates, it first builds drills and furnaces for them (it says so in chat) instead of smelting by hand.
+    - Coal for those furnaces comes from a ring of four drills that keeps itself going, so refueling no longer takes all its time.
+    - Blueprints and ghosts: your construction robots (or its own) build what they can reach and have the items for; it builds the rest by hand. ghosts: true leaves everything to them, by_hand: true nothing.
+    - It can place a single building as a ghost for robots to build.
+    - Vehicles and gear: stopping halts a spidertron, a car you mine isn't rebuilt, grid equipment of mixed quality isn't duplicated, and repair packs are used at their real rate.
+    - Fights and big bases cost less game time.
+    - Finding things (the nearest coal, or an ore that isn't there) no longer makes the game stutter.
+    - Planning ore lines, machine columns and belt lines no longer makes the game stutter.
+    - Placing furnaces and labs on frozen planets no longer freezes the game, and looking for a spot for a row of machines is smoother.
+    - The first keep-busy choice after loading a save no longer freezes the game; loading takes about a second longer with many mods instead.
+    - Fix: stop now also works while the engineer waits to respawn, so it does not carry on with that work afterwards.
+    - Fix: a long stutter while artillery picked and fired at targets.
     - Travel: the engineer rides a rocket up and lands by pod. Only worn armor and unloaded guns go with it.
+    - Its personal construction robots: before a long walk, a ride or a rocket trip it waits (up to 15 seconds) for them to come back, instead of leaving them behind.
     - It can send its own ship to another planet and put the schedule back.
     - It keeps a separate home and building plans on each planet.
     - /ai color red or /ai color 0 128 255 changes your engineer's color. It keeps it after respawning.
+    - It can mark buildings, trees or rocks for deconstruction (or cancel the marks) for your construction robots, and take down by hand what is marked when no robots can.
     - Blueprints: builds from its pack, chests, the shared library or the asker's library, including books.
     - Guests can stop it, send it on trips and change its memory. The owner is told.
     - Guests can also direct a pickup with /ai supply.
@@ -17,6 +33,11 @@ Date: 19. 12. 2026
     - It uses the asker's pings and checks what's there to tell the gear from the target.
     - Ask it to craft something and it can fetch missing materials and set them aside for the job.
     - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
+    - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
+    - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
+    - A goal of yours stopped by repeated failures is tried again after a few minutes.
+    - It never launches a rocket that doesn't fly to ships (Lignumis's wooden rocket), and leaves chests that automation may not touch alone (that rocket's hold).
+    - Lignumis: ask it to travel to Nauvis and it takes a wooden rocket of its own, one way, with what it carries (what doesn't fit the hold stays in your chests).
     - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
     - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.
@@ -46,10 +67,22 @@ Date: 19. 12. 2026
     - Claude Code, Codex and OpenCode: silence logged after 1 minute, stopped after 4 (6 on a local server).
     - Fixed: keep-busy could freeze the game when recipes looped in large mod packs.
     - Fixed: it sets furnace recipes to match the input in mods like Krastorio 2.
+    - Fixed: filling a rocket silo with more than its slots hold put the rest in the silo's trash; now it keeps it.
     - Fixed: it no longer asks for electricity for labs that run on heat or fuel.
     - Fixed: it could keep crafting ammo that its turrets weren't using.
     - Fixed: Codex gets the game's tools directly instead of its own JavaScript tool.
     - Fixed: the app tells you once if the mod isn't loaded, whatever language Factorio uses.
+    - Fixed: it no longer waits for ever when a command had nothing to start (arm with the gear on it, artillery mode, leaving a vehicle).
+    - Fixed: a long autosave or a slow model's long answer no longer cuts its turn, and a silent model server no longer hangs it.
+    - Fixed: cheats work only while the request being answered is the owner's.
+    - Goals: a second goal for the same thing builds its own machines instead of counting the first one's.
+    - No more holding back for pollution on maps with enemy bases off.
+    - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
+    - An order is no longer put off again and again by refueling.
+    - What it gathered to build something is kept for it: feeding machines and its own small crafts take only what is spare.
+    - Keep-busy no longer hand-feeds its own science machines once enough packs are in stock.
+    - It asks you only once for something from another planet.
+    - Fulgora: it no longer stands waiting for you over a large research while there are small ones it can feed by hand.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

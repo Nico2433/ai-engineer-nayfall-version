@@ -45,14 +45,18 @@ pub(super) async fn check_no_second_kit(w: &World<'_>) -> R<String> {
     Ok("no second kit after a respawn".into())
 }
 
-// The compat packs loaded (mod/scripts/compat/loader.lua): Obsidiax's only with Obsidiax, none elsewhere (Lignumis is an optional
-// dependency without a pack).
+// The compat packs loaded (mod/scripts/compat/loader.lua): Obsidiax's only with Obsidiax, Lignumis's only with Lignumis, none
+// elsewhere.
 pub(super) async fn check_compat(name: &str, w: &World<'_>) -> R<String> {
     let loaded = w.lua(r##"__ai-engineer-nayfall__ local C = mod('compat.loader') rcon.print(table.concat(C.loaded(), ","))"##).await?;
     check_eq!(
         "planets/compat",
         loaded.as_str(),
-        if name == "obsidiax" { "obsidiax" } else { "" },
+        if ["obsidiax", "lignumis"].contains(&name) {
+            name
+        } else {
+            ""
+        },
         "{name}: compat packs loaded"
     );
     Ok(format!(
@@ -190,6 +194,12 @@ pub(super) async fn check_brief_stable(w: &World<'_>, brief: &str) -> R<String> 
 const MILESTONE_FIXTURES: &str = r##"
 local function t(tech, extra) local x = {tech = tech, type = "craft-item", target = "thing", ok = true} for k, v in pairs(extra or {}) do x[k] = v end return x end
 local function l(tech, packs, extra) local x = {tech = tech, packs = packs, units = 10, time = 5} for k, v in pairs(extra or {}) do x[k] = v end return x end
+local function none() return false end
+local function N(cache, key, rev, tick, read)
+  local i, took = MS.next(cache, key, rev, tick, {}, {}, none)
+  if cache.job then cache.job.result = read() i, took = MS.next(cache, key, rev, tick, {}, {}, none) end
+  return i, took
+end
 local out = {}
 local function check(name, got, want) if got ~= want then out[#out + 1] = name .. ": got " .. tostring(got) .. ", want " .. tostring(want) end end
 local snap = {tick = 0, triggers = {t("b-tech"), t("a-tech", {type = "mine-entity", target = "rock"})}, labs = {l("lab-tech", {"red"})}}
@@ -231,6 +241,11 @@ check("recycle before import", C(rs).text, "recycle unit for chip -> z")
 rs.labs = {l("lab", {"red"})}
 check("local lab before recycle", C(rs).key, "automate:red")
 check("recycle step", MS.recycle_step(step), "build a recycler (6 unit) powered by rod and acc on pole and recycle unit for chip")
+local hand = {labs = {l("big", {"red"}, {recycle = step, units = 25, tier = 2}), l("small", {"red"}, {recycle = step})}}
+check("recycling research fed by hand before the one asked for", C(hand).tech, "small")
+hand.current = "recycle:big"
+check("and the asked-for one isn't held on to", C(hand).tech, "small")
+check("asked for once nothing is left to feed by hand", C({labs = {hand.labs[1]}}).tech, "big")
 check("recycle blocker", MS.recycle_step({from = "unit", item = "chip", blocker = "no power"}), "unblock a recycler (recycle unit for chip): no power")
 local imp = {current = "import:a-tech", triggers = {t("a-tech", {ok = false, needs = {"coal"}})}}
 check("import kept while nothing local", C(imp).key, "import:a-tech")
@@ -249,7 +264,7 @@ check("skip chooses from the cached list", after.key, "trigger:b") check("skip d
 MS.skip(sc, "trigger:b", "no", true)
 check("second skip, cached", N(sc, "k", "1|", 20, sread).key, "trigger:c") check("still one read", sr, 1)
 check("skip cleared on new goals", N(sc, "k", "1|g", 30, sread).key, "trigger:c")
-check("sticky skip kept while research is the same", N(sc, "k", "1|g2", 40, function() return {triggers = {t("b")}} end).kind, "idle")
+check("sticky skip kept while research is the same", N(sc, "k", "1/1|g2", 40, function() return {triggers = {t("b")}} end).kind, "idle")
 check("sticky skip cleared once research changed", N(sc, "k", "2|g2", 50, function() return {triggers = {t("b")}} end).key, "trigger:b")
 check("same reason not told again", MS.skip(sc, "trigger:a", "can't"), false)
 check("new reason told", MS.skip(sc, "trigger:a", "other"), true)
@@ -263,6 +278,17 @@ local wc, wr = {}, 0
 local function wread() wr = wr + 1 return {triggers = {t("a", {ready_at = 300})}} end
 N(wc, "k", "1", 0, wread) N(wc, "k", "1", 100, wread) N(wc, "k", "1", 300, wread)
 check("grown reads again", wr, 2)
+local pc = {}
+local function P(rev, done) return MS.next(pc, "k", rev, 0, {}, {}, done or none) end
+check("no facts yet: nothing to say", P("1|"), nil)
+check("no facts yet: a job asked for", pc.job.key, "k")
+pc.job.result = {triggers = {t("a"), t("b")}}
+check("facts taken up", P("1|").key, "trigger:a")
+check("research: what still holds meanwhile", P("2|", function(tech) return tech == "a" end).key, "trigger:b")
+check("research: a job asked for", pc.job.rev, "2")
+check("research: nothing holds, not idle", P("2|x", function() return true end), nil)
+pc.job.result = {triggers = {}}
+check("new facts: idle", P("2|x").kind, "idle")
 local fake = {name = "fixture-surface", index = 9999}
 local rr = MS.record(99, fake)
 local q = {items = {"coal"}, fluids = {"water"}, count = 14, planets = {"nauvis"}, what = "stone-brick"}
@@ -308,7 +334,7 @@ fn first_intent(name: &str) -> Option<&'static str> {
 
 pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
     let case = "planets/milestones";
-    let modl = r##"__ai-engineer-nayfall__ local MS = mod('milestones') local C, N = MS.choose, MS.next "##;
+    let modl = r##"__ai-engineer-nayfall__ local MS = mod('milestones') local C = MS.choose "##;
     let fixtures = w
         .lua(&format!("{modl}{}", MILESTONE_FIXTURES.replace('\n', " ")))
         .await?;
@@ -373,7 +399,10 @@ pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
         )?;
         doing = out["doing"].as_str().unwrap_or("").to_string();
         job = out["job"].as_str().unwrap_or("").to_string();
-        if !out["route"].as_str().unwrap_or("").is_empty() && (!doing.is_empty() || !job.is_empty())
+        // (A new place's facts are made a step a tick first: keep-busy says it's looking over it.)
+        if !out["route"].as_str().unwrap_or("").is_empty()
+            && (!doing.is_empty() || !job.is_empty())
+            && !doing.contains("looking over")
         {
             check_eq!(case, out["route"], json!("general"), "{name}'s route");
             break;
@@ -744,8 +773,8 @@ pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
         );
         seen.push(text.to_string());
     }
-    // (What it can't do by hand, a lab technology past salvage.HAND_UNITS, is asked of the owner.)
-    w.lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] rec.entity.force.technologies.automation.researched = true rec.auto = nil storage.milestones = nil rcon.print(1)"##)
+    // (What it can't do by hand, a lab technology past salvage.HAND_UNITS, is asked of the owner: once what it can is done.)
+    w.lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] rec.entity.force.technologies.automation.researched = true for _, t in pairs(rec.entity.force.technologies) do if not t.prototype.research_trigger and t.research_unit_count <= 10 then t.researched = true end end rec.auto = nil storage.milestones = nil rcon.print(1)"##)
         .await?;
     w.game.test_keep_busy(true).await?;
     let mut doing = String::new();
@@ -766,6 +795,149 @@ pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
         "keep-busy asks for the recycler"
     );
     Ok(format!("recycle steps: {}; {doing}", seen.join("; ")))
+}
+
+// A machine asked to take something while it still holds other work (an unpowered recycler with gears, or one starved of power
+// mid-craft, whose input is empty and which says it isn't crafting) is no failed step; the engineer's own furnace gives back ore
+// it can't work on; a goal of the owner's blocked by failing jobs is taken up again.
+pub(super) async fn check_busy_machines(w: &World<'_>) -> R<String> {
+    let case = "planets/busy-machines";
+    let pre = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
+    let made = w
+        .lua(&format!(
+            r##"{pre}local function put(name) local p = s.find_non_colliding_position(name, e.position, 8, 0.5, true) local x = s.create_entity{{name = name, position = p, force = e.force}} rec.built = rec.built or {{}} rec.built[x.unit_number] = x return x end
+e.force.technologies.recycling.researched = true local r, f = put("recycler"), put("stone-furnace") local pole = s.create_entity{{name = "medium-electric-pole", position = s.find_non_colliding_position("medium-electric-pole", r.position, 4, 0.5, true), force = e.force}} storage.t_r, storage.t_f = r, f e.insert{{name = "processing-unit", count = 4}} e.insert{{name = "iron-ore", count = 10}}
+local held = r.insert{{name = "iron-gear-wheel", count = 3}} rcon.print(helpers.table_to_json({{r = r.position, f = f.position, energy = r.energy, held = held}}))"##
+        ))
+        .await?;
+    let made = parse(&made)?;
+    check!(
+        case,
+        made["energy"] == json!(0) && made["held"] == json!(3),
+        "the recycler holds the gears without power ({made})"
+    );
+    // The insert's job to its end: its kind (job_done or job_failed) and what it said.
+    let feed = async |item: &str, at: &Value| -> R<(String, Value)> {
+        let seen = w.game.poll(0).await?["seq"].as_i64().unwrap_or(0);
+        tool(
+            w,
+            "insert",
+            json!({"item": item, "count": 2, "x": at["x"], "y": at["y"]}),
+        )
+        .await?;
+        for _ in 0..120 {
+            let poll = w.game.poll(seen).await?;
+            if let Some(x) = list(&poll["items"])
+                .iter()
+                .find(|x| x["kind"] == "job_failed" || x["kind"] == "job_done")
+            {
+                return Ok((
+                    x["kind"].as_str().unwrap_or("").to_string(),
+                    x["data"].clone(),
+                ));
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        Err("the insert job didn't end".into())
+    };
+    let got = feed("processing-unit", &made["r"]).await?;
+    check!(
+        case,
+        got.0 == "job_done" && got.1.to_string().contains("still holds iron-gear-wheel"),
+        "an unpowered recycler holding gears: nothing put in, no failure ({got:?})"
+    );
+    // (A craft started with too little energy to progress: the state a lightning-fed recycler is left in.)
+    w.lua(&format!(r##"{pre}storage.t_r.get_inventory(defines.inventory.crafter_input).clear() storage.t_r.insert{{name = "iron-gear-wheel", count = 1}} storage.t_r.energy = 3000 game.tick_paused = false rcon.print(1)"##)).await?;
+    sleep(Duration::from_millis(1500)).await;
+    let starved = w
+        .lua(&format!(r##"{pre}local r = storage.t_r r.crafting_progress = 0 rcon.print(helpers.table_to_json({{empty = r.get_inventory(defines.inventory.crafter_input).is_empty(), crafting = r.is_crafting(), takes = r.can_insert{{name = "processing-unit"}}}}))"##))
+        .await?;
+    let starved = parse(&starved)?;
+    check!(
+        case,
+        starved == json!({"empty": true, "crafting": false, "takes": false}),
+        "starved mid-craft it looks idle and still takes nothing else ({starved})"
+    );
+    let got = feed("processing-unit", &made["r"]).await?;
+    check!(
+        case,
+        got.0 == "job_done"
+            && got
+                .1
+                .to_string()
+                .contains("still finishing iron-gear-wheel-recycling"),
+        "a recycler starved mid-craft: nothing put in, no failure ({got:?})"
+    );
+    // The wait ends: the same craft five minutes old is said as a failure, gears still in the input come back instead.
+    let age = format!(
+        r##"{pre}rec.machine_waits[storage.t_r.unit_number].at = game.tick - 18000 rcon.print(1)"##
+    );
+    w.lua(&age).await?;
+    let got = feed("processing-unit", &made["r"]).await?;
+    check!(
+        case,
+        got.0 == "job_failed" && got.1.to_string().contains("no progress for 5 minutes"),
+        "a craft that made no progress for five minutes is said ({got:?})"
+    );
+    let had = w.lua(&format!(r##"{pre}storage.t_r.get_inventory(defines.inventory.crafter_input).insert{{name = "iron-gear-wheel", count = 2}} rcon.print(e.get_item_count("iron-gear-wheel"))"##)).await?;
+    feed("processing-unit", &made["r"]).await?;
+    let has = w
+        .lua(&format!(
+            r##"{pre}rcon.print(e.get_item_count("iron-gear-wheel"))"##
+        ))
+        .await?;
+    check!(
+        case,
+        number(&has) - number(&had) == 2.0,
+        "past the wait the gears come back ({had} -> {has})"
+    );
+    // Somebody else's furnace with other ore and no fuel: nothing will happen by itself, so it is said at once.
+    w.lua(&format!(r##"{pre}storage.t_f.get_inventory(defines.inventory.crafter_input).clear() storage.t_f.insert{{name = "copper-ore", count = 3}} rec.built[storage.t_f.unit_number] = nil rcon.print(1)"##)).await?;
+    let got = feed("iron-ore", &made["f"]).await?;
+    check!(
+        case,
+        got.0 == "job_failed" && got.1.to_string().contains("has no fuel"),
+        "a dry furnace is not waited for ({got:?})"
+    );
+    w.lua(&format!(r##"{pre}storage.t_f.get_inventory(defines.inventory.crafter_input).clear() rec.built[storage.t_f.unit_number] = storage.t_f rcon.print(1)"##)).await?;
+    // The engineer's own furnace with no fuel and other ore, then another metal's plates in its output: both come back.
+    for (prep, back) in [
+        (
+            r#"storage.t_f.insert{name = "copper-ore", count = 3}"#,
+            "copper-ore",
+        ),
+        (
+            r#"storage.t_f.get_inventory(defines.inventory.crafter_input).clear() storage.t_f.get_output_inventory().insert{name = "copper-plate", count = 3}"#,
+            "copper-plate",
+        ),
+    ] {
+        let had = w
+            .lua(&format!(
+                r##"{pre}{prep} rcon.print(e.get_item_count("{back}"))"##
+            ))
+            .await?;
+        let got = feed("iron-ore", &made["f"]).await?;
+        let has = w
+            .lua(&format!(r##"{pre}rcon.print(e.get_item_count("{back}"))"##))
+            .await?;
+        check!(
+            case,
+            got.0 == "job_done" && number(&has) - number(&had) == 3.0,
+            "the furnace's {back} comes back and the iron ore goes in ({had} -> {has}; {got:?})"
+        );
+    }
+    // A goal of the owner's that failing jobs blocked long ago.
+    w.lua(&format!(r##"{pre}local G = mod('goals') local r = G.add(rec, "iron-gear-wheel", 0.1, "player") local g = G.get(0, r.id) G.block(rec, g, "EXECUTOR_ERROR", "test") g.finished = game.tick - 36000 storage.goals[0].replan_at = 0 storage.t_goal = g.id rcon.print(1)"##)).await?;
+    sleep(Duration::from_millis(2000)).await;
+    let goal = w
+        .lua(&format!(r##"{pre}local g = mod('goals').get(0, storage.t_goal) rcon.print(g.status .. " " .. tostring(g.retries))"##))
+        .await?;
+    check!(
+        case,
+        goal.ends_with(" 1"),
+        "the blocked goal is tried again ({goal})"
+    );
+    Ok("busy machines: waited for without failing, stuck ore and plates taken back, a blocked goal retried".into())
 }
 
 // Keep-busy builds and runs the recycler (salvage.lua), on a fresh Fulgora server: the technologies hand-recycling reaches are

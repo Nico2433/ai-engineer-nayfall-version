@@ -1,9 +1,11 @@
 -- World profile: what a surface offers and what the force can make from it (the decision walk over recipes and technologies), the
 -- research frontier as data for keep-busy, and the profile itself (static part + dynamic part around home).
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
+local staged = require("scripts.core.staged")
 local imports = require("scripts.knowledge.imports")
 local F = require("scripts.knowledge.world_facts")
 local NATURE_MAX, IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, KIND_MAX, PLANTING_MAX, WALK_DEPTH, NONE, KINDS, VANILLA, get, sorted_keys, cap, plain, names_of, protos, placed, static_facts, resources, fluids_near, nature, fuels, frontier =
@@ -215,70 +217,144 @@ local function makeable_from(rctx, recipe)
   end
   return true
 end
-local function progress_tiers(force, rctx)
-  local usable = {}
+-- What progress_tiers reads of the technologies that never changes (prototypes only, so the same on every
+-- peer, cold or warm): `names` (sorted), and per technology `skip` (hidden, or unlocks a space location),
+-- `trigger`, `prereqs` (sorted names) and `unlocks` ({recipe, item}: each item a recipe it unlocks makes that
+-- is a lab input, a lab or a machine of a kind). Built in slices (`budget` technologies a call; every one when
+-- nil): returns whether it's complete. Module state: a pure memo of prototypes, like protos().
+local TS
+local function tech_static(budget)
+  if TS and TS.done then return true end
+  if not TS then
+    -- (The first call only sets up: with a budget it ends there, so that is a call of its own.)
+    TS = {names = staged.names("technology"), at = 1, tech = {}, kind_of = {}, lab_items = {}, pack_items = {}}
+    for _, m in ipairs(protos().machines) do
+      TS.kind_of[m.item] = m.kind
+      if m.kind == "labs" then TS.lab_items[m.item] = true end
+    end
+    for _, e in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
+      for _, input in ipairs(e.lab_inputs or NONE) do TS.pack_items[input] = true end
+    end
+    if budget then return false end
+  end
+  -- (The budget counts effects: a few technologies unlock thousands of recipes, so one can take several
+  -- calls, `TS.cur` holding where it is.)
+  local used = 0
+  while TS.at <= #TS.names and not (budget and used >= budget) do
+    local name = TS.names[TS.at]
+    local proto = prototypes.technology[name]
+    local cur = TS.cur
+    if not cur then
+      -- (`effects` makes a table each read, thousands long for a few: read once, `travel`'s check with it.)
+      cur = {effects = proto.effects or NONE, i = 1, unlocks = {}, travels = false}
+      TS.cur, used = cur, used + 3
+    end
+    while cur.i <= #cur.effects and not (budget and used >= budget) do
+      local effect = cur.effects[cur.i]
+      cur.i, used = cur.i + 1, used + 1
+      if effect.type == "unlock-space-location" then cur.travels = true end
+      local r = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
+      for _, p in ipairs(r and r.products or NONE) do
+        if p.type == "item" and (TS.kind_of[p.name] or TS.pack_items[p.name] or TS.lab_items[p.name]) then
+          cur.unlocks[#cur.unlocks + 1] = {recipe = r, item = p.name}
+        end
+      end
+    end
+    if cur.i <= #cur.effects then break end
+    TS.tech[name] = {skip = (proto.hidden or cur.travels) and true or false, trigger = proto.research_trigger ~= nil,
+      prereqs = sorted_keys(proto.prerequisites), unlocks = cur.unlocks}
+    TS.cur, TS.at = nil, TS.at + 1
+  end
+  TS.done = TS.at > #TS.names
+  return TS.done
+end
+
+-- What the force's state says of the technologies, read once each per call (the static part is TS's).
+local function tech_state(force)
+  local techs = force.technologies
+  local opened, finished, costs = {}, {}, {}
+  local state = {}
+  function state.researched(name)
+    local v = finished[name]
+    if v == nil then v = techs[name].researched; finished[name] = v end
+    return v
+  end
+  function state.open(name)
+    local v = opened[name]
+    if v == nil then
+      v = not TS.tech[name].skip and techs[name].enabled and not state.researched(name)
+      opened[name] = v
+    end
+    return v
+  end
+  function state.cost(name)
+    local v = costs[name]
+    if v == nil then
+      local t = techs[name]
+      v = TS.tech[name].trigger and 0 or t.research_unit_count * t.research_unit_energy / 60 * #t.research_unit_ingredients
+      costs[name] = v
+    end
+    return v
+  end
+  return state
+end
+
+-- First half of progress_tiers, over the technologies `from` to `to` of TS.names: the tier-2 ones into `top`
+-- (name -> true) and which of them are `usable`. Returns whether that was the last (the second half likewise).
+local function tiers_top(force, rctx, top, usable, from, to)
   local memo = {}
   local made = machines(rctx, memo)
-  local kind_of, lab_items, pack_items = {}, {}, {}
-  for _, m in ipairs(protos().machines) do
-    kind_of[m.item] = m.kind
-    if m.kind == "labs" then lab_items[m.item] = true end
-  end
-  for _, e in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
-    for _, input in ipairs(e.lab_inputs or NONE) do pack_items[input] = true end
-  end
-  local techs = force.technologies
-  local names = sorted_keys(techs)
-  local function open(t) return t.enabled and not t.researched and not t.prototype.hidden and not travel(t.prototype) end
-  local function cost(t)
-    if t.prototype.research_trigger then return 0 end
-    return t.research_unit_count * t.research_unit_energy / 60 * #t.research_unit_ingredients
-  end
-  local tier, to_goal, top = {}, {}, {}
-  for _, name in ipairs(names) do
-    local t = techs[name]
-    if open(t) then
-      for _, effect in ipairs(t.prototype.effects or NONE) do
-        local r = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
-        for _, p in ipairs(r and r.products or NONE) do
-          if p.type == "item" and not top[name] then
-            local k = kind_of[p.name]
-            if ((pack_items[p.name] or lab_items[p.name]) and not reach.makeable(rctx, p.name)) or (k and #made[k] == 0) then
-              top[name] = true
-              usable[name] = usable[name] or makeable_from(rctx, r) or nil
-            end
+  tech_static()
+  local kind_of, lab_items, pack_items = TS.kind_of, TS.lab_items, TS.pack_items
+  local state = tech_state(force)
+  for i = from, math.min(to, #TS.names) do
+    local name = TS.names[i]
+    local st = TS.tech[name]
+    if (#st.unlocks > 0 or st.trigger) and state.open(name) then
+      for _, u in ipairs(st.unlocks) do
+        if not top[name] then
+          local k = kind_of[u.item]
+          if ((pack_items[u.item] or lab_items[u.item]) and not reach.makeable(rctx, u.item)) or (k and #made[k] == 0) then
+            -- (In this order: a step out of cold searches runs its slice again, which skips what is in `top`.)
+            usable[name] = usable[name] or makeable_from(rctx, u.recipe) or nil
+            top[name] = true
           end
         end
       end
       -- (A trigger technology waiting on this one alone.)
-      if t.prototype.research_trigger then
+      if st.trigger then
         local missing
-        for pre_name, pre in pairs(t.prerequisites) do
-          if not pre.researched then missing = missing == nil and pre_name or false end
+        for _, pre_name in ipairs(st.prereqs) do
+          if not state.researched(pre_name) then missing = missing == nil and pre_name or false end
         end
         if missing then top[missing] = true end
       end
     end
   end
-  for _, name in ipairs(names) do
-    local t = techs[name]
-    if top[name] and open(t) then
+  return to >= #TS.names
+end
+
+-- Second half: each tier-2 technology's (`tops`, sorted) walk back over its prerequisites, into `tier` and `to_goal`.
+local function tiers_walk(force, tops, tier, to_goal, from, to)
+  tech_static()
+  local state = tech_state(force)
+  for n = from, math.min(to, #tops) do
+    local name = tops[n]
+    if state.open(name) then
       tier[name] = 2
       -- Its unresearched prerequisites, breadth first, bounded; the path's cost is all of them and it.
-      local seen, queue, list, total = {[name] = true}, {{t, 0}}, {}, cost(t)
+      local seen, queue, list, total = {[name] = true}, {{name, 0}}, {}, state.cost(name)
       local i = 1
       while queue[i] and #list < TIER_NODES do
         local x, depth = queue[i][1], queue[i][2]
         i = i + 1
         if depth < TIER_DEPTH then
-          local pres = sorted_keys(x.prerequisites)
-          for _, pn in ipairs(pres) do
-            local pre = techs[pn]
-            if not seen[pn] and pre and not pre.researched then
+          for _, pn in ipairs(TS.tech[x].prereqs) do
+            if not seen[pn] and TS.tech[pn] and not state.researched(pn) then
               seen[pn] = true
               list[#list + 1] = pn
-              total = total + cost(pre)
-              queue[#queue + 1] = {pre, depth + 1}
+              total = total + state.cost(pn)
+              queue[#queue + 1] = {pn, depth + 1}
             end
           end
         end
@@ -290,7 +366,7 @@ local function progress_tiers(force, rctx)
       end
     end
   end
-  return tier, to_goal, usable
+  return to >= #tops
 end
 
 -- The research frontier as data for keep-busy's selector (milestones.lua), read like the status's research
@@ -299,10 +375,28 @@ end
 -- the first is) and `labs`, the technologies a lab can start now: {tech, packs (sorted), units, time
 -- (seconds a unit), hidden, travel, tier, to_goal, needs (sorted imports any pack waits for, or nil)}. Scans the map
 -- around `center` (resources, tile fluids, nature): milestones.lua caches what it chooses from it.
-function M.frontier_facts(force, surface, center)
-  center = util.pos(center)
+-- (The tile fluids around `center`, as fluids_near names them: only which, for the frontier.)
+local function fluids_here(surface, center)
+  local out = {}
+  for _, fluid in ipairs(sorted_keys(imports.fluids_near(surface, center))) do out[#out + 1] = {fluid = fluid} end
+  return out
+end
+
+-- frontier_facts in steps, each a few tens of ms at most, so milestones.lua can spread them over ticks: what
+-- one step makes is kept in `job` (plain data, `storage`) and the next goes on from it. A step returns false
+-- while it isn't done (the same step runs again). Which step runs is all the job's own, so every peer does the
+-- same work at the same call.
+local STEPS = {}
+STEPS[1] = function(job, force, surface, center) job.raw = resources(surface, center) end
+STEPS[2] = function(job, force, surface, center) job.kinds = nature(surface, center) end
+STEPS[3] = function(job, force, surface, center) job.fluids = fluids_here(surface, center) end
+STEPS[4] = function(job, force, surface, center)
+  job.here, job.fluid_near = native_here(surface, job.raw, job.kinds, job.fluids)
+  job.raw, job.kinds, job.fluids = nil, nil, nil
+end
+-- 5, 6: what the packs and the triggers need, and what's doable.
+STEPS[5] = function(job, force, surface, center)
   local rctx = reach.context(force, surface, center, {fluids = true})
-  local here, fluid_near = native_here(surface, resources(surface, center), nature(surface, center), fluids_near(surface, center))
   local triggers, in_labs = frontier(force)
   local roots = {}
   local checks = trigger_checks(triggers, roots)
@@ -325,6 +419,13 @@ function M.frontier_facts(force, surface, center)
     labs[#labs + 1] = {tech = name, packs = packs, units = tech.research_unit_count, time = tech.research_unit_energy / 60,
       hidden = tech.prototype.hidden or nil, travel = travel(tech.prototype) or nil}
   end
+  job.roots, job.checks, job.labs, job.pack_recipe = roots, checks, labs, pack_recipe
+end
+STEPS[6] = function(job, force, surface, center)
+  local rctx = reach.context(force, surface, center, {fluids = true})
+  local here, fluid_near, labs, pack_recipe, checks = job.here, job.fluid_near, job.labs, job.pack_recipe, job.checks
+  local roots = {}
+  for _, root in ipairs(job.roots) do roots[#roots + 1] = root end -- (decide sorts its own copy: a rerun starts alike)
   local decided = decide(rctx, roots, here)
   for _, l in ipairs(labs) do
     local needs = {}
@@ -344,7 +445,27 @@ function M.frontier_facts(force, surface, center)
     end
     if next(needs) then l.needs = sorted_keys(needs) end
   end
-  local tier, to_goal, usable = progress_tiers(force, rctx)
+  job.facts = trigger_facts(rctx, checks, decided, here, fluid_near)
+  job.here, job.fluid_near, job.roots, job.checks, job.pack_recipe = nil, nil, nil, nil, nil
+end
+-- 7, 8: progress tiers, TOPS_SLICE technologies (then WALK_SLICE tier-2 ones' walks) a call.
+local TOPS_SLICE, WALK_SLICE = 250, 60
+STEPS[7] = function(job, force, surface, center)
+  job.top, job.usable, job.at = job.top or {}, job.usable or {}, job.at or 1
+  local done = tiers_top(force, reach.context(force, surface, center, {fluids = true}), job.top, job.usable, job.at, job.at + TOPS_SLICE - 1)
+  job.at = not done and job.at + TOPS_SLICE or nil
+  return done
+end
+STEPS[8] = function(job, force)
+  if not job.tops then job.tops, job.tier, job.to_goal, job.top, job.at = sorted_keys(job.top), {}, {}, nil, 1 end
+  local done = tiers_walk(force, job.tops, job.tier, job.to_goal, job.at, job.at + WALK_SLICE - 1)
+  job.at = job.at + WALK_SLICE
+  if done then job.tops, job.at = nil, nil end
+  return done
+end
+STEPS[9] = function(job, force, surface, center)
+  local rctx = reach.context(force, surface, center, {fluids = true})
+  local labs, facts, tier, to_goal, usable = job.labs, job.facts, job.tier, job.to_goal, job.usable
   for _, l in ipairs(labs) do l.tier, l.to_goal = tier[l.tech] or 0, to_goal[l.tech] end
   -- What only a recycler gives (no builder for one yet): said as that step, not as an import or nothing.
   for _, l in ipairs(labs) do
@@ -357,7 +478,6 @@ function M.frontier_facts(force, surface, center)
     end
     if all and first then l.recycle, l.needs = first, nil end
   end
-  local facts = trigger_facts(rctx, checks, decided, here, fluid_near)
   for _, f in ipairs(facts) do
     if not f.ok and f.type == "craft-item" and f.item then
       f.recycle = reach.recycle_for(rctx, f.item)
@@ -377,7 +497,49 @@ function M.frontier_facts(force, surface, center)
       if soon then f.ready_at = game.tick + soon end
     end
   end
-  return {triggers = facts, labs = labs}
+  job.result = {triggers = facts, labs = labs}
+  job.labs, job.facts, job.tier, job.to_goal, job.usable = nil, nil, nil, nil, nil
+end
+
+-- The technologies' static facts, a slice a call (knowledge/warm.lua).
+function M.warm(budget) return tech_static(budget and budget * 2) end
+
+-- One step of the frontier's facts for `job` (a table kept in storage between calls, empty to start): the
+-- facts when the last step is done, else nil.
+-- (How many wide searches a step may make cold, when `job.sliced`: the answers are kept in storage by
+-- sources.present, so a step that runs out of them is run again and finds those it asked for done.)
+local COLD_SEARCHES = 3
+function M.frontier_step(job, force, surface, center)
+  if job.result then return job.result end
+  center = util.pos(center)
+  job.step = job.step or 1
+  local advance = true
+  if job.sliced then
+    local before = sources.cold_budget
+    sources.cold_budget = {left = COLD_SEARCHES}
+    local ok, result = pcall(STEPS[job.step], job, force, surface, center)
+    sources.cold_budget = before
+    if not ok then
+      if result ~= sources.YIELD then error(result, 0) end
+      advance = false
+    else
+      advance = result ~= false
+    end
+  else
+    advance = STEPS[job.step](job, force, surface, center) ~= false
+  end
+  if advance then job.step = job.step + 1 end
+  return job.result
+end
+
+-- The same in one go (a new job run to its end): what the tests and a first read use.
+function M.frontier_facts(force, surface, center)
+  local job = {}
+  local facts
+  while not facts do
+    facts = M.frontier_step(job, force, surface, center)
+  end
+  return facts
 end
 
 -- The profile of `surface` for `force`, around `center` (home, the engineer, or the force's spawn), worked
@@ -466,7 +628,7 @@ function M.profile(force, surface, center, static, engineer)
   local character = prototypes.entity.character
   local can_craft = character and character.crafting_categories or {}
   for name, r in pairs(force.recipes) do
-    if r.enabled and not r.hidden and util.crafted_by(r, can_craft) then hand[#hand + 1] = name end
+    if r.enabled and not r.hidden and handcraft.by_hand(r, can_craft) then hand[#hand + 1] = name end
   end
   table.sort(hand)
   local fits, missing = vanilla_fits(rctx.plan, raw)

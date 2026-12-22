@@ -83,7 +83,6 @@ function P.init(M, shared)
   end
 
   -- What a cell is built from (besides its machine), so research for them is planned too.
-  M.CELL_PARTS = {"small-electric-pole", "inserter", "wooden-chest"}
 
   -- Science packs, in order: keep-busy automates the next one it doesn't make yet.
   local LADDER = {"automation-science-pack", "logistic-science-pack", "mall", "military-science-pack", "chemical-science-pack",
@@ -155,17 +154,27 @@ function P.init(M, shared)
   -- The research that lets the engineer have `item` at all: machines and cell parts are hand-crafted, so
   -- they need a recipe unlocked, not a production line (which would be circular: assemblers make the
   -- circuits that assemblers are made of).
+  -- (Kept for the graph's life like `g.unlocked`: callers only read what it returns.)
   local function unlock_item(ctx, item)
     local g = ctx.g
+    g.item_unlocks = g.item_unlocks or {}
+    local cached = g.item_unlocks[item]
+    if cached then return cached end
     local best
     for _, name in ipairs(g.producers(item)) do
-      if g.enabled(name) then return {research = {}, blockers = {}, size = 0} end
+      if g.enabled(name) then
+        cached = {research = {}, blockers = {}, size = 0}
+        g.item_unlocks[item] = cached
+        return cached
+      end
       local u = unlock_research(g, name)
       if u and (not best or #u.blockers < #best.blockers or (#u.blockers == #best.blockers and #u.research < #best.research)) then
         best = {research = u.research, blockers = u.blockers, size = 0}
       end
     end
-    return best or {research = {}, blockers = {{code = "RECIPE_LOCKED", what = item, text = "no research left unlocks " .. item}}, size = 0}
+    cached = best or {research = {}, blockers = {{code = "RECIPE_LOCKED", what = item, text = "no research left unlocks " .. item}}, size = 0}
+    g.item_unlocks[item] = cached
+    return cached
   end
 
   local function score(o) return {#o.blockers, #o.research, o.renamed and 1 or 0, o.size} end
@@ -180,12 +189,18 @@ function P.init(M, shared)
 
   local function merge(into, from)
     append_unique(into.research, into.research_seen, from.research)
-    into.blocker_seen = into.blocker_seen or {}
-    for _, b in ipairs(into.blockers) do into.blocker_seen[b.code .. ":" .. b.what] = true end
+    -- (`blocker_seen` holds the first `blocker_n` blockers; those added to `into.blockers` directly since are caught up here.)
+    local seen = into.blocker_seen or {}
+    into.blocker_seen = seen
+    for i = (into.blocker_n or 0) + 1, #into.blockers do
+      local b = into.blockers[i]
+      seen[b.code .. ":" .. b.what] = true
+    end
     for _, b in ipairs(from.blockers) do
       local k = b.code .. ":" .. b.what
-      if not into.blocker_seen[k] then into.blocker_seen[k] = true; into.blockers[#into.blockers + 1] = b end
+      if not seen[k] then seen[k] = true; into.blockers[#into.blockers + 1] = b end
     end
+    into.blocker_n = #into.blockers
     into.size = into.size + (from.size or 0)
     -- (The items on the stack it met again: it holds only while they are there, see choose.)
     if from.cycle then
@@ -656,8 +671,15 @@ function P.init(M, shared)
   -- items taken as given; `opts.parts` are items to build with (their research is planned too).
   function M.resolve(g, item, rate, opts)
     opts = opts or {}
-    local ctx = {g = g, memo = {}, cyclic = {}, made = {}, made_order = {}, raw = {}, raw_order = {}, supplied = opts.supplied or {},
-      only = opts.recipe and {[item] = opts.recipe} or nil}
+    -- The choices (memo, cyclic) depend only on the graph, what is supplied and the forced recipe: the resolves of one `add` (farms, items
+    -- supplied by other goals, the parts) share them while those match, kept on the graph (which lives for one add).
+    local supplied = opts.supplied or {}
+    local sig = item .. "|" .. (opts.recipe or "") .. "|" .. table.concat(sorted.keys(supplied), ",")
+    g.choices = g.choices or {}
+    local shared_choices = g.choices[sig]
+    if not shared_choices then shared_choices = {memo = {}, cyclic = {}}; g.choices[sig] = shared_choices end
+    local ctx = {g = g, memo = shared_choices.memo, cyclic = shared_choices.cyclic, made = {}, made_order = {}, raw = {}, raw_order = {},
+      supplied = supplied, only = opts.recipe and {[item] = opts.recipe} or nil}
     -- (A name that's only a fluid is planned as one.)
     local kind = g.kind and g.kind(item) or "item"
     local top = choose(ctx, item, {}, 0, kind)

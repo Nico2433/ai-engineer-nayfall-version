@@ -1,5 +1,6 @@
 -- Job part, chests: direct supply from a chest, chest groups, allowed chests, stock stages, the order_supply job kind.
 local shared = require("scripts.job.jobs_shared")
+local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
@@ -29,6 +30,9 @@ local function container_at(rec, args, neutral)
     return neutral and entity.force.name == "neutral" and (containers.is_chest(entity.type))
   end)
   if not target then util.fail("No building with an inventory at " .. serpent.line({args.x, args.y})) end
+  if containers.hands_off(target) and not memory.role_of(rec, target) then
+    util.fail("That " .. target.name .. " is its owner's to load by hand (automation may not touch it): I leave it alone")
+  end
   return target
 end
 
@@ -141,7 +145,7 @@ end
 -- Don't discard a partial nested make, or interrupt a queued craft. A full
 -- pickup can replace its remaining steps before their final handover.
 function M.order_pickup(rec, job)
-  if job.making and rec.entity.crafting_queue_size > 0 then
+  if job.making and crafts.busy(rec) then
     engineer.halt(rec) -- (nothing steers it this tick: it would walk on)
     return true
   end
@@ -190,7 +194,7 @@ function M.chest_group(seed)
       left_top = {x = box.left_top.x - 0.6, y = box.left_top.y - 0.6}, right_bottom = {x = box.right_bottom.x + 0.6, y = box.right_bottom.y + 0.6}}}
     table.sort(found, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end)
     for _, c in ipairs(found) do
-      if c.unit_number and not seen[c.unit_number] and #out < M.GROUP_MAX and util.distance(c.position, origin) <= M.GROUP_REACH then
+      if c.unit_number and not seen[c.unit_number] and not containers.hands_off(c) and #out < M.GROUP_MAX and util.distance(c.position, origin) <= M.GROUP_REACH then
         seen[c.unit_number] = true
         out[#out + 1] = c
       end

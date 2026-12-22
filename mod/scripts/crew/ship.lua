@@ -3,9 +3,11 @@
 -- what changes with the surface it stands on (`switch_surface`: its build-order state is kept per surface) and what happens when the
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
+local names = require("scripts.core.names")
 local M = {}
 
 local function status_name(entity)
@@ -27,6 +29,12 @@ function M.platforms(force)
   end
   table.sort(out, function(a, b) return a.index < b.index end)
   return out
+end
+
+-- The one of `force` with that index, if M.platforms would list it (asked on every tick of a trip: no list made for it).
+function M.platform(force, index)
+  local p = force.platforms[index]
+  if p and alive(p) and not p.hidden then return p end
 end
 
 -- Where a platform is, in words: the planet or location it orbits, or on its way.
@@ -59,7 +67,7 @@ function M.list_text(rec)
   return #names > 0 and table.concat(names, "; ") or "none"
 end
 
-local function plain(text) return (tostring(text):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", "")) end
+local plain = names.plain
 
 -- A platform of the engineer's force by its name (any case, "the ship X" too): exact, else the one name that contains it. nil, and why.
 -- `exact_only`: only a name that is the whole name (a planet's name must beat "Vulcanus Runner").
@@ -106,7 +114,10 @@ function M.silo(rec)
     local cargo = false
     local ok, inv = pcall(function() return s.get_inventory(defines.inventory.rocket_silo_rocket) end)
     if ok and inv and not inv.is_empty() then cargo = true end
-    if cargo and state == "waiting_to_launch_rocket" then
+    if s.prototype.launch_to_space_platforms == false then
+      -- (A rocket that goes somewhere else by its mod's own rules: never launched by us.)
+      states[#states + 1] = serpent.line(util.pos(s.position)) .. ": its rocket doesn't fly to ships"
+    elseif cargo and state == "waiting_to_launch_rocket" then
       states[#states + 1] = serpent.line(util.pos(s.position)) .. ": its rocket is loaded with cargo"
     elseif state == "waiting_to_launch_rocket" then
       local d = util.distance(e.position, s.position)
@@ -126,7 +137,11 @@ function M.warnings(rec, to_planet)
   if guns and guns.is_empty() then out[#out + 1] = "I carry no weapon" end
   if to_planet then
     local surface = to_planet.surface
-    if not (surface and surface.count_entities_filtered{type = "rocket-silo", force = e.force, limit = 1} > 0) then
+    local up = false
+    for _, s in ipairs(surface and surface.find_entities_filtered{type = "rocket-silo", force = e.force} or {}) do
+      if s.prototype.launch_to_space_platforms ~= false then up = true break end
+    end
+    if not up then
       out[#out + 1] = "there is no rocket silo of yours on " .. to_planet.name .. ", so I can't come back up from there unless one is built"
     end
   end
@@ -146,6 +161,7 @@ function M.switch_surface(rec, from, to)
   rec.auto_at = to
   if from == to then return end
   rec.auto_by_surface = rec.auto_by_surface or {}
+  if rec.auto then rec.auto.coal_work = nil end -- (a search's tables: not kept for a planet that was left)
   rec.auto_by_surface[from] = rec.auto
   rec.auto = rec.auto_by_surface[to]
   rec.auto_by_surface[to] = nil
@@ -291,7 +307,8 @@ function M.lost(rec)
   M.release(rec)
   rec.travel = nil
   local dropped = rec.job
-  rec.job, rec.crafting, rec.died_on = nil, false, t.from
+  rec.job, rec.died_on = nil, t.from
+  crafts.reset(rec)
   -- (What was kept for the planet it comes back to: the build order's state and the defence's places.)
   local keep = rec.defense_by_surface and rec.defense_by_surface[t.from]
   if keep then

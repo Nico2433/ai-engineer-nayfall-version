@@ -1,6 +1,7 @@
 -- The lab on a pole and the red science line: lab_spot/powered_lab, science_spot, science_plan, science, more_science, feed_science.
 
 local util = require("scripts.core.util")
+local crafts_queue = require("scripts.job.crafts")
 local power = require("scripts.knowledge.power")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -31,7 +32,6 @@ local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
 local unlock_hint = ap_place.unlock_hint
-local present = ap_place.present
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
@@ -128,7 +128,8 @@ local function powered_lab(rec, w)
   if not ok then return nil, "lab: waiting for " .. unlock_hint(e.force, missing) end
   -- Planned once (kept while half built), like the power plant.
   local spot = s.lab_spot
-  if not (spot and (present(e.surface, LAB, spot.lab) or can_place(e.surface, e.force, LAB, spot.lab, NORTH))) then
+  if not (spot and (util.standing(e.surface, e.force, LAB, spot.lab) or can_place(e.surface, e.force, LAB, spot.lab, NORTH))) then
+    if not w.engine then return nil, "there's no steam engine", true end
     local poles, lab = lab_spot(e, w.engine, keep_clear(s, w.engine), s.home, power.growth_dir(s.plant))
     if not poles then return nil, "there's no room for a lab outside the power plant's area", true end
     spot = {poles = poles, lab = lab}
@@ -187,7 +188,7 @@ local function science_spot(e, lab, poles, room, built, units, claims)
     local asm = at(L, v, 4)
     -- The side a gear assembler already stands on first.
     local perps = {{v[2], -v[1]}, {-v[2], v[1]}}
-    if present(e.surface, ASSEMBLER, at(asm, perps[2], 4)) then perps = {perps[2], perps[1]} end
+    if util.standing(e.surface, e.force, ASSEMBLER, at(asm, perps[2], 4)) then perps = {perps[2], perps[1]} end
     for _, p in ipairs(perps) do
       local places = {}
       local function put(item, where, extra) places[#places + 1] = {item, where, extra = extra or nil} end
@@ -226,7 +227,7 @@ local function science_spot(e, lab, poles, room, built, units, claims)
           if overlaps(box_at(where.position, half), c) then claimed = true break end
         end
         in_room = in_room or claimed
-        if in_room or not (present(e.surface, name, where.position)
+        if in_room or not (util.standing(e.surface, e.force, name, where.position)
             or can_place(e.surface, e.force, name, where.position, where.direction or NORTH)) then
           fits = false
           blocked = blocked or (name .. " at " .. serpent.line(util.pos(where.position)) .. (in_room and " would be in the power plant's room" or " is blocked"))
@@ -235,7 +236,7 @@ local function science_spot(e, lab, poles, room, built, units, claims)
       end
       if fits then
         local first = places[1][2].position
-        if present(e.surface, POLE, first) or wired(first) then return {places = places, units = units} end
+        if util.standing(e.surface, e.force, POLE, first) or wired(first) then return {places = places, units = units} end
         -- One more pole to reach the network.
         for _, o in ipairs(offsets()) do
           if math.abs(o[1]) <= 6 and math.abs(o[2]) <= 6 then
@@ -322,7 +323,7 @@ local function more_science(rec, w)
   local stale = spot and spot.units <= 1
   for _, pl in ipairs(spot and not stale and spot.places or {}) do
     local name, at = prototypes.item[pl[1]].place_result.name, pl[2]
-    if not (present(e.surface, name, at.position) or can_place(e.surface, e.force, name, at.position, at.direction or NORTH)) then
+    if not (util.standing(e.surface, e.force, name, at.position) or can_place(e.surface, e.force, name, at.position, at.direction or NORTH)) then
       stale = true
       break
     end
@@ -351,7 +352,6 @@ end
 -- no gear assembler).
 local CHEST_LOW, CHEST_FILL = 20, 100
 local function feed_science(rec, w)
-  local e = rec.entity
   local function fill(entity, inventory, item, low, full)
     return {entity = entity, inv = entity.get_inventory(inventory), item = item, low = low, full = full}
   end
@@ -375,7 +375,7 @@ local function feed_science(rec, w)
   for _, f in ipairs(fills) do
     local n = f.inv.get_item_count(f.item)
     if n < f.low then
-      local want, have = f.full - n, e.get_item_count(f.item) - (used[f.item] or 0)
+      local want, have = f.full - n, crafts_queue.free(rec, f.item) - (used[f.item] or 0)
       if have >= math.min(want, 5) then
         local give = math.min(have, want)
         todo[#todo + 1] = insert(f.entity, f.item, give)

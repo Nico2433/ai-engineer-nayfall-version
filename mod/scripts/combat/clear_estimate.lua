@@ -1,11 +1,13 @@
 -- Clear plans: the estimates and the turret, vehicle, foot, siege and atomic plans, and the route's threat.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local gunproto = require("scripts.core.gun_proto")
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local arms = require("scripts.combat.arms")
-local vehicle = require("scripts.combat.vehicle")
+require("scripts.combat.vehicle")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_edge = require("scripts.combat.clear_edge")
@@ -25,7 +27,6 @@ local positions = clear_scan.positions
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
-local ammo_names, categories_of = arms.ammo_list, arms.categories
 
 -- The turret creep plan for a group, or nil and why not.
 -- What a group is expected to bring, for weighing turrets and their ammo: its members and what the nests spawn, by family; the turrets
@@ -52,7 +53,7 @@ local function electric_note(rec, reach)
   end
   local out = {}
   for _, n in ipairs(names) do
-    local ok, ap = pcall(function() return prototypes.item[n].place_result.attack_parameters end)
+    local ok, ap = pcall(function() return gunproto.attack(prototypes.item[n].place_result) end)
     local recipe = e.force.recipes[n]
     if ok and ap and (ap.range or 0) > reach and (e.get_item_count(n) > 0 or have[n] or (recipe and recipe.enabled)) then
       out[#out + 1] = n .. " (reach " .. math.floor(ap.range) .. ")"
@@ -68,12 +69,12 @@ local function turret_plan(rec, group)
   local turret, turret_why = arms.item_for(e.force, "ammo-turret", held, e, nil, expect)
   if not turret then return nil, "no gun turret can be made yet" end
   local proto = prototypes.item[turret].place_result
-  local cats = arms.categories(proto.attack_parameters)
+  local cats = arms.categories(gunproto.attack(proto))
   -- (Ammo by what it does against the enemies expected, as the turret was chosen: ten held, else hand-craftable, else any held, else researched.)
-  local ammo = arms.supply{e = e, cats = cats, force = e.force, ap = proto.attack_parameters, enemies = expect.enemies, turret = proto.name,
+  local ammo = arms.supply{e = e, cats = cats, force = e.force, ap = gunproto.attack(proto), enemies = expect.enemies, turret = proto.name,
     full = 10, recipe = true}
   if not ammo then return nil, "no ammo for " .. turret .. " can be made yet" end
-  local ap = proto.attack_parameters
+  local ap = gunproto.attack(proto)
   -- Out-ranged by a worm, trade damage for reach when an ammo held reaches past it: the range an ammo gives is the turret's times its
   -- range modifier.
   local reach_note
@@ -132,7 +133,7 @@ local function turret_plan(rec, group)
     seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
 end
 local clear_vehicle = require("scripts.combat.clear_vehicle")
-local retarget, vehicle_plan = clear_vehicle.retarget, clear_vehicle.vehicle_plan
+local retarget, vehicle_plan, board_load = clear_vehicle.retarget, clear_vehicle.vehicle_plan, clear_vehicle.board_load
 -- On foot (what it wears, carries and can eat against what the group does to it), judged by the estimate and not by a rule on the
 -- worms' size: one target at a time from the group's edge (the nearest to where it stands, then the nearest to that one: along the
 -- edge), each shot from `range - 3` outside it, only the worms whose reach covers that spot hurting it meanwhile, plus the closing
@@ -164,7 +165,7 @@ local function foot_plan(rec, group, explicit)
   for i = 1, #guns do
     local gun, slot = guns[i], slots[i]
     local blast = (gun.valid_for_read and slot.valid_for_read) and threat.blast(slot.name) or 0
-    local ap = gun.valid_for_read and gun.prototype.attack_parameters
+    local ap = gun.valid_for_read and gunproto.attack(gun.prototype)
     local reach = (ap and slot.valid_for_read) and (ap.range or 0) * (threat.ammo(slot.name).range_mod or 1) or 0
     if gun.valid_for_read and slot.valid_for_read and blast > 8 then
       why = "on foot: " .. slot.name .. " blasts " .. math.floor(blast) .. " tiles: the atomic rocket's own plan fires it, not a fight on foot"
@@ -291,7 +292,7 @@ local function in_the_way(e, group)
     if not mine[t.unit_number] then
       local p = t.position
       local along = len > 0 and ((p.x - from.x) * dx + (p.y - from.y) * dy) / len or 0
-      local ok, ap = pcall(function() return t.prototype.attack_parameters end)
+      local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
       -- (Short of the last stretch, where the group's own neighbours stand.)
       if along > 0 and along < len - LINK and math.abs((p.x - from.x) * dy - (p.y - from.y) * dx) / len < math.max(ok and ap and ap.range or 0, 16) + 4 then
         return t
@@ -333,7 +334,7 @@ local function outmatched(rec, units)
   for i = 1, #guns do
     local gun, slot = guns[i], slots[i]
     if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
-      local ap = gun.prototype.attack_parameters
+      local ap = gunproto.attack(gun.prototype)
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming, blasts = fight(list, slot.name, rate, mult, resist, true)
@@ -395,12 +396,6 @@ local function structures(list)
   return out
 end
 -- Where the siege stands for `group`: {first (the nearest member), stand, at (turrets), safe, depth (stand's distance to first)}.
-local function from_toward(from, toward, distance)
-  local x, y = toward.x - from.x, toward.y - from.y
-  local len = math.sqrt(x * x + y * y)
-  if len < 0.1 then x, y, len = -1, 0, 1 end
-  return {x = from.x + x / len * distance, y = from.y + y / len * distance}
-end
 local function siege_positions(e, group)
   local first
   for _, t in ipairs(group) do
@@ -409,8 +404,8 @@ local function siege_positions(e, group)
   local dist = 0
   for _, t in ipairs(group) do dist = math.max(dist, reach_of(t) + util.distance(t.position, first.position)) end
   dist = dist + SIEGE_MARGIN
-  return {first = first, stand = from_toward(first.position, e.position, dist), at = from_toward(first.position, e.position, dist - SIEGE_FRONT),
-    safe = from_toward(first.position, e.position, dist + 14), depth = dist}
+  return {first = first, stand = geometry.toward(first.position, e.position, dist), at = geometry.toward(first.position, e.position, dist - SIEGE_FRONT),
+    safe = geometry.toward(first.position, e.position, dist + 14), depth = dist}
 end
 -- The loaded (or loadable) gun with the longest effective range: {gun slot, ammo, range, rate, mult, name}.
 local function long_gun(e)
@@ -418,7 +413,7 @@ local function long_gun(e)
   for i = 1, #guns do
     local gun = guns[i]
     if gun.valid_for_read then
-      local ap = gun.prototype.attack_parameters
+      local ap = gunproto.attack(gun.prototype)
       local ammo = slots[i].valid_for_read and slots[i].name or arms.pick{holder = e, cats = arms.categories(ap), least = 10}
       if ammo and threat.blast(ammo) == 0 then
         local range = (ap.range or 0) * (threat.ammo(ammo).range_mod or 1)
@@ -436,7 +431,7 @@ local function support_plan(e, reach, front)
   for _, st in ipairs(e.get_main_inventory().get_contents()) do
     local ok, placed = pcall(function() return prototypes.item[st.name].place_result end)
     if ok and placed and placed.type == "ammo-turret" and placed.name ~= front then
-      local ap = placed.attack_parameters
+      local ap = gunproto.attack(placed)
       local ammo = arms.pick{holder = e, cats = arms.categories(ap), least = 4}
       if ap and ammo and (ap.range or 0) * (threat.ammo(ammo).range_mod or 1) >= reach * 0.8 and (not best or ap.range > best.range) then
         best = {item = st.name, proto = placed.name, ammo = ammo, range = ap.range, n = math.min(st.count, 3),
@@ -477,10 +472,10 @@ local function siege_plan(rec, group)
   local front
   if turret then
     local proto = prototypes.item[turret].place_result
-    local ammo = arms.supply{e = e, cats = arms.categories(proto.attack_parameters), force = e.force, ap = proto.attack_parameters,
+    local ammo = arms.supply{e = e, cats = arms.categories(gunproto.attack(proto)), force = e.force, ap = gunproto.attack(proto),
       enemies = expect.enemies, turret = proto.name, full = 10}
     if ammo then
-      local ap = proto.attack_parameters
+      local ap = gunproto.attack(proto)
       local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
       local units = {}
       for _, f in ipairs(list) do if f.proto.type == "unit" then units[#units + 1] = f end end
@@ -546,7 +541,7 @@ local function atomic_plan(rec, group)
   if not ammo then return nil, "atomic rocket: none held, or no launcher for it" end
   local alive_group = alive(group)
   local info = threat.ammo(ammo)
-  local mult = threat.shot_stats(e.force, guns[gun].prototype.attack_parameters, ammo).mult
+  local mult = threat.shot_stats(e.force, gunproto.attack(guns[gun].prototype), ammo).mult
   local best
   for _, c in ipairs(alive_group) do
     local score, spawners, worms = 0, 0, 0
@@ -569,7 +564,7 @@ local function atomic_plan(rec, group)
     end
   end
   local fire_d = math.max(range - 1.5, 5)
-  local fire = from_toward(best.at, e.position, fire_d)
+  local fire = geometry.toward(best.at, e.position, fire_d)
   local flight = threat.flight(ammo)
   if not flight then return nil, "atomic rocket: how " .. ammo .. " flies can't be read" end
   local ticks = threat.flight_ticks(flight, fire_d)
@@ -583,7 +578,7 @@ local function atomic_plan(rec, group)
       math.floor(radius), BLAST_MARGIN, ESCAPE_FACTOR, need * ESCAPE_FACTOR - gain, wanted * 60, speed * 60)
   end
   -- The way out: straight back, free ground.
-  local out = from_toward(best.at, e.position, math.max(radius + BLAST_MARGIN + 12, fire_d + 10))
+  local out = geometry.toward(best.at, e.position, math.max(radius + BLAST_MARGIN + 12, fire_d + 10))
   local free = e.surface.find_non_colliding_position("character", out, 8, 1)
   if not free or util.distance(free, out) > 6 then return nil, "atomic rocket: no free way to run from the impact" end
   -- A swarm outside the blast that outruns the engineer would catch it on the way.
@@ -662,4 +657,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

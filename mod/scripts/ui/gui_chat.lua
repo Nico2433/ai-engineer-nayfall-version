@@ -1,6 +1,7 @@
 -- The conversation: lines pushed into the log, hover and scroll, the status light, new-chat confirm, status and input.
 local locate = require("scripts.core.where")
 local state = require("scripts.ui.gui_state")
+local names = require("scripts.core.names")
 local PANEL = state.PANEL
 local LAYOUT = state.LAYOUT
 local LOG_LIMIT = state.LOG_LIMIT
@@ -66,7 +67,7 @@ end
 -- A log line: what the app prints in its terminal, or a build order note, so viewers of a recording
 -- can follow what's going on.
 function M.note(id, text)
-  if #text > NOTE_MAX then text = text:sub(1, NOTE_MAX - 3) .. "..." end
+  if #text > NOTE_MAX then text = names.cut(text, NOTE_MAX - 3) .. "..." end
   push(id, {text = text, log = true})
 end
 

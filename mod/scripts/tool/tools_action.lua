@@ -1,9 +1,9 @@
 -- Instant actions and jobs: stop, remind_me, walk_to, follow_me, come_to_me, mine, place, pick_up, insert, take, give, queue, build_ghosts, steps (and the jobs.get_items / jobs.saving_plates hooks).
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
+local core_proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -27,11 +27,10 @@ tools.stop = function(rec, args)
   end
   local cancelled = 0
   if args.crafting then
-    triggers.update(rec)
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
-    triggers.reset(rec)
-    rec.crafting = false
   end
+  -- Dead: the job ended with the body, but its task and the queue are still there.
+  if not (rec.entity and rec.entity.valid) then stopped = tasks.stopped_while_dead(rec.id) or stopped end
   return {stopped = stopped, crafting_cancelled = cancelled > 0 or nil}
 end
 
@@ -62,7 +61,8 @@ tools.come_to_me = function(rec, args) return jobs.start_after(rec, "come", {pla
 -- Small models hand-mine ore for plates that are already waiting in furnaces: say so when they do.
 local function plates_waiting(e, ore)
   local waiting = waiting_output(e, FURTHER_RADIUS)
-  for _, recipe in pairs(e.force.recipes) do
+  for _, rname in ipairs(core_proto.recipes_using(ore)) do
+    local recipe = e.force.recipes[rname]
     local i, p = recipe.ingredients[1], recipe.prototype.main_product
     if util.crafted_by(recipe, {smelting = true}) and i and i.name == ore and p and waiting[p.name] then
       local w = waiting[p.name]
@@ -95,7 +95,7 @@ tools.mine = function(rec, args)
       and running.wanted == (args.count or 10) then
     local item = running.item
     local got = item and (rec.entity.get_item_count(item) - (running.start_count or 0)) or running.mined
-    return {already_running = true, running = running.describe, mined_so_far = got, wanted = running.wanted,
+    return {already_running = true, started = running.describe, running = running.describe, mined_so_far = got, wanted = running.wanted,
       note = "The same mine job is already running (" .. got .. " of " .. running.wanted .. " so far): it was not restarted. A job_done event comes when it ends."}
   end
   -- (Nothing drops it by hand: an import says who can bring it. The job says so too when none is in reach.)
@@ -112,7 +112,6 @@ tools.mine = function(rec, args)
   return result
 end
 tools.place = function(rec, args)
-  number_arg(args, "x"); number_arg(args, "y")
   -- (A chest near the engineer's own drill snaps onto its output only when asked for through this tool, never for a planner's own placements.)
   local copy = copies.shallow(args)
   copy.snap = true
@@ -169,14 +168,12 @@ end
 -- everything. The engineer's own jobs start kinds.take directly, where no item still means everything.
 local function check_take(args, where)
   local why
-  if args.all ~= nil and type(args.all) ~= "boolean" then
-    why = "all must be true or false"
-  elseif args.all then
+  if args.all then
     if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count" end
-  elseif type(args.item) ~= "string" then
+  elseif not args.item then
     why = "take needs item (and count for a chest); observe shows what's there. all=true takes everything, " ..
       "only when the player explicitly asked for that"
-  elseif args.count ~= nil and not (type(args.count) == "number" and args.count >= 1 and args.count <= 10000 and args.count % 1 == 0) then
+  elseif args.count ~= nil and not (args.count >= 1 and args.count <= 10000 and args.count % 1 == 0) then
     why = "count must be a positive whole number no greater than 10000"
   end
   if why then util.fail((where or "") .. why) end
@@ -203,11 +200,11 @@ tools.give = function(rec, args) return jobs.start(rec, "give", args) end
 tools.queue = function(rec, args)
   local action = args.action or (args.tool and "add") or "list"
   if action == "add" then
-    if type(args.tool) ~= "string" then util.fail("add needs tool: the job tool to queue") end
+    if not args.tool then util.fail("add needs tool: the job tool to queue") end
     -- (Refused now rather than pausing the queue when its turn comes.)
-    local queued = type(args.args) == "table" and args.args or {}
+    local queued = args.args or {}
     if args.tool == "take" then check_take(queued) end
-    if args.tool == "steps" and type(queued.steps) == "table" then
+    if args.tool == "steps" then
       for i, step in ipairs(queued.steps) do
         if type(step) == "table" and step.action == "take" then check_take(step, "Step " .. i .. ": ") end
       end
@@ -222,6 +219,16 @@ end
 -- Ghosts around a point, built one by one (jobs' kind "ghosts"): items got like the build order gets them.
 tools.build_ghosts = function(rec, args)
   if args.x ~= nil or args.y ~= nil then number_arg(args, "x"); number_arg(args, "y") end
+  -- Robots first (jobs.robots_cover): ghosts all under free construction robots are left to them, unless asked by_hand.
+  if not args.by_hand and not args.only then
+    local e = rec.entity
+    local radius = math.min(math.max(tonumber(args.radius) or 32, 1), 64)
+    local found = jobs.ghosts_in(rec, args, {x = tonumber(args.x) or e.position.x, y = tonumber(args.y) or e.position.y}, radius)
+    if jobs.robots_cover(rec, found) then
+      return {started = false, ghosts = #found,
+        note = "All " .. #found .. " ghosts are under construction robots with robots free: they build them, the engineer doesn't walk. by_hand true builds them by hand."}
+    end
+  end
   return jobs.start(rec, "ghosts", args)
 end
 jobs.get_items = function(rec, list, label)
@@ -235,7 +242,6 @@ jobs.saving_plates = function(rec)
   return saving ~= nil and game.tick < saving.till
 end
 
-local POSITIONED = {walk_to = true, place = true, pick_up = true, insert = true, take = true}
 tools.steps = function(rec, args)
   local steps = args.steps
   if type(steps) ~= "table" or #steps == 0 or #steps > 20 then util.fail("steps must be a list of 1 to 20 steps") end
@@ -245,7 +251,8 @@ tools.steps = function(rec, args)
       util.fail("Step " .. i .. ": action must be one of " .. table.concat(catalog.STEP_ACTIONS, ", "))
     end
     step = step.action == "walk_to" and at_place(rec, step) or step
-    if POSITIONED[step.action] then number_arg(step, "x"); number_arg(step, "y") end
+    -- (The others that go somewhere require x and y.)
+    if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
     if step.action == "take" then loop_part_refusal(rec, step, true) end
     if step.action == "pick_up" then step = copies.shallow(step); step.external = true end

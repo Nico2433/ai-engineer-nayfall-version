@@ -14,6 +14,7 @@ local sources = require("scripts.knowledge.sources")
 local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local imports = require("scripts.knowledge.imports")
+local rings = require("scripts.core.rings")
 
 local P = {}
 
@@ -43,13 +44,11 @@ function P.init(M, shared)
 
   local SEED_RADII = {12, 24, 36, 48, 64, 80, 96, 112, 128, 160, 200}
 
-  local SEED_LIST = 250 -- tiles read at the radius a patch is first found (the nearest of those is the seed)
 
-  local SEED_READ = 150 -- of them looked at a call
 
   local KIT_READ = 3 -- inserter prototypes weighed a call
 
-  local OUTPOST_UNITS = 16 -- of the tick's shared budget (util.take; a unit is about 50 microseconds) one step takes
+  local OUTPOST_UNITS = util.SEARCH_UNITS -- of the tick's shared budget (util.take; a unit is about 50 microseconds) one step takes
 
   local ORDER, PICK = 400, 100 -- patch tiles bucketed a call, distance buckets read a call
 
@@ -69,10 +68,6 @@ function P.init(M, shared)
 
   local item_for = layout.item_for
 
-  local function present(surface, name, p)
-    return surface.find_entities_filtered{name = name, position = p, radius = 0.6}[1]
-  end
-
   local function rot(x, y, d)
     for _ = 1, d do x, y = -y, x end
     return x, y
@@ -81,16 +76,6 @@ function P.init(M, shared)
   local inserter_toward = layout.inserter_toward
 
   local overlaps = geometry.overlaps
-
-  local frames
-
-  local function frame_list()
-    if not frames then
-      frames = {}
-      for dir = 0, 3 do frames[#frames + 1] = frame.make(dir) end
-    end
-    return frames
-  end
 
   -- Items a second one inserter moves off a belt's end (its swings a second times what it holds a swing).
   local function inserter_rate(name, force)
@@ -118,42 +103,10 @@ function P.init(M, shared)
     return surface.count_entities_filtered{name = name, position = at, radius = r, limit = 1} > 0
   end
 
-  -- One step of the seed search (a radius a call, growing): the tile nearest `at` in the first radius that holds any
-  -- (read up to SEED_LIST tiles of it: none lies inside the radius before, so they are the ring's). Returns the seed,
-  -- or false while looking, or nil when there is none. With `given` only tiles within GIVEN of the spot count.
+  -- One step of the seed search (rings.lua): the seed, or false while looking, or nil when there is none. With `given` only
+  -- tiles within GIVEN of the spot count.
   local function seed_step(surface, O)
-    local radii = O.at and {GIVEN} or SEED_RADII
-    O.sr = O.sr or 1
-    local r = radii[O.sr]
-    if not r then return nil end
-    local at = O.seed_from
-    -- (The tiles of the ring are listed in one call and looked at SEED_READ a call, nearest kept: O.sj the cursor.)
-    if O.sj then
-      local best, bd = O.sbest, O.sd
-      local list = O.slist
-      local stop = math.min(#list, O.sj + SEED_READ * 2 - 1)
-      for i = O.sj, stop, 2 do
-        local x, y = list[i], list[i + 1]
-        local d = (x + 0.5 - at.x) ^ 2 + (y + 0.5 - at.y) ^ 2
-        if not bd or d < bd or (d == bd and (x < best.x or (x == best.x and y < best.y))) then best, bd = {x = x, y = y}, d end
-      end
-      O.sbest, O.sd, O.sj = best, bd, stop + 1
-      if O.sj > #list then
-        O.sj, O.slist, O.sbest, O.sd = nil, nil, nil, nil
-        return best
-      end
-      return false
-    end
-    if any_within(surface, O.resource, at, r) then
-      O.slist, O.sj = {}, 1
-      for _, t in ipairs(surface.find_entities_filtered{name = O.resource, position = at, radius = r, limit = SEED_LIST}) do
-        local pos = t.position
-        O.slist[#O.slist + 1], O.slist[#O.slist + 2] = math.floor(pos.x), math.floor(pos.y)
-      end
-      return false
-    end
-    O.sr = O.sr + 1
-    return false
+    return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O)
   end
 
   -- The hand-built way round a blocker, said only for a resource a drill mines without a fluid into items. It is one drill
@@ -463,30 +416,18 @@ function P.init(M, shared)
   ---------------------------------------------------------------------------
   -- The layout of a candidate (origin tile c, frame f, drill slots)
 
-  -- Tiles (keys) a building covers at p facing dir.
-  local function tiles_of(name, p, dir, into)
-    local proto = prototypes.entity[name]
-    local tw, th = proto.tile_width or 1, proto.tile_height or 1
-    if dir == 1 or dir == 3 then tw, th = th, tw end
-    local x0, y0 = math.floor(p.x - tw / 2 + 0.01), math.floor(p.y - th / 2 + 0.01)
-    for x = x0, x0 + tw - 1 do
-      for y = y0, y0 + th - 1 do into[key(x, y)] = true end
-    end
-    return into
-  end
-
   -- The parts of one candidate as {entity, position, direction}, in the order they go up, plus `drills`,
   -- `chest`, `fuel_chests`, the poles' sites to choose among and the layout's core box. Pure geometry: nothing is
   -- read from the map here.
   local function assemble(O, cand)
-    local m = frame_list()[cand.f]
+    local m = frame.all()[cand.f]
     local o = {x = cand.x, y = cand.y}
     local w = O.w
     local function at(lx, ly) return {x = o.x + m[1] * lx + m[2] * ly, y = o.y + m[3] * lx + m[4] * ly} end
     local function dir(d) return frame.dir(m, d) end
     local ins = O.kit.inserter
     local L = {parts = {}, taken = {}, drills = {}, fuel_chests = {}, core = nil}
-    local function add(entity, p, d) L.parts[#L.parts + 1] = {entity, p, d}; tiles_of(entity, p, d, L.taken) end
+    local function add(entity, p, d) L.parts[#L.parts + 1] = {entity, p, d}; layout.tiles_of(entity, p, d, key, L.taken) end
     local tx0, tx1
     local sides = {}
     for _, s in ipairs(cand.slots) do
@@ -761,7 +702,6 @@ function P.init(M, shared)
   shared.choose_poles = choose_poles
   shared.drill_stage = drill_stage
   shared.entity_of = entity_of
-  shared.frame_list = frame_list
   shared.item_for = item_for
   shared.key = key
   shared.kit_stage = kit_stage
@@ -770,9 +710,7 @@ function P.init(M, shared)
   shared.origin = origin
   shared.overlaps = overlaps
   shared.pick_stage = pick_stage
-  shared.present = present
   shared.seed_step = seed_step
-  shared.tiles_of = tiles_of
   shared.to_burner = to_burner
   shared.unkey = unkey
 end

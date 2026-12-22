@@ -1,7 +1,10 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
 local jobs = require("scripts.job.jobs")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
+local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -39,14 +42,14 @@ local function grow_ring(rec, w, goal)
     local c, d = {x = b.x, y = b.y + dy}, {x = a.x, y = a.y + dy}
     if drill_fits(e.surface, e.force, goal.ore, c, WEST) and drill_fits(e.surface, e.force, goal.ore, d, close)
       and owner_clear(e.surface, e.force, d) then
-      local action, waiting, busy = get_items(rec, w, {{DRILL, 2}, {"coal", 1}}, goal.label)
+      local action, waiting, busy = get_items(rec, w, {{DRILL, 2}, {goal.burn or "coal", 1}}, goal.label)
       if busy then return action, waiting end
       return {kind = "steps", describe = "growing the coal loop into a " .. goal.label, goal = goal, spot = a, args = {steps = {
         {action = "pick_up", x = b.x, y = b.y},
         {action = "place", item = DRILL, x = b.x, y = b.y, direction = turn},
         {action = "place", item = DRILL, x = c.x, y = c.y, direction = WEST},
         {action = "place", item = DRILL, x = d.x, y = d.y, direction = close},
-        {action = "insert", item = "coal", count = 1, x = c.x, y = c.y},
+        {action = "insert", item = goal.burn or "coal", count = 1, x = c.x, y = c.y},
       }}}
     end
   end
@@ -58,6 +61,9 @@ local function build(rec, w, goal)
   local e = rec.entity
   -- No more burner drills once the coal belt runs (electric drills are in by then).
   if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt then return P.build_electric(rec, w, goal) end
+  if (goal.kind == "loop" or goal.kind == "ring") and not sources.feeds_drills(goal.ore, goal.burn or goal.ore) then
+    return nil, goal.ore .. " gives more than fuel, which would jam drills feeding each other", true
+  end
   if goal.kind == "ring" then
     local action, waiting = grow_ring(rec, w, goal)
     if action or waiting then return action, waiting end
@@ -79,11 +85,11 @@ local function build(rec, w, goal)
   -- world's fuel (coal on Nauvis, Lignumis's peat). Coal loops and rings burn the coal they mine.
   local fuel = goal.fuel or {drill = 5, furnace = 5}
   -- (goal.burn: an order's starter, the fuel jobs.starter_fuel found for the drill.)
-  local burn = (goal.kind == "pair" or goal.kind == "chest") and (goal.burn or goals.fuel_item(e.surface, e.force)) or "coal"
+  local burn = goal.burn or ((goal.kind == "pair" or goal.kind == "chest") and goals.fuel_item(e.surface, e.force)) or "coal"
   local list
   if goal.kind == "pair" then list = {{DRILL, 1}, {FURNACE, reuse and 0 or 1}, {burn, fuel.drill + fuel.furnace}}
-  elseif goal.kind == "loop" then list = {{DRILL, 2}, {"coal", 1}}
-  elseif goal.kind == "ring" then list = {{DRILL, 4}, {"coal", 1}}
+  elseif goal.kind == "loop" then list = {{DRILL, 2}, {burn, 1}}
+  elseif goal.kind == "ring" then list = {{DRILL, 4}, {burn, 1}}
   else list = {{DRILL, 1}, {CHEST, 1}, {burn, fuel.drill}} end
   local action, waiting, busy = get_items(rec, w, list, goal.label)
   if busy then return action, waiting end
@@ -96,12 +102,12 @@ local function build(rec, w, goal)
   elseif goal.kind == "loop" then
     steps[1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = EAST}
     steps[2] = {action = "place", item = DRILL, x = p.x + 2, y = p.y, direction = WEST}
-    steps[3] = {action = "insert", item = "coal", count = 1, x = p.x, y = p.y}
+    steps[3] = {action = "insert", item = burn, count = 1, x = p.x, y = p.y}
   elseif goal.kind == "ring" then
     for _, r in ipairs(RING) do
       steps[#steps + 1] = {action = "place", item = DRILL, x = p.x + r[1], y = p.y + r[2], direction = r[3]}
     end
-    steps[#steps + 1] = {action = "insert", item = "coal", count = 1, x = p.x, y = p.y}
+    steps[#steps + 1] = {action = "insert", item = burn, count = 1, x = p.x, y = p.y}
   else
     local c = chest_spot(p)
     steps[1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = SOUTH}
@@ -169,7 +175,7 @@ local function repair(rec, w)
       end
       if not spot then
         s.fails[fix] = 2
-      elseif e.get_item_count(item) > 0 or (e.crafting_queue_size == 0 and e.get_craftable_count(item) > 0) then
+      elseif e.get_item_count(item) > 0 or (not crafts.busy(rec) and handcraft.count(e, item) > 0) then
         -- A steps job waits for the crafting.
         if e.get_item_count(item) == 0 then craft(rec, item, 1) end
         return {kind = "steps", args = {steps = {{action = "place", item = item, x = spot.x, y = spot.y, exact = true}}},

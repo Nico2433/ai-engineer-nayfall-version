@@ -1,5 +1,6 @@
 -- Job part, place spots: clearing nature, drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
 local shared = require("scripts.job.jobs_shared")
+local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
@@ -37,7 +38,8 @@ local function next_in_the_way(e, job, rec)
         and rec and goals.in_farm_area(rec, thing.position) then
       -- (left standing)
     elseif thing.valid and thing.type == "item-entity" then
-      -- (What fits, with its state; the rest stays on the ground.)
+      -- (What fits, with its state; the rest stays on the ground. By script, as the game itself hands a builder what lies where it
+      -- builds; `picking_state` would take everything within its reach, off belts too.)
       util.move_stack(thing.stack, e.get_main_inventory())
       if thing.valid and not thing.stack.valid_for_read then thing.destroy() end
     elseif thing.valid and thing.minable and not (job.unclearable and job.unclearable[thing.unit_number or 0]) then
@@ -231,6 +233,7 @@ end
 
 -- How a just-placed drill's output is used: what it feeds, or where a furnace or chest would catch it.
 local function drill_output_note(drill)
+  if util.gives_fluid(drill) then return "What it mines is a fluid: it leaves by the drill's pipe connection" end
   local target = util.drill_target(drill)
   if target then
     return "It feeds the " .. target.name .. " at " .. serpent.line(util.pos(target.position)) ..
@@ -268,7 +271,7 @@ local function furnace_input_note(furnace)
     local target = util.drill_target(drill)
     if target == furnace then
       return "Fed by the " .. drill.name .. " at " .. serpent.line(util.pos(drill.position))
-    elseif not target then
+    elseif not target and not util.gives_fluid(drill) then
       unfed[#unfed + 1] = drill
     end
   end
@@ -314,7 +317,7 @@ local function container_at_drill(rec, proto, p)
   local e = rec.entity
   local best, nearest
   for _, drill in ipairs(e.surface.find_entities_filtered{type = "mining-drill", force = e.force, position = p, radius = DRILL_SNAP + max_drill_reach()}) do
-    if own_drill(rec, drill) then
+    if own_drill(rec, drill) and not util.gives_fluid(drill) then
       local tile = tile_of(drill.drop_position)
       local target = util.drill_target(drill)
       local dist = util.distance(tile, p)
@@ -350,7 +353,7 @@ local function chest_item(e)
     end
   end
   if best then return best end
-  return e.get_craftable_count("wooden-chest") > 0 and "wooden-chest" or nil
+  return handcraft.count(e, "wooden-chest") > 0 and "wooden-chest" or nil
 end
 
 P.CONTAINERS = CONTAINERS

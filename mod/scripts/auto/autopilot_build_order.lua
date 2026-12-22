@@ -1,6 +1,8 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
 local ap_core = require("scripts.auto.autopilot_core")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local id = ap_core.id
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -9,6 +11,7 @@ local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_steam = require("scripts.auto.autopilot_steam")
 local ap_science = require("scripts.auto.autopilot_science")
 local ap_coal = require("scripts.auto.autopilot_coal")
+local by_type = require("scripts.core.built")
 local DRILL = ap_core.DRILL
 local PACK = ap_core.PACK
 local PACK_BATCH = ap_core.PACK_BATCH
@@ -170,8 +173,8 @@ local function progress(rec, w)
   local function of(n, target) return (n or 0) .. " of " .. target .. ((n or 0) >= target and " (done)" or "") end
   -- What's really built on each ore, by kind of drill (counted from the map, so it's never a plan).
   local drills = {}
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "mining-drill" then
+  for _, entity in pairs(by_type.of(rec, "mining-drill")) do
+    if entity.valid then
       local ore = ore_under(entity)
       if ore then
         drills[ore] = drills[ore] or {burner = 0, electric = 0}
@@ -213,10 +216,10 @@ end
 -- science assembler use them).
 local function gears(rec, why)
   local e = rec.entity
-  if e.crafting_queue_size > 0 or (why and why:find("iron-plate", 1, true)) then return end
+  if crafts.busy(rec) or (why and why:find("iron-plate", 1, true)) then return end
   local have = e.get_item_count(GEAR)
   if have >= GEAR_TARGET then return end
-  local n = math.min(GEAR_BATCH, GEAR_TARGET - have, e.get_craftable_count(GEAR))
+  local n = math.min(GEAR_BATCH, GEAR_TARGET - have, handcraft.count(e, GEAR))
   if n > 0 and e.get_item_count("iron-plate") >= 2 * n + 10 then craft(rec, GEAR, n) end
 end
 

@@ -250,6 +250,11 @@ function P.init(M, shared)
   -- Work units a call may spend of the tick's shared budget (util.take): a part looked at, the verdict's live checks.
   M.PART_COST, M.VERDICT_COST = 0.5, 6
 
+  -- A sweep, or a fresh answer asked for, that nobody has asked about this long is abandoned (the missing part was put back by
+  -- hand, say): read by sweeping and diagnose alike.
+  local ABANDONED = 3600
+  local function abandoned(asked) return not asked or game.tick - asked >= ABANDONED end
+
   -- Every call draws on the tick's shared budget (util.take / afford): a slice of parts, then, once the sweep has looked at all
   -- of them, the verdict. `mode` nil: the last verdict is returned while a sweep goes on (before the first one, pending); "fresh":
   -- a sweep of its own, begun at the first call and carried on by the following ones (`F.fresh`), pending until it is done: what
@@ -266,7 +271,11 @@ function P.init(M, shared)
     local unbudgeted = mode == true
     -- A fresh request (`F.fresh_at`, the tick it was made) throws away a sweep begun before it, and is answered by any verdict completed since,
     -- by this call or an ordinary one's: the two share one sweep, and neither may keep restarting the other's.
+    F.swept = game.tick
     if mode == "fresh" then
+      -- (An old request nobody followed up: its verdict is no answer to this one.)
+      if F.fresh_at and abandoned(F.fresh_asked) then F.fresh_at = nil end
+      F.fresh_asked = game.tick
       local v = F.verdict
       if F.fresh_at and v and (v.tick or 0) >= F.fresh_at then
         F.fresh_at = nil
@@ -290,7 +299,7 @@ function P.init(M, shared)
         -- (An ordinary sweep leaves some of the tick's budget for the engineer's own work, a supplier search among it: a line of many
         -- machines sweeps a slice a slot a tick and would otherwise take it all.)
         local want = M.PART_COST * M.PART_SLICE
-        if mode == nil then want = math.min(want, util.budget_left(M.clock) - 10) end
+        if mode == nil then want = math.min(want, util.budget_left(M.clock) - util.SEARCH_UNITS) end
         if want < M.PART_COST then return wait() end
         limit = math.floor(util.take(want, M.clock) / M.PART_COST)
         if limit < 1 then return wait() end
@@ -357,11 +366,13 @@ function P.init(M, shared)
       kept = b.row_fresh or {}
       b.row_fresh = kept
     end
-    -- Whoever is asked first takes the tick's budget: the first slot is a different one each call (`b.diag_cursor`, kept with
-    -- the block, for the ordinary sweeps as for the fresh ones), so none is left behind a slot that always has work.
+    -- Whoever is asked first takes the tick's budget: the first slot moves on once a tick (`b.diag_cursor`, kept with the block, for
+    -- the ordinary sweeps as for the fresh ones). Moved on every call, two calls a tick began with the same slot every tick and
+    -- the other never got any.
+    local tick = M.clock or game.tick
     local start = b.diag_cursor or 1
     if start > n then start = 1 end
-    b.diag_cursor = start % n + 1
+    if b.diag_tick ~= tick then b.diag_tick, b.diag_cursor = tick, start % n + 1 end
     local results, pending = {}, false
     for i = 0, n - 1 do
       local k = (start - 1 + i) % n + 1
@@ -394,6 +405,17 @@ function P.init(M, shared)
   -- Whether the line is built and the pump feeds this machine's planned input (2.1: get_fluid_source_fluid, then
   -- port_state), with its recipe set, its output inserter and chest there and power for an electric machine:
   -- diagnose has no structural code. True, or false and why; nil while the sweep it asks for (a fresh one, budgeted) goes on.
+  -- Whether a sweep of the line (diagnose) is under way. It goes on only when asked again: an engineer must not wait longer between
+  -- decisions meanwhile, or a long line's fresh answers expire before the round is done.
+  function M.sweeping(b)
+    if not (b and b.fluid) then return false end
+    if b.row_fresh and not abandoned(b.row_fresh_at) then return true end
+    for _, F in ipairs(M.fluids(b)) do
+      if (F.sweep and not abandoned(F.swept)) or (F.fresh_at and not abandoned(F.fresh_asked)) then return true end
+    end
+    return false
+  end
+
   function M.built(rec, goal)
     local code, why, structural, pending = M.diagnose(rec, goal, "fresh")
     if pending then return nil end

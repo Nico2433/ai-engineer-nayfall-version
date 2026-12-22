@@ -12,8 +12,15 @@ local ROWS = 25 -- entries a list shows
 tools.blueprint = function(rec, args)
   -- (No action: building when anything says what or where, else the list.)
   local action = args.action or (next(args) ~= nil and "build" or "list")
-  if action ~= "list" and action ~= "build" then util.fail("action must be list or build") end
   if args.x ~= nil or args.y ~= nil then number_arg(args, "x"); number_arg(args, "y") end
+  if action == "ghost" then
+    if type(args.name) ~= "string" or args.x == nil or args.y == nil then util.fail("ghost needs name (the building), x and y") end
+    local ghost, why = place.ghost(rec, args.name, {x = tonumber(args.x), y = tonumber(args.y)}, args.direction)
+    if not ghost then util.fail("The " .. args.name .. " " .. why .. ". Nothing was placed") end
+    return {ghost = args.name, at = {x = ghost.position.x, y = ghost.position.y}, direction = args.direction,
+      robots = place.robots_cover(rec, {ghost}) or nil,
+      note = "Only the ghost is placed: construction robots build it, or call build_ghosts at the spot to build it by hand."}
+  end
   local entries, view, note, cut = source.entries(rec)
   local listed = rec.blueprint_view
   -- (Whose libraries the numbers last shown belong to: a list, or the candidates of an ambiguous name. A pick shows none: refused, the
@@ -40,5 +47,5 @@ tools.blueprint = function(rec, args)
     end
     if not at then at, used = {x = e.position.x, y = e.position.y}, "where you stand" end
   end
-  return place.build(rec, entry, at, args.direction, used)
+  return place.build(rec, entry, at, args.direction, used, args.ghosts or (args.by_hand and false or nil))
 end

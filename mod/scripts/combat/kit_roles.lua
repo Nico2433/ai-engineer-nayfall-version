@@ -1,6 +1,8 @@
 -- Kit roles: prototype scans for guns, capsules and robots, the three weapon roles, select, engage and the guns' ammo fill.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
@@ -8,6 +10,8 @@ local arms = require("scripts.combat.arms")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
+local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
 
 -- An item the engineer holds, or failing that one it has an enabled recipe for, from `names` by `score` (higher first, then name).
 local function pick(e, names, score)
@@ -22,14 +26,7 @@ local function pick(e, names, score)
   end
   return best
 end
-local function sorted_items(want)
-  local out = {}
-  for name, it in pairs(prototypes.item) do
-    if not it.hidden and want(it) then out[#out + 1] = name end
-  end
-  table.sort(out)
-  return out
-end
+local sorted_items = proto.item_names
 local cache = {}
 local function roboport_items()
   cache.roboport = cache.roboport or sorted_items(function(it) local q = it.place_as_equipment_result return q and q.type == "roboport-equipment" end)
@@ -88,9 +85,8 @@ function M.better_area(e)
   local best = 0
   for _, name in ipairs(arms.items_of_type("capsule")) do
     local cap = threat.capsule(name)
-    local recipe = e.force.recipes[name]
     -- (Only what it has or could make now: a better grenade it can't get doesn't keep it from the launcher.)
-    local at_hand = e.get_item_count(name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(name) > 0)
+    local at_hand = e.get_item_count(name) > 0 or handcraft.count(e, name) > 0
     if cap and at_hand and damage_only(cap) then best = math.max(best, capsule_dps(cap)) end
   end
   return area.dps > best
@@ -124,17 +120,15 @@ end
 -- the guns that do (`enough`).
 local ENOUGH_ROUNDS = 30
 local function gun_info(e, g, has, count)
-  local ap = prototypes.item[g].attack_parameters
+  local ap = gunproto.attack(prototypes.item[g])
   local cats = arms.categories(ap)
   -- (Whether an ammo can be had at all, and how many rounds there are of it.)
   local function can_have(name)
     if has then return has(name) end
-    local recipe = e.force.recipes[name]
-    return e.get_item_count(name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(name) > 0)
+    return e.get_item_count(name) > 0 or handcraft.count(e, name) > 0
   end
   local function rounds_of(name)
-    local recipe = e.force.recipes[name]
-    local n = count and count(name) or math.max(e.get_item_count(name), recipe and recipe.enabled and e.get_craftable_count(name) or 0)
+    local n = count and count(name) or math.max(e.get_item_count(name), handcraft.count(e, name))
     local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
     return n * (okm and mag or 1)
   end
@@ -193,7 +187,7 @@ end
 -- What a gun firing `ammo` is worth against `proto`: a shot's damage after its resistances, capped at its health, times the shots a
 -- second, plus damage over time.
 local function value_vs(e, g, ammo, proto)
-  local ap = prototypes.item[g].attack_parameters
+  local ap = gunproto.attack(prototypes.item[g])
   local st = threat.shot_stats(e.force, ap, ammo)
   local info = threat.ammo(ammo)
   local resist = threat.resistances(proto)
@@ -209,9 +203,8 @@ local function roles(e, has, count)
   local guns = e.get_inventory(defines.inventory.character_guns)
   for i = 1, #guns do if guns[i].valid_for_read and not guns[i].prototype.hidden then add(guns[i].name) end end
   for _, g in ipairs(arms.hand_guns()) do
-    local recipe = e.force.recipes[g]
     local ok
-    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled and e.get_craftable_count(g) > 0) end
+    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or handcraft.count(e, g) > 0 end
     if ok then add(g) end
   end
   -- The loadout is the best SET of up to three guns for the threat, not three fixed ranges:
@@ -226,7 +219,7 @@ local function roles(e, has, count)
   for _, g in ipairs(names) do
     local info = gun_info(e, g, has, count)
     if info.ammo then
-      local st = threat.shot_stats(e.force, prototypes.item[g].attack_parameters, info.ammo)
+      local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[g]), info.ammo)
       info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
       if info.area then
         if not area or (info.enough and not area.enough) or (info.enough == area.enough and info.dps > area.dps) then area = info end
@@ -265,11 +258,11 @@ local function roles(e, has, count)
     local best
     for _, g in ipairs(names) do
      if not (area and area.name == g) then -- (A gun fills one slot: the area gun is not the priority one too.)
-      local ap = prototypes.item[g].attack_parameters
+      local ap = gunproto.attack(prototypes.item[g])
       -- (Plain ammo: the area gun has its own slot. At least ENOUGH_ROUNDS behind it.)
       local function rounds(name)
         local ok
-        if has then ok = has(name) else ok = e.get_item_count(name) > 0 or (e.force.recipes[name] and e.force.recipes[name].enabled and e.get_craftable_count(name) > 0) end
+        if has then ok = has(name) else ok = e.get_item_count(name) > 0 or handcraft.count(e, name) > 0 end
         if not ok then return 0 end
         local n = count and count(name) or e.get_item_count(name)
         local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
@@ -314,7 +307,7 @@ local function roles(e, has, count)
   for _, p in ipairs({general or false, area or false, priority or false, backup or false}) do
     if p and not chosen[p.name] then
       chosen[p.name], filled = true, filled + 1
-      for c in pairs(arms.categories(prototypes.item[p.name].attack_parameters)) do kinds[c] = true end
+      for c in pairs(arms.categories(gunproto.attack(prototypes.item[p.name]))) do kinds[c] = true end
     end
   end
   local spare
@@ -322,7 +315,7 @@ local function roles(e, has, count)
     for _, p in ipairs(plains) do
       local at_hand = not chosen[p.name] and p.enough and (has and has(p.name) or e.get_item_count(p.name) > 0)
       if at_hand then
-        for c in pairs(arms.categories(prototypes.item[p.name].attack_parameters)) do at_hand = at_hand and not kinds[c] end
+        for c in pairs(arms.categories(gunproto.attack(prototypes.item[p.name]))) do at_hand = at_hand and not kinds[c] end
       end
       if at_hand and (not spare or coverage(p) > coverage(spare)) then spare = p end
     end
@@ -366,13 +359,44 @@ function M.priority_line(e, enemies, why_there)
     (best_gun and (best_gun .. " with " .. best_ammo .. " does about " .. math.floor(best_v) .. " a second to it") or "no loaded gun to hurt it")
 end
 -- The role of what is in each gun slot, from the gun and the ammo loaded (never from a name).
+local slot_roles_of
+-- The same list kept in storage (so every peer holds the same) while the slots hold the same guns and ammo in the same counts and every gun
+-- has ammo loaded (an empty slot's role reads what could be fetched, which the slots don't show), at most SLOT_ROLES_TICKS (research may
+-- change a gun's worth). select, engage, status and the kit pass ask often; the slots rarely change. Callers get copies (engage adds fields).
+local SLOT_ROLES_TICKS = 300
 local function slot_roles(e)
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local parts, loaded = {}, true
+  for i = 1, #guns do
+    if guns[i].valid_for_read then
+      local a = ammo[i]
+      if not a.valid_for_read then loaded = false break end
+      parts[#parts + 1] = i .. guns[i].name .. ":" .. a.name .. "x" .. a.count
+    end
+  end
+  if not loaded or not e.unit_number then return slot_roles_of(e) end
+  local key = table.concat(parts, "|")
+  storage.slot_roles = storage.slot_roles or {}
+  local hit = storage.slot_roles[e.unit_number]
+  if not (hit and hit.key == key and game.tick - hit.tick < SLOT_ROLES_TICKS and game.tick >= hit.tick) then
+    hit = {key = key, tick = game.tick, list = slot_roles_of(e)}
+    storage.slot_roles[e.unit_number] = hit
+  end
+  local out = {}
+  for i, s in ipairs(hit.list) do
+    local c = {}
+    for f, v in pairs(s) do c[f] = v end
+    out[i] = c
+  end
+  return out
+end
+function slot_roles_of(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local list = {}
   for i = 1, #guns do
     if guns[i].valid_for_read then
       local a = ammo[i]
-      local ap = guns[i].prototype.attack_parameters
+      local ap = gunproto.attack(guns[i].prototype)
       local radius = a.valid_for_read and threat.blast(a.name) or 0
       local chained = a.valid_for_read and threat.ammo(a.name).chain ~= nil
       local info = gun_info(e, guns[i].name)
@@ -387,7 +411,7 @@ local function slot_roles(e)
       plain[#plain + 1] = s
       widest = math.max(widest, s.range)
       if s.ammo then
-        local st = threat.shot_stats(e.force, prototypes.item[s.gun].attack_parameters, s.ammo)
+        local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[s.gun]), s.ammo)
         s.alpha = threat.per_shot(threat.ammo(s.ammo), {}, st.mult)
         s.dps = s.alpha * st.rate
       end
@@ -494,7 +518,7 @@ function M.engage(rec)
   local widest = 0
   for _, s in ipairs(list) do
     if s.ammo and not s.area then
-      local ap = prototypes.item[s.gun].attack_parameters
+      local ap = gunproto.attack(prototypes.item[s.gun])
       s.stats = threat.shot_stats(e.force, ap, s.ammo)
       s.info = threat.ammo(s.ammo)
       guns[#guns + 1] = s
@@ -509,7 +533,7 @@ function M.engage(rec)
     do
       local d = util.distance(e.position, en.position)
       local proto = en.prototype
-      local ok, ap = pcall(function() return proto.attack_parameters end)
+      local ok, ap = pcall(function() return gunproto.attack(proto) end)
       local reach = ok and ap and ap.range or 1
       local speed = math.max(proto.speed or 0.2, 0.02)
       local seconds = math.max(d - reach, 0) / speed / 60
@@ -542,7 +566,6 @@ function M.engage(rec)
     end
   end
   if not pick then return nil end
-  local current = held and held.slot
   if held and held.slot ~= pick.slot and game.tick - held.tick < KEEP_TICKS then
     for _, s in ipairs(guns) do
       if s.slot == held.slot and s.range >= d then
@@ -569,7 +592,7 @@ local function fill_ammo(rec, e, t)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      local cats = arms.categories(guns[i].prototype.attack_parameters)
+      local cats = arms.categories(gunproto.attack(guns[i].prototype))
       local slot = ammo[i]
       -- (Area ammo comes out with something of ours in its blast.)
       arms.unload_unsafe(e, slot, main, e.position)
@@ -601,11 +624,10 @@ local function fill_guns(rec, e, t)
   -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)
   for _, key in ipairs(M.ROLE_KEYS) do
     local info = r[key]
-    local recipe = info and e.force.recipes[info.ammo]
-    if info and (e.get_item_count(info.ammo) > 0 or (recipe and recipe.enabled and e.get_craftable_count(info.ammo) > 0)) then add(info) end
+    if info and (e.get_item_count(info.ammo) > 0 or handcraft.count(e, info.ammo) > 0) then add(info) end
   end
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
-  -- (remembered in `displaced`: the arm job puts them in the kit chest).
+  -- (the arm job puts them in the kit chest).
   -- (A gun of the same kind in a second slot is not a second role: only the first slot of a wanted gun is kept when another wanted gun waits
   -- in the pack, and a hidden one - a vehicle's gun item - is never kept in a character's slot.)
   local first_slot = {}
@@ -624,11 +646,8 @@ local function fill_guns(rec, e, t)
         waiting = waiting or (held and not placed)
       end
       if not keep and (waiting or guns[i].prototype.hidden) then
-        local name = guns[i].name
         if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
         util.move_stack(guns[i], main)
-        rec.defense.displaced = rec.defense.displaced or {}
-        rec.defense.displaced[name] = (rec.defense.displaced[name] or 0) + 1
       end
     end
   end
@@ -652,7 +671,7 @@ local function fill_guns(rec, e, t)
         if slot then
           if guns[slot].valid_for_read then guns[slot].swap_stack(stack) else guns[slot].transfer_stack(stack, 1) end
         end
-      elseif not crafted and e.crafting_queue_size == 0 and H.can_craft(e, w.name) and H.surplus_ok(rec, w.name) and H.craft(rec, w.name, 1, true, "kit") > 0 then
+      elseif not crafted and not crafts.busy(rec) and H.can_craft(e, w.name) and H.surplus_ok(rec, w.name) and H.craft(rec, w.name, 1, true, "kit") > 0 then
         crafted = w.name
       end
     end
@@ -661,6 +680,36 @@ local function fill_guns(rec, e, t)
   return crafted
 end
 M.fill_guns = fill_guns
+-- The prototype memos a pass reads, built ahead a slice a call after a load (knowledge/warm.lua): the first pass would otherwise build
+-- them in one tick, tens of ms with many mods. Returns whether all are built.
+local function each(kind, step)
+  local at = 0
+  return function()
+    local names = arms.items_of_type(kind)
+    for i = at + 1, math.min(at + 10, #names) do step(names[i]) end
+    at = at + 10
+    return at >= #names
+  end
+end
+local WARM = {
+  each("ammo", function(name) threat.ammo(name) threat.blast(name) end),
+  function() arms.ammo_list() return true end,
+  each("capsule", function(name) threat.heal(name) threat.capsule(name) end),
+  function() heal_names() thrown_items() return true end,
+  function() arms.hand_guns() return true end,
+  function() arms.warm_placing("ammo-turret") return true end,
+  function() arms.warm_placing("wall") return true end,
+  function() arms.vehicle_items() return true end,
+  function() roboport_items() return true end,
+  function() robot_items() return true end,
+}
+local warming = 1
+function M.warm()
+  local step = WARM[warming]
+  if step and step() then warming = warming + 1 end
+  return WARM[warming] == nil
+end
+
 -- Whether an item is combat kit (guns, ammo, armor, equipment, capsules, repair and healing items, turrets, walls, robots).
 local function is_kit(name)
   local it = prototypes.item[name]

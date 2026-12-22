@@ -4,9 +4,13 @@ local event_queue = require("scripts.core.event_queue")
 local M = {}
 
 -- Who may plan this tick: one search slice a tick across every goal and owner (outposts, fluid lines), the goals
--- asking taking turns (a queue in storage kept by who asked last; a goal that stops asking drops out after 300
--- ticks). `clock` (tests) stands in for game.tick. In storage: a peer joining, or a save loaded, must see the same
--- queue and the same last-served tick.
+-- asking taking turns (a queue in storage in the order they joined or were last served; a goal that stops asking drops
+-- out). The first that is ready is served: one that isn't (say for want of the tick's budget) keeps its place and is passed
+-- over, but only STARVE times, after which the others wait for it, so a big request isn't starved by small ones. One that
+-- hasn't asked for a few decisions (cancelled, its engineer busy with a job) keeps its place but nobody waits for it.
+-- `clock` (tests) stands in for game.tick. In storage: a peer joining, or a save loaded, must see the same queue and the
+-- same last-served tick.
+local STARVE = 4
 function M.turn(id, clock, ready)
   storage.outpost_turn = storage.outpost_turn or {tick = -1, q = {}}
   local turn = storage.outpost_turn
@@ -14,7 +18,8 @@ function M.turn(id, clock, ready)
   local q = turn.q
   -- (A place is kept while the work still asks: engineers decide in turn, each every 30 ticks times their number, so the
   -- time without asking that gives a place up grows with it.)
-  local ttl = 600 + 60 * table_size(storage.engineers)
+  local engineers = table_size(storage.engineers)
+  local ttl, quiet = 600 + 60 * engineers, 60 + 60 * engineers
   for i = #q, 1, -1 do
     if now - q[i][2] > ttl or now < q[i][2] then table.remove(q, i) end
   end
@@ -22,16 +27,29 @@ function M.turn(id, clock, ready)
   for _, x in ipairs(q) do if x[1] == id then mine = x end end
   if not mine then mine = {id, now}; q[#q + 1] = mine end
   mine[2] = now
-  -- (`ready` false: it asks and keeps its place but isn't served, say for want of the tick's budget.)
-  if ready == false or turn.tick == now or q[1] ~= mine then return false end
+  -- (Asking once the tick is taken says nothing about being ready, its budget is used by then: the place is kept, as ready.)
+  if turn.tick == now then
+    if mine[3] == nil then mine[3] = true end
+    return false
+  end
+  mine[3] = ready ~= false
+  if not mine[3] then return false end
+  local at
+  for i, x in ipairs(q) do
+    if x == mine then at = i break end
+    if now - x[2] <= quiet and (x[3] or (x[4] or 0) >= STARVE) then return false end
+  end
+  for i = 1, at - 1 do q[i][4] = (q[i][4] or 0) + 1 end
   turn.tick = now
-  table.remove(q, 1)
+  table.remove(q, at)
   return true
 end
 
 -- The tick's shared planning budget: fluid-line searches, their sweeps and verdicts draw on it, so a tick with several
 -- of them is as long as one (units as fluid_line's: about 50 microseconds). In storage; `clock` stands in for game.tick.
 M.TICK_UNITS = 24
+-- What one search step takes (an outpost's, an ore line's): background sweeps leave this much of a tick for it.
+M.SEARCH_UNITS = 16
 local function budget(clock)
   local now = clock or game.tick
   local b = storage.tick_budget

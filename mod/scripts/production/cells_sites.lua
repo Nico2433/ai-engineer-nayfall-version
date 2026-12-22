@@ -18,6 +18,7 @@ function P.init(M, shared)
   local clear = shared.clear
   local column = shared.column
   local network_poles = shared.network_poles
+  local pole_before = shared.pole_before
   local off = shared.off
   local overlaps = shared.overlaps
   local settle = shared.settle
@@ -181,22 +182,18 @@ function P.init(M, shared)
         local dup = false
         for _, b in ipairs(N.best) do if b.un == un then dup = true end end
         if d <= 200 and not dup then
-          local at = #N.best + 1
+          local at, mine = #N.best + 1, {d = d, x = p.x, y = p.y, un = un}
           for i, b in ipairs(N.best) do
-            if d < b.d or (d == b.d and (p.x < b.x or (p.x == b.x and (p.y < b.y or (p.y == b.y and un < b.un))))) then at = i; break end
+            if pole_before(mine, b) then at = i; break end
           end
           if at <= keep then
-            table.insert(N.best, at, {d = d, x = p.x, y = p.y, un = un})
+            table.insert(N.best, at, mine)
             if #N.best > keep then table.remove(N.best) end
           end
         end
       end
     end
     return false
-  end
-
-  local function present(surface, name, p)
-    return surface.find_entities_filtered{name = name, position = p, radius = 0.6}[1]
   end
 
   local function key(p) return math.floor(p.x) .. "," .. math.floor(p.y) end
@@ -281,7 +278,7 @@ function P.init(M, shared)
         local tiles = {c.area}
         for _, pl in ipairs(fits and places or {}) do
           local name, p = prototypes.item[pl[1]].place_result.name, pl[2].position
-          if not (skip[key(p)] or present(surface, name, p) or util.can_build(surface, force, name, p, pl[2].direction or 0)) then
+          if not (skip[key(p)] or util.standing(surface, force, name, p) or util.can_build(surface, force, name, p, pl[2].direction or 0)) then
             fits = false
             break
           end
@@ -306,7 +303,7 @@ function P.init(M, shared)
           for _, p in ipairs(network_poles(e, o)) do known[#known + 1] = p.position end
           local targets = {}
           for _, pl in ipairs(places) do
-            if pl[1] == POLE and not present(surface, POLE, pl[2].position) then targets[#targets + 1] = pl[2].position end
+            if pl[1] == POLE and not util.standing(surface, e.force, POLE, pl[2].position) then targets[#targets + 1] = pl[2].position end
           end
           targets[#targets + 1] = c.west[1]
           for _, b in ipairs(bus.corridor(g)) do tiles[#tiles + 1] = b end
@@ -347,7 +344,6 @@ function P.init(M, shared)
   shared.key = key
   shared.on_bus = on_bus
   shared.pole_line = pole_line
-  shared.present = present
 end
 
 return P

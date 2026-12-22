@@ -4,6 +4,7 @@
 -- the projectiles and explosions it creates), so a modded weapon or a Lignumis native is read the same way as vanilla's.
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
+local gunproto = require("scripts.core.gun_proto")
 
 local M = {}
 
@@ -181,7 +182,7 @@ end
 
 -- What an entity prototype's own attack does (a unit's bite, a worm's spit, a turret's gun with no ammo item).
 function M.attack(proto)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap and ap.ammo_type) then return blank() end
   return analyse(ap.ammo_type.action)
 end
@@ -228,7 +229,7 @@ end
 -- says nothing of how often it lands) and what burns on after.
 local SPIT_TICKS = 90
 function M.unit_dps(proto, resist)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap) then return 0 end
   local attack, mult = M.attack(proto), ap.damage_modifier or 1
   return M.per_shot(attack, resist, mult) * 60 / math.max(ap.cooldown or 60, ap.type == "stream" and SPIT_TICKS or 1) + M.over_time(attack, resist, mult)
@@ -261,7 +262,7 @@ end
 
 -- One enemy prototype as the estimates read it: {name, resist, attack, weight (how many), health, range (its attack's)}.
 function M.entry(proto, n)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   local attack = M.attack(proto)
   -- (The widest area that one of its attacks, or its dying, hurts: a spitter's splash, a worm's, an explosive biter's death.)
   local okd, death = pcall(M.death, proto)
@@ -352,8 +353,8 @@ local function reach_of(category)
         if name then reach_cache[name] = math.max(reach_cache[name] or 0, ap.range or 0) end
       end
     end
-    for _, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "gun"}}) do pcall(function() note(p.attack_parameters) end) end
-    for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "ammo-turret"}}) do pcall(function() note(p.attack_parameters) end) end
+    for _, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "gun"}}) do pcall(function() note(gunproto.attack(p)) end) end
+    for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "ammo-turret"}}) do pcall(function() note(gunproto.attack(p)) end) end
   end
   return reach_cache[category]
 end
@@ -379,7 +380,7 @@ end
 function M.robot_worth(cap, ctx)
   local proto = cap and cap.robot and prototypes.entity[cap.robot]
   if not proto then return 0, 0 end
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   local okt, ttl = pcall(function() return proto.time_to_live end)
   local life = ((okt and ttl or 600) / 60) * (ctx and ctx.lifetime or 1)
   -- (Robots past the number the force lets follow don't follow: only the room that is left counts.)
@@ -410,24 +411,29 @@ function M.robot_context(e)
   return ctx
 end
 
--- How a round of `ammo_name` flies: {speed (starting), acceleration, max_speed, projectile} from its projectile prototype (nil: not a
--- projectile). The ticks it takes over a distance: M.flight_ticks.
-function M.flight(ammo_name)
-  local item = prototypes.item[ammo_name]
-  local ok, at = pcall(function() return item and item.get_ammo_type("player") or nil end)
-  if not (ok and at) then return nil end
+-- The first projectile an ammo's or a capsule's action throws: {projectile, speed (starting), acceleration, max_speed}; nil: none.
+local function thrown(action)
   local projectile, speed
   local function find(node, depth)
     if type(node) ~= "table" or depth > 12 or projectile then return end
     if node.type == "projectile" and type(node.projectile) == "string" then projectile, speed = node.projectile, node.starting_speed or 0.3 return end
     for _, child in pairs(node) do find(child, depth + 1) end
   end
-  find(at.action, 0)
+  find(action, 0)
   if not projectile then return nil end
   local pp = prototypes.entity[projectile]
   local okp, a = pcall(function() return pp.acceleration end)
   local okm, m = pcall(function() return pp.max_speed end)
   return {projectile = projectile, speed = speed, acceleration = okp and a or 0, max_speed = okm and m or nil}
+end
+
+-- How a round of `ammo_name` flies: {speed (starting), acceleration, max_speed, projectile} from its projectile prototype (nil: not a
+-- projectile). The ticks it takes over a distance: M.flight_ticks.
+function M.flight(ammo_name)
+  local item = prototypes.item[ammo_name]
+  local ok, at = pcall(function() return item and item.get_ammo_type("player") or nil end)
+  if not (ok and at) then return nil end
+  return thrown(at.action)
 end
 
 function M.flight_ticks(f, d)
@@ -480,7 +486,7 @@ end
 
 -- What an enemy prototype deals a second to a body with `resist`: its attack's hits and over-time damage at its own rate.
 function M.dps_of(proto, resist)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   local cooldown = ok and ap and ap.cooldown or 60
   local info = M.attack(proto)
   return M.per_shot(info, resist or {}) * 60 / math.max(cooldown, 1) + M.over_time(info, resist or {})
@@ -497,29 +503,16 @@ function M.capsule(name)
   local out = false
   if ok and ca and ca.type == "throw" and ca.attack_parameters and ca.attack_parameters.ammo_type then
     local ap = ca.attack_parameters
-    local projectile, speed
-    local accel, vmax
-    local function find(node, depth)
-      if type(node) ~= "table" or depth > 12 or projectile then return end
-      if node.type == "projectile" and type(node.projectile) == "string" then projectile, speed = node.projectile, node.starting_speed or 0.3 return end
-      for _, child in pairs(node) do find(child, depth + 1) end
-    end
-    find(ap.ammo_type.action, 0)
-    if projectile then
-      local pp = prototypes.entity[projectile]
-      local okp, a = pcall(function() return pp.acceleration end)
-      local okm, m = pcall(function() return pp.max_speed end)
-      accel, vmax = okp and a or 0, okm and m or nil
-    end
+    local shot = thrown(ap.ammo_type.action)
     local info = analyse(ap.ammo_type.action)
-    if projectile and (#info.hits > 0 or #info.dot > 0 or info.slow or info.robots) then
+    if shot and (#info.hits > 0 or #info.dot > 0 or info.slow or info.robots) then
       local sticker, duration
       for st in pairs(info.stickers) do
         local sp = prototypes.entity[st]
         local d = sp and sp.get_duration() or 0
         if info.slow and (not duration or d > duration) then sticker, duration = st, d end
       end
-      out = {name = name, info = info, projectile = projectile, speed = speed, acceleration = accel, max_speed = vmax, range = ap.range or 20, cooldown = ap.cooldown or 30,
+      out = {name = name, info = info, projectile = shot.projectile, speed = shot.speed, acceleration = shot.acceleration, max_speed = shot.max_speed, range = ap.range or 20, cooldown = ap.cooldown or 30,
         sticker = sticker, sticker_ticks = duration, robots = info.robots, robot = info.robot, cloud = info.cloud}
     end
   end

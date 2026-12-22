@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
@@ -111,5 +112,91 @@ P.GHOST_TYPES = GHOST_TYPES
 P.GHOST_WAIT = GHOST_WAIT
 P.ghost_refusal = ghost_refusal
 P.ghost_unobtainable = ghost_unobtainable
+
+-- Which of `things` (ghosts, or things marked for deconstruction) construction robots can do without the engineer: each must lie in the
+-- construction range of a logistic network of the force (or of the engineer's own personal roboport) that has construction robots at
+-- all (busy ones too: they are on their way to the marks and ghosts already), and for a ghost no robot was sent to yet the network (a
+-- personal roboport: its owner's inventory) must hold the item, counted over all the ghosts left to it, by item and quality. Returns {[index] = true} for
+-- those, how many, and the items lacking (sorted) of the ghosts in range that aren't held.
+-- A personal roboport (a mobile cell) works only while it holds a usable part of its energy: what its owner's roboport equipment
+-- holds plus what the grid's batteries can feed it, at least this fraction of the equipment's capacity. Below it the engineer builds by hand.
+local PERSONAL_USABLE = 0.5
+local function cell_usable(cell)
+  local grid = cell.owner.grid
+  if not grid then return false end
+  local have, size = grid.available_in_batteries, 0
+  for _, eq in ipairs(grid.equipment) do
+    if eq.type == "roboport-equipment" then have, size = have + eq.energy, size + eq.max_energy end
+  end
+  return size > 0 and have >= size * PERSONAL_USABLE
+end
+
+function M.robots_share(rec, things)
+  local e = rec.entity
+  local mine = e.valid and e.type == "character" and e.logistic_network or nil
+  -- (Per call: a network's cells if it is a personal one, whether a cell is charged, and what is left of each item.)
+  local mobile, usable, stock = {}, {}, {}
+  local share, n, lacking = {}, 0, {}
+  local function source(net, position)
+    if net.all_construction_robots == 0 then return nil end
+    local id = net.network_id
+    if mobile[id] == nil then
+      local first = net.cells[1]
+      mobile[id] = first and first.mobile and net.cells or false
+    end
+    -- (A roboport network found by the construction area covers it: nothing more to ask.)
+    if not mobile[id] then return net end
+    for _, cell in ipairs(mobile[id]) do
+      if cell.is_in_construction_range(position) then
+        local owner = cell.owner
+        local key = owner.unit_number or owner.name
+        if usable[key] == nil then usable[key] = cell_usable(cell) end
+        if usable[key] then return net, owner end
+      end
+    end
+  end
+  for i, g in ipairs(things) do
+    if g.valid then
+      local item, per, quality
+      if g.type == "entity-ghost" or g.type == "tile-ghost" then
+        item, per = M.ghost_item(g)
+        quality = g.quality.name
+      end
+      local short = false
+      local function take(net, owner)
+        if not net then return false end
+        if not item then return true end
+        local key = net.network_id .. "/" .. item .. "/" .. quality
+        local left = stock[key]
+        if not left then
+          local wanted = {name = item, quality = quality}
+          if owner then left = owner.get_item_count(wanted) else left = net.get_item_count(wanted) end
+        end
+        if left < per then
+          stock[key], short = left, true
+          return false
+        end
+        stock[key] = left - per
+        return true
+      end
+      -- (The networks whose CONSTRUCTION area holds it, in the game's order: wider than the logistic area find_logistic_network_by_position uses.)
+      -- (A robot is on its way to it: theirs. Its item is out of the network's count already.)
+      local done = item ~= nil and not g.is_registered_for_construction()
+      for _, net in ipairs(e.surface.find_logistic_networks_by_construction_area(g.position, e.force)) do
+        if done then break end
+        done = take(source(net, g.position))
+      end
+      if not done and mine then done = take(source(mine, g.position)) end
+      if done then share[i], n = true, n + 1 elseif short then lacking[item] = true end
+    end
+  end
+  return share, n, sorted.keys(lacking)
+end
+
+-- Whether construction robots can do all of `things` without the engineer.
+function M.robots_cover(rec, things)
+  local _, n = M.robots_share(rec, things)
+  return n > 0 and n == #things
+end
 
 return P

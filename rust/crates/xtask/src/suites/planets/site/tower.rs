@@ -360,15 +360,13 @@ pub(crate) async fn check_farm_supply(w: &World<'_>) -> R<String> {
         r##"{ai}local g local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end if x.farm and x.farm.product == "iron-rock-bacteria" and x.status ~= "CANCELLED" then farm = x end end local o = {{status = g.status, all = (function() local t = {{}} for _, x in ipairs(storage.goals[0].list) do t[#t + 1] = x.id .. ":" .. x.item .. ":" .. x.status .. ":" .. (x.waiting and x.waiting.text or x.reason or ""):sub(1, 140) end return table.concat(t, " | ") end)(), waiting = g.waiting and g.waiting.text or "", farm = farm and farm.id or "", trees = #e.surface.find_entities_filtered{{name = "iron-rock-tree"}}, bact = e.get_item_count("iron-rock-bacteria"), stone = e.get_item_count("stone"), plates = e.get_item_count("iron-plate"), cubes = e.get_item_count("obsidiax-obsidian-cube"), farm_status = farm and farm.status or "", farm_reason = farm and (farm.reason or "") or "", farm_built = farm and farm.farm.site ~= nil or false, harvested = farm and farm.farm.harvested or 0, carried = farm and farm.farm.carried or 0, fed = g.farm_fed and next(g.farm_fed) or ""}} rcon.print(helpers.table_to_json(o))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let start = Instant::now();
+    let budget = GameWait::start(w, 40).await?;
     let mut now = parse(&w.lua(&state).await?)?;
-    while now["status"] != "COMPLETE"
-        && now["status"] != "BLOCKED"
-        && start.elapsed().as_secs() < 240
-    {
+    while now["status"] != "COMPLETE" && now["status"] != "BLOCKED" && budget.left(w).await? {
         sleep(Duration::from_millis(1000)).await;
         now = parse(&w.lua(&state).await?)?;
     }
+    budget.done(w, case).await?;
     w.lua("game.speed = 1 rcon.print(1)").await?;
     let full = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
     check!(
@@ -385,12 +383,13 @@ pub(crate) async fn check_farm_supply(w: &World<'_>) -> R<String> {
     // wants of it (before, that goal carried all off and the loop never started).
     let seed_state = r##"__ai-engineer-nayfall__ local sg for _, x in ipairs(storage.goals[0].list) do if x.for_farm then sg = x end end rcon.print(sg and (sg.id .. " " .. sg.status .. " " .. tostring(sg.block ~= nil and sg.block.placed)) or "none")"##;
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let t0 = Instant::now();
+    let seed = GameWait::start(w, 30).await?;
     let mut sgs = w.lua(seed_state).await?;
-    while !sgs.contains("COMPLETE") && t0.elapsed().as_secs() < 420 {
+    while !sgs.contains("COMPLETE") && seed.left(w).await? {
         sleep(Duration::from_millis(1000)).await;
         sgs = w.lua(seed_state).await?;
     }
+    seed.done(w, case).await?;
     w.lua("game.speed = 1 rcon.print(1)").await?;
     // (The seed goal's line is laid out by a planner that shares the tick's budget and, in two runs, was still planning when the science goal
     // finished: reported, not failed. What must hold is that the science goal is not kept waiting for it, and it completed above.)
@@ -437,15 +436,16 @@ pub(crate) async fn check_plant_clear(w: &World<'_>) -> R<String> {
     let r = tool(w, "place", json!({"item": "wooden-chest", "x": x, "y": y})).await?;
     check!(case, r["ok"] == json!(true), "the placement starts ({r})");
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let start = Instant::now();
+    let budget = GameWait::start(w, 7).await?;
     let mut state = String::new();
-    while start.elapsed().as_secs() < 40 {
+    while budget.left(w).await? {
         sleep(Duration::from_millis(500)).await;
         state = w.lua(&format!(r##"{ai}rcon.print(#e.surface.find_entities_filtered{{name = "wooden-chest", position = {{{x}, {y}}}, radius = 1.5}} .. " " .. #e.surface.find_entities_filtered{{name = "copper-rock-tree", position = {{{x}, {y}}}, radius = 0.5}})"##)).await?;
         if !state.starts_with('0') {
             break;
         }
     }
+    budget.done(w, case).await?;
     w.lua("game.speed = 1 rcon.print(1)").await?;
     check!(
         case,
@@ -479,12 +479,13 @@ pub(crate) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
         r##"{ai}local g local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end if x.farm and x.farm.product == "iron-rock-bacteria" and x.status ~= "CANCELLED" then farm = x end end local made = 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-foundry"}}) do made = made + m.products_finished end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", made = made, all = (function() local t = {{}} for _, x in ipairs(storage.goals[0].list) do t[#t + 1] = x.id .. ":" .. x.item .. ":" .. x.status .. (x.for_farm and ":seed" or "") .. ":" .. (x.waiting and x.waiting.text or x.reason or ""):sub(1, 90) end return table.concat(t, " | ") end)(), trees = #e.surface.find_entities_filtered{{name = "iron-rock-tree"}}, farm = farm and farm.id or "", harvested = farm and farm.farm.harvested or 0, carried = farm and farm.farm.carried or 0}}))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let start = Instant::now();
+    let budget = GameWait::start(w, 25).await?;
     let mut now = parse(&w.lua(&state).await?)?;
-    while num(&now["made"]) < 1.0 && start.elapsed().as_secs() < 150 {
+    while num(&now["made"]) < 1.0 && budget.left(w).await? {
         sleep(Duration::from_millis(1000)).await;
         now = parse(&w.lua(&state).await?)?;
     }
+    budget.done(w, case).await?;
     check!(
         case,
         num(&now["made"]) >= 1.0,
@@ -495,16 +496,15 @@ pub(crate) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
     w.lua(&format!(r##"{ai}if e.get_item_count("burner-inserter") < 2 then e.insert{{name = "burner-inserter", count = 2}} end rcon.print(1)"##)).await?;
     let gone = w.lua(&format!(r##"{ai}local c = f.get_spawn_position(e.surface) local trees = e.surface.find_entities_filtered{{name = "iron-rock-tree"}} table.sort(trees, function(a, b) local da = (a.position.x - c.x) ^ 2 + (a.position.y - c.y) ^ 2 local db = (b.position.x - c.x) ^ 2 + (b.position.y - c.y) ^ 2 if da ~= db then return da < db end return a.position.x < b.position.x end) local n = 0 for i = 7, #trees do trees[i].destroy() n = n + 1 end rcon.print(n)"##)).await?;
     let mut waited = String::new();
-    while now["status"] != "COMPLETE"
-        && now["status"] != "BLOCKED"
-        && start.elapsed().as_secs() < 420
-    {
+    let budget = GameWait::start(w, 45).await?;
+    while now["status"] != "COMPLETE" && now["status"] != "BLOCKED" && budget.left(w).await? {
         sleep(Duration::from_millis(1000)).await;
         now = parse(&w.lua(&state).await?)?;
         if waited.is_empty() && now["waiting"].as_str().is_some_and(|t| t.contains("farm")) {
             waited = now["waiting"].as_str().unwrap_or("").to_string();
         }
     }
+    budget.done(w, case).await?;
     w.lua("game.speed = 1 rcon.print(1)").await?;
     check!(
         case,
@@ -548,12 +548,13 @@ pub(crate) async fn check_seed_loop(w: &World<'_>) -> R<String> {
         r##"{ai}local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then farm = x end end local seeds, sg = 0, "none" for _, x in ipairs(storage.goals[0].list) do if x.item == "iron-rock-seed" then local t = {{}} for _, k in ipairs(x.tasks or {{}}) do t[#t + 1] = k.kind .. ":" .. k.status end sg = x.id .. " " .. x.status .. " " .. (x.reason or "") .. " w=" .. (x.waiting and x.waiting.text or "") .. " " .. table.concat(t, ",") end end for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-ice-foundry"}}) do local r = m.get_recipe() if r and r.name == "iron-rock-seed" then seeds = seeds + m.products_finished end end rcon.print(helpers.table_to_json({{status = farm.status, harvested = farm.farm.harvested or 0, seed_goal = farm.farm.seed_goal or "", err = farm.farm.seed_err or "", seeds = seeds, sg = sg}}))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let start = Instant::now();
+    let budget = GameWait::start(w, 35).await?;
     let mut now = parse(&w.lua(&state).await?)?;
-    while num(&now["harvested"]) < 70.0 && start.elapsed().as_secs() < 420 {
+    while num(&now["harvested"]) < 70.0 && budget.left(w).await? {
         sleep(Duration::from_millis(1000)).await;
         now = parse(&w.lua(&state).await?)?;
     }
+    budget.done(w, case).await?;
     w.lua("game.speed = 1 rcon.print(1)").await?;
     let farm_text =
         tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
@@ -597,15 +598,16 @@ pub(crate) async fn check_column_search(w: &World<'_>) -> R<String> {
         r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local made, n = 0, 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-ice-foundry"}}) do n = n + 1 local r = m.get_recipe() if r and r.name == "automation-science-pack" then made = made + m.products_finished end end rcon.print(helpers.table_to_json({{status = g.status, reason = (g.reason or ""):sub(1, 200), capped = g.capped or "", placed = g.block ~= nil, foundries = n, made = made, tick = game.tick}}))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
-    let start = Instant::now();
+    let budget = GameWait::start(w, 40).await?;
     let mut slowest = 0;
     let mut now = parse(&w.lua(&state).await?)?;
-    while now["status"] != "BLOCKED" && num(&now["made"]) < 1.0 && start.elapsed().as_secs() < 900 {
+    while now["status"] != "BLOCKED" && num(&now["made"]) < 1.0 && budget.left(w).await? {
         sleep(Duration::from_millis(500)).await;
         let t = Instant::now();
         now = parse(&w.lua(&state).await?)?;
         slowest = slowest.max(t.elapsed().as_millis());
     }
+    budget.done(w, case).await?;
     w.lua("game.speed = 1 rcon.print(1)").await?;
     let full = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].clone();
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;

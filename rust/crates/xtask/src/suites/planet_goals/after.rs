@@ -222,7 +222,7 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
         r#"for _, p in ipairs(F.pipes) do if s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1] then pipes = pipes + 1 end end "#,
         r#"local cubes = 0 for _, c in pairs(s.find_entities_filtered{name = "failed-engineer"}) do cubes = cubes + c.get_item_count("obsidiax-obsidian-cube") end "#,
         r#"rcon.print(helpers.table_to_json({made = m and m.products_finished or 0, pipes = pipes, total = #F.pipes, cubes = cubes, "#,
-        r#"problem = goal.fluid_problem or "", told = F.told or "", last = F.last_break and F.last_break.text or "", job = rec.job and rec.job.describe or "-"}))"#,
+        r#"problem = goal.fluid_problem or "", told = F.told or "", job = rec.job and rec.job.describe or "-"}))"#,
     ));
     let state = async || lua_json(world, &read).await;
     let whole = |st: &Value| st["pipes"] == st["total"];
@@ -244,16 +244,11 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
     let named = server
         .until_every("the break named", 120.0, quick, async || {
             let st = state().await?;
-            let text = format!(
-                "{} {} {}",
-                s(&st["problem"]),
-                s(&st["told"]),
-                s(&st["last"])
-            );
+            let text = format!("{} {}", s(&st["problem"]), s(&st["told"]));
             Ok(missing.is_match(&text).then_some(st))
         })
         .await?;
-    let said = ["problem", "told", "last"]
+    let said = ["problem", "told"]
         .iter()
         .map(|k| &named[*k])
         .find(|v| truthy(v))

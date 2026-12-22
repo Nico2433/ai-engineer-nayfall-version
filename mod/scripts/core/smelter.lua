@@ -2,6 +2,7 @@
 -- turn them into assembling machines (Krastorio 2 does): the same machine, but it takes nothing until its recipe is set. Everything that asks
 -- "is this a furnace" asks here, and whoever feeds or places one has its recipe set here.
 local proto_of = require("scripts.core.proto")
+local inventory = require("scripts.core.inventory")
 local M = {}
 
 M.CATEGORY = "smelting"
@@ -22,12 +23,35 @@ local function is_set_by_recipe(name)
 end
 -- Whether `thing` (an entity or its prototype) is a furnace that takes nothing until its recipe is set.
 function M.by_recipe(thing) return thing.type == "assembling-machine" and is_set_by_recipe(thing.name) end
+-- The same for a type and a name already at hand (core/built.lua keeps both).
+function M.is_kind(t, name) return t == "furnace" or (t == "assembling-machine" and is_set_by_recipe(name)) end
 -- Whether `thing` (an entity or its prototype) is a furnace.
 function M.is(thing) return thing.type == "furnace" or M.by_recipe(thing) end
 -- The recipe to place an entity `name` with to make `recipe`: nil for a furnace that takes what it is fed.
 function M.placed_with(name, recipe)
   local p = name and prototypes.entity[name]
   return p and p.type == "assembling-machine" and recipe or nil
+end
+
+-- Smelting recipes by their first ingredient, names sorted: from prototypes only, once per load (the same on every peer; whether
+-- a force has one enabled is read per call). A main product per recipe is not asked for here.
+local by_input
+function M.by_input(item)
+  if not by_input then
+    by_input = {}
+    local names = {}
+    for name in pairs(prototypes.recipe) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local r = prototypes.recipe[name]
+      local first = r.ingredients[1]
+      if first and proto_of.crafted_by(r, {[M.CATEGORY] = true}) then
+        by_input[first.name] = by_input[first.name] or {}
+        table.insert(by_input[first.name], name)
+      end
+    end
+  end
+  return by_input[item] or {}
 end
 
 -- What `proto` smelts `item` alone into, of the recipes `force` has: the one named as what it makes first (iron-plate), else by name. nil: none.
@@ -43,10 +67,101 @@ function M.recipe_for(force, proto, item)
   return best
 end
 
+-- Whether `machine` still has work in it. A plain furnace or recycler with a recipe set is mid-craft, also one that starved of
+-- power before any progress (is_crafting says false then, and its input may be empty): it takes nothing else until that is done.
+function M.holding(machine)
+  return not machine.get_inventory(defines.inventory.crafter_input).is_empty() or machine.is_crafting()
+    or machine.type == "furnace" and machine.get_recipe() ~= nil
+end
+
+-- Why a machine's work won't go on by itself (someone has to see to it), or nil.
+function M.stalled(machine)
+  if machine.frozen then return "is frozen (warm it)" end
+  if machine.burner and machine.get_fuel_inventory().is_empty() and machine.burner.remaining_burning_fuel <= 0 then return "has no fuel" end
+  -- (A network with nothing producing counts: its power comes back. is_connected_to_electric_network says false for it.)
+  if machine.prototype.electric_energy_source_prototype and not machine.electric_network_id then
+    return "isn't connected to any power"
+  end
+end
+
+local function take(rec, inv)
+  local main = rec.entity.get_main_inventory()
+  for _, i in ipairs(inv.get_contents()) do inventory.move_items(inv, main, i.name, i.quality) end
+  return inv.is_empty()
+end
+
+local LIMIT = 5 * 3600 -- ticks without any progress after which a wait is over
+
+-- The answer for a machine with work in it: `why`, and true only while that passes by itself (a craft under way, power that
+-- comes back). After LIMIT without progress the engineer's own gives its input back; what can't be taken out is said.
+local function later(rec, machine, why)
+  local input = machine.get_inventory(defines.inventory.crafter_input)
+  -- (With no ore and no progress there's nothing to stall: a furnace just emptied keeps its recipe for a moment.)
+  local stuck = (machine.crafting_progress > 0 or not input.is_empty()) and M.stalled(machine)
+  if stuck then return why .. " and " .. stuck end
+  local waits = rec.machine_waits or {}
+  rec.machine_waits = waits
+  local mark = machine.products_finished .. " " .. machine.crafting_progress
+  local seen = waits[machine.unit_number]
+  if not seen or seen.mark ~= mark then
+    -- (Those nobody has asked about for long, mined machines among them, go.)
+    for unit, w in pairs(waits) do if game.tick - w.asked > 4 * LIMIT then waits[unit] = nil end end
+    waits[machine.unit_number] = {mark = mark, at = game.tick, asked = game.tick}
+    return why, true
+  end
+  seen.asked = game.tick
+  if game.tick - seen.at < LIMIT then return why, true end
+  if (rec.built or {})[machine.unit_number] == machine and not input.is_empty() and take(rec, input) then
+    return why .. ", taken back after 5 minutes without progress", true
+  end
+  return why .. " and has made no progress for 5 minutes (check its power and fuel)"
+end
+
+-- A plain furnace or recycler before it is given `item`. In the engineer's own, what would never clear by itself is taken out:
+-- a full output, another product in a one-slot output, another ingredient with no fuel or too few for one craft. Returns nil
+-- when it can be given it (or waiting can't help: the insert says why), else why not yet, and true: it passes by itself.
+local function clear(rec, machine, item)
+  local fuel = machine.get_fuel_inventory()
+  if fuel and (fuel.can_insert({name = item}) or fuel.get_item_count(item) > 0) then return nil end
+  local own = (rec.built or {})[machine.unit_number] == machine
+  local input, out = machine.get_inventory(defines.inventory.crafter_input), machine.get_output_inventory()
+  if own and not out.is_empty() then
+    local stuck = machine.status == defines.entity_status.full_output
+    if not stuck and #out == 1 then
+      local want = M.recipe_for(machine.force, machine.prototype, item)
+      local made = out.get_contents()[1].name
+      stuck = want ~= nil
+      for _, p in ipairs(want and prototypes.recipe[want].products or {}) do stuck = stuck and p.name ~= made end
+    end
+    if stuck and not take(rec, out) then return "has a full output and the engineer has no room for it" end
+  end
+  if machine.can_insert({name = item}) then return nil end
+  local other = input.get_contents()[1]
+  if other and other.name == item then return nil end -- (full of it already: the insert waits for room)
+  if other then
+    if own and not machine.is_crafting() and (M.stalled(machine) or machine.status == defines.entity_status.item_ingredient_shortage)
+      and take(rec, input) then
+      if machine.can_insert({name = item}) then return nil end
+      return "was just emptied of " .. other.name, true -- (it drops its recipe a tick later)
+    end
+    return later(rec, machine, "still holds " .. other.name)
+  end
+  local current = machine.get_recipe()
+  if current then return later(rec, machine, "is still finishing " .. current.name) end
+  return nil
+end
+
 -- Makes `machine` ready to be given `item` by engineer `rec`: a furnace set by recipe gets the one that smelts it (`recipe`: that one), when it
--- stands idle and empty of other ore; what it had made comes to the engineer. Returns nil when it can be given it (or isn't such a furnace),
--- else why not, and whether waiting helps (it is finishing something else).
+-- stands idle and empty of other ore; what it had made comes to the engineer. A plain furnace or recycler: `clear`. Returns nil when it can
+-- be given it (or isn't a furnace), else why not, and whether waiting helps (it is finishing something else).
 function M.ready(rec, machine, item, recipe)
+  local why, wait = M.answer(rec, machine, item, recipe)
+  if not why and rec.machine_waits then rec.machine_waits[machine.unit_number] = nil end
+  return why, wait
+end
+
+function M.answer(rec, machine, item, recipe)
+  if machine.type == "furnace" then return clear(rec, machine, item) end
   if not M.by_recipe(machine) then return nil end
   local fuel = machine.get_fuel_inventory()
   if fuel and (fuel.can_insert({name = item}) or fuel.get_item_count(item) > 0) then return nil end -- (fuel, also with its slot full)
@@ -56,8 +171,13 @@ function M.ready(rec, machine, item, recipe)
   end
   -- (Somebody else's, set by them: left as it is.)
   if current and (rec.built or {})[machine.unit_number] ~= machine then return "its owner set it to " .. current.name .. ", which doesn't use it" end
-  if current and (machine.is_crafting() or not machine.get_inventory(defines.inventory.crafter_input).is_empty()) then
-    return "it is set to " .. current.name .. " and still has some to make", true
+  local input = machine.get_inventory(defines.inventory.crafter_input)
+  if current and (machine.is_crafting() or not input.is_empty()) then
+    -- (What would never be worked on - too little for one craft, a machine nothing runs - comes back out.)
+    if machine.is_crafting() or not (M.stalled(machine) or machine.status == defines.entity_status.item_ingredient_shortage)
+        or not take(rec, input) then
+      return later(rec, machine, "is set to " .. current.name .. " and still has some to make")
+    end
   end
   local want = recipe or M.recipe_for(machine.force, machine.prototype, item)
   if not want then return "nothing it can make now uses " .. item .. " alone" end

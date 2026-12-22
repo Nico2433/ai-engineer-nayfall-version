@@ -1,8 +1,9 @@
 -- Job part, finding: resolving mine names, nearest-source search, entity_at, smelting lookups (owns the smelting_by_input cache).
 local shared = require("scripts.job.jobs_shared")
-local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local smelter = require("scripts.core.smelter")
 local sources = require("scripts.knowledge.sources")
 
 local P = {}
@@ -35,6 +36,23 @@ function M.resolve(name)
     "from observe's resources or nature. Enemies (nests, worms, biters) are not found with find: clear at a ping or at x, y goes for them, defense status lists the nests seen." .. util.did_you_mean(name))
 end
 
+-- The radii M.nearest looks through, nearest first. The rings marked `step` are the ones that settle for the best
+-- seen in them; the ones between only end the search early, when nothing farther could be better.
+local function radii(limit, capped)
+  local out, last = {}, 0
+  for _, step in ipairs({16, 48, 128, limit}) do
+    local radius = capped and math.min(step, limit) or step
+    for _, between in ipairs({8, 32, 64, 96, 192, 256, 320, 384, 448}) do
+      if between > last and between < radius then out[#out + 1] = {between} end
+    end
+    if radius > last then
+      out[#out + 1] = {radius, step = true}
+      last = radius
+    end
+  end
+  return out
+end
+
 -- Nearest matching entity, searching outward; `skip` holds positions to avoid, and `bases` (from
 -- util.enemy_bases) rules out anything too close to an enemy nest. With `home` (where the things go
 -- afterwards, or where mining started), it's the shortest trip from `from` to it and on to `home`:
@@ -42,46 +60,63 @@ end
 -- With `want` ({item, count}), it's the least effort per useful item on that trip (sources.effort) instead,
 -- looking wider while something farther could still be better, up to 128 tiles once anything was found.
 -- `towers` (boxes, site.tower_areas): plants inside one are a tower's crop and never taken.
+-- A forest or an ore patch holds thousands of them: the rings grow in small steps, and an entity is looked at
+-- closer only when its trip alone could still beat the best.
 function M.nearest(surface, names, from, skip, max_radius, bases, home, want, towers)
   local limit = max_radius or sources.REACH
   local best, best_d = nil, math.huge
+  local apart = home and util.distance(from, home) or 0
   local function in_tower(entity)
     if not (towers and entity.type == "plant") then return false end
     local p = entity.position
     for _, b in ipairs(towers) do
-      if p.x >= b.left_top.x and p.x <= b.right_bottom.x and p.y >= b.left_top.y and p.y <= b.right_bottom.y then return true end
+      if geometry.inside(p, b) then return true end
     end
     return false
   end
-  for _, step in ipairs({16, 48, 128, limit}) do
-    local radius = want and math.min(step, limit) or step
-    local function consider(entity)
-      local key = entity.position.x .. "," .. entity.position.y
-      -- (A plant still growing would give nothing and be gone.)
-      if not (skip and skip[key]) and not (bases and util.base_near(bases, entity.position)) and not sources.growing(entity)
-        and not in_tower(entity) then
-        local d = util.distance(from, entity.position) + (home and util.distance(entity.position, home) or 0)
-        if want then d = sources.effort(entity, want.item, want.count, d) end
-        if d < best_d then best, best_d = entity, d end
-      end
-    end
-    for _, entity in ipairs(surface.find_entities_filtered{name = names, position = from, radius = radius}) do consider(entity) end
-    if home then
-      for _, entity in ipairs(surface.find_entities_filtered{name = names, position = home, radius = radius}) do consider(entity) end
-    end
-    if want and radius == limit then break end
+  local only = #names == 1 and names[1] or nil -- (spares reading each one's name)
+  local seen = 0 -- the radius already looked through: what's inside it has had its turn
+  local function consider(entity)
+    local position = entity.position
+    local near = util.distance(from, position)
+    local back = home and util.distance(position, home)
+    if near <= seen or (back and back <= seen) then return end
+    local trip = near + (back or 0)
+    local d = want and sources.effort(entity, want.item, want.count, trip, only) or trip
+    if d >= best_d then return end
+    -- (A plant still growing would give nothing and be gone.)
+    if (skip and skip[position.x .. "," .. position.y]) or (bases and util.base_near(bases, position))
+      or sources.growing(entity) or in_tower(entity) then return end
+    best, best_d = entity, d
+  end
+  local function look(center, radius)
+    for _, entity in ipairs(surface.find_entities_filtered{name = names, position = center, radius = radius}) do consider(entity) end
+  end
+  local function none_within(center)
+    return surface.count_entities_filtered{name = names, position = center, radius = limit, limit = 1} == 0
+  end
+  for _, ring in ipairs(radii(limit, want ~= nil)) do
+    local radius = ring[1]
+    look(from, radius)
+    if home then look(home, radius) end
+    seen = radius
     if best then
-      if not want or radius >= 128 then break end
-      -- Anything not seen yet lies outside both search circles. Only widen for
-      -- names that could still beat the incumbent (don't rescan a dense ore patch).
-      local remaining = {}
-      for _, name in ipairs(names) do
-        if sources.effort_floor({name}, want.item, want.count, home and 2 * radius or radius) < best_d then
-          remaining[#remaining + 1] = name
+      if want then
+        if ring.step and radius >= 128 then break end
+        -- Anything not seen yet lies outside both search circles. Only widen for names that could still
+        -- beat the incumbent (don't rescan a dense ore patch).
+        local outside = home and math.max(2 * radius, apart) or radius
+        local remaining = {}
+        for _, name in ipairs(names) do
+          if sources.effort_floor({name}, want.item, want.count, outside) < best_d then remaining[#remaining + 1] = name end
         end
-      end
-      if #remaining == 0 then break end
-      names = remaining
+        if #remaining == 0 then break end
+        names = remaining
+      -- (Whatever could make a shorter trip lies within half of it, plus half the way home, of both ends.)
+      elseif ring.step or (best_d + apart) / 2 <= radius then break end
+    elseif ring.step and radius == 16 and limit > 16 and none_within(from) and (not home or none_within(home)) then
+      -- (Nothing anywhere: one look says so, not one a ring.)
+      break
     end
   end
   if best then return best, util.distance(from, best.position) end
@@ -114,32 +149,12 @@ local function entity_at(surface, position, filter)
   end
 end
 
--- Single-ingredient smelting recipes by ingredient ({{recipe, product}, ...} by recipe name), built once per
--- load from prototypes only, in sorted order (the same on every client; enabled is read from the force per call).
-local smelting_by_input
-
-local function smelting_recipes(item)
-  if not smelting_by_input then
-    smelting_by_input = {}
-    local names = sorted.keys(prototypes.recipe)
-    for _, name in ipairs(names) do
-      local r = prototypes.recipe[name]
-      local p = r.main_product
-      if p and util.crafted_by(r, SMELTING) and #r.ingredients == 1 then
-        local input = r.ingredients[1].name
-        smelting_by_input[input] = smelting_by_input[input] or {}
-        table.insert(smelting_by_input[input], {name, p.name})
-      end
-    end
-  end
-  return smelting_by_input[item]
-end
-
--- What `item` smelts into, when a furnace takes it (iron-ore -> iron-plate).
+-- What `item` smelts into, when a furnace takes it (iron-ore -> iron-plate): by a recipe of it alone.
 local function smelts_into(force, item)
-  for _, r in ipairs(smelting_recipes(item) or {}) do
-    local recipe = force.recipes[r[1]]
-    if recipe and recipe.enabled then return r[2] end
+  for _, name in ipairs(smelter.by_input(item)) do
+    local r = prototypes.recipe[name]
+    local recipe = #r.ingredients == 1 and r.main_product and force.recipes[name]
+    if recipe and recipe.enabled then return r.main_product.name end
   end
 end
 

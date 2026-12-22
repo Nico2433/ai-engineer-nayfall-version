@@ -10,7 +10,8 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
-local jobs = require("scripts.job.jobs")
+local by_type = require("scripts.core.built")
+local ore_under = require("scripts.auto.autopilot_survey").ore_under
 local M = {}
 
 local CHUNK = 32
@@ -37,6 +38,8 @@ local GUARD_AHEAD = 10
 -- With no nest known: the cloud is kept this many chunks inside the revealed map (polluted chunks checked
 -- at most MAX_EDGE_CHUNKS a reading).
 local EDGE_BUFFER, MAX_EDGE_CHUNKS = 2, 400
+-- ...and at most MAX_WALK chunks of the surface looked at a reading: a bigger map is gone round over several (`p.walk`).
+M.MAX_WALK = 2000
 
 local function chunk_of(p) return math.floor(p.x / CHUNK), math.floor(p.y / CHUNK) end
 local function chunk_center(cx, cy) return {x = cx * CHUNK + CHUNK / 2, y = cy * CHUNK + CHUNK / 2} end
@@ -67,6 +70,21 @@ local function revealer(force, surface, home)
     return function(cx, cy) return force.is_chunk_charted(surface, {cx, cy}) end
   end
   return function(cx, cy) return surface.is_chunk_generated({cx, cy}) end
+end
+
+-- Whether no nest can ever be here: the surface's map generation places no spawner (enemy bases off, or none belongs to this planet)
+-- and none stands.
+local function nestless(surface)
+  local gen = surface.map_gen_settings
+  for _, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = "unit-spawner"}}) do
+    local auto = proto.autoplace_specification
+    if auto then
+      local control = auto.control and gen.autoplace_controls[auto.control]
+      -- (A spawner placed without a control of its own counts as placed.)
+      if not auto.control or (control and control.size > 0) or (not control and gen.default_enable_all_autoplace_controls) then return false end
+    end
+  end
+  return surface.count_entities_filtered{type = "unit-spawner", limit = 1} == 0
 end
 
 -- Measure: per chunk of nests, how many chunk steps away the nearest polluted chunk is.
@@ -101,6 +119,10 @@ local function measure(rec, home, last)
   local ordered = {}
   for _, nest in pairs(nests) do ordered[#ordered + 1] = nest end
   table.sort(ordered, function(a, b) if a.cx ~= b.cx then return a.cx < b.cx end return a.cy < b.cy end)
+  if #ordered == 0 and nestless(surface) then
+    p.off = true
+    return p
+  end
   local seen = {}
   local function amount(cx, cy)
     local k = cx .. "," .. cy
@@ -138,10 +160,15 @@ local function measure(rec, home, last)
   -- EDGE_BUFFER chunks from its edge. Before that (prepare_at chunks), the engineer scouts the edge nearest
   -- the cloud (p.scout), revealing more and looking for nests again.
   if not p.nests then
-    local checked = 0
+    -- (Where the last reading stopped, and what the round going on has found so far; `done`: the last whole round's.)
+    local was = last and last.walk or {at = 0}
+    local walk = {at = was.at, gap = was.gap, scout = was.scout, done = was.done}
+    local checked, i, looked, ended = 0, 0, 0, true
     for chunk in surface.get_chunks() do
-      if checked >= MAX_EDGE_CHUNKS then break end
-      if revealed(chunk.x, chunk.y) and amount(chunk.x, chunk.y) > POLLUTED then
+      i = i + 1
+      if i > was.at and (checked >= MAX_EDGE_CHUNKS or looked >= M.MAX_WALK) then ended = false break end
+      if i > was.at then looked = looked + 1 end
+      if i > was.at and revealed(chunk.x, chunk.y) and amount(chunk.x, chunk.y) > POLLUTED then
         checked = checked + 1
         for d = 0, p.prepare_at do
           local found
@@ -152,12 +179,18 @@ local function measure(rec, home, last)
             end
           end
           if found then
-            if not p.edge_gap or d < p.edge_gap then p.edge_gap, p.scout = d, chunk_center(found[1], found[2]) end
+            if not walk.gap or d < walk.gap then walk.gap, walk.scout = d, chunk_center(found[1], found[2]) end
             break
           end
         end
       end
     end
+    if ended then walk.done, walk.at, walk.gap, walk.scout = {gap = walk.gap, scout = walk.scout}, 0, nil, nil
+    else walk.at = i - 1 end
+    p.walk = walk
+    -- (The nearer of the last round's and this one's.)
+    p.edge_gap, p.scout = walk.done and walk.done.gap, walk.done and walk.done.scout
+    if walk.gap and (not p.edge_gap or walk.gap < p.edge_gap) then p.edge_gap, p.scout = walk.gap, walk.scout end
     if p.edge_gap then p.edge_level = p.edge_gap <= EDGE_BUFFER and "reduce" or "scout" end
   end
   -- Closing in: a chunk nearer than last time counts one chunk nearer still (the cloud spreads fast here).
@@ -211,6 +244,8 @@ function M.scout(rec, home)
   return not p.off and p.scout or nil
 end
 
+-- (By script: a drill has no switch of its own, and taking it down or cutting its power would stop its neighbours or lose its place. Its
+-- status in the game says why it is off.)
 local function pause(entity, why)
   entity.disabled_by_script = true
   entity.custom_status = {diode = defines.entity_status_diode.yellow, label = why}
@@ -226,9 +261,9 @@ end
 -- and copper nearest the nest, keeping KEEP of each running.
 local function candidates(rec, toward)
   local running, list = {}, {}
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "mining-drill" and not entity.disabled_by_script then
-      local ore = next(jobs.drill_resources(entity.surface, entity.prototype, entity.position))
+  for _, entity in pairs(by_type.of(rec, "mining-drill")) do
+    if entity.valid and not entity.disabled_by_script then
+      local ore = ore_under(entity)
       local rank
       if ore == "stone" then rank = 0
       elseif ore == "iron-ore" or ore == "copper-ore" then rank = 2

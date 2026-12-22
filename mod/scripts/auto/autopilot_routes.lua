@@ -1,6 +1,7 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
 local goals = require("scripts.production.goals")
@@ -8,6 +9,7 @@ local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_decide = require("scripts.auto.autopilot_decide")
+local by_type = require("scripts.core.built")
 local state = ap_core.state
 local tell = ap_core.tell
 local H = ap_helpers.H
@@ -179,7 +181,8 @@ function P.carry_out(rec, w, intent)
     return nil, why, stuck and why or nil
   elseif intent.kind == "recycle" then
     -- (Nil, nil: the engineer can't do it here, and M.general asks.)
-    return M.salvage.advance(rec, w, intent, H, M.unlock.advance)
+    local action, why = M.salvage.advance(rec, w, intent, H, M.unlock.advance)
+    return action, why
   elseif intent.kind == "import" then
     -- (Item names kept as they are for the delivery check; fluids apart, only said.)
     local items, fluids, said = {}, {}, {}
@@ -216,8 +219,10 @@ end
 -- Whether a machine of the engineer's is at work (a hand furnace smelting what's waited for, a drill, a lab).
 P.WORKING_TYPES = {furnace = true, ["assembling-machine"] = true, lab = true, ["mining-drill"] = true}
 function P.machines_working(rec)
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and M.WORKING_TYPES[entity.type] and entity.status == defines.entity_status.working then return true end
+  for t in pairs(M.WORKING_TYPES) do
+    for _, entity in pairs(by_type.of(rec, t)) do
+      if entity.valid and entity.status == defines.entity_status.working then return true end
+    end
   end
   return false
 end
@@ -225,8 +230,8 @@ end
 -- How many of `item` the engineer has where it can take them: its inventory and its own chests.
 function P.held(rec, item)
   local n = rec.entity.get_item_count(item)
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface then n = n + entity.get_item_count(item) end
+  for _, entity in pairs(by_type.of(rec, "container")) do
+    if entity.valid and entity.surface == rec.entity.surface then n = n + entity.get_item_count(item) end
   end
   return n
 end
@@ -287,8 +292,14 @@ function P.general(rec, w)
   local goal_why
   action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
   if action then return M.settle(rec, r, "working", nil, action) end
-  for _ = 1, 4 do
+  -- (One intent a call: planning one is the costly part, and a skipped one is kept in storage, so the next call takes the next. Four in one
+  -- tick froze the game for seconds after a research finished.)
+  do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.id))
+    if not intent then
+      r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
+      return M.settle(rec, r, "waiting", "looking over what can be done here")
+    end
     if intent.kind == "idle" then
       r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
       local asks = {}
@@ -332,7 +343,7 @@ function P.general(rec, w)
       local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
       -- (The base is at work when a goal of keep-busy's is being built, crafting is queued, the lab runs or
       -- a machine of the engineer's works.)
-      local busy = rec.crafting or e.crafting_queue_size > 0 or goals.has_work(rec, true)
+      local busy = crafts.busy(rec) or goals.has_work(rec, true)
         or (intent.kind == "research" and e.force.current_research ~= nil) or M.machines_working(rec)
       return M.settle(rec, r, busy and "working" or "waiting", say)
     end

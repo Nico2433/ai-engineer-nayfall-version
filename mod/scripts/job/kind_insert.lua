@@ -16,6 +16,7 @@ local INSERT_BATCH, short_note = jobs_policy.INSERT_BATCH, jobs_policy.short_not
 local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 local jobs_chests = require("scripts.job.jobs_chests")
+local gunproto = require("scripts.core.gun_proto")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -73,7 +74,6 @@ local kind_insert = {
     return job
   end,
   tick = function(rec, job)
-    local e = rec.entity
     if not job.target.valid then util.fail("The building is gone") end
     if job.direct and M.order_pickup(rec, job) then return nil end
     if job.stock then
@@ -104,7 +104,7 @@ function M.refusal_why(target, item)
   local okc, category = pcall(function() return prototypes.item[item].ammo_category end) -- (an item that isn't ammo may raise)
   if not okc then category = nil end
   if ammo then
-    local ok, ap = pcall(function() return target.prototype.attack_parameters end)
+    local ok, ap = pcall(function() return gunproto.attack(target.prototype) end)
     local cats = {}
     for _, c in ipairs(ok and ap and (ap.ammo_categories or {ap.ammo_category}) or {}) do cats[#cats + 1] = c end
     if #cats == 0 then
@@ -175,14 +175,18 @@ function M.insert_tick(rec, job)
       local held = into.get_contents()[1]
       util.fail(job.target.name .. " won't take " .. job.item .. (held and (": its fuel slot holds " .. held.name) or ": it isn't fuel it burns"))
     end
-    -- (A furnace set by recipe is set to what this smelts into; one finishing something else is waited for while it gets on with it.)
+    -- (One rule for every furnace and recycler, smelter.ready: one finishing something else is waited for while it gets on with it.
+    -- Unpowered, or still not done after a while, nothing is put in and that is no failure: the next decision looks again.)
     local why_not, wait = nil, nil
     if count > 0 then why_not, wait = smelter.ready(rec, job.target, job.item, job.recipe) end
     if why_not then
       local made = job.target.products_finished
       if made ~= job.seen_made then job.seen_made, job.progress_at = made, game.tick end
-      if wait and game.tick - job.progress_at < 30 * 60 then return nil end
-      util.fail(job.target.name .. " won't accept " .. job.item .. ": " .. why_not)
+      if wait and (job.target.burner or job.target.energy > 0) and game.tick - job.progress_at < 30 * 60 then return nil end
+      why_not = job.target.name .. (wait and " " or " won't accept " .. job.item .. ": ") .. why_not
+      if not wait then util.fail(why_not) end
+      return {inserted = done, item = job.item, into = job.target.name, busy = true, from_base = job.from_base,
+        note = "Not all put in: the " .. why_not .. ". Try again later."}
     end
     -- (Each item as it is: its durability, spoilage and tags go with it.)
     local inserted = count > 0 and util.move_from(e, into, job.item, nil, count) or 0

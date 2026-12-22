@@ -17,6 +17,11 @@ local function words(name)
   return out
 end
 
+-- A name as it is compared: lower case, trimmed, without a leading "the", "my" or "your" ("my tank" and "the tank" are "tank").
+function M.plain(name)
+  return (tostring(name):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", ""):gsub("^your%s+", ""))
+end
+
 -- "Did you mean ...": the item name sharing the most words with `name` (after synonyms), or nil.
 function M.suggest(name)
   if type(name) ~= "string" then return nil end
@@ -111,6 +116,14 @@ function M.clean(text, tags)
   text = tostring(text or "")
   if tags then text = text:gsub("%[[^%[%]]*%]", "") end
   return (text:gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$"))
+end
+
+-- `text` cut to at most `max` bytes, never in the middle of a letter.
+function M.cut(text, max)
+  if #text <= max then return text end
+  local n = max
+  while n > 0 and text:byte(n + 1) >= 128 and text:byte(n + 1) < 192 do n = n - 1 end
+  return text:sub(1, n)
 end
 
 return M

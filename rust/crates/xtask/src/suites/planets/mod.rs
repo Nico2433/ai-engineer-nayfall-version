@@ -951,6 +951,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
         println!("  {}", lignumis::check_outpost_blockers(&w).await?);
         println!("  {}", peat::check_peat_chest(&w).await?);
         println!("  {}", peat::check_peat_chest_safety(&w).await?);
+        println!("  {}", peat::check_peat_ring(&w).await?);
         println!("  {}", lignumis::check_supply_chest(&w).await?);
         println!("  {}", lignumis::check_next_pack(&w).await?);
         println!("  {}", lignumis::check_gold_outlet(&w).await?);
@@ -1081,6 +1082,20 @@ pub async fn run() -> R<()> {
             if let Err(e) = r {
                 failed += 1;
                 eprintln!("{again} again: FAILED {e}");
+            }
+        }
+        if names.iter().any(|n| n == "fulgora") {
+            let o = options("fulgora", ports::PLANETS)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "fulgora", None).await?;
+                    println!("  {}", late::check_busy_machines(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("fulgora busy machines: FAILED {e}");
             }
         }
         if names.iter().any(|n| n == "fulgora") {

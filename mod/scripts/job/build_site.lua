@@ -1,12 +1,13 @@
 -- Job part: the one place every building the engineer puts down by script goes through (place, ghosts' fast replace, fortify's and
 -- clear's turrets and walls, the storm's rod, a vehicle's turrets). The API has no build action for a character (build_from_cursor is
 -- LuaPlayer's), so create_entity stands in; what a player's build also does is done here, once: the held stack's quality and stored
--- values go into the entity and the same quality comes out of the inventory, then rec.built, jobs.on_placed, compat.built and
--- triggers.built (the game credits none of them for a script's build).
+-- values go into the entity and the same quality comes out of the inventory, then M.registered (the game credits none of its hooks
+-- for a script's build).
 local util = require("scripts.core.util")
 local triggers = require("scripts.job.triggers")
 local compat = require("scripts.compat.loader")
 local shared = require("scripts.job.jobs_shared")
+local by_type = require("scripts.core.built")
 
 local M = {}
 
@@ -36,18 +37,22 @@ function M.create(e, spec, item, opts)
   return placed, stack and stack.quality.name or "normal"
 end
 
--- What follows a successful create: the item used up (at its quality), the engineer's own build list, and every hook of a build.
+-- A building of the engineer's came to exist (placed, or a ghost revived): its own build list, and every hook of a build.
+function M.registered(rec, entity)
+  if entity.unit_number then
+    by_type.add(rec, entity)
+  end
+  -- (A farm's tower is bound to its goal: farm.placed, set as on_placed by control.lua.)
+  if shared.facade.on_placed then shared.facade.on_placed(rec, entity) end
+  compat.built(entity)
+  triggers.built(rec, entity)
+end
+
+-- What follows a successful create: the item used up (at its quality) and M.registered.
 function M.finish(rec, placed, item, quality)
   local e = rec.entity
   e.remove_item({name = item or placed.name, count = 1, quality = quality or "normal"})
-  if placed.unit_number then
-    rec.built = rec.built or {}
-    rec.built[placed.unit_number] = placed
-  end
-  -- (A farm's tower is bound to its goal: farm.placed, set as on_placed by control.lua.)
-  if shared.facade.on_placed then shared.facade.on_placed(rec, placed) end
-  compat.built(placed)
-  triggers.built(rec, placed)
+  M.registered(rec, placed)
 end
 
 -- The whole thing for a plain building: created at quality, settled

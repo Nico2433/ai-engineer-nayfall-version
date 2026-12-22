@@ -1,5 +1,6 @@
 -- Job part, job kind steps (a list of steps run in turn).
 local shared = require("scripts.job.jobs_shared")
+local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
@@ -25,6 +26,14 @@ local function step_failure(job, result)
   local done = job.index - 1
   util.fail("Step " .. job.index .. " of " .. #job.steps .. " failed (" .. current .. "): " .. message ..
     (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done.") or ""))
+end
+
+-- An `optional` step (a take of what a machine held when the trip was planned: an inserter or another trip may
+-- have emptied it) is passed over when it fails; the steps after it do what they can, and the next decision looks again.
+local function pass_over(rec, job)
+  M.release(job.current)
+  job.current = nil
+  engineer.halt(rec)
 end
 
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
@@ -56,7 +65,7 @@ local kind_steps = {
       local walk = job.current and (job.current.gather or job.current).walk
       local why = "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. geometry.short_text(walk.target)) or "") ..
-        (e.crafting_queue_size > 0 and (", " .. e.crafting_queue_size .. " crafts queued") or "") .. ")"
+        (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued") or "") .. ")"
       if job.tolerant and job.current then
         -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)
         skip_step(job, job.steps[job.index], why)
@@ -82,10 +91,11 @@ local kind_steps = {
       local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip" or step.action == "ride") and step.action)
       -- An item still being hand-crafted: wait for it instead of failing.
       if (kind == "place" or kind == "insert" or kind == "give") and type(step.item) == "string" and prototypes.item[step.item]
-        and e.get_item_count(step.item) == 0 and e.crafting_queue_size > 0 then return nil end
+        and e.get_item_count(step.item) == 0 and crafts.pending(rec, step.item) then return nil end
       job.index = job.index + 1
       local ok, sub = pcall(kinds[kind].start, rec, step)
       if not ok and type(sub) == "table" and sub.pending then error(sub, 0) end
+      if not ok and step.optional then pass_over(rec, job); return nil end
       if not ok and job.tolerant then skip_step(job, step, sub); return nil end
       if not ok then step_failure(job, sub) end
       sub.kind = kind
@@ -98,6 +108,10 @@ local kind_steps = {
     end
     local ok, result = pcall(kinds[job.current.kind].tick, rec, job.current)
     if not ok and type(result) == "table" and result.pending then error(result, 0) end
+    if not ok and job.steps[job.index].optional then
+      pass_over(rec, job)
+      return nil
+    end
     if not ok and job.tolerant then
       skip_step(job, job.steps[job.index], result)
       engineer.halt(rec)

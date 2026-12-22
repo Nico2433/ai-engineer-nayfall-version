@@ -6,6 +6,7 @@ local smelter = require("scripts.core.smelter")
 local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local frame = require("scripts.core.frame")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -19,6 +20,14 @@ function P.init(M, shared)
 
   ---------------------------------------------------------------------------
   -- Status from the world
+
+  -- How much of a goal's product has reached its chest, `n` being what the chest holds now: the rises summed, so what someone takes
+  -- out doesn't undo it. `t` is {total, last}; with no `last` this look only sets it. Returns the total.
+  function M.arrived(t, n)
+    if t.last then t.total = t.total + math.max(0, n - t.last) end
+    t.last = n
+    return t.total
+  end
 
   -- Where cell i of a column has its machine: an assembler fills the 3x3 cell; a 2x2 furnace sits in its
   -- lower right (in the column's terms, frame.lua's b.m), where the output inserter and the inserter to the
@@ -48,15 +57,55 @@ function P.init(M, shared)
     end
   end
 
+  -- `cell_recipe` for every furnace of a pass at once: the recipe of the column cell at a position (nil: none), the cells looked up
+  -- once. (The first goal's cell wins, as there.)
+  function M.cell_lookup(rec)
+    local at = {}
+    for _, goal in ipairs(ledger(rec.id).list) do
+      local b = goal.block
+      for i in ipairs(b and b.machines or {}) do
+        local p = M.machine_pos(b, i)
+        local cell = {x = p.x, y = p.y, recipe = b.recipes[i]}
+        for x = math.floor(p.x - 0.1), math.floor(p.x + 0.1) do
+          for y = math.floor(p.y - 0.1), math.floor(p.y + 0.1) do
+            local k = x .. "," .. y
+            at[k] = at[k] or {}
+            table.insert(at[k], cell)
+          end
+        end
+      end
+    end
+    return function(p)
+      for _, c in ipairs(at[math.floor(p.x) .. "," .. math.floor(p.y)] or {}) do
+        if math.abs(c.x - p.x) < 0.1 and math.abs(c.y - p.y) < 0.1 then return c.recipe end
+      end
+    end
+  end
+
   -- Whether a machine can run where it stands: on power, or burning fuel (that's maintenance's job).
   function M.hooked_up(m)
     return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
   end
 
-  local function cells_of(rec, recipe)
+  -- Whether `entity` is one of `goal`'s own machines: it stands where one of its block's cells has its machine.
+  local function own_machine(goal, entity)
+    local b = goal.block
+    if not b or entity.surface.name ~= goal.surface then return false end
+    local p = entity.position
+    for i in ipairs(b.cells or {}) do
+      local at = M.machine_pos(b, i)
+      if math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then return true end
+    end
+    return false
+  end
+
+  -- The engineer's machines making `recipe`; with `goal`, only that goal's own (another's column of the same recipe is that goal's).
+  local function cells_of(rec, recipe, goal)
     local out = {}
-    for _, entity in pairs(rec.built or {}) do
-      if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe then
+    -- (The survey's group: both types in rec.built's order.)
+    for _, entity in pairs((by_type.surveyed(rec))) do
+      if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe
+          and (not goal or own_machine(goal, entity)) then
         out[#out + 1] = entity
       end
     end
@@ -65,20 +114,12 @@ function P.init(M, shared)
 
   M.cells_of = cells_of
 
-  local function drills_on(surface, force, resource)
-    for _, d in ipairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
-      local t = d.mining_target
-      if t and t.valid and t.name == resource then return true end
-    end
-    return false
-  end
-
   -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
   -- doesn't make it go backwards).
-  -- The goal's machines making `recipe`: a fluid line's own machine only (this block's), else every cell of it.
+  -- The goal's machines making `recipe`: a fluid line's own machine, else the cells of its own block.
   local function goal_machines(rec, goal, recipe)
     if goal.fluid then return fluid_line.machines(rec, goal) end
-    return cells_of(rec, recipe)
+    return cells_of(rec, recipe, goal)
   end
 
   local function sample(rec, goal)
@@ -157,7 +198,10 @@ function P.init(M, shared)
       local R = goal.recycle
       local surface = game.surfaces[goal.surface]
       local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
-      if chest then R.collected = math.max(R.collected, chest.get_item_count(goal.item)) end
+      if chest then
+        R.reach = R.reach or {total = R.collected, last = R.collected}
+        R.collected = M.arrived(R.reach, chest.get_item_count(goal.item))
+      end
       local build, verify = goal.tasks[1], goal.tasks[2]
       build.status = R.at and "COMPLETE" or "AVAILABLE"
       verify.measured = R.collected
@@ -181,6 +225,8 @@ function P.init(M, shared)
     local force, surface = e.force, e.surface
     local by_id = {}
     for _, t in ipairs(goal.tasks) do by_id[t.id] = t end
+    local short = {}
+    for _, x in ipairs(M.supply_short(rec, goal)) do short[x.item] = true end
     for _, t in ipairs(goal.tasks) do
       local before = t.status
       if t.kind == "RESEARCH" then
@@ -189,13 +235,9 @@ function P.init(M, shared)
       elseif t.kind == "POWER" then
         t.status = #power_sources(surface, force, e.position) > 0 and "COMPLETE" or "AVAILABLE"
       elseif t.kind == "SUPPLY" then
-        -- Informational: the base (or hand-gathering) covers supplies, so they don't hold the goal up.
-        local ok = t.supplied or t.target == "wood"
-        if not ok then
-          local res = plan.resource_for(t.target)
-          ok = res ~= nil and drills_on(surface, force, res.name)
-        end
-        t.status = ok and "COMPLETE" or "AVAILABLE"
+        -- Informational (hand-gathering covers a shortfall): complete when it's made without the engineer's hands, or is
+        -- little enough to fetch by hand (goals_supply.lua).
+        t.status = short[t.target] and "AVAILABLE" or "COMPLETE"
       elseif t.kind == "BUILD" and goal.fluid then
         -- A fluid line: built once the pump feeds this machine and its output inserter and chest are there.
         local waiting = false
@@ -223,7 +265,7 @@ function P.init(M, shared)
         local waiting = false
         for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
         local powered = 0
-        for _, m in ipairs(cells_of(rec, t.target)) do
+        for _, m in ipairs(cells_of(rec, t.target, goal)) do
           if M.hooked_up(m) then powered = powered + 1 end
         end
         t.built = powered
@@ -234,7 +276,7 @@ function P.init(M, shared)
         -- The mall: done once every item has come out of its machine.
         local made = 0
         for _, r in ipairs(goal.products) do
-          for _, m in ipairs(cells_of(rec, r)) do
+          for _, m in ipairs(cells_of(rec, r, goal)) do
             if m.products_finished > 0 then made = made + 1; break end
           end
         end

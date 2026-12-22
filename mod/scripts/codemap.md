@@ -13,8 +13,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/util.lua` | The facade: re-exports everything below |
 | `core/access.lua` | Who may use an engineer; `bind_speaker` at poll time, `asking` for a turn or queued task; which app is whose |
 | `core/budget.lua` | The tick's planning budget and the turns that share it between engineers |
-| `core/containers.lua` | Which chests give stock and take it back |
+| `core/containers.lua` | Which chests give stock and take it back; a vehicle's trunk and ammo slots |
 | `core/copy.lua` | Table copies |
+| `core/rings.lua` | The nearest tile of a resource by growing radii, a slice a call (outposts, salvage) |
 | `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
@@ -22,9 +23,13 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
-| `core/names.lua` | Natural item names, and guesses for wrong ones |
-| `core/proto.lua` | Recipe categories, machine status names, drill targets |
-| `core/smelter.lua` | Recognizes furnaces and sets recipes for those that need one |
+| `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
+| `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes |
+| `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
+| `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
+| `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and is the one rule for whether a furnace or recycler can be fed now (`ready`, `holding`) |
+| `core/staged.lua` | Once-per-load prototype tables built a slice a call |
+| `core/built.lua` | The engineer's own buildings (`rec.built`) and their by-type groups (`rec.built_index`): the one place that writes both |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
 
@@ -64,13 +69,13 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/jobs_own_stock.lua` | What its own machines and chests hold |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
-| `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not |
+| `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not; what construction robots can do without it |
 | `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, as one steps job, reserved for the request |
-| `job/crafts.lua` | Owns `begin_crafting` and `cancel_crafting`, request reservations and the hold on automatic crafts |
+| `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, `crafting_done`, request reservations and the hold on automatic crafts |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
@@ -79,6 +84,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_steps.lua` | A list of steps in turn |
 | `job/kind_ghosts.lua` | Building ghosts |
 | `job/kind_recover.lua` | Fetching its corpse |
+| `job/travel_ride.lua` | `travel` by a compat pack's one-way ride |
 | `job/kind_travel.lua` | Stows cargo, rides a rocket to the hub, manages temporary stops and lands by pod |
 | `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
 | `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
@@ -90,6 +96,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `tool/tools.lua` | Runs a tool; refuses to load if the handlers and the catalog differ |
+| `tool/tool_args.lua` | Checks a call's arguments against its catalog schema before the handler, `steps` and `queue` included |
 | `tool/tools_common.lua` | What the handler files share |
 | `tool/tools_observe.lua` | `observe`, `find`, `marks`, `memory`, `inventory` |
 | `tool/tools_recipes.lua` | `recipes`, `items`, `craft` (queue now or start a fetch-and-craft job) |
@@ -98,6 +105,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `tool/tools_action.lua` | Walking, mining, placing, moving items, `travel`, `queue`, `steps`, `stop`, `remind_me` |
 | `tool/tools_combat.lua` | `defense`, `fortify`, `clear`, `drive`, `recover_corpse` |
 | `tool/tools_blueprint.lua` | `blueprint` |
+| `tool/tools_deconstruct.lua` | `deconstruct` (mark or cancel deconstruction for the force's robots; clear starts the `unmark` job) |
+| `job/kind_deconstruct.lua` | job kind `unmark`: takes down what is marked for deconstruction by hand (`jobs.marked_in`) |
 | `tool/tools_cheat.lua` | `cheat_items`, `run_lua` |
 | `tool/tools_advice.lua` | Advice on how to get what is missing |
 
@@ -125,6 +134,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `knowledge/world.lua` | Facade: the world's profile, per planet and around home |
 | `knowledge/world_facts.lua` | The facts it is made from |
 | `knowledge/world_profile.lua` | What can be made from them; the research frontier |
+| `knowledge/warm.lua` | The once-per-load prototype memos: built while the save loads, the per-surface ones a slice a tick after |
 | `knowledge/world_text.lua` | The profile in words |
 | `knowledge/world_cache.lua` | Its caches, and when they go stale |
 
@@ -141,6 +151,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
+| `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
+| `production/supply_goals.lua` | Raising the goal that supplies a shortage, and dropping it with its parents |
 | `production/goals_view.lua` | A goal in words |
 | `production/cells.lua` | Facade: a goal's column of machines |
 | `production/cells_geometry.lua` | Where its machines, inserters and poles go |
@@ -175,7 +187,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
-| `production/supply.lua` | `find`, `available`, `withdraw` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
+| `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, excluding kit groups and siblings' buildings (`rec.given_view`) |
 | `production/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
 
@@ -283,6 +295,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `events/events_gui.lua` | Clicks; players joining and leaving |
 | `events/events_wiring.lua` | Hooks between modules |
 | `compat/loader.lua` | Loads a planet mod's pack when that mod is active |
+| `compat/lignumis.lua` | Lignumis: its one-way wooden rocket, for `travel` |
 | `compat/obsidiax.lua` | Obsidiax: tips, and lava heat for what it builds |
 
 ## What is in the save (`storage`)
@@ -291,7 +304,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 |---|---|
 | `engineers[id]` | The engineer (`rec`): owner, number, entity, color, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
 | `engineers[id].speaker`, `speaker_next` | Guest asking now and the next batch's speaker, if a poll took messages mid-turn |
-| `engineers[id].crafts`, `keep_held` | Automatic craft hold and reservations; a separate hold on keep-fed orders |
+| `engineers[id].crafts`, `keep_held` | Waiting and running craft orders, automatic craft hold and reservations; a separate hold on keep-fed orders |
 | `engineers[id].auto_by_surface`, `engineers[id].defense_by_surface` | Build order and defense sites on other surfaces |
 | `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |
@@ -308,8 +321,8 @@ A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` t
 
 ## Changing something
 
-- **A tool:** its schema in `net/catalog.lua`, its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
+- **A tool:** its schema in `net/catalog.lua` (the mod checks arguments against it), its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
 - **A new thing to automate:** knowing the recipe (`goals_graph`) and being able to build it (`goals_capabilities`, then cells, lines or fluid lines) are two different steps.
 - **A layout:** keep frames, reserved ground and the layouts of old saves.
 - **New state:** old saves don't have it; read it with a default.
-- **Crafting:** change the queue only through `job/crafts.lua`. Call `triggers.update` before and after adding crafts; on cancellation reset the counts so cancelled crafts don't earn research credit.
+- **Crafting:** order through `crafts.order` and ask `busy`, `pending`, `waiting`, `queued` or `free_hands`; never read the game's queue elsewhere. `job/crafts.lua` credits research triggers around every change of it, so cancelled crafts earn nothing.

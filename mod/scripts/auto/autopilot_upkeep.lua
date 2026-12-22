@@ -2,9 +2,11 @@
 
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
+local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
+local by_type = require("scripts.core.built")
 local REFUEL = ap_core.REFUEL
 local LOW = ap_core.LOW
 local FILL = ap_core.FILL
@@ -31,6 +33,9 @@ local BOILER_LOW, BOILER_REFUEL, BOILER_FILL = 15, 30, 50
 local function low_at(b) return b.type == "boiler" and BOILER_LOW or LOW end
 local function refuel_at(b) return b.type == "boiler" and BOILER_REFUEL or REFUEL end
 local function fill_to(b) return b.type == "boiler" and BOILER_FILL or FILL end
+-- A trip that sets an order of the owner's aside tops up whatever is under three quarters full, not only what is nearly low: one machine
+-- left just above that line was another trip a little later.
+local function top_at(b) return math.floor(fill_to(b) * 3 / 4) end
 
 -- A job taking `fuel` off the backed-up feeder of one of the engineer's belt lines with fuel drills (belt_line.lua),
 -- off those feeder tiles alone (`belt_only`: never the line's own belt, the coal belt or anyone else's), at most
@@ -78,19 +83,28 @@ end
 
 -- A drill of the engineer's stopped because its output is full (status waiting_for_space_in_destination) and nothing takes it away: told once
 -- each, with what to do. One into a chest is emptied when its item is needed (from_drills, acquire); one dropping on the ground (nothing under its
--- drop position) needs a chest there.
+-- drop position) needs a chest there. Told again once it has run since, at most every RETELL ticks.
+local RETELL = 36000
+
 function P.report_stuck_drills(rec)
   local s = state(rec)
   s.told_drills = s.told_drills or {}
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "mining-drill" and entity.status == defines.entity_status.waiting_for_space_in_destination
-        and not s.told_drills[entity.unit_number] then
+  for _, entity in pairs(by_type.of(rec, "mining-drill")) do
+    local drill = entity.valid and entity.type == "mining-drill"
+    local stuck = drill and entity.status == defines.entity_status.waiting_for_space_in_destination and not util.gives_fluid(entity)
+    local told = drill and s.told_drills[entity.unit_number]
+    -- (`true`: a mark from before the tick was kept.)
+    if told and not stuck and game.tick - (tonumber(told) or 0) >= RETELL then
+      s.told_drills[entity.unit_number] = nil
+    elseif stuck and not told then
       local target = util.drill_target(entity)
       local ore = ore_under(entity)
       local at = serpent.line(util.pos(entity.position))
-      s.told_drills[entity.unit_number] = true
+      s.told_drills[entity.unit_number] = game.tick
       if target and target.type == "container" then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
+      elseif target and target.type == "mining-drill" and ore and not sources.feeds_drills(ore, goals.fuel_item(entity.surface, entity.force)) then
+        tell(rec, "The " .. entity.name .. " at " .. at .. " is stuck: " .. ore .. " brings something its neighbour's burner can't take, and drills feeding each other stop for good. Give each drill a chest instead.")
       elseif not target then
         local d = entity.drop_position
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: it drops " .. tostring(ore) .. " on the ground at " ..
@@ -143,7 +157,7 @@ local function maintenance(rec, w, refuel_only)
     local low = {}
     for _, b in ipairs(w.burners) do
       local f = fuel(b)
-      if f < refuel_at(b) then low[#low + 1] = {entity = b, fuel = f, fill = fill_to(b)} end
+      if f < (refuel_only and top_at(b) or refuel_at(b)) then low[#low + 1] = {entity = b, fuel = f, fill = fill_to(b)} end
     end
     -- Boilers first (everything electric stops without them), then the emptiest.
     table.sort(low, function(a, b)
@@ -152,8 +166,20 @@ local function maintenance(rec, w, refuel_only)
       return a.fuel < b.fuel
     end)
     local need = 0
+    -- (A by-product of the fuel drills that burns, peat's wood: used up first, in slots that take it.)
+    local res = M.fuel_resource(fuel_item)
+    local extra = {}
+    for _, p in ipairs(res and prototypes.entity[res].mineable_properties.products or {}) do
+      local other = p.name ~= fuel_item and prototypes.item[p.name]
+      if other and other.fuel_value > 0 then extra[#extra + 1] = p.name end
+    end
     for _, l in ipairs(low) do
       local f = fuel_of(l.entity)
+      for _, name in ipairs(f == fuel_item and extra or {}) do
+        local slot = l.entity.get_fuel_inventory()
+        spare[name] = spare[name] or e.get_item_count(name)
+        if spare[name] > 0 and slot.can_insert({name = name, count = 1}) then f = name; break end
+      end
       -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
       -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
       local fi = f and l.entity.get_fuel_inventory()
@@ -207,9 +233,9 @@ local function maintenance(rec, w, refuel_only)
         looking = not action and why
       end
       if not action and not looking then
-        action = reachable and (fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE)) or nil)
+        action = reachable and ((fuel_item == "coal" or rec.fuel_loops) and get_coal(rec, w, math.max(need, COAL_RESERVE), fuel_item) or nil)
           or M.feeder_fuel(rec, fuel_item, want)
-          or (reachable and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
+          or (reachable and not rec.fuel_loops and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
       end
       if action then return action end
       if not looking and not reachable and not state(rec).no_fuel_said then

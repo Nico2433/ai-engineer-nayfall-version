@@ -319,7 +319,7 @@ function P.init(M, shared)
 
   -- Pump spots: each cheap spot in turn, placeable and warm (a spot may repeat across the boxes' edges: once).
   local function pumps_step(S, ctx, W)
-    local o, R = S.o, rt(S)
+    local o = S.o
     local out_conn = connections(o.pump, 1, {x = 0, y = 0}, 0)[1]
     while W > 0 and S.stage == "pumps" do
       local K = S.cheap[S.pi]

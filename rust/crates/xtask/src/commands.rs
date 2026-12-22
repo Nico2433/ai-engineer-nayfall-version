@@ -34,11 +34,19 @@ pub const SUITES: &[Suite] = &[
     s("grow", ""),
     s("route", ""),
     s("stash", ""),
+    s(
+        "audit",
+        "ONLY=goals,sources,pollution,prune,idle,column,replan,turns,farm,cancel,emptied,stale,built_farm,refuel; TEST_SPACE_AGE=1 for built_farm",
+    ),
     s("memory", ""),
     s("order", ""),
     s(
         "reload",
         "git (RELOAD_REF, default main: its mod/ makes the save the working tree loads and runs 5,000 ticks)",
+    ),
+    s(
+        "join",
+        "POINTS, TICKS; TEST_SPACE_AGE=1; a real save by hand: JOIN_SAVE + JOIN_MODS",
     ),
     s("corpse", ""),
     s(
@@ -92,7 +100,7 @@ pub fn list() {
         println!("{:<16} {}", s.name, s.needs);
     }
     println!(
-        "{:<16} the Rust app and a running local model; PLANET, SCENARIO, MINUTES, TURNS, QUIET, AIE_APP_BIN",
+        "{:<16} the Rust app and a running local model; PLANET, SCENARIO, MINUTES, TURNS, QUIET, AIE_APP_BIN, MODEL, CONTEXT",
         "eval planets"
     );
     println!(

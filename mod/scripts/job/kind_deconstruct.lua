@@ -1,0 +1,134 @@
+-- Job part, job kind `unmark` (the `deconstruct` tool's action clear): takes down by hand what is marked for deconstruction in an area,
+-- nearest first, one after the other. Each is mined like a pickup (kind_pickup's tick: walk up, mine); the items go to the inventory.
+local shared = require("scripts.job.jobs_shared")
+local M = shared.facade
+local util = require("scripts.core.util")
+local engineer = require("scripts.crew.engineer")
+local kind_pickup = require("scripts.job.kind_pickup").kind_pickup
+local kind_mine = require("scripts.job.kind_mine")
+
+local approach = require("scripts.job.jobs_walking").approach
+
+local P = {}
+
+local MAX_TARGETS = 2000
+local NATURE_TICKS = 20 * 60 -- a tree or rock not down by then is skipped
+local SKIP_TYPES = {character = true, ["entity-ghost"] = true, ["tile-ghost"] = true, resource = true, cliff = true, ["character-corpse"] = true}
+
+-- What is marked for deconstruction in `area` ({{x1,y1},{x2,y2}}) on the engineer's surface, of its force or the neutral one (trees, rocks),
+-- nearest the engineer first (ties by position, so the order is the same on every peer).
+function M.marked_in(rec, area)
+  local e = rec.entity
+  local from = e.position
+  local list = {}
+  for _, t in ipairs(e.surface.find_entities_filtered{area = area, force = {e.force, "neutral"}, to_be_deconstructed = true}) do
+    if t ~= e and not SKIP_TYPES[t.type] and t.minable then
+      list[#list + 1] = {entity = t, d = util.distance(from, t.position), x = t.position.x, y = t.position.y}
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    if a.x ~= b.x then return a.x < b.x end
+    return a.y < b.y
+  end)
+  local out = {}
+  for i = 1, math.min(#list, MAX_TARGETS) do out[i] = list[i].entity end
+  return out, #list
+end
+
+local function key(t) return t.name .. "@" .. t.position.x .. "," .. t.position.y end
+
+local function counted(map)
+  local out = {}
+  for name, n in pairs(map) do out[#out + 1] = {name = name, count = n} end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return #out > 0 and out or nil
+end
+
+local function result(rec, job)
+  local left = 0
+  for _, t in ipairs(job.todo) do if t.valid and t.to_be_deconstructed() then left = left + 1 end end
+  local why = {}
+  for _, s in ipairs(job.skipped) do why[s.name .. ": " .. s.why] = (why[s.name .. ": " .. s.why] or 0) + 1 end
+  local skipped = {}
+  for text, n in pairs(why) do skipped[#skipped + 1] = n .. " " .. text end
+  table.sort(skipped)
+  return {removed = counted(job.removed), total = job.total, got = kind_mine.gained(rec.entity, job), skipped = #skipped > 0 and skipped or nil,
+    left = left > 0 and left or nil,
+    note = job.full and "The inventory is full: unload it (give or insert into a chest), then clear again for the rest." or nil}
+end
+
+-- (The target being worked on is `job.current`: path_finished looks for a walk's path request there.)
+local kind_unmark = {
+  start = function(rec, args)
+    local todo, n = M.marked_in(rec, args.area)
+    if #todo == 0 then util.fail("Nothing is marked for deconstruction there") end
+    return {todo = todo, removed = {}, total = 0, skipped = {}, skip = {}, describe = "taking down " .. n .. " things marked for deconstruction",
+      start_held = kind_mine.held(rec.entity)}
+  end,
+  tick = function(rec, job)
+    local e = rec.entity
+    local cur = job.current
+    if cur then
+      local target = cur.target
+      if not target.valid or not target.to_be_deconstructed() then
+        -- (Gone: mined by us, or by a robot; unmarked meanwhile: nothing to do.)
+        if not target.valid then
+          job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
+          job.total = job.total + 1
+        end
+        job.current = nil
+        e.mining_state = {mining = false}
+        return nil
+      end
+      if e.get_main_inventory().count_empty_stacks() == 0 then
+        engineer.halt(rec)
+        job.full = true
+        return result(rec, job)
+      end
+      -- (A tree or rock is mined from the closer resource reach, like kind_mine does: from a building's reach the mining never progresses.)
+      if target.type == "tree" or target.type == "simple-entity" then
+        if not approach(rec, cur, target.position, e.resource_reach_distance - 0.5) then return nil end
+        cur.since = cur.since or game.tick
+        if game.tick - cur.since > NATURE_TICKS then
+          job.skipped[#job.skipped + 1] = {name = cur.name, why = "couldn't be mined"}
+          job.skip[cur.key] = true
+          job.current = nil
+          engineer.halt(rec)
+          return nil
+        end
+        -- Select the target itself, as kind_mine does: by position an overlapping tree can be selected instead.
+        e.selected = target
+        if e.selected ~= target then e.update_selected_entity(target.position) end
+        e.mining_state = {mining = true, position = target.position}
+        return nil
+      end
+      local ok, done = pcall(kind_pickup.tick, rec, cur)
+      if not ok then
+        job.skipped[#job.skipped + 1] = {name = cur.name, why = type(done) == "table" and done.message or tostring(done)}
+        job.skip[cur.key] = true
+        job.current = nil
+        engineer.halt(rec)
+      end
+      return nil
+    end
+    -- The next: the one nearest now that is still marked.
+    local best, best_d
+    for _, t in ipairs(job.todo) do
+      if t.valid and t.to_be_deconstructed() and not job.skip[key(t)] then
+        local d = util.distance(e.position, t.position)
+        if not best_d or d < best_d then best, best_d = t, d end
+      end
+    end
+    if not best then
+      engineer.halt(rec)
+      return result(rec, job)
+    end
+    job.current = {target = best, name = best.name, unit = best.unit_number, key = key(best), describe = "picking up " .. best.name}
+    return nil
+  end,
+}
+
+P.kind_unmark = kind_unmark
+
+return P

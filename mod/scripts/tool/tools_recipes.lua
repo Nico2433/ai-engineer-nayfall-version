@@ -1,7 +1,8 @@
 -- Tools about recipes and items: recipes, items, craft.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
+local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local gather = require("scripts.job.craft_gather")
 local jobs = require("scripts.job.jobs")
@@ -9,11 +10,10 @@ local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 local imports = require("scripts.knowledge.imports")
 local reach = require("scripts.knowledge.reach")
-local vehicle = require("scripts.combat.vehicle")
+require("scripts.combat.vehicle")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local waiting_output = common.waiting_output
-local weapons = common.weapons
 local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
 local advice = require("scripts.tool.tools_advice")
@@ -26,7 +26,7 @@ tools.recipes = function(rec, args)
   -- An item this planet can't give but another does is an import, not local work.
   local import = type(args.item) == "string" and off_world(rec, args.item, nil, tonumber(args.count))
   if import then return {item = args.item, import = import, say = "Tell your owner: " .. import} end
-  local handcraft = e.prototype.crafting_categories or {}
+  local categories = e.prototype.crafting_categories or {}
   local ctx, chk = {}, nil
   -- One recipe's entry (`product` the one asked for; nil when the recipe itself was named) and its rank:
   -- enabled, every input found here, a machine for it here (or by hand).
@@ -44,7 +44,7 @@ tools.recipes = function(rec, args)
         end
       end
     end
-    local hand = util.crafted_by(recipe, handcraft) ~= nil
+    local hand = handcraft.by_hand(recipe, categories)
     local machine
     if not hand then
       ctx.plan = ctx.plan or plan.context(e.force, e.surface)
@@ -64,7 +64,7 @@ tools.recipes = function(rec, args)
     local o = {recipe = name, enabled = recipe.enabled, time = recipe.energy, ingredients = ingredients,
       makes = makes, handcraftable = hand,
       machine_only = not hand and machine_category(ctx, e.force, recipe, e.surface) or nil, machine = machine,
-      can_craft_now = recipe.enabled and hand and e.get_craftable_count(name) or 0,
+      can_craft_now = handcraft.count(e, recipe),
       not_found_on_this_planet = not_here}
     -- (At hand: crafted by hand, or its machine held or one of the force's within 64 tiles: usable right now.)
     local places = machine and prototypes.entity[machine].items_to_place_this
@@ -74,15 +74,14 @@ tools.recipes = function(rec, args)
     return o, rank
   end
   local found, elsewhere = {}, 0
-  for name, recipe in pairs(e.force.recipes) do
+  for _, name in ipairs(type(args.item) == "string" and core_proto.recipes_making(args.item) or {}) do
+    local recipe = e.force.recipes[name]
     -- (Only recipes whose surface conditions this surface meets.)
-    if not recipe.hidden then
-      for _, product in ipairs(recipe.products) do
-        if product.name == args.item then
-          if reach.surface_ok(recipe.prototype, e.surface) then found[#found + 1] = {name = name, product = product}
-          else elsewhere = elsewhere + 1 end
-          break
-        end
+    for _, product in ipairs(recipe.products) do
+      if product.name == args.item then
+        if reach.surface_ok(recipe.prototype, e.surface) then found[#found + 1] = {name = name, product = product}
+        else elsewhere = elsewhere + 1 end
+        break
       end
     end
   end
@@ -129,17 +128,27 @@ local ITEM_WORDS = {weapon = {"gun", "ammo", "capsule", "armor"}, weapons = {"gu
   turret = {"turret"}, turrets = {"turret"}, belts = {"belt"}, pipes = {"pipe"}, poles = {"pole"}, science = {"science-pack"}}
 
 -- Items players can have: not hidden, and not the blueprint parameter placeholders.
+-- (A memo of prototypes only, made once per load; callers only read it.)
+local listed
 local function listed_items()
-  local out = {}
+  if listed then return listed end
+  -- (Each item's sort keys are read once: read in the comparison, thousands of items took over 60 ms.)
+  local keys = {}
   for name, item in pairs(prototypes.item) do
-    if not item.hidden and item.subgroup.name ~= "parameters" then out[#out + 1] = item end
+    local sub = item.subgroup
+    if not item.hidden and sub.name ~= "parameters" then
+      keys[#keys + 1] = {item = item, name = name, group = item.group.order, sub = sub.order, order = item.order}
+    end
   end
-  table.sort(out, function(a, b)
-    if a.group.order ~= b.group.order then return a.group.order < b.group.order end
-    if a.subgroup.order ~= b.subgroup.order then return a.subgroup.order < b.subgroup.order end
+  table.sort(keys, function(a, b)
+    if a.group ~= b.group then return a.group < b.group end
+    if a.sub ~= b.sub then return a.sub < b.sub end
     if a.order ~= b.order then return a.order < b.order end
     return a.name < b.name
   end)
+  local out = {}
+  for i, k in ipairs(keys) do out[i] = k.item end
+  listed = out
   return out
 end
 
@@ -228,7 +237,7 @@ end
 tools.craft = function(rec, args)
   local e = rec.entity
   local recipe = e.force.recipes[args.recipe]
-  if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe) .. "." .. util.did_you_mean(args.recipe)) end
+  if not recipe then util.fail("Unknown recipe " .. args.recipe .. "." .. util.did_you_mean(args.recipe)) end
   -- The product as an import (Lignumis's iron plates): said only on a failure where the inventory can't cover
   -- the recipe either, so plates the owner brought are told research or craft into gears.
   local function away()
@@ -248,7 +257,7 @@ tools.craft = function(rec, args)
       (util.crafted_by(recipe, {smelting = true}) and ". To get some for your owner, call give with the item and count: it smelts them in a furnace first" or ""))
   end
   local wanted = args.count or 1
-  local can = e.get_craftable_count(args.recipe)
+  local can = handcraft.count(e, args.recipe)
   -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
   local short, scanning
   if can < wanted then
@@ -289,10 +298,8 @@ tools.craft = function(rec, args)
     end
     util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
   end
-  triggers.update(rec)
-  local started = crafts.start(rec, args.recipe, math.min(wanted, can), "request")
-  triggers.update(rec)
-  rec.crafting, rec.crafting_quiet = true, nil -- the AI's crafting always reports back
+  -- (Not quiet: the AI's crafting always reports back.)
+  local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request"})
   return {crafting = started, recipe = args.recipe, asked = wanted,
     note = started < wanted and "Only had ingredients for " .. started or nil}
 end

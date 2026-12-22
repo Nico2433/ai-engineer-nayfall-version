@@ -20,6 +20,7 @@ local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another tar
 local BITER_RADIUS = 24 -- biters this close stop a mine job
 
 local ROAMING = enemies.ROAMING_TYPES
+local AVOID_UNITS = 50 -- the nearest roaming units kept clear of
 
 -- A finished hand-mine: counted per item in the autopilot's record (`rec.auto.hand_mined`, what a recurring raw demand is made of), from the job's
 -- own result, not from what the inventory held before and after.
@@ -49,6 +50,24 @@ local function mined_result(rec, result, job)
     rec.auto.hand_mined[result.item] = (rec.auto.hand_mined[result.item] or 0) + 1
   end
   return result
+end
+
+-- What a mine job's next target is chosen around - the roaming units within 300 tiles and the planting areas of the towers in
+-- reach - kept SCAN_TICKS (or until it has moved SCAN_MOVED tiles): both searches are wide, and a job takes a new target every tree.
+local SCAN_TICKS, SCAN_MOVED = 120, 16
+local function scan(job, e)
+  local kept = job.scan
+  if kept and game.tick - kept.tick < SCAN_TICKS and util.distance(kept.at, e.position) <= SCAN_MOVED then return kept end
+  local roaming = {}
+  for i, unit in ipairs(enemies.near(e.surface, e.force, e.position, 300, ROAMING)) do
+    roaming[i] = {name = unit.name, position = unit.position, unit = unit.unit_number}
+  end
+  local towers = site.tower_areas(e.surface, e.position, sources.REACH + 32)
+  if util.distance(job.home, e.position) > 1 then
+    for _, b in ipairs(site.tower_areas(e.surface, job.home, sources.REACH + 32)) do towers[#towers + 1] = b end
+  end
+  job.scan = {tick = game.tick, at = util.pos(e.position), roaming = roaming, towers = towers}
+  return job.scan
 end
 
 local kind_mine = {
@@ -120,20 +139,20 @@ local kind_mine = {
       if job.target then job.mined = job.mined + 1 end
       -- Nests, and biters out roaming now, rule out what's near them.
       local avoid = {table.unpack(job.bases)}
-      for i, unit in ipairs(enemies.near(e.surface, e.force, e.position, 300, ROAMING)) do
-        if i > 50 then break end
-        avoid[#avoid + 1] = {name = unit.name, position = unit.position}
+      local seen = scan(job, e)
+      local roaming = {}
+      for i, unit in ipairs(seen.roaming) do
+        roaming[i] = {name = unit.name, position = unit.position, d = util.distance(e.position, unit.position), unit = unit.unit}
       end
+      table.sort(roaming, function(a, b) if a.d ~= b.d then return a.d < b.d end return (a.unit or 0) < (b.unit or 0) end)
+      for i = 1, math.min(#roaming, AVOID_UNITS) do avoid[#avoid + 1] = roaming[i] end
       target = nil
       -- (Asked for by item with several kinds of source, rocks and patches: yield counts, not distance alone.)
       local want = job.named and not job.targets and #job.names > 1 and {item = job.item, count = job.wanted - progress} or nil
       -- A plant growing in any agricultural tower's planting area is the tower's crop: never taken (the owner asked
       -- to spare them). Skipped like a stalled target, then the search goes on.
       -- (The tower areas collected once, then filtered inside the search: one pass, not one search per plant skipped.)
-      local towers = site.tower_areas(e.surface, e.position, sources.REACH + 32)
-      if util.distance(job.home, e.position) > 1 then
-        for _, b in ipairs(site.tower_areas(e.surface, job.home, sources.REACH + 32)) do towers[#towers + 1] = b end
-      end
+      local towers = seen.towers
       local function pick(names)
         return M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want, towers)
       end
@@ -192,5 +211,6 @@ local kind_mine = {
 }
 
 P.kind_mine = kind_mine
+P.held, P.gained = held, gained -- (kind_deconstruct's result: what a job added to the inventory)
 
 return P

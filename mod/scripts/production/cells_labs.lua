@@ -4,10 +4,12 @@
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
+local core_proto = require("scripts.core.proto")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local reach = require("scripts.knowledge.reach")
 local unlock = require("scripts.auto.unlock")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -23,9 +25,7 @@ function P.init(M, shared)
       if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then
         local tech = force.technologies[t.target]
         if tech and not tech.researched and not (skip and skip[tech.name]) then
-          local ready = true
-          for _, pre in pairs(tech.prerequisites) do if not pre.researched then ready = false end end
-          if ready then return tech end
+          if core_proto.prerequisites_done(tech) then return tech end
         end
       end
     end
@@ -314,8 +314,8 @@ function P.init(M, shared)
   -- ones that work (M.lab_group).
   function M.placed_labs(rec, tech)
     local n = 0
-    for _, entity in pairs(rec.built or {}) do
-      if entity.valid and entity.type == "lab" and entity.surface == rec.entity.surface and lab_takes(entity.prototype, tech) then n = n + 1 end
+    for _, entity in pairs(by_type.of(rec, "lab")) do
+      if entity.valid and entity.surface == rec.entity.surface and lab_takes(entity.prototype, tech) then n = n + 1 end
     end
     return n
   end
@@ -328,7 +328,11 @@ function P.init(M, shared)
     local n = #M.lab_group(w, tech)
     local s = h.state(rec)
     -- (The cap counts every lab placed that takes the packs, working or not: a lab still waiting for power or fuel is not room for another.)
-    if n == 0 or M.placed_labs(rec, tech) >= LAB_MAX or game.tick - (s.lab_grown or -GROW_WAIT) < GROW_WAIT then return nil end
+    -- (The wait counts from the last lab placed, not from each trip for its materials: a minute between two trips let the goals' machines eat what
+    -- the first one brought, and the lab was never built.)
+    local placed = M.placed_labs(rec, tech)
+    if s.labs_placed ~= placed then s.labs_placed, s.lab_grown = placed, game.tick end
+    if n == 0 or placed >= LAB_MAX or game.tick - (s.lab_grown or -GROW_WAIT) < GROW_WAIT then return nil end
     for _, i in ipairs(tech.research_unit_ingredients) do
       local stock = rec.entity.get_item_count(i.name)
       for _, chest in ipairs(M.holding(rec, i.name)) do stock = stock + chest.get_item_count(i.name) end
@@ -341,9 +345,7 @@ function P.init(M, shared)
     local at, pole
     if head then at, pole = M.chain_spot(rec, w, tech, head) end
     s.lab_spot, s.burner_lab = nil, nil
-    local action, why, stuck = new_lab(rec, w, tech, h, at, pole)
-    if action then s.lab_grown = game.tick end
-    return action
+    return (new_lab(rec, w, tech, h, at, pole))
   end
 
   -- Researches `tech` in a lab that takes every pack it needs (one of the engineer's, else a new one), filled
@@ -445,8 +447,8 @@ function P.init(M, shared)
   -- Recipes the engineer's assemblers make.
   local function made_by_machines(rec)
     local out = {}
-    for _, entity in pairs(rec.built or {}) do
-      if entity.valid and entity.type == "assembling-machine" and not smelter.is(entity) then
+    for _, entity in pairs(by_type.of(rec, "assembling-machine")) do
+      if entity.valid and not smelter.is(entity) then
         local r = entity.get_recipe()
         if r then out[r.name] = true end
       end
@@ -461,8 +463,7 @@ function P.init(M, shared)
     for name, tech in pairs(force.technologies) do
       local p = tech.prototype
       if tech.enabled and not tech.researched and not p.research_trigger and not (p.max_level and p.max_level > 1000) then
-        local ok = true
-        for _, pre in pairs(tech.prerequisites) do if not pre.researched then ok = false; break end end
+        local ok = core_proto.prerequisites_done(tech)
         local tier = 0
         for _, i in ipairs(ok and tech.research_unit_ingredients or {}) do
           if not made[i.name] then ok = false; break end

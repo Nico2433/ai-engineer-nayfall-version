@@ -1,8 +1,9 @@
 -- Getting what a step needs: craft, queue the crafting, and get_items (held, made by hand, mined, taken from chests).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local triggers = require("scripts.job.triggers")
 local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -10,6 +11,7 @@ local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
+local by_type = require("scripts.core.built")
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
@@ -31,35 +33,18 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 -- count) and the crafts to queue ({recipe, times}), in order. Crafting uses intermediates from the
 -- inventory first, as a player's does (a drill takes a furnace you hold), so they're counted in the same order.
 local function plan_crafts(e, list)
-  local avail, raw, crafts = {}, {}, {}
-  local handcraft = e.prototype.crafting_categories or {}
-  local function need(name, n, top)
-    if avail[name] == nil then avail[name] = e.get_item_count(name) end
-    local use = math.min(avail[name], n)
-    avail[name], n = avail[name] - use, n - use
-    if n <= 0 then return end
-    local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and util.crafted_by(recipe, handcraft) then
-      local makes = recipe.products[1].amount or 1
-      local times = math.ceil(n / makes)
-      for _, i in ipairs(recipe.ingredients) do need(i.name, i.amount * times) end
-      avail[name] = avail[name] + times * makes - n
-      if top then crafts[#crafts + 1] = {name, times} end
-    else
-      raw[name] = (raw[name] or 0) + n
-    end
+  local x = handcraft.expand(e, list)
+  local crafts = {}
+  for _, c in ipairs(x.crafts) do
+    if c[3] == 0 then crafts[#crafts + 1] = c end -- (the game queues the intermediates itself)
   end
-  for _, item in ipairs(list) do need(item[1], item[2], true) end
-  return raw, crafts
+  return x.raw, crafts
 end
 
 P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
 
 local function craft(rec, recipe, count)
-  if count <= 0 then return end
-  triggers.update(rec)
-  crafts_queue.start(rec, recipe, count, "autopilot")
-  triggers.update(rec)
+  crafts_queue.order(rec, {recipe = recipe, count = count, by = "autopilot", quiet = true})
 end
 
 local function queue(rec, crafts)
@@ -101,7 +86,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   if recipe then return M.hand_smelt(rec, w, plate, wanted, recipe) end
   local e = rec.entity
   local goal = {kind = "pair", ore = ORE_OF[plate]}
-  if e.get_item_count(FURNACE) == 0 and e.crafting_queue_size == 0 then
+  if e.get_item_count(FURNACE) == 0 and not crafts_queue.busy(rec) then
     if e.get_item_count("stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
     craft(rec, FURNACE, 1)
   end
@@ -114,7 +99,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   end
   -- A hand-fed furnace of an earlier batch, done and emptied, gets the next one (no drill feeds it).
   for _, f in ipairs(w.orphans) do
-    if f.valid and f.get_output_inventory().is_empty() and f.get_inventory(defines.inventory.crafter_input).is_empty() and not f.is_crafting() then
+    if f.valid and f.get_output_inventory().is_empty() and not smelter.holding(f) then
       local x, y = f.position.x, f.position.y
       return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = {
         {action = "insert", item = fuel_item, count = 5, x = x, y = y},
@@ -136,7 +121,7 @@ end
 -- list both waiting for an outlet and collecting from it read.
 function P.outlets(rec, ore)
   local out, built, surface = {}, rec.built or {}, rec.entity.surface
-  for _, entity in pairs(built) do
+  for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     if entity.valid and entity.type == "mining-drill" and entity.surface == surface then
       local target = util.drill_target(entity)
       if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target
@@ -167,6 +152,20 @@ function P.outlet_productive(rec, ore)
     return true
   end
   return game.tick - w.since <= 3600
+end
+
+-- `plate` from the output chests of the goals added to supply it: a job taking what they hold, or (second) what a goal short
+-- of it waits for while their machines are at work.
+function P.supplied(rec, plate, wanted)
+  local chests, coming = goals.supply_chests(rec, plate)
+  local todo, ready = {}, 0
+  for _, chest in ipairs(chests) do
+    local n = math.min(chest.get_item_count(plate), wanted - ready)
+    if n > 0 then todo[#todo + 1] = take(chest, plate, n); ready = ready + n end
+  end
+  if ready > 0 then return route(rec, todo, "collecting " .. plate) end
+  local goal = rec.deciding_goal
+  if coming and goal and goals.takes_supply(goal) then return nil, "waiting for " .. plate .. " from its supply goal" end
 end
 
 -- One job toward the missing raw materials, or nil and what it's waiting for.
@@ -203,6 +202,10 @@ local function acquire(rec, w, raw)
   for _, item in ipairs(rest) do order[#order + 1] = item end
   for _, plate in ipairs(order) do
     local wanted = raw[plate]
+    local supplied, coming
+    if wanted then supplied, coming = P.supplied(rec, plate, wanted) end
+    if supplied then return supplied end
+    if coming then return nil, coming end
     -- (What an owned drill's furnace already finished of an item that isn't a plate of an ore, bricks: collected first.)
     local finished = wanted and not ORE_OF[plate] and M.from_drills(rec, w, plate, wanted)
     if finished then return finished end
@@ -326,12 +329,13 @@ local function get_items(rec, w, list, label, opts)
     return action, why and (label .. ": " .. why) or nil, true
   end
   if #crafts > 0 then
-    if rec.entity.crafting_queue_size > 0 then return nil, label .. ": waiting for crafting", true end
+    if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
   end
   return nil, nil, false
 end
 
+get_items = crafts_queue.for_builds(get_items)
 P.get_items = get_items -- (maintenance, above, asks for fuel with it)
 
 -- get_items' turn at the force's production (base_supply.lua, its map setting on): what's short of `list`
@@ -350,22 +354,7 @@ function P.from_base(rec, list, raw)
   end
   for _, item in ipairs(list) do add(item[1], item[2] - e.get_item_count(item[1])) end
   -- (Intermediates counted as plan_crafts does: what's held is used first.)
-  local avail, handcraft = {}, e.prototype.crafting_categories or {}
-  local function need(name, n, depth)
-    if avail[name] == nil then avail[name] = e.get_item_count(name) end
-    local use = math.min(avail[name], n)
-    avail[name], n = avail[name] - use, n - use
-    if n <= 0 or depth > 8 then return end
-    local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and util.crafted_by(recipe, handcraft) then
-      if depth > 0 then add(name, n) end
-      local makes = recipe.products[1].amount or 1
-      local times = math.ceil(n / makes)
-      for _, i in ipairs(recipe.ingredients) do need(i.name, i.amount * times, depth + 1) end
-      avail[name] = avail[name] + times * makes - n
-    end
-  end
-  for _, item in ipairs(list) do need(item[1], item[2], 0) end
+  for _, mid in ipairs(handcraft.expand(e, list, {depth = 9}).mid) do add(mid[1], mid[2]) end
   local names = sorted.keys(raw)
   for _, name in ipairs(names) do add(name, raw[name]) end
   if #order == 0 then return nil end

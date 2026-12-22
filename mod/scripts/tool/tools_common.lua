@@ -3,7 +3,7 @@ local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local imports = require("scripts.knowledge.imports")
-local clear = require("scripts.combat.clear")
+require("scripts.combat.clear")
 local memory = require("scripts.crew.memory")
 local M = {}
 M.tools = {}

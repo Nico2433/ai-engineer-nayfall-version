@@ -3,6 +3,7 @@ use crate::R;
 use std::future::Future;
 use std::pin::Pin;
 
+pub mod audit;
 pub mod autopilot;
 pub mod bus;
 pub mod bus_turned;
@@ -16,6 +17,7 @@ pub mod game;
 pub mod game_agent;
 pub mod goals;
 pub mod grow;
+pub mod join;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
@@ -40,6 +42,7 @@ pub mod stash;
 pub mod tasks;
 pub mod travel;
 pub mod travel_flight;
+pub mod travel_lignumis;
 pub mod util;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
@@ -82,6 +85,7 @@ registry! {
     "bus" => bus,
     "combat-dump" => combat_dump,
     "fluid-lines" => fluid_lines,
+    "audit" => audit,
     "autopilot" => autopilot,
     "migration" => migration,
     "models" => models,
@@ -90,6 +94,7 @@ registry! {
     "route" => route,
     "stash" => stash,
     "reload" => reload,
+    "join" => join,
     "memory" => memory,
     "tasks" => tasks,
     "travel-flight" => travel_flight,

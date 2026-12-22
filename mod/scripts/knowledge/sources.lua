@@ -4,6 +4,7 @@
 -- every game in a multiplayer session builds the same index and makes the same choices. Only presence on
 -- the map (M.present) is remembered, in storage.
 local sorted = require("scripts.core.sorted")
+local staged = require("scripts.core.staged")
 local M = {}
 
 -- How far from a search center sources count, for planning (reach.makeable, autopilot) and for the mine
@@ -15,54 +16,66 @@ local PRESENT_TICKS = 1800
 local TYPES = {"resource", "tree", "simple-entity", "fish", "plant"}
 local mined_from, spoiled_from, smelted_by -- item -> list
 
-local function add(t, k, v)
-  local list = t[k]
-  if not list then list = {}; t[k] = list end
-  list[#list + 1] = v
-end
+local add = sorted.push
 
-local function build()
-  mined_from, spoiled_from, smelted_by = {}, {}, {}
-  local character = prototypes.entity.character
-  local categories = character and character.resource_categories or {["basic-solid"] = true}
-  for name, proto in pairs(prototypes.get_entity_filtered({{filter = "type", type = TYPES}})) do
-    local props = proto.mineable_properties
-    if props and props.minable then
-      -- A character mines a resource only of its own categories (not deep or hard ores), never one that
-      -- needs a fluid; trees, rocks, fish and plants need nothing.
-      local hand = not props.required_fluid and (proto.type ~= "resource" or categories[proto.resource_category] == true)
-      local seen = {}
-      for _, product in ipairs(props.products or {}) do
-        if product.type == "item" and not seen[product.name] then
-          seen[product.name] = true
-          add(mined_from, product.name, {name = name, hand = hand, resource = proto.type == "resource"})
+local STAGES = {
+  {list = function() return sorted.keys(prototypes.get_entity_filtered({{filter = "type", type = TYPES}})) end,
+    each = function(out, name)
+      local proto = prototypes.entity[name]
+      local props = proto.mineable_properties
+      if props and props.minable then
+        -- A character mines a resource only of its own categories (not deep or hard ores), never one that
+        -- needs a fluid; trees, rocks, fish and plants need nothing.
+        local hand = not props.required_fluid and (proto.type ~= "resource" or out.categories[proto.resource_category] == true)
+        local seen = {}
+        for _, product in ipairs(props.products or {}) do
+          if product.type == "item" and not seen[product.name] then
+            seen[product.name] = true
+            add(out.mined, product.name, {name = name, hand = hand, resource = proto.type == "resource"})
+          end
         end
       end
-    end
-  end
-  for name, item in pairs(prototypes.item) do
-    local result = item.spoil_result
-    if result then add(spoiled_from, result.name, name) end
-  end
+    end},
+  {list = function(_, budget) return staged.names("item", budget) end,
+    each = function(out, name)
+      local result = prototypes.item[name].spoil_result
+      if result then add(out.spoiled, result.name, name) end
+    end},
   -- Recipes of one item ingredient making the item (smelting-shaped; the caller checks the machine).
-  for name, recipe in pairs(prototypes.recipe) do
-    local ingredients = recipe.ingredients
-    if #ingredients == 1 and ingredients[1].type == "item" then
-      for _, product in ipairs(recipe.products or {}) do
-        if product.type == "item" and product.name ~= ingredients[1].name then add(smelted_by, product.name, name) end
+  {list = function(_, budget) return staged.names("recipe", budget) end,
+    each = function(out, name)
+      local recipe = prototypes.recipe[name]
+      local ingredients = recipe.ingredients
+      if #ingredients == 1 and ingredients[1].type == "item" then
+        for _, product in ipairs(recipe.products or {}) do
+          if product.type == "item" and product.name ~= ingredients[1].name then add(out.smelted, product.name, name) end
+        end
       end
-    end
-  end
-  for _, list in pairs(mined_from) do table.sort(list, function(a, b) return a.name < b.name end) end
-  for _, list in pairs(spoiled_from) do table.sort(list) end
-  for _, list in pairs(smelted_by) do table.sort(list) end
+    end},
+}
+local build = staged.new(STAGES, function()
+  local character = prototypes.entity.character
+  return {mined = {}, spoiled = {}, smelted = {}, categories = character and character.resource_categories or {["basic-solid"] = true}}
+end, function(out)
+  for _, list in pairs(out.mined) do table.sort(list, function(a, b) return a.name < b.name end) end
+  for _, list in pairs(out.spoiled) do table.sort(list) end
+  for _, list in pairs(out.smelted) do table.sort(list) end
+end)
+
+-- The index a slice at a time (core/staged.lua), for callers that spread the build over ticks.
+function M.warm(budget)
+  if mined_from then return true end
+  local out = build(budget)
+  if not out then return false end
+  mined_from, spoiled_from, smelted_by = out.mined, out.spoiled, out.smelted
+  return true
 end
 
 local NONE = {}
 
 -- Entities that drop `item` when mined: {name, hand, resource}.
 function M.of(item)
-  if not mined_from then build() end
+  if not mined_from then M.warm() end
   return mined_from[item] or NONE
 end
 
@@ -81,13 +94,13 @@ end
 
 -- Items that spoil into `item`.
 function M.spoils_into(item)
-  if not mined_from then build() end
+  if not mined_from then M.warm() end
   return spoiled_from[item] or NONE
 end
 
 -- Recipes of one item ingredient whose products include `item`.
 function M.smelted_by(item)
-  if not mined_from then build() end
+  if not mined_from then M.warm() end
   return smelted_by[item] or NONE
 end
 
@@ -111,12 +124,33 @@ M.YIELD = {}
 -- Expired answers are dropped so the table stays small: at most once per SWEEP_EVERY ticks (the marker `.swept` sits in the table; a read
 -- checks `till` itself, so a late sweep never changes an answer).
 local SWEEP_EVERY = 300
+-- An expired answer is kept this much longer (STALE_TICKS) and served while the tick's refresh allowance (REFRESH_PER_TICK wide searches) is used up,
+-- so answers that all began in one tick don't all come due in one tick: each key also lives PRESENT_TICKS plus a spread (JITTER) derived from the key
+-- itself (same on every peer), and an absent answer lives ABSENT_TICKS (a missing source is looked for again less often).
+local ABSENT_TICKS = 3600
+local JITTER = 900
+local STALE_TICKS = 1800
+local REFRESH_PER_TICK = 1
+local function spread(k)
+  local h = 0
+  for i = 1, #k do h = (h * 31 + k:byte(i)) % 1000003 end
+  return h % JITTER
+end
 local function sweep(seen)
   if seen.swept and game.tick - seen.swept < SWEEP_EVERY then return end
   seen.swept = game.tick
   for old, v in pairs(seen) do
-    if type(v) == "table" and game.tick >= v.till then seen[old] = nil end
+    if type(v) == "table" and game.tick >= v.till + STALE_TICKS then seen[old] = nil end
   end
+end
+-- Whether an expired `hit` may be answered as it stands this tick (its refresh waits for a later tick): at most REFRESH_PER_TICK searches a tick.
+-- A `forget` or a budgeted call (cold_budget) never goes through here with stale data being the reason to skip a needed search.
+local function refresh_turn()
+  local r = storage.sources_refresh
+  if not r or r.tick ~= game.tick then r = {tick = game.tick, n = 0}; storage.sources_refresh = r end
+  if r.n >= REFRESH_PER_TICK then return false end
+  r.n = r.n + 1
+  return true
 end
 
 local function seen_near(surface, key, center, count)
@@ -126,14 +160,62 @@ local function seen_near(surface, key, center, count)
   local hit = seen[k]
   if hit and game.tick < hit.till then return hit.found end
   sweep(seen)
+  if hit and not refresh_turn() then return hit.found end
   local budget = M.cold_budget
   if budget then
     if budget.left <= 0 then error(M.YIELD, 0) end
     budget.left = budget.left - 1
   end
   local found = count() > 0
-  seen[k] = {found = found, till = game.tick + PRESENT_TICKS}
+  seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
   return found
+end
+
+-- Answers many `present` (or, with `tiles`, `tiles_present`) questions ahead of them: `groups` = {{key, names}, ...}, then asked
+-- one by one. One wide search takes every name not yet answered at once; each one it finds settles the groups holding it, and when
+-- it finds nothing the rest are absent. So it costs one search a thing found (and one), not one a group. Every search counts
+-- against `cold_budget`; what was answered before a YIELD is kept.
+function M.prime(surface, groups, center, tiles)
+  storage.sources_seen = storage.sources_seen or {}
+  local seen = storage.sources_seen
+  local at = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|"
+  local open = {}
+  for _, g in ipairs(groups) do
+    local hit = seen[at .. g.key]
+    if #g.names > 0 and not (hit and game.tick < hit.till) then open[#open + 1] = g end
+  end
+  -- (A single one is `present`'s own search.)
+  if #open < 2 then return end
+  sweep(seen)
+  local function answer(g, found)
+    local k = at .. g.key
+    seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
+  end
+  local budget = M.cold_budget
+  while #open > 0 do
+    if budget then
+      if budget.left <= 0 then error(M.YIELD, 0) end
+      budget.left = budget.left - 1
+    end
+    local names, added = {}, {}
+    for _, g in ipairs(open) do
+      for _, n in ipairs(g.names) do
+        if not added[n] then added[n] = true; names[#names + 1] = n end
+      end
+    end
+    local filter = {name = names, position = center, radius = M.REACH, limit = 1}
+    local find = tiles and surface.find_tiles_filtered or surface.find_entities_filtered
+    local one = find(filter)[1]
+    local rest = {}
+    for _, g in ipairs(open) do
+      local holds = false
+      for _, n in ipairs(g.names) do holds = holds or (one ~= nil and n == one.name) end
+      if holds then answer(g, true) elseif one then rest[#rest + 1] = g else answer(g, false) end
+    end
+    -- (What was found is in no group: nothing more can be told from it.)
+    if #rest == #open then return end
+    open = rest
+  end
 end
 
 -- How many entities in `names` stand within REACH of `center`, up to `limit` (a count stops there: the caller asks whether enough stand, so the
@@ -147,13 +229,15 @@ function M.count_near(surface, key, names, center, limit)
   local hit = seen[k]
   if hit and game.tick < hit.till and (hit.n < hit.limit or hit.limit >= limit) then return math.min(hit.n, limit) end
   sweep(seen)
+  -- (A stale answer of enough limit is served while the tick's refreshes are used up.)
+  if hit and (hit.n < hit.limit or hit.limit >= limit) and not refresh_turn() then return math.min(hit.n, limit) end
   local budget = M.cold_budget
   if budget then
     if budget.left <= 0 then error(M.YIELD, 0) end
     budget.left = budget.left - 1
   end
   local n = surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = limit}
-  seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS}
+  seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS + spread(k)}
   return n
 end
 
@@ -196,14 +280,19 @@ function M.tiles_present(surface, key, names, center)
   end)
 end
 
--- Forgets what was seen of `item`'s hand sources on `surface` (every center): a mine job found none left,
--- so the next decision looks again instead of trusting a "present" for up to PRESENT_TICKS.
+-- Forgets what was seen of `item`'s hand sources on `surface` (every center), as a group and each on its own: a mine job
+-- found none left, so the next decision looks again instead of trusting a "present" for up to PRESENT_TICKS.
 function M.forget(surface, item)
   local seen = storage.sources_seen
   if not seen then return end
-  local prefix, suffix = surface.name .. "|", "|hand:" .. item
+  local prefix, suffixes = surface.name .. "|", {"|hand:" .. item}
+  for _, name in ipairs(M.hand(item)) do suffixes[#suffixes + 1] = "|entity:" .. name end
   for k in pairs(seen) do
-    if k:sub(1, #prefix) == prefix and k:sub(-#suffix) == suffix then seen[k] = nil end
+    if k:sub(1, #prefix) == prefix then
+      for _, suffix in ipairs(suffixes) do
+        if k:sub(-#suffix) == suffix then seen[k] = nil; break end
+      end
+    end
   end
 end
 
@@ -247,10 +336,28 @@ function M.amount(product)
   return (product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2) * chance(product)
 end
 
+-- Whether drills on resource `name` can feed one another, or burners off a belt, with what they dig: it gives `fuel` and
+-- nothing else. A by-product (Lignumis's peat brings wood) finds the burner's one fuel slot taken, the drill stops with it
+-- in hand, and in the end they all do, for good.
+function M.feeds_drills(name, fuel)
+  local proto = prototypes.entity[name]
+  local products = proto and proto.mineable_properties.products
+  for _, p in ipairs(products or NONE) do
+    if p.name ~= fuel then return false end
+  end
+  return products ~= nil
+end
+
 -- What mining entity `name` once gives of `item` on average, and whether it always gives some (a product
 -- entry without a probability below 1). An entry with amount_min 0 counts as sure too, though it may give
 -- none: it's still a main product (only chance-based entries are by-products here).
+local yields = {} -- name -> item -> {average, sure}: prototypes only, asked once per entity found
 function M.yield(name, item)
+  if not item then return 0, false end
+  local by_item = yields[name]
+  if not by_item then by_item = {}; yields[name] = by_item end
+  local known = by_item[item]
+  if known then return known[1], known[2] end
   local proto = prototypes.entity[name]
   local props = proto and proto.mineable_properties
   local n, sure = 0, false
@@ -260,6 +367,7 @@ function M.yield(name, item)
       if chance(p) >= 1 then sure = true end
     end
   end
+  by_item[item] = {n, sure}
   return n, sure
 end
 
@@ -267,22 +375,30 @@ end
 -- still wanted (a huge rock isn't worth a long walk for 1 stone).
 local RUN = 8.9 -- tiles a second, the character's base running speed
 
+local seconds_to_mine, resources = {}, {} -- name -> prototype facts
 local function mine_seconds(name)
-  local props = prototypes.entity[name].mineable_properties
+  local seconds = seconds_to_mine[name]
+  if seconds then return seconds end
+  local proto = prototypes.entity[name]
   local character = prototypes.entity.character
-  return (props.mining_time or 1) / (character and character.mining_speed or 0.5)
+  seconds = (proto.mineable_properties.mining_time or 1) / (character and character.mining_speed or 0.5)
+  seconds_to_mine[name], resources[name] = seconds, proto.type == "resource"
+  return seconds
 end
 
 -- Effort of walking `trip` tiles to `entity` for `wanted` more of `item`. A resource tile is mined again and
 -- again from where it's reached (while its amount lasts); anything else gives once.
-function M.effort(entity, item, wanted, trip)
-  local each = M.yield(entity.name, item)
+-- `name`: the entity's, when the caller knows it (a search over thousands of one kind).
+function M.effort(entity, item, wanted, trip, name)
+  name = name or entity.name
+  local each = M.yield(name, item)
   if not (each > 0 and each < math.huge) then return math.huge end
-  local resource = entity.type == "resource"
+  local seconds = mine_seconds(name)
+  local resource = resources[name]
   local useful = math.min(resource and entity.amount * each or each, wanted)
   if useful <= 0 then return math.huge end
   local actions = resource and math.ceil(useful / each) or 1
-  return (trip / RUN + actions * mine_seconds(entity.name)) / useful
+  return (trip / RUN + actions * seconds) / useful
 end
 
 -- The least effort any entity of `names` at least `trip` tiles away could take: a search stops widening once
@@ -295,7 +411,7 @@ function M.effort_floor(names, item, wanted, trip)
     if each > 0 and each < math.huge then
       local seconds = mine_seconds(name)
       -- A rich resource tile spreads the walk over the whole request, but every action still costs time.
-      local floor = prototypes.entity[name].type == "resource" and (walk / wanted + seconds / each)
+      local floor = resources[name] and (walk / wanted + seconds / each)
         or (walk + seconds) / math.min(each, wanted)
       best = math.min(best, floor)
     end

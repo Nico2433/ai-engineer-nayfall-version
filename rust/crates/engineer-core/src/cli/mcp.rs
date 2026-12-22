@@ -394,7 +394,7 @@ async fn answer(tools: &dyn Tools, message: &Value) -> Option<Value> {
                     ok(result)
                 }
                 Err(e) => ok(
-                    json!({"content": [{"type": "text", "text": format!("The game didn't respond: {e}")}], "isError": true}),
+                    json!({"content": [{"type": "text", "text": crate::agent::no_answer(&e)}], "isError": true}),
                 ),
             }
         }

@@ -3,6 +3,7 @@
 -- the game itself rather than a hand-written plan.
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local core_proto = require("scripts.core.proto")
 local M = {}
 
 -- The default goals, in order: the next science pack the force can't make yet, then the rocket silo.
@@ -48,25 +49,24 @@ local function uses(recipe, item)
   return false
 end
 
--- item or fluid name -> recipe prototypes that make it (without using it, so no catalyst loops).
--- (Prototypes only, so made once per load and shared: every context used to rebuild it, 2.5 ms a call. Read-only.)
-local INDEX
-local function product_index()
-  if INDEX then return INDEX end
-  local index = {}
-  for name, recipe in pairs(prototypes.recipe) do
-    if usable(recipe) then
-      for _, p in ipairs(recipe.products) do
-        if not uses(recipe, p.name) then
-          index[p.name] = index[p.name] or {}
-          table.insert(index[p.name], recipe)
-        end
-      end
+-- item or fluid name -> the usable recipe prototypes that make it (without using it, so no catalyst loops),
+-- in the prototypes' own order; nil for none. Filled a name at a time as asked, from core/proto.lua's recipe
+-- index (which has no hidden ones): a memo of prototypes only, shared by every context. Read-only, and only
+-- by name: it can't be walked.
+local found = {} -- name -> list, or false
+local INDEX = setmetatable({}, {__index = function(_, item)
+  local list = found[item]
+  if list == nil then
+    list = {}
+    for _, name in ipairs(core_proto.recipes_making_raw(item)) do
+      local recipe = prototypes.recipe[name]
+      if usable(recipe) and not uses(recipe, item) then list[#list + 1] = recipe end
     end
+    list = list[1] and list or false
+    found[item] = list
   end
-  INDEX = index
-  return index
-end
+  return list or nil
+end})
 
 -- The recipe to plan with: one the force has, then the one named after the item, then the main product.
 local function recipe_for(ctx, item)
@@ -103,10 +103,29 @@ local function have_recipe_for(ctx, item)
   return false
 end
 
+-- (Kept per prototype for the load, like boxes_of: a plan asks it for every machine of a category again and again.)
+local speed_of = {}
 local function crafting_speed(p)
+  local name = p.name
+  local cached = speed_of[name]
+  if cached then return cached end
   local ok, v = pcall(function() return p.get_crafting_speed() end)
-  if ok and v then return v end
-  return p.crafting_speed or 1
+  cached = ok and v or p.crafting_speed or 1
+  speed_of[name] = cached
+  return cached
+end
+
+-- The name of the item that places entity prototype `p` (false for none), kept per prototype for the load.
+local placer_of = {}
+local function placer_name(p)
+  local name = p.name
+  local cached = placer_of[name]
+  if cached == nil then
+    local item = p.items_to_place_this and p.items_to_place_this[1]
+    cached = item and item.name or false
+    placer_of[name] = cached
+  end
+  return cached
 end
 
 -- Pick from machines (entity prototypes): the fastest the force can build, else the slowest it can't yet.
@@ -115,9 +134,9 @@ end
 local function pick(ctx, machines, speed, bootstrap)
   local now, later
   for _, p in ipairs(machines) do
-    local item = p.items_to_place_this and p.items_to_place_this[1]
+    local item = placer_name(p)
     if item then
-      if have_recipe_for(ctx, item.name) and not (bootstrap and bootstrap(item.name)) then
+      if have_recipe_for(ctx, item) and not (bootstrap and bootstrap(item)) then
         if not now or speed(p) > speed(now) then now = p end
       elseif not later or speed(p) < speed(later) then later = p end
     end
@@ -129,7 +148,7 @@ end
 -- Also `in_list` / `out_list`: {name, index (the recipe's explicit fluidbox_index, or nil)} in the recipe's own
 -- order, which is the order the game gives its fluids to the machine's boxes.
 -- Works on prototypes and on goals' fixture recipes alike (both list `type` per ingredient and product).
-local function recipe_fluids(recipe)
+local function read_fluids(recipe)
   local ins, outs, seen = {}, {}, {}
   local in_list, out_list = {}, {}
   for _, i in ipairs(recipe.ingredients or {}) do
@@ -150,6 +169,20 @@ local function recipe_fluids(recipe)
   table.sort(ins)
   table.sort(outs)
   return {inputs = ins, outputs = outs, in_list = in_list, out_list = out_list}
+end
+
+-- (A prototype's are kept for the load, false for none: a plan asks each time it looks a machine up, and callers only read them.
+-- A force's or a fixture's recipe is read afresh.)
+local fluids_of = {}
+local function recipe_fluids(recipe)
+  if recipe.object_name ~= "LuaRecipePrototype" then return read_fluids(recipe) end
+  local name = recipe.name
+  local cached = fluids_of[name]
+  if cached == nil then
+    cached = read_fluids(recipe) or false
+    fluids_of[name] = cached
+  end
+  return cached or nil
 end
 
 -- Which fluid box (its `index`, else its place in the list) takes each fluid of `fl` (recipe_fluids): {inputs =
@@ -267,9 +300,16 @@ end
 
 -- Whether machine prototype `p` burns a fluid (steam) piped into it: no crafting machine of base or Space Age does, Lignumis's
 -- steam assembler does. (pcall: prototype objects raise on unknown keys.)
+local piped_of = {}
 function M.steam_piped(p)
-  local ok, fe = pcall(function() return p.fluid_energy_source_prototype end)
-  return ok and fe ~= nil
+  local name = p.name
+  local cached = piped_of[name]
+  if cached == nil then
+    local ok, fe = pcall(function() return p.fluid_energy_source_prototype end)
+    cached = ok and fe ~= nil
+    piped_of[name] = cached
+  end
+  return cached
 end
 
 -- The first (by name) machine of `category` that runs on piped steam, or nil.
@@ -292,9 +332,12 @@ local function crafters(category)
   if not crafters_of then
     crafters_of = {}
     for _, p in pairs(prototypes.entity) do
+      -- (Not the character and nothing hidden: neither is a machine to build; both are fixed by the prototype.)
       for c in pairs(p.crafting_categories or {}) do
-        crafters_of[c] = crafters_of[c] or {}
-        table.insert(crafters_of[c], p)
+        if p.type ~= "character" and not p.hidden then
+          crafters_of[c] = crafters_of[c] or {}
+          table.insert(crafters_of[c], p)
+        end
       end
     end
   end
@@ -308,7 +351,7 @@ local function machine_for(ctx, category, recipe)
     for _, p in ipairs(crafters(category)) do
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
-      if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden and not M.steam_piped(p)
+      if not M.steam_piped(p)
           and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not works_on(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end
@@ -494,10 +537,7 @@ local function research_path(tech)
   return order
 end
 
-local function ready(tech)
-  for _, pre in pairs(tech.prerequisites) do if not pre.researched then return false end end
-  return true
-end
+local ready = core_proto.prerequisites_done
 
 -- What to research for recipe `name` (not unlocked yet): the technology with the fewest steps to it, then by
 -- name, and how a trigger technology unlocks ("obsidiax-welcome (mine wood-rock-tree)"); nil when none does.
@@ -604,7 +644,7 @@ M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes, M.live_order = recipe
 -- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, and machines whose
 -- surface conditions it doesn't meet, for every caller (goals, cells, the plan tool, tools' messages) alike.
 function M.context(force, surface)
-  local ctx = {force = force, index = product_index(), machines = {}, surface = surface}
+  local ctx = {force = force, index = INDEX, machines = {}, surface = surface}
   if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface) end
   return ctx
 end
