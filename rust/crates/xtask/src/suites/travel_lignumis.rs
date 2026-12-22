@@ -308,6 +308,23 @@ return s.find_entities_filtered{name = "provisional-rocket-silo-ready", position
     let r = server.game("travel").tool("insert", load.clone()).await?;
     check!(T, !r.ok, "a new call after that message is not named");
     lua(server, r#"s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {20, 0}, radius = 1}[1].clear_items_inside() a.entity.insert{name = "iron-plate", count = 6} rcon.print("{}")"#).await?;
+    // `insert all` into a named hold gets the same rule as any insert; what went in is handed back for the trips below.
+    lua(server, r#"storage.events = {} mod("marks").annotate(a.id, a.owner, "that rocket (20.5,-1.0)") rcon.print("{}")"#).await?;
+    let r = server
+        .game("travel")
+        .tool("insert", json!({"all": true, "x": 20, "y": 0}))
+        .await?;
+    check!(T, r.ok, "insert all at the named hold: {}", r.error);
+    let said = arrives(server, "a").await?;
+    check!(T, said.contains("job_done"), "insert all ends: {said}");
+    let held = say(server, r#"(function() local h = holds() local inv for _, c in ipairs(h) do if c.position.x > 19 and c.position.x < 22 then inv = c.get_inventory(defines.inventory.chest) end end
+local n = inv.get_item_count() for i = 1, #inv do if inv[i].valid_for_read then a.entity.get_main_inventory().insert(inv[i]) end end inv.clear() return tostring(n > 0) end)()"#).await?;
+    check_eq!(T, held.as_str(), "true", "what was carried is in the hold");
+    lua(
+        server,
+        r#"mod("marks").annotate(a.id, a.owner, "hurry") rcon.print("{}")"#,
+    )
+    .await?;
 
     refusal(server, "nowhere to leave the rest").await?;
     lua(server, r##"local c = s.create_entity{name = "steel-chest", position = {-8.5, 0.5}, force = f} mod("memory").designate(a, c, "storage") local c2 = s.create_entity{name = "steel-chest", position = {-8.5, 2.5}, force = f} mod("memory").designate(b, c2, "storage") rcon.print("{}")"##).await?;

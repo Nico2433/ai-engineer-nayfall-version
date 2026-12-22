@@ -128,7 +128,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 |---|---|
 | `knowledge/plan.lua` | The `plan` tool: what to research and how many machines, from the tech tree |
 | `knowledge/reach.lua` | What the force can really make where it stands |
-| `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled |
+| `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
 | `knowledge/power.lua` | Water, and steam power laid out beside it |
 | `knowledge/world.lua` | Facade: the world's profile, per planet and around home |

@@ -157,7 +157,16 @@ local function loop_part_refusal(rec, args, taking)
   end
 end
 
+-- Calls from outside name an item (and with a count what is missing is got), or say all=true for all that is carried.
+local function check_insert(args, where)
+  if args.all then
+    if args.item ~= nil or args.count ~= nil then util.fail((where or "") .. "all=true puts in everything you carry: leave out item and count") end
+  elseif not args.item then
+    util.fail((where or "") .. "insert needs item (and count to put that many), or all=true for everything you carry")
+  end
+end
 tools.insert = function(rec, args)
+  check_insert(args)
   loop_part_refusal(rec, args, false)
   local copy = copies.shallow(args)
   copy.external, copy.hold = true, jobs.named_hold(rec, args)
@@ -208,9 +217,11 @@ tools.queue = function(rec, args)
     -- (Refused now rather than pausing the queue when its turn comes.)
     local queued = args.args or {}
     if args.tool == "take" then check_take(queued) end
+    if args.tool == "insert" then check_insert(queued) end
     if args.tool == "steps" then
       for i, step in ipairs(queued.steps) do
         if type(step) == "table" and step.action == "take" then check_take(step, "Step " .. i .. ": ") end
+        if type(step) == "table" and step.action == "insert" then check_insert(step, "Step " .. i .. ": ") end
       end
     end
     local added = tasks.add(rec.id, args.tool, args.args, args.title, "ai")
@@ -259,6 +270,7 @@ tools.steps = function(rec, args)
     if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
     if step.action == "take" then loop_part_refusal(rec, step, true) end
+    if step.action == "insert" then check_insert(step, "Step " .. i .. ": ") end
     if step.action == "pick_up" or step.action == "insert" then step = copies.shallow(step); step.external = true end
     if step.action == "take" then step = external_take(step, "Step " .. i .. ": ") end
     if step.action == "take" or step.action == "insert" then step.hold = jobs.named_hold(rec, step) end

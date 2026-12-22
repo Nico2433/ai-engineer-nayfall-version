@@ -36,21 +36,7 @@ local function claimed(rec, silo)
   return false
 end
 
--- Where an item comes in the hold's filling, by its prototype: gear and ammo, then what gets built, then made things, made fuel, and
--- last what nature gives (ore, wood, coal: there is more of it where it lands).
-local GEAR = {ammo = true, gun = true, armor = true, capsule = true, module = true, ["repair-tool"] = true}
-local NATURE = {tree = true, plant = true, fish = true}
-local function rank(name)
-  local item = prototypes.item[name]
-  if GEAR[item.type] or item.place_as_equipment_result then return 1 end
-  if item.place_result or item.place_as_tile_result then return 2 end
-  for _, source in ipairs(sources.of(name)) do
-    if source.resource or NATURE[prototypes.entity[source.name].type] then return 5 end
-  end
-  return item.fuel_value > 0 and 4 or 3
-end
-
--- What of the main inventory a hold of `slots` stacks wouldn't take, whole items, the hold filled in `rank` then name order:
+-- What of the main inventory a hold of `slots` stacks wouldn't take, whole items, the hold filled in sources.keep_order:
 -- {item, count}. Ammo slots, trash and what is worn stay on it, as on a player.
 local function overflow(rec, slots)
   local main = rec.entity.get_main_inventory()
@@ -62,12 +48,7 @@ local function overflow(rec, slots)
       stacks[st.name], count[st.name] = stacks[st.name] + 1, count[st.name] + st.count
     end
   end
-  local ranks = {}
-  for _, name in ipairs(names) do ranks[name] = rank(name) end
-  table.sort(names, function(a, b)
-    if ranks[a] ~= ranks[b] then return ranks[a] < ranks[b] end
-    return a < b
-  end)
+  sources.keep_order(names)
   local out, used = {}, 0
   for _, name in ipairs(names) do
     if used + stacks[name] <= slots then used = used + stacks[name] else out[#out + 1] = {item = name, count = count[name]} end

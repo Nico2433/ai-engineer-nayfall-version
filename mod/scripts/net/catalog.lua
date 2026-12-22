@@ -153,8 +153,8 @@ M.list = {
   },
   job {
     name = "insert",
-    description = "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby.",
-    input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000)}, {"x", "y", "item"}),
+    description = "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby. item without count: all you hold of it. count: that many, getting what is missing. all:true, without item or count: everything you carry, into a chest or trunk (\"store your things\"), getting nothing.",
+    input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000), all = {type = "boolean"}}, {"x", "y"}),
   },
   job {
     name = "take",

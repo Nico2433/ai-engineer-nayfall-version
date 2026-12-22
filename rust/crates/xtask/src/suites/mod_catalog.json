@@ -584,7 +584,7 @@
   },
   {
     "name": "insert",
-    "description": "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "description": "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby. item without count: all you hold of it. count: that many, getting what is missing. all:true, without item or count: everything you carry, into a chest or trunk (\"store your things\"), getting nothing. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -607,12 +607,14 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 10000
+        },
+        "all": {
+          "type": "boolean"
         }
       },
       "required": [
         "x",
-        "y",
-        "item"
+        "y"
       ],
       "additionalProperties": false
     },

@@ -208,6 +208,7 @@ async fn body(server: &Server) -> R<()> {
     fed_furnace(server, &mut feed).await?;
     long_craft(server, &mut feed).await?;
     empty_take(server, &mut feed).await?;
+    store_all(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -477,5 +478,70 @@ async fn empty_take(server: &Server, feed: &mut Feed) -> R<()> {
         f.count("job_failed") > failed
     })
     .await?;
+    Ok(())
+}
+
+/// Six kinds carried (three of them raw: those are what stays out), a chest with three free slots, and a given chest holding more of the same: `insert all` fills the chest
+/// in one job, says what did not fit, and takes nothing from anywhere.
+const STORE: &str = "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.clear_items_inside() \
+    for _, n in ipairs({'iron-plate', 'copper-plate', 'coal', 'wood', 'stone', 'iron-gear-wheel'}) do e.insert{name = n, count = 40} end \
+    local c = s.create_entity{name = 'wooden-chest', position = {6.5, 0.5}, force = e.force} c.get_inventory(defines.inventory.chest).set_bar(4) \
+    local base = s.create_entity{name = 'steel-chest', position = {6.5, 4.5}, force = e.force} base.insert{name = 'iron-plate', count = 500} \
+    mod('memory').designate(rec, base, 'storage') storage.test_store = {c = c, base = base} rcon.print(1)";
+
+async fn store_all(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    let given = server.mod_lua(STORE).await?;
+    check_eq!("tasks/store-setup", given.trim(), "1", "set up");
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool("insert", json!({"x": 6.5, "y": 0.5, "all": true}))
+        .await?;
+    check!("tasks/store-starts", r.ok, "{}", r.error);
+    feed.until(server, "everything to be put in", 45.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let out = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or(Value::Null);
+    check_match!(
+        "tasks/store-in",
+        out["inserted"].as_str().unwrap_or(""),
+        "^3 kinds, 120 items",
+        "{out}"
+    );
+    check_eq!(
+        "tasks/store-left",
+        out["did_not_fit"],
+        json!("3 kinds, 120 items: coal x40, stone x40, wood x40"),
+        "the raw things are what stays: {out}"
+    );
+    let after = server
+        .mod_lua("local t = storage.test_store rcon.print(t.c.get_inventory(defines.inventory.chest).get_item_count() .. ' ' .. t.base.get_item_count('iron-plate'))")
+        .await?;
+    check_eq!(
+        "tasks/store-only-carried",
+        after.trim(),
+        "120 500",
+        "the base chest is untouched"
+    );
+
+    let r = feed
+        .game
+        .tool(
+            "insert",
+            json!({"x": 6.5, "y": 0.5, "all": true, "item": "coal"}),
+        )
+        .await?;
+    check!(
+        "tasks/store-item-and-all",
+        !r.ok,
+        "all and an item together"
+    );
     Ok(())
 }
