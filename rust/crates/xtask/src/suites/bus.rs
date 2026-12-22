@@ -397,18 +397,25 @@ async fn main_flow(server: &Server) -> R<()> {
             concat!(
                 "for _,ch in pairs(s.find_entities_filtered{name=\"wooden-chest\",area={{x0+20,y0+9},{x0+140,y0+120}}}) do ",
                 "for _,it in pairs(ch.get_inventory(defines.inventory.chest).get_contents()) do c[it.name]=(c[it.name] or 0)+it.count end end ",
-                "rcon.print(helpers.table_to_json(c))",
+                "local made={} for _,m in pairs(s.find_entities_filtered{type=\"assembling-machine\",area={{x0+20,y0+9},{x0+140,y0+120}}}) do ",
+                "local r=m.get_recipe() if r then made[r.name]=(made[r.name] or 0)+m.products_finished end end ",
+                "rcon.print(helpers.table_to_json({chests=c,made=made}))",
             )
         ))
         .await?;
-    println!("mall chests: {mall}");
+    println!("mall: {mall}");
     for item in [
         "transport-belt",
         "inserter",
         "underground-belt",
         "assembling-machine-1",
     ] {
-        check!("bus/mall", num(&mall[item]) > 0.0, "the mall makes {item}");
+        // (What its machine made: the engineer takes the first ones out of the chest to feed the next machine.)
+        check!(
+            "bus/mall",
+            num(&mall["made"][item]) > 0.0,
+            "the mall makes {item}: {mall}"
+        );
     }
     println!("BUS TEST PASSED");
     Ok(())
