@@ -394,6 +394,15 @@ function M.checker(force, surface, center, rctx)
       -- Tile fluids near home, like world.lua's profile (cached in storage by sources.tiles_present).
       local fluids = {}
       local T = M.protos().fluid_tiles
+      local wanted, unplaced = {}, {}
+      for _, fluid in ipairs(sorted_keys(T)) do wanted[#wanted + 1] = {key = "tile-fluid:" .. fluid, names = T[fluid]} end
+      sources.prime(surface, wanted, center, true)
+      -- (M.native asks `present` only about what the map doesn't place, nearly all of it absent.)
+      local mgs = surface.map_gen_settings
+      for _, e in ipairs(M.protos().minable) do
+        if not placed(mgs, e.name) then unplaced[#unplaced + 1] = e.name end
+      end
+      reach.prime(rctx, unplaced)
       for _, fluid in ipairs(sorted_keys(T)) do
         if sources.tiles_present(surface, "tile-fluid:" .. fluid, T[fluid], center) then fluids[fluid] = true end
       end

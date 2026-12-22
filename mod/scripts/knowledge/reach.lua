@@ -190,12 +190,24 @@ end
 -- Drills placed by an item that mine `category`: {item, entity, fluid_input}, by item name.
 function M.drills(category) return tables().drills[category] or NONE end
 
--- Whether entity `name`, or an earlier breakdown stage of it (a ruin that becomes it when mined), is
--- within sources.REACH of the center (cached in storage by sources.present).
-function M.present(ctx, name)
+-- What standing for entity `name` means: it, or an earlier breakdown stage of it (a ruin that becomes it when mined).
+local function stages(name)
   local names = {name}
   for _, n in ipairs(tables().earlier[name] or NONE) do names[#names + 1] = n end
-  return sources.present(ctx.surface, "entity:" .. name, names, ctx.center)
+  return {key = "entity:" .. name, names = names}
+end
+
+-- Whether entity `name` (or a stage of it) is within sources.REACH of the center (cached in storage by sources.present).
+function M.present(ctx, name)
+  local g = stages(name)
+  return sources.present(ctx.surface, g.key, g.names, ctx.center)
+end
+
+-- `present` for all of `names` at once, before asking them one by one (sources.prime).
+function M.prime(ctx, names)
+  local groups = {}
+  for i, name in ipairs(names) do groups[i] = stages(name) end
+  sources.prime(ctx.surface, groups, ctx.center)
 end
 
 -- surface_ok, remembered in the context ("r:" recipes, "e:" entities: a recipe and an entity can share a name).
