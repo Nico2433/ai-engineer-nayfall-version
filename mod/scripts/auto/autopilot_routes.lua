@@ -293,6 +293,10 @@ function P.general(rec, w)
   -- tick froze the game for seconds after a research finished.)
   do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.id))
+    if not intent then
+      r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
+      return M.settle(rec, r, "waiting", "looking over what can be done here")
+    end
     if intent.kind == "idle" then
       r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
       local asks = {}

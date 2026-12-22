@@ -40,13 +40,13 @@ local STAGES = {
         end
       end
     end},
-  {list = function() return sorted.keys(prototypes.item) end,
+  {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
       local result = prototypes.item[name].spoil_result
       if result then add(out.spoiled, result.name, name) end
     end},
   -- Recipes of one item ingredient making the item (smelting-shaped; the caller checks the machine).
-  {list = function() return sorted.keys(prototypes.recipe) end,
+  {list = function(_, budget) return staged.names("recipe", budget) end,
     each = function(out, name)
       local recipe = prototypes.recipe[name]
       local ingredients = recipe.ingredients
@@ -205,6 +205,43 @@ function M.present(surface, key, names, center)
   end)
 end
 
+-- Which of `groups` ({key, names}) have any of their names within REACH of `center` (a tile's when `tiles`): the
+-- set of their keys. One search for all of them at a time: what it finds marks its groups, and the next asks
+-- for the rest only, so this costs one search a thing found (and one), not one a group. Kept in storage for
+-- PRESENT_TICKS per surface, center tile and `key` (which names the groups asked), like `present`.
+function M.found_set(surface, key, groups, center, tiles)
+  storage.sources_sets = storage.sources_sets or {}
+  local seen = storage.sources_sets
+  local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
+  local hit = seen[k]
+  if hit and game.tick < hit.till then return hit.found end
+  sweep(seen)
+  local found, left = {}, groups
+  while #left > 0 do
+    local names, listed = {}, {}
+    for _, g in ipairs(left) do
+      for _, n in ipairs(g.names) do
+        if not listed[n] then listed[n] = true; names[#names + 1] = n end
+      end
+    end
+    local find = tiles and surface.find_tiles_filtered or surface.find_entities_filtered
+    local hit = find{name = names, position = center, radius = M.REACH, limit = 1}[1]
+    if not hit then break end
+    local rest = {}
+    for _, g in ipairs(left) do
+      local has = false
+      for _, n in ipairs(g.names) do
+        if n == hit.name then has = true; break end
+      end
+      if has then found[g.key] = true else rest[#rest + 1] = g end
+    end
+    if #rest == #left then break end
+    left = rest
+  end
+  seen[k] = {found = found, till = game.tick + PRESENT_TICKS}
+  return found
+end
+
 -- Whether `entity` is a plant still growing: mined by hand before `tick_grown` it gives nothing and is gone
 -- (Obsidiax's starter rock plants, created at its first visit, take 5 minutes).
 function M.growing(entity)
@@ -240,6 +277,7 @@ end
 -- Forgets what was seen of `item`'s hand sources on `surface` (every center): a mine job found none left,
 -- so the next decision looks again instead of trusting a "present" for up to PRESENT_TICKS.
 function M.forget(surface, item)
+  storage.sources_sets = nil
   local seen = storage.sources_seen
   if not seen then return end
   local prefix, suffix = surface.name .. "|", "|hand:" .. item
