@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local smelter = require("scripts.core.smelter")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -91,7 +92,8 @@ local kind_insert = {
 
 -- Why a building takes no `item`, as a sentence to append: a chest that is full, an ammo slot that takes other ammo categories only.
 function M.refusal_why(target, item)
-  local inv = target.get_inventory(defines.inventory.chest)
+  -- (Only a chest has slots to be full: index 1 of a silo or a vehicle is its fuel.)
+  local inv = containers.is_chest(target.type) and target.get_inventory(defines.inventory.chest)
   if inv then
     local used = 0
     for i = 1, #inv do if inv[i].valid_for_read then used = used + 1 end end

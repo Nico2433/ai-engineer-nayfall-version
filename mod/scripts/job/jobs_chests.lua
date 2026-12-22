@@ -31,8 +31,10 @@ local function container_at(rec, args, neutral)
   end)
   if not target then util.fail("No building with an inventory at " .. serpent.line({args.x, args.y})) end
   target = containers.hold_on(target) or target
-  if containers.hands_off(target) and not memory.role_of(rec, target) then
-    util.fail("That " .. target.name .. " is its owner's to load by hand (automation may not touch it): I leave it alone")
+  -- (A hold is loaded or emptied only when asked: it has a memory role, or a call from outside is at one the current request names.)
+  if containers.hands_off(target) and not memory.role_of(rec, target) and not (args.external and marks.names(rec, target)) then
+    util.fail("That " .. target.name .. " is its owner's: I load or empty it only when they ask for that one. Ask them to ping it (or give its " ..
+      "coordinates), then call again")
   end
   return target
 end

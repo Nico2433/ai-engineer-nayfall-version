@@ -159,7 +159,9 @@ end
 
 tools.insert = function(rec, args)
   loop_part_refusal(rec, args, false)
-  local result = jobs.start(rec, "insert", args)
+  local copy = copies.shallow(args)
+  copy.external = true
+  local result = jobs.start(rec, "insert", copy)
   local advisory = lab_advisory(rec, args)
   if advisory and type(result) == "table" then result.advisory = advisory end
   return result
@@ -255,7 +257,7 @@ tools.steps = function(rec, args)
     if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
     if step.action == "take" then loop_part_refusal(rec, step, true) end
-    if step.action == "pick_up" then step = copies.shallow(step); step.external = true end
+    if step.action == "pick_up" or step.action == "insert" then step = copies.shallow(step); step.external = true end
     checked[i] = step.action == "take" and external_take(step, "Step " .. i .. ": ") or step
   end
   return jobs.start(rec, "steps", {steps = checked})
