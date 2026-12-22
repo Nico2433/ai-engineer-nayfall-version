@@ -66,6 +66,7 @@ local orig = T.update T.test_orig = orig T.update = function(r, now)
     told_once_and_own_order(c).await?;
     armor_during_a_long_craft(c).await?;
     queue_from_before(c).await?;
+    set_aside_for_a_build(c).await?;
     c.modlua(
         r##"local T = mod("triggers") T.update, T.test_orig = T.test_orig, nil storage.test_credit = nil local rec = storage.engineers[880] rec.entity.destroy() storage.engineers[880] = nil rcon.print(1)"##,
     )
@@ -284,6 +285,51 @@ async fn queue_from_before(c: &Ctx<'_>) -> R<()> {
     check!(
         case,
         s["gears"] == json!(20) && s["told"] == json!(1),
+        "{s}"
+    );
+    Ok(())
+}
+
+/// What a build's list will craft from is set aside while it is gathered: an automatic craft takes only the spare, the build's own
+/// and upkeep's don't care, a hold nothing is added to ends, and the list all at hand lets go.
+async fn set_aside_for_a_build(c: &Ctx<'_>) -> R<()> {
+    let case = "game/crafting-set-aside";
+    // (A burner drill from 7 plates and 10 stone: 5 of the stone go into its furnace.)
+    let s = run_lua(
+        c,
+        r#"reset({["iron-plate"] = 7, stone = 10}) local own, nested
+local drill, chest = {{"burner-mining-drill", 1}}, {{"wooden-chest", 1}}
+local gather = C.for_builds(function() return nil, "mining", true end)
+local out = {}
+local function look(k) out[k] = {stone = C.free(rec, "stone"), plates = C.free(rec, "iron-plate")} end
+C.for_builds(function() return nil, "mining", true end)(rec, nil, {{"stone", 10}}, "p") look("plain")
+gather(rec, nil, drill, "a") look("held")
+out.kit = select(2, C.order(rec, {recipe = "iron-gear-wheel", count = 1, by = "kit"}))
+C.for_builds(function() own = select(2, C.order(rec, {recipe = "stone-furnace", count = 1, by = "autopilot"}))
+  C.for_builds(function() return nil, "", true end)(rec, nil, chest, "n") nested = rec.crafts.build.key return nil, "", true end)(rec, nil, drill, "a")
+out.own, out.nested = own, nested
+reset({["iron-plate"] = 7, stone = 10}) gather(rec, nil, drill, "a")
+rec.crafts.build.till = game.tick look("ended") gather(rec, nil, drill, "a") look("given_up")
+rec.crafts.build.till = game.tick - 3 * 3600 gather(rec, nil, drill, "a") look("again")
+C.for_builds(function() return nil, nil, false end)(rec, nil, drill, "a") look("at_hand")
+reset({["iron-plate"] = 7, stone = 10}) gather(rec, nil, drill, "a")
+local inserter = {{"burner-inserter", 1}}
+out.second = select(2, gather(rec, nil, inserter, "b")):find("set aside to build burner-mining-drill", 1, true) ~= nil
+out.lone = select(2, gather(rec, nil, {{"iron-gear-wheel", 1}}, "c")):find("set aside", 1, true) ~= nil
+out.holder = rec.crafts.build.key
+rec.crafts.build.till = game.tick - 3600 gather(rec, nil, inserter, "b") out.turn = rec.crafts.build.key
+reset({["iron-plate"] = 7, stone = 10})
+C.for_builds(function() C.order(rec, {recipe = "iron-gear-wheel", count = 3, by = "autopilot"}) C.order(rec, {recipe = "stone-furnace", count = 1, by = "autopilot"})
+  return nil, nil, false end)(rec, nil, drill, "a")
+out.queued = rec.crafts.build ~= nil and C.free(rec, "stone") == 5
+reset({}) rcon.print(helpers.table_to_json(out))"#,
+    )
+    .await?;
+    let (all, spare) = (json!({"stone":10,"plates":7}), json!({"stone":5,"plates":0}));
+    check_eq!(
+        case,
+        s,
+        json!({"plain":all,"held":spare,"kit":0,"own":1,"nested":"burner-mining-drill","ended":all,"given_up":all,"again":spare,"at_hand":all,"second":true,"lone":true,"holder":"burner-mining-drill","turn":"burner-inserter","queued":true}),
         "{s}"
     );
     Ok(())

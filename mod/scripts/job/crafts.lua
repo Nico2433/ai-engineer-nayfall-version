@@ -6,11 +6,17 @@
 -- autopilot and its refuel trips stand back; background orders still waiting don't hold them).
 -- held: set by `stop crafting`; while held the automatic kinds (kit, upkeep, autopilot) are refused, a request (the owner's or
 -- the AI's own craft/build order) is not. A new owner message or the autopilot being switched on resumes.
+-- `rec.crafts.build`: what is gathered for a build (a list with something to place in it), set aside until the list is all at hand,
+-- or HOLD ticks pass without more of it (so a build that never completes starves no machine). One build holds at a time.
+-- Feeding, smelting and automatic crafts take only what `free` says is spare; upkeep and care craft as before.
 -- Survival crafts (care: armor, storm: lightning rod) stay allowed while held: the owner will decide whether `stop` covers them.
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local triggers = require("scripts.job.triggers")
 local M = {}
+local HOLD = 3 * 60 * 60
+local GAP = 60 * 60
+local building = false -- (true only inside one call: the gathering, or a craft order, of the build that holds)
 
 local AUTOMATIC = {kit = true, upkeep = true, autopilot = true}
 local PRIORITY = {care = 5, upkeep = 4, request = 3, autopilot = 2, kit = 1}
@@ -74,26 +80,137 @@ function M.release(rec, task, items)
   live(rec)
 end
 
+-- The build's hold in force, or nil (also nil to the build itself).
+local function set_aside(rec)
+  local c = rec.crafts
+  local h = c and c.build
+  if not h then return nil end
+  if game.tick >= h.till + HOLD then
+    c.build = nil
+    tidy(rec)
+    return nil
+  end
+  if building or game.tick >= h.till then return nil end
+  return h
+end
+
+-- What the crafts for `list` will take from the pack: {[item] = n}, what they make for each other left out.
+local function takes(e, list)
+  local need, made = {}, {}
+  for _, c in ipairs(handcraft.expand(e, list).crafts) do
+    local recipe = prototypes.recipe[c[1]]
+    for _, i in ipairs(recipe.ingredients) do
+      if i.type == "item" then
+        local n = i.amount * c[2]
+        local used = math.min(made[i.name] or 0, n)
+        if used > 0 then made[i.name], n = made[i.name] - used, n - used end
+        if n > 0 then need[i.name] = (need[i.name] or 0) + n end
+      end
+    end
+    for _, p in ipairs(recipe.products) do
+      if p.type == "item" then made[p.name] = (made[p.name] or 0) + c[2] * handcraft.makes(recipe, p.name) end
+    end
+  end
+  return need
+end
+
+-- Once all a build's list is at hand and none of its crafts still waits (a waiting order has not taken its ingredients), it lets go.
+local function let_go(rec)
+  local c = rec.crafts
+  if not (c and c.build and c.build.done) then return end
+  for _, o in ipairs(c.list or {}) do
+    if o.build then return end
+  end
+  c.build = nil
+  tidy(rec)
+end
+
+-- Sets aside what `need` is, under `key`. False when it holds nothing: nothing to craft, another build's turn, or given up lately.
+-- One build holds at a time. One given up leaves a minute for anyone's feeding, then another may hold; itself only after HOLD.
+local function hold(rec, key, need)
+  local c = rec.crafts
+  local h = c and c.build
+  if h and game.tick >= h.till then
+    if game.tick < h.till + (h.key == key and HOLD or GAP) then return false end
+    c.barred = h.key ~= key and {key = h.key, till = h.till + HOLD} or nil
+    c.build, h = nil, nil
+  end
+  if h and h.key ~= key then return false end
+  if c and c.barred and c.barred.key == key and game.tick < c.barred.till then return false end
+  if not next(need) then return false end
+  h = h or {key = key, till = game.tick + HOLD}
+  local have = 0
+  for item, n in pairs(need) do have = have + math.min(n, rec.entity.get_item_count(item)) end
+  if have > (h.best or have) then h.till = game.tick + HOLD end
+  h.best = math.max(have, h.best or 0)
+  h.items, h.done = need, nil
+  rec.crafts = rec.crafts or {}
+  rec.crafts.build = h
+  return true
+end
+
+-- `gather` (get_items: rec, w, list, label, opts -> action, why, busy) holding what a build's list needs while it gathers it. A build
+-- inside another's gathering is part of it; one inside a plain gathering (the stone drill, while stone is got for furnaces) holds.
+-- A list that would craft from what is set aside for another waits.
+function M.for_builds(gather)
+  return function(rec, w, list, label, opts)
+    if building then return gather(rec, w, list, label, opts) end
+    local placed = {}
+    for _, x in ipairs(list) do
+      local item = prototypes.item[x[1]]
+      if item and item.place_result then placed[#placed + 1] = x[1] end
+    end
+    local key = table.concat(placed, ",")
+    local need = takes(rec.entity, list)
+    if key == "" or not hold(rec, key, need) then
+      local h = set_aside(rec)
+      for item, n in pairs(h and need or {}) do
+        -- (Only what is carried but spoken for: what isn't carried at all it may gather.)
+        local free = h.items[item] and M.free(rec, item)
+        if free and free < n and free < rec.entity.get_item_count(item) then
+          return nil, label .. ": waiting, the " .. item .. " carried is set aside to build " .. h.key, true
+        end
+      end
+      return gather(rec, w, list, label, opts)
+    end
+    building = true
+    local ok, action, why, busy = pcall(gather, rec, w, list, label, opts)
+    building = false
+    if not ok then error(action, 0) end
+    local c = rec.crafts
+    if not busy and c and c.build and c.build.key == key then
+      c.build.done = true
+      let_go(rec)
+    end
+    return action, why, busy
+  end
+end
+
 -- How many of `item` the engineer holds that no other task has reserved (`task`'s own reservation counts as free to it).
 function M.free(rec, item, task)
   local held = rec.entity.get_item_count(item)
   for t, v in pairs(live(rec) or {}) do
     if t ~= task then held = held - (v.items[item] or 0) end
   end
-  return held
+  local h = set_aside(rec)
+  return math.max(0, held - (h and h.items[item] or 0))
 end
 
--- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are reserved for a request.
-local function refused(rec, recipe, count, by)
+-- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are set aside (for a request, or
+-- for a build, `own` being true for that build's crafts).
+local function refused(rec, recipe, count, by, own)
   if not AUTOMATIC[by] then return false end
   if M.held(rec) then return true end
   -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
-  if by ~= "upkeep" and live(rec) then
+  local short, was = false, building
+  building = was or own or false
+  if by ~= "upkeep" and (live(rec) or set_aside(rec)) then
     for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
-      if i.type == "item" and M.free(rec, i.name) < i.amount * count then return true end
+      if i.type == "item" and M.free(rec, i.name) < i.amount * count then short = true break end
     end
   end
-  return false
+  building = was
+  return short
 end
 
 -- The game's queue as {recipe = crafts left}: what triggers.lua counts finished crafts from.
@@ -138,7 +255,7 @@ end
 
 -- Hands `order` to the game. Returns how many crafts it took (fewer when ingredients are short, 0 when refused).
 local function start(rec, order)
-  if refused(rec, order.recipe, order.count, order.by) then return 0 end
+  if refused(rec, order.recipe, order.count, order.by, order.build) then return 0 end
   credit(rec)
   local started = rec.entity.begin_crafting{recipe = order.recipe, count = order.count, silent = true}
   credit(rec)
@@ -161,7 +278,7 @@ local function advance(rec)
     -- (Releasing a reservation may have dropped the empty table.)
     if started > 0 then
       rec.crafts = rec.crafts or {}
-      rec.crafts.now = {id = order.id, by = order.by, quiet = order.quiet, count = started}
+      rec.crafts.now = {id = order.id, by = order.by, quiet = order.quiet, count = started, build = order.build}
     end
     c = rec.crafts
   end
@@ -272,7 +389,7 @@ local function interrupt(rec)
   cancel_entries(rec)
   c.list = c.list or {}
   for i, o in ipairs(left) do
-    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet})
+    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build})
   end
   c.now = nil
 end
@@ -295,8 +412,9 @@ function M.order(rec, args)
   if order then
     order.count = order.count + count
     order.quiet = order.quiet and args.quiet or nil
+    order.build = order.build or building or nil
   else
-    order = {id = new_id(), recipe = recipe, count = count, by = by, quiet = args.quiet or nil}
+    order = {id = new_id(), recipe = recipe, count = count, by = by, quiet = args.quiet or nil, build = building or nil}
     c.list[#c.list + 1] = order
   end
   local id, quiet = order.id, order.quiet
@@ -324,6 +442,7 @@ function M.tick(rec)
   if not (rec.queued or rec.crafting or rec.crafts or e.crafting_queue_size > 0) then return end
   if rec.queued or e.crafting_queue_size > 0 then credit(rec) end
   advance(rec)
+  let_go(rec)
   sync(rec)
   local c = rec.crafts
   if c and c.tell then
@@ -408,7 +527,7 @@ end
 function M.stop(rec, by)
   local cancelled = M.cancel(rec, "all")
   rec.crafts = rec.crafts or {}
-  rec.crafts.reserved, rec.crafts.tell = nil, nil -- (stopped: what was set aside for the request is let go)
+  rec.crafts.reserved, rec.crafts.build, rec.crafts.tell = nil, nil, nil -- (stopped: what was set aside for the request is let go)
   rec.crafts.held = {by = by or "request", tick = game.tick}
   return cancelled
 end
@@ -423,7 +542,7 @@ end
 -- The character is gone (death, a new body, a platform trip): its queue went with it, the waiting orders go too.
 function M.reset(rec)
   if rec.crafts then
-    rec.crafts.list, rec.crafts.now, rec.crafts.tell = nil, nil, nil
+    rec.crafts.list, rec.crafts.now, rec.crafts.tell, rec.crafts.build = nil, nil, nil, nil
     tidy(rec)
   end
   rec.crafting, rec.queued = false, nil

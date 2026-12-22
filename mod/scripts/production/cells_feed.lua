@@ -100,7 +100,7 @@ function P.init(M, shared)
             if i.name == item then need_here = need_here + i.amount * FEED_CRAFTS end
           end
         end
-        ample_cache[item] = need_here > 0 and e.get_item_count(item) >= need_here
+        ample_cache[item] = need_here > 0 and crafts_queue.free(rec, item) >= need_here
       end
       return ample_cache[item]
     end
@@ -174,7 +174,7 @@ function P.init(M, shared)
     -- Take what other cells made first.
     local takes, available, gather, stopped = {}, {}, {}, {}
     for _, item in ipairs(order) do
-      available[item] = e.get_item_count(item)
+      available[item] = crafts_queue.free(rec, item) -- (what a build or a request set aside isn't the machines')
       -- (Only for one craft from stock: no owner's goal's output, and no more of a machine's than that.)
       local from_stock = not gatherable[item]
       if makes[item] then
@@ -235,7 +235,7 @@ function P.init(M, shared)
     -- what the engineer has left.)
     for _, t in ipairs(topup) do
       if brought[t.machine.unit_number] and not short_of[t.machine.unit_number .. ":" .. t.item] then
-        available[t.item] = available[t.item] or e.get_item_count(t.item)
+        available[t.item] = available[t.item] or crafts_queue.free(rec, t.item)
         local k = math.min(t.want, available[t.item])
         if k > 0 then
           inserts[#inserts + 1] = h.insert(t.machine, t.item, k)
@@ -253,7 +253,10 @@ function P.init(M, shared)
       if #gather > 0 then
         -- A trip's worth at a time: gathering waits until all of it is ready in the furnaces. Before the
         -- goal's machines have made anything, only a few crafts' worth, so the first output comes early.
-        for _, x in ipairs(gather) do x[2] = math.min(x[2], made_any and 50 or first[x[1]] or 50) end
+        for _, x in ipairs(gather) do
+          -- (On top of what is carried but set aside: get_items counts that as held.)
+          x[2] = math.min(x[2], made_any and 50 or first[x[1]] or 50) + e.get_item_count(x[1]) - crafts_queue.free(rec, x[1])
+        end
         local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines")
         if busy then return action, waiting end
       end

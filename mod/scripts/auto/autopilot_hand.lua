@@ -1,6 +1,7 @@
 -- Getting anything else, by hand: hand machines and furnaces, hand smelting from sources and the obtain step (acquire's last resort).
 
 local util = require("scripts.core.util")
+local crafts_queue = require("scripts.job.crafts")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -411,7 +412,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
     return nil, "waiting for the goal making the " .. ore .. " farm's seeds to be built: the " .. ore .. " is kept for it"
   end
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
-    local avail = e.get_item_count(ore) + goals.farm_stock(rec, ore)
+    local avail = crafts_queue.free(rec, ore) + goals.farm_stock(rec, ore)
     if avail < per then
       return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"
     end
