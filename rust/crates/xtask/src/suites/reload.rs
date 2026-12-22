@@ -36,8 +36,8 @@ const SNAP: &str = concat!(
     "for k, r in pairs(storage.engineers) do local key = tostring(k) eng[key] = {id = r.id, owner = r.owner, number = r.number, name = r.name} ",
     // (The [Memory] text is rendered from the rest and again after an update, so its wording may differ.)
     "mem[key] = {} for mk, mv in pairs(r.memory or {}) do if mk ~= 'text' then mem[key][mk] = mv end end ",
-    // (Without the goals raised for the plates another one is short of: those come and go by themselves.)
-    "local gk, kept = r.id or k, {} for _, g in ipairs(((storage.goals or {})[gk] or {}).list or {}) do if not tostring(g.add_tag):find('^supply') then kept[#kept + 1] = g end end ",
+    // (Without the goals raised for the plates another one is short of, nor one it dropped: those come and go by themselves.)
+    "local gk, kept = r.id or k, {} for _, g in ipairs(((storage.goals or {})[gk] or {}).list or {}) do if not tostring(g.add_tag):find('^supply') and (g.status ~= 'CANCELLED' or g.owner_cancelled) then kept[#kept + 1] = g end end ",
     "goals[key] = pick(kept, {'id', 'item', 'origin'}) ",
     "tasks[key] = pick(((storage.tasks or {})[gk] or {}).list, {'id', 'title', 'tool'}) end ",
     "out[#out + 1] = line('engineers', eng) out[#out + 1] = line('memory', mem) out[#out + 1] = line('pings', storage.pings or {}) ",
