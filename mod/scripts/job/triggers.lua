@@ -4,12 +4,10 @@
 -- done is completed once the engineer has crafted enough of the item.
 local sorted = require("scripts.core.sorted")
 local handcraft = require("scripts.core.handcraft")
+local core_proto = require("scripts.core.proto")
 local M = {}
 
-local function prerequisites_done(tech)
-  for _, pre in pairs(tech.prerequisites) do if not pre.researched then return false end end
-  return true
-end
+local prerequisites_done = core_proto.prerequisites_done
 
 -- Technologies by what their trigger of one kind names, sorted (several may name one thing: the order must not come from pairs):
 -- from prototypes only, once per load.

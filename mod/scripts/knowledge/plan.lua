@@ -543,10 +543,7 @@ local function research_path(tech)
   return order
 end
 
-local function ready(tech)
-  for _, pre in pairs(tech.prerequisites) do if not pre.researched then return false end end
-  return true
-end
+local ready = core_proto.prerequisites_done
 
 -- What to research for recipe `name` (not unlocked yet): the technology with the fewest steps to it, then by
 -- name, and how a trigger technology unlocks ("obsidiax-welcome (mine wood-rock-tree)"); nil when none does.

@@ -16,11 +16,7 @@ local PRESENT_TICKS = 1800
 local TYPES = {"resource", "tree", "simple-entity", "fish", "plant"}
 local mined_from, spoiled_from, smelted_by -- item -> list
 
-local function add(t, k, v)
-  local list = t[k]
-  if not list then list = {}; t[k] = list end
-  list[#list + 1] = v
-end
+local add = sorted.push
 
 local STAGES = {
   {list = function() return sorted.keys(prototypes.get_entity_filtered({{filter = "type", type = TYPES}})) end,

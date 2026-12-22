@@ -66,7 +66,8 @@ pub(super) async fn done(c: &Ctx<'_>, case: &str, ms: u64) -> R<Value> {
 }
 
 pub async fn run(c: &Ctx<'_>) -> R<()> {
-    c.lua(r###"game.surfaces[1].create_entity{name="fire-flame",position={4,4}}"###)
+    // (Back to where it began: the goals of the cases before had it walk off for coal, farther the slower the PC, and out of sight of the trees.)
+    c.lua(r###"local s = game.surfaces[1] local e = s.find_entities_filtered{type="character"}[1] e.teleport(s.find_non_colliding_position("character", {2, 0}, 16, 0.5)) s.create_entity{name="fire-flame",position={4,4}}"###)
         .await?;
     let seen = c.tool("observe", json!({"radius":32})).await?;
     check_eq!(
@@ -78,7 +79,9 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/observe",
         find(&seen["nature"], "name", "trees").is_some(),
-        "sees trees"
+        "sees trees: {} (engineer {})",
+        seen["nature"],
+        seen["engineer"]["position"]
     );
     check!(
         "game/observe",

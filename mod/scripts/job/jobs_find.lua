@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local sources = require("scripts.knowledge.sources")
 
@@ -69,7 +70,7 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home, want, to
     if not (towers and entity.type == "plant") then return false end
     local p = entity.position
     for _, b in ipairs(towers) do
-      if p.x >= b.left_top.x and p.x <= b.right_bottom.x and p.y >= b.left_top.y and p.y <= b.right_bottom.y then return true end
+      if geometry.inside(p, b) then return true end
     end
     return false
   end

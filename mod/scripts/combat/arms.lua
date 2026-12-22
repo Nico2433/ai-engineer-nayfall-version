@@ -390,14 +390,16 @@ function M.supply(ctx)
   return nil
 end
 
+-- How many of item `n` (normal quality) these chests hold together.
+function M.count_in(chests, n)
+  local sum = 0
+  for _, c in ipairs(chests) do sum = sum + c.get_item_count({name = n, quality = "normal"}) end
+  return sum
+end
+
 -- The best ammo among chests (the sum of what they hold, normal quality): name, the chest holding most of it, how many it holds.
 function M.in_chests(chests, ctx)
-  local function total(n)
-    local sum = 0
-    for _, c in ipairs(chests) do sum = sum + c.get_item_count({name = n, quality = "normal"}) end
-    return sum
-  end
-  local name = M.pick(with(ctx, {count = total, holder = false}))
+  local name = M.pick(with(ctx, {count = function(n) return M.count_in(chests, n) end, holder = false}))
   if not name then return nil end
   local best, best_n
   for _, c in ipairs(chests) do
