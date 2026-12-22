@@ -177,7 +177,7 @@ rcon.print(helpers.table_to_json(out))"###).await?;
 /// valuation it replaced.
 async fn triggers_and_kit(server: &Server) -> R<()> {
     let case = "defense/audit-cheap";
-    let r = ask(server, r###"local A, T = mod("arms"), mod("triggers") local out = {}
+    let r = ask(server, r###"local A, T, H = mod("arms"), mod("triggers"), mod("handcraft") local out = {}
 for _, n in ipairs({0, 1}) do local held = function(i) return i == "gun-turret" and n or 0 end
   local recipe = e.force.recipes["gun-turret"] local was = recipe.enabled
   for _, on in ipairs({false, true}) do recipe.enabled = on out[#out + 1] = A.available(e.force, "ammo-turret", held) == (A.item_for(e.force, "ammo-turret", held, e) ~= nil) end
@@ -187,8 +187,8 @@ local tech, item for name, t in pairs(prototypes.technology) do local tr = t.res
 local ft = e.force.technologies[tech] local was = ft.researched ft.researched = false
 for _, p in pairs(ft.prerequisites) do p.researched = true end
 local before = T.progress(e.force, tech) local recipe
-for name, p in pairs(prototypes.recipe) do if T.makes(p, item) > 0 and (not recipe or name == item) then recipe = name end end
-rec.queued = {[recipe] = 1} T.update(rec)
+for name, p in pairs(prototypes.recipe) do if H.makes(p, item) > 0 and (not recipe or name == item) then recipe = name end end
+rec.queued = {[recipe] = 1} T.update(rec, {})
 out[#out + 1] = ft.researched or T.progress(e.force, tech) > before ft.researched = was
 rcon.print(helpers.table_to_json(out))"###).await?;
     check_eq!(case, r, json!([true, true, true, true, true]), "{r}");
