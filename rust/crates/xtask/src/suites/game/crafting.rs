@@ -67,7 +67,7 @@ local orig = T.update T.test_orig = orig T.update = function(r, now)
     armor_during_a_long_craft(c).await?;
     queue_from_before(c).await?;
     c.modlua(
-        r##"local T = mod("triggers") T.update, T.test_orig = T.test_orig, nil storage.test_credit = nil local rec = storage.engineers[880] rec.entity.destroy() storage.engineers[880] = nil mod("util").roster_changed() rcon.print(1)"##,
+        r##"local T = mod("triggers") T.update, T.test_orig = T.test_orig, nil storage.test_credit = nil local rec = storage.engineers[880] rec.entity.destroy() storage.engineers[880] = nil rcon.print(1)"##,
     )
     .await?;
     Ok(())

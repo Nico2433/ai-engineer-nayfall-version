@@ -360,6 +360,29 @@ pub fn mod_rules() -> R<()> {
     } else {
         println!("    (no luac here: undeclared globals not checked)");
     }
+    // (h) no read of a field that no module defines (lua_fields.rs), in the mod or in the Lua the suites send.
+    let source =
+        |dir: &str, ext: &str, name: &dyn Fn(String) -> String| -> R<Vec<(String, String)>> {
+            let mut files = vec![];
+            files_under(&repo.join(dir), ext, &mut files);
+            files.sort();
+            files
+                .into_iter()
+                .map(|f| {
+                    let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
+                    let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+                    Ok((name(shown), text))
+                })
+                .collect()
+        };
+    let modules = source("mod", "lua", &|p| {
+        p.trim_start_matches("mod/")
+            .trim_end_matches(".lua")
+            .replace('/', ".")
+    })?;
+    let mut suites = source("rust/crates/xtask/src", "rs", &|p| p)?;
+    suites.retain(|(p, _)| !p.ends_with("lua_fields.rs"));
+    bad.extend(crate::lua_fields::missing(&modules, &suites));
     // (e) no conflict markers of a half-done merge, in any tracked text file.
     let tracked = std::process::Command::new("git")
         .args(["grep", "-nIE", "^(<{7}|>{7}) "])
