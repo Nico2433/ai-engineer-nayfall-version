@@ -92,3 +92,6 @@ for name, smoke in pairs(data.raw["smoke-with-trigger"] or {}) do
   clouds[name] = {duration = smoke.duration, cooldown = smoke.action_cooldown or 30, harm = acc.harm or nil, radius = acc.radius}
 end
 data:extend({{type = "mod-data", name = "ai-engineer-clouds", data_type = "ai-engineer.clouds", data = clouds}})
+
+-- Compat packs that need prototypes of their own.
+require("scripts.compat.lignumis_data")

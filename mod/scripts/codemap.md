@@ -295,7 +295,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `events/events_gui.lua` | Clicks; players joining and leaving |
 | `events/events_wiring.lua` | Hooks between modules |
 | `compat/loader.lua` | Loads a planet mod's pack when that mod is active |
-| `compat/lignumis.lua` | Lignumis: its one-way wooden rocket, for `travel` |
+| `compat/lignumis.lua` | Lignumis: its one-way wooden rocket, for `travel` (launch of our copy, the silo's fire and end) |
+| `compat/lignumis_data.lua` | Lignumis, data stage: the hidden copy of its silo and rocket the engineer launches |
 | `compat/obsidiax.lua` | Obsidiax: tips, and lava heat for what it builds |
 
 ## What is in the save (`storage`)
