@@ -12,7 +12,7 @@
 //! identity), pings may have been answered or aged (only compared right after the load); the engineers, their memory and keep-busy
 //! must still be the same. Everything else in `storage` (events, apps, caches, turn state, `rec.job`, `rec.auto`) moves with the game
 //! and is not compared.
-use super::util::PRELUDE;
+use super::util::{FLAT, LUA_OBJ, PRELUDE, errors_in};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir, root};
 use crate::suites::ports;
@@ -24,19 +24,10 @@ use std::collections::BTreeMap;
 const TICKS: i64 = 5000;
 const SPEED: f64 = 30.0;
 
-const FLAT: &str = concat!(
-    r#"local s=game.surfaces[1] s.peaceful_mode=true s.request_to_generate_chunks({0,0},4) s.force_generate_chunk_requests() "#,
-    r#"for _,e in pairs(s.find_entities_filtered{area={{-80,-80},{80,80}}}) do if e.type~="character" then e.destroy() end end "#,
-    r#"for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end "#,
-    r#"local t={} for x=-80,80 do for y=-80,80 do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) "#,
-    r#"local f=game.forces.player for _,n in pairs({'steam-power','electronics','automation-science-pack','automation','logistics'}) do f.technologies[n].researched=true end "#,
-    r#"f.chart(s,{{-96,-96},{96,96}}) rcon.print("ok")"#,
-);
-
-/// One line per compared part: `name<TAB>serpent`. LuaObjects become `name@x,y`; the walk is bounded and cycle-safe.
+/// One line per compared part: `name<TAB>serpent`. LuaObjects become `obj(x)` (util.rs); the walk is bounded and cycle-safe.
 const SNAP: &str = concat!(
     "local seen = {} local function san(x, d) local t = type(x) ",
-    "if t == 'userdata' then local ok, s = pcall(function() return x.object_name .. ':' .. (x.valid and (x.name .. '@' .. x.position.x .. ',' .. x.position.y) or 'invalid') end) return ok and s or 'userdata' ",
+    "if t == 'userdata' then return obj(x) ",
     "elseif t ~= 'table' then return x elseif d > 8 or seen[x] then return '<deep>' end ",
     "seen[x] = true local o = {} for k, v in pairs(x) do o[type(k) == 'userdata' and 'userdata' or k] = san(v, d + 1) end seen[x] = nil return o end ",
     "local function pick(list, fields) local o = {} for _, g in ipairs(list or {}) do local r = {} for _, f in ipairs(fields) do r[f] = g[f] end o[#o + 1] = r end return o end ",
@@ -52,19 +43,12 @@ const SNAP: &str = concat!(
     "rcon.print(game.tick .. '\\n' .. table.concat(out, '\\n'))",
 );
 
-/// What a Factorio log says when a script died or a mod didn't load.
-const ERRORS: [&str; 5] = [
-    "Error while running event",
-    "stack traceback",
-    "non-recoverable error",
-    "Failed to load mod",
-    "Error when running interface function",
-];
-
 type Parts = BTreeMap<String, String>;
 
 async fn snap(server: &Server) -> R<(i64, Parts)> {
-    let text = server.mod_lua(&format!("{PRELUDE} {SNAP}")).await?;
+    let text = server
+        .mod_lua(&format!("{PRELUDE} {LUA_OBJ}{SNAP}"))
+        .await?;
     let mut lines = text.lines();
     let tick = lines
         .next()
@@ -254,12 +238,6 @@ pub async fn run() -> R<()> {
 }
 
 async fn check_load(server: &Server, reference: &str, saved: &Parts) -> R<()> {
-    let errors_in = |log: String| -> Vec<String> {
-        log.lines()
-            .filter(|l| ERRORS.iter().any(|e| l.contains(e)))
-            .map(str::to_string)
-            .collect()
-    };
     server.lua("game.tick_paused = true rcon.print(1)").await?;
     let (t0, loaded) = snap(server).await?;
     println!("reload: loaded {reference}'s save at tick {t0}");
@@ -308,7 +286,7 @@ async fn check_load(server: &Server, reference: &str, saved: &Parts) -> R<()> {
             .iter()
             .filter_map(|p| subset(saved, &after, p)),
     );
-    let errors = errors_in(server.log());
+    let errors = errors_in(&server.log());
     if !errors.is_empty() {
         bad.push(format!(
             "the game's log has {} error line(s):\n    {}",
