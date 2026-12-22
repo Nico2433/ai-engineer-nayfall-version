@@ -16,14 +16,17 @@ function M.hands_off(entity)
   return M.is_chest(entity.type) and entity.prototype.has_flag("no-automated-item-removal")
 end
 
--- Such a chest itself, or a rocket silo with one on top: mining either would leave the other orphaned.
-function M.stays(entity)
-  if M.hands_off(entity) then return true end
-  if entity.type ~= "rocket-silo" then return false end
+-- Such a chest standing on a rocket silo (its hold, what a player clicks and loads there), or nil.
+function M.hold_on(entity)
+  if entity.type ~= "rocket-silo" then return nil end
   for _, c in ipairs(entity.surface.find_entities_filtered{position = entity.position, radius = 0.5, type = {"container", "logistic-container"}}) do
-    if M.hands_off(c) then return true end
+    if M.hands_off(c) then return c end
   end
-  return false
+end
+
+-- Such a chest itself, or a silo with one on top: mining either would leave the other orphaned.
+function M.stays(entity)
+  return M.hands_off(entity) or M.hold_on(entity) ~= nil
 end
 
 -- A vehicle's trunk and ammo slots (a car or tank, else a spidertron).

@@ -30,6 +30,7 @@ local function container_at(rec, args, neutral)
     return neutral and entity.force.name == "neutral" and (containers.is_chest(entity.type))
   end)
   if not target then util.fail("No building with an inventory at " .. serpent.line({args.x, args.y})) end
+  target = containers.hold_on(target) or target
   if containers.hands_off(target) and not memory.role_of(rec, target) then
     util.fail("That " .. target.name .. " is its owner's to load by hand (automation may not touch it): I leave it alone")
   end
