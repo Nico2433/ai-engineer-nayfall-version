@@ -14,6 +14,7 @@ local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local containers = require("scripts.core.containers")
+local gunproto = require("scripts.core.gun_proto")
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
@@ -50,7 +51,7 @@ end
 -- per name (from prototypes alone, so the same on every peer).
 local ATTACKER_TYPES = {["unit-spawner"] = true, character = true, car = true, ["spider-vehicle"] = true, unit = true,
   ["spider-unit"] = true, ["segmented-unit"] = true, turret = true}
-local function attack_params_of(cause) return cause.prototype.attack_parameters end
+local function attack_params_of(cause) return gunproto.attack(cause.prototype) end
 local shoots = {}
 function M.real_attack(entity, event)
   if not (entity and entity.valid and entity.force) then return false end
@@ -319,7 +320,7 @@ end
 -- The ammo gun `gun` of `v` is to hold, of what `count(name)` says there is (`loaded`: what its slot holds, kept unless another does
 -- 15% more).
 local function choose_ammo(e, v, gun, count, loaded, enemies)
-  return (arms.pick{count = count, cats = categories_of(gun.attack_parameters), enemies = enemies, e = e, at = v.position, ignore = v, loaded = loaded})
+  return (arms.pick{count = count, cats = categories_of(gunproto.attack(gun)), enemies = enemies, e = e, at = v.position, ignore = v, loaded = loaded})
 end
 local function near_enemies(e, v)
   local near
@@ -347,7 +348,7 @@ end
 function M.plan_load(rec, v, enemies)
   local e = rec.entity
   local inv = containers.ammo_of(v)
-  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
   local held, spare = {}, {}
   for _, s in ipairs(own_spare(e)) do spare[s.name] = s.count end
   local function left(name)
@@ -387,7 +388,7 @@ end
 function M.fill_vehicle(rec, v, enemies)
   local e = rec.entity
   local inv = containers.ammo_of(v)
-  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
   if not (inv and ok and guns) then return nil end
   local main, trunk = e.get_main_inventory(), containers.trunk_of(v)
   local function held_with(slot) -- (what the slot already holds counts as held for its own kind: keeping it needs no stock)
@@ -451,10 +452,10 @@ end
 -- The same for every gun of `v`: {gun, area, direct} each. What is fetched for a vehicle, what of the pack is kept for it and what its guns
 -- are swapped between all come from here.
 function M.vehicle_kinds(e, v, count, enemies)
-  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
   local out = {}
   for _, gun in ipairs(ok and guns or {}) do
-    local area, direct = kinds_of(e, categories_of(gun.attack_parameters), count, enemies)
+    local area, direct = kinds_of(e, categories_of(gunproto.attack(gun)), count, enemies)
     out[#out + 1] = {gun = gun, area = area, direct = direct}
   end
   return out
@@ -479,7 +480,7 @@ end
 -- more) stays plain for what comes close; with the group scattered (area ammo hits little) half of them do. `dense`: units per blast.
 -- (Of one kind: the guns that fire the same ammo categories - a spidertron's four launchers are four gun items of their own names.)
 local function kind_key(gun)
-  local list = sorted.keys(categories_of(gun.attack_parameters))
+  local list = sorted.keys(categories_of(gunproto.attack(gun)))
   return table.concat(list, ",")
 end
 local function kept_direct(guns, i, dense)
@@ -499,7 +500,7 @@ end
 function M.tune_vehicle_ammo(rec, v, center)
   local e = rec.entity
   local inv = containers.ammo_of(v)
-  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
   if not (inv and ok and guns) then return nil end
   local main, trunk = e.get_main_inventory(), containers.trunk_of(v)
   local state = rec.ammo_swap
@@ -524,7 +525,7 @@ function M.tune_vehicle_ammo(rec, v, center)
     local gun, slot = guns[i], inv[i]
     if gun then
       local function held(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
-      local area, direct = kinds_of(e, categories_of(gun.attack_parameters), held, foes)
+      local area, direct = kinds_of(e, categories_of(gunproto.attack(gun)), held, foes)
       if area and direct then
         local r = (threat.blast(area))
         local dense = density(r)
@@ -567,10 +568,10 @@ end
 -- plain one is used, and how much more the area one would do (against `foes` when given). Nil when there is none to wish for or it is held.
 function M.area_gap(rec, v, foes)
   local e = rec.entity
-  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
   local gun = ok and guns and guns[1]
   if not gun then return nil end
-  local cats = categories_of(gun.attack_parameters)
+  local cats = categories_of(gunproto.attack(gun))
   local chests = M.kit and M.kit.chests_near and M.kit.chests_near(rec) or {}
   local function held(n)
     local total = M.held_for(rec, v, n)
@@ -589,7 +590,7 @@ function M.area_gap(rec, v, foes)
   if not direct then return nil end
   local text = "no " .. best .. " in your chests or on me: I use " .. direct
   if foes and #foes > 0 then
-    local a, d = threat.value_vs(e.force, gun.attack_parameters, best, foes), threat.value_vs(e.force, gun.attack_parameters, direct, foes)
+    local a, d = threat.value_vs(e.force, gunproto.attack(gun), best, foes), threat.value_vs(e.force, gunproto.attack(gun), direct, foes)
     if d > 0 and a / d >= 1.2 then text = text .. "; " .. best .. " would do about " .. string.format("%.1f", a / d) .. " times as much a target here, and hits what stands in the blast" end
   end
   local r = e.force.recipes[best]
@@ -626,7 +627,7 @@ jobs.insert_equipment = function(rec, job)
   local item = job.item
   local main = e.get_main_inventory()
   if prototypes.item[item].type == "gun" then
-    local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+    local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
     local names = {}
     for _, g in ipairs(ok and guns or {}) do names[#names + 1] = g.name end
     util.fail(v.name .. "'s guns are built into it (" .. (#names > 0 and table.concat(names, ", ") or "none") .. "): " .. item ..

@@ -37,6 +37,7 @@ local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
 local M = {}
 
 -- How far past a blast's edge own things must be before it is let off.
@@ -56,7 +57,7 @@ function M.categories(ap)
   return set
 end
 function M.proto_categories(proto)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   return M.categories(ok and ap or nil)
 end
 function M.turret_categories(entity) return M.proto_categories(entity.prototype) end
@@ -122,7 +123,7 @@ end
 local gun_ranks = {}
 function M.gun_rank(name)
   if gun_ranks[name] then return gun_ranks[name] end
-  local ap = prototypes.item[name].attack_parameters
+  local ap = gunproto.attack(prototypes.item[name])
   local cats, best = M.categories(ap), 0
   for _, a in ipairs(M.ammo_list()) do
     if cats[a.category] then best = math.max(best, threat.per_shot(threat.ammo(a.name), {}, ap.damage_modifier or 1)) end
@@ -139,7 +140,7 @@ function M.launcher(guns, ammo_name)
   local pick, pick_range
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      local ap = guns[i].prototype.attack_parameters
+      local ap = gunproto.attack(guns[i].prototype)
       if M.categories(ap)[cat] then
         local r = (ap.range or 0) * (threat.ammo(ammo_name).range_mod or 1)
         if not pick_range or r > pick_range then pick, pick_range = i, r end
@@ -167,7 +168,7 @@ end
 
 local body_radius = util.body_radius
 local function attack_of(proto)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   return ok and ap or nil
 end
 -- The nearest distance a turret fires at a target: its minimum range, or - the enemies coming to contact - the edge of its own body.
@@ -225,7 +226,7 @@ function M.slot_unloaded(e)
   local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()
   for i = 1, #guns do
     if guns[i].valid_for_read and not ammo[i].valid_for_read then
-      local cats = M.categories(guns[i].prototype.attack_parameters)
+      local cats = M.categories(gunproto.attack(guns[i].prototype))
       for _, st in ipairs(main.get_contents()) do
         local item = prototypes.item[st.name]
         local ok, cat = pcall(function() return item.type == "ammo" and item.ammo_category and item.ammo_category.name end)
@@ -458,7 +459,7 @@ end
 -- it can't face the threat. Its ammo is the best of what is held or can be made now (only without any, what is researched).
 -- `expect`: {enemies, bearing, reach_first}.
 local function turret_value(force, e, proto, held_of, expect)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap) then return nil end
   local enemies = expect.enemies or {}
   local best_v, best_ammo = 0, nil

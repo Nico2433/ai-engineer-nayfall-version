@@ -12,6 +12,7 @@ local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_equipment = require("scripts.combat.defense_equipment")
+local gunproto = require("scripts.core.gun_proto")
 local ammo_names = defense_ammo.ammo_names
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
@@ -101,7 +102,7 @@ engineer.armor_help = {items_of_type = items_of_type, armor_value = armor_value,
 -- Why a gun has no ammo loaded, said truthfully: ammo of its kind held in the pack (kept out of the gun next to own buildings when its blast
 -- would reach them, loaded once away), or none at all.
 local function unloaded_text(e, gun)
-  local cats = categories_of(prototypes.item[gun].attack_parameters)
+  local cats = categories_of(gunproto.attack(prototypes.item[gun]))
   local name, _, _, off = arms.pick{holder = e.get_main_inventory(), cats = cats, enemies = {}, e = e, at = e.position}
   if off then
     return "no ammo loaded: " .. off.ammo .. " x" .. e.get_item_count(off.ammo) .. " held, kept out because your " .. off.hits ..
@@ -192,7 +193,7 @@ function M.arm(rec, args)
   local current = guns[1].valid_for_read and guns[1].name or nil
   for _, g in ipairs(arms.hand_guns()) do
     if g == current or main.get_item_count(g) > 0 then
-      local ap = prototypes.item[g].attack_parameters
+      local ap = gunproto.attack(prototypes.item[g])
       local name, v, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
       local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
       -- (A gun is worth the rounds it has: a handful of bullets in a pistol don't beat a launcher with a stack of rockets: below 30 rounds
@@ -233,7 +234,7 @@ function M.arm(rec, args)
   local gun = guns[1].valid_for_read and guns[1].name or nil
   local chosen, chosen_v, alt, alt_v, kept_off
   if gun then
-    local cats = categories_of(prototypes.item[gun].attack_parameters)
+    local cats = categories_of(gunproto.attack(prototypes.item[gun]))
     -- (Area ammo already loaded comes out when its blast would reach own buildings around it; what is loaded stays unless another does
     -- 15% more, the rule every writer of a gun's slot shares: arms.pick.)
     local slot = ammo[1]
@@ -376,7 +377,7 @@ function M.arm(rec, args)
   local long_shot = {}
   for _, g in ipairs(arms.hand_guns()) do
     if main.get_item_count(g) > 0 then
-      local cats = categories_of(prototypes.item[g].attack_parameters)
+      local cats = categories_of(gunproto.attack(prototypes.item[g]))
       for _, st in ipairs(main.get_contents()) do
         local item = prototypes.item[st.name]
         local okc, cat = pcall(function() return item.type == "ammo" and item.ammo_category and item.ammo_category.name end)

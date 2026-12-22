@@ -24,6 +24,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
+| `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
 | `core/smelter.lua` | Recognizes furnaces, indexes what they smelt and sets recipes for those that need one |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/sorted.lua` | Tables in a fixed order |
