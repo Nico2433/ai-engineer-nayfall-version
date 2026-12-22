@@ -17,7 +17,7 @@
 //! `UPDATE_FIXTURES=1` rewrites the fixture: an explicit act, never a parity step. `KEEP_SAVES=1` keeps the two saves under `.local/`.
 //! The state is read through `snap()` below, which understands both storage shapes (an engineer's key is its `id` when it has one,
 //! else its owner), so the same assertions hold before and after the migration.
-use super::util::{Feed, PRELUDE, list, listy, num, und, undefined};
+use super::util::{Feed, LUA_OWN_GOALS, PRELUDE, list, listy, num, und, undefined};
 use crate::cleanup::remove_scratch;
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
@@ -36,7 +36,7 @@ const SNAP: &str = concat!(
     "if e and e.valid then for _, inv in ipairs({defines.inventory.character_main, defines.inventory.character_guns, defines.inventory.character_ammo}) do ",
     "for _, s in ipairs(e.get_inventory(inv).get_contents()) do kit[s.name] = (kit[s.name] or 0) + s.count end end end ",
     "out.engineers[o] = {name = rec.name, unit = (e and e.valid) and e.unit_number or nil, kit = kit, kit_given = rec.kit_given == true, has_entity = (e and e.valid) or false} ",
-    "local gl = {} for _, g in ipairs(((storage.goals or {})[key] or {}).list or {}) do gl[#gl + 1] = {id = g.id, item = g.item, origin = g.origin} end out.goals[o] = gl ",
+    "local gl = {} for _, g in ipairs(own_goals((storage.goals or {})[key])) do gl[#gl + 1] = {id = g.id, item = g.item, origin = g.origin} end out.goals[o] = gl ",
     "local tl = {} for _, t in ipairs(((storage.tasks or {})[key] or {}).list or {}) do tl[#tl + 1] = {id = t.id, title = t.title, tool = t.tool} end out.tasks[o] = tl ",
     "out.chat[o] = (storage.chat_log or {})[key] or {} ",
     "out.status[o] = (storage.status or {})[key] ",
@@ -316,7 +316,7 @@ fn tool_json(r: &ToolResult) -> Value {
 async fn snapshot(server: &Server) -> R<Value> {
     let text = server
         .mod_lua(&format!(
-            "{PRELUDE} {SNAP} rcon.print(helpers.table_to_json(snap()))"
+            "{PRELUDE} {LUA_OWN_GOALS}{SNAP} rcon.print(helpers.table_to_json(snap()))"
         ))
         .await?;
     let mut s: Value = serde_json::from_str(&text).map_err(|e| {
