@@ -52,6 +52,18 @@ pub async fn run() -> R<()> {
         )
         .await?;
     }
+    if want("goals-supply") {
+        with_server(
+            "goals-supply",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(ports::GOALS),
+                ..Default::default()
+            },
+            supply,
+        )
+        .await?;
+    }
     if want("goals-green") {
         with_server(
             "goals-green",
@@ -64,6 +76,66 @@ pub async fn run() -> R<()> {
         )
         .await?;
     }
+    Ok(())
+}
+
+/// What a plate shortage is answered by on a grown Nauvis base (looked at in single ticks, nothing built): with electric drills
+/// researched, and then everything, still a drill-fed line of burner machines (a furnace of smelted parts isn't planned from
+/// scratch); with smelting columns that still grow, no line beside them.
+async fn supply(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    game.test_spawn(None, None, None).await?;
+    // (A base on power.)
+    server
+        .lua(concat!(
+            "local s=game.surfaces[1] local at=s.find_non_colliding_position('electric-energy-interface',{-8,-8},40,1,true) ",
+            "s.create_entity{name='electric-energy-interface',position=at,force='player'} ",
+            "local p=s.find_non_colliding_position('medium-electric-pole',{at.x+2,at.y},10,1,true) ",
+            "s.create_entity{name='medium-electric-pole',position=p,force='player'} rcon.print(1)",
+        ))
+        .await?;
+    for (case, research) in [
+        (
+            "electric drills",
+            "f.technologies['electric-mining-drill'].researched=true",
+        ),
+        ("electric furnaces too", "f.research_all_technologies()"),
+    ] {
+        let line = server
+            .lua(&format!(
+                "__ai-engineer-nayfall__ local f=game.forces.player for _,n in pairs({{'electronics','steam-power','automation-science-pack','automation'}}) do f.technologies[n].researched=true end {research} \
+                 local G=mod('goals') local r=storage.engineers[0] local c=G.add(r,'iron-plate',54,'PLAYER') local plain=c.line and c.line.furnace or 'cells' c.status='CANCELLED' \
+                 local g=G.add(r,'iron-plate',55,'PLAYER',nil,'supply1') local l=g.line \
+                 rcon.print((l and (l.furnace..' '..l.drill..' burner '..tostring(prototypes.entity[l.furnace].burner_prototype~=nil)) or ('no line: '..tostring(g.no_line)))..' | a goal of the owner: '..plain) g.status='CANCELLED' g.add_tag=nil"
+            ))
+            .await?;
+        check!(
+            "goals/supply-electric",
+            line.contains("burner true"),
+            "{case}: a drill-fed line of burner furnaces ({line})"
+        );
+    }
+    let columns = server
+        .lua(concat!(
+            "__ai-engineer-nayfall__ local f=game.forces.player f.technologies['logistic-science-pack'].researched=false ",
+            "local G,S=mod('goals'),mod('supply_goals') local r=storage.engineers[0] local g=G.add(r,'logistic-science-pack',10,'PLAYER') ",
+            "local function supplies() local n=0 for _,x in ipairs(G.list(0)) do if G.is_supply(x) and x.status~='CANCELLED' then n=n+1 end end return n end ",
+            "local told=0 local function tell() told=told+1 end ",
+            "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[0]=true r.auto=r.auto or {} r.auto.route='vanilla' ",
+            "r.auto.ore_plan={done=true,layout={},fields={['iron-ore']={},['copper-ore']={}}} ",
+            "S.step(r,g,tell) local with=supplies()..' '..told..' '..tostring(g.short) ",
+            "r.auto.ore_plan,storage.keep_busy[0],g.supply_at=nil,nil,nil S.step(r,g,tell) rcon.print(with..' | without '..supplies())",
+        ))
+        .await?;
+    check!(
+        "goals/supply-columns",
+        columns.starts_with("0 0 ")
+            && columns.contains("columns grow")
+            && !columns.ends_with("without 0"),
+        "columns that grow are waited for, else a line is asked for ({columns})"
+    );
     Ok(())
 }
 
@@ -99,15 +171,47 @@ async fn green(server: &Server) -> R<()> {
     )
     .await?;
     let id = goal["id"].clone();
+    // (The engineer's time on fuel, looked at once a second: refuelling and coal jobs against all.)
+    server
+        .lua(concat!(
+            "__ai-engineer-nayfall__ storage.t_fuel={0,0} script.on_nth_tick(61,function() local j=storage.engineers[0].job ",
+            "local d=j and j.describe or '' local t=storage.t_fuel t[2]=t[2]+1 ",
+            "if d:find('refuel') or d:find('coal') or d:find('fuel') then t[1]=t[1]+1 end end) rcon.print(1)",
+        ))
+        .await?;
     server.lua("game.speed=30").await?;
     let mut next_dump = 1.0;
+    let (mut at_30, mut checked_40) = (None, false);
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
         let minutes = game_minutes(server).await?;
         let status = tool(&game, "goal", json!({"action": "status", "id": id})).await?;
+        if minutes >= 30.0 && at_30.is_none() {
+            at_30 = Some(research(server).await?);
+        }
+        if (minutes >= 40.0 || status["status"] == "COMPLETE") && !checked_40 {
+            checked_40 = true;
+            let (share, now) = (fuel_share(server).await?, research(server).await?);
+            println!(
+                "at {minutes:.1} game min: {share:.2} of the time on fuel, research {now:.2} (1: done; at 30 min {at_30:?})"
+            );
+            if share >= 1.0 / 3.0 {
+                return Err(format!(
+                    "[goals/green] fuel takes {share:.2} of the engineer's time"
+                ));
+            }
+            if now < 1.0 && at_30.is_some_and(|before| now <= before) {
+                return Err(format!(
+                    "[goals/green] research doesn't advance: {now:.2} at {minutes:.1} game min"
+                ));
+            }
+        }
         if status["status"] == "COMPLETE" {
-            println!("green science goal COMPLETE at {minutes:.1} game min");
-            return Ok(());
+            let share = fuel_share(server).await?;
+            println!(
+                "green science goal COMPLETE at {minutes:.1} game min, {share:.2} of the time on fuel"
+            );
+            return held(server, &game, &id, minutes).await;
         }
         if minutes >= next_dump {
             next_dump = minutes + 2.0;
@@ -126,6 +230,44 @@ async fn green(server: &Server) -> R<()> {
             ));
         }
     }
+}
+
+/// The share of the looks so far that found the engineer refuelling or fetching coal.
+async fn fuel_share(server: &Server) -> R<f64> {
+    let r = server
+        .lua("__ai-engineer-nayfall__ rcon.print(storage.t_fuel[1] / math.max(storage.t_fuel[2], 1))")
+        .await?;
+    Ok(crate::case::number(&r))
+}
+
+/// The green science research: 1 once done, else its progress.
+async fn research(server: &Server) -> R<f64> {
+    let r = server
+        .lua("local f=game.forces.player local t=f.technologies['logistic-science-pack'] rcon.print(t.researched and 1 or (f.current_research==t and f.research_progress or t.saved_progress))")
+        .await?;
+    Ok(crate::case::number(&r))
+}
+
+/// One good minute can be a stock running through: the goal's output, measured a minute apart five times after it
+/// completed, has to average what completing takes (0.8 of 0.167 a second).
+async fn held(server: &Server, game: &Game, id: &Value, from: f64) -> R<()> {
+    let mut rates = Vec::new();
+    while rates.len() < 5 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if game_minutes(server).await? < from + rates.len() as f64 + 1.0 {
+            continue;
+        }
+        let status = tool(game, "goal", json!({"action": "status", "id": id})).await?;
+        rates.push(status["measured_per_second"].as_f64().unwrap_or(0.0));
+    }
+    let mean = rates.iter().sum::<f64>() / rates.len() as f64;
+    println!("green science a second, the five minutes after: {rates:?}, mean {mean:.3}");
+    if mean < 0.8 * 0.167 {
+        return Err(format!(
+            "[goals/green] the rate didn't hold after completing: {rates:?}, mean {mean:.3}"
+        ));
+    }
+    Ok(())
 }
 
 /// Steam power and red science researched (as after a milestone's research), no power built: the red science goal builds the steam
@@ -402,6 +544,56 @@ async fn body(server: &Server) -> R<()> {
         Some(1),
         "no goals besides the owner's"
     );
+    // A young goal with a small hand-fed input (gears: 12 iron plates a minute) is short of nothing: no supply goal, no word.
+    let gears = tool(
+        &game,
+        "goal",
+        json!({"item": "iron-gear-wheel", "per_minute": 6}),
+    )
+    .await?;
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    let seen = tool(
+        &game,
+        "goal",
+        json!({"action": "status", "id": gears["id"]}),
+    )
+    .await?;
+    let listed = tool(&game, "goal", json!({"action": "status"})).await?;
+    let told = server
+        .lua("__ai-engineer-nayfall__ local n=0 for _,l in ipairs(storage.engineers[0].auto.log or {}) do if serpent.line(l):find('short of iron') and serpent.line(l):find('gear') then n=n+1 end end rcon.print(n)")
+        .await?;
+    check!(
+        "goals/young-goal",
+        !seen.to_string().contains("short of")
+            && listed["goals"].as_array().map(Vec::len) == Some(2)
+            && told.trim() == "0",
+        "a small hand-fed input of a young goal is no shortage ({seen}; {listed}; told {told})"
+    );
+    tool(
+        &game,
+        "goal",
+        json!({"action": "cancel", "id": gears["id"]}),
+    )
+    .await?;
+
+    // Upkeep held back for the goals goes on when keep-busy finds nothing else to do (asked in one tick, its general route
+    // stubbed to find nothing).
+    let upkeep = server
+        .lua(concat!(
+            "__ai-engineer-nayfall__ local AP,D,S,B=mod('autopilot'),mod('autopilot_decide'),mod('autopilot_survey'),mod('built') ",
+            "local r=storage.engineers[0] local e=r.entity local at=e.surface.find_non_colliding_position('stone-furnace',{e.position.x+6,e.position.y},20,1,true) ",
+            "local m=e.surface.create_entity{name='stone-furnace',position=at,force=e.force} B.add(r,m) e.insert{name='coal',count=20} ",
+            "local s=r.auto or {} r.auto=s local route,after=s.route,s.upkeep_after s.route,s.upkeep_after='general',game.tick+18000 ",
+            "local g=AP.general AP.general=function() return nil,'nothing' end local a=D.decide(r,S.survey(r),true) AP.general=g ",
+            "s.route,s.upkeep_after=route,after B.remove(r,m.unit_number) m.destroy() rcon.print(a and (a.describe or a.kind) or 'none')",
+        ))
+        .await?;
+    check!(
+        "goals/held-upkeep",
+        upkeep.contains("refuel"),
+        "idle with a machine low on fuel: refuelled ({upkeep})"
+    );
+
     // A paused goal stops its work; resumed, it carries on (and stays complete).
     check_eq!(
         "goals/pause",

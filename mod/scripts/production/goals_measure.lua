@@ -114,25 +114,6 @@ function P.init(M, shared)
 
   M.cells_of = cells_of
 
-  -- What the force's drills on a surface mine now: one scan of the surface for all who ask, kept MINED_TTL ticks in storage (every
-  -- SUPPLY task asks; it only informs).
-  local MINED_TTL = 600
-
-  local function drills_on(surface, force, resource)
-    storage.mined = storage.mined or {}
-    local key = force.index .. ":" .. surface.index
-    local c = storage.mined[key]
-    if not c or game.tick - c.tick >= MINED_TTL then
-      c = {tick = game.tick, names = {}}
-      for _, d in ipairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
-        local t = d.mining_target
-        if t and t.valid then c.names[t.name] = true end
-      end
-      storage.mined[key] = c
-    end
-    return c.names[resource] == true
-  end
-
   -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
   -- doesn't make it go backwards).
   -- The goal's machines making `recipe`: a fluid line's own machine, else the cells of its own block.
@@ -244,6 +225,8 @@ function P.init(M, shared)
     local force, surface = e.force, e.surface
     local by_id = {}
     for _, t in ipairs(goal.tasks) do by_id[t.id] = t end
+    local short = {}
+    for _, x in ipairs(M.supply_short(rec, goal)) do short[x.item] = true end
     for _, t in ipairs(goal.tasks) do
       local before = t.status
       if t.kind == "RESEARCH" then
@@ -252,13 +235,9 @@ function P.init(M, shared)
       elseif t.kind == "POWER" then
         t.status = #power_sources(surface, force, e.position) > 0 and "COMPLETE" or "AVAILABLE"
       elseif t.kind == "SUPPLY" then
-        -- Informational: the base (or hand-gathering) covers supplies, so they don't hold the goal up.
-        local ok = t.supplied or t.target == "wood"
-        if not ok then
-          local res = plan.resource_for(t.target)
-          ok = res ~= nil and drills_on(surface, force, res.name)
-        end
-        t.status = ok and "COMPLETE" or "AVAILABLE"
+        -- Informational (hand-gathering covers a shortfall): complete when it's made without the engineer's hands, or is
+        -- little enough to fetch by hand (goals_supply.lua).
+        t.status = short[t.target] and "AVAILABLE" or "COMPLETE"
       elseif t.kind == "BUILD" and goal.fluid then
         -- A fluid line: built once the pump feeds this machine and its output inserter and chest are there.
         local waiting = false

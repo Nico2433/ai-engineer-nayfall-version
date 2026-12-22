@@ -66,8 +66,6 @@ function P.init(M, shared)
 
   for i, r in ipairs(FIELD_RINGS) do FIELD_RADII[i] = r * FIELD_CELL end
 
-  M.FIELD_RADII = FIELD_RADII
-
   -- Units a second a drill `drill` (an entity name) takes from a fluid well `res` (an entity) now: the recipe's amount a cycle, the well's
   -- yield (its amount against the resource's normal amount), the drill's speed over the mining time.
   function M.well_rate(drill, res)

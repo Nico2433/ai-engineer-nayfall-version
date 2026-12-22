@@ -1,6 +1,7 @@
 -- The lab on a pole and the red science line: lab_spot/powered_lab, science_spot, science_plan, science, more_science, feed_science.
 
 local util = require("scripts.core.util")
+local crafts_queue = require("scripts.job.crafts")
 local power = require("scripts.knowledge.power")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -351,7 +352,6 @@ end
 -- no gear assembler).
 local CHEST_LOW, CHEST_FILL = 20, 100
 local function feed_science(rec, w)
-  local e = rec.entity
   local function fill(entity, inventory, item, low, full)
     return {entity = entity, inv = entity.get_inventory(inventory), item = item, low = low, full = full}
   end
@@ -375,7 +375,7 @@ local function feed_science(rec, w)
   for _, f in ipairs(fills) do
     local n = f.inv.get_item_count(f.item)
     if n < f.low then
-      local want, have = f.full - n, e.get_item_count(f.item) - (used[f.item] or 0)
+      local want, have = f.full - n, crafts_queue.free(rec, f.item) - (used[f.item] or 0)
       if have >= math.min(want, 5) then
         local give = math.min(have, want)
         todo[#todo + 1] = insert(f.entity, f.item, give)

@@ -227,7 +227,6 @@ local function coal_grid(e, w, S, room, lane, avoid)
   end
   S.cost, S.heap, S.stage = cost, heap, "cost"
   S.boiler, S.ins, S.ins_dir, S.last, S.cp = boiler.unit_number, ins, ins_dir, last, util.pos(cp)
-  S.bp = util.pos(bp)
 end
 
 -- What one call of the search does: states priced, coal tiles looked at for drill spots, drill spots tried.

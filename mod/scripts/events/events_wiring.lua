@@ -17,4 +17,4 @@ script.on_event(defines.events.on_tower_mined_plant, farm.tower_mined)
 script.on_event(defines.events.on_tower_planted_seed, farm.tower_planted)
 script.on_event(defines.events.on_script_path_request_finished, jobs.path_finished)
 -- What a corpse gave back is put on at once: the best armor and guns, the grid filled.
-jobs.corpse_grabbed = function(rec) defense.arm(rec, {surplus = true, quiet = true}) end
+jobs.corpse_grabbed = function(rec) defense.arm(rec, {surplus = true, quiet = true, unread = true}) end

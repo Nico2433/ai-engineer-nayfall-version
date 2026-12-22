@@ -63,6 +63,7 @@ script.on_event(defines.events.on_tick, function(event)
   director.tick(event)
   compat.tick()
   base_supply.tick()
+  defense.kit.step_all()
   for _, slot in ipairs(M.SLOTS) do
     if M.due(event.tick, slot) then slot.run() end
   end

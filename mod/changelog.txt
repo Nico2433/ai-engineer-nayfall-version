@@ -4,6 +4,8 @@ Date: 19. 12. 2026
   Changes:
     - The mall no longer stalls or gets blocked when an inserter takes an item before the engineer arrives; it crafts the few parts a starved mall machine needs from what it carries.
     - The engineer no longer stands still for minutes while making something from plates or ore: the route it asked for is no longer lost.
+    - Goals no longer count on iron or copper plates nobody makes: short of them, the engineer first builds drills and furnaces for them (a goal of its own, said in chat) instead of smelting by hand.
+    - Coal for the burners of those lines comes from a ring of four coal drills that keeps itself going, not from mining by hand, and refuelling no longer takes all its time: after a trip the goals get as long as it took.
     - Blueprints: with construction robots covering the spot (or its personal roboport, once charged), it leaves the ghosts for them instead of walking, and hands the rest of a hand job over when they can take it. ghosts: true does that always.
     - It can place a single building as a ghost for robots to build.
     - It leaves ghosts to construction robots only when they also have the items, and builds the rest itself.
@@ -11,6 +13,7 @@ Date: 19. 12. 2026
     - Fights and big bases cost less game time.
     - Finding things (the nearest coal, or an ore that isn't there) no longer makes the game stutter.
     - Planning ore lines, machine columns and belt lines no longer makes the game stutter.
+    - Placing furnaces and labs on frozen planets no longer freezes the game, and looking for a spot for a row of machines is smoother.
     - Fix: stop now also works while the engineer waits to respawn, so it does not carry on with that work afterwards.
     - Fix: a long stutter while artillery picked and fired at targets.
     - build_ghosts leaves ghosts to free construction robots when they cover them (by_hand: true to build them itself), and counts what robots built meanwhile instead of "nothing built".
@@ -32,6 +35,9 @@ Date: 19. 12. 2026
     - Ask it to craft something and it can fetch missing materials and set them aside for the job.
     - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
     - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
+    - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
+    - A goal of yours stopped by repeated failures is tried again after a few minutes.
+    - It never launches a rocket that doesn't fly to ships (Lignumis's wooden rocket), and leaves chests that automation may not touch alone (that rocket's hold).
     - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
     - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.
@@ -72,6 +78,10 @@ Date: 19. 12. 2026
     - No more holding back for pollution on maps with enemy bases off.
     - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
     - An order is no longer put off again and again by refueling.
+    - What it gathered to build something is kept for it: feeding machines and its own small crafts take only what is spare.
+    - Keep-busy no longer hand-feeds its own science machines once enough packs are in stock.
+    - It asks you only once for something from another planet.
+    - Fulgora: it no longer stands waiting for you over a large research while there are small ones it can feed by hand.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

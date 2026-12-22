@@ -10,6 +10,7 @@
 --   removed(unit_number): our engineer just picked up the building with that unit number
 --   tick(): every tick
 --   heats(surface, name, position) -> bool: the pack keeps `name` built there warm (Obsidiax: by lava)
+--   heats_on(surface) -> bool: whether `heats` can be true anywhere on that surface (not given: it may)
 --   site_bonus(surface, tower, cells) -> number: how much better a farm site is for this planet, given the
 --     plantable cells' centers (Obsidiax: cells on frozen ground also give ice). General scoring stays neutral.
 local M = {}
@@ -52,6 +53,14 @@ end
 function M.heats(surface, name, position)
   for _, pack in ipairs(packs) do
     if pack.heats and pack.heats(surface, name, position) then return true end
+  end
+  return false
+end
+
+-- Whether a pack might heat something on the surface by itself (M.heats): else only heat sources warm a building there.
+function M.may_heat(surface)
+  for _, pack in ipairs(packs) do
+    if pack.heats and (not pack.heats_on or pack.heats_on(surface)) then return true end
   end
   return false
 end

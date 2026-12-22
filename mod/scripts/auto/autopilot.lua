@@ -14,14 +14,14 @@
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
-local gui = require("scripts.ui.gui")
+require("scripts.job.triggers")
+require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
-local cells = require("scripts.production.cells")
+require("scripts.production.cells")
 local fluid_line = require("scripts.production.fluid_line")
 local pollution = require("scripts.auto.pollution")
-local bus = require("scripts.production.bus")
+require("scripts.production.bus")
 local M = {}
 M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.knowledge.reach")
@@ -42,7 +42,8 @@ local tell = P_core.tell
 M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
-local stash = require("scripts.auto.stash")
+M.UPKEEP_HOLD = 18000 -- ticks: the most the goals are given before upkeep again
+require("scripts.auto.stash")
 M.memory = require("scripts.crew.memory")
 local P_survey = require("scripts.auto.autopilot_survey")
 local adopt = P_survey.adopt
@@ -118,6 +119,7 @@ M.SEED_LIMIT = P_sources.SEED_LIMIT
 M.from_chests = P_sources.from_chests
 M.from_drills = P_sources.from_drills
 M.fuel_drill = P_sources.fuel_drill
+M.line_fuel_drill = P_sources.line_fuel_drill
 M.fuel_resource = P_sources.fuel_resource
 M.fuel_source = P_sources.fuel_source
 M.minable_near = P_sources.minable_near
@@ -299,6 +301,8 @@ end
 function M.finished(rec, job, ok, result)
   local s, info = state(rec), job.auto
   s.idle = nil
+  -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
+  if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then

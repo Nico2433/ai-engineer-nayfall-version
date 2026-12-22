@@ -8,6 +8,7 @@
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -22,7 +23,7 @@ local M = {}
 
 M.BATCH = 50      -- hand-recycled at a time
 M.FEED = 10       -- put into the recycler at a time, at most
-M.HAND_UNITS = 10 -- lab technologies of at most this many units are fed by hand; bigger ones are asked for
+M.HAND_UNITS = require("scripts.auto.milestones").HAND_UNITS -- (units: bigger lab technologies are asked for)
 
 -- Offsets from the site's tile (the pole's), each the building's center: the recycler (2x4, its output
 -- north at (1.65, -2.3)) east of the pole, the power source west of it, accumulator south, lab north-west.
@@ -287,13 +288,13 @@ local function recycle(c, leaf)
   if not tile then return answer(action, why) end
   local r = util.standing(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), 0.3)
   if not r or r.force ~= e.force then return nil end
-  local out, input = r.get_output_inventory(), r.get_inventory(defines.inventory.crafter_input)
-  local busy = not input.is_empty() or r.is_crafting()
+  local out = r.get_output_inventory()
+  local busy = smelter.holding(r)
   if leaf.goal then
     -- (A goal's: where its chest stands, for it to count what's collected.)
     leaf.goal.at, leaf.goal.site = at(tile, "chest"), tile
   end
-  if not out.is_empty() and (not busy or out.get_item_count(leaf.item) >= leaf.n) then
+  if not out.is_empty() and (not busy or r.status == defines.entity_status.full_output or out.get_item_count(leaf.item) >= leaf.n) then
     -- (A goal's products go on into its chest, in that order: route() would sort the visits by distance.)
     local chest = leaf.goal and util.standing(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), 0.3)
     local n = out.get_item_count(leaf.item)
@@ -303,6 +304,8 @@ local function recycle(c, leaf)
     return h.route(rec, {h.take(r)}, "emptying the recycler")
   end
   if busy then
+    local stuck = smelter.stalled(r)
+    if stuck then return nil, "waiting: the " .. step.machine .. " holds a craft and " .. stuck end
     return nil, r.energy > 0 and ("recycling " .. step.from .. " for " .. leaf.item)
       or ("waiting for the " .. step.power .. " to power the " .. step.machine)
   end

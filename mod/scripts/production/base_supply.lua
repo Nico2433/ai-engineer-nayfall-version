@@ -21,6 +21,7 @@
 -- yet), in a fixed order; each
 -- cell's sources are kept in storage for TTL ticks. A question asked while the cache is cold answers
 -- "scanning" and asks for the scan; nothing here waits on production.
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 
@@ -103,7 +104,7 @@ end
 
 -- Whether a plain chest qualifies as production output (see the top of the file); and the units it cost.
 local function chest_ok(chest)
-  if chest.type ~= "container" then return false, 1 end
+  if chest.type ~= "container" or containers.hands_off(chest) then return false, 1 end
   local r = reach()
   if not r then return false, 1 end
   local x0, y0, x1, y1 = tiles_of(chest)

@@ -566,7 +566,6 @@ function M.engage(rec)
     end
   end
   if not pick then return nil end
-  local current = held and held.slot
   if held and held.slot ~= pick.slot and game.tick - held.tick < KEEP_TICKS then
     for _, s in ipairs(guns) do
       if s.slot == held.slot and s.range >= d then
@@ -647,7 +646,6 @@ local function fill_guns(rec, e, t)
         waiting = waiting or (held and not placed)
       end
       if not keep and (waiting or guns[i].prototype.hidden) then
-        local name = guns[i].name
         if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
         util.move_stack(guns[i], main)
       end
@@ -682,6 +680,36 @@ local function fill_guns(rec, e, t)
   return crafted
 end
 M.fill_guns = fill_guns
+-- The prototype memos a pass reads, built ahead a slice a call after a load (knowledge/warm.lua): the first pass would otherwise build
+-- them in one tick, tens of ms with many mods. Returns whether all are built.
+local function each(kind, step)
+  local at = 0
+  return function()
+    local names = arms.items_of_type(kind)
+    for i = at + 1, math.min(at + 10, #names) do step(names[i]) end
+    at = at + 10
+    return at >= #names
+  end
+end
+local WARM = {
+  each("ammo", function(name) threat.ammo(name) threat.blast(name) end),
+  function() arms.ammo_list() return true end,
+  each("capsule", function(name) threat.heal(name) threat.capsule(name) end),
+  function() heal_names() thrown_items() return true end,
+  function() arms.hand_guns() return true end,
+  function() arms.warm_placing("ammo-turret") return true end,
+  function() arms.warm_placing("wall") return true end,
+  function() arms.vehicle_items() return true end,
+  function() roboport_items() return true end,
+  function() robot_items() return true end,
+}
+local warming = 1
+function M.warm()
+  local step = WARM[warming]
+  if step and step() then warming = warming + 1 end
+  return WARM[warming] == nil
+end
+
 -- Whether an item is combat kit (guns, ammo, armor, equipment, capsules, repair and healing items, turrets, walls, robots).
 local function is_kit(name)
   local it = prototypes.item[name]

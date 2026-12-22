@@ -114,7 +114,10 @@ function M.silo(rec)
     local cargo = false
     local ok, inv = pcall(function() return s.get_inventory(defines.inventory.rocket_silo_rocket) end)
     if ok and inv and not inv.is_empty() then cargo = true end
-    if cargo and state == "waiting_to_launch_rocket" then
+    if s.prototype.launch_to_space_platforms == false then
+      -- (A rocket that goes somewhere else by its mod's own rules: never launched by us.)
+      states[#states + 1] = serpent.line(util.pos(s.position)) .. ": its rocket doesn't fly to ships"
+    elseif cargo and state == "waiting_to_launch_rocket" then
       states[#states + 1] = serpent.line(util.pos(s.position)) .. ": its rocket is loaded with cargo"
     elseif state == "waiting_to_launch_rocket" then
       local d = util.distance(e.position, s.position)
@@ -134,7 +137,11 @@ function M.warnings(rec, to_planet)
   if guns and guns.is_empty() then out[#out + 1] = "I carry no weapon" end
   if to_planet then
     local surface = to_planet.surface
-    if not (surface and surface.count_entities_filtered{type = "rocket-silo", force = e.force, limit = 1} > 0) then
+    local up = false
+    for _, s in ipairs(surface and surface.find_entities_filtered{type = "rocket-silo", force = e.force} or {}) do
+      if s.prototype.launch_to_space_platforms ~= false then up = true break end
+    end
+    if not up then
       out[#out + 1] = "there is no rocket silo of yours on " .. to_planet.name .. ", so I can't come back up from there unless one is built"
     end
   end

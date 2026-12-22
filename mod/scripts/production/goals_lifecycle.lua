@@ -60,10 +60,10 @@ function P.init(M, shared)
   function M.runnable(rec, keep_busy)
     local out = {}
     for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
-      -- (The goals making what a farm's finite seeds need go first: the plates the rest use up are what they are built from.)
+      -- (Goals added to feed others, and those making what a farm's finite seeds need, go first: the rest use what they make.)
       for _, first in ipairs({true, false}) do
         for _, goal in ipairs(ledger(rec.id).list) do
-          if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.for_farm == true) == first
+          if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.for_farm == true or M.is_supply(goal)) == first
             and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
             out[#out + 1] = goal
           end
@@ -116,6 +116,16 @@ function P.init(M, shared)
   -- this long, a few times: it keeps its place (and its slot on the bus) instead of being planned anew.
   local RETRY_TICKS, RETRIES = 5 * 3600, 3
 
+  -- Takes a goal blocked by failing jobs up again where it was, when its time has come. False when it hasn't.
+  local function revive(goal)
+    if not (goal.status == "BLOCKED" and tostring(goal.reason):find("^EXECUTOR_ERROR")
+        and (goal.retries or 0) < RETRIES and game.tick - (goal.finished or 0) >= RETRY_TICKS) then return false end
+    goal.retries = (goal.retries or 0) + 1
+    goal.trace[#goal.trace + 1] = "trying again (" .. goal.retries .. " of " .. RETRIES .. ")"
+    goal.status, goal.reason, goal.evaluated = "ACTIVE", nil, nil
+    return true
+  end
+
   -- Keep-busy's next goal: the first science pack in LADDER it has no machine making yet. Nil when there's
   -- nothing left it can plan (a blocked goal isn't tried again until keep-busy is turned on again, except
   -- one blocked by failing jobs, which carries on after a while).
@@ -128,13 +138,7 @@ function P.init(M, shared)
     local book = ledger(rec.id)
     -- (Even while another is under way: a blocked bus goal may be what the rest wait on.)
     for _, goal in ipairs(book.list) do
-      if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" and tostring(goal.reason):find("^EXECUTOR_ERROR")
-        and (goal.retries or 0) < RETRIES and game.tick - (goal.finished or 0) >= RETRY_TICKS then
-        goal.retries = (goal.retries or 0) + 1
-        goal.trace[#goal.trace + 1] = "trying again (" .. goal.retries .. " of " .. RETRIES .. ")"
-        goal.status, goal.reason, goal.evaluated = "ACTIVE", nil, nil
-        return nil, nil, goal
-      end
+      if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
     end
     for _, goal in ipairs(book.list) do
       if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") then return nil end
@@ -271,6 +275,8 @@ function P.init(M, shared)
     end
     while book.replan_cursor <= #book.list do
       local goal = book.list[book.replan_cursor]
+      -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
+      if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == rec.entity.force.name) then
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end

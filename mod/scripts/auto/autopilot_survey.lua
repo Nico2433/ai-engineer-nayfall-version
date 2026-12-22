@@ -2,7 +2,7 @@
 
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
-local jobs = require("scripts.job.jobs")
+require("scripts.job.jobs")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")

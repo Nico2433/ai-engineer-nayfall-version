@@ -70,7 +70,7 @@ local kind_place = {
     local direction = util.direction_arg(args.direction)
     local note
     -- Inside an agricultural tower's planting area (any force's, the owner's too): anything but logistics
-    -- (site.LOGISTICS, a chest next to the tower) refused before walking or clearing anything, with a spot
+    -- (site.lua's LOGISTICS, a chest next to the tower) refused before walking or clearing anything, with a spot
     -- outside it. A tower itself: how many of its cells can be planted.
     -- A chest asked for near one of the engineer's own drills (at the tool boundary only: `snap`, set by tools.place; a planner's chests pass exact):
     -- on the drill's output tile when that is free and near. The planting-area rules below are checked at that final tile.

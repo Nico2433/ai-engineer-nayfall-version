@@ -7,7 +7,7 @@ local KEEP_TICKS = 3600 -- cached cells older than this are dropped
 local SCAN_TYPES = {"furnace", "assembling-machine", "container", "transport-belt", "agricultural-tower"}
 
 return function(M, H)
-local data, key_of, cell_key, cell_of, classify = H.data, H.key_of, H.cell_key, H.cell_of, H.classify
+local key_of, cell_key, cell_of, classify = H.key_of, H.cell_key, H.cell_of, H.classify
 
 -- One scan's share of this tick's budget; returns what's left of it.
 local function step(d, key, scan, cells, units)

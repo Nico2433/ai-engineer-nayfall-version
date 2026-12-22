@@ -79,6 +79,24 @@ function P.init(M, shared)
   -- All in one tick hung the game.
   M.COLUMN_WORK = 1500
 
+  -- The area a column takes at a spot (at.x + 0.5 form) turned by m: the same wherever it stands, so settled once a turn
+  -- (and growth room). Most spots fail on their area alone, and building the column to learn it costs far more.
+  local function areas(recipes, product, machines, long, belt_ok)
+    local known = {[0] = {}, [GROWTH_CELLS] = {}}
+    return function(o, m)
+      local of = known[growth.now]
+      local a = of[m or false]
+      if not a then
+        local c = column({x = 0.5, y = 0.5}, recipes, product, machines, m or nil)
+        settle(c, false, long, belt_ok, belt_ok)
+        a = c.area
+        of[m or false] = a
+      end
+      local dx, dy = o.x - 0.5, o.y - 0.5
+      return {left_top = {x = a.left_top.x + dx, y = a.left_top.y + dy}, right_bottom = {x = a.right_bottom.x + dx, y = a.right_bottom.y + dy}}
+    end
+  end
+
   -- Where a goal's column goes: on the main bus when there is one, else as near home as possible with its
   -- first pole in wire reach of a powered pole, else further out with a line of poles to it.
   local function find_column(rec, s, recipes, product, machines, h, cells_kit, goal)
@@ -122,6 +140,7 @@ function P.init(M, shared)
         end
       end
       local work, offs = M.COLUMN_WORK, h.offsets()
+      local area_at = areas(recipes, product, machines, cells_kit.long ~= nil, belt_ok)
       local first = prototypes.entity[machines[1]]
       for pass = S.pass, cold and 2 or 1 do
         growth.now = pass == 1 and GROWTH_CELLS or 0
@@ -148,10 +167,10 @@ function P.init(M, shared)
               end
               for _, m in ipairs(ok and frames or {}) do
                 work = work - 10
-                local c = column(o, recipes, product, machines, m or nil)
-                settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
-                c.kit = cells_kit
-                if clear(e, c.area, avoid) then
+                if clear(e, area_at(o, m), avoid) then
+                  local c = column(o, recipes, product, machines, m or nil)
+                  settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
+                  c.kit = cells_kit
                   local fits = true
                   for _, pl in ipairs(cold and block_places(c, {}) or {}) do
                     if not stays_warm(e.surface, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then
@@ -204,6 +223,9 @@ function P.init(M, shared)
     -- First right by a pole (any of the 25 nearest home), then up to 20 tiles from one of the 5 nearest,
     -- every third tile (each try searches an area, so this is kept to about a thousand).
     local reaches = {wire, 40}
+    local belt_ok = belt_makeable(e.force, e.surface, home, cells_kit and not cells_kit.pole)
+    local long = can_long_kit(e.force, cells_kit)
+    local area_at = areas(recipes, product, machines, long, belt_ok)
     for pass = S.pass, 2 do
       for i = S.a, math.min(#S.anchors, pass == 1 and 25 or 5) do
         local anchor = S.anchors[i]
@@ -220,12 +242,9 @@ function P.init(M, shared)
             end
             work = work - 10
           end
-          local c = try and column(o, recipes, product, machines)
-          if c then
-            local belt_ok = belt_makeable(e.force, e.surface, home, cells_kit and not cells_kit.pole)
-            settle(c, false, can_long_kit(e.force, cells_kit), belt_ok, belt_ok)
-          end
-          if c and clear(e, c.area, avoid) then
+          if try and clear(e, area_at(o), avoid) then
+            local c = column(o, recipes, product, machines)
+            settle(c, false, long, belt_ok, belt_ok)
             work = work - 50
             local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
             if line then
