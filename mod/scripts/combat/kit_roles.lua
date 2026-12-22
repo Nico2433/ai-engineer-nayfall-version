@@ -11,6 +11,7 @@ local defense = require("scripts.combat.defense")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
 
 -- An item the engineer holds, or failing that one it has an enabled recipe for, from `names` by `score` (higher first, then name).
 local function pick(e, names, score)
@@ -119,7 +120,7 @@ end
 -- the guns that do (`enough`).
 local ENOUGH_ROUNDS = 30
 local function gun_info(e, g, has, count)
-  local ap = prototypes.item[g].attack_parameters
+  local ap = gunproto.attack(prototypes.item[g])
   local cats = arms.categories(ap)
   -- (Whether an ammo can be had at all, and how many rounds there are of it.)
   local function can_have(name)
@@ -186,7 +187,7 @@ end
 -- What a gun firing `ammo` is worth against `proto`: a shot's damage after its resistances, capped at its health, times the shots a
 -- second, plus damage over time.
 local function value_vs(e, g, ammo, proto)
-  local ap = prototypes.item[g].attack_parameters
+  local ap = gunproto.attack(prototypes.item[g])
   local st = threat.shot_stats(e.force, ap, ammo)
   local info = threat.ammo(ammo)
   local resist = threat.resistances(proto)
@@ -218,7 +219,7 @@ local function roles(e, has, count)
   for _, g in ipairs(names) do
     local info = gun_info(e, g, has, count)
     if info.ammo then
-      local st = threat.shot_stats(e.force, prototypes.item[g].attack_parameters, info.ammo)
+      local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[g]), info.ammo)
       info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
       if info.area then
         if not area or (info.enough and not area.enough) or (info.enough == area.enough and info.dps > area.dps) then area = info end
@@ -257,7 +258,7 @@ local function roles(e, has, count)
     local best
     for _, g in ipairs(names) do
      if not (area and area.name == g) then -- (A gun fills one slot: the area gun is not the priority one too.)
-      local ap = prototypes.item[g].attack_parameters
+      local ap = gunproto.attack(prototypes.item[g])
       -- (Plain ammo: the area gun has its own slot. At least ENOUGH_ROUNDS behind it.)
       local function rounds(name)
         local ok
@@ -306,7 +307,7 @@ local function roles(e, has, count)
   for _, p in ipairs({general or false, area or false, priority or false, backup or false}) do
     if p and not chosen[p.name] then
       chosen[p.name], filled = true, filled + 1
-      for c in pairs(arms.categories(prototypes.item[p.name].attack_parameters)) do kinds[c] = true end
+      for c in pairs(arms.categories(gunproto.attack(prototypes.item[p.name]))) do kinds[c] = true end
     end
   end
   local spare
@@ -314,7 +315,7 @@ local function roles(e, has, count)
     for _, p in ipairs(plains) do
       local at_hand = not chosen[p.name] and p.enough and (has and has(p.name) or e.get_item_count(p.name) > 0)
       if at_hand then
-        for c in pairs(arms.categories(prototypes.item[p.name].attack_parameters)) do at_hand = at_hand and not kinds[c] end
+        for c in pairs(arms.categories(gunproto.attack(prototypes.item[p.name]))) do at_hand = at_hand and not kinds[c] end
       end
       if at_hand and (not spare or coverage(p) > coverage(spare)) then spare = p end
     end
@@ -395,7 +396,7 @@ function slot_roles_of(e)
   for i = 1, #guns do
     if guns[i].valid_for_read then
       local a = ammo[i]
-      local ap = guns[i].prototype.attack_parameters
+      local ap = gunproto.attack(guns[i].prototype)
       local radius = a.valid_for_read and threat.blast(a.name) or 0
       local chained = a.valid_for_read and threat.ammo(a.name).chain ~= nil
       local info = gun_info(e, guns[i].name)
@@ -410,7 +411,7 @@ function slot_roles_of(e)
       plain[#plain + 1] = s
       widest = math.max(widest, s.range)
       if s.ammo then
-        local st = threat.shot_stats(e.force, prototypes.item[s.gun].attack_parameters, s.ammo)
+        local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[s.gun]), s.ammo)
         s.alpha = threat.per_shot(threat.ammo(s.ammo), {}, st.mult)
         s.dps = s.alpha * st.rate
       end
@@ -517,7 +518,7 @@ function M.engage(rec)
   local widest = 0
   for _, s in ipairs(list) do
     if s.ammo and not s.area then
-      local ap = prototypes.item[s.gun].attack_parameters
+      local ap = gunproto.attack(prototypes.item[s.gun])
       s.stats = threat.shot_stats(e.force, ap, s.ammo)
       s.info = threat.ammo(s.ammo)
       guns[#guns + 1] = s
@@ -532,7 +533,7 @@ function M.engage(rec)
     do
       local d = util.distance(e.position, en.position)
       local proto = en.prototype
-      local ok, ap = pcall(function() return proto.attack_parameters end)
+      local ok, ap = pcall(function() return gunproto.attack(proto) end)
       local reach = ok and ap and ap.range or 1
       local speed = math.max(proto.speed or 0.2, 0.02)
       local seconds = math.max(d - reach, 0) / speed / 60
@@ -592,7 +593,7 @@ local function fill_ammo(rec, e, t)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      local cats = arms.categories(guns[i].prototype.attack_parameters)
+      local cats = arms.categories(gunproto.attack(guns[i].prototype))
       local slot = ammo[i]
       -- (Area ammo comes out with something of ours in its blast.)
       arms.unload_unsafe(e, slot, main, e.position)

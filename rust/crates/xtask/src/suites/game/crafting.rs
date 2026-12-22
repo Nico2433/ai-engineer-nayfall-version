@@ -67,7 +67,7 @@ local orig = T.update T.test_orig = orig T.update = function(r, now)
     armor_during_a_long_craft(c).await?;
     queue_from_before(c).await?;
     c.modlua(
-        r##"local T = mod("triggers") T.update, T.test_orig = T.test_orig, nil storage.test_credit = nil local rec = storage.engineers[880] rec.entity.destroy() storage.engineers[880] = nil mod("util").roster_changed() rcon.print(1)"##,
+        r##"local T = mod("triggers") T.update, T.test_orig = T.test_orig, nil storage.test_credit = nil local rec = storage.engineers[880] rec.entity.destroy() storage.engineers[880] = nil rcon.print(1)"##,
     )
     .await?;
     Ok(())
@@ -183,8 +183,15 @@ order("iron-chest", 1, "request") local s = state() s.before = waiting rcon.prin
         "topped up, not doubled: {s}"
     );
     run_lua(c, "e.character_crafting_speed_modifier = 4 out()").await?;
+    // (The request takes a few ticks: a slow poll may find it done, and the autopilot's gears after it, with the kit's order running.
+    // Done is told; dropped or passed over isn't.)
     let s = until(c, "the next order", |s| s["by"] != json!("autopilot")).await?;
-    check_eq!(case, s["by"], json!("request"), "request is next: {s}");
+    check!(
+        case,
+        s["by"] == json!("request")
+            || (!s["waiting"].to_string().contains("request:") && s["told"] == json!(1)),
+        "request is next: {s}"
+    );
     let s = run_lua(c, r#"C.stop(rec) out()"#).await?;
     check!(
         case,

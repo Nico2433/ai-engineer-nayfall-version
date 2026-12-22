@@ -8,6 +8,7 @@ local route = require("scripts.combat.vehicle_route")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_edge = require("scripts.combat.clear_edge")
 local containers = require("scripts.core.containers")
+local gunproto = require("scripts.core.gun_proto")
 local standoff = clear_edge.standoff
 local alive = clear_scan.alive
 local fight = clear_scan.fight
@@ -25,7 +26,7 @@ end
 -- (`wreck_limit`: the part of its health a vehicle may lose before the estimate refuses it; the tests set it high to see what really happens.)
 local TUNE = {wreck_limit = 0.6}
 local function held_report(rec, v, gun, slot, group, load)
-  local e, ap = rec.entity, gun.attack_parameters
+  local e, ap = rec.entity, gunproto.attack(gun)
   local cats, out = categories_of(ap), {}
   for _, a in ipairs(ammo_names()) do
     if cats[a.category] then
@@ -65,14 +66,14 @@ end
 local function vehicle_gun(rec, group, v, fighting, load)
   local e = rec.entity
   local inv = containers.ammo_of(v)
-  local guns = v.prototype.indexed_guns
+  local guns = gunproto.guns(v.prototype)
   local best, why = nil, "the " .. v.name .. " has no ammo"
   for i = 1, inv and guns and #inv or 0 do
     local gun, slot = guns[i], held_in(inv, i, load)
     -- (An area gun only when its blast stays clear of the vehicle at the distance it fights from.)
     local blast = gun and slot and threat.blast(slot.name) or 0
-    if gun and slot and (blast == 0 or standoff(gun.attack_parameters.range, 0, gun.attack_parameters.min_range) >= blast + 2) then
-      local ap = gun.attack_parameters
+    if gun and slot and (blast == 0 or standoff(gunproto.attack(gun).range, 0, gunproto.attack(gun).min_range) >= blast + 2) then
+      local ap = gunproto.attack(gun)
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
@@ -119,7 +120,7 @@ local function retarget(rec, job, v)
     plan.gun, plan.range, plan.ammo, plan.min, plan.blast = best.gun, best.range, best.ammo, best.min, best.blast
     return true
   end
-  local guns, inv = v.prototype.indexed_guns, containers.ammo_of(v)
+  local guns, inv = gunproto.guns(v.prototype), containers.ammo_of(v)
   local gun = guns and guns[plan.gun]
   return false, gun and held_text(held_report(rec, v, gun, held_in(inv, plan.gun), alive(job.group))) or "nothing"
 end

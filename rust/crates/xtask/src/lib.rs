@@ -11,6 +11,7 @@ pub mod fake;
 pub mod game;
 pub mod harness;
 pub mod limits;
+mod lua_fields;
 pub mod modapi;
 pub mod modzip;
 pub mod planets;

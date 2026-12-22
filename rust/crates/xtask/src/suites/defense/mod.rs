@@ -11,6 +11,7 @@ use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
+use std::sync::Mutex;
 
 mod acid;
 mod arm;
@@ -91,7 +92,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_REMOTE + 4)?;
                 session.server(o, remote_mods).await?;
             } else {
-                println!("defense/remote-mods skipped: set FACTORIO_MODS to run it");
+                skip("remote-mods", "set FACTORIO_MODS");
             }
         }
         // (Grid, vehicle, memory, roster and travel fixes; with qualities.)
@@ -116,7 +117,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_COMBAT)?;
                 session.server(o, families).await?;
             } else {
-                println!("defense/combat skipped: set FACTORIO_MODS to run it");
+                skip("combat", "set FACTORIO_MODS");
             }
         }
         if wanted("capsules") {
@@ -152,7 +153,7 @@ pub async fn run() -> R<()> {
             }
         }
         // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
-        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "vehammo")) {
+        if opt_in("vehammo") {
             let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the same case against the mod of another commit, for before-and-after numbers.)
             if let Ok(reference) = std::env::var("KITE_REF") {
@@ -170,7 +171,7 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_CLEAR), clear)
                 .await?;
         }
-        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "perf")) {
+        if opt_in("perf") {
             // (Not part of the default run: a measurement. FACTORIO_MODS makes it the owner's modpack.)
             let o = if std::env::var_os("FACTORIO_MODS").is_some() {
                 super::combat_dump::combat_options("nauvis", ports::DEFENSE_PERF)?
@@ -191,7 +192,7 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_SLOTS), slots)
                 .await?;
         }
-        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "perfchart")) {
+        if opt_in("perfchart") {
             let o = if std::env::var_os("FACTORIO_MODS").is_some() {
                 super::combat_dump::combat_options("nauvis", ports::DEFENSE_PERFCHART)?
             } else {
@@ -204,7 +205,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_MIXED)?;
                 session.server(o, mixed).await?;
             } else {
-                println!("defense/mixed skipped: set FACTORIO_MODS to run it");
+                skip("mixed", "set FACTORIO_MODS");
             }
         }
         if wanted("aim") {
@@ -242,7 +243,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_CHOICE)?;
                 session.server(o, choice).await?;
             } else {
-                println!("defense/choice skipped: set FACTORIO_MODS to run it");
+                skip("choice", "set FACTORIO_MODS");
             }
         }
         if wanted("atomic") {
@@ -255,7 +256,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, siege).await?;
             } else {
-                println!("defense/siege skipped: set FACTORIO_MODS to run it");
+                skip("siege", "set FACTORIO_MODS");
             }
         }
         if wanted("layers") {
@@ -263,7 +264,7 @@ pub async fn run() -> R<()> {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_LAYERS)?;
                 session.server(o, layers).await?;
             } else {
-                println!("defense/layers skipped: set FACTORIO_MODS to run it");
+                skip("layers", "set FACTORIO_MODS");
             }
         }
         if wanted("target") {
@@ -345,7 +346,7 @@ pub async fn run() -> R<()> {
                 .await?;
         }
         // (A measurement, not part of the default run: what a job waiting at a furnace costs a tick.)
-        if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "keepwait")) {
+        if opt_in("keepwait") {
             session
                 .server(StartOptions::port(ports::DEFENSE_KEEPWAIT), keepwait)
                 .await?;
@@ -375,16 +376,59 @@ pub async fn run() -> R<()> {
         }
         Ok(())
     })
-    .await
+    .await?;
+    println!("{}", end_line());
+    Ok(())
+}
+
+/// A case that only runs when `CASE` names it.
+fn opt_in(case: &'static str) -> bool {
+    std::env::var("CASE").is_ok_and(|v| !v.is_empty()) && wanted(case)
+}
+
+/// The cases asked for by this run, and those of them it did not run.
+static ASKED: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+static SKIPPED: Mutex<Vec<(&str, &str)>> = Mutex::new(Vec::new());
+
+fn skip(case: &'static str, why: &'static str) {
+    SKIPPED.lock().unwrap().push((case, why));
+}
+
+/// The suite's last line: what ran and what did not, so a skipped case is never read as a passed one.
+fn end_line() -> String {
+    let skipped = SKIPPED.lock().unwrap();
+    let mut ran = ASKED.lock().unwrap().clone();
+    ran.retain(|c| !skipped.iter().any(|(s, _)| s == c));
+    let skipped: Vec<String> = skipped.iter().map(|(c, w)| format!("{c} ({w})")).collect();
+    let filter = match std::env::var("CASE") {
+        Ok(v) if !v.is_empty() => format!("; only CASE={v} was asked for"),
+        _ => "; opt-in (vehammo, perf, perfchart, keepwait, kitetrace) only by CASE".to_string(),
+    };
+    format!(
+        "DEFENSE TEST PASSED: {} cases run; skipped {}: {}{filter}. Run: {}",
+        ran.len(),
+        skipped.len(),
+        if skipped.is_empty() {
+            "none".to_string()
+        } else {
+            skipped.join(", ")
+        },
+        ran.join(" ")
+    )
 }
 
 const E: &str = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";
 
-fn wanted(case: &str) -> bool {
-    match std::env::var("CASE") {
+fn wanted(case: &'static str) -> bool {
+    let asked = match std::env::var("CASE") {
         Ok(v) if !v.is_empty() => v.split(',').any(|c| c.trim() == case),
         _ => true,
+    };
+    let mut list = ASKED.lock().unwrap();
+    if asked && !list.contains(&case) {
+        list.push(case);
     }
+    asked
 }
 
 /// The owner pings a spot (this request): the chests within a few tiles of it are the engineer's to take from (jobs.allowed_chests).
@@ -453,7 +497,7 @@ async fn body(server: &Server) -> R<()> {
         kiting(server).await?;
         chased(server).await?;
     }
-    if std::env::var("CASE").is_ok_and(|v| v.split(',').any(|c| c.trim() == "kitetrace")) {
+    if opt_in("kitetrace") {
         kite_trace(server).await?;
     }
     if wanted("vweapons") {

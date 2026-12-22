@@ -6,6 +6,7 @@ local jobs = require("scripts.job.jobs")
 local crafts = require("scripts.job.crafts")
 local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
+local gunproto = require("scripts.core.gun_proto")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
@@ -42,7 +43,7 @@ end
 local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local item = prototypes.item[ammo]
   local floor_, cap = AMMO_START, math.max(math.floor(item.stack_size / 2), AMMO_START)
-  local ap = prototypes.entity[turret_entity].attack_parameters
+  local ap = gunproto.attack(prototypes.entity[turret_entity])
   local mult = threat.shot_stats(e.force, ap, ammo, turret_entity).mult
   local info, size = threat.ammo(ammo), math.max(item.magazine_size or 1, 1)
   local needed, count = 0, 0

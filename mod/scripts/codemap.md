@@ -15,6 +15,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/budget.lua` | The tick's planning budget and the turns that share it between engineers |
 | `core/containers.lua` | Which chests give stock and take it back; a vehicle's trunk and ammo slots |
 | `core/copy.lua` | Table copies |
+| `core/rings.lua` | The nearest tile of a resource by growing radii, a slice a call (outposts, salvage) |
 | `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
@@ -25,6 +26,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
+| `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
 | `core/smelter.lua` | Recognizes furnaces, indexes what they smelt and sets recipes for those that need one |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/sorted.lua` | Tables in a fixed order |
@@ -92,6 +94,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `tool/tools.lua` | Runs a tool; refuses to load if the handlers and the catalog differ |
+| `tool/tool_args.lua` | Checks a call's arguments against its catalog schema before the handler, `steps` and `queue` included |
 | `tool/tools_common.lua` | What the handler files share |
 | `tool/tools_observe.lua` | `observe`, `find`, `marks`, `memory`, `inventory` |
 | `tool/tools_recipes.lua` | `recipes`, `items`, `craft` (queue now or start a fetch-and-craft job) |
@@ -314,7 +317,7 @@ A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` t
 
 ## Changing something
 
-- **A tool:** its schema in `net/catalog.lua`, its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
+- **A tool:** its schema in `net/catalog.lua` (the mod checks arguments against it), its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
 - **A new thing to automate:** knowing the recipe (`goals_graph`) and being able to build it (`goals_capabilities`, then cells, lines or fluid lines) are two different steps.
 - **A layout:** keep frames, reserved ground and the layouts of old saves.
 - **New state:** old saves don't have it; read it with a default.
