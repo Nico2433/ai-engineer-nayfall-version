@@ -45,14 +45,18 @@ pub(super) async fn check_no_second_kit(w: &World<'_>) -> R<String> {
     Ok("no second kit after a respawn".into())
 }
 
-// The compat packs loaded (mod/scripts/compat/loader.lua): Obsidiax's only with Obsidiax, none elsewhere (Lignumis is an optional
-// dependency without a pack).
+// The compat packs loaded (mod/scripts/compat/loader.lua): Obsidiax's only with Obsidiax, Lignumis's only with Lignumis, none
+// elsewhere.
 pub(super) async fn check_compat(name: &str, w: &World<'_>) -> R<String> {
     let loaded = w.lua(r##"__ai-engineer-nayfall__ local C = mod('compat.loader') rcon.print(table.concat(C.loaded(), ","))"##).await?;
     check_eq!(
         "planets/compat",
         loaded.as_str(),
-        if name == "obsidiax" { "obsidiax" } else { "" },
+        if ["obsidiax", "lignumis"].contains(&name) {
+            name
+        } else {
+            ""
+        },
         "{name}: compat packs loaded"
     );
     Ok(format!(
