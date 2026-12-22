@@ -1,5 +1,6 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
 local corpse = require("scripts.crew.corpse")
@@ -38,7 +39,8 @@ script.on_event(defines.events.on_entity_died, function(event)
     if rec.entity == entity then
       local dropped = rec.job
       jobs.release(dropped)
-      rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
+      rec.job, rec.died_on = nil, entity.surface.name
+      crafts.reset(rec)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
       local cause = event.cause and event.cause.valid and event.cause.name or nil

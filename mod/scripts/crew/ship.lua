@@ -3,6 +3,7 @@
 -- what changes with the surface it stands on (`switch_surface`: its build-order state is kept per surface) and what happens when the
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
@@ -291,7 +292,8 @@ function M.lost(rec)
   M.release(rec)
   rec.travel = nil
   local dropped = rec.job
-  rec.job, rec.crafting, rec.died_on = nil, false, t.from
+  rec.job, rec.died_on = nil, t.from
+  crafts.reset(rec)
   -- (What was kept for the planet it comes back to: the build order's state and the defence's places.)
   local keep = rec.defense_by_surface and rec.defense_by_surface[t.from]
   if keep then

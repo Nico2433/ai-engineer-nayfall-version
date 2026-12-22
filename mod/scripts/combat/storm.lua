@@ -4,11 +4,9 @@
 --   * struck with no rod to be had, it sets its job aside, walks under the nearest lightning attractor, heals and goes on.
 -- Coverage is the attractor's own range (prototype); which planets have lightning is copied from the data stage.
 local util = require("scripts.core.util")
-local handcraft = require("scripts.core.handcraft")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local M = {}
 
@@ -54,9 +52,10 @@ local function held_rod(e)
   end
 end
 
-local function craftable_rod(e)
+local function craftable_rod(rec)
+  local e = rec.entity
   for _, name in ipairs(M.rod_items()) do
-    if handcraft.count(e, name) > 0 then return name end
+    if crafts.available(rec, name, "care") > 0 then return name end
   end
 end
 
@@ -82,16 +81,16 @@ function M.put_rod(rec)
   return false
 end
 
+-- Whether a rod is being made for it now (or has just been ordered).
 local function start_crafting_rod(rec)
-  local e = rec.entity
-  if e.crafting_queue_size > 0 then return false end
-  local name = craftable_rod(e)
+  for _, name in ipairs(M.rod_items()) do
+    -- (Waiting behind a craft that can't be interrupted, it doesn't keep the engineer out in the storm.)
+    if crafts.pending(rec, name) then return crafts.running(rec, name) end
+  end
+  local name = craftable_rod(rec)
   if not name then return false end
-  triggers.update(rec)
-  local n = crafts.start(rec, name, 1, "care") -- (survival: allowed while automatic crafting is stopped)
-  triggers.update(rec)
-  if n > 0 then rec.crafting, rec.crafting_quiet = true, true end
-  return n > 0
+  crafts.order(rec, {recipe = name, count = 1, by = "care", quiet = true}) -- (survival: allowed while automatic crafting is stopped)
+  return crafts.running(rec, name)
 end
 
 local function nearest_attractor(e)

@@ -4,7 +4,6 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -28,10 +27,7 @@ tools.stop = function(rec, args)
   end
   local cancelled = 0
   if args.crafting then
-    triggers.update(rec)
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
-    triggers.reset(rec)
-    rec.crafting = false
   end
   return {stopped = stopped, crafting_cancelled = cancelled > 0 or nil}
 end

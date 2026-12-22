@@ -1,6 +1,7 @@
 -- Kit roles: prototype scans for guns, capsules and robots, the three weapon roles, select, engage and the guns' ammo fill.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
@@ -679,7 +680,7 @@ local function fill_guns(rec, e, t)
         if slot then
           if guns[slot].valid_for_read then guns[slot].swap_stack(stack) else guns[slot].transfer_stack(stack, 1) end
         end
-      elseif not crafted and e.crafting_queue_size == 0 and H.can_craft(e, w.name) and H.surplus_ok(rec, w.name) and H.craft(rec, w.name, 1, true, "kit") > 0 then
+      elseif not crafted and not crafts.busy(rec) and H.can_craft(e, w.name) and H.surplus_ok(rec, w.name) and H.craft(rec, w.name, 1, true, "kit") > 0 then
         crafted = w.name
       end
     end

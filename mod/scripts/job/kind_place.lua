@@ -1,5 +1,6 @@
 -- Job part, job kind place (validation and placing a building).
 local shared = require("scripts.job.jobs_shared")
+local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -160,12 +161,12 @@ local kind_place = {
     if not approach(rec, job, job.position, math.max(e.build_distance - 1, 2)) then return nil end
     -- Crafted on the way (see start): wait for it.
     if e.get_item_count(job.item) == 0 then
-      if e.crafting_queue_size > 0 then return nil end
+      if crafts.pending(rec, job.item) then return nil end
       util.fail("No " .. job.item .. " in inventory")
     end
     -- (The drill's chest, when asked for, crafted on the way too.)
     if job.out_chest and e.get_item_count(job.out_chest) == 0 then
-      if e.crafting_queue_size > 0 then return nil end
+      if crafts.pending(rec, job.out_chest) then return nil end
       util.fail("No " .. job.out_chest .. " for the drill's output")
     end
     local spec = {name = job.entity, position = job.position, direction = job.direction, force = e.force,

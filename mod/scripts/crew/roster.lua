@@ -186,7 +186,7 @@ local function hand_back(rec, forced)
   local carried, spilled, stuck = 0, 0, 0
   -- Queued crafts: cancelling them gives the ingredients back to its inventory (native); one that can't be cancelled is stuck.
   crafts.cancel(rec, "all")
-  if e.crafting_queue_size > 0 then return nil, e.crafting_queue_size end
+  if crafts.busy(rec) then return nil, crafts.size(rec) end
   local dest = forced or M.destination(rec)
   for _, kind in ipairs({defines.inventory.character_main, defines.inventory.character_guns, defines.inventory.character_ammo,
       defines.inventory.character_armor, defines.inventory.character_trash}) do

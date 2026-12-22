@@ -3,7 +3,6 @@ local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local gather = require("scripts.job.craft_gather")
 local jobs = require("scripts.job.jobs")
@@ -294,10 +293,8 @@ tools.craft = function(rec, args)
     end
     util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
   end
-  triggers.update(rec)
-  local started = crafts.start(rec, args.recipe, math.min(wanted, can), "request")
-  triggers.update(rec)
-  rec.crafting, rec.crafting_quiet = true, nil -- the AI's crafting always reports back
+  -- (Not quiet: the AI's crafting always reports back.)
+  local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request"})
   return {crafting = started, recipe = args.recipe, asked = wanted,
     note = started < wanted and "Only had ingredients for " .. started or nil}
 end

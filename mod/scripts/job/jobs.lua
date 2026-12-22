@@ -24,12 +24,12 @@ require("scripts.crew.memory")
 require("scripts.crew.marks")
 
 local shared = require("scripts.job.jobs_shared")
+local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
-local triggers = require("scripts.job.triggers")
 
 -- Parts, in dependency order (each requires what it uses; none requires this file).
 require("scripts.job.jobs_walking")
@@ -259,15 +259,7 @@ function M.tick()
         finish(rec, job, true, result)
       end
     end
-    if (rec.crafting or rec.queued) and e and e.valid then triggers.update(rec) end
-    if rec.crafting and e and e.valid and e.crafting_queue_size == 0 then
-      rec.crafting = false
-      if not rec.crafting_quiet then
-        util.emit(rec.id, "crafting_done", {inventory = util.contents(e.get_main_inventory()), unlocked = rec.unlocked})
-        rec.unlocked = nil
-      end
-      rec.crafting_quiet = nil
-    end
+    if e and e.valid then crafts.tick(rec) end
     if rec.remind and game.tick >= rec.remind.tick then
       util.emit(rec.id, "reminder", {note = rec.remind.note})
       rec.remind = nil

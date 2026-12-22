@@ -59,18 +59,27 @@ fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBu
     }
 }
 
-/// Whether a Lua line (outside job/crafts.lua, outside a `--` comment) calls the hand-crafting queue directly.
+/// Whether a Lua line (outside the queue's two modules, outside a `--` comment) uses the hand-crafting queue directly.
 fn crafting_outside_owner(shown: &str, line: &str) -> bool {
-    if shown == "mod/scripts/job/crafts.lua" {
+    if [
+        "mod/scripts/job/crafts.lua",
+        "mod/scripts/core/handcraft.lua",
+    ]
+    .contains(&shown)
+    {
         return false;
     }
     let code = line.split("--").next().unwrap_or("");
+    // (As members: a result field named `crafting_queue` is fine.)
     [
-        concat!("begin", "_crafting"),
-        concat!("cancel", "_crafting"),
+        concat!(".begin", "_crafting"),
+        concat!(".cancel", "_crafting"),
+        concat!(".crafting", "_queue"),
+        concat!(".get_craftable", "_count"),
     ]
     .iter()
     .any(|n| code.contains(n))
+        || crate::js_regex!(r"\brec\.crafting(_quiet)?(\s*,\s*[\w.]+)*\s*=([^=]|$)").is_match(code)
 }
 
 /// Rules the mod's layout and the harness rely on (no Factorio): no hand-written module lookups in the harness, unique file
@@ -242,7 +251,7 @@ pub fn mod_rules() -> R<()> {
         for (i, line) in text.lines().enumerate() {
             if crafting_outside_owner(&shown, line) {
                 bad.push(format!(
-                    "{shown}:{}: begin/cancel_crafting only in job/crafts.lua (use crafts.start / crafts.cancel)",
+                    "{shown}:{}: the hand-crafting queue belongs to job/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",
                     i + 1
                 ));
             }
@@ -320,6 +329,27 @@ mod tests {
             concat!("e.cancel", "_crafting{index = 1}")
         ));
         assert!(!crafting_outside_owner("mod/scripts/job/crafts.lua", call));
+        for code in [
+            concat!("if e.crafting", "_queue_size > 0 then"),
+            concat!("e.get_craftable", "_count(n)"),
+            "rec.crafting = true",
+            "rec.job, rec.crafting, rec.died_on = nil, false, x",
+        ] {
+            assert!(
+                crafting_outside_owner("mod/scripts/combat/storm.lua", code),
+                "{code}"
+            );
+        }
+        for code in [
+            "if rec.crafting == true then",
+            "crafting = (rec and rec.crafting) or nil,",
+            "crafting_queue = crafts.size(rec),",
+        ] {
+            assert!(
+                !crafting_outside_owner("mod/scripts/net/bridge_ops.lua", code),
+                "{code}"
+            );
+        }
         let comment = concat!("-- queued with begin", "_crafting");
         assert!(!crafting_outside_owner(
             "mod/scripts/job/kind_craft.lua",

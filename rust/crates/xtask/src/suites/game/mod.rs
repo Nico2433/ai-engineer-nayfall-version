@@ -15,6 +15,7 @@ use std::time::Duration;
 
 mod base;
 mod blueprints;
+mod crafting;
 mod deconstruct;
 mod fluid;
 mod planner;
@@ -159,6 +160,7 @@ async fn body(server: &Server) -> R<()> {
     corpse_grabbed_under_attack(&ctx).await?;
     engineer_charts_the_map(&ctx).await?;
     ai_message_without_window(&ctx).await?;
+    crafting::run(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
     Ok(())

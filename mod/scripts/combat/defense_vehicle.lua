@@ -1,6 +1,7 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
@@ -14,7 +15,6 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_equipment = require("scripts.combat.defense_equipment")
-local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
 local items_of_type = defense_ammo.items_of_type
@@ -218,12 +218,14 @@ jobs.kinds.repair = {
     local pack, name = repair_pack(e)
     if not pack then
       local make
-      for _, n in ipairs(items_of_type("repair-tool")) do if can_craft(e, n) then make = n break end end
+      for _, n in ipairs(items_of_type("repair-tool")) do
+        if crafts.pending(rec, n) then return nil end
+        make = make or (crafts.available(rec, n, "upkeep") > 0 and n or nil)
+      end
       if make and not job.crafting then
         job.crafting = craft(rec, make, 2, true) > 0
         return nil
       end
-      if e.crafting_queue_size > 0 then return nil end
       util.fail("No repair pack to repair with and none can be crafted (" .. why_not(e, items_of_type("repair-tool")[1] or "repair-pack") .. ")")
     end
     job.crafting = nil
@@ -244,7 +246,7 @@ jobs.kinds.repair = {
 local function repairs(rec, e)
   local d = rec.defense
   if not (d and d.repairs and next(d.repairs)) then return end
-  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then return end
+  if not crafts.free_hands(rec) then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
   local ok = pcall(jobs.start, rec, "repair", {})
   if not ok then d.next_repair = game.tick + 1800 end

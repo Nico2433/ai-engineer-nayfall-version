@@ -3,7 +3,6 @@
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
@@ -100,15 +99,12 @@ local function surplus_ok(rec, name)
   if jobs.saving_plates and jobs.saving_plates(rec) then return false end
   return handcraft.count(rec.entity, name) >= 2
 end
--- Queues hand-crafting like the craft tool does. `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
+-- Orders hand-crafting (job/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
 local function craft(rec, name, count, quiet, by)
-  local e = rec.entity
-  local n = math.min(count, handcraft.count(e, name))
+  by = by or "upkeep"
+  local n = math.min(count, crafts.available(rec, name, by, count))
   if n <= 0 then return 0 end
-  triggers.update(rec)
-  local started = crafts.start(rec, name, n, by or "upkeep")
-  triggers.update(rec)
-  if started > 0 then rec.crafting, rec.crafting_quiet = true, quiet or nil end
+  local _, started = crafts.order(rec, {recipe = name, count = n, by = by, quiet = quiet})
   return started
 end
 

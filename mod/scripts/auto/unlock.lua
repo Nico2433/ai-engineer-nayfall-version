@@ -5,10 +5,11 @@
 -- can hand-craft makes the item), NO_SITE (nowhere legal to build it).
 --
 -- What the game credits by itself (probed on 2.1): the character's mining (the vault researched recycling).
--- What it doesn't: hand-crafting (triggers.update credits completed crafts) and buildings placed by script
+-- What it doesn't: hand-crafting (job/crafts.lua has triggers.lua credit completed crafts) and buildings placed by script
 -- (triggers.built, from jobs' place). So each kind is credited once. Codes add NO_INGREDIENT (an ingredient this
 -- surface can't give now).
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local core_names = require("scripts.core.names")
 local plan = require("scripts.knowledge.plan")
@@ -90,13 +91,7 @@ local function craft(rec, w, tech, trigger, h)
     end
   end
   if not recipe then return nil, "no recipe the engineer can hand-craft makes " .. tostring(item) .. " yet (" .. tech.name .. ")", "NO_RECIPE" end
-  local queued = 0
-  if e.crafting_queue_size > 0 then
-    for _, q in ipairs(e.crafting_queue) do
-      local r = prototypes.recipe[q.recipe]
-      if r then queued = queued + q.count * makes(r, item) end
-    end
-  end
+  local queued = crafts.queued(rec, item)
   local remaining = (trigger.count or 1) - triggers.progress(e.force, tech.name) - queued
   if remaining <= 0 then return nil, "crafting " .. item .. " to unlock " .. tech.name end
   local times = math.ceil(remaining / math.max(makes(recipe, item), 0.001))

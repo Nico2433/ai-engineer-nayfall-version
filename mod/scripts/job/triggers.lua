@@ -1,19 +1,10 @@
 -- Factorio only counts "craft an item" research triggers (2.0 trigger technologies) for crafting
 -- done by a player. The engineer is a character without one, so its hand-crafting is counted here:
--- finished crafts are read off its crafting queue, and a trigger technology whose prerequisites are
+-- finished crafts are what left its crafting queue (job/crafts.lua hands it over), and a trigger technology whose prerequisites are
 -- done is completed once the engineer has crafted enough of the item.
 local sorted = require("scripts.core.sorted")
 local handcraft = require("scripts.core.handcraft")
 local M = {}
-
--- Queued crafts per recipe. Intermediates are their own entries; an entry's count drops as crafts finish.
-local function queued(e)
-  local counts = {}
-  if e.crafting_queue_size > 0 then
-    for _, item in ipairs(e.crafting_queue) do counts[item.recipe] = (counts[item.recipe] or 0) + item.count end
-  end
-  return counts
-end
 
 local function prerequisites_done(tech)
   for _, pre in pairs(tech.prerequisites) do if not pre.researched then return false end end
@@ -46,9 +37,8 @@ local function credit(rec, item, amount)
   end
 end
 
--- Credits crafts finished since the last call. Call before and after changing the queue by script.
-function M.update(rec)
-  local now = queued(rec.entity)
+-- Credits crafts finished since the last call; `now`: the queue as {recipe = crafts left}.
+function M.update(rec, now)
   local recipes = sorted.keys(rec.queued or {})
   for _, recipe in ipairs(recipes) do
     local count = rec.queued[recipe]
@@ -112,9 +102,9 @@ function M.built(rec, entity)
 end
 
 -- Forget the snapshot after crafts were cancelled, so they aren't counted as finished.
-function M.reset(rec)
+function M.reset(rec, now)
   rec.queued = nil
-  M.update(rec)
+  M.update(rec, now)
 end
 
 return M

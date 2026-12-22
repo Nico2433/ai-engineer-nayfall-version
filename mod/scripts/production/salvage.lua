@@ -8,6 +8,7 @@
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -86,7 +87,7 @@ local function get(c)
   local rec, h, todo = c.rec, c.h, c.todo
   local e = rec.entity
   if todo.stuck then return nil end
-  if e.crafting_queue_size > 0 and (todo.salvage or #todo.crafts > 0) then return nil, "hand-crafting for the recycler" end
+  if crafts.busy(rec) and (todo.salvage or #todo.crafts > 0) then return nil, "hand-crafting for the recycler" end
   if todo.salvage then
     local from = todo.salvage.ingredients[1].name
     local short = M.BATCH - e.get_item_count(from)
@@ -792,7 +793,7 @@ function M.advance(rec, w, intent, h, unlock)
   end
   -- A small lab technology: its packs made by hand and put into a lab on the recycler's pole.
   if tech.research_unit_count > M.HAND_UNITS then return nil end
-  if e.crafting_queue_size > 0 then return nil, "hand-crafting for the lab" end
+  if crafts.busy(rec) then return nil, "hand-crafting for the lab" end
   -- (A copy: the intent is in storage. A lab runs for minutes, so the accumulator is got first.)
   local step = {}
   for k, v in pairs(intent.recycle) do step[k] = v end

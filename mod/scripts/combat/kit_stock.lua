@@ -1,6 +1,7 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
@@ -530,7 +531,7 @@ function M.tick(rec, e)
     local has = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
     if not has then return end
   end
-  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then d.busy_at = game.tick return end
+  if not crafts.free_hands(rec) then d.busy_at = game.tick return end
   if game.tick < (d.kit_next or 0) then return end
   d.kit_next = game.tick + PERIOD
   -- A pass that changed nothing (the pack, guns, ammo and armor the same before as after) is not repeated on the same pack for
@@ -557,7 +558,7 @@ function M.tick(rec, e)
       if H.craft(rec, name, n, true, "kit") > 0 then return end
     end
   end
-  if not rec.job and not rec.crafting and e.crafting_queue_size == 0 and pack_signature(e) == sig then
+  if not rec.job and not crafts.busy(rec) and pack_signature(e) == sig then
     d.kit_idle = {sig = sig, tick = game.tick, skips = 0}
   end
 end

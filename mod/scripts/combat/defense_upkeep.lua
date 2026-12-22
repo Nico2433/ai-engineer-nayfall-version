@@ -1,6 +1,7 @@
 -- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
@@ -110,7 +111,7 @@ local function upkeep(rec, e)
     end
     return
   end
-  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 then return end
+  if rec.job or rec.starter or rec.held_order then return end -- (crafting goes on while it walks: ammo goes first in the queue)
   if game.tick < (d.next_upkeep or 0) then return end
   -- Held ammo, then ammo in the engineer's own chests, then crafting.
   local steps, loaded_by, need_craft = {}, {}, {}
@@ -137,7 +138,7 @@ local function upkeep(rec, e)
         steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", group = #steps + 1}
         steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps}
       else
-        local make = arms.craftable(e, ctx)
+        local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
         else
           local named = arms.makeable(e.force, ctx)
@@ -161,7 +162,7 @@ local function upkeep(rec, e)
   for _, make in ipairs(makes) do
     local want, held = math.min(need_craft[make], 20), e.get_item_count(make)
     local last = d.last_craft
-    if held >= want or (last and last.item == make and held > last.before) then
+    if held >= want or crafts.pending(rec, make) or (last and last.item == make and held > last.before) then
       waiting = true
     else
       local started = craft(rec, make, want, true)

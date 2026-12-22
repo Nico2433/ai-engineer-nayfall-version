@@ -90,7 +90,7 @@ local function empty_pack(rec)
   for _, inv in ipairs(util.inventories(e)) do
     if not inv.is_empty() then return false end
   end
-  return e.crafting_queue_size == 0
+  return not crafts.busy(rec)
 end
 
 local function where_chests(rec, left_at)

@@ -3,7 +3,6 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local triggers = require("scripts.job.triggers")
 local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -43,10 +42,7 @@ end
 P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
 
 local function craft(rec, recipe, count)
-  if count <= 0 then return end
-  triggers.update(rec)
-  crafts_queue.start(rec, recipe, count, "autopilot")
-  triggers.update(rec)
+  crafts_queue.order(rec, {recipe = recipe, count = count, by = "autopilot", quiet = true})
 end
 
 local function queue(rec, crafts)
@@ -88,7 +84,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   if recipe then return M.hand_smelt(rec, w, plate, wanted, recipe) end
   local e = rec.entity
   local goal = {kind = "pair", ore = ORE_OF[plate]}
-  if e.get_item_count(FURNACE) == 0 and e.crafting_queue_size == 0 then
+  if e.get_item_count(FURNACE) == 0 and not crafts_queue.busy(rec) then
     if e.get_item_count("stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
     craft(rec, FURNACE, 1)
   end
@@ -313,7 +309,7 @@ local function get_items(rec, w, list, label, opts)
     return action, why and (label .. ": " .. why) or nil, true
   end
   if #crafts > 0 then
-    if rec.entity.crafting_queue_size > 0 then return nil, label .. ": waiting for crafting", true end
+    if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
   end
   return nil, nil, false

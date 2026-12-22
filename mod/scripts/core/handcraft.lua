@@ -48,6 +48,7 @@ function M.recipe_for(e, item)
   end
 end
 
+-- (For planning what to gather: get_craftable_count says how many can be made, not what is missing.)
 -- What `list` ({{item, n}, ...}) takes, walked down the own-named hand recipes: held first (surplus of a craft counts too), then
 -- `opts.stock`, then crafted, else raw. Returns {raw = {[item] = n}, crafts = {{recipe, times, depth}, ...} (ingredients before
 -- what they go into), mid = {{item, n}, ...} (hand-craftable intermediates, as met), used = {[item] = n} (from stock)}.
