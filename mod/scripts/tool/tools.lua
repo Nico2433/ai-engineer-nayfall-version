@@ -1,5 +1,5 @@
 -- Tools the helper app (and so the AI) can call for one owner's engineer. Their schemas are in
--- catalog.lua; the app validates argument types against them, and handlers still fail cleanly on bad values.
+-- catalog.lua; tool_args.lua checks a call against its schema, and handlers still fail cleanly on bad values.
 local catalog = require("scripts.net.catalog")
 local sorted = require("scripts.core.sorted")
 local tasks = require("scripts.job.tasks")
@@ -33,6 +33,7 @@ require("scripts.combat.kit")
 require("scripts.crew.memory")
 require("scripts.auto.stash")
 local common = require("scripts.tool.tools_common")
+local tool_args = require("scripts.tool.tool_args")
 require("scripts.tool.tools_observe")
 local advice = require("scripts.tool.tools_advice")
 require("scripts.tool.tools_recipes")
@@ -111,14 +112,10 @@ local function dispatch(id, name, args)
       "), then it carries on by itself; you'll get its job_done. Don't help by hand: wait. " ..
       "Only if your owner asks for something else now, call stop first (that drops the order)")
   end
-  args = type(args) == "table" and args or {}
+  args = tool_args.check(name, type(args) == "table" and args or {})
   -- Natural names ("stone bricks") read as the prototype they mean, and said so in the result or the failure.
   -- (The caller's tables are copied when changed, never changed.)
   local read = {}
-  local function copy_of(t)
-    local c = copies.shallow(t)
-    return c
-  end
   local function natural(t, tool)
     local keys, copy = NAME_ARGS[tool], nil
     if not keys then return t end
@@ -128,7 +125,7 @@ local function dispatch(id, name, args)
       local n = util.natural_name(t[key], keys[key])
       if n then
         read[#read + 1] = "read '" .. t[key] .. "' as " .. n
-        copy = copy or copy_of(t)
+        copy = copy or copies.shallow(t)
         copy[key] = n
       end
     end
@@ -150,7 +147,7 @@ local function dispatch(id, name, args)
       end
     end
     if steps then
-      args = copy_of(args)
+      args = copies.shallow(args)
       args.steps = steps
     end
   end

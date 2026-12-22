@@ -121,7 +121,6 @@ P.ghost_unobtainable = ghost_unobtainable
 -- A personal roboport (a mobile cell) works only while it holds a usable part of its energy: what its owner's roboport equipment
 -- holds plus what the grid's batteries can feed it, at least this fraction of the equipment's capacity. Below it the engineer builds by hand.
 local PERSONAL_USABLE = 0.5
-M.PERSONAL_USABLE = PERSONAL_USABLE
 local function cell_usable(cell)
   local grid = cell.owner.grid
   if not grid then return false end
