@@ -4,6 +4,7 @@
 -- the projectiles and explosions it creates), so a modded weapon or a Lignumis native is read the same way as vanilla's.
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
+local gunproto = require("scripts.core.gun_proto")
 
 local M = {}
 
@@ -181,7 +182,7 @@ end
 
 -- What an entity prototype's own attack does (a unit's bite, a worm's spit, a turret's gun with no ammo item).
 function M.attack(proto)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap and ap.ammo_type) then return blank() end
   return analyse(ap.ammo_type.action)
 end
@@ -228,7 +229,7 @@ end
 -- says nothing of how often it lands) and what burns on after.
 local SPIT_TICKS = 90
 function M.unit_dps(proto, resist)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap) then return 0 end
   local attack, mult = M.attack(proto), ap.damage_modifier or 1
   return M.per_shot(attack, resist, mult) * 60 / math.max(ap.cooldown or 60, ap.type == "stream" and SPIT_TICKS or 1) + M.over_time(attack, resist, mult)
@@ -261,7 +262,7 @@ end
 
 -- One enemy prototype as the estimates read it: {name, resist, attack, weight (how many), health, range (its attack's)}.
 function M.entry(proto, n)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   local attack = M.attack(proto)
   -- (The widest area that one of its attacks, or its dying, hurts: a spitter's splash, a worm's, an explosive biter's death.)
   local okd, death = pcall(M.death, proto)
@@ -352,8 +353,8 @@ local function reach_of(category)
         if name then reach_cache[name] = math.max(reach_cache[name] or 0, ap.range or 0) end
       end
     end
-    for _, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "gun"}}) do pcall(function() note(p.attack_parameters) end) end
-    for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "ammo-turret"}}) do pcall(function() note(p.attack_parameters) end) end
+    for _, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "gun"}}) do pcall(function() note(gunproto.attack(p)) end) end
+    for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "ammo-turret"}}) do pcall(function() note(gunproto.attack(p)) end) end
   end
   return reach_cache[category]
 end
@@ -379,7 +380,7 @@ end
 function M.robot_worth(cap, ctx)
   local proto = cap and cap.robot and prototypes.entity[cap.robot]
   if not proto then return 0, 0 end
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   local okt, ttl = pcall(function() return proto.time_to_live end)
   local life = ((okt and ttl or 600) / 60) * (ctx and ctx.lifetime or 1)
   -- (Robots past the number the force lets follow don't follow: only the room that is left counts.)
@@ -480,7 +481,7 @@ end
 
 -- What an enemy prototype deals a second to a body with `resist`: its attack's hits and over-time damage at its own rate.
 function M.dps_of(proto, resist)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   local cooldown = ok and ap and ap.cooldown or 60
   local info = M.attack(proto)
   return M.per_shot(info, resist or {}) * 60 / math.max(cooldown, 1) + M.over_time(info, resist or {})

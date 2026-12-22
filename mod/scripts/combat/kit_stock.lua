@@ -1,6 +1,8 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
@@ -14,6 +16,7 @@ local jobs_chests = require("scripts.job.jobs_chests")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
+local gunproto = require("scripts.core.gun_proto")
 local fill_guns = kit_roles.fill_guns
 local heal_names = kit_roles.heal_names
 local is_kit = kit_roles.is_kit
@@ -95,7 +98,7 @@ end
 -- The ammo in the pack that the vehicle arm equips fires, a set of names.
 function M.vehicle_ammo(rec)
   local e, out = rec.entity, {}
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec)
   for _, k in ipairs(vehicle and defense.vehicle_kinds(e, vehicle, function(n) return e.get_item_count(n) end, {}) or {}) do
     if k.area then out[k.area] = true end
     if k.direct then out[k.direct] = true end
@@ -109,11 +112,11 @@ function M.surplus(rec)
   local fired = {}
   local guns = e.get_inventory(defines.inventory.character_guns)
   for i = 1, #guns do
-    if guns[i].valid_for_read then for c in pairs(arms.categories(guns[i].prototype.attack_parameters)) do fired[c] = true end end
+    if guns[i].valid_for_read then for c in pairs(arms.categories(gunproto.attack(guns[i].prototype))) do fired[c] = true end end
   end
   for _, s in ipairs(main.get_contents()) do
     local placed = prototypes.item[s.name].place_result
-    local okp, ap = pcall(function() return placed and placed.attack_parameters end)
+    local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
     if placed and okp and ap and ap.ammo_categories then for c in pairs(arms.categories(ap)) do fired[c] = true end end
   end
   -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, what the vehicle arm equips fires, and the best for
@@ -132,7 +135,7 @@ function M.surplus(rec)
     end
     for _, s in ipairs(main.get_contents()) do
       local placed = prototypes.item[s.name].place_result
-      local okp, ap = pcall(function() return placed and placed.attack_parameters end)
+      local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
       if placed and okp and ap and ap.ammo_categories and placed.type == "ammo-turret" then
         local best = arms.pick{holder = e, cats = arms.categories(ap), force = e.force, ap = ap, turret = placed.name, enemies = {}, e = e, at = e.position}
         if best then keep_ammo[best] = true end
@@ -257,7 +260,7 @@ local function swap_back(rec, e)
   local swapped = d.swapped
   if not swapped or game.tick - swapped.tick < 1800 then return false end
   if rec.job or rec.starter or rec.held_order or e.vehicle then return false end
-  if #defense.hostile_near(e, 45) > 0 then return false end
+  if defense.any_hostile(e, 45) then return false end
   d.swapped = nil
   local steps = {}
   local kit = memory.chests(rec, "kit")
@@ -289,22 +292,9 @@ end
 -- The raw materials an emergency craft needs: the leaves (items nothing in hand can make) of the recipes of the turret, its
 -- ammo, a repair pack and a wall, times `crafts`. Walked through enabled hand recipes, deepest 6.
 local function leaves(e, items, crafts)
-  local out = {}
-  local function expand(name, qty, depth)
-    local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and depth < 6 and util.crafted_by(recipe, e.prototype.crafting_categories) then
-      local per = 1
-      for _, p in ipairs(recipe.products) do if p.name == name then per = p.amount or p.amount_max or 1 end end
-      local n = math.ceil(qty / per)
-      for _, ing in ipairs(recipe.ingredients) do
-        if ing.type == "item" then expand(ing.name, ing.amount * n, depth + 1) end
-      end
-    else
-      out[name] = (out[name] or 0) + qty
-    end
-  end
-  for _, name in ipairs(items) do expand(name, crafts, 0) end
-  return out
+  local list = {}
+  for _, name in ipairs(items) do list[#list + 1] = {name, crafts} end
+  return handcraft.expand(e, list, {fresh = true, depth = 6}).raw
 end
 -- The kit as it stands against its targets: one entry per thing, what is held, the target, and where it can come from.
 local function inventory(rec, e)
@@ -347,8 +337,8 @@ local function inventory(rec, e)
   if not worn_port and k.roboport.have == 0 then k.robots.want = 0 end
   -- Ammo for the turrets it carries: the best ammo of the turret's category.
   local turret_proto = k.turret.item and prototypes.item[k.turret.item].place_result
-  local ammo_name = turret_proto and arms.supply{e = e, holder = main, cats = arms.categories(turret_proto.attack_parameters), force = e.force,
-    ap = turret_proto.attack_parameters, turret = turret_proto.name, enemies = {}, at = e.position, recipe = true} or nil -- (held, else what can be made now, else what has a recipe)
+  local ammo_name = turret_proto and arms.supply{e = e, holder = main, cats = arms.categories(gunproto.attack(turret_proto)), force = e.force,
+    ap = gunproto.attack(turret_proto), turret = turret_proto.name, enemies = {}, at = e.position, recipe = true} or nil -- (held, else what can be made now, else what has a recipe)
   k.turret_ammo = entry(ammo_name, (k.turret.item and t.turrets or 0) * t.turret_ammo)
   -- Everything held beyond what the gun itself is to carry: crafted magazines go straight into a character's ammo slot, so
   -- counting the pack alone saw none and crafted until the plates were gone.
@@ -432,7 +422,7 @@ end
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and #enemies.near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) > 0 or false
+  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
@@ -459,7 +449,7 @@ function M.hoard(rec)
   if turret then
     keep_add(turret, t.turrets)
     local proto = prototypes.item[turret].place_result
-    local ammo = proto and arms.pick{holder = e, cats = arms.categories(proto.attack_parameters), force = e.force, ap = proto.attack_parameters,
+    local ammo = proto and arms.pick{holder = e, cats = arms.categories(gunproto.attack(proto)), force = e.force, ap = gunproto.attack(proto),
       turret = proto.name, enemies = {}, e = e, at = e.position}
     keep_add(ammo, t.turrets * t.turret_ammo)
   end
@@ -488,7 +478,7 @@ local function give_back_idle(rec, e, d)
   if game.tick - (d.busy_at or 0) < GIVE_BACK_IDLE or game.tick < (d.hoard_next or 0) then return false end
   if d.last and game.tick - d.last.tick < GIVE_BACK_ATTACK then return false end
   if d.clear_target and game.tick - d.clear_target.tick < GIVE_BACK_CLEAR then return false end
-  if #defense.hostile_near(e, 80) > 0 then return false end
+  if defense.any_hostile(e, 80) then return false end
   d.hoard_next = game.tick + 1800
   local items = M.hoard(rec)
   if #items == 0 then return false end
@@ -539,10 +529,9 @@ function M.tick(rec, e)
   -- On once there is something to defend with (a turret item held or its recipe enabled), or once the engineer was told to defend or
   -- was attacked (defense.lua turns it on); before that the early game is left alone.
   if d.kit_on == nil then
-    local has = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
-    if not has then return end
+    if not arms.available(e.force, "ammo-turret", function(n) return e.get_item_count(n) end) then return end
   end
-  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then d.busy_at = game.tick return end
+  if not crafts.free_hands(rec) then d.busy_at = game.tick return end
   if game.tick < (d.kit_next or 0) then return end
   d.kit_next = game.tick + PERIOD
   -- A pass that changed nothing (the pack, guns, ammo and armor the same before as after) is not repeated on the same pack for
@@ -565,11 +554,11 @@ function M.tick(rec, e)
     -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
     if recipe and recipe.enabled and H.can_craft(e, name) and H.surplus_ok(rec, name) then
       -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
-      local n = math.max(1, math.min(def.want - def.have, e.get_craftable_count(name) - 1, 5))
+      local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - 1, 5))
       if H.craft(rec, name, n, true, "kit") > 0 then return end
     end
   end
-  if not rec.job and not rec.crafting and e.crafting_queue_size == 0 and pack_signature(e) == sig then
+  if not rec.job and not crafts.busy(rec) and pack_signature(e) == sig then
     d.kit_idle = {sig = sig, tick = game.tick, skips = 0}
   end
 end

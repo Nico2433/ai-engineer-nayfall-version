@@ -391,7 +391,7 @@ function M.build(rec, entry, at, direction, used, ghosts_mode)
     note = (cannot and "Parts that can't be had here will be skipped and reported. " or "") .. NOT_COVERED}
 end
 
--- One entity placed as a ghost (no item needed), after the check a hand placement makes. Returns the ghost, or nil and why not.
+-- One entity placed as a ghost (no item needed; a character has no action for it), after the check a hand placement makes. Returns the ghost, or nil and why not.
 function M.ghost(rec, name, position, direction)
   local e = rec.entity
   local proto = prototypes.entity[name]

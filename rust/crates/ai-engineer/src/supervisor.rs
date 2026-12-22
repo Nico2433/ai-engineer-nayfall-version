@@ -8,6 +8,7 @@
 //! turn boundary (each history handed over by its own agent), and the profile is committed once.
 use async_trait::async_trait;
 use engineer_core::agent::Agent;
+use engineer_core::fsx;
 use engineer_core::game::{Bridge, EngineerGame, Game, Roster, RosterEntry, is_foreign_engineer};
 use engineer_core::inference::QueueSet;
 use engineer_core::prompt::{WorldFacts, world_facts};
@@ -146,8 +147,8 @@ pub struct Env {
 /// One engineer of the owner: its scope in the game and its own conversation.
 pub struct Host {
     pub id: i64,
-    pub number: i64,
-    pub name: String,
+    /// Its number and name as the roster last said (`/ai name` changes them), shared with its log prefix.
+    ident: Rc<RefCell<(i64, String)>>,
     pub game: Rc<dyn EngineerGame>,
     pub agent: Rc<Agent>,
     pub runner: Rc<Runner>,
@@ -227,6 +228,14 @@ fn read_model(dir: &Path, key: &str) -> Option<String> {
 }
 
 impl Host {
+    pub fn number(&self) -> i64 {
+        self.ident.borrow().0
+    }
+
+    pub fn name(&self) -> String {
+        self.ident.borrow().1.clone()
+    }
+
     /// A switch is asked for: no new turn starts from now on (before the runner's next tick), until it is done or given up.
     fn set_switch(&self, sw: HostSwitch) {
         *self.switch.borrow_mut() = Some(sw);
@@ -341,7 +350,7 @@ pub fn adopt_legacy(
         }
         done.push((from.clone(), to.clone()));
     }
-    if std::fs::write(&marker, owner.to_string()).is_err() {
+    if fsx::write_atomic(&marker, owner.to_string().as_bytes(), fsx::Mode::Private).is_err() {
         for (f, t) in done.iter().rev() {
             let _ = std::fs::rename(t, f);
         }
@@ -380,7 +389,6 @@ pub struct Supervisor {
     spawn_wait: RefCell<std::collections::HashMap<i64, std::time::Instant>>,
     /// A tick lower than `max_tick` was seen: an earlier point of the save was loaded; it is where the game is now.
     rewound_to: Cell<Option<i64>>,
-    owner: Cell<i64>,
     taken_request: Cell<Option<i64>>,
     /// Since when a request is kept waiting for the first detection, and how long it may wait.
     deferred_since: Cell<Option<std::time::Instant>>,
@@ -392,6 +400,8 @@ pub struct Supervisor {
     pending_pairing: Cell<Option<i64>>,
     pending_session: RefCell<Option<String>>,
     published: RefCell<String>,
+    /// Why the last publish failed (said when it changes, not at every retry).
+    publish_error: RefCell<String>,
     /// The names the game was last shown (what its dropdown holds): a choice made from it is the owner's even if the list moved on.
     /// (…and under which pairing and save: another one starts with nothing offered.)
     offered: RefCell<Option<Offered>>,
@@ -412,7 +422,6 @@ impl Supervisor {
             labels: RefCell::new(Default::default()),
             spawn_wait: RefCell::new(Default::default()),
             rewound_to: Cell::new(None),
-            owner: Cell::new(0),
             taken_request: Cell::new(None),
             deferred_since: Cell::new(None),
             defer_limit: Cell::new(std::time::Duration::from_secs(30)),
@@ -421,6 +430,7 @@ impl Supervisor {
             pending_pairing: Cell::new(None),
             pending_session: RefCell::new(None),
             published: RefCell::new(String::new()),
+            publish_error: RefCell::new(String::new()),
             offered: RefCell::new(None),
             warned_room: Cell::new(false),
         })
@@ -448,8 +458,8 @@ impl Supervisor {
             .values()
             .map(|h| EngineerRow {
                 id: h.id,
-                number: h.number,
-                name: h.name.clone(),
+                number: h.number(),
+                name: h.name(),
                 state: if !h.runner.busy() {
                     EngineerState::Idle
                 } else if h.runner.waiting() {
@@ -741,7 +751,7 @@ impl Supervisor {
                         if let Err(undo) = h.runner.rollback_switch(before) {
                             self.say(&format!(
                                 "model: #{} {}'s conversation file couldn't be put back ({undo}); it goes on with it in memory",
-                                h.number, h.name
+                                h.number(), h.name()
                             ));
                         }
                         self.fail_switch(&h, &sw, &e).await;
@@ -758,8 +768,8 @@ impl Supervisor {
                         let room = h.agent.local_room();
                         self.say(&format!(
                             "#{} {}: settings applied; about {} tokens of room for the conversation",
-                            h.number,
-                            h.name,
+                            h.number(),
+                            h.name(),
                             room.max(0)
                         ));
                     }
@@ -776,7 +786,7 @@ impl Supervisor {
     fn persist_choice(&self, h: &Rc<Host>, sw: &HostSwitch) -> Result<(), String> {
         let path = model_file(&self.env.conversations, &h.key);
         if sw.own {
-            std::fs::write(&path, &sw.name)
+            fsx::write_atomic(&path, sw.name.as_bytes(), fsx::Mode::Private)
                 .map_err(|e| format!("its choice couldn't be saved ({e})"))
         } else {
             match std::fs::remove_file(&path) {
@@ -799,7 +809,7 @@ impl Supervisor {
                 h.model.borrow().clone()
             }
         );
-        self.say(&format!("#{} {}: {line}", h.number, h.name));
+        self.say(&format!("#{} {}: {line}", h.number(), h.name()));
         self.tell_model(h, sw.request, Some(&line)).await;
     }
 
@@ -828,7 +838,8 @@ impl Supervisor {
             Err(e) => {
                 let message = format!(
                     "#{} {}: couldn't tell the game its model: {e}",
-                    h.number, h.name
+                    h.number(),
+                    h.name()
                 );
                 if message != *h.model_error.borrow() {
                     self.say(&message);
@@ -905,7 +916,11 @@ impl Supervisor {
     /// Writes the choice beside the conversation when it isn't there (healing a lost file; a failure is not the start's to refuse).
     fn keep_choice(&self, key: &str, name: &str) {
         if read_model(&self.env.conversations, key).as_deref() != Some(name) {
-            let _ = std::fs::write(model_file(&self.env.conversations, key), name);
+            let _ = fsx::write_atomic(
+                &model_file(&self.env.conversations, key),
+                name.as_bytes(),
+                fsx::Mode::Private,
+            );
         }
     }
 
@@ -938,7 +953,7 @@ impl Supervisor {
             .filter(|h| match who {
                 Who::All => true,
                 Who::Id(id) => h.id == id,
-                Who::Number(n) => h.number == n,
+                Who::Number(n) => h.number() == n,
             })
             .cloned()
             .collect();
@@ -957,7 +972,7 @@ impl Supervisor {
                 request: None,
                 refresh: false,
             });
-            asked.push((h.id, h.number, h.name.clone()));
+            asked.push((h.id, h.number(), h.name()));
         }
         Ok(asked)
     }
@@ -1026,7 +1041,6 @@ impl Supervisor {
             }
         }
         self.pairing.set(roster.pairing);
-        self.owner.set(roster.owner);
         if roster.session.is_some() {
             *self.session.borrow_mut() = roster.session.clone();
         }
@@ -1059,6 +1073,9 @@ impl Supervisor {
             self.remove(id, "removed").await;
         }
         for entry in &roster.engineers {
+            if let Some(h) = self.host(entry.id) {
+                *h.ident.borrow_mut() = (entry.number, entry.name.clone());
+            }
             if self.host(entry.id).is_none()
                 && let Err(e) = self.spawn(roster, entry).await
             {
@@ -1140,8 +1157,9 @@ impl Supervisor {
                 let _ = world_game.log(&w).await;
             }
         }
+        let ident = Rc::new(RefCell::new((entry.number, entry.name.clone())));
         let prefix = {
-            let (number, name, id) = (entry.number, entry.name.clone(), entry.id);
+            let (ident, id) = (ident.clone(), entry.id);
             let me = Rc::downgrade(self);
             move |line: &str| -> String {
                 let size = me
@@ -1149,7 +1167,8 @@ impl Supervisor {
                     .map(|s| s.hosts.borrow().len().max(1))
                     .unwrap_or(1);
                 let label = if size > 1 {
-                    crate::events::label(number, &name, id)
+                    let (number, name) = &*ident.borrow();
+                    crate::events::label(*number, name, id)
                 } else {
                     String::new()
                 };
@@ -1180,7 +1199,6 @@ impl Supervisor {
                     self.env.conversations.join(format!("{key}.state")),
                 ))),
                 profiles: Some(self.switcher.clone()),
-                app_models: true,
             },
         );
         if let Some(w) = &here {
@@ -1198,8 +1216,7 @@ impl Supervisor {
             entry.id,
             Rc::new(Host {
                 id: entry.id,
-                number: entry.number,
-                name: entry.name.clone(),
+                ident,
                 game,
                 agent,
                 runner,
@@ -1247,7 +1264,9 @@ impl Supervisor {
         forget_files(&self.env.conversations, &host.key);
         self.say(&format!(
             "engineer #{} {} (id {}) {why}: its conversation is closed",
-            host.number, host.name, host.id
+            host.number(),
+            host.name(),
+            host.id
         ));
         self.report();
     }
@@ -1428,13 +1447,17 @@ impl Supervisor {
             }
             match self.bridge.models(&Value::Object(sent)).await {
                 Ok(()) => {
+                    self.publish_error.borrow_mut().clear();
                     *self.published.borrow_mut() = key;
                     *self.offered.borrow_mut() =
                         Some((roster.pairing, roster.session.clone(), shown));
                 }
                 Err(e) => {
                     self.published.borrow_mut().clear();
-                    self.say(&format!("model: couldn't tell the game the models: {e}"));
+                    if *self.publish_error.borrow() != e {
+                        self.say(&format!("model: couldn't tell the game the models: {e}"));
+                        *self.publish_error.borrow_mut() = e;
+                    }
                 }
             }
         }
@@ -1471,8 +1494,8 @@ impl Supervisor {
                         });
                         self.say(&format!(
                             "#{} {}: model {n} chosen in game{}{}",
-                            h.number,
-                            h.name,
+                            h.number(),
+                            h.name(),
                             if mapped {
                                 " (a name from before the update)"
                             } else {
@@ -1489,7 +1512,7 @@ impl Supervisor {
                         ack = Some(*rid);
                         self.say(&format!(
                             "#{} {}: model request {rid} from the game isn't one the app offers; ignored",
-                            h.number, h.name
+                            h.number(), h.name()
                         ));
                         self.tell_model(
                             &h,
@@ -1566,8 +1589,5 @@ impl Game for Observed {
     }
     async fn tips(&self) -> Result<Vec<engineer_core::tips::Tip>, String> {
         self.inner.tips().await
-    }
-    async fn models(&self, payload: &Value) -> Result<(), String> {
-        self.inner.models(payload).await
     }
 }

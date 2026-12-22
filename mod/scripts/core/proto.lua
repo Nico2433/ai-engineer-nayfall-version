@@ -1,5 +1,6 @@
 -- Prototype and entity reads: recipe categories, entity status names, drill targets (split from util.lua).
 local sorted = require("scripts.core.sorted")
+local staged = require("scripts.core.staged")
 
 local M = {}
 
@@ -28,6 +29,25 @@ function M.crafted_by(recipe, set)
   for _, c in ipairs(M.categories(recipe)) do
     if set[c] then return c end
   end
+end
+
+-- Whether item prototype `item` burns in `categories` (a burner's fuel_categories: a set by name).
+function M.burns(item, categories)
+  local ok, cats = pcall(function() return item.fuel_categories end)
+  for k, v in pairs(ok and cats or {}) do
+    if categories[type(k) == "string" and k or v] then return true end
+  end
+  return false
+end
+
+-- The names of the items `want(prototype, what it places)` picks, hidden ones left out, sorted (from prototypes: callers keep them).
+function M.item_names(want)
+  local out = {}
+  for name, it in pairs(prototypes.item) do
+    if not it.hidden and want(it, it.place_result) then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
 end
 
 -- What an entity prototype's energy comes from, read from the prototype: "burner" (fuel), "electric", "heat" (a heat source
@@ -111,45 +131,58 @@ function M.fluid_tiles()
   return out
 end
 
--- The recipes (not hidden) that make an item or fluid, and that take it as an ingredient, as sorted recipe
+-- The recipes (not hidden) that make an item or fluid, and that take it as an ingredient, as recipe
 -- names: a memo of prototypes only, built on first use (a scan of every recipe, once per load), so the same
 -- on every peer. Callers read the force's recipe (enabled and the rest) by the name.
-local made_by, used_in
-local function recipe_index()
-  if made_by then return end
-  made_by, used_in = {}, {}
-  for _, name in ipairs(sorted.keys(prototypes.recipe)) do
-    local r = prototypes.recipe[name]
-    if not r.hidden then
-      local seen = {}
-      for _, p in ipairs(r.products) do
-        if not seen[p.name] then
-          seen[p.name] = true
-          local list = made_by[p.name] or {}
-          list[#list + 1] = name
-          made_by[p.name] = list
+local function push(t, k, v)
+  local list = t[k]
+  if not list then list = {}; t[k] = list end
+  list[#list + 1] = v
+end
+local build = staged.new({
+  {list = function() return staged.raw_names("recipe") end,
+    each = function(out, name)
+      local r = prototypes.recipe[name]
+      if r.hidden then return end
+      for _, side in ipairs({{r.products, out.made_by}, {r.ingredients, out.used_in}}) do
+        local seen = {}
+        for _, x in ipairs(side[1]) do
+          if not seen[x.name] then
+            seen[x.name] = true
+            push(side[2], x.name, name)
+          end
         end
       end
-      seen = {}
-      for _, i in ipairs(r.ingredients) do
-        if not seen[i.name] then
-          seen[i.name] = true
-          local list = used_in[i.name] or {}
-          list[#list + 1] = name
-          used_in[i.name] = list
-        end
-      end
-    end
-  end
+    end},
+}, function() return {made_by = {}, used_in = {}} end)
+local index
+-- The index a slice at a time (core/staged.lua): whether it is complete.
+function M.warm(budget)
+  index = index or build(budget)
+  return index ~= nil
 end
 local NONE = {}
-function M.recipes_making(item)
-  recipe_index()
-  return made_by[item] or NONE
+-- (Built in the prototypes' own order, which planning goes by; a name's list is sorted when first asked for.)
+local sorted_lists = {made_by = {}, used_in = {}}
+local function by_name(side, item)
+  local out = sorted_lists[side][item]
+  if not out then
+    if not index then M.warm() end
+    local list = index[side][item]
+    if not list then return NONE end
+    out = {}
+    for i, name in ipairs(list) do out[i] = name end
+    table.sort(out)
+    sorted_lists[side][item] = out
+  end
+  return out
 end
-function M.recipes_using(item)
-  recipe_index()
-  return used_in[item] or NONE
+function M.recipes_making(item) return by_name("made_by", item) end
+function M.recipes_using(item) return by_name("used_in", item) end
+-- The same as recipes_making, in the prototypes' own order.
+function M.recipes_making_raw(item)
+  if not index then M.warm() end
+  return index.made_by[item] or NONE
 end
 
 -- The technologies (names, sorted) whose research unlocks `recipe`: an index of the prototypes, built once.

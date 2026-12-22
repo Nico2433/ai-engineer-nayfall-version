@@ -211,7 +211,7 @@ tools.observe = function(rec, args)
       start_kit = start_kit_note(rec),
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
       job = jobs.describe(rec),
-      crafting_queue = e.crafting_queue_size > 0 and e.crafting_queue_size or nil,
+      crafting_queue = crafts.busy(rec) and crafts.size(rec) or nil,
       automatic_crafting = crafts.held(rec) and "stopped (a new request or the autopilot turned on resumes it)" or nil,
       build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},
     radius = radius,
@@ -537,6 +537,6 @@ tools.inventory = function(rec)
   local on = base_supply.on()
   local surplus = on and base_supply.surplus(rec, 8) or nil
   return {inventory = util.contents(main), free_slots = main.count_empty_stacks(), total_slots = #main,
-    weapons = weapons(e), crafting_queue = e.crafting_queue_size,
+    weapons = weapons(e), crafting_queue = crafts.size(rec),
     base_surplus = (on and surplus == nil) and "still being looked through: ask again in a moment" or (surplus and #surplus > 0 and surplus or nil)}
 end

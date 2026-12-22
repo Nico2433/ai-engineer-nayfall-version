@@ -1,6 +1,7 @@
 -- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
@@ -37,10 +38,9 @@ local function siege_unfilter(job)
 end
 function stages.siege_prepare(rec, job)
   local e, plan = rec.entity, job.plan
-  if e.crafting_queue_size > 0 then return end
   for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}}) do
     local short = want[2] - e.get_item_count(want[1])
-    if short > 0 and H.craft(rec, want[1], short, true) > 0 then return end
+    if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   local pos = siege_positions(e, job.group)
   job.siege = job.siege or {moves = 0}
@@ -227,7 +227,6 @@ function stages.atomic_fire(rec, job)
   if fired then
     -- (Running this very tick.)
     job.fired_tick = game.tick
-    job.fired_from = util.pos(e.position)
     job.atomic = {used = true, impact = util.pos(plan.impact), blast_radius = plan.radius, fired_from_tiles = math.floor(util.distance(e.position, plan.impact)),
       flight_seconds = plan.flight_ticks / 60, run_speed = (run_speed(e)) * 60, spawners_in_blast = plan.spawners, worms_in_blast = plan.worms,
       why = "no other way beat this group: " .. (plan.others or ""),

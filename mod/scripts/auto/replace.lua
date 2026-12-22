@@ -2,6 +2,7 @@
 -- while the engineer is free it gets one (held, crafted or gathered), places it, and fills it with fuel, ammo and
 -- equipment from what it carries. What it can't get is said once and the order stays pending.
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
@@ -49,10 +50,10 @@ end
 -- Whether it has more urgent things on: a job, crafting, an order being supplied, the model mid-turn, or enemies.
 local function busy(rec)
   local e = rec.entity
-  if rec.job or rec.starter or rec.held_order or e.crafting_queue_size > 0 then return true end
+  if not crafts.free_hands(rec) then return true end
   if game.tick - ((storage.ai_turn or {})[rec.id] or -1000) < 180 then return true end
   -- (Not the engine's find_nearest_enemy: under a one-way cease-fire it sees no one while they attack, tested.)
-  return #enemies.near(e.surface, e.force, e.position, ENEMY_NEAR) > 0
+  return enemies.any_near(e.surface, e.force, e.position, ENEMY_NEAR)
 end
 
 M.busy = busy -- (the standing keep-fed order starts only when it's free too: autopilot_keep.tick)
@@ -61,6 +62,7 @@ local function step(rec)
   local order = memory.replacing(rec)
   if not order then return end
   local e = rec.entity
+  if order.pending.surface and order.pending.surface ~= e.surface.name then return end -- (made where it was lost)
   -- (Tried again a minute after a failure.)
   if busy(rec) or game.tick < (order.pending.retry or 0) then return end
   local item = item_for(rec, order)

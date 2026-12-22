@@ -1,6 +1,8 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
 local jobs = require("scripts.job.jobs")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -169,7 +171,7 @@ local function repair(rec, w)
       end
       if not spot then
         s.fails[fix] = 2
-      elseif e.get_item_count(item) > 0 or (e.crafting_queue_size == 0 and e.get_craftable_count(item) > 0) then
+      elseif e.get_item_count(item) > 0 or (not crafts.busy(rec) and handcraft.count(e, item) > 0) then
         -- A steps job waits for the crafting.
         if e.get_item_count(item) == 0 then craft(rec, item, 1) end
         return {kind = "steps", args = {steps = {{action = "place", item = item, x = spot.x, y = spot.y, exact = true}}},

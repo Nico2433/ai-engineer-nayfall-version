@@ -17,6 +17,9 @@ local memory = require("scripts.crew.memory")
 local route = require("scripts.combat.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
 local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
+local containers = require("scripts.core.containers")
+local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
 local M = {}
 local ARRIVE, brake = route.ARRIVE, route.brake
 
@@ -39,11 +42,10 @@ local function refuse_danger(rec, target)
 end
 
 -- The vehicles the engineer could take: its own seat first, then the nearest free ones of its force.
-local function candidates(e, name)
-  local out = {}
+local function candidates(rec, name)
+  local e, out = rec.entity, {}
   for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = SEARCH, force = e.force, type = KINDS}) do
-    local driver = v.get_driver()
-    if (not name or v.name == name) and (not driver or driver == e) then out[#out + 1] = v end
+    if (not name or v.name == name) and route.free_for(rec, v) then out[#out + 1] = v end
   end
   table.sort(out, function(a, b)
     local da, db = util.distance(a.position, e.position), util.distance(b.position, e.position)
@@ -64,17 +66,15 @@ end
 -- stands on the surface, else the nearest free one of its kind anywhere on the surface - which the engineer walks to (or, called by remote,
 -- that walks to it). nil when the surface has none.
 local function find_vehicle(rec, e, name, remembered)
-  local list = candidates(e, name)
+  local list = candidates(rec, name)
   if list[1] then return list[1] end
   local known = remembered and memory.vehicle_by_id(rec, remembered) or (name and memory.vehicle(rec, name))
   if known and known.entity and known.entity.valid and known.entity.surface == e.surface then
-    local driver = known.entity.get_driver()
-    if not driver or driver == e then return known.entity end
+    if route.free_for(rec, known.entity) then return known.entity end
   end
   local far = {}
   for _, v in ipairs(e.surface.find_entities_filtered{force = e.force, type = KINDS}) do
-    local driver = v.get_driver()
-    if (not name or v.name == name) and (not driver or driver == e) then far[#far + 1] = v end
+    if (not name or v.name == name) and route.free_for(rec, v) then far[#far + 1] = v end
   end
   table.sort(far, function(a, b)
     local da, db = util.distance(a.position, e.position), util.distance(b.position, e.position)
@@ -105,11 +105,7 @@ end
 -- The fuel categories the vehicle's burner takes (read from its prototype), or nil.
 local function fuel_categories(v)
   local ok, b = pcall(function() return v.prototype.burner_prototype end)
-  local cats = ok and b and b.fuel_categories
-  if not cats then return nil end
-  local set = {}
-  for k, c in pairs(cats) do set[type(k) == "string" and k or c] = true end
-  return set
+  return ok and b and b.fuel_categories or nil
 end
 
 -- The best fuel the engineer carries for the vehicle (the most energy in its categories), or nil.
@@ -144,16 +140,12 @@ local function wanted_from_chests(rec, v)
     local f = best_in(function(name)
       local item = prototypes.item[name]
       if (item.fuel_value or 0) <= 0 then return nil end
-      local okc, ic = pcall(function() return item.fuel_categories end)
-      for k, c in pairs(okc and ic or {}) do
-        if cats[type(k) == "string" and k or c] then return item.fuel_value end
-      end
-      return nil
+      return proto.burns(item, cats) and item.fuel_value or nil
     end)
     if f then out[#out + 1] = {chest = f.chest, item = f.item, count = math.min(f.count, FUEL_FILL)} end
   end
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
-  local okg, guns = pcall(function() return v.prototype.indexed_guns end)
+  local inv = containers.ammo_of(v)
+  local okg, guns = pcall(function() return gunproto.guns(v.prototype) end)
   if inv and okg and guns then
     -- The ammo of each empty gun comes from arms.pick, as for the guns it is loaded into (defense.fill_vehicle): by what it does against
     -- the enemies near the vehicle, never area ammo whose blast would reach something of ours there, never ammo of no damage.
@@ -165,7 +157,7 @@ local function wanted_from_chests(rec, v)
     for i = 1, #inv do
       local gun = guns[i]
       if gun and not inv[i].valid_for_read then
-        local name, chest, n = arms.in_chests(chests, {cats = arms.categories(gun.attack_parameters), enemies = enemies, e = e, at = v.position, ignore = v,
+        local name, chest, n = arms.in_chests(chests, {cats = arms.categories(gunproto.attack(gun)), enemies = enemies, e = e, at = v.position, ignore = v,
           filter = function(n) return e.get_item_count(n) == 0 and next(threat.ammo(n).damage) ~= nil end})
         if name then out[#out + 1] = {chest = chest, item = name, count = math.min(n, 2 * (prototypes.item[name].stack_size or 10))} end
       end
@@ -199,8 +191,8 @@ end
 
 -- What arm uses of this file (looked up at call time through defense, which this file extends): the vehicle it equips - the nearest free one of
 -- the force with an equipment grid, by the same search the drive tool makes - and the fuel it puts in.
-defense.arm_vehicle = function(e)
-  for _, v in ipairs(candidates(e)) do
+defense.arm_vehicle = function(rec)
+  for _, v in ipairs(candidates(rec)) do
     if v.grid then return v end
   end
 end
@@ -406,7 +398,7 @@ jobs.kinds.drive = {
     if job.remote then return remote.tick(rec, job, v) end
     -- (A gun left empty - area ammo kept out beside the buildings at the start - is loaded once the vehicle is clear of them: fill_vehicle judges.)
     if game.tick % 120 == 0 and e.vehicle == v then
-      local slots = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+      local slots = containers.ammo_of(v)
       for i = 1, slots and #slots or 0 do
         if not slots[i].valid_for_read then defense.fill_vehicle(rec, v) break end
       end
@@ -480,7 +472,7 @@ jobs.kinds.drive = {
     end)
     if not ok then
       -- A failed drive leaves the vehicle stopped and the engineer on foot.
-      brake(v)
+      route.stop(v)
       leave(rec, v)
       error(result, 0)
     end
@@ -505,10 +497,9 @@ jobs.kinds.ride = {
 defense.ride_vehicle = function(rec, e, name)
   -- (One the owner named - by what they call it or by its kind - and no other: if that one isn't at hand it walks.)
   local known = name and memory.vehicle(rec, name)
-  local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(e, name)
+  local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(rec, name)
   for _, v in ipairs(list) do
-    local driver = v.get_driver()
-    if (not driver or driver == e) and v.surface == e.surface then
+    if route.free_for(rec, v) and v.surface == e.surface then
       if util.distance(v.position, e.position) <= RIDE_NEAR then
         local fuel = v.get_fuel_inventory()
         if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end

@@ -42,7 +42,6 @@ M.move_off_line = inventory.move_off_line
 M.inventories = inventory.inventories
 M.move_from = inventory.move_from
 
-M.roster_changed = event_queue.roster_changed
 M.EVENTS_PER_ENGINEER = event_queue.EVENTS_PER_ENGINEER
 M.emit = event_queue.emit
 M.first_engineer = event_queue.first_engineer
@@ -142,9 +141,9 @@ end
 
 -- The one marker for a result of what the engineer's script did that a player's character can't do by an action (the API has no build
 -- action for a character, no way to repair, a teleport out of a trap, the starting items): `result.by_script = what`, a short phrase the
--- model reads as "this was not done the game's way". Adds the field only; returns the result.
+-- model reads as "this was not done the game's way" (joined to what it already says). Adds the field only; returns the result.
 function M.by_script(result, what)
-  result.by_script = what
+  result.by_script = result.by_script and (result.by_script .. "; " .. what) or what
   return result
 end
 

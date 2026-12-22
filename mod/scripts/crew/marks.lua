@@ -236,10 +236,7 @@ function M.put(rec, args)
   local action = args.action
   if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail(action .. " needs x and y (or place)") end
   local x, y = math.floor(args.x * 2 + 0.5) / 2, math.floor(args.y * 2 + 0.5) / 2
-  local text = (names.clean(args.text, true):sub(1, TEXT_MAX):gsub("[\192-\247][\128-\191]*$", function(last)
-    local lead = last:byte()
-    return #last < (lead >= 240 and 4 or lead >= 224 and 3 or 2) and "" or last -- (a letter cut in half by the cap)
-  end))
+  local text = names.cut(names.clean(args.text, true), TEXT_MAX)
   storage.mark_ticks = storage.mark_ticks or {}
   local recent = {}
   for _, t in ipairs(storage.mark_ticks[rec.id] or {}) do if game.tick - t < 3600 then recent[#recent + 1] = t end end
@@ -316,7 +313,7 @@ function M.other_point(rec, at)
       local d = (p.x - at.x) ^ 2 + (p.y - at.y) ^ 2
       local chests = M.chests_at and #M.chests_at(e.surface, e.force, {x = p.x, y = p.y}) or 0
       if d <= BY_POINT ^ 2 and chests > 0 then by_chests = true
-      elseif d > APART ^ 2 and chests == 0 and #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, enemies.NEST_CLEARANCE, enemies.BASE_TYPES) == 0 then
+      elseif d > APART ^ 2 and chests == 0 and not enemies.any_near(e.surface, e.force, {x = p.x, y = p.y}, enemies.NEST_CLEARANCE, enemies.BASE_TYPES) then
         if not (other and (other.x - p.x) ^ 2 + (other.y - p.y) ^ 2 <= BY_POINT ^ 2) then others = others + 1 end
         other = {x = p.x, y = p.y}
       end

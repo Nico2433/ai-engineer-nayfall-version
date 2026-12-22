@@ -1,12 +1,12 @@
 -- Defense helpers: the ammo/turret numbers and timings, owned buildings, hand-crafting (the choices themselves are arms.lua's).
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
-local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
+local gunproto = require("scripts.core.gun_proto")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
@@ -43,7 +43,7 @@ end
 local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local item = prototypes.item[ammo]
   local floor_, cap = AMMO_START, math.max(math.floor(item.stack_size / 2), AMMO_START)
-  local ap = prototypes.entity[turret_entity].attack_parameters
+  local ap = gunproto.attack(prototypes.entity[turret_entity])
   local mult = threat.shot_stats(e.force, ap, ammo, turret_entity).mult
   local info, size = threat.ammo(ammo), math.max(item.magazine_size or 1, 1)
   local needed, count = 0, 0
@@ -59,11 +59,34 @@ local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local each = math.ceil(needed * 1.5 / math.max(n, 1))
   return math.min(math.max(each, floor_), cap), count
 end
--- The engineer's own buildings of some types, by unit number.
+-- rec.built by entity type, so asking for its turrets doesn't walk every drill and pole it ever built (asked several times a
+-- second in a fight; measured with 2000 buildings: 0.55 ms a walk, 0.15 ms from this, 4.7 ms the engine's own search of the
+-- surface by type). Made again when something was built (build_site.lua and the adoption of old saves clear it) or when
+-- rec.built holds another number of entries; what stopped being valid is skipped as it is read.
+local function typed(rec)
+  local built = rec.built or {}
+  local n = table_size(built)
+  local index = rec.built_index
+  if not index or index.n ~= n then
+    index = {n = n, types = {}}
+    for unit, entity in pairs(built) do
+      if entity.valid then
+        local t = entity.type
+        index.types[t] = index.types[t] or {}
+        index.types[t][unit] = entity
+      end
+    end
+    rec.built_index = index
+  end
+  return index.types
+end
+-- The engineer's own buildings of some types on its surface, by unit number.
 local function owned(rec, types)
-  local out = {}
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and types[entity.type] and entity.surface == rec.entity.surface then out[#out + 1] = entity end
+  local out, index = {}, typed(rec)
+  for t in pairs(types) do
+    for _, entity in pairs(index[t] or {}) do
+      if entity.valid and entity.surface == rec.entity.surface then out[#out + 1] = entity end
+    end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
   return out
@@ -90,8 +113,7 @@ local function why_not(e, name)
   return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first")
 end
 local function can_craft(e, name)
-  local recipe = e.force.recipes[name]
-  return recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories) and e.get_craftable_count(name) > 0
+  return handcraft.count(e, name) > 0
 end
 -- Whether making `name` now takes only what is spare: nothing is saved up for a goal, the turrets aren't short of ammo (ammo first),
 -- and what is held covers two of it (so the last set of materials stays for whatever needs it).
@@ -99,17 +121,14 @@ local function surplus_ok(rec, name)
   local d = rec.defense or {}
   if d.low or d.short then return false end
   if jobs.saving_plates and jobs.saving_plates(rec) then return false end
-  return rec.entity.get_craftable_count(name) >= 2
+  return handcraft.count(rec.entity, name) >= 2
 end
--- Queues hand-crafting like the craft tool does. `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
+-- Orders hand-crafting (job/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
 local function craft(rec, name, count, quiet, by)
-  local e = rec.entity
-  local n = math.min(count, e.get_craftable_count(name))
+  by = by or "upkeep"
+  local n = math.min(count, crafts.available(rec, name, by, count))
   if n <= 0 then return 0 end
-  triggers.update(rec)
-  local started = crafts.start(rec, name, n, by or "upkeep")
-  triggers.update(rec)
-  if started > 0 then rec.crafting, rec.crafting_quiet = true, quiet or nil end
+  local _, started = crafts.order(rec, {recipe = name, count = n, by = by, quiet = quiet})
   return started
 end
 

@@ -50,12 +50,12 @@ ops.unpair = function(req)
   return {released = true}
 end
 
--- The app's engineers (app scope, protocol 7): the owner's roster in creation order, the revision it is at (moves when an
--- engineer is added or renamed), the pairing generation, the save and its tick (the app notices another save or an older
--- point of it), and the app's models: whether it has published them for this pairing, its default model and the owner's request
--- of a new default until the app acknowledges its id; each engineer carries its own model and request (protocol 8).
+-- The app's engineers (app scope, protocol 7): the owner's roster in creation order, the pairing generation, the save and its tick
+-- (the app notices another save or an older point of it), and the app's models: whether it has published them for this pairing, its
+-- default model and the owner's request of a new default until the app acknowledges its id; each engineer carries its own model and
+-- request (protocol 8).
 ops.roster = function(req)
-  local owner, player = owner_of(req.app)
+  local owner = owner_of(req.app)
   local list = {}
   for _, id in ipairs(util.engineer_ids(owner)) do
     local r = storage.engineers[id]
@@ -66,14 +66,14 @@ ops.roster = function(req)
   end
   local m = (storage.models or {})[req.app]
   local request = m and m.request
-  return {pairing = pairing_of(req.app), revision = storage.roster_rev or 0, owner_index = owner, owner = player and player.name or nil,
+  return {pairing = pairing_of(req.app), owner_index = owner,
     engineers = list, session = storage.session, tick = game.tick, models_known = (m and m.catalog) and true or nil,
     default_model = m and m.default, default_request = request and {id = request.id, name = request.name} or nil,
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
 
 ops.poll = function(req)
-  local id, owner, player = scoped(req)
+  local id, owner = scoped(req)
   if not owner then return {paired = false} end
   storage.options = storage.options or {}
   storage.options[owner] = {cheats = req.cheats == true or nil}
@@ -107,18 +107,18 @@ ops.poll = function(req)
     end
     world_rev = world.rev(e.force, e.surface)
   end
-  local ks, kr = autopilot.keep_busy_state(id, rec)
+  local ks = autopilot.keep_busy_state(id, rec)
   -- Tools with nothing to do right now, by id (the app hides them from a local model between turns): recover_corpse
   -- when this engineer has no corpse record. With no engineer there is nothing to say (unknown: offered).
   local unavailable = rec and rec.entity and rec.entity.valid and not deaths.any(rec) and {"recover_corpse"} or nil
   -- (Events dropped after the cursor because the engineer's stream is bounded: the app is told, util.emit.)
   local overflow = ((storage.event_lost or {})[id] or 0) > after or nil
   return {memory = rec and memory.text(rec) or nil, pairing = pairing_of(req.app), overflow = overflow, clear_generation = (storage.engineers[id] or {}).chat_gen or 0,
-    paired = true, turn = kept and (held or 0) or nil, world_rev = world_rev, unavailable_tools = unavailable, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
+    paired = true, turn = kept and (held or 0) or nil, world_rev = world_rev, unavailable_tools = unavailable, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = chat.keep_busy(id) or nil, name = rec and rec.name or nil,
     surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,
-    autopilot = autopilot.active(id, rec) or nil, keep_busy_state = ks, keep_busy_reason = ks and kr or nil, build_log = autopilot.log(rec, tonumber(req.build_after) or 0),
+    autopilot = autopilot.active(id, rec) or nil, keep_busy_state = ks, build_log = autopilot.log(rec, tonumber(req.build_after) or 0),
     -- The app offers the cheat tools only while this is on too (the mod refuses them anyway).
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
@@ -146,7 +146,10 @@ end
 -- The app's terminal lines (tool calls, timings, cost, errors), as small grey lines in the chat window.
 ops.log = function(req)
   local id, _, player = scoped(req)
-  if player and id then gui.note(id, tostring(req.text or "")) end
+  -- (The app sends the lines of a round together, one note each.)
+  if player and id then
+    for line in tostring(req.text or ""):gmatch("[^\n]+") do gui.note(id, line) end
+  end
   return {}
 end
 

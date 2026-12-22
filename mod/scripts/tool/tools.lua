@@ -90,7 +90,8 @@ local INTO_ATTACK = {clear = true, drive = true}
 local function dispatch(id, name, args)
   local handler = tools[name]
   if not handler then util.fail("Unknown tool " .. tostring(name)) end
-  local rec = engineer.require(id)
+  -- (`stop` also holds for an engineer waiting to respawn: what it would carry on with afterwards is dropped.)
+  local rec = name == "stop" and engineer.rec(id) or engineer.require(id)
   -- In a cargo pod or on a space platform there is no ground to work: only these (and what asks, not works) run. `travel` brings it down.
   if locate.aboard(rec) and not ABOARD_OK[name] then
     local t = rec.travel
@@ -166,12 +167,25 @@ local function dispatch(id, name, args)
   return result
 end
 
+-- A result with `started` as text is what tells the app a job began (it ends the turn and waits for the job's event). Said here
+-- for every handler: one that replaced the job gets it from the job, so none can forget; one that started nothing says none.
+local function say_started(id, before, result)
+  local rec = engineer.rec(id)
+  local job = rec and rec.job
+  if job and job ~= before and type(result) == "table" and result[1] == nil and type(result.started) ~= "string" then
+    result.started = job.describe
+  end
+end
+
 function M.run(id, name, args)
+  local rec = engineer.rec(id)
+  local before = rec and rec.job
   local result = dispatch(id, name, args)
+  say_started(id, before, result)
   if game.tick_paused and type(result) == "table" and result[1] == nil then
     result.game_paused = PAUSED
     -- (Once per pause: the tick stands still while it lasts.)
-    local rec = engineer.require(id)
+    local rec = engineer.rec(id)
     if BUSY_WITH_ORDER[name] and rec.paused_told ~= game.tick then
       rec.paused_told = game.tick
       gui.note(rec.id, "The game's time is paused (map editor?), so I can't move or work until you unpause it.")

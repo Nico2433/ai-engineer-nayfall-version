@@ -88,8 +88,13 @@ impl T {
     }
 }
 
-fn ok_tool(_: &str, _: &Value) -> ToolOutcome {
-    Ok(ToolResult::Ok(json!({})))
+/// Every call works; a job it starts is said with `started`, as the mod does.
+fn ok_tool(name: &str, input: &Value) -> ToolOutcome {
+    Ok(ToolResult::Ok(if catalog().is_job(name, input) {
+        json!({"started": name})
+    } else {
+        json!({})
+    }))
 }
 
 fn user(t: &str) -> Value {
@@ -2143,4 +2148,48 @@ fn limit_tool_calls_keeps_distinct_calls_up_to_the_cap() {
     let (kept, dropped) = limit_tool_calls(&c, Some(8));
     assert_eq!((kept.len(), dropped), (8, 4));
     assert_eq!(limit_tool_calls(&c, None).1, 2);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_mods_started_text_ends_the_turn_not_the_catalogs_job_flag() {
+    // A job tool with nothing to start (arm with everything in hand): the model goes on.
+    let t = claude(vec![
+        reply(
+            "tool_use",
+            vec![call("a", "defense", json!({"action": "arm"}))],
+        ),
+        reply("end_turn", vec![text("Armed.")]),
+    ]);
+    *t.hooks.handler.borrow_mut() = Box::new(|_, _| Ok(ToolResult::Ok(json!({"equipped": {}}))));
+    t.run("arm").await;
+    assert_eq!(t.api.request_count(), 2);
+    // A tool that isn't marked as a job but started one (craft fetching materials): the turn ends.
+    let t = claude(vec![reply(
+        "tool_use",
+        vec![call("a", "craft", json!({"recipe": "iron-gear-wheel"}))],
+    )]);
+    *t.hooks.handler.borrow_mut() =
+        Box::new(|_, _| Ok(ToolResult::Ok(json!({"started": "fetching"}))));
+    t.run("gears").await;
+    assert_eq!(t.api.request_count(), 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_call_the_game_never_answered_may_be_sent_again() {
+    let again = || {
+        reply(
+            "tool_use",
+            vec![call("a", "research", json!({"technology": "automation"}))],
+        )
+    };
+    let t = claude(vec![again(), again(), reply("end_turn", vec![])]);
+    *t.hooks.handler.borrow_mut() = Box::new(|_, _| Err("Factorio didn't answer in time".into()));
+    t.run("go").await;
+    assert_eq!(t.hooks.tool_names().len(), 2);
+    assert!(
+        t.saved()[2]["content"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("It may have run")
+    );
 }

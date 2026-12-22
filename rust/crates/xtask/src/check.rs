@@ -1,5 +1,5 @@
 //! `cargo xtask check` / `check-version`: the fast, non-interactive gate. No Factorio, model, credentials or personal mods folder.
-//! Builds run `-j 2`, tests serially, each cargo step under a 2G memory cap with no swap (outside Cargo, see limits.rs).
+//! Builds run `-j 2`, tests serially, each cargo step under a 4G memory cap (two rustc at once pass 2G on a build from nothing) with no swap (outside Cargo, see limits.rs).
 use crate::{R, limits, server::root};
 use std::process::Command;
 use std::time::Instant;
@@ -21,7 +21,7 @@ fn run_step(name: &str, cmd: R<Command>) -> R<()> {
 
 fn cargo(args: &[&str]) -> R<Command> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    limits::limited("2G", "cargo", &args)
+    limits::limited("4G", "cargo", &args)
 }
 
 /// mod/info.json is the version authority: rust/Cargo.toml and Cargo.lock must agree.
@@ -59,18 +59,107 @@ fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBu
     }
 }
 
-/// Whether a Lua line (outside job/crafts.lua, outside a `--` comment) calls the hand-crafting queue directly.
+/// What Lua and Factorio define globally (any stage). Any other global a mod file names is a slip: a misspelling, or a local used
+/// above its declaration, which is nil there and only fails when that line runs.
+const LUA_GLOBALS: &[&str] = &[
+    "_G",
+    "assert",
+    "bit32",
+    "collectgarbage",
+    "commands",
+    "data",
+    "debug",
+    "defines",
+    "error",
+    "feature_flags",
+    "game",
+    "getmetatable",
+    "helpers",
+    "ipairs",
+    "load",
+    "localised_print",
+    "log",
+    "math",
+    "mods",
+    "next",
+    "pairs",
+    "pcall",
+    "print",
+    "prototypes",
+    "rawequal",
+    "rawget",
+    "rawlen",
+    "rawset",
+    "rcon",
+    "remote",
+    "rendering",
+    "require",
+    "script",
+    "select",
+    "serpent",
+    "setmetatable",
+    "settings",
+    "storage",
+    "string",
+    "table",
+    "table_size",
+    "tonumber",
+    "tostring",
+    "type",
+    "util",
+    "xpcall",
+];
+
+/// The undeclared globals in a `luac -l` listing: (source line, name).
+fn unknown_globals(listing: &str) -> Vec<(String, String)> {
+    let re = crate::js_regex!(r#"\[(\d+)\]\s+[GS]ETTABUP\s.*?; _ENV "(\w+)""#);
+    let mut out: Vec<(String, String)> = vec![];
+    for line in listing.lines() {
+        if let Some(c) = re.captures(line)
+            && !LUA_GLOBALS.contains(&&c[2])
+        {
+            let hit = (c[1].to_string(), c[2].to_string());
+            if !out.contains(&hit) {
+                out.push(hit);
+            }
+        }
+    }
+    out
+}
+
+/// The Lua compiler, by any of the names distributions give it.
+fn luac() -> Option<&'static str> {
+    ["luac", "luac5.4", "luac5.3", "luac5.2"]
+        .into_iter()
+        .find(|n| {
+            Command::new(n)
+                .arg("-v")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        })
+}
+
+/// Whether a Lua line (outside the queue's two modules, outside a `--` comment) uses the hand-crafting queue directly.
 fn crafting_outside_owner(shown: &str, line: &str) -> bool {
-    if shown == "mod/scripts/job/crafts.lua" {
+    if [
+        "mod/scripts/job/crafts.lua",
+        "mod/scripts/core/handcraft.lua",
+    ]
+    .contains(&shown)
+    {
         return false;
     }
     let code = line.split("--").next().unwrap_or("");
+    // (As members: a result field named `crafting_queue` is fine.)
     [
-        concat!("begin", "_crafting"),
-        concat!("cancel", "_crafting"),
+        concat!(".begin", "_crafting"),
+        concat!(".cancel", "_crafting"),
+        concat!(".crafting", "_queue"),
+        concat!(".get_craftable", "_count"),
     ]
     .iter()
     .any(|n| code.contains(n))
+        || crate::js_regex!(r"\brec\.crafting(_quiet)?(\s*,\s*[\w.]+)*\s*=([^=]|$)").is_match(code)
 }
 
 /// Rules the mod's layout and the harness rely on (no Factorio): no hand-written module lookups in the harness, unique file
@@ -242,12 +331,58 @@ pub fn mod_rules() -> R<()> {
         for (i, line) in text.lines().enumerate() {
             if crafting_outside_owner(&shown, line) {
                 bad.push(format!(
-                    "{shown}:{}: begin/cancel_crafting only in job/crafts.lua (use crafts.start / crafts.cancel)",
+                    "{shown}:{}: the hand-crafting queue belongs to job/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",
                     i + 1
                 ));
             }
         }
     }
+    // (g) every mod file compiles and names no global that nothing defines (needs luac; said when there is none).
+    if let Some(luac) = luac() {
+        let mut files = vec![];
+        files_under(&repo.join("mod"), "lua", &mut files);
+        for f in files {
+            let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
+            let out = Command::new(luac)
+                .args(["-l", "-p"])
+                .arg(&f)
+                .output()
+                .map_err(|e| format!("{luac}: {e}"))?;
+            if !out.status.success() {
+                bad.push(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            }
+            for (line, name) in unknown_globals(&String::from_utf8_lossy(&out.stdout)) {
+                bad.push(format!(
+                    "{shown}:{line}: `{name}` is no local there and no global of Lua or Factorio"
+                ));
+            }
+        }
+    } else {
+        println!("    (no luac here: undeclared globals not checked)");
+    }
+    // (h) no read of a field that no module defines (lua_fields.rs), in the mod or in the Lua the suites send.
+    let source =
+        |dir: &str, ext: &str, name: &dyn Fn(String) -> String| -> R<Vec<(String, String)>> {
+            let mut files = vec![];
+            files_under(&repo.join(dir), ext, &mut files);
+            files.sort();
+            files
+                .into_iter()
+                .map(|f| {
+                    let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
+                    let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+                    Ok((name(shown), text))
+                })
+                .collect()
+        };
+    let modules = source("mod", "lua", &|p| {
+        p.trim_start_matches("mod/")
+            .trim_end_matches(".lua")
+            .replace('/', ".")
+    })?;
+    let mut suites = source("rust/crates/xtask/src", "rs", &|p| p)?;
+    suites.retain(|(p, _)| !p.ends_with("lua_fields.rs"));
+    bad.extend(crate::lua_fields::missing(&modules, &suites));
     // (e) no conflict markers of a half-done merge, in any tracked text file.
     let tracked = std::process::Command::new("git")
         .args(["grep", "-nIE", "^(<{7}|>{7}) "])
@@ -306,7 +441,19 @@ pub fn all() -> R<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::crafting_outside_owner;
+    use super::{crafting_outside_owner, unknown_globals};
+
+    #[test]
+    fn a_name_nothing_declares_is_told_with_its_line() {
+        let listing = "\t12\t[43]\tGETTABUP \t12 0 5\t; _ENV \"own_chest\"\n\t13\t[44]\tGETTABUP \t12 0 5\t; _ENV \"game\"\n\t14\t[45]\tSETTABUP \t0 1 2\t; _ENV \"count\"\n";
+        assert_eq!(
+            unknown_globals(listing),
+            [
+                ("43".to_string(), "own_chest".to_string()),
+                ("45".to_string(), "count".to_string())
+            ]
+        );
+    }
 
     #[test]
     fn hand_crafting_calls_belong_to_crafts_lua() {
@@ -320,6 +467,27 @@ mod tests {
             concat!("e.cancel", "_crafting{index = 1}")
         ));
         assert!(!crafting_outside_owner("mod/scripts/job/crafts.lua", call));
+        for code in [
+            concat!("if e.crafting", "_queue_size > 0 then"),
+            concat!("e.get_craftable", "_count(n)"),
+            "rec.crafting = true",
+            "rec.job, rec.crafting, rec.died_on = nil, false, x",
+        ] {
+            assert!(
+                crafting_outside_owner("mod/scripts/combat/storm.lua", code),
+                "{code}"
+            );
+        }
+        for code in [
+            "if rec.crafting == true then",
+            "crafting = (rec and rec.crafting) or nil,",
+            "crafting_queue = crafts.size(rec),",
+        ] {
+            assert!(
+                !crafting_outside_owner("mod/scripts/net/bridge_ops.lua", code),
+                "{code}"
+            );
+        }
         let comment = concat!("-- queued with begin", "_crafting");
         assert!(!crafting_outside_owner(
             "mod/scripts/job/kind_craft.lua",

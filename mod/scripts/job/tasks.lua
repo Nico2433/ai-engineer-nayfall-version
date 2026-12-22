@@ -13,13 +13,6 @@ local KEEP_FINISHED = 10 -- finished, failed and cancelled tasks kept for the li
 local MAX_QUEUED = 30
 local TITLE_MAX = 80
 
--- Tools a task can run: those that start a job, except follow_me (it never ends).
-local QUEUEABLE = {}
-for _, def in ipairs(catalog.list) do
-  if def.job and def.name ~= "follow_me" then QUEUEABLE[def.name] = true end
-end
-M.QUEUEABLE = QUEUEABLE
-
 local function queue_of(id)
   storage.tasks = storage.tasks or {}
   local q = storage.tasks[id]
@@ -62,7 +55,7 @@ end
 
 -- Queue a job tool call. `by`: "ai" or "owner".
 function M.add(id, tool, args, title, by)
-  if not QUEUEABLE[tool] then
+  if not catalog.QUEUEABLE[tool] then
     util.fail("Only tools that start a job can be queued (not " .. tostring(tool) .. "; follow_me never ends)")
   end
   local q = queue_of(id)
@@ -177,6 +170,25 @@ function M.tick()
       end
     end
   end
+end
+
+-- `stop` said while the engineer is dead: the task it was on (still "running", its job gone with the body) goes back to the front,
+-- and the queue pauses, so nothing of it starts after the respawn. Returns that task's title, if there was one.
+function M.stopped_while_dead(id)
+  local q, title = queue_of(id), nil
+  for i, t in ipairs(q.list) do
+    if t.status == "running" then
+      t.status, title = "queued", t.title
+      table.remove(q.list, i)
+      table.insert(q.list, 1, t)
+      break
+    end
+  end
+  for _, t in ipairs(q.list) do
+    if t.status == "queued" then q.paused = true break end
+  end
+  M.changed(id)
+  return title
 end
 
 -- The task's job ended (jobs.lua's finish).

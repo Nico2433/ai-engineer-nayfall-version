@@ -1,5 +1,6 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
 local corpse = require("scripts.crew.corpse")
@@ -13,14 +14,20 @@ local ship = require("scripts.crew.ship")
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
-  "offshore-pump", "lab", "inserter", "container", "transport-belt", "pipe", "ammo-turret"}
+  "offshore-pump", "lab", "inserter", "container", "transport-belt", "pipe", "ammo-turret", "electric-turret", "fluid-turret", "gate",
+  "radar", "roboport", "solar-panel", "accumulator"}
 local died_filters = {}
 for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
-died_filters[#died_filters + 1] = {filter = "type", type = "logistic-container"}
+for _, t in ipairs({"logistic-container", "car", "spider-vehicle"}) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
   if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir() end
+  if entity.type == "car" or entity.type == "spider-vehicle" then
+    compat.removed(entity.unit_number)
+    memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)
+    return
+  end
   if defense.real_attack(entity, event) then autopilot.attacked(entity); defense.note_attack(entity) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.
@@ -39,7 +46,8 @@ script.on_event(defines.events.on_entity_died, function(event)
     if rec.entity == entity then
       local dropped = rec.job
       jobs.release(dropped)
-      rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
+      rec.job, rec.died_on = nil, entity.surface.name
+      crafts.reset(rec)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
       local cause = event.cause and event.cause.valid and event.cause.name or nil

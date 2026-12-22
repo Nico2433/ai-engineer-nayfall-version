@@ -76,20 +76,20 @@ local function request_path(rec, walk)
   storage.path_requests[walk.request] = rec
 end
 
+-- The walk of `job` waiting for path `id`, at whatever depth: the walking job may be a steps job's current step, what a
+-- give or insert makes first (`making`), what it mines (`gather`), or a job driving inside another (clear). A missed one
+-- is never asked again: the engineer stood still for good.
+local function walk_waiting(job, id)
+  if type(job) ~= "table" then return nil end
+  if job.walk and job.walk.request == id then return job.walk end
+  return walk_waiting(job.current, id) or walk_waiting(job.making, id) or walk_waiting(job.gather, id)
+end
+
 function M.path_finished(event)
   local rec = storage.path_requests[event.id]
   storage.path_requests[event.id] = nil
-  -- A steps job walks inside its current step (a give making its items first runs one), and give or insert
-  -- inside the mining they do first.
-  local active = rec and rec.job
-  if not (active and active.direct and active.direct.started) then
-    if active and active.making then active = active.making end
-    active = active and (active.current or active)
-    -- (A job driving inside another, `clear` in a car or tank, holds its walk one level further down.)
-    while active and not active.walk and (active.gather or active.current) do active = active.gather or active.current end
-  end
-  local walk = active and active.walk
-  if not (walk and walk.request == event.id) then return end
+  local walk = rec and walk_waiting(rec.job, event.id)
+  if not walk then return end
   walk.request = nil
   if event.path then
     walk.path, walk.index = event.path, 1
@@ -107,12 +107,14 @@ function M.path_finished(event)
   end
 end
 
+-- By script: a player who is stuck has no such way out. Only with the owner's setting on.
 local function unstick(rec, walk)
   local e = rec.entity
   if settings.global["ai-engineer-teleport-when-stuck"].value then
     local spot = e.surface.find_non_colliding_position("character", walk.target, walk.radius + 4, 0.5)
     if spot then
-      walk.teleported = {from = util.pos(e.position), to = util.pos(spot), distance = math.floor(util.distance(e.position, spot))}
+      -- (The job that asked for the walk says so in its result, whatever it was for: jobs.lua `finish`.)
+      rec.job.teleported = (rec.job.teleported or 0) + math.floor(util.distance(e.position, spot))
       e.teleport(spot)
       e.walking_state = {walking = false}
       return "arrived"
@@ -162,7 +164,7 @@ local function step_walk(rec, walk, job)
     walk.last = {x = e.position.x, y = e.position.y}
     -- Sooner with enemies about: standing against a cliff while they come is what killed it.
     local limit = STUCK_TICKS
-    if walk.stuck > 0 and #enemies.near(e.surface, e.force, e.position, 30, enemies.ROAMING_TYPES) > 0 then
+    if walk.stuck > 0 and enemies.any_near(e.surface, e.force, e.position, 30, enemies.ROAMING_TYPES) then
       limit = STUCK_TICKS / 4
     end
     if walk.stuck >= limit then

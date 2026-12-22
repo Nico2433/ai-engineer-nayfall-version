@@ -63,7 +63,7 @@ local function equip_all(rec, args)
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
   -- A vehicle's gun that could fire area ammo nothing at hand holds: said, with what it would do more.
-  local v = M.arm_vehicle and M.arm_vehicle(e)
+  local v = M.arm_vehicle and M.arm_vehicle(rec)
   result.area_ammo = v and M.area_gap(rec, v, nil) or nil
   return result
 end
@@ -102,7 +102,7 @@ function M.arm_up(rec, args)
   end
   local vehicle = wants.vehicle
   if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then
-    local v = M.arm_vehicle(rec.entity)
+    local v = M.arm_vehicle(rec)
     if v then
       for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
         if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, entity = v} break end
@@ -212,7 +212,6 @@ jobs.kinds.equip = {
     end
     local told = memory.full_said(rec, #left > 0, "Every chest I can use is full, so some gear stays on me: give me another chest (memory chest, role kit).")
     if told then report.chests_full = told end
-    if rec.defense then rec.defense.displaced = nil end
     report.returned_unused = #back > 0 and back or nil
     report.put_back = report.returned_unused
     return {equipped = true}

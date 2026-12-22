@@ -15,6 +15,9 @@ local function require_cheats(rec)
   end
   if not settings.global["ai-engineer-allow-cheats"].value then util.fail("Cheats are off in this map's settings") end
   if not ((storage.options or {})[rec.owner] or {}).cheats then util.fail("Cheats are off") end
+  -- (Whoever is asking now: a guest's turn stays theirs even once the owner has written meanwhile. A turn nobody asked for is the owner's.)
+  local _, state = util.asking(rec)
+  if state ~= "owner" then util.fail("Cheats only work on your owner's requests, and this one isn't theirs") end
 end
 
 tools.cheat_items = function(rec, args)

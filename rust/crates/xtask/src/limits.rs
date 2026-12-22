@@ -158,9 +158,9 @@ pub fn in_limited_scope(max_bytes: u64) -> Option<bool> {
     Some(mem.is_some_and(|m| m <= max_bytes) && swap == Some(0))
 }
 
-const HARNESS_MEMORY: u64 = 2 << 30;
+const HARNESS_MEMORY: u64 = 4 << 30;
 
-/// Runs the rest of this process inside a limited scope (2G, no swap, nice 19) by replacing it, unless the kernel already shows it
+/// Runs the rest of this process inside a limited scope (4G, no swap, nice 19) by replacing it, unless the kernel already shows it
 /// inside one (started through `rust/tools/xtask.sh`, which also bounds the build). The live commands call this first, so the
 /// harness itself is bounded and not only the game it starts. Returns when limits are explicitly off; an error when they can't be
 /// enforced or verified.
@@ -170,7 +170,7 @@ pub fn reexec_limited() -> R<()> {
     }
     if std::env::var_os(REEXEC).is_some() {
         return Err(format!(
-            "restarted inside `systemd-run --user --scope` but the cgroup doesn't show memory.max <= 2G with no swap ({:?}): refusing to run unbounded; set {NO_LIMITS}=1 to run without limits on purpose",
+            "restarted inside `systemd-run --user --scope` but the cgroup doesn't show memory.max <= 4G with no swap ({:?}): refusing to run unbounded; set {NO_LIMITS}=1 to run without limits on purpose",
             std::fs::read_to_string("/proc/self/cgroup")
                 .unwrap_or_default()
                 .trim()
@@ -181,7 +181,7 @@ pub fn reexec_limited() -> R<()> {
         use std::os::unix::process::CommandExt;
         let me = std::env::current_exe().map_err(|e| e.to_string())?;
         let args: Vec<String> = std::env::args().skip(1).collect();
-        let mut c = limited("2G", &me.to_string_lossy(), &args)?;
+        let mut c = limited("4G", &me.to_string_lossy(), &args)?;
         c.env(REEXEC, "1");
         let e = c.exec();
         Err(format!("couldn't restart inside a limited scope: {e}"))

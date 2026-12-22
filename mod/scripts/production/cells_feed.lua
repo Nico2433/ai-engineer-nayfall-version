@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
+local crafts_queue = require("scripts.job.crafts")
 local bus = require("scripts.production.bus")
 
 local P = {}
@@ -204,6 +205,21 @@ function P.init(M, shared)
         gather[#gather + 1] = {item, need[item]}
       end
     end
+    -- What the takes plan on may be gone on arrival (an inserter drains these machines too): a take that
+    -- finds nothing is passed over, and the insert after it makes what it lacks from what's held.
+    for _, t in ipairs(takes) do t.step.optional = true end
+    -- An input from stock that nothing holds (every one on the parts belt taken upstream) is crafted when
+    -- what's carried is enough for it: waiting for the inserter could take as long as the cells upstream
+    -- take to fill their chests. Never gathered.
+    local crafting
+    for _, item in ipairs(order) do
+      if not gatherable[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
+        local raw, crafts = h.plan_crafts(e, {{item, need[item] - available[item] + e.get_item_count(item)}})
+        if not next(raw) then
+          for _, c in ipairs(crafts) do h.craft(rec, c[1], c[2]); crafting = true end
+        end
+      end
+    end
     local inserts, brought, short_of = {}, {}, {}
     for _, sh in ipairs(short) do
       short_of[sh.machine.unit_number .. ":" .. sh.item] = true
@@ -228,6 +244,7 @@ function P.init(M, shared)
       end
     end
     if #inserts == 0 then
+      if crafting then return nil, "waiting for crafting for the " .. goal.item .. " machines" end
       -- (Only inputs from stock, and none to hand: the inserters bring them.)
       if next(gatherable) == nil then
         return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"

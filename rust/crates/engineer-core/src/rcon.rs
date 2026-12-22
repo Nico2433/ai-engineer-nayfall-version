@@ -160,19 +160,33 @@ impl Rcon {
         self.send(2, text).await
     }
 
+    /// `command` for a call the whole session hangs on: a long autosave or a heavy tick holds the answer back, so it is
+    /// waited for six times as long. A closed socket still fails at once.
+    pub async fn command_patiently(&mut self, text: &str) -> Result<String, RconError> {
+        self.send_within(2, text, self.options.timeout * 6).await
+    }
+
     pub fn close(&mut self) {
         self.stream = None;
         self.buffer.clear();
     }
 
     async fn send(&mut self, kind: i32, body: &str) -> Result<String, RconError> {
+        self.send_within(kind, body, self.options.timeout).await
+    }
+
+    async fn send_within(
+        &mut self,
+        kind: i32,
+        body: &str,
+        timeout: Duration,
+    ) -> Result<String, RconError> {
         if self.stream.is_none() {
             return Err(RconError("RCON is not connected".into()));
         }
         let id = self.next_id;
         self.next_id += 1;
         let packet = encode(id, kind, body);
-        let timeout = self.options.timeout;
         let result = tokio::time::timeout(timeout, async {
             self.stream
                 .as_mut()

@@ -16,8 +16,17 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | File | What it does |
 |---|---|
 | `lib.rs` | The modules |
-| `runner.rs` | Polls the game, decides when to start a turn and builds its input |
-| `agent.rs` | The conversation: requests, tool rounds, history, the text a small model needs to hear again |
+| `runner.rs` | Polls the game and decides when to start a turn; switches models |
+| `runner/turn.rs` | A turn: its input, what its hooks do, how it ends |
+| `runner/state.rs` | What is kept across restarts: queued, awaited and in-flight work |
+| `runner/models.rs` | The models as the app and the game know them: the switcher and what is published |
+| `agent.rs` | The conversation's state and settings: what an agent is |
+| `agent/run.rs` | One turn over an API: its tool rounds |
+| `agent/cli_turn.rs` | One turn through a coding CLI, and the running of any tool call |
+| `agent/request.rs` | What goes to the model; a local model's window and warm-up |
+| `agent/history.rs` | The conversation on disk and across models: load, save, hand-off, switch, repair |
+| `agent/words.rs` | The nudges and guards read from what was said |
+| `agent/blocks.rs` | Message and content block helpers |
 | `agent/turns.rs` | How a turn begins (its stamp, the older save found at a poll) and the conversation the model is shown |
 | `compaction.rs` | Batches older messages for a summary and shortens superseded observations mid-turn |
 | `room.rs` | How much context a local model has left for the conversation, and the warning when it is too little |
@@ -25,7 +34,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `handoff.rs` | The factual summary of a conversation, without asking a model |
 | `prompt.rs` | The system prompt, from `prompts/` and what the mod says of the planet |
 | `tips.rs` | The planet's Tips and Tricks, fitted into it |
-| `tools.rs` | The mod's tool catalog, call checks and `Catalog::is_job` (`job` or a matching `job_actions` entry) |
+| `tools.rs` | The mod's tool catalog, call checks and `Catalog::is_job` (may start a job: `job` or a matching `job_actions` entry) and `started_job` (the result says one did) |
 | `game.rs` | The `/aie` protocol: `PROTOCOL`, `RconGame` (the app's calls), `ScopedGame` (an engineer's) |
 | `rcon.rs` | The RCON client |
 | `api.rs` | What a model backend has to do |
@@ -108,7 +117,7 @@ Its design rules are in [docs/design.md](../docs/design.md).
 ## xtask
 
 - `commands.rs` lists the suites (`tools/xtask.sh list`); `suites/` runs them, including `cold`, `travel` and `travel-flight`. `suites/mod_catalog.json` is the tool snapshot.
-- `check.rs` runs without Factorio. `docs.rs` checks codemap rows, local links and mentions of docs.
+- `check.rs` runs without Factorio. `docs.rs` checks codemap rows, local links and mentions of docs. `lua_fields.rs` is its rule for a read of a module field that nothing defines, in the mod and in the suites' Lua.
 - `server.rs` starts a throwaway headless server. `game.rs` speaks the protocol. `harness.rs`, `cleanup.rs` and `limits.rs` manage runs, processes, the lock and memory caps. `timing.rs` handles timing on a busy PC.
 - `planets.rs` sets up planet starts. `diag.rs` looks into a copy of a save. `fixtures/` holds saves and recordings of older versions.
 - `smoke.rs` runs the real app against a test server. `smoke_settings.rs` sets up live settings changes and an older save.

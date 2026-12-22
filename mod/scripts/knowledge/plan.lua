@@ -3,6 +3,7 @@
 -- the game itself rather than a hand-written plan.
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local core_proto = require("scripts.core.proto")
 local M = {}
 
 -- The default goals, in order: the next science pack the force can't make yet, then the rocket silo.
@@ -48,25 +49,24 @@ local function uses(recipe, item)
   return false
 end
 
--- item or fluid name -> recipe prototypes that make it (without using it, so no catalyst loops).
--- (Prototypes only, so made once per load and shared: every context used to rebuild it, 2.5 ms a call. Read-only.)
-local INDEX
-local function product_index()
-  if INDEX then return INDEX end
-  local index = {}
-  for name, recipe in pairs(prototypes.recipe) do
-    if usable(recipe) then
-      for _, p in ipairs(recipe.products) do
-        if not uses(recipe, p.name) then
-          index[p.name] = index[p.name] or {}
-          table.insert(index[p.name], recipe)
-        end
-      end
+-- item or fluid name -> the usable recipe prototypes that make it (without using it, so no catalyst loops),
+-- in the prototypes' own order; nil for none. Filled a name at a time as asked, from core/proto.lua's recipe
+-- index (which has no hidden ones): a memo of prototypes only, shared by every context. Read-only, and only
+-- by name: it can't be walked.
+local found = {} -- name -> list, or false
+local INDEX = setmetatable({}, {__index = function(_, item)
+  local list = found[item]
+  if list == nil then
+    list = {}
+    for _, name in ipairs(core_proto.recipes_making_raw(item)) do
+      local recipe = prototypes.recipe[name]
+      if usable(recipe) and not uses(recipe, item) then list[#list + 1] = recipe end
     end
+    list = list[1] and list or false
+    found[item] = list
   end
-  INDEX = index
-  return index
-end
+  return list or nil
+end})
 
 -- The recipe to plan with: one the force has, then the one named after the item, then the main product.
 local function recipe_for(ctx, item)
@@ -148,7 +148,7 @@ end
 -- Also `in_list` / `out_list`: {name, index (the recipe's explicit fluidbox_index, or nil)} in the recipe's own
 -- order, which is the order the game gives its fluids to the machine's boxes.
 -- Works on prototypes and on goals' fixture recipes alike (both list `type` per ingredient and product).
-local function recipe_fluids(recipe)
+local function read_fluids(recipe)
   local ins, outs, seen = {}, {}, {}
   local in_list, out_list = {}, {}
   for _, i in ipairs(recipe.ingredients or {}) do
@@ -169,6 +169,20 @@ local function recipe_fluids(recipe)
   table.sort(ins)
   table.sort(outs)
   return {inputs = ins, outputs = outs, in_list = in_list, out_list = out_list}
+end
+
+-- (A prototype's are kept for the load, false for none: a plan asks each time it looks a machine up, and callers only read them.
+-- A force's or a fixture's recipe is read afresh.)
+local fluids_of = {}
+local function recipe_fluids(recipe)
+  if recipe.object_name ~= "LuaRecipePrototype" then return read_fluids(recipe) end
+  local name = recipe.name
+  local cached = fluids_of[name]
+  if cached == nil then
+    cached = read_fluids(recipe) or false
+    fluids_of[name] = cached
+  end
+  return cached or nil
 end
 
 -- Which fluid box (its `index`, else its place in the list) takes each fluid of `fl` (recipe_fluids): {inputs =
@@ -633,7 +647,7 @@ M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes, M.live_order = recipe
 -- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, and machines whose
 -- surface conditions it doesn't meet, for every caller (goals, cells, the plan tool, tools' messages) alike.
 function M.context(force, surface)
-  local ctx = {force = force, index = product_index(), machines = {}, surface = surface}
+  local ctx = {force = force, index = INDEX, machines = {}, surface = surface}
   if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface) end
   return ctx
 end

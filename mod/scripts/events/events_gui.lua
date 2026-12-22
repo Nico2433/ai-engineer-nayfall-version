@@ -1,9 +1,7 @@
 -- Window clicks, hover, selection, joining and leaving players (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
 local util = require("scripts.core.util")
-local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local bridge = require("scripts.net.bridge")
-local autopilot = require("scripts.auto.autopilot")
 local director = require("scripts.ui.director")
 local tasks = require("scripts.job.tasks")
 local tools = require("scripts.tool.tools")
@@ -174,6 +172,4 @@ script.on_event(defines.events.on_player_removed, function(event)
   gui.player_removed(event.player_index)
   marks.player_removed(event.player_index)
   bridge.player_removed(event.player_index)
-  -- (Keep-busy's cached milestone off Nauvis, kept per engineer.)
-  for _, id in ipairs(engineer.owned(event.player_index)) do autopilot.milestones.forget(id) end
 end)

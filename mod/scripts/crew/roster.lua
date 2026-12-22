@@ -105,7 +105,6 @@ end
 
 -- The windows (every viewer's) drawn again after the roster changed: the pickers list what each may use now.
 local function changed()
-  util.roster_changed()
   gui.rebuild_all()
 end
 
@@ -167,7 +166,7 @@ local function transfer(dest, stack)
   return true
 end
 
--- Puts `stack` on the ground where the engineer stood, verified: true only when items for all of it exist (those made by a failed
+-- Puts `stack` on the ground where the engineer stood (by script: the body goes in this same tick), verified: true only when items for all of it exist (those made by a failed
 -- try are taken away again, so nothing is duplicated). Replaceable by tests.
 function M.spill(e, stack)
   local count = stack.count
@@ -186,7 +185,7 @@ local function hand_back(rec, forced)
   local carried, spilled, stuck = 0, 0, 0
   -- Queued crafts: cancelling them gives the ingredients back to its inventory (native); one that can't be cancelled is stuck.
   crafts.cancel(rec, "all")
-  if e.crafting_queue_size > 0 then return nil, e.crafting_queue_size end
+  if crafts.busy(rec) then return nil, crafts.size(rec) end
   local dest = forced or M.destination(rec)
   for _, kind in ipairs({defines.inventory.character_main, defines.inventory.character_guns, defines.inventory.character_ammo,
       defines.inventory.character_armor, defines.inventory.character_trash}) do
@@ -226,6 +225,7 @@ function M.remove_engineer(id, forced)
   local e = rec.entity
   local carried, spilled = 0, 0
   ship.release(rec) -- (a schedule stop it asked for on a ship goes with it)
+  if jobs.restore_aim then jobs.restore_aim(rec) end -- (a spidertron's targeting it switched: as its owner had it)
   if e and e.valid then
     jobs.cancel(rec)
     local summary, stuck = hand_back(rec, forced)
@@ -452,7 +452,8 @@ function M.gui_action(player, action, arg, id)
   return ""
 end
 
--- A chest of the body's force beside it, for what a removed player's engineer carries (replaceable by tests). Nil when none fits.
+-- A chest of the body's force beside it, for what a removed player's engineer carries (made by script: whoever could build one is gone;
+-- replaceable by tests). Nil when none fits.
 function M.rescue_chest(e)
   local pos = e.surface.find_non_colliding_position("steel-chest", e.position, 12, 0.5)
   return pos and e.surface.create_entity{name = "steel-chest", position = pos, force = e.force} or nil

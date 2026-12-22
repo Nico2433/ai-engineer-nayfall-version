@@ -109,7 +109,7 @@ local kind_recover = {
       if a.level == "deadly" then util.fail("Turned back on the way to the corpse: " .. danger.describe(a)) end
     end
     -- The mod's own trip turns back when hostile units come near (a fight started or a herd walked in): the owner or the model decides then.
-    if job.quiet and game.tick % 30 == 0 and #enemies.near(e.surface, e.force, e.position, TURN_BACK, enemies.ROAMING_TYPES) > 0 then
+    if job.quiet and game.tick % 30 == 0 and enemies.any_near(e.surface, e.force, e.position, TURN_BACK, enemies.ROAMING_TYPES) then
       util.fail("Turned back on the way to the corpse: hostile units came near")
     end
     -- (Within reach is enough: grabbed and away, not walked up to and stood beside while the enemies come.)

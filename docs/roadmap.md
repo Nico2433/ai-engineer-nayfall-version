@@ -69,7 +69,7 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 1. (open) **Tools by request for local models.** Compare the [options](plans/tool-groups.md) at 32K and 65K. Ship only if wrong calls fall.
 2. (open) **Reply room.** At 32K with thinking on, compare a 4,096-token reply reserve with today's 8,192.
 3. (open) **Vehicle setup for `clear`.** Take a tank or spidertron from a chest, place it, fit the grid, load and fuel it.
-4. (open) **Split large app files.** More of `agent.rs`, plus `runner.rs`, `config.rs`, `setup.rs` and `supervisor.rs`.
+4. (open) **Split large app files.** `config.rs`, `setup.rs` and `supervisor.rs`.
 5. (open, owner 2026-12-20, decided) **Commands.** Game chat: `/ai help`, `/ai world`... (a command word right after `/ai`). The app's chat window: `/help`, `/world`... `/ai <message>` talks to the selected engineer; `/ai @name <message>` to a given one, with Tab completion of the name if the game allows it (it completes player names and command names; check for command arguments), else a unique start of the name (`/ai @Eln`). A command typed in the game shows in the game chat like a message. A message that starts with a command word ("list what you carry") must still reach the engineer: a command is only its exact form (word count and arguments), as `roster.command` does today.
 6. (open, owner 2026-12-20) **Engineer color.** Extend `/ai color` to `/ai @name color <color>` and `/color` in the app's chat when those command forms exist.
 

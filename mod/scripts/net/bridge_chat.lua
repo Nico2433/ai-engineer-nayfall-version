@@ -107,9 +107,10 @@ end
 -- Stop means stop: the job and what waits for it, the queue (also between two tasks), the goals and the autopilot. Anyone who may use the engineer
 -- may stop it (owner's decision, 2026-12-19: a friend can halt it when it does harm); the owner is told when it wasn't them.
 local function stop_all(id, player)
-  local rec = engineer.get(id)
-  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec); crafts.stop(rec); rec.keep_held = true end -- (the hand-crafting queue too, like the stop tool)
+  local rec = storage.engineers[id] -- (also one waiting to respawn: nothing of this may start when it is back)
+  if rec then jobs.cancel(rec); rec.remind, rec.held_order = nil, nil; jobs.drop_starter(rec, true); goals.pause_all(rec); crafts.stop(rec); rec.keep_held = true end -- (the hand-crafting queue too, like the stop tool)
   tasks.act(id, "pause")
+  if rec and not (rec.entity and rec.entity.valid) then tasks.stopped_while_dead(id) end
   if M.keep_busy(id) then M.switch_busy(id, false) end
   gui.said(id, player, "stop")
   util.emit(id, "stop", {})
@@ -252,7 +253,6 @@ function M.rename(player, name)
   if name == "" then return {"ai-engineer-chat.rename-empty"} end
   if #name > MAX_NAME then return {"ai-engineer-chat.rename-long", tostring(MAX_NAME)} end
   rec.name = name
-  util.roster_changed()
   engineer.decorate(rec)
   gui.log(rec.id, name, {"ai-engineer-chat.rename-done", name})
   gui.rebuild_all() -- (every picker lists its name)

@@ -1,7 +1,6 @@
 -- Looking after itself: light armor, fish, healing (jobs.tick calls care every 15 ticks).
 local locate = require("scripts.core.where")
 local threat = require("scripts.combat.threat")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
@@ -14,6 +13,7 @@ function M.init(facade) F = facade end
 -- it passes within reach of them; and a fish eaten when its health is low.
 local FISH_KEEP = 2
 local FISH_COOLDOWN = 30 -- ticks between fish, as for a player
+local ARMOR_AGAIN = 300
 function M.care(rec)
   kit.give_kit(rec) -- (only while it's still waiting for its land to be generated)
   local e = rec.entity
@@ -29,11 +29,14 @@ function M.care(rec)
         local v = defense.armor_value(a, {})
         if v > best and e.get_item_count(a) > 0 then pick, best, held = a, v, true end
       end
-      if not held then
+      -- (With none held and none craftable, what can be crafted is asked again only after ARMOR_AGAIN ticks: valuing and
+      -- asking every armor four times a second for the whole early game is waste.)
+      if not held and game.tick >= (rec.armor_again or 0) then
         for _, a in ipairs(defense.items_of_type("armor")) do
           local v = defense.armor_value(a, {})
-          if v > best and defense.can_craft(e, a) then pick, best = a, v end
+          if v > best and crafts.available(rec, a, "care") > 0 then pick, best = a, v end
         end
+        if not pick then rec.armor_again = game.tick + ARMOR_AGAIN end
       end
     end
     if pick and held then
@@ -42,12 +45,10 @@ function M.care(rec)
         local player = locate.owner_player(rec)
         if player and player.connected then gui.note(rec.id, "Put on " .. pick .. ".") end
       end
-    elseif pick and not rec.job and not rec.crafting and e.crafting_queue_size == 0 and not (rec.defense and rec.defense.low) then
+    elseif pick and not rec.job and not crafts.pending(rec, pick) and not (rec.defense and rec.defense.low) then
       -- (Not while its turrets are short of ammo: defense.lua's upkeep needs the same plates for magazines, ammo first.)
-      -- Queued quietly (not rec.crafting): its end doesn't wake the AI.
-      triggers.update(rec)
-      crafts.start(rec, pick, 1, "care") -- (survival: allowed while automatic crafting is stopped)
-      triggers.update(rec)
+      -- Queued quietly: its end doesn't wake the AI.
+      crafts.order(rec, {recipe = pick, count = 1, by = "care", quiet = true}) -- (survival: allowed while automatic crafting is stopped)
     end
   end
   -- Healing: whatever the game says heals (threat.heal: a use-on-self capsule's negative damage), worn when health is low (half; sooner

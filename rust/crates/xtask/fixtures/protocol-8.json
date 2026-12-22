@@ -73,7 +73,6 @@
     ],
     "name": "Test engineer",
     "ok": true,
-    "owner_online": false,
     "paired": true,
     "pairing": "<n>",
     "seq": "<n>",
@@ -106,7 +105,6 @@
     ],
     "name": "Second engineer",
     "ok": true,
-    "owner_online": false,
     "paired": true,
     "pairing": "<n>",
     "seq": "<n>",
@@ -134,7 +132,6 @@
     "ok": true,
     "owner_index": 0,
     "pairing": "<n>",
-    "revision": 0,
     "session": "<s>",
     "tick": "<n>"
   },

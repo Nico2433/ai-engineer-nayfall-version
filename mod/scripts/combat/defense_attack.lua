@@ -72,6 +72,24 @@ function M.mark_damaged(entity)
   d.repairs[unit] = entity
   d.repairs_n = (d.repairs_n or 0) + 1
 end
+-- How many enemy units are around an attacked place, counted again at most every COUNT_EVERY ticks per COUNT_CELL-tile square (every
+-- hit of a base attack comes here), one count for all engineers.
+local COUNT_EVERY, COUNT_CELL, COUNT_KEPT = 30, 32, 32
+local function attackers_at(entity)
+  local p = entity.position
+  local key = entity.surface.index .. ":" .. entity.force.index .. ":" .. math.floor(p.x / COUNT_CELL) .. ":" .. math.floor(p.y / COUNT_CELL)
+  local seen = storage.attack_counts or {n = 0, at = {}}
+  storage.attack_counts = seen
+  local c = seen.at[key]
+  if c and game.tick - c.tick < COUNT_EVERY then return c.count end
+  if not c then
+    if seen.n >= COUNT_KEPT then seen.n, seen.at = 0, {} end
+    seen.n = seen.n + 1
+  end
+  c = {tick = game.tick, count = #entity.surface.find_enemy_units(p, 40, entity.force)}
+  seen.at[key] = c
+  return c.count
+end
 -- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
 function M.note_attack(entity)
   if not (entity and entity.valid and entity.force) then return end
@@ -84,7 +102,7 @@ function M.note_attack(entity)
       rec.defense = d
       if d.kit_on == nil then d.kit_on = true end
       d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name,
-        attackers = #entity.surface.find_enemy_units(entity.position, 40, entity.force)}
+        attackers = attackers_at(entity)}
       -- The worst attack, remembered by its count and kinds (what a fortification is sized by, half an hour on: defense_expect).
       local worst = d.worst
       if d.last.attackers > 0 and (not worst or d.last.attackers > worst.attackers or game.tick - worst.tick > defense_expect.RECALL_TICKS) then

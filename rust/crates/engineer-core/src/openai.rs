@@ -272,6 +272,8 @@ pub struct OpenAiApi {
     pub url: String,
     pub api_key: Option<String>,
     pub effort: Option<String>,
+    /// How long the server may go without sending anything (not a limit on the whole reply).
+    pub timeout: std::time::Duration,
     local: bool,
 }
 
@@ -281,6 +283,7 @@ impl OpenAiApi {
             url: url.trim_end_matches('/').to_string(),
             api_key: api_key.filter(|k| !k.is_empty()).map(String::from),
             effort: effort.map(String::from),
+            timeout: crate::http::IDLE_LIMIT,
             local: false,
         }
     }
@@ -316,15 +319,12 @@ impl OpenAiApi {
             }
         }
         // Our client follows no redirect: the key goes to this address and nowhere else.
-        let mut req = crate::http::client()
+        let mut req = crate::http::client_idle(self.timeout)
             .post(format!("{}/chat/completions", self.url))
             .header("content-type", "application/json")
             .body(wire::stringify(&chat));
         if let Some(k) = &self.api_key {
             req = req.header("authorization", format!("Bearer {k}"));
-        }
-        if self.local {
-            req = req.timeout(std::time::Duration::from_secs(600));
         }
         // Unreachable server: the agent doesn't retry and the owner is told.
         let response = req

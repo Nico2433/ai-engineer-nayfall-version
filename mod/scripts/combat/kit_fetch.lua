@@ -10,6 +10,8 @@ local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
+local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
 local heal_names = kit_roles.heal_names
 local robot_items = kit_roles.robot_items
 local robot_limit = kit_roles.robot_limit
@@ -78,7 +80,7 @@ function M.fetch_plan(rec, more)
   local seen = threat.enemies(e.surface, e.force, at, 150)
   M.note_priority(e, seen)
   -- (A nest there: turrets and their ammo come along, what the clear that will follow needs.)
-  if not more and #enemies.near(e.surface, e.force, at, 60, enemies.BASE_TYPES) > 0 then
+  if not more and enemies.any_near(e.surface, e.force, at, 60, enemies.BASE_TYPES) then
     more = {turrets = 12, turret_ammo = 10, sizer = defense.job_sizer and defense.job_sizer(rec, at) or nil}
   end
   local sizer = more and more.sizer
@@ -122,10 +124,7 @@ function M.fetch_plan(rec, more)
   local function can_burn(categories)
     for name, n in pairs(total) do
       local it = prototypes.item[name]
-      local ok, cats = pcall(function() return it.fuel_categories end)
-      local burns = false
-      for k, v in pairs(ok and cats or {}) do burns = burns or categories[type(k) == "string" and k or v] == true end
-      if n > 0 and burns and (it.fuel_value or 0) > 0 then return name end
+      if n > 0 and proto.burns(it, categories) and (it.fuel_value or 0) > 0 then return name end
     end
     return H.fuel_for(main, categories)
   end
@@ -168,7 +167,7 @@ function M.fetch_plan(rec, more)
   -- The vehicle the loadout includes (vehicle.lua's search: the nearest free one of the force with an equipment grid): its grid is planned by
   -- the same planner as the armor's, round what is fitted (never taken out), from what is left of the pack and the chests after the armor's
   -- plan; its guns get the ammo they fire. `out.vehicle` says where it stands, so arm walks there.
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec)
   local vehicle_info
   if vehicle then
     local g = vehicle.grid
@@ -191,9 +190,7 @@ function M.fetch_plan(rec, more)
       local okb, burner = pcall(function() return vehicle.prototype.burner_prototype end)
       local cats = okb and burner and burner.fuel_categories
       if cats then
-        local set = {}
-        for k, c in pairs(cats) do set[type(k) == "string" and k or c] = true end
-        local f = can_burn(set)
+        local f = can_burn(cats)
         if f and e.get_item_count(f) < 20 then need(f, 20 - e.get_item_count(f)) end
       end
     end
@@ -245,8 +242,8 @@ function M.fetch_plan(rec, more)
   if turret and has(turret) then
     local tproto = prototypes.item[turret].place_result
     -- (Ammo for the turret by what it does against the enemies the job expects, else by its damage.)
-    turret_ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(tproto.attack_parameters),
-      force = e.force, ap = tproto.attack_parameters, turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
+    turret_ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(gunproto.attack(tproto)),
+      force = e.force, ap = gunproto.attack(tproto), turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
     size = sizer and turret_ammo and sizer.turrets(prototypes.item[turret].place_result, turret_ammo) or nil
     if size then
       t.turrets, t.turret_ammo = size.turrets, size.each

@@ -34,8 +34,11 @@
 --   room       the widest blast (radius + margin) that fits where the turret stands (`blast_room`); with `turret` named and no room given,
 --              what its own body leaves (a turret never fires ammo whose blast reaches the dead zone's edge)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
+local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
 local M = {}
 
 -- How far past a blast's edge own things must be before it is let off.
@@ -55,7 +58,7 @@ function M.categories(ap)
   return set
 end
 function M.proto_categories(proto)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   return M.categories(ok and ap or nil)
 end
 function M.turret_categories(entity) return M.proto_categories(entity.prototype) end
@@ -109,11 +112,9 @@ local vehicle_list
 function M.vehicle_items()
   if not vehicle_list then
     vehicle_list = {}
-    for name, item in pairs(prototypes.item) do
-      local placed = item.place_result
-      if placed and not item.hidden and (placed.type == "car" or placed.type == "spider-vehicle") then vehicle_list[#vehicle_list + 1] = {item = name, type = placed.type} end
+    for i, name in ipairs(proto.item_names(function(_, placed) return placed and (placed.type == "car" or placed.type == "spider-vehicle") end)) do
+      vehicle_list[i] = {item = name, type = prototypes.item[name].place_result.type}
     end
-    table.sort(vehicle_list, function(a, b) return a.item < b.item end)
   end
   return vehicle_list
 end
@@ -123,7 +124,7 @@ end
 local gun_ranks = {}
 function M.gun_rank(name)
   if gun_ranks[name] then return gun_ranks[name] end
-  local ap = prototypes.item[name].attack_parameters
+  local ap = gunproto.attack(prototypes.item[name])
   local cats, best = M.categories(ap), 0
   for _, a in ipairs(M.ammo_list()) do
     if cats[a.category] then best = math.max(best, threat.per_shot(threat.ammo(a.name), {}, ap.damage_modifier or 1)) end
@@ -140,7 +141,7 @@ function M.launcher(guns, ammo_name)
   local pick, pick_range
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      local ap = guns[i].prototype.attack_parameters
+      local ap = gunproto.attack(guns[i].prototype)
       if M.categories(ap)[cat] then
         local r = (ap.range or 0) * (threat.ammo(ammo_name).range_mod or 1)
         if not pick_range or r > pick_range then pick, pick_range = i, r end
@@ -168,7 +169,7 @@ end
 
 local body_radius = util.body_radius
 local function attack_of(proto)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   return ok and ap or nil
 end
 -- The nearest distance a turret fires at a target: its minimum range, or - the enemies coming to contact - the edge of its own body.
@@ -226,7 +227,7 @@ function M.slot_unloaded(e)
   local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()
   for i = 1, #guns do
     if guns[i].valid_for_read and not ammo[i].valid_for_read then
-      local cats = M.categories(guns[i].prototype.attack_parameters)
+      local cats = M.categories(gunproto.attack(guns[i].prototype))
       for _, st in ipairs(main.get_contents()) do
         local item = prototypes.item[st.name]
         local ok, cat = pcall(function() return item.type == "ammo" and item.ammo_category and item.ammo_category.name end)
@@ -346,11 +347,12 @@ local function with(ctx, fields)
 end
 
 -- The best ammo of `ctx.cats` that `e` can hand-craft right now (an enabled recipe and the materials in hand).
-function M.craftable(e, ctx)
+-- `count(name)`: how many could be made (default: from what is held).
+function M.craftable(e, ctx, count)
   local force = e.force
   local function craftable(n)
-    local r = force.recipes[n]
-    return (r and r.enabled) and e.get_craftable_count(n) or 0
+    if count then return count(n) end
+    return handcraft.count(e, n)
   end
   return (M.pick(with(ctx, {count = craftable, holder = false, least = 1})))
 end
@@ -427,16 +429,23 @@ local placing = {}
 local function placing_items(entity_type)
   if not placing[entity_type] then
     local out = {}
-    for name, item in pairs(prototypes.item) do
-      local placed = item.place_result
-      if placed and not item.hidden and (placed.type == entity_type or (entity_type == "ammo-turret" and placed.type == "electric-turret")) then
-        out[#out + 1] = {name = name, proto = placed, power = M.needs_power(placed)}
-      end
+    for i, name in ipairs(proto.item_names(function(_, placed)
+      return placed and (placed.type == entity_type or (entity_type == "ammo-turret" and placed.type == "electric-turret"))
+    end)) do
+      local placed = prototypes.item[name].place_result
+      out[i] = {name = name, proto = placed, power = M.needs_power(placed)}
     end
-    table.sort(out, function(a, b) return a.name < b.name end)
     placing[entity_type] = out
   end
   return placing[entity_type]
+end
+-- Whether item_for, asked without a place, would name anything: one held or researched. Only a yes or no, so nothing is valued.
+function M.available(force, entity_type, held_of)
+  for _, it in ipairs(placing_items(entity_type)) do
+    local recipe = not it.power and force.recipes[it.name]
+    if not it.power and (held_of(it.name) > 0 or (recipe and recipe.enabled)) then return true end
+  end
+  return false
 end
 -- The electric turret items (lasers, tesla), sorted.
 function M.electric_turret_items()
@@ -452,7 +461,7 @@ end
 -- it can't face the threat. Its ammo is the best of what is held or can be made now (only without any, what is researched).
 -- `expect`: {enemies, bearing, reach_first}.
 local function turret_value(force, e, proto, held_of, expect)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap) then return nil end
   local enemies = expect.enemies or {}
   local best_v, best_ammo = 0, nil
@@ -464,8 +473,7 @@ local function turret_value(force, e, proto, held_of, expect)
       -- (Not ammo that blows up over a radius round the turret's own ground: the turrets stand where the enemies come.)
       filter = function(n) return threat.blast(n) <= 8 end}
     local function ready(n)
-      local r = force.recipes[n]
-      return (held_of(n) > 0 or (e and r and r.enabled and e.get_craftable_count(n) > 0)) and 1 or 0
+      return (held_of(n) > 0 or (e and handcraft.count(e, n) > 0)) and 1 or 0
     end
     local function researched(n)
       local r = force.recipes[n]
@@ -514,7 +522,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
           local v = turret_value(force, e, proto, held_of, expect)
           if v then
             -- (Held beats makeable now beats only researched, whatever the values: a turret that can't be had is no choice.)
-            local tier = held and 3 or ((e and recipe and recipe.enabled and e.get_craftable_count(n) > 0) and 2 or 1)
+            local tier = held and 3 or ((e and handcraft.count(e, n) > 0) and 2 or 1)
             score = tier * 1e15 + v.value
             c.tier, c.v = tier, v
             why[#why + 1] = {item = n, score = score, text = n .. ": " .. string.format("%.0f", v.dps) .. " damage a second against what is expected" ..
@@ -524,7 +532,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
           end
         else
           if held then score = score + 1e7 end
-          if e and recipe and recipe.enabled and e.get_craftable_count(n) > 0 then score = score + 1e6 end
+          if e and handcraft.count(e, n) > 0 then score = score + 1e6 end
         end
         c.score = score
         out[#out + 1] = c

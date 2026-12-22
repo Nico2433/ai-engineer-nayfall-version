@@ -1,5 +1,6 @@
 -- Job part, place spots: clearing nature, drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
 local shared = require("scripts.job.jobs_shared")
+local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
@@ -37,7 +38,8 @@ local function next_in_the_way(e, job, rec)
         and rec and goals.in_farm_area(rec, thing.position) then
       -- (left standing)
     elseif thing.valid and thing.type == "item-entity" then
-      -- (What fits, with its state; the rest stays on the ground.)
+      -- (What fits, with its state; the rest stays on the ground. By script, as the game itself hands a builder what lies where it
+      -- builds; `picking_state` would take everything within its reach, off belts too.)
       util.move_stack(thing.stack, e.get_main_inventory())
       if thing.valid and not thing.stack.valid_for_read then thing.destroy() end
     elseif thing.valid and thing.minable and not (job.unclearable and job.unclearable[thing.unit_number or 0]) then
@@ -351,7 +353,7 @@ local function chest_item(e)
     end
   end
   if best then return best end
-  return e.get_craftable_count("wooden-chest") > 0 and "wooden-chest" or nil
+  return handcraft.count(e, "wooden-chest") > 0 and "wooden-chest" or nil
 end
 
 P.CONTAINERS = CONTAINERS
