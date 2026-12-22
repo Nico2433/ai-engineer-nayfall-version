@@ -1,5 +1,6 @@
 -- Job part, job kind ghosts (building blueprint ghosts), preflight and results.
 local shared = require("scripts.job.jobs_shared")
+local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
@@ -323,7 +324,7 @@ local kind_ghosts = {
     local ghost, per = g.ghost, g.per
     local stack = {name = g.item, quality = g.quality}
     if e.get_item_count(stack) < per then
-      if e.crafting_queue_size > 0 then return nil end -- (crafting it, or something it needs)
+      if crafts.busy(rec) then return nil end -- (crafting it, or something it needs)
       if g.quality ~= "normal" then
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil
@@ -421,7 +422,7 @@ local kind_ghosts = {
       end
       -- Crafts queued (looked at next tick), or waiting on something (smelting, drills): looked at again later.
       job.tries[key] = job.tries[key] - 1
-      if e.crafting_queue_size > 0 or e.get_item_count(stack) >= per then return nil end
+      if crafts.busy(rec) or e.get_item_count(stack) >= per then return nil end
       job.retry_at = game.tick + GHOST_RETRY
       job.waiting_since = job.waiting_since or game.tick
       if game.tick - job.waiting_since > GHOST_WAIT then

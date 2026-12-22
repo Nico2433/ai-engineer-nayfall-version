@@ -1,5 +1,6 @@
 -- Advice text: how to get a missing item, plant and import notes, research and lab notes, science-pack goal notes (no handlers).
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
@@ -66,7 +67,7 @@ local function how_to_get(rec, item, ctx)
     local soon, plant = sources.grown_in(e.surface, names, home)
     if soon then return plant .. " near home gives it, ready in " .. math.ceil(soon / 60) .. " s: wait for it (remind_me)" end
   end
-  local handcraft = e.prototype.crafting_categories or {}
+  local categories = e.prototype.crafting_categories or {}
   local machine, short, locked, locked_rank
   for _, rname in ipairs(core_proto.recipes_making(item)) do
     local recipe = e.force.recipes[rname]
@@ -83,8 +84,8 @@ local function how_to_get(rec, item, ctx)
         if not lacking then
           -- (Of those, one crafted by hand or in a machine the force can already build, then by name.)
           ctx.plan = ctx.plan or plan.context(e.force, e.surface)
-          local m = util.crafted_by(recipe, handcraft) == nil and plan.recipe_machine(ctx.plan, recipe) or nil
-          local rank = ((util.crafted_by(recipe, handcraft) or (m and m.built)) and "0" or "1") .. recipe.name
+          local m = not handcraft.by_hand(recipe, categories) and plan.recipe_machine(ctx.plan, recipe) or nil
+          local rank = ((handcraft.by_hand(recipe, categories) or (m and m.built)) and "0" or "1") .. recipe.name
           local tech = (not locked_rank or rank < locked_rank) and unlocked_by(e.force, recipe.name)
           if tech then
             locked, locked_rank = "research " .. tech .. " for the recipe " .. recipe.name .. " (from " .. from .. ")", rank
@@ -93,7 +94,7 @@ local function how_to_get(rec, item, ctx)
       elseif lacking then
         short = short or (recipe.name .. " needs " .. lacking .. ", which can't be had here yet")
       else
-        if util.crafted_by(recipe, handcraft) then return "craft it from " .. from end
+        if handcraft.by_hand(recipe, categories) then return "craft it from " .. from end
         local smelted = util.crafted_by(recipe, {smelting = true})
         machine = machine or ((smelted and "smelt " or ("make it in a " .. machine_category(ctx, e.force, recipe, e.surface) .. " machine from ")) .. from ..
           (smelted and " in a furnace" or ""))

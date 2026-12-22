@@ -1,0 +1,99 @@
+-- The pure rules of hand-crafting (no storage, no queue: job/crafts.lua has those): whether the engineer can make a recipe by
+-- hand, how many it can make now, what a craft makes, and the walk down a recipe tree.
+local proto = require("scripts.core.proto")
+
+local M = {}
+
+local DEPTH = 32 -- (a guard: deeper is taken as raw)
+
+-- Whether a character with `categories` can craft `recipe` at all (enabled or not): one of its categories, no fluid ingredient.
+function M.by_hand(recipe, categories)
+  if not proto.crafted_by(recipe, categories) then return false end
+  for _, i in ipairs(recipe.ingredients) do
+    if i.type == "fluid" then return false end
+  end
+  return true
+end
+
+-- Whether `e` can hand-craft `recipe` (a name or a LuaRecipe) once it has the ingredients.
+function M.can(e, recipe)
+  if type(recipe) == "string" then recipe = e.force.recipes[recipe] end
+  return recipe ~= nil and recipe.enabled and M.by_hand(recipe, e.prototype.crafting_categories)
+end
+
+-- How many crafts of `recipe` (a name or a LuaRecipe) can be made now from what `e` holds.
+function M.count(e, recipe)
+  if not M.can(e, recipe) then return 0 end
+  return e.get_craftable_count(type(recipe) == "string" and recipe or recipe.name)
+end
+
+-- How many of `item` one craft of `recipe` (a prototype or LuaRecipe) makes, on average.
+function M.makes(recipe, item)
+  local n = 0
+  for _, p in ipairs(recipe.products) do
+    if p.name == item then n = n + (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1) end
+  end
+  return n
+end
+
+-- The recipe the engineer hand-crafts `item` with: its own-named one when it can, else the first by name making it (not one that
+-- only unpacks or recycles something).
+function M.recipe_for(e, item)
+  local function ok(r) return r and not r.hidden and M.can(e, r) end
+  local own = e.force.recipes[item]
+  if ok(own) then return own end
+  for _, name in ipairs(proto.recipes_making(item)) do
+    local r = e.force.recipes[name]
+    if ok(r) and r.prototype.allow_decomposition and M.makes(r, item) > 0 then return r end
+  end
+end
+
+-- (For planning what to gather: get_craftable_count says how many can be made, not what is missing.)
+-- What `list` ({{item, n}, ...}) takes, walked down the own-named hand recipes: held first (surplus of a craft counts too), then
+-- `opts.stock`, then crafted, else raw. Returns {raw = {[item] = n}, crafts = {{recipe, times, depth}, ...} (ingredients before
+-- what they go into), mid = {{item, n}, ...} (hand-craftable intermediates, as met), used = {[item] = n} (from stock)}.
+-- opts: avail (what is held, kept across calls), stock(item) -> how many, stock(item, n) takes them, leaf(item, n, depth) ->
+-- true ends a branch its own way, fresh (ignore what is held and left over), depth (deeper is raw), at (depth of `list`),
+-- crafts (a list to add to).
+function M.expand(e, list, opts)
+  opts = opts or {}
+  local out = {raw = {}, crafts = opts.crafts or {}, mid = {}, used = {}}
+  local avail, extra, path = opts.avail or {}, {}, {}
+  local limit = opts.depth or DEPTH
+  local function need(name, n, depth)
+    if not opts.fresh then
+      if avail[name] == nil then avail[name] = e.get_item_count(name) end
+      local use = math.min(avail[name], n)
+      avail[name], n = avail[name] - use, n - use
+    end
+    if n > 0 and opts.stock then
+      if extra[name] == nil then extra[name] = prototypes.item[name] and opts.stock(name) or 0 end
+      local take = math.min(extra[name], n)
+      if take > 0 then
+        extra[name], n = extra[name] - take, n - take
+        out.used[name] = (out.used[name] or 0) + take
+        opts.stock(name, take)
+      end
+    end
+    if n <= 0 or (opts.leaf and opts.leaf(name, n, depth)) then return end
+    local recipe = e.force.recipes[name]
+    local makes = depth < limit and not path[name] and M.can(e, recipe) and M.makes(recipe, name) or 0
+    if makes <= 0 then
+      out.raw[name] = (out.raw[name] or 0) + n
+      return
+    end
+    if depth > 0 then out.mid[#out.mid + 1] = {name, n} end
+    local times = math.ceil(n / makes)
+    path[name] = true
+    for _, i in ipairs(recipe.ingredients) do
+      if i.type == "item" then need(i.name, i.amount * times, depth + 1) end
+    end
+    path[name] = nil
+    if not opts.fresh then avail[name] = avail[name] + math.floor(times * makes - n) end
+    out.crafts[#out.crafts + 1] = {name, times, depth}
+  end
+  for _, item in ipairs(list) do need(item[1], item[2], opts.at or 0) end
+  return out
+end
+
+return M

@@ -34,6 +34,7 @@
 --   room       the widest blast (radius + margin) that fits where the turret stands (`blast_room`); with `turret` named and no room given,
 --              what its own body leaves (a turret never fires ammo whose blast reaches the dead zone's edge)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local proto = require("scripts.core.proto")
@@ -345,11 +346,12 @@ local function with(ctx, fields)
 end
 
 -- The best ammo of `ctx.cats` that `e` can hand-craft right now (an enabled recipe and the materials in hand).
-function M.craftable(e, ctx)
+-- `count(name)`: how many could be made (default: from what is held).
+function M.craftable(e, ctx, count)
   local force = e.force
   local function craftable(n)
-    local r = force.recipes[n]
-    return (r and r.enabled) and e.get_craftable_count(n) or 0
+    if count then return count(n) end
+    return handcraft.count(e, n)
   end
   return (M.pick(with(ctx, {count = craftable, holder = false, least = 1})))
 end
@@ -470,8 +472,7 @@ local function turret_value(force, e, proto, held_of, expect)
       -- (Not ammo that blows up over a radius round the turret's own ground: the turrets stand where the enemies come.)
       filter = function(n) return threat.blast(n) <= 8 end}
     local function ready(n)
-      local r = force.recipes[n]
-      return (held_of(n) > 0 or (e and r and r.enabled and e.get_craftable_count(n) > 0)) and 1 or 0
+      return (held_of(n) > 0 or (e and handcraft.count(e, n) > 0)) and 1 or 0
     end
     local function researched(n)
       local r = force.recipes[n]
@@ -520,7 +521,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
           local v = turret_value(force, e, proto, held_of, expect)
           if v then
             -- (Held beats makeable now beats only researched, whatever the values: a turret that can't be had is no choice.)
-            local tier = held and 3 or ((e and recipe and recipe.enabled and e.get_craftable_count(n) > 0) and 2 or 1)
+            local tier = held and 3 or ((e and handcraft.count(e, n) > 0) and 2 or 1)
             score = tier * 1e15 + v.value
             c.tier, c.v = tier, v
             why[#why + 1] = {item = n, score = score, text = n .. ": " .. string.format("%.0f", v.dps) .. " damage a second against what is expected" ..
@@ -530,7 +531,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
           end
         else
           if held then score = score + 1e7 end
-          if e and recipe and recipe.enabled and e.get_craftable_count(n) > 0 then score = score + 1e6 end
+          if e and handcraft.count(e, n) > 0 then score = score + 1e6 end
         end
         c.score = score
         out[#out + 1] = c

@@ -1,6 +1,7 @@
 -- Defense `arm`: choosing the gun, ammo and armor held against the enemies at hand, and reporting it.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
@@ -325,7 +326,7 @@ function M.arm(rec, args)
     local by_eq, in_grid = {}, {}
     for _, q in ipairs(worn.grid.equipment) do in_grid[q.name] = true end
     for name, recipe in pairs(e.force.recipes) do
-      if recipe.enabled and not recipe.hidden and util.crafted_by(recipe, e.prototype.crafting_categories) then
+      if not recipe.hidden and handcraft.can(e, recipe) then
         for _, pr in ipairs(recipe.products) do
           local item = pr.type == "item" and prototypes.item[pr.name]
           local eq = item and item.place_as_equipment_result

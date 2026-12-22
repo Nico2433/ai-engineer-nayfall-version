@@ -5,10 +5,12 @@
 -- can hand-craft makes the item), NO_SITE (nowhere legal to build it).
 --
 -- What the game credits by itself (probed on 2.1): the character's mining (the vault researched recycling).
--- What it doesn't: hand-crafting (triggers.update credits completed crafts) and buildings placed by script
+-- What it doesn't: hand-crafting (job/crafts.lua has triggers.lua credit completed crafts) and buildings placed by script
 -- (triggers.built, from jobs' place). So each kind is credited once. Codes add NO_INGREDIENT (an ingredient this
 -- surface can't give now).
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local core_names = require("scripts.core.names")
 local plan = require("scripts.knowledge.plan")
 local goals = require("scripts.production.goals")
@@ -58,31 +60,14 @@ local function mine(rec, tech, trigger, h)
   return nil, "no " .. table.concat(names, " or ") .. " within " .. sources.REACH .. " tiles of home (to unlock " .. tech.name .. ")", "NOT_FOUND"
 end
 
--- The recipe the engineer hand-crafts `item` with: its own-named one when enabled and hand-craftable, else
--- the first such recipe by name making it.
-local function hand_recipe(e, item)
-  local categories = e.prototype.crafting_categories or {}
-  local function ok(r) return r and r.enabled and not r.hidden and util.crafted_by(r, categories) end
-  if ok(e.force.recipes[item]) then return e.force.recipes[item] end
-  local best
-  for name, r in pairs(e.force.recipes) do
-    if ok(r) and (not best or name < best.name) then
-      for _, p in ipairs(r.products) do
-        if p.type == "item" and p.name == item then best = r; break end
-      end
-    end
-  end
-  return best
-end
-
-local makes = triggers.makes
+local makes = handcraft.makes
 
 -- Crafts by product: only what's still to be crafted (the trigger's count less the completed crafts already
 -- credited and what's queued), ingredients gathered first.
 local function craft(rec, w, tech, trigger, h)
   local e = rec.entity
   local item = names_of(trigger.item)[1]
-  local recipe = item and hand_recipe(e, item)
+  local recipe = item and handcraft.recipe_for(e, item)
   -- Smelted (steam power's 50 iron plates): furnaces make them, and the game counts those itself. That much more
   -- than is held is asked for until the technology is done.
   if not recipe and item and h.smelt_recipe(rec, item, 0) then
@@ -106,13 +91,7 @@ local function craft(rec, w, tech, trigger, h)
     end
   end
   if not recipe then return nil, "no recipe the engineer can hand-craft makes " .. tostring(item) .. " yet (" .. tech.name .. ")", "NO_RECIPE" end
-  local queued = 0
-  if e.crafting_queue_size > 0 then
-    for _, q in ipairs(e.crafting_queue) do
-      local r = prototypes.recipe[q.recipe]
-      if r then queued = queued + q.count * makes(r, item) end
-    end
-  end
+  local queued = crafts.queued(rec, item)
   local remaining = (trigger.count or 1) - triggers.progress(e.force, tech.name) - queued
   if remaining <= 0 then return nil, "crafting " .. item .. " to unlock " .. tech.name end
   local times = math.ceil(remaining / math.max(makes(recipe, item), 0.001))

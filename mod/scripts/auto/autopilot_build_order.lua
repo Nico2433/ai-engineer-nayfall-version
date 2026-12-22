@@ -1,6 +1,8 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
 local ap_core = require("scripts.auto.autopilot_core")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local id = ap_core.id
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -213,10 +215,10 @@ end
 -- science assembler use them).
 local function gears(rec, why)
   local e = rec.entity
-  if e.crafting_queue_size > 0 or (why and why:find("iron-plate", 1, true)) then return end
+  if crafts.busy(rec) or (why and why:find("iron-plate", 1, true)) then return end
   local have = e.get_item_count(GEAR)
   if have >= GEAR_TARGET then return end
-  local n = math.min(GEAR_BATCH, GEAR_TARGET - have, e.get_craftable_count(GEAR))
+  local n = math.min(GEAR_BATCH, GEAR_TARGET - have, handcraft.count(e, GEAR))
   if n > 0 and e.get_item_count("iron-plate") >= 2 * n + 10 then craft(rec, GEAR, n) end
 end
 

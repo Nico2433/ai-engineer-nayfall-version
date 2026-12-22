@@ -26,6 +26,7 @@ Date: 19. 12. 2026
     - It uses the asker's pings and checks what's there to tell the gear from the target.
     - Ask it to craft something and it can fetch missing materials and set them aside for the job.
     - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
+    - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
     - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
     - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.

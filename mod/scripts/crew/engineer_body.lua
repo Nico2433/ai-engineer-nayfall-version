@@ -1,5 +1,6 @@
 -- The engineer's identity and body: lookups by id and owner, spawn, respawn, labels, halt and leaving a vehicle.
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
@@ -151,7 +152,8 @@ end
 -- (a script took it) is released first: what it had set on the world goes back (M.release_job: jobs.release, set by jobs.lua).
 local function embody(rec, entity)
   if rec.job then M.release_job(rec.job) end
-  rec.entity, rec.job, rec.crafting, rec.queued = entity, nil, false, nil
+  rec.entity, rec.job = entity, nil
+  crafts.reset(rec)
   kit.give_kit(rec)
   M.arm(rec)
   M.decorate(rec)
