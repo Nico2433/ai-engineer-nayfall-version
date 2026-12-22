@@ -37,8 +37,8 @@ function P.init(M, shared)
     -- (A pack is what one of the engineer's labs takes: the item's own type doesn't say.)
     local unit = force.current_research and force.current_research.research_unit_energy or 30 * 60
     local floor = 0
-    for _, lab in pairs(rec.built or {}) do
-      if lab.valid and lab.type == "lab" and lab.surface == e.surface then
+    for _, lab in pairs(by_type.of(rec, "lab")) do
+      if lab.valid and lab.surface == e.surface then
         for _, input in ipairs(lab.prototype.lab_inputs) do
           if input == item then floor = floor + lab.prototype.get_researching_speed() * FLOOR_TICKS / unit end
         end
