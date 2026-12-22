@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
+local crafts_queue = require("scripts.job.crafts")
 local bus = require("scripts.production.bus")
 
 local P = {}
@@ -212,7 +213,7 @@ function P.init(M, shared)
     -- take to fill their chests. Never gathered.
     local crafting
     for _, item in ipairs(order) do
-      if not gatherable[item] and available[item] < need[item] and e.crafting_queue_size == 0 then
+      if not gatherable[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
         local raw, crafts = h.plan_crafts(e, {{item, need[item] - available[item] + e.get_item_count(item)}})
         if not next(raw) then
           for _, c in ipairs(crafts) do h.craft(rec, c[1], c[2]); crafting = true end
