@@ -8,6 +8,7 @@ local arms = require("scripts.combat.arms")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
+local proto = require("scripts.core.proto")
 
 -- An item the engineer holds, or failing that one it has an enabled recipe for, from `names` by `score` (higher first, then name).
 local function pick(e, names, score)
@@ -22,14 +23,7 @@ local function pick(e, names, score)
   end
   return best
 end
-local function sorted_items(want)
-  local out = {}
-  for name, it in pairs(prototypes.item) do
-    if not it.hidden and want(it) then out[#out + 1] = name end
-  end
-  table.sort(out)
-  return out
-end
+local sorted_items = proto.item_names
 local cache = {}
 local function roboport_items()
   cache.roboport = cache.roboport or sorted_items(function(it) local q = it.place_as_equipment_result return q and q.type == "roboport-equipment" end)
@@ -636,7 +630,7 @@ local function fill_guns(rec, e, t)
     if info and (e.get_item_count(info.ammo) > 0 or (recipe and recipe.enabled and e.get_craftable_count(info.ammo) > 0)) then add(info) end
   end
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
-  -- (remembered in `displaced`: the arm job puts them in the kit chest).
+  -- (the arm job puts them in the kit chest).
   -- (A gun of the same kind in a second slot is not a second role: only the first slot of a wanted gun is kept when another wanted gun waits
   -- in the pack, and a hidden one - a vehicle's gun item - is never kept in a character's slot.)
   local first_slot = {}
@@ -658,8 +652,6 @@ local function fill_guns(rec, e, t)
         local name = guns[i].name
         if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
         util.move_stack(guns[i], main)
-        rec.defense.displaced = rec.defense.displaced or {}
-        rec.defense.displaced[name] = (rec.defense.displaced[name] or 0) + 1
       end
     end
   end

@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
+local names = require("scripts.core.names")
 local M = {}
 
 local function status_name(entity)
@@ -65,7 +66,7 @@ function M.list_text(rec)
   return #names > 0 and table.concat(names, "; ") or "none"
 end
 
-local function plain(text) return (tostring(text):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", "")) end
+local plain = names.plain
 
 -- A platform of the engineer's force by its name (any case, "the ship X" too): exact, else the one name that contains it. nil, and why.
 -- `exact_only`: only a name that is the whole name (a planet's name must beat "Vulcanus Runner").

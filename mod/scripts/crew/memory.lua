@@ -48,10 +48,7 @@ local function clip(text, max)
   return text:sub(1, n)
 end
 
--- "my tank" and "the tank" are "tank".
-local function key_of(name)
-  return (tostring(name):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", ""):gsub("^your%s+", ""))
-end
+local key_of = names.plain
 
 local memory_text = require("scripts.crew.memory_text")
 local function render(m, rec) return memory_text.render(m, rec, {ship_text = M.ship_text, followed = M.followed, role_order = ROLE_ORDER, max_block = MAX_BLOCK}) end
@@ -587,10 +584,10 @@ function M.resolve_place(rec, name)
     return {x = x, y = y}
   end
   local m = peek(rec)
-  local key = tostring(name):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", "")
+  local key = key_of(name)
   local found
   for _, p in ipairs(m and m.places or {}) do
-    local n = p.name:lower():gsub("^the%s+", "")
+    local n = key_of(p.name)
     if n == key then found = p end
   end
   -- The engineer's home is a place without being remembered: "home", "base" and the owner's language for them.
@@ -735,8 +732,8 @@ local function vehicle_details(v)
   local e = v.entity
   local out = {name = v.label, by = v.by, vehicle = e.name, position = util.pos(e.position), surface = e.surface.name,
     health = math.floor(e.health) .. "/" .. math.floor(e.max_health), fuel = util.contents(e.get_fuel_inventory()),
-    ammo = util.contents(e.get_inventory(defines.inventory.car_ammo) or e.get_inventory(defines.inventory.spider_ammo)),
-    trunk = util.contents(e.get_inventory(defines.inventory.car_trunk) or e.get_inventory(defines.inventory.spider_trunk)),
+    ammo = util.contents(containers.ammo_of(e)),
+    trunk = util.contents(containers.trunk_of(e)),
     driver = e.get_driver() and true or nil}
   if e.grid then
     local equipment = {}

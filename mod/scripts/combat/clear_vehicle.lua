@@ -1,6 +1,5 @@
 -- Clear plans, the vehicle part: what a vehicle's guns hold and may fire, the gun that takes a group soonest, and the vehicle chosen.
 -- (A part of scripts.combat.clear_estimate; clear.lua names the whole.)
-local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local arms = require("scripts.combat.arms")
@@ -8,6 +7,7 @@ local vehicle = require("scripts.combat.vehicle")
 local route = require("scripts.combat.vehicle_route")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_edge = require("scripts.combat.clear_edge")
+local containers = require("scripts.core.containers")
 local standoff = clear_edge.standoff
 local alive = clear_scan.alive
 local fight = clear_scan.fight
@@ -64,7 +64,7 @@ end
 -- `fighting`: already in it (a vehicle with the group half dead is not judged for wrecking again, only for what it can still fire).
 local function vehicle_gun(rec, group, v, fighting, load)
   local e = rec.entity
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local guns = v.prototype.indexed_guns
   local best, why = nil, "the " .. v.name .. " has no ammo"
   for i = 1, inv and guns and #inv or 0 do
@@ -91,10 +91,6 @@ local function vehicle_gun(rec, group, v, fighting, load)
         end
         local loss = math.floor(incoming * seconds / 2)
         why = string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it", units, worms, worm_name, v.name, loss, math.floor(v.health))
-        -- (The numbers behind it, for the one who asks: not in the sentence.)
-        rec.defense = rec.defense or {}
-        rec.defense.refusal_numbers = {vehicle = v.name, ammo = slot.name, units = units, worms = worms, damage_a_second = math.floor(incoming),
-          seconds_to_kill = math.floor(seconds), damage_taken = loss, health = math.floor(v.health), limit = TUNE.wreck_limit, tick = game.tick}
       elseif seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
         why = "not enough " .. slot.name .. " for the " .. v.name .. " (" .. held_text(held_report(rec, v, gun, slot, group, load)) .. ")"
       elseif not best or seconds < best.seconds then
@@ -123,7 +119,7 @@ local function retarget(rec, job, v)
     plan.gun, plan.range, plan.ammo, plan.min, plan.blast = best.gun, best.range, best.ammo, best.min, best.blast
     return true
   end
-  local guns, inv = v.prototype.indexed_guns, v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local guns, inv = v.prototype.indexed_guns, containers.ammo_of(v)
   local gun = guns and guns[plan.gun]
   return false, gun and held_text(held_report(rec, v, gun, held_in(inv, plan.gun), alive(job.group))) or "nothing"
 end
@@ -137,7 +133,7 @@ local function board_load(rec, job)
   local group = alive(job.group)
   if not group[1] then return end
   defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, group[1].position, 40))
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local st = plan.gun and held_in(inv, plan.gun)
   if st then plan.ammo, plan.blast = st.name, (threat.blast(st.name)) end
 end

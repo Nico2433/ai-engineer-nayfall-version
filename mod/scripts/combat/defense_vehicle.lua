@@ -13,6 +13,7 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_equipment = require("scripts.combat.defense_equipment")
+local containers = require("scripts.core.containers")
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
@@ -268,17 +269,15 @@ local VEHICLE_FILL = 20
 -- another does 15% more), unloads area ammo that would reach own buildings around the vehicle, and turns a spidertron's own targeting
 -- on only when none of what it fires can reach them. Returns one line per gun, nil with no guns.
 -- The vehicle's own trunk: a source for its guns before the engineer's pack (what was put into the vehicle stays its own).
-local function trunk_of(v) return v.get_inventory(defines.inventory.car_trunk) or v.get_inventory(defines.inventory.spider_trunk) end
-M.trunk_of = trunk_of
 -- How many of `name` the vehicle's guns can still be fed with: its trunk and the engineer's pack (the slots not counted).
 function M.held_for(rec, v, name)
-  local trunk = trunk_of(v)
+  local trunk = containers.trunk_of(v)
   return (trunk and trunk.get_item_count(name) or 0) + rec.entity.get_main_inventory().get_item_count(name)
 end
 -- How many of `name` the vehicle itself holds: loaded in its guns and in its trunk.
 function M.aboard(v, name)
-  local guns = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
-  local trunk = trunk_of(v)
+  local guns = containers.ammo_of(v)
+  local trunk = containers.trunk_of(v)
   return (guns and guns.get_item_count(name) or 0) + (trunk and trunk.get_item_count(name) or 0)
 end
 -- A spidertron's own aim (the game fires its guns by itself), switched by the engineer while it uses one: off where its rockets would reach
@@ -347,7 +346,7 @@ end
 -- of what stays in its trunk, the pack and the engineer's spare}.
 function M.plan_load(rec, v, enemies)
   local e = rec.entity
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local ok, guns = pcall(function() return v.prototype.indexed_guns end)
   local held, spare = {}, {}
   for _, s in ipairs(own_spare(e)) do spare[s.name] = s.count end
@@ -387,10 +386,10 @@ function M.load_vehicle(rec, v, enemies)
 end
 function M.fill_vehicle(rec, v, enemies)
   local e = rec.entity
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local ok, guns = pcall(function() return v.prototype.indexed_guns end)
   if not (inv and ok and guns) then return nil end
-  local main, trunk = e.get_main_inventory(), trunk_of(v)
+  local main, trunk = e.get_main_inventory(), containers.trunk_of(v)
   local function held_with(slot) -- (what the slot already holds counts as held for its own kind: keeping it needs no stock)
     return function(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
   end
@@ -463,7 +462,7 @@ end
 -- The ammo fetched for a vehicle ({name = count}) goes into its trunk, up to what was wanted there: its guns are fed from it in a fight, and
 -- left in the pack it would go back to the chest as ammo no gun in hand fires. A stack of what the engineer's own guns fire stays with it.
 function M.stock_trunk(rec, v, ammo)
-  local e, trunk = rec.entity, trunk_of(v)
+  local e, trunk = rec.entity, containers.trunk_of(v)
   if not trunk then return nil end
   local main, own, put = e.get_main_inventory(), {}, {}
   local r = M.kit.roles(e)
@@ -499,10 +498,10 @@ end
 -- `center`: the group's centre (nil: none in sight: direct everywhere). Returns {swapped = n, notes = {..}} or nil with no such gun.
 function M.tune_vehicle_ammo(rec, v, center)
   local e = rec.entity
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local ok, guns = pcall(function() return v.prototype.indexed_guns end)
   if not (inv and ok and guns) then return nil end
-  local main, trunk = e.get_main_inventory(), trunk_of(v)
+  local main, trunk = e.get_main_inventory(), containers.trunk_of(v)
   local state = rec.ammo_swap
   if not state or state.unit ~= v.unit_number then state = {unit = v.unit_number, at = {}}; rec.ammo_swap = state end
   local list

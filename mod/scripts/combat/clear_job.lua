@@ -18,6 +18,7 @@ local engineer = require("scripts.crew.engineer")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
+local containers = require("scripts.core.containers")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
@@ -88,7 +89,7 @@ local function tune_ammo(rec, job, v, plan, center)
   job.ammo_swaps = (job.ammo_swaps or 0) + r.swapped
   job.ammo_notes = job.ammo_notes or {}
   for _, n in ipairs(r.notes) do if #job.ammo_notes < 6 then job.ammo_notes[#job.ammo_notes + 1] = n end end
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local slot = plan.gun and inv and inv[plan.gun]
   if slot and slot.valid_for_read then plan.ammo, plan.blast = slot.name, (threat.blast(slot.name)) end
 end
@@ -123,7 +124,7 @@ function stages.combat(rec, job)
   if game.tick - job.since > GROUP_TICKS then return leave("the " .. v.name .. " didn't finish them") end
   if plan.gun then
     v.selected_gun_index = plan.gun
-    local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+    local inv = containers.ammo_of(v)
     if not inv[plan.gun].valid_for_read then
       -- (The best safe kind of all it holds, trunk and pack, against what is there; the plan follows the ammo it ends with.)
       local ok, held = retarget(rec, job, v)

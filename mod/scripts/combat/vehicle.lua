@@ -17,6 +17,8 @@ local memory = require("scripts.crew.memory")
 local route = require("scripts.combat.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
 local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
+local containers = require("scripts.core.containers")
+local proto = require("scripts.core.proto")
 local M = {}
 local ARRIVE, brake = route.ARRIVE, route.brake
 
@@ -102,11 +104,7 @@ end
 -- The fuel categories the vehicle's burner takes (read from its prototype), or nil.
 local function fuel_categories(v)
   local ok, b = pcall(function() return v.prototype.burner_prototype end)
-  local cats = ok and b and b.fuel_categories
-  if not cats then return nil end
-  local set = {}
-  for k, c in pairs(cats) do set[type(k) == "string" and k or c] = true end
-  return set
+  return ok and b and b.fuel_categories or nil
 end
 
 -- The best fuel the engineer carries for the vehicle (the most energy in its categories), or nil.
@@ -141,15 +139,11 @@ local function wanted_from_chests(rec, v)
     local f = best_in(function(name)
       local item = prototypes.item[name]
       if (item.fuel_value or 0) <= 0 then return nil end
-      local okc, ic = pcall(function() return item.fuel_categories end)
-      for k, c in pairs(okc and ic or {}) do
-        if cats[type(k) == "string" and k or c] then return item.fuel_value end
-      end
-      return nil
+      return proto.burns(item, cats) and item.fuel_value or nil
     end)
     if f then out[#out + 1] = {chest = f.chest, item = f.item, count = math.min(f.count, FUEL_FILL)} end
   end
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local okg, guns = pcall(function() return v.prototype.indexed_guns end)
   if inv and okg and guns then
     -- The ammo of each empty gun comes from arms.pick, as for the guns it is loaded into (defense.fill_vehicle): by what it does against
@@ -403,7 +397,7 @@ jobs.kinds.drive = {
     if job.remote then return remote.tick(rec, job, v) end
     -- (A gun left empty - area ammo kept out beside the buildings at the start - is loaded once the vehicle is clear of them: fill_vehicle judges.)
     if game.tick % 120 == 0 and e.vehicle == v then
-      local slots = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+      local slots = containers.ammo_of(v)
       for i = 1, slots and #slots or 0 do
         if not slots[i].valid_for_read then defense.fill_vehicle(rec, v) break end
       end

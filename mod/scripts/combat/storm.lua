@@ -9,6 +9,7 @@ local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
+local proto = require("scripts.core.proto")
 local M = {}
 
 local LOOK = 64          -- attractors looked for around a spot (no attractor reaches farther)
@@ -38,11 +39,7 @@ end
 local items
 function M.rod_items()
   if not items then
-    items = {}
-    for name, it in pairs(prototypes.item) do
-      if it.place_result and it.place_result.type == "lightning-attractor" and not it.hidden then items[#items + 1] = name end
-    end
-    table.sort(items)
+    items = proto.item_names(function(_, placed) return placed and placed.type == "lightning-attractor" end)
   end
   return items
 end

@@ -94,10 +94,7 @@ function M.release(job)
   if not list then return end
   for _, t in ipairs(list) do
     if t.valid then
-      pcall(function()
-        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
-        t.ignore_unprioritised_targets = false
-      end)
+      pcall(enemies.clear_priorities, t)
     end
   end
   job.siege.filtered = nil

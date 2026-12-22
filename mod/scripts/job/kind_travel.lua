@@ -226,7 +226,6 @@ local kind_travel = {
           return nil
         end
         job.stage = "silo"
-        job.left_at = job.left_at or nil
         return nil
       end
       if not (step.chest.valid and step.chest.surface == e.surface) then job.plan = nil return nil end

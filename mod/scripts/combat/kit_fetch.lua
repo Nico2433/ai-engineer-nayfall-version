@@ -10,6 +10,7 @@ local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
+local proto = require("scripts.core.proto")
 local heal_names = kit_roles.heal_names
 local robot_items = kit_roles.robot_items
 local robot_limit = kit_roles.robot_limit
@@ -122,10 +123,7 @@ function M.fetch_plan(rec, more)
   local function can_burn(categories)
     for name, n in pairs(total) do
       local it = prototypes.item[name]
-      local ok, cats = pcall(function() return it.fuel_categories end)
-      local burns = false
-      for k, v in pairs(ok and cats or {}) do burns = burns or categories[type(k) == "string" and k or v] == true end
-      if n > 0 and burns and (it.fuel_value or 0) > 0 then return name end
+      if n > 0 and proto.burns(it, categories) and (it.fuel_value or 0) > 0 then return name end
     end
     return H.fuel_for(main, categories)
   end
@@ -191,9 +189,7 @@ function M.fetch_plan(rec, more)
       local okb, burner = pcall(function() return vehicle.prototype.burner_prototype end)
       local cats = okb and burner and burner.fuel_categories
       if cats then
-        local set = {}
-        for k, c in pairs(cats) do set[type(k) == "string" and k or c] = true end
-        local f = can_burn(set)
+        local f = can_burn(cats)
         if f and e.get_item_count(f) < 20 then need(f, 20 - e.get_item_count(f)) end
       end
     end

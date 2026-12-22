@@ -279,7 +279,9 @@ s.create_entity{name = "tree-01", position = {1012, -300}} s.create_entity{name 
 /// Only a destroyed vehicle is replaced, and on the surface where it was: one mined (or removed by script) is just forgotten.
 async fn mined_not_replaced(c: &Ctx<'_>) -> R<()> {
     let case = "game/vehicle-gone";
-    let r = lua(c, r###"flat(600, 100, 20) local M = mod("memory") local saved = rec.memory local out = {}
+    let r = lua(
+        c,
+        r###"flat(600, 100, 20) local M = mod("memory") local saved = rec.memory local out = {}
 for i, how in ipairs({"destroy", "die"}) do
   rec.memory = nil
   local car = s.create_entity{name = "car", position = {600, 100}, force = e.force}
@@ -287,7 +289,9 @@ for i, how in ipairs({"destroy", "die"}) do
   if how == "die" then car.die() else car.destroy() end
   local o = M.replacing(rec) out[i] = o and o.pending.surface or "none"
 end
-rec.memory = saved rcon.print(helpers.table_to_json(out))"###).await?;
+rec.memory = saved rcon.print(helpers.table_to_json(out))"###,
+    )
+    .await?;
     check_eq!(case, r, json!(["none", "nauvis"]), "{r}");
     Ok(())
 }

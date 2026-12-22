@@ -64,6 +64,17 @@ M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "
   "explosion", "sticker"}
 
 -- The box from (l, t) to (r, b).
+-- Whether the 7x7 chunks round `center` are generated.
+function M.chunks_ready(surface, center)
+  local cx, cy = math.floor(center.x / 32), math.floor(center.y / 32)
+  for dx = -3, 3 do
+    for dy = -3, 3 do
+      if not surface.is_chunk_generated({cx + dx, cy + dy}) then return false end
+    end
+  end
+  return true
+end
+
 function M.box(l, t, r, b)
   return {left_top = {x = l, y = t}, right_bottom = {x = r, y = b}}
 end

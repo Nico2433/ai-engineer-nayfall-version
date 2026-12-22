@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
+local proto = require("scripts.core.proto")
 
 -- What each equipment type does for the plan. Belt immunity and night vision don't stack: one of each at most.
 local KINDS = {["solar-panel-equipment"] = "power", ["generator-equipment"] = "power", ["battery-equipment"] = "battery",
@@ -424,9 +425,8 @@ local function fuel_for(inv, categories)
   local best, value
   for _, s in ipairs(inv.get_contents()) do
     local it = prototypes.item[s.name]
-    local power, burns = read(it, "fuel_value") or 0, false
-    for k, v in pairs(read(it, "fuel_categories") or {}) do burns = burns or categories[type(k) == "string" and k or v] == true end
-    if burns and power > 0 and (not value or power > value) then best, value = s.name, power end
+    local power = read(it, "fuel_value") or 0
+    if proto.burns(it, categories) and power > 0 and (not value or power > value) then best, value = s.name, power end
   end
   return best
 end

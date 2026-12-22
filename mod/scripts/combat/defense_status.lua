@@ -212,7 +212,6 @@ jobs.kinds.equip = {
     end
     local told = memory.full_said(rec, #left > 0, "Every chest I can use is full, so some gear stays on me: give me another chest (memory chest, role kit).")
     if told then report.chests_full = told end
-    if rec.defense then rec.defense.displaced = nil end
     report.returned_unused = #back > 0 and back or nil
     report.put_back = report.returned_unused
     return {equipped = true}

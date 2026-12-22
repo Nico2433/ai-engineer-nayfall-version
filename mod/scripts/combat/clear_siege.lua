@@ -228,7 +228,6 @@ function stages.atomic_fire(rec, job)
   if fired then
     -- (Running this very tick.)
     job.fired_tick = game.tick
-    job.fired_from = util.pos(e.position)
     job.atomic = {used = true, impact = util.pos(plan.impact), blast_radius = plan.radius, fired_from_tiles = math.floor(util.distance(e.position, plan.impact)),
       flight_seconds = plan.flight_ticks / 60, run_speed = (run_speed(e)) * 60, spawners_in_blast = plan.spawners, worms_in_blast = plan.worms,
       why = "no other way beat this group: " .. (plan.others or ""),

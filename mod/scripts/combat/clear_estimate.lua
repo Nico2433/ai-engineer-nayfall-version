@@ -25,7 +25,6 @@ local positions = clear_scan.positions
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
-local ammo_names, categories_of = arms.ammo_list, arms.categories
 
 -- The turret creep plan for a group, or nil and why not.
 -- What a group is expected to bring, for weighing turrets and their ammo: its members and what the nests spawn, by family; the turrets

@@ -21,7 +21,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(100, true)).await?;
-    let mut feed = Feed::new(server.game("defense-audit"));
+    let feed = Feed::new(server.game("defense-audit"));
     server
         .lua("game.forces.player.research_all_technologies() rcon.print(1)")
         .await?;
@@ -94,11 +94,26 @@ async fn estimate_moves_nothing(server: &Server) -> R<()> {
         storage.audit_plan = best rcon.print(helpers.table_to_json({chosen = best ~= nil, why = why}))").await?;
     check!(case, plan["chosen"] == true, "a car takes it: {plan}");
     let weighed = ask(server, COUNT).await?;
-    check_eq!(case, weighed, before, "nothing moved by the estimate: {weighed}");
+    check_eq!(
+        case,
+        weighed,
+        before,
+        "nothing moved by the estimate: {weighed}"
+    );
     let loaded = ask(server, &format!("local P = mod('clear_vehicle') local job = {{plan = storage.audit_plan, group = {{storage.audit_nest}}}} P.board_load(rec, job) P.board_load(rec, job) {COUNT}")).await?;
     let n = |v: &Value, k: &str| v[k].as_i64().unwrap_or(-1);
-    let total = |v: &Value| ["pack", "gun", "a", "b"].iter().map(|k| n(v, k)).sum::<i64>();
-    check_eq!(case, total(&loaded), total(&before), "magazines conserved: {loaded}");
+    let total = |v: &Value| {
+        ["pack", "gun", "a", "b"]
+            .iter()
+            .map(|k| n(v, k))
+            .sum::<i64>()
+    };
+    check_eq!(
+        case,
+        total(&loaded),
+        total(&before),
+        "magazines conserved: {loaded}"
+    );
     check!(
         case,
         (n(&loaded, "a") > 0) != (n(&loaded, "b") > 0),
