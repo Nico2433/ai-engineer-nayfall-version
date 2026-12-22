@@ -232,22 +232,16 @@ end
 
 -- What one call of the search does: states priced, coal tiles looked at for drill spots, drill spots tried.
 local COAL_POPS, COAL_SPOTS, COAL_FITS = 4000, 100, 10
+-- A search nobody has asked for this long (the engineer died or was stopped, the plant went) is dropped by autopilot.tick: its
+-- heap and cost table must not stay in the save.
+P.COAL_STALE = 3600
 
--- One slice of the search for the coal belt (`S`: its state, in storage; {} to begin): the plan once found; nil, why when there is
--- none; nil, nil, true while it goes on.
-local function coal_line_plan(e, w, S, room, lane, avoid)
-  if not S.stage then
-    local _, why = coal_grid(e, w, S, room, lane, avoid)
-    if why then return nil, why end
-    return nil, nil, true
-  end
-  local surface, force = e.surface, e.force
-  local idx, inside, open, _, H = grid_of(S)
+-- The second stage: what a belt costs from each tile, COAL_POPS states a call; then the coal tiles to look at.
+local function price(e, S)
+  local idx, _, open, _, H = grid_of(S)
   local x0, y0, x1, y1, cost, heap = S.x0, S.y0, S.x1, S.y1, S.cost, S.heap
-  local area = {{x0, y0}, {x1 + 1, y1 + 1}}
   local MAX_COST = MAX_BELTS + 8 * TURN
-  if S.stage == "cost" then
-    local left = COAL_POPS
+  local left = COAL_POPS
   while #heap > 0 and left > 0 do
     left = left - 1
     local top = pop(heap)
@@ -270,33 +264,35 @@ local function coal_line_plan(e, w, S, room, lane, avoid)
       end
     end
   end
-    if #heap == 0 then
-      S.stage, S.res, S.at, S.candidates = "spots", {}, 1, {}
-      for _, r in ipairs(surface.find_entities_filtered{area = area, type = "resource", name = "coal"}) do S.res[#S.res + 1] = r.position end
+  if #heap == 0 then
+    S.stage, S.res, S.at, S.candidates = "spots", {}, 1, {}
+    for _, r in ipairs(e.surface.find_entities_filtered{area = {{x0, y0}, {x1 + 1, y1 + 1}}, type = "resource", name = "coal"}) do
+      S.res[#S.res + 1] = r.position
     end
-    return nil, nil, true
   end
-  -- The cheapest way on from tile (x, y) for a belt coming in heading `heading`: cost and direction.
-  local function entry(x, y, heading)
-    local best, best_h
-    local hd = dir_of(heading)
-    for h = 0, 3 do
-      local c = h ~= (hd + 2) % 4 and cost[idx(x, y) * 4 + h]
-      if c then
-        c = c + (h ~= hd and TURN or 0)
-        if not best or c < best then best, best_h = c, h end
-      end
-    end
-    return best, best_h
-  end
+end
 
-  -- Two drills side by side on the coal, both facing the belt's start, nearest the boiler by belt.
+-- The cheapest way on from tile (x, y) for a belt coming in heading `heading`: cost and direction.
+local function entry(S, idx, x, y, heading)
+  local best, best_h
+  local hd = dir_of(heading)
+  for h = 0, 3 do
+    local c = h ~= (hd + 2) % 4 and S.cost[idx(x, y) * 4 + h]
+    if c then
+      c = c + (h ~= hd and TURN or 0)
+      if not best or c < best then best, best_h = c, h end
+    end
+  end
+  return best, best_h
+end
+
+-- The third: two drills side by side on the coal, both facing the belt's start, COAL_SPOTS tiles a call; then the best first.
+local function spots(S)
+  local idx, inside, open = grid_of(S)
   local proto = prototypes.entity[EDRILL]
   local v = proto.vector_to_place_result or {0, -2.3}
-  local candidates = {}
-  if S.stage == "spots" then
-    local candidates, stop = S.candidates, math.min(#S.res, S.at + COAL_SPOTS - 1)
-    for i = S.at, stop do
+  local candidates, stop = S.candidates, math.min(#S.res, S.at + COAL_SPOTS - 1)
+  for i = S.at, stop do
     local c = S.res[i]
     for dir = 0, 3 do
       local vx, vy = rotate(v, dir)
@@ -304,7 +300,7 @@ local function coal_line_plan(e, w, S, room, lane, avoid)
       for _, turn in ipairs({1, 3}) do
         local perp = SIDES[(dir + turn) % 4]
         local bx, by = ox + 3 * perp[1], oy + 3 * perp[2]
-        local d = inside(bx, by) and entry(bx, by, perp)
+        local d = inside(bx, by) and entry(S, idx, bx, by, perp)
         if d then
           local ok = true
           for k = 0, 2 do
@@ -315,14 +311,20 @@ local function coal_line_plan(e, w, S, room, lane, avoid)
       end
     end
   end
-    S.at = stop + 1
-    if S.at > #S.res then
-      table.sort(candidates, function(p, q) return p.d < q.d end)
-      S.stage, S.res, S.at, S.fitting = "fit", nil, 1, 0
-    end
-    return nil, nil, true
+  S.at = stop + 1
+  if S.at > #S.res then
+    table.sort(candidates, function(p, q) return p.d < q.d end)
+    S.stage, S.res, S.at, S.fitting = "fit", nil, 1, 0
   end
-  local candidates = S.candidates
+end
+
+-- The last: the drill spots tried in order, COAL_FITS a call, for room and a belt to the boiler: the plan, or nil, or nil and why
+-- when none is left.
+local function fit(e, S)
+  local surface, force = e.surface, e.force
+  local idx, inside, open = grid_of(S)
+  local x0, y0, x1, y1, cost, candidates = S.x0, S.y0, S.x1, S.y1, S.cost, S.candidates
+  local proto = prototypes.entity[EDRILL]
   local function coal_under(p)
     local counts = jobs.drill_resources(surface, proto, p)
     return (counts.coal or 0) >= MIN_COAL and table_size(counts) == 1
@@ -360,7 +362,7 @@ local function coal_line_plan(e, w, S, room, lane, avoid)
       end
       -- Then the cheapest way on, tile by tile, to the end (cost 0).
       local x, y, ok = tiles[4].x, tiles[4].y, true
-      local _, h = entry(x, y, cand.perp)
+      local _, h = entry(S, idx, x, y, cand.perp)
       local heading = SIDES[h]
       while cost[idx(x, y) * 4 + h] > 0 do
         local c = cost[idx(x, y) * 4 + h]
@@ -394,9 +396,26 @@ local function coal_line_plan(e, w, S, room, lane, avoid)
     end
   end
   S.at = stop + 1
-  if S.at <= #candidates then return nil, nil, true end
+  if S.at <= #candidates then return nil end
   return nil, "there's no belt route from the coal to the boiler (within " .. MAX_BELTS .. " belts; " .. #candidates ..
     " drill spots in reach, " .. S.fitting .. " with room, coal at " .. serpent.line(S.cp) .. ")"
+end
+
+-- One slice of the search for the coal belt (`S`: its state, in storage; {} to begin): the plan once found; nil, why when there is
+-- none; nil, nil, true while it goes on.
+local function coal_line_plan(e, w, S, room, lane, avoid)
+  if not S.stage then
+    local _, why = coal_grid(e, w, S, room, lane, avoid)
+    if why then return nil, why end
+  elseif S.stage == "cost" then
+    price(e, S)
+  elseif S.stage == "spots" then
+    spots(S)
+  else
+    local plan, why = fit(e, S)
+    if plan or why then return plan, why end
+  end
+  return nil, nil, true
 end
 
 -- Poles for the coal line: from the nearest pole on the network to the inserter, then along the belt to
@@ -505,7 +524,7 @@ local function coal_belt(rec, w)
     local lane = s.plant and s.plant.room == room and s.plant.fuel_lane or nil
     -- The search goes on a slice a decision (s.coal_work), along the growth strip first, then in the room alone.
     local work = s.coal_work
-    if not (work and work.surface == e.surface.name and game.tick - work.tick < 3600) then
+    if not (work and work.surface == e.surface.name and game.tick - work.tick < M.COAL_STALE) then
       work = {surface = e.surface.name, along = lane ~= nil, S = {}}
       s.coal_work = work
     end

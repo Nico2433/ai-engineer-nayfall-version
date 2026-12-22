@@ -90,7 +90,7 @@ function P.report_stuck_drills(rec)
   s.told_drills = s.told_drills or {}
   for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     local drill = entity.valid and entity.type == "mining-drill"
-    local stuck = drill and entity.status == defines.entity_status.waiting_for_space_in_destination
+    local stuck = drill and entity.status == defines.entity_status.waiting_for_space_in_destination and not util.gives_fluid(entity)
     local told = drill and s.told_drills[entity.unit_number]
     -- (`true`: a mark from before the tick was kept.)
     if told and not stuck and game.tick - (tonumber(told) or 0) >= RETELL then

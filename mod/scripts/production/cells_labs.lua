@@ -329,7 +329,11 @@ function P.init(M, shared)
     local n = #M.lab_group(w, tech)
     local s = h.state(rec)
     -- (The cap counts every lab placed that takes the packs, working or not: a lab still waiting for power or fuel is not room for another.)
-    if n == 0 or M.placed_labs(rec, tech) >= LAB_MAX or game.tick - (s.lab_grown or -GROW_WAIT) < GROW_WAIT then return nil end
+    -- (The wait counts from the last lab placed, not from each trip for its materials: a minute between two trips let the goals' machines eat what
+    -- the first one brought, and the lab was never built.)
+    local placed = M.placed_labs(rec, tech)
+    if s.labs_placed ~= placed then s.labs_placed, s.lab_grown = placed, game.tick end
+    if n == 0 or placed >= LAB_MAX or game.tick - (s.lab_grown or -GROW_WAIT) < GROW_WAIT then return nil end
     for _, i in ipairs(tech.research_unit_ingredients) do
       local stock = rec.entity.get_item_count(i.name)
       for _, chest in ipairs(M.holding(rec, i.name)) do stock = stock + chest.get_item_count(i.name) end
@@ -342,9 +346,7 @@ function P.init(M, shared)
     local at, pole
     if head then at, pole = M.chain_spot(rec, w, tech, head) end
     s.lab_spot, s.burner_lab = nil, nil
-    local action, why, stuck = new_lab(rec, w, tech, h, at, pole)
-    if action then s.lab_grown = game.tick end
-    return action
+    return (new_lab(rec, w, tech, h, at, pole))
   end
 
   -- Researches `tech` in a lab that takes every pack it needs (one of the engineer's, else a new one), filled

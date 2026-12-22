@@ -199,12 +199,9 @@ M.scoped = scoped
 M.app_of = app_of
 M.new_pairing = new_pairing
 M.pairing_of = pairing_of
-M.unbind = unbind
 M.bind = bind
-M.only_waiting = only_waiting
 M.release = release
 M.named_surface = named_surface
-M.own_engineer = own_engineer
 M.PROTOCOL = PROTOCOL
 
 return M

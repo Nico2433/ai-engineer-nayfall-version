@@ -25,8 +25,13 @@ function M.turn(id, clock, ready)
   for _, x in ipairs(q) do if x[1] == id then mine = x end end
   if not mine then mine = {id, now}; q[#q + 1] = mine end
   mine[2] = now
+  -- (Asking once the tick is taken says nothing about being ready, its budget is used by then: the place is kept, as ready.)
+  if turn.tick == now then
+    if mine[3] == nil then mine[3] = true end
+    return false
+  end
   mine[3] = ready ~= false
-  if not mine[3] or turn.tick == now then return false end
+  if not mine[3] then return false end
   local at
   for i, x in ipairs(q) do
     if x == mine then at = i break end

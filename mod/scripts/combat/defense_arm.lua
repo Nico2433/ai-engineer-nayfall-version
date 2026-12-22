@@ -277,7 +277,8 @@ function M.arm(rec, args)
     if have < 20 then
       local make = arms.craftable(e, {cats = cats, enemies = enemies})
       if make then
-        if make_ammo(make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
+        -- (What the pack holds of it counts: with a few better rounds still loaded it isn't, and every pass made ten more, for ever.)
+        if main.get_item_count(make) < 20 and make_ammo(make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
       elseif read and have == 0 then
         local named = arms.makeable(e.force, {cats = cats, enemies = enemies})
         missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made")

@@ -32,6 +32,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     vehicles_stop_and_are_shared(server).await?;
     built_index(server).await?;
     triggers_and_kit(server).await?;
+    arm_counts_the_pack(server).await?;
     siege_filters_released(server, &feed).await?;
     Ok(())
 }
@@ -133,16 +134,17 @@ async fn vehicles_stop_and_are_shared(server: &Server) -> R<()> {
         rec.job = {kind = 'walk', describe = 'x'} J.cancel(rec) local stopped = spider.autopilot_destination == nil spider.set_driver(nil) \
         local other = mod('engineer').create(77, s, e.force, {x = 0, y = 20}, {1, 1, 1}, 'Other', 771) \
         local free = route.free_for(rec, spider) other.job = {kind = 'steps', current = {kind = 'ride', vehicle = spider}} local taken = route.free_for(rec, spider) \
-        local own = route.free_for(other, spider) other.job = nil \
+        local own = route.free_for(other, spider) other.job = {kind = 'clear', plan = {vehicle = spider}} local planned = route.free_for(rec, spider) \
+        other.job = {kind = 'steps', aside_upkeep = {kind = 'ride', vehicle = spider}} local upkeep = route.free_for(rec, spider) other.job = nil \
         local was = spider.vehicle_automatic_targeting_parameters was.auto_target_without_gunner = true spider.vehicle_automatic_targeting_parameters = was \
         other.defense = {aim = {vehicle = spider, was = was}} spider.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = false, auto_target_without_gunner = false} \
         mod('roster').remove_engineer(771) \
         local restored = spider.vehicle_automatic_targeting_parameters.auto_target_without_gunner spider.destroy() \
-        rcon.print(helpers.table_to_json({stopped = stopped, free = free, taken = taken, own = own, restored = restored, gone = storage.engineers[771] == nil}))").await?;
+        rcon.print(helpers.table_to_json({stopped = stopped, free = free, taken = taken, own = own, planned = planned, upkeep = upkeep, restored = restored, gone = storage.engineers[771] == nil}))").await?;
     check_eq!(
         case,
         r,
-        json!({"stopped":true,"free":true,"taken":false,"own":true,"restored":true,"gone":true}),
+        json!({"stopped":true,"free":true,"taken":false,"own":true,"planned":false,"upkeep":false,"restored":true,"gone":true}),
         "{r}"
     );
     Ok(())
@@ -192,6 +194,27 @@ rec.queued = {[recipe] = 1} T.update(rec, {})
 out[#out + 1] = ft.researched or T.progress(e.force, tech) > before ft.researched = was
 rcon.print(helpers.table_to_json(out))"###).await?;
     check_eq!(case, r, json!([true, true, true, true, true]), "{r}");
+    Ok(())
+}
+
+/// A gun with a few better rounds still loaded: the pass makes more of the plain ones only while the pack holds few of them (it made
+/// ten more a pass, for ever: a thousand magazines, and all the wood of a Lignumis start with them).
+async fn arm_counts_the_pack(server: &Server) -> R<()> {
+    let case = "defense/audit-ammo";
+    let r = ask(server, r###"local D, C = mod("defense"), mod("crafts") local out = {} local main = e.get_main_inventory()
+local g, a = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+for _, held in ipairs({0, 30}) do C.stop(rec) C.resume(rec) main.clear() g.clear() a.clear()
+  g[1].set_stack{name = "pistol", count = 1} a[1].set_stack{name = "piercing-rounds-magazine", count = 2}
+  if held > 0 then main.insert{name = "firearm-magazine", count = held} end main.insert{name = "iron-plate", count = 200}
+  D.arm(rec, {quiet = true}) out[#out + 1] = {loaded = a[1].valid_for_read and a[1].name, makes = C.pending(rec, "firearm-magazine") and true or false} end
+C.stop(rec) C.resume(rec) main.clear() rcon.print(helpers.table_to_json(out))"###).await?;
+    let loaded = "piercing-rounds-magazine";
+    check_eq!(
+        case,
+        r,
+        json!([{"loaded": loaded, "makes": true}, {"loaded": loaded, "makes": false}]),
+        "{r}"
+    );
     Ok(())
 }
 

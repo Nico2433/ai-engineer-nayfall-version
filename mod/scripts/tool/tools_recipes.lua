@@ -237,8 +237,8 @@ end
 
 tools.craft = function(rec, args)
   local e = rec.entity
-  local recipe = type(args.recipe) == "string" and e.force.recipes[args.recipe]
-  if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe) .. "." .. util.did_you_mean(args.recipe)) end
+  local recipe = e.force.recipes[args.recipe]
+  if not recipe then util.fail("Unknown recipe " .. args.recipe .. "." .. util.did_you_mean(args.recipe)) end
   -- The product as an import (Lignumis's iron plates): said only on a failure where the inventory can't cover
   -- the recipe either, so plates the owner brought are told research or craft into gears.
   local function away()

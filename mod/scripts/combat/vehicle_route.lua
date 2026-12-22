@@ -22,7 +22,9 @@ end
 -- Whether `v` is free for engineer `rec`: nobody but its own character in it, and no other engineer's job (nor one it set aside or
 -- has queued behind) calling, sending, walking to or driving it.
 local function uses(job, v)
-  return job ~= nil and (job.vehicle == v or uses(job.current, v) or uses(job.aside, v) or uses(job.then_job, v))
+  -- (A clear job's chosen vehicle is in its plan until it gives it up; an upkeep job keeps the one it cut into in aside_upkeep.)
+  return job ~= nil and (job.vehicle == v or (type(job.plan) == "table" and job.plan.vehicle == v and not job.abandoned)
+    or uses(job.current, v) or uses(job.aside, v) or uses(job.aside_upkeep, v) or uses(job.then_job, v))
 end
 function M.free_for(rec, v)
   local driver = v.get_driver()

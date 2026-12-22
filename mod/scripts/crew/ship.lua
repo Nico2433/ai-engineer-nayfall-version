@@ -154,6 +154,7 @@ function M.switch_surface(rec, from, to)
   rec.auto_at = to
   if from == to then return end
   rec.auto_by_surface = rec.auto_by_surface or {}
+  if rec.auto then rec.auto.coal_work = nil end -- (a search's tables: not kept for a planet that was left)
   rec.auto_by_surface[from] = rec.auto
   rec.auto = rec.auto_by_surface[to]
   rec.auto_by_surface[to] = nil

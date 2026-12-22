@@ -16,8 +16,7 @@ local function area_of(rec, args)
   local e = rec.entity
   local a = args.area
   if a ~= nil then
-    if type(a) ~= "table" then util.fail("area must be {x1, y1, x2, y2}") end
-    local x1, y1, x2, y2 = number_arg(a, "x1"), number_arg(a, "y1"), number_arg(a, "x2"), number_arg(a, "y2")
+    local x1, y1, x2, y2 = a.x1, a.y1, a.x2, a.y2
     return {{math.min(x1, x2), math.min(y1, y2)}, {math.max(x1, x2), math.max(y1, y2)}}
   end
   local x, y, used
@@ -29,14 +28,13 @@ local function area_of(rec, args)
     end
     if not x then x, y, used = e.position.x, e.position.y, "where you stand" end
   end
-  local r = args.radius ~= nil and number_arg(args, "radius") or DEFAULT_RADIUS
+  local r = args.radius or DEFAULT_RADIUS
   if r <= 0 then util.fail("radius must be above 0") end
   return {{x - r, y - r}, {x + r, y + r}}, used
 end
 
 tools.deconstruct = function(rec, args)
   local action = args.action or "mark"
-  if action ~= "mark" and action ~= "cancel" and action ~= "clear" then util.fail("action must be mark, cancel or clear") end
   local who, state = util.asking(rec)
   if state == "lapsed" then util.fail("Whoever asked is no longer here or allowed to use me: nothing marked") end
   local player = who and game.get_player(who.index) or nil -- (a test player has no LuaPlayer)
@@ -60,6 +58,8 @@ tools.deconstruct = function(rec, args)
   end
   local force, surface = e.force, e.surface
   local want_name, want_type = type(args.name) == "string" and args.name or nil, type(args.type) == "string" and args.type or nil
+  -- (The engine raises on a name it has no prototype for.)
+  if want_name and not prototypes.entity[want_name] then util.fail("No entity called " .. want_name .. "." .. util.did_you_mean(want_name)) end
   local counts, total, already = {}, 0, 0
   for _, t in ipairs(surface.find_entities_filtered{area = area, force = {force, "neutral"}, name = want_name, type = want_type}) do
     local kind = t.type
