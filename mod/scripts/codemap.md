@@ -15,6 +15,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/budget.lua` | The tick's planning budget and the turns that share it between engineers |
 | `core/containers.lua` | Which chests give stock and take it back |
 | `core/copy.lua` | Table copies |
+| `core/rings.lua` | The nearest tile of a resource by growing radii, a slice a call (outposts, salvage) |
 | `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |

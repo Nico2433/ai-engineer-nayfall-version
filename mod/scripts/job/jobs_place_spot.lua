@@ -231,6 +231,7 @@ end
 
 -- How a just-placed drill's output is used: what it feeds, or where a furnace or chest would catch it.
 local function drill_output_note(drill)
+  if util.gives_fluid(drill) then return "What it mines is a fluid: it leaves by the drill's pipe connection" end
   local target = util.drill_target(drill)
   if target then
     return "It feeds the " .. target.name .. " at " .. serpent.line(util.pos(target.position)) ..
@@ -268,7 +269,7 @@ local function furnace_input_note(furnace)
     local target = util.drill_target(drill)
     if target == furnace then
       return "Fed by the " .. drill.name .. " at " .. serpent.line(util.pos(drill.position))
-    elseif not target then
+    elseif not target and not util.gives_fluid(drill) then
       unfed[#unfed + 1] = drill
     end
   end
@@ -314,7 +315,7 @@ local function container_at_drill(rec, proto, p)
   local e = rec.entity
   local best, nearest
   for _, drill in ipairs(e.surface.find_entities_filtered{type = "mining-drill", force = e.force, position = p, radius = DRILL_SNAP + max_drill_reach()}) do
-    if own_drill(rec, drill) then
+    if own_drill(rec, drill) and not util.gives_fluid(drill) then
       local tile = tile_of(drill.drop_position)
       local target = util.drill_target(drill)
       local dist = util.distance(tile, p)

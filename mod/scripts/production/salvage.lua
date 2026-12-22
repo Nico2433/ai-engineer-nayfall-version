@@ -13,6 +13,7 @@ local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local layout = require("scripts.core.layout")
+local rings = require("scripts.core.rings")
 local reach = require("scripts.knowledge.reach")
 local M = {}
 
@@ -154,6 +155,25 @@ local function own(rec, name)
   return best
 end
 
+-- What one turn of a site search spends: a spot asked about 1, one tried (its parts' room) 8.
+local WALK = 160
+
+-- A search's cursor in s[key], begun again for another surface or after an hour's pause: {surface, home, i}. Nil while it isn't this
+-- search's turn (util.turn, with every other) or the tick has no budget for it.
+local function walk_cursor(c, s, key)
+  local rec = c.rec
+  local e = rec.entity
+  if not util.turn(rec.id .. ":salvage", nil, util.budget_left() >= util.SEARCH_UNITS) then return nil end
+  util.take(util.SEARCH_UNITS)
+  local W = s[key]
+  if not W or W.surface ~= e.surface.name or game.tick - W.tick > 3600 then
+    W = {surface = e.surface.name, home = util.pos(c.h.search_center(rec)), i = 1}
+    s[key] = W
+  end
+  W.tick = game.tick
+  return W
+end
+
 -- The site's tile: around the engineer's own recycler, else the one chosen before while it still fits, else
 -- the nearest spot to home where pole, recycler, power source (and lab and accumulator) all fit, off
 -- resources and planned areas.
@@ -188,12 +208,17 @@ local function find_site(c, parts)
   if old and (util.standing(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) or fits(old)) then return old end
   -- (No room found: not looked for again at once, it checks every spot near home.)
   if game.tick < (s.salvage_none or 0) then return nil end
-  local home = h.search_center(rec)
-  for _, o in ipairs(h.offsets()) do
-    local t = {x = math.floor(home.x) + o[1], y = math.floor(home.y) + o[2]}
-    if fits(t) then s.salvage[e.surface.name] = t; return t end
+  local W = walk_cursor(c, s, "salvage_walk")
+  if not W then return nil, true end
+  local offs, work = h.offsets(), WALK
+  while W.i <= #offs do
+    if work <= 0 then return nil, true end
+    local o = offs[W.i]
+    local t = {x = math.floor(W.home.x) + o[1], y = math.floor(W.home.y) + o[2]}
+    W.i, work = W.i + 1, work - 8
+    if fits(t) then s.salvage[e.surface.name], s.salvage_walk = t, nil; return t end
   end
-  s.salvage_none = game.tick + 3600
+  s.salvage_walk, s.salvage_none = nil, game.tick + 3600
 end
 
 -- Whether the engineer has its own `item` (the recycler) standing here.
@@ -217,7 +242,8 @@ local function build(c, step, lab)
   local parts = {pole = part(step.pole), machine = part(step.machine), power = part(step.power),
     accumulator = part(step.accumulator), lab = part(lab or "lab"), chest = part(step.chest)}
   if not (parts.pole and parts.machine and parts.power) then return nil, nil, "there's no pole, recycler or power source to set up", "NO_PLACEMENT" end
-  local tile = find_site(c, parts)
+  local tile, looking = find_site(c, parts)
+  if looking then return nil, nil, "planning the recycler's site" end
   if not tile then return nil, nil, "no room near home for the recycler, its pole and its power", "NO_PLACEMENT" end
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
   local near = {pole = "electric-pole", power = false, accumulator = "accumulator"}
@@ -404,7 +430,16 @@ end
 M.drill_now = drill_now
 
 -- Whether a scrap patch is near enough home for a cell on its edge (the drill's chest on it).
-local PATCH_REACH = 150
+local SCRAP_RADII = {12, 24, 36, 48, 64, 80, 96, 112, 128, 150} -- (the nearest scrap patch is looked for out to the last)
+-- The origins tried around the patch's nearest tile, ring by ring.
+local AROUND = {}
+for dist = 0, 14 do
+  for dx = -dist, dist do
+    for dy = -dist, dist do
+      if math.max(math.abs(dx), math.abs(dy)) == dist then AROUND[#AROUND + 1] = {dx, dy} end
+    end
+  end
+end
 
 -- Whether the drill south of origin `o` stands on scrap and nothing else: its mining area holds scrap tiles, all of them scrap.
 local function drill_site(surface, o)
@@ -468,48 +503,52 @@ local function find_cell(c, parts)
   local old = s.sort[e.surface.name]
   if old and (standing(old, "r1", parts[4].entity) or standing(old, "pole1", parts[1].entity) or fits(old, {patch = old.patch})) then return old end
   if game.tick < (s.sort_none or 0) then return nil end
-  local home = h.search_center(rec)
+  local W = walk_cursor(c, s, "sort_walk")
+  if not W then return nil, true end
+  local home, work = W.home, WALK
+  local function found(o)
+    s.sort[e.surface.name], s.sort_walk = o, nil
+    return o
+  end
   -- On the nearest scrap patch (the first spot from its nearest tile with scrap under the drill south of the input chest, which
   -- the drill then fills) when a drill can stand there: the input chest is then drill-fed.
   local drill = scrap_drill()
   -- (Only once a drill can really be had: before that the cell stays near home, where a fresh start builds and feeds it fastest.)
   if drill and drill_now(e) and not s.sort_no_patch then
-    local near = e.surface.find_entities_filtered{name = "scrap", position = home, radius = PATCH_REACH}
-    local best, bd
-    for _, r in ipairs(near) do
-      local d = (r.position.x - home.x) ^ 2 + (r.position.y - home.y) ^ 2
-      if not bd or d < bd or (d == bd and (r.position.x < best.x or (r.position.x == best.x and r.position.y < best.y))) then best, bd = r.position, d end
+    if not W.best then
+      local best = rings.step(e.surface, "scrap", home, SCRAP_RADII, W)
+      if best == false then return nil, true end
+      W.best = best
     end
-    if best then
+    if W.best then
       local extra = {{key = "drill", entity = drill.entity}, {key = "pole3", entity = parts[1].entity}}
-      local tried = 0
-      for dist = 0, 14 do
-        for dx = -dist, dist do
-          for dy = -dist, dist do
-            if math.max(math.abs(dx), math.abs(dy)) == dist then
-              local o = {x = math.floor(best.x) + dx, y = math.floor(best.y) + dy}
-              -- (Scrap under the drill first, cheap; the rest of the cell may stand on the ore, which buildings may cover.)
-              local dok = drill_site(e.surface, o)
-              if dok then
-                local ok = fits(o, {patch = true})
-                for _, p in ipairs(ok and extra or {}) do
-                  local q = cell_pos(o, p.key)
-                  ok = ok and util.can_build(e.surface, e.force, p.entity, q, p.key == "drill" and drill.dir * 4 or 0)
-                end
-                if ok then o.patch = true; s.sort[e.surface.name] = o; return o end
-              end
-            end
+      while W.i <= #AROUND do
+        if work <= 0 then return nil, true end
+        local o = {x = W.best.x + AROUND[W.i][1], y = W.best.y + AROUND[W.i][2]}
+        W.i, work = W.i + 1, work - 1
+        -- (Scrap under the drill first, cheap; the rest of the cell may stand on the ore, which buildings may cover.)
+        if drill_site(e.surface, o) then
+          work = work - 8
+          local ok = fits(o, {patch = true})
+          for _, p in ipairs(ok and extra or {}) do
+            local q = cell_pos(o, p.key)
+            ok = ok and util.can_build(e.surface, e.force, p.entity, q, p.key == "drill" and drill.dir * 4 or 0)
           end
+          if ok then o.patch = true; return found(o) end
         end
       end
+      W.i = 1
     end
     s.sort_no_patch = true
   end
-  for _, off in ipairs(h.offsets()) do
-    local o = {x = math.floor(home.x) + off[1], y = math.floor(home.y) + off[2]}
-    if fits(o) then s.sort[e.surface.name] = o; return o end
+  local offs = h.offsets()
+  while W.i <= #offs do
+    if work <= 0 then return nil, true end
+    local o = {x = math.floor(home.x) + offs[W.i][1], y = math.floor(home.y) + offs[W.i][2]}
+    W.i, work = W.i + 1, work - 8
+    if fits(o) then return found(o) end
   end
-  s.sort_none = game.tick + 3600
+  s.sort_walk, s.sort_none = nil, game.tick + 3600
 end
 
 -- The cell's parts in the order they're placed ({key, item, entity, dir}); the accumulators are apart.
@@ -542,7 +581,8 @@ local function cell_build(c, R, step)
   local rec, h = c.rec, c.h
   local e = rec.entity
   local parts = cell_parts(R, step)
-  local o = find_cell(c, parts)
+  local o, looking = find_cell(c, parts)
+  if looking then return nil, nil, "planning the sorting cell" end
   if not o then return nil, nil, "no room near home for the sorting cell", "NO_PLACEMENT" end
   local places, counts, order = {}, {}, {}
   local function need(key, item, entity, dir, recipe)
