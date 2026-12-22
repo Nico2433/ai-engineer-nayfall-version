@@ -3,6 +3,7 @@ local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
+local pipe_net = require("scripts.production.pipe_net")
 local marks = require("scripts.crew.marks")
 local roster = require("scripts.crew.roster")
 local link = require("scripts.net.bridge_app")
@@ -96,6 +97,20 @@ ops.test_chat = function(req)
   marks.record({index = tonumber(req.index) or 0, name = tostring(req.name or "Owner"), force = force,
     surface = rec and rec.entity.surface or game.surfaces[1]}, tostring(req.text or ""), only)
   return {}
+end
+
+-- Test-only: the force's nets of `fluid` near `position` as pipe_net reads them, for `count` machines `machine` added.
+ops.test_pipe_net = function(req)
+  test_world("test_pipe_net")
+  local surface = named_surface(req.surface) or game.surfaces[1]
+  local out = {}
+  for _, net in ipairs(pipe_net.nets(surface, game.forces.player, req.fluid, req.position, req.radius or 64)) do
+    local added = (pipe_net.demand(prototypes.entity[req.machine], net.fluid, net.temperature) or 0) * (req.count or 1)
+    local joint
+    for _, pipe in ipairs(net.pipes) do joint = joint or pipe_net.joint(pipe, pipe.name) end
+    out[#out + 1] = {made = net.made, taken = net.taken, unknown = net.unknown, added = added, spares = pipe_net.spares(net, added), joint = joint}
+  end
+  return {nets = out}
 end
 
 -- Test-only: the goal planner on a made-up recipe graph (goals.fixture_graph), so its choices can be
