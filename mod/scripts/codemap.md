@@ -19,6 +19,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
+| `core/group.lua` | Groups found by chain: a line of machines, a row of touching chests |
 | `core/geometry.lua` | Positions, directions, boxes, and whether something can be built there |
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
