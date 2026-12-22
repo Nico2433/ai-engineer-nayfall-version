@@ -14,8 +14,7 @@ local P = {}
 
 function P.init(M, shared)
   local DEFAULT_RATE = 15 -- per minute
-  local append_unique, unlock_research, unlock_item, choose =
-    search.append_unique, search.unlock_research, search.unlock_item, search.choose
+  local append_unique, unlock_research, unlock_item = search.append_unique, search.unlock_research, search.unlock_item
 
   local EVAL_TICKS = 120
 
@@ -135,7 +134,7 @@ function P.init(M, shared)
   -- Adds what it takes to make `rate` per minute of `item` (`kind` "fluid" for a fluid) along the chosen
   -- recipes: ctx.made (recipes, upstream first) and ctx.raw (supplies, keyed like choose's memo).
   local function expand(ctx, item, rate, stack, kind)
-    local o = choose(ctx, item, {}, 0, kind)
+    local o = ctx.root(ctx, item, kind)
     local key = kind == "fluid" and ("fluid:" .. item) or item
     if not o.recipe or stack[key] then
       if not ctx.raw[key] then
@@ -364,7 +363,7 @@ function P.init(M, shared)
         if not ctx.raw[key] then expand(ctx, f, 0, {}, "fluid") end
         rawsets[key] = u
         -- (What the added recipes need to have: the source of each raw fluid, its research and blockers.)
-        local o = choose(ctx, f, {}, 0, "fluid")
+        local o = ctx.root(ctx, f, "fluid")
         append_unique(research, seen, o.research)
         local listed = {}
         for _, bl in ipairs(blockers) do listed[bl.code .. ":" .. bl.what] = true end
@@ -392,10 +391,12 @@ function P.init(M, shared)
     local shared_choices = g.choices[sig]
     if not shared_choices then shared_choices = {memo = {}, cyclic = {}}; g.choices[sig] = shared_choices end
     local ctx = {g = g, memo = shared_choices.memo, cyclic = shared_choices.cyclic, made = {}, made_order = {}, raw = {}, raw_order = {},
-      supplied = supplied, only = opts.recipe and {[item] = opts.recipe} or nil}
+      supplied = supplied, only = opts.recipe and {[item] = opts.recipe} or nil,
+      root = opts.engine == "recursive" and search.recursive_root or search.root}
     -- (A name that's only a fluid is planned as one.)
     local kind = g.kind and g.kind(item) or "item"
-    local top = choose(ctx, item, {}, 0, kind)
+    local top = ctx.root(ctx, item, kind)
+    shared_choices.calls = ctx.calls
     local research, seen = {}, {}
     local blockers = {}
     for _, b in ipairs(top.blockers) do blockers[#blockers + 1] = b end
@@ -505,7 +506,7 @@ function P.init(M, shared)
     local listed = {}
     for _, b in ipairs(blockers) do listed[b.code .. ":" .. b.what] = true end
     for _, e in ipairs(recipes) do
-      local o = ctx.memo[e.kind == "fluid" and ("fluid:" .. e.item) or e.item] or choose(ctx, e.item, {}, 0, e.kind)
+      local o = ctx.memo[e.kind == "fluid" and ("fluid:" .. e.item) or e.item] or ctx.root(ctx, e.item, e.kind)
       for _, b in ipairs(o.blockers) do
         if not listed[b.code .. ":" .. b.what] then listed[b.code .. ":" .. b.what] = true; blockers[#blockers + 1] = b end
       end
@@ -570,6 +571,51 @@ function P.init(M, shared)
     for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
     return {item = item, rate = rate, recipe = top.recipe, fuel_made = fuel_made, plant_notes = plant_notes, alternatives = top.alternatives, recipes = recipes, raw = raw,
       research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows}
+  end
+
+  -- Test only, until the recursive search goes: `item` planned by both on a graph of its own each (`make()`), and the first place they
+  -- differ (the plan, the memos or the count of nodes weighed), or nil.
+  function M.engine_difference(make, item, rate, opts)
+    local out = {}
+    for i, engine in ipairs({"machine", "recursive"}) do
+      local g = make()
+      local o = copies.shallow(opts or {})
+      o.engine = engine
+      out[i] = {plan = M.resolve(g, item, rate, o), choices = g.choices}
+    end
+    local seen = {}
+    local function differ(a, b, path)
+      if a == b then return nil end
+      if type(a) ~= "table" or type(b) ~= "table" then return path .. ": " .. tostring(a) .. " / " .. tostring(b) end
+      if seen[a] == b then return nil end
+      seen[a] = b
+      for k, v in pairs(a) do
+        local d = differ(v, b[k], path .. "." .. tostring(k))
+        if d then return d end
+      end
+      for k in pairs(b) do if a[k] == nil then return path .. "." .. tostring(k) .. ": only the recursive one has it" end end
+    end
+    return differ(out[1], out[2], item)
+  end
+
+  -- Test only, until the recursive search goes: M.engine_difference on the loaded game's graph, as `add` asks for a goal, for `count` of
+  -- the items some recipe makes, from the `from`-th by `stride`: {total, compared, differs}.
+  function M.engines_compare(surface, from, stride, count)
+    local force = game.forces.player
+    local function make() return M.game_graph(force, surface, force.get_spawn_position(surface)) end
+    local made, all = plan.context(force).index, {}
+    for _, name in ipairs(sorted.keys(prototypes.item)) do
+      if made[name] then all[#all + 1] = name end
+    end
+    local out = {total = #all, compared = 0, differs = {}}
+    for k = 0, count - 1 do
+      local item = all[from + k * stride]
+      if item then
+        out.compared = out.compared + 1
+        out.differs[#out.differs + 1] = M.engine_difference(make, item, 60, {supplied = M.supplied_here(make(), item), parts = M.CELL_PARTS})
+      end
+    end
+    return out
   end
 
   shared.DEFAULT_RATE = DEFAULT_RATE

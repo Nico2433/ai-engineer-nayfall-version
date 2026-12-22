@@ -23,6 +23,34 @@ pub async fn modj(server: &Server, code: &str) -> R<Value> {
     })
 }
 
+/// Until the recursive planner search goes: both searches on the game's own graph for about `take` of the items a recipe makes on
+/// `surface` (a Lua expression), spread over them.
+pub async fn engines_agree(server: &Server, surface: &str, take: usize) -> R<()> {
+    let ask = |from: usize, stride: usize, count: usize| {
+        format!(
+            "rcon.print(helpers.table_to_json(mod('goals').engines_compare({surface}, {from}, {stride}, {count})))"
+        )
+    };
+    let total = int(&modj(server, &ask(1, 1, 0)).await?["total"]).max(0) as usize;
+    let stride = (total / take.max(1)).max(1);
+    let (mut from, mut compared) = (1, 0);
+    let mut differs = Vec::new();
+    while from <= total {
+        let r = modj(server, &ask(from, stride, 10)).await?;
+        compared += int(&r["compared"]).max(0);
+        differs.extend(list(&r["differs"]));
+        from += 10 * stride;
+    }
+    println!(
+        "  searches compared on {surface}: {compared} of {total} items, {} differ",
+        differs.len()
+    );
+    if !differs.is_empty() || compared == 0 {
+        return Err(format!("planner searches differ on {surface}: {differs:?}"));
+    }
+    Ok(())
+}
+
 /// Lua writes an empty table as `{}`: a value expected to be a list reads as one.
 pub fn list(v: &Value) -> Vec<Value> {
     match v {
