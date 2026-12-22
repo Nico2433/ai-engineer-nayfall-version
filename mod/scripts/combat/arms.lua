@@ -36,6 +36,7 @@
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
+local proto = require("scripts.core.proto")
 local M = {}
 
 -- How far past a blast's edge own things must be before it is let off.
@@ -109,11 +110,9 @@ local vehicle_list
 function M.vehicle_items()
   if not vehicle_list then
     vehicle_list = {}
-    for name, item in pairs(prototypes.item) do
-      local placed = item.place_result
-      if placed and not item.hidden and (placed.type == "car" or placed.type == "spider-vehicle") then vehicle_list[#vehicle_list + 1] = {item = name, type = placed.type} end
+    for i, name in ipairs(proto.item_names(function(_, placed) return placed and (placed.type == "car" or placed.type == "spider-vehicle") end)) do
+      vehicle_list[i] = {item = name, type = prototypes.item[name].place_result.type}
     end
-    table.sort(vehicle_list, function(a, b) return a.item < b.item end)
   end
   return vehicle_list
 end
@@ -427,16 +426,23 @@ local placing = {}
 local function placing_items(entity_type)
   if not placing[entity_type] then
     local out = {}
-    for name, item in pairs(prototypes.item) do
-      local placed = item.place_result
-      if placed and not item.hidden and (placed.type == entity_type or (entity_type == "ammo-turret" and placed.type == "electric-turret")) then
-        out[#out + 1] = {name = name, proto = placed, power = M.needs_power(placed)}
-      end
+    for i, name in ipairs(proto.item_names(function(_, placed)
+      return placed and (placed.type == entity_type or (entity_type == "ammo-turret" and placed.type == "electric-turret"))
+    end)) do
+      local placed = prototypes.item[name].place_result
+      out[i] = {name = name, proto = placed, power = M.needs_power(placed)}
     end
-    table.sort(out, function(a, b) return a.name < b.name end)
     placing[entity_type] = out
   end
   return placing[entity_type]
+end
+-- Whether item_for, asked without a place, would name anything: one held or researched. Only a yes or no, so nothing is valued.
+function M.available(force, entity_type, held_of)
+  for _, it in ipairs(placing_items(entity_type)) do
+    local recipe = not it.power and force.recipes[it.name]
+    if not it.power and (held_of(it.name) > 0 or (recipe and recipe.enabled)) then return true end
+  end
+  return false
 end
 -- The electric turret items (lasers, tesla), sorted.
 function M.electric_turret_items()

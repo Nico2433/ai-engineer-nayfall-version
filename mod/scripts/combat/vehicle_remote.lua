@@ -53,6 +53,7 @@ function M.refusal(rec, v)
   if driver then
     return (driver == e and "I am" or ("someone (" .. (driver.name or driver.type) .. ") is")) .. " in it: a remote only moves an empty one", false
   end
+  if not route.free_for(rec, v) then return "another engineer is on it", false end
   if not util.remote_driving(v) then
     return "a player can't drive it from the map (its prototype doesn't allow remote driving): call drive without remote and I get in", true
   end
@@ -85,7 +86,7 @@ end
 function M.release(job)
   local v = job.vehicle
   if not (v and v.valid and (job.remote or job.stage == "call")) then return end
-  if v.type == "spider-vehicle" then v.autopilot_destination = nil else route.brake(v) end
+  route.stop(v)
 end
 
 -- The point on the straight way from `from` to `to` at most AHEAD tiles on.

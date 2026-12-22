@@ -225,6 +225,7 @@ function M.remove_engineer(id, forced)
   local e = rec.entity
   local carried, spilled = 0, 0
   ship.release(rec) -- (a schedule stop it asked for on a ship goes with it)
+  if jobs.restore_aim then jobs.restore_aim(rec) end -- (a spidertron's targeting it switched: as its owner had it)
   if e and e.valid then
     jobs.cancel(rec)
     local summary, stuck = hand_back(rec, forced)

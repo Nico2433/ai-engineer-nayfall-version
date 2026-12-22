@@ -14,6 +14,7 @@ function M.init(facade) F = facade end
 -- it passes within reach of them; and a fish eaten when its health is low.
 local FISH_KEEP = 2
 local FISH_COOLDOWN = 30 -- ticks between fish, as for a player
+local ARMOR_AGAIN = 300
 function M.care(rec)
   kit.give_kit(rec) -- (only while it's still waiting for its land to be generated)
   local e = rec.entity
@@ -29,11 +30,14 @@ function M.care(rec)
         local v = defense.armor_value(a, {})
         if v > best and e.get_item_count(a) > 0 then pick, best, held = a, v, true end
       end
-      if not held then
+      -- (With none held and none craftable, what can be crafted is asked again only after ARMOR_AGAIN ticks: valuing and
+      -- asking every armor four times a second for the whole early game is waste.)
+      if not held and game.tick >= (rec.armor_again or 0) then
         for _, a in ipairs(defense.items_of_type("armor")) do
           local v = defense.armor_value(a, {})
           if v > best and defense.can_craft(e, a) then pick, best = a, v end
         end
+        if not pick then rec.armor_again = game.tick + ARMOR_AGAIN end
       end
     end
     if pick and held then

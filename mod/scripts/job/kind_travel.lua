@@ -24,11 +24,8 @@ local ASIDE, ASIDE_TICKS = 9, 600 -- after landing: how far it steps aside, and 
 local BLOCK_WAIT = 30 * 60 -- somebody stands where it would land: it waits this long, then says so
 local HATCH_WAIT = 60 * 60    -- no cargo hatch free at the hub for this long: fails
 
-local function platform_by_index(rec, index)
-  for _, p in ipairs(ship.platforms(rec.entity.force)) do
-    if p.index == index then return p end
-  end
-end
+local function platform_by_index(rec, index) return ship.platform(rec.entity.force, index) end
+local WAIT_LOOK = 30 -- ticks between looks while it only waits for a ship
 
 ---------------------------------------------------------------------------
 -- The pack: nothing but what is equipped goes up (the owner's rule, stricter than the engine's, which lets a character carry anything).
@@ -197,6 +194,7 @@ local kind_travel = {
     local carrier = platform_by_index(rec, job.ship)
     if not carrier then util.fail("The ship " .. job.ship_name .. " is gone") end
     local t = ship.update(rec)
+    if (job.stage == "recall" or job.stage == "wait_ship") and game.tick % WAIT_LOOK ~= 0 then return nil end
     if job.stage == "recall" then
       -- (Only for the ship named mine: a temporary stop above this planet.)
       if carrier.paused and not rec.recall_token then
@@ -228,7 +226,6 @@ local kind_travel = {
           return nil
         end
         job.stage = "silo"
-        job.left_at = job.left_at or nil
         return nil
       end
       if not (step.chest.valid and step.chest.surface == e.surface) then job.plan = nil return nil end
@@ -299,6 +296,7 @@ local kind_travel = {
         -- (A trip that left it beside the hub: back in before anything else.)
         if game.tick < (job.retry_at or 0) then return nil end
         local ok, why = ship.enter_hub(rec, carrier)
+        if not ok and not rec.travel then util.fail(why) end -- (the exit left it off the platform: the trip is over)
         job.retry_at = game.tick + ship.RETRY
         job.outside = (job.outside or 0) + 1
         if not ok and job.outside > 20 then util.fail(why) end
@@ -335,11 +333,16 @@ local kind_travel = {
       end
       local planet = game.planets[job.planet]
       local surface = planet.surface
-      local pads = surface and surface.find_entities_filtered{type = "cargo-landing-pad", force = e.force} or {}
+      -- (The pad found is kept: while somebody stands there it is asked again every half second, on the whole surface.)
+      local pad = job.pad
+      if not (pad and pad.valid and pad.surface == surface) then
+        pad = surface and surface.find_entities_filtered{type = "cargo-landing-pad", force = e.force, limit = 1}[1]
+        job.pad = pad
+      end
       local spawn = e.force.get_spawn_position(surface or game.surfaces[1])
       -- A cargo landing pad of the force there, else the spawn of that planet: no other place, and none chosen.
-      local landing = #pads > 0 and {type = defines.cargo_destination.station, station = pads[1]} or nil
-      local spot = landing and pads[1].position or spawn
+      local landing = pad and {type = defines.cargo_destination.station, station = pad} or nil
+      local spot = landing and pad.position or spawn
       if surface and not job.dangers_seen then
         local a = danger.assess(surface, spot, e.force)
         if a.level == "deadly" or (a.level == "risky" and not job.force) then
@@ -365,6 +368,7 @@ local kind_travel = {
       end
       local ok, why = ship.leave_hub(rec, carrier, landing or {type = defines.cargo_destination.surface, surface = surface, position = spawn})
       if not ok then
+        if not rec.travel then util.fail(why) end
         job.hatch = job.hatch or game.tick
         if game.tick - job.hatch > HATCH_WAIT then util.fail(why) end
         job.retry_at = game.tick + ship.RETRY

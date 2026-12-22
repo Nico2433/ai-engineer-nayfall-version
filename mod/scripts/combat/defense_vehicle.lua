@@ -13,6 +13,7 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_equipment = require("scripts.combat.defense_equipment")
+local containers = require("scripts.core.containers")
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
@@ -45,8 +46,12 @@ function M.ride_hit(vehicle, event)
     end
   end
 end
--- (A named function, not a closure made per event: this runs for every hit in a base attack.)
+-- This runs for every hit in a base attack: the types that always count first, then whether the cause's prototype shoots, read once
+-- per name (from prototypes alone, so the same on every peer).
+local ATTACKER_TYPES = {["unit-spawner"] = true, character = true, car = true, ["spider-vehicle"] = true, unit = true,
+  ["spider-unit"] = true, ["segmented-unit"] = true, turret = true}
 local function attack_params_of(cause) return cause.prototype.attack_parameters end
+local shoots = {}
 function M.real_attack(entity, event)
   if not (entity and entity.valid and entity.force) then return false end
   local cause = event.cause
@@ -58,9 +63,13 @@ function M.real_attack(entity, event)
     -- where the rest of the tools had it at cease-fire.
     if t == "unit" or t == "spider-unit" or t == "segmented-unit" or t == "turret" or t == "unit-spawner" then enemies.note_aggressor(entity.force, force) end
     if not enemies.hostile_force(entity.force, force) then return false end
-    local ok, ap = pcall(attack_params_of, cause)
-    return (ok and ap ~= nil) or t == "unit-spawner" or t == "character" or t == "car" or t == "spider-vehicle" or t == "unit"
-      or t == "spider-unit" or t == "segmented-unit" or t == "turret"
+    if ATTACKER_TYPES[t] then return true end
+    local name = cause.name
+    if shoots[name] == nil then
+      local ok, ap = pcall(attack_params_of, cause)
+      shoots[name] = ok and ap ~= nil
+    end
+    return shoots[name]
   end
   local attacker = event.force
   if not (attacker and enemies.hostile_force(entity.force, attacker)) then return false end
@@ -181,8 +190,9 @@ local function repair_pack(e)
   end
 end
 -- Walks to each damaged building, one at a time, and restores its health from a repair pack's durability. The game's own
--- repair (a player's mouse with the pack in hand) isn't driven by a script character, so this is done by script: health up and
--- the pack's durability drained for it, one for one; packs are crafted when none is held and the recipe allows. A vehicle that someone took
+-- repair (`repair_state`) does nothing for a character without a player (probed on 2.1.28: it reads back false and restores
+-- nothing), so this is done by script at the pack's own numbers: at most `speed * repair_speed_modifier` health a tick, and a point
+-- of durability for every that much health (a player's own rate couldn't be measured). Packs are crafted when none is held and the recipe allows. A vehicle that someone took
 -- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
   start = function(rec, args)
@@ -202,7 +212,7 @@ jobs.kinds.repair = {
     job.began = job.began or game.tick
     if not target or game.tick - job.began > REPAIR_LONGEST then
       return {repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10,
-        by = "script: health restored and pack durability drained one for one"}
+        by = "script: health restored and pack durability drained at the pack's repair speed"}
     end
     if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (target.get_driver() or target.speed ~= 0) then
       table.remove(job.queue, 1)
@@ -231,11 +241,12 @@ jobs.kinds.repair = {
       if not jobs.kinds.walk.tick(rec, job.current) then return nil end
       job.current = nil
     end
-    local speed = prototypes.item[name].speed or 0.3
-    local amount = math.min(target.max_health - target.health, math.max(speed * 3, 0.5))
+    -- (`speed` is health per point of durability, and as much a tick.)
+    local rate = (prototypes.item[name].speed or 1) * (target.prototype.repair_speed_modifier or 1)
+    local amount = math.min(target.max_health - target.health, rate, pack.durability * rate)
     target.health = target.health + amount
-    pack.drain_durability(amount)
-    job.restored, job.used = job.restored + amount, job.used + amount
+    pack.drain_durability(amount / rate)
+    job.restored, job.used = job.restored + amount, job.used + amount / rate
     return nil
   end,
 }
@@ -258,17 +269,15 @@ local VEHICLE_FILL = 20
 -- another does 15% more), unloads area ammo that would reach own buildings around the vehicle, and turns a spidertron's own targeting
 -- on only when none of what it fires can reach them. Returns one line per gun, nil with no guns.
 -- The vehicle's own trunk: a source for its guns before the engineer's pack (what was put into the vehicle stays its own).
-local function trunk_of(v) return v.get_inventory(defines.inventory.car_trunk) or v.get_inventory(defines.inventory.spider_trunk) end
-M.trunk_of = trunk_of
 -- How many of `name` the vehicle's guns can still be fed with: its trunk and the engineer's pack (the slots not counted).
 function M.held_for(rec, v, name)
-  local trunk = trunk_of(v)
+  local trunk = containers.trunk_of(v)
   return (trunk and trunk.get_item_count(name) or 0) + rec.entity.get_main_inventory().get_item_count(name)
 end
 -- How many of `name` the vehicle itself holds: loaded in its guns and in its trunk.
 function M.aboard(v, name)
-  local guns = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
-  local trunk = trunk_of(v)
+  local guns = containers.ammo_of(v)
+  local trunk = containers.trunk_of(v)
   return (guns and guns.get_item_count(name) or 0) + (trunk and trunk.get_item_count(name) or 0)
 end
 -- A spidertron's own aim (the game fires its guns by itself), switched by the engineer while it uses one: off where its rockets would reach
@@ -279,6 +288,7 @@ function M.restore_aim(rec)
   rec.defense.aim = nil
   if aim.vehicle.valid then pcall(function() aim.vehicle.vehicle_automatic_targeting_parameters = aim.was end) end
 end
+jobs.restore_aim = M.restore_aim -- (roster.lua, when an engineer is removed: it can't require defense)
 local function set_aim(rec, v, on)
   rec.defense = rec.defense or {}
   if not (rec.defense.aim and rec.defense.aim.vehicle == v) then
@@ -306,32 +316,92 @@ local function load_slot(trunk, main, slot, name, n)
     if from == main then break end
   end
 end
+-- The ammo gun `gun` of `v` is to hold, of what `count(name)` says there is (`loaded`: what its slot holds, kept unless another does
+-- 15% more).
+local function choose_ammo(e, v, gun, count, loaded, enemies)
+  return (arms.pick{count = count, cats = categories_of(gun.attack_parameters), enemies = enemies, e = e, at = v.position, ignore = v, loaded = loaded})
+end
+local function near_enemies(e, v)
+  local near
+  return function()
+    near = near or threat.enemies(e.surface, e.force, v.position, 150)
+    return near
+  end
+end
+-- Half of each magazine stack loaded in the engineer's own gun of which the pack holds none ({slot = stack, name, count}): where `arm`
+-- loaded every magazine of a kind, a vehicle that takes it gets half.
+local function own_spare(e)
+  local main, own, out = e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), {}
+  local seen = {}
+  for i = 1, #own do
+    local st = own[i]
+    if st.valid_for_read and st.count > 1 and not seen[st.name] and main.get_item_count(st.name) == 0 then
+      seen[st.name] = true
+      out[#out + 1] = {slot = st, name = st.name, count = math.floor(st.count / 2)}
+    end
+  end
+  return out
+end
+-- What loading `v` (M.load_vehicle) would leave in each gun's slot, nothing moved: {slots = {[gun] = {name, count}}, left = count(name)
+-- of what stays in its trunk, the pack and the engineer's spare}.
+function M.plan_load(rec, v, enemies)
+  local e = rec.entity
+  local inv = containers.ammo_of(v)
+  local ok, guns = pcall(function() return v.prototype.indexed_guns end)
+  local held, spare = {}, {}
+  for _, s in ipairs(own_spare(e)) do spare[s.name] = s.count end
+  local function left(name)
+    held[name] = held[name] or (M.held_for(rec, v, name) + (spare[name] or 0))
+    return held[name]
+  end
+  local function back(st) if st then held[st.name] = left(st.name) + st.count end end
+  local slots = {}
+  enemies = enemies or near_enemies(e, v)
+  for i = 1, inv and ok and guns and #inv or 0 do
+    local gun, slot = guns[i], inv[i]
+    if gun then
+      local st = slot.valid_for_read and {name = slot.name, count = slot.count} or nil
+      if st and arms.blast_hit(e, st.name, v.position, v) then back(st); st = nil end
+      local name = choose_ammo(e, v, gun, function(n) return left(n) + ((st and st.name == n) and st.count or 0) end,
+        st and st.name or nil, enemies)
+      if name then
+        if st and st.name ~= name then back(st); st = nil end
+        local take = math.min(VEHICLE_FILL - (st and st.count or 0), left(name))
+        if take > 0 then
+          held[name] = left(name) - take
+          st = {name = name, count = (st and st.count or 0) + take}
+        end
+      end
+      slots[i] = st
+    end
+  end
+  return {slots = slots, left = left}
+end
+-- The vehicle a clear fights from, loaded as the engineer gets into it: the spare of its own magazines to the pack (a part-used one,
+-- spoilage and quality go with it), then M.fill_vehicle.
+function M.load_vehicle(rec, v, enemies)
+  local e = rec.entity
+  for _, s in ipairs(own_spare(e)) do util.move_stack(s.slot, e.get_main_inventory(), s.count) end
+  return M.fill_vehicle(rec, v, enemies)
+end
 function M.fill_vehicle(rec, v, enemies)
   local e = rec.entity
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local ok, guns = pcall(function() return v.prototype.indexed_guns end)
   if not (inv and ok and guns) then return nil end
-  local main, trunk = e.get_main_inventory(), trunk_of(v)
+  local main, trunk = e.get_main_inventory(), containers.trunk_of(v)
   local function held_with(slot) -- (what the slot already holds counts as held for its own kind: keeping it needs no stock)
     return function(n) return M.held_for(rec, v, n) + ((slot.valid_for_read and slot.name == n) and slot.count or 0) end
   end
-  if not enemies then
-    local near
-    enemies = function()
-      near = near or threat.enemies(e.surface, e.force, v.position, 150)
-      return near
-    end
-  end
+  enemies = enemies or near_enemies(e, v)
   local lines, area_loaded = {}, 0
   for i = 1, #inv do
     local gun = guns[i]
     if gun then
       local slot = inv[i]
-      local cats = categories_of(gun.attack_parameters)
       -- (Area ammo already in the slot goes back to the pack when its blast would reach something of ours near the vehicle.)
       arms.unload_unsafe(e, slot, main, v.position, v)
-      local name = arms.pick{count = held_with(slot), cats = cats, enemies = enemies, e = e, at = v.position, ignore = v,
-        loaded = slot.valid_for_read and slot.name or nil}
+      local name = choose_ammo(e, v, gun, held_with(slot), slot.valid_for_read and slot.name or nil, enemies)
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
       if name and not slot.valid_for_read then load_slot(trunk, main, slot, name, VEHICLE_FILL)
       elseif name and slot.name == name and slot.count < VEHICLE_FILL then load_slot(trunk, main, slot, name, VEHICLE_FILL - slot.count) end
@@ -392,7 +462,7 @@ end
 -- The ammo fetched for a vehicle ({name = count}) goes into its trunk, up to what was wanted there: its guns are fed from it in a fight, and
 -- left in the pack it would go back to the chest as ammo no gun in hand fires. A stack of what the engineer's own guns fire stays with it.
 function M.stock_trunk(rec, v, ammo)
-  local e, trunk = rec.entity, trunk_of(v)
+  local e, trunk = rec.entity, containers.trunk_of(v)
   if not trunk then return nil end
   local main, own, put = e.get_main_inventory(), {}, {}
   local r = M.kit.roles(e)
@@ -428,10 +498,10 @@ end
 -- `center`: the group's centre (nil: none in sight: direct everywhere). Returns {swapped = n, notes = {..}} or nil with no such gun.
 function M.tune_vehicle_ammo(rec, v, center)
   local e = rec.entity
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local ok, guns = pcall(function() return v.prototype.indexed_guns end)
   if not (inv and ok and guns) then return nil end
-  local main, trunk = e.get_main_inventory(), trunk_of(v)
+  local main, trunk = e.get_main_inventory(), containers.trunk_of(v)
   local state = rec.ammo_swap
   if not state or state.unit ~= v.unit_number then state = {unit = v.unit_number, at = {}}; rec.ammo_swap = state end
   local list
@@ -442,7 +512,7 @@ function M.tune_vehicle_ammo(rec, v, center)
     local key = r .. ":" .. pad
     if cache[key] == nil then
       local radius = r + BLAST_MARGIN + pad
-      cache[key] = #enemies.near(e.surface, e.force, v.position, radius, {"unit"}) == 0 and arms.own_near(e, v.position, radius, v) == nil
+      cache[key] = not enemies.any_near(e.surface, e.force, v.position, radius, {"unit"}) and arms.own_near(e, v.position, radius, v) == nil
     end
     return cache[key]
   end
@@ -562,19 +632,27 @@ jobs.insert_equipment = function(rec, job)
     util.fail(v.name .. "'s guns are built into it (" .. (#names > 0 and table.concat(names, ", ") or "none") .. "): " .. item ..
       " can't be inserted or changed. Nothing was put in. Its ammo slots take ammo: insert the ammo, or call defense arm, which loads every gun of a vehicle near me")
   end
-  local count = math.min(job.count or main.get_item_count(item), main.get_item_count(item))
+  local function held() -- (of every quality)
+    local n = 0
+    for _, s in ipairs(main.get_contents()) do if s.name == item then n = n + s.count end end
+    return n
+  end
+  local count = math.min(job.count or held(), held())
   if count <= 0 then util.fail("No " .. item .. " in inventory") end
-  local before = main.get_item_count(item)
+  local before = held()
   local fitted, nofit = defense_equipment.grid_fill(v.grid, main, true, nil, {[item] = count})
-  local put = before - main.get_item_count(item)
+  local put = before - held()
   -- (The plan leaves out what draws power with no generator in the grid yet; asked to put it there, it goes where it physically fits and the
   -- result says what powers it - the generators may come next.)
   local eq = prototypes.item[item].place_as_equipment_result
   local forced = 0
-  for _ = 1, count - put do
-    if not (eq and v.grid.put{name = eq.name}) then break end
-    main.remove{name = item, count = 1}
-    forced = forced + 1
+  for _, s in ipairs(main.get_contents()) do
+    if s.name == item and eq then
+      for _ = 1, math.min(s.count, count - put - forced) do
+        if not defense_equipment.put_from(v.grid, main, item, eq.name, s.quality) then break end
+        forced = forced + 1
+      end
+    end
   end
   put = put + forced
   if put <= 0 then

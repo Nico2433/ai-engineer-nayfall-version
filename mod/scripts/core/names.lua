@@ -17,6 +17,11 @@ local function words(name)
   return out
 end
 
+-- A name as it is compared: lower case, trimmed, without a leading "the", "my" or "your" ("my tank" and "the tank" are "tank").
+function M.plain(name)
+  return (tostring(name):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", ""):gsub("^your%s+", ""))
+end
+
 -- "Did you mean ...": the item name sharing the most words with `name` (after synonyms), or nil.
 function M.suggest(name)
   if type(name) ~= "string" then return nil end

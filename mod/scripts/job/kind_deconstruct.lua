@@ -21,8 +21,8 @@ function M.marked_in(rec, area)
   local e = rec.entity
   local from = e.position
   local list = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{area = area, force = {e.force, "neutral"}}) do
-    if t ~= e and not SKIP_TYPES[t.type] and t.minable and t.to_be_deconstructed() then
+  for _, t in ipairs(e.surface.find_entities_filtered{area = area, force = {e.force, "neutral"}, to_be_deconstructed = true}) do
+    if t ~= e and not SKIP_TYPES[t.type] and t.minable then
       list[#list + 1] = {entity = t, d = util.distance(from, t.position), x = t.position.x, y = t.position.y}
     end
   end

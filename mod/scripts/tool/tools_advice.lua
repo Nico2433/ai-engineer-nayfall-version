@@ -10,6 +10,7 @@ local imports = require("scripts.knowledge.imports")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local salvage = require("scripts.production.salvage")
+local labs = require("scripts.core.labs")
 local M = {}
 local plant_note -- (assigned below, after unlocked_by)
 
@@ -211,12 +212,7 @@ local function first_pack(rec)
   end
   for _, name in ipairs(names) do
     local proto = prototypes.entity[name]
-    local fits = true
-    for _, c in ipairs(proto.surface_conditions or {}) do
-      local ok, value = pcall(surface.get_property, c.property)
-      if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then fits = false end
-    end
-    if fits then
+    if labs.surface_fits(surface, proto) then
       for _, pack in ipairs(proto.lab_inputs or {}) do
         if not done[pack] then return pack end
       end

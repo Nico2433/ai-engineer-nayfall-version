@@ -48,10 +48,7 @@ local function clip(text, max)
   return text:sub(1, n)
 end
 
--- "my tank" and "the tank" are "tank".
-local function key_of(name)
-  return (tostring(name):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", ""):gsub("^your%s+", ""))
-end
+local key_of = names.plain
 
 local memory_text = require("scripts.crew.memory_text")
 local function render(m, rec) return memory_text.render(m, rec, {ship_text = M.ship_text, followed = M.followed, role_order = ROLE_ORDER, max_block = MAX_BLOCK}) end
@@ -165,10 +162,11 @@ function M.prune(rec)
     end
   end
   for _, c in ipairs(gone) do
-    if not c.role then
+    -- (Replaced only when it was destroyed: one its owner mined, or a script removed, isn't.)
+    if not c.role and c.died then
       for _, e in ipairs(m.entries) do
         if e.kind == "order" and e.vehicle == c.id and e.replace then
-          e.pending = {name = c.entity_name, type = c.entity_type, label = c.label, since = game.tick}
+          e.pending = {name = c.entity_name, type = c.entity_type, label = c.label, since = game.tick, surface = c.died}
           dirty = true
         end
       end
@@ -177,6 +175,16 @@ function M.prune(rec)
       " is gone (mined or destroyed); it's forgotten.")
   end
   if dirty or #gone > 0 then changed(rec) end
+end
+
+-- A vehicle died (on_entity_died, before it is gone): the engineers that remember it note where.
+function M.vehicle_died(entity)
+  for _, id in ipairs(util.engineer_order()) do
+    local m = storage.engineers[id].memory
+    for _, v in ipairs(m and m.vehicles or {}) do
+      if v.entity == entity then v.died = entity.surface.name end
+    end
+  end
 end
 
 -- A remembered entity was destroyed (control.lua's on_object_destroyed).
@@ -576,10 +584,10 @@ function M.resolve_place(rec, name)
     return {x = x, y = y}
   end
   local m = peek(rec)
-  local key = tostring(name):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", "")
+  local key = key_of(name)
   local found
   for _, p in ipairs(m and m.places or {}) do
-    local n = p.name:lower():gsub("^the%s+", "")
+    local n = key_of(p.name)
     if n == key then found = p end
   end
   -- The engineer's home is a place without being remembered: "home", "base" and the owner's language for them.
@@ -724,8 +732,8 @@ local function vehicle_details(v)
   local e = v.entity
   local out = {name = v.label, by = v.by, vehicle = e.name, position = util.pos(e.position), surface = e.surface.name,
     health = math.floor(e.health) .. "/" .. math.floor(e.max_health), fuel = util.contents(e.get_fuel_inventory()),
-    ammo = util.contents(e.get_inventory(defines.inventory.car_ammo) or e.get_inventory(defines.inventory.spider_ammo)),
-    trunk = util.contents(e.get_inventory(defines.inventory.car_trunk) or e.get_inventory(defines.inventory.spider_trunk)),
+    ammo = util.contents(containers.ammo_of(e)),
+    trunk = util.contents(containers.trunk_of(e)),
     driver = e.get_driver() and true or nil}
   if e.grid then
     local equipment = {}

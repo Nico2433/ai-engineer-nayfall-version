@@ -30,6 +30,27 @@ function M.placed_with(name, recipe)
   return p and p.type == "assembling-machine" and recipe or nil
 end
 
+-- Smelting recipes by their first ingredient, names sorted: from prototypes only, once per load (the same on every peer; whether
+-- a force has one enabled is read per call). A main product per recipe is not asked for here.
+local by_input
+function M.by_input(item)
+  if not by_input then
+    by_input = {}
+    local names = {}
+    for name in pairs(prototypes.recipe) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local r = prototypes.recipe[name]
+      local first = r.ingredients[1]
+      if first and proto_of.crafted_by(r, {[M.CATEGORY] = true}) then
+        by_input[first.name] = by_input[first.name] or {}
+        table.insert(by_input[first.name], name)
+      end
+    end
+  end
+  return by_input[item] or {}
+end
+
 -- What `proto` smelts `item` alone into, of the recipes `force` has: the one named as what it makes first (iron-plate), else by name. nil: none.
 function M.recipe_for(force, proto, item)
   local best, best_own

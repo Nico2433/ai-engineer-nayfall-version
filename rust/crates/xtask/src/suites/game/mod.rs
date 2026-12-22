@@ -15,6 +15,7 @@ use std::time::Duration;
 
 mod base;
 mod blueprints;
+mod builds;
 mod deconstruct;
 mod fluid;
 mod planner;
@@ -153,6 +154,7 @@ async fn body(server: &Server) -> R<()> {
     blueprints::run(&ctx).await?;
     deconstruct::run(&ctx).await?;
     robots::run(&ctx).await?;
+    builds::run(&ctx).await?;
     base::run(&ctx).await?;
     respawn_in_any_controller(&ctx).await?;
     owner_presence_and_sources(&ctx).await?;

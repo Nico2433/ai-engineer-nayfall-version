@@ -13,7 +13,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/util.lua` | The facade: re-exports everything below |
 | `core/access.lua` | Who may use an engineer; `bind_speaker` at poll time, `asking` for a turn or queued task; which app is whose |
 | `core/budget.lua` | The tick's planning budget and the turns that share it between engineers |
-| `core/containers.lua` | Which chests give stock and take it back |
+| `core/containers.lua` | Which chests give stock and take it back; a vehicle's trunk and ammo slots |
 | `core/copy.lua` | Table copies |
 | `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
@@ -22,10 +22,10 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
-| `core/names.lua` | Natural item names, and guesses for wrong ones |
-| `core/proto.lua` | Recipe categories, machine status names, drill targets, which recipes make or take an item |
+| `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
+| `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item |
+| `core/smelter.lua` | Recognizes furnaces, indexes what they smelt and sets recipes for those that need one |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
-| `core/smelter.lua` | Recognizes furnaces and sets recipes for those that need one |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
 
@@ -65,7 +65,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/jobs_own_stock.lua` | What its own machines and chests hold |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
-| `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not |
+| `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not; what construction robots can do without it |
 | `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |

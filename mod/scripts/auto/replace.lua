@@ -52,7 +52,7 @@ local function busy(rec)
   if rec.job or rec.starter or rec.held_order or e.crafting_queue_size > 0 then return true end
   if game.tick - ((storage.ai_turn or {})[rec.id] or -1000) < 180 then return true end
   -- (Not the engine's find_nearest_enemy: under a one-way cease-fire it sees no one while they attack, tested.)
-  return #enemies.near(e.surface, e.force, e.position, ENEMY_NEAR) > 0
+  return enemies.any_near(e.surface, e.force, e.position, ENEMY_NEAR)
 end
 
 M.busy = busy -- (the standing keep-fed order starts only when it's free too: autopilot_keep.tick)
@@ -61,6 +61,7 @@ local function step(rec)
   local order = memory.replacing(rec)
   if not order then return end
   local e = rec.entity
+  if order.pending.surface and order.pending.surface ~= e.surface.name then return end -- (made where it was lost)
   -- (Tried again a minute after a failure.)
   if busy(rec) or game.tick < (order.pending.retry or 0) then return end
   local item = item_for(rec, order)

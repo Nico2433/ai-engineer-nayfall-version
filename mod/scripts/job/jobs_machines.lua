@@ -3,7 +3,7 @@ local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
-local SMELTING, smelts_into = jobs_find.SMELTING, jobs_find.smelts_into
+local smelts_into = jobs_find.smelts_into
 
 local P = {}
 
@@ -23,10 +23,10 @@ local function making(machine, item)
   if fuel and fuel.is_empty() and not (machine.burner and machine.burner.remaining_burning_fuel > 0) then return nil end
   local input = machine.get_inventory(defines.inventory.crafter_input)
   for _, stack in ipairs(input and input.get_contents() or {}) do
-    for _, r in pairs(machine.force.recipes) do
+    for _, name in ipairs(smelter.by_input(stack.name)) do
+      local r = machine.force.recipes[name]
       -- (The full amount of the ingredient, not just its name: one stone left over can't start a two-stone craft.)
-      if r.enabled and util.crafted_by(r, SMELTING) and r.ingredients[1] and r.ingredients[1].name == stack.name
-          and stack.count >= (r.ingredients[1].amount or 1) and makes(r) then return r end
+      if r and r.enabled and stack.count >= (r.ingredients[1].amount or 1) and makes(r) then return r end
     end
   end
 end
@@ -37,9 +37,10 @@ local function short_input(machine, item)
   if not (machine.valid and smelter.is(machine) and not machine.is_crafting()) then return nil end
   local input = machine.get_inventory(defines.inventory.crafter_input)
   for _, stack in ipairs(input and input.get_contents() or {}) do
-    for _, r in pairs(machine.force.recipes) do
-      local ing = r.ingredients[1]
-      if r.enabled and util.crafted_by(r, SMELTING) and ing and ing.name == stack.name and stack.count < (ing.amount or 1) then
+    for _, name in ipairs(smelter.by_input(stack.name)) do
+      local r = machine.force.recipes[name]
+      local ing = r and r.ingredients[1]
+      if r and r.enabled and stack.count < (ing.amount or 1) then
         for _, p in ipairs(r.products or {}) do
           if p.name == item then
             return stack.count .. " " .. stack.name .. " left; insert " .. ((ing.amount or 1) - stack.count) .. " more for the next " .. item

@@ -25,7 +25,6 @@ local positions = clear_scan.positions
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
-local ammo_names, categories_of = arms.ammo_list, arms.categories
 
 -- The turret creep plan for a group, or nil and why not.
 -- What a group is expected to bring, for weighing turrets and their ammo: its members and what the nests spawn, by family; the turrets
@@ -132,7 +131,7 @@ local function turret_plan(rec, group)
     seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
 end
 local clear_vehicle = require("scripts.combat.clear_vehicle")
-local retarget, vehicle_plan = clear_vehicle.retarget, clear_vehicle.vehicle_plan
+local retarget, vehicle_plan, board_load = clear_vehicle.retarget, clear_vehicle.vehicle_plan, clear_vehicle.board_load
 -- On foot (what it wears, carries and can eat against what the group does to it), judged by the estimate and not by a rule on the
 -- worms' size: one target at a time from the group's edge (the nearest to where it stands, then the nearest to that one: along the
 -- edge), each shot from `range - 3` outside it, only the worms whose reach covers that spot hurting it meanwhile, plus the closing
@@ -662,4 +661,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

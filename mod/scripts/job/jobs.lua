@@ -94,10 +94,7 @@ function M.release(job)
   if not list then return end
   for _, t in ipairs(list) do
     if t.valid then
-      pcall(function()
-        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
-        t.ignore_unprioritised_targets = false
-      end)
+      pcall(enemies.clear_priorities, t)
     end
   end
   job.siege.filtered = nil
@@ -230,7 +227,7 @@ function M.tick()
   for _, eid in ipairs(util.engineer_order()) do
     local rec = storage.engineers[eid]
     local job, e = rec.job, rec.entity
-    if e and e.valid and game.tick % 15 == 0 then
+    if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
       engineer.defend(rec)
       engineer.care(rec)
     end

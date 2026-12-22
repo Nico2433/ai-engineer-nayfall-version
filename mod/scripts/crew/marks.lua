@@ -313,7 +313,7 @@ function M.other_point(rec, at)
       local d = (p.x - at.x) ^ 2 + (p.y - at.y) ^ 2
       local chests = M.chests_at and #M.chests_at(e.surface, e.force, {x = p.x, y = p.y}) or 0
       if d <= BY_POINT ^ 2 and chests > 0 then by_chests = true
-      elseif d > APART ^ 2 and chests == 0 and #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, enemies.NEST_CLEARANCE, enemies.BASE_TYPES) == 0 then
+      elseif d > APART ^ 2 and chests == 0 and not enemies.any_near(e.surface, e.force, {x = p.x, y = p.y}, enemies.NEST_CLEARANCE, enemies.BASE_TYPES) then
         if not (other and (other.x - p.x) ^ 2 + (other.y - p.y) ^ 2 <= BY_POINT ^ 2) then others = others + 1 end
         other = {x = p.x, y = p.y}
       end

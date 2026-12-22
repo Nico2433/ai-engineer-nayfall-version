@@ -1,6 +1,7 @@
 -- World cache: the static and dynamic profile caches in storage, their stale marks and revisions.
 local util = require("scripts.core.util")
 local F = require("scripts.knowledge.world_facts")
+local geometry = require("scripts.core.geometry")
 local static_facts = F.static_facts
 local M = {}
 local W -- (the world facade: static, profile and status are read through it when called)
@@ -67,15 +68,6 @@ function M.reset()
 end
 
 -- Whether the 7x7 chunks around `center` are generated (the static part is cached only then).
-local function chunks_ready(surface, center)
-  local cx, cy = math.floor(center.x / 32), math.floor(center.y / 32)
-  for dx = -3, 3 do
-    for dy = -3, 3 do
-      if not surface.is_chunk_generated({cx + dx, cy + dy}) then return false end
-    end
-  end
-  return true
-end
 
 -- The static part for `surface`, from the cache when there.
 function M.static(surface, center)
@@ -83,7 +75,7 @@ function M.static(surface, center)
   local s = storage.world_static[surface.index]
   if s then return s end
   s = static_facts(surface)
-  if chunks_ready(surface, center) then storage.world_static[surface.index] = s end
+  if geometry.chunks_ready(surface, center) then storage.world_static[surface.index] = s end
   return s
 end
 

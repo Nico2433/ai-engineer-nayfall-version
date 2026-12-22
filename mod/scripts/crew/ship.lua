@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
+local names = require("scripts.core.names")
 local M = {}
 
 local function status_name(entity)
@@ -27,6 +28,12 @@ function M.platforms(force)
   end
   table.sort(out, function(a, b) return a.index < b.index end)
   return out
+end
+
+-- The one of `force` with that index, if M.platforms would list it (asked on every tick of a trip: no list made for it).
+function M.platform(force, index)
+  local p = force.platforms[index]
+  if p and alive(p) and not p.hidden then return p end
 end
 
 -- Where a platform is, in words: the planet or location it orbits, or on its way.
@@ -59,7 +66,7 @@ function M.list_text(rec)
   return #names > 0 and table.concat(names, "; ") or "none"
 end
 
-local function plain(text) return (tostring(text):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", "")) end
+local plain = names.plain
 
 -- A platform of the engineer's force by its name (any case, "the ship X" too): exact, else the one name that contains it. nil, and why.
 -- `exact_only`: only a name that is the whole name (a planet's name must beat "Vulcanus Runner").

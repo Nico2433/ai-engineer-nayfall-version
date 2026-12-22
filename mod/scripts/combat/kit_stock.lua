@@ -95,7 +95,7 @@ end
 -- The ammo in the pack that the vehicle arm equips fires, a set of names.
 function M.vehicle_ammo(rec)
   local e, out = rec.entity, {}
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec)
   for _, k in ipairs(vehicle and defense.vehicle_kinds(e, vehicle, function(n) return e.get_item_count(n) end, {}) or {}) do
     if k.area then out[k.area] = true end
     if k.direct then out[k.direct] = true end
@@ -257,7 +257,7 @@ local function swap_back(rec, e)
   local swapped = d.swapped
   if not swapped or game.tick - swapped.tick < 1800 then return false end
   if rec.job or rec.starter or rec.held_order or e.vehicle then return false end
-  if #defense.hostile_near(e, 45) > 0 then return false end
+  if defense.any_hostile(e, 45) then return false end
   d.swapped = nil
   local steps = {}
   local kit = memory.chests(rec, "kit")
@@ -432,7 +432,7 @@ end
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and #enemies.near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) > 0 or false
+  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
@@ -488,7 +488,7 @@ local function give_back_idle(rec, e, d)
   if game.tick - (d.busy_at or 0) < GIVE_BACK_IDLE or game.tick < (d.hoard_next or 0) then return false end
   if d.last and game.tick - d.last.tick < GIVE_BACK_ATTACK then return false end
   if d.clear_target and game.tick - d.clear_target.tick < GIVE_BACK_CLEAR then return false end
-  if #defense.hostile_near(e, 80) > 0 then return false end
+  if defense.any_hostile(e, 80) then return false end
   d.hoard_next = game.tick + 1800
   local items = M.hoard(rec)
   if #items == 0 then return false end
@@ -539,8 +539,7 @@ function M.tick(rec, e)
   -- On once there is something to defend with (a turret item held or its recipe enabled), or once the engineer was told to defend or
   -- was attacked (defense.lua turns it on); before that the early game is left alone.
   if d.kit_on == nil then
-    local has = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
-    if not has then return end
+    if not arms.available(e.force, "ammo-turret", function(n) return e.get_item_count(n) end) then return end
   end
   if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then d.busy_at = game.tick return end
   if game.tick < (d.kit_next or 0) then return end
@@ -572,12 +571,6 @@ function M.tick(rec, e)
   if not rec.job and not rec.crafting and e.crafting_queue_size == 0 and pack_signature(e) == sig then
     d.kit_idle = {sig = sig, tick = game.tick, skips = 0}
   end
-end
--- The standing kit is on for every engineer once a turret can be had (`kit_on = false` in rec.defense turns it off); a call to the defense
--- tools or an attack turns it on whatever the research.
-function M.enable(rec)
-  rec.defense = rec.defense or {}
-  rec.defense.kit_on = true
 end
 -- One line for observe: the guns by role, and what the kit lacks.
 function M.line(rec)
