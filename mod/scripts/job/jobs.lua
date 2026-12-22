@@ -54,6 +54,7 @@ kinds.collect = require("scripts.job.jobs_own_stock").kind_collect
 kinds.place = require("scripts.job.kind_place").kind_place
 kinds.pickup = require("scripts.job.kind_pickup").kind_pickup
 kinds.order_supply = require("scripts.job.jobs_chests").kind_order_supply
+M.named_hold = require("scripts.job.jobs_chests").named_hold
 kinds.insert = require("scripts.job.kind_insert").kind_insert
 kinds.craft = require("scripts.job.kind_craft").kind_craft
 kinds.give = require("scripts.job.kind_give").kind_give

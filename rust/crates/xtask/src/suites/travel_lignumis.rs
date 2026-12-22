@@ -248,10 +248,26 @@ return tostring(mod("containers").hands_off(c)) .. " " .. tostring(ok) end)()"#)
 return s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {20, 0}, radius = 1}[1].get_item_count("iron-plate") .. " " .. n end)()"#).await?;
         check_eq!(T, got.as_str(), held, "{tool}: the hold, never the silo under it");
     }
-    lua(server, r#"mod("marks").annotate(a.id, a.owner, "thanks") rcon.print("{}")"#).await?;
+    // Named when the call came in: a later message without points leaves the rest of its steps to go on.
+    lua(server, r#"storage.events = {} mod("marks").annotate(a.id, a.owner, "that rocket (20.5,-1.0)") rcon.print("{}")"#).await?;
+    let insert = json!({"action": "insert", "item": "iron-plate", "count": 2, "x": 20, "y": 0});
+    let r = server.game("travel").tool("steps", json!({"steps": [insert.clone(), {"action": "walk_to", "x": 0, "y": 30}, insert.clone(), insert]})).await?;
+    check!(T, r.ok, "steps into the named hold: {}", r.error);
+    let held = r#"s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {20, 0}, radius = 1}[1].get_item_count("iron-plate")"#;
+    server
+        .until("the first insert", 60.0, async || Ok((say(server, held).await? != "0").then_some(())))
+        .await?;
+    lua(server, r#"mod("marks").annotate(a.id, a.owner, "hurry") rcon.print("{}")"#).await?;
+    check_eq!(T, say(server, held).await?.as_str(), "2", "only the first is in when the next message comes");
+    let said = arrives(server, "a").await?;
+    check!(T, said.contains("job_done"), "the rest still go in: {said}");
+    check_eq!(T, say(server, held).await?.as_str(), "6", "all three inserts");
+    let r = server.game("travel").tool("insert", load.clone()).await?;
+    check!(T, !r.ok, "a new call after that message is not named");
+    lua(server, r#"s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {20, 0}, radius = 1}[1].clear_items_inside() a.entity.insert{name = "iron-plate", count = 6} rcon.print("{}")"#).await?;
 
     refusal(server, "nowhere to leave the rest").await?;
-    lua(server, r##"local c = s.create_entity{name = "steel-chest", position = {-8.5, 0.5}, force = f} mod("memory").designate(a, c, "storage") local c2 = s.create_entity{name = "steel-chest", position = {-8.5, 2.5}, force = f} mod("memory").designate(a, c2, "storage") mod("memory").designate(b, c2, "storage") mod("memory").designate(b, c, "storage") rcon.print("{}")"##).await?;
+    lua(server, r##"local c = s.create_entity{name = "steel-chest", position = {-8.5, 0.5}, force = f} mod("memory").designate(a, c, "storage") local c2 = s.create_entity{name = "steel-chest", position = {-8.5, 2.5}, force = f} mod("memory").designate(b, c2, "storage") rcon.print("{}")"##).await?;
 
     // The trips, all three at once. (At the game's own speed: the flight is read while it lasts.)
     let started = game_tick(server).await?;

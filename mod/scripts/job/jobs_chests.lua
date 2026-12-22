@@ -22,6 +22,17 @@ local base_ready, collected, machines_with = jobs_own_stock.base_ready, jobs_own
 
 local P = {}
 
+-- Settled when a call from outside comes in, not when its turn does (the owner's next message replaces the request's points): the unit number
+-- of the hold at its x, y that the request names now, else nil.
+local function named_hold(rec, args)
+  if type(args.x) ~= "number" or type(args.y) ~= "number" then return nil end
+  local target = entity_at(rec.entity.surface, {x = args.x, y = args.y}, function(entity)
+    return entity.force == rec.entity.force and entity.get_max_inventory_index() > 0
+  end)
+  target = target and (containers.hold_on(target) or target)
+  return target and containers.hands_off(target) and marks.names(rec, target) and target.unit_number or nil
+end
+
 -- `neutral`: also the map's own containers (neutral force: Obsidiax's failed engineer, crash-site chests), for
 -- take only. Never another player's force, and nothing is ever inserted into a neutral one.
 local function container_at(rec, args, neutral)
@@ -31,8 +42,8 @@ local function container_at(rec, args, neutral)
   end)
   if not target then util.fail("No building with an inventory at " .. serpent.line({args.x, args.y})) end
   target = containers.hold_on(target) or target
-  -- (A hold is loaded or emptied only when asked: it has a memory role, or a call from outside is at one the current request names.)
-  if containers.hands_off(target) and not memory.role_of(rec, target) and not (args.external and marks.names(rec, target)) then
+  -- (A hold is loaded or emptied only when asked: it has a memory role, or a call from outside named it, `named_hold`.)
+  if containers.hands_off(target) and not memory.role_of(rec, target) and not (args.external and args.hold == target.unit_number) then
     util.fail("That " .. target.name .. " is its owner's: I load or empty it only when they ask for that one. Ask them to ping it (or give its " ..
       "coordinates), then call again")
   end
@@ -312,6 +323,7 @@ local function take_from(chests, item, need, tag)
 end
 
 P.container_at = container_at
+P.named_hold = named_hold
 P.take_from = take_from
 P.kind_order_supply = kind_order_supply
 
