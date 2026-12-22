@@ -50,9 +50,10 @@ ops.unpair = function(req)
   return {released = true}
 end
 
--- The app's engineers (app scope, protocol 7): the owner's roster in creation order, the pairing generation, the save and its tick (the app notices another save or an older
--- point of it), and the app's models: whether it has published them for this pairing, its default model and the owner's request
--- of a new default until the app acknowledges its id; each engineer carries its own model and request (protocol 8).
+-- The app's engineers (app scope, protocol 7): the owner's roster in creation order, the pairing generation, the save and its tick
+-- (the app notices another save or an older point of it), and the app's models: whether it has published them for this pairing, its
+-- default model and the owner's request of a new default until the app acknowledges its id; each engineer carries its own model and
+-- request (protocol 8).
 ops.roster = function(req)
   local owner = owner_of(req.app)
   local list = {}
