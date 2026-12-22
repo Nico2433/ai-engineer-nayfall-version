@@ -1,5 +1,6 @@
 -- Advice text: how to get a missing item, plant and import notes, research and lab notes, science-pack goal notes (no handlers).
 local util = require("scripts.core.util")
+local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
@@ -66,9 +67,10 @@ local function how_to_get(rec, item, ctx)
   end
   local handcraft = e.prototype.crafting_categories or {}
   local machine, short, locked, locked_rank
-  for _, recipe in pairs(e.force.recipes) do
+  for _, rname in ipairs(core_proto.recipes_making(item)) do
+    local recipe = e.force.recipes[rname]
     local product = recipe.prototype.main_product
-    if not recipe.hidden and product and product.name == item and reach.surface_ok(recipe.prototype, e.surface) then
+    if product and product.name == item and reach.surface_ok(recipe.prototype, e.surface) then
       local parts, lacking = {}, nil
       for _, i in ipairs(recipe.ingredients) do
         parts[#parts + 1] = i.amount .. " " .. i.name

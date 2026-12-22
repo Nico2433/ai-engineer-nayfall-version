@@ -102,4 +102,45 @@ function M.fluid_tiles()
   return out
 end
 
+-- The recipes (not hidden) that make an item or fluid, and that take it as an ingredient, as sorted recipe
+-- names: a memo of prototypes only, built on first use (a scan of every recipe, once per load), so the same
+-- on every peer. Callers read the force's recipe (enabled and the rest) by the name.
+local made_by, used_in
+local function recipe_index()
+  if made_by then return end
+  made_by, used_in = {}, {}
+  for _, name in ipairs(sorted.keys(prototypes.recipe)) do
+    local r = prototypes.recipe[name]
+    if not r.hidden then
+      local seen = {}
+      for _, p in ipairs(r.products) do
+        if not seen[p.name] then
+          seen[p.name] = true
+          local list = made_by[p.name] or {}
+          list[#list + 1] = name
+          made_by[p.name] = list
+        end
+      end
+      seen = {}
+      for _, i in ipairs(r.ingredients) do
+        if not seen[i.name] then
+          seen[i.name] = true
+          local list = used_in[i.name] or {}
+          list[#list + 1] = name
+          used_in[i.name] = list
+        end
+      end
+    end
+  end
+end
+local NONE = {}
+function M.recipes_making(item)
+  recipe_index()
+  return made_by[item] or NONE
+end
+function M.recipes_using(item)
+  recipe_index()
+  return used_in[item] or NONE
+end
+
 return M

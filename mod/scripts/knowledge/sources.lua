@@ -111,12 +111,33 @@ M.YIELD = {}
 -- Expired answers are dropped so the table stays small: at most once per SWEEP_EVERY ticks (the marker `.swept` sits in the table; a read
 -- checks `till` itself, so a late sweep never changes an answer).
 local SWEEP_EVERY = 300
+-- An expired answer is kept this much longer (STALE_TICKS) and served while the tick's refresh allowance (REFRESH_PER_TICK wide searches) is used up,
+-- so answers that all began in one tick don't all come due in one tick: each key also lives PRESENT_TICKS plus a spread (JITTER) derived from the key
+-- itself (same on every peer), and an absent answer lives ABSENT_TICKS (a missing source is looked for again less often).
+local ABSENT_TICKS = 3600
+local JITTER = 900
+local STALE_TICKS = 1800
+local REFRESH_PER_TICK = 1
+local function spread(k)
+  local h = 0
+  for i = 1, #k do h = (h * 31 + k:byte(i)) % 1000003 end
+  return h % JITTER
+end
 local function sweep(seen)
   if seen.swept and game.tick - seen.swept < SWEEP_EVERY then return end
   seen.swept = game.tick
   for old, v in pairs(seen) do
-    if type(v) == "table" and game.tick >= v.till then seen[old] = nil end
+    if type(v) == "table" and game.tick >= v.till + STALE_TICKS then seen[old] = nil end
   end
+end
+-- Whether an expired `hit` may be answered as it stands this tick (its refresh waits for a later tick): at most REFRESH_PER_TICK searches a tick.
+-- A `forget` or a budgeted call (cold_budget) never goes through here with stale data being the reason to skip a needed search.
+local function refresh_turn()
+  local r = storage.sources_refresh
+  if not r or r.tick ~= game.tick then r = {tick = game.tick, n = 0}; storage.sources_refresh = r end
+  if r.n >= REFRESH_PER_TICK then return false end
+  r.n = r.n + 1
+  return true
 end
 
 local function seen_near(surface, key, center, count)
@@ -126,13 +147,14 @@ local function seen_near(surface, key, center, count)
   local hit = seen[k]
   if hit and game.tick < hit.till then return hit.found end
   sweep(seen)
+  if hit and not refresh_turn() then return hit.found end
   local budget = M.cold_budget
   if budget then
     if budget.left <= 0 then error(M.YIELD, 0) end
     budget.left = budget.left - 1
   end
   local found = count() > 0
-  seen[k] = {found = found, till = game.tick + PRESENT_TICKS}
+  seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
   return found
 end
 
@@ -147,13 +169,15 @@ function M.count_near(surface, key, names, center, limit)
   local hit = seen[k]
   if hit and game.tick < hit.till and (hit.n < hit.limit or hit.limit >= limit) then return math.min(hit.n, limit) end
   sweep(seen)
+  -- (A stale answer of enough limit is served while the tick's refreshes are used up.)
+  if hit and (hit.n < hit.limit or hit.limit >= limit) and not refresh_turn() then return math.min(hit.n, limit) end
   local budget = M.cold_budget
   if budget then
     if budget.left <= 0 then error(M.YIELD, 0) end
     budget.left = budget.left - 1
   end
   local n = surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = limit}
-  seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS}
+  seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS + spread(k)}
   return n
 end
 

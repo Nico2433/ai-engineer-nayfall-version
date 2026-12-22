@@ -366,7 +366,38 @@ function M.priority_line(e, enemies, why_there)
     (best_gun and (best_gun .. " with " .. best_ammo .. " does about " .. math.floor(best_v) .. " a second to it") or "no loaded gun to hurt it")
 end
 -- The role of what is in each gun slot, from the gun and the ammo loaded (never from a name).
+local slot_roles_of
+-- The same list kept in storage (so every peer holds the same) while the slots hold the same guns and ammo in the same counts and every gun
+-- has ammo loaded (an empty slot's role reads what could be fetched, which the slots don't show), at most SLOT_ROLES_TICKS (research may
+-- change a gun's worth). select, engage, status and the kit pass ask often; the slots rarely change. Callers get copies (engage adds fields).
+local SLOT_ROLES_TICKS = 300
 local function slot_roles(e)
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local parts, loaded = {}, true
+  for i = 1, #guns do
+    if guns[i].valid_for_read then
+      local a = ammo[i]
+      if not a.valid_for_read then loaded = false break end
+      parts[#parts + 1] = i .. guns[i].name .. ":" .. a.name .. "x" .. a.count
+    end
+  end
+  if not loaded or not e.unit_number then return slot_roles_of(e) end
+  local key = table.concat(parts, "|")
+  storage.slot_roles = storage.slot_roles or {}
+  local hit = storage.slot_roles[e.unit_number]
+  if not (hit and hit.key == key and game.tick - hit.tick < SLOT_ROLES_TICKS and game.tick >= hit.tick) then
+    hit = {key = key, tick = game.tick, list = slot_roles_of(e)}
+    storage.slot_roles[e.unit_number] = hit
+  end
+  local out = {}
+  for i, s in ipairs(hit.list) do
+    local c = {}
+    for f, v in pairs(s) do c[f] = v end
+    out[i] = c
+  end
+  return out
+end
+function slot_roles_of(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local list = {}
   for i = 1, #guns do

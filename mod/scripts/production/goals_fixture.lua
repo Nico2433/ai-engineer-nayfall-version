@@ -67,8 +67,11 @@ function P.init(M, shared)
     end
     ctx.unpowered, hctx.unpowered = unpowered, unpowered
     -- (Recipes making it as that kind: an item and a fluid may share a name.)
+    local producers_of = {}
     g.producers = function(item, kind)
       local want = kind == "fluid" and "fluid" or "item"
+      local pkey = want .. ":" .. item
+      if producers_of[pkey] then return producers_of[pkey] end
       local out = {}
       for _, r in ipairs(ctx.index[item] or {}) do
         local makes = false
@@ -78,6 +81,7 @@ function P.init(M, shared)
         if makes then out[#out + 1] = r.name end
       end
       table.sort(out)
+      producers_of[pkey] = out
       return out
     end
     -- (The recipes taking `fluid` as an ingredient, by name: for a fluid some recipe makes that nothing in the plan uses.)
@@ -89,7 +93,10 @@ function P.init(M, shared)
       table.sort(out)
       return out
     end
+    -- (Kept for the graph's life: the category follows the machines the force can build, which a plan doesn't change.)
+    local recipes_of = {}
     g.recipe = function(name)
+      if recipes_of[name] then return recipes_of[name] end
       local r = prototypes.recipe[name]
       local fluid = false
       for _, x in ipairs(r.ingredients) do if x.type == "fluid" then fluid = true end end
@@ -97,13 +104,29 @@ function P.init(M, shared)
       -- Of several categories, the one whose machine plan.recipe_machine picks (the first with a buildable
       -- machine, else the first with any machine, in the recipe's order).
       local _, category = plan.recipe_machine(ctx, r)
-      return {name = name, ingredients = r.ingredients, products = r.products, category = category, energy = r.energy, fluid = fluid}
+      recipes_of[name] = {name = name, ingredients = r.ingredients, products = r.products, category = category, energy = r.energy, fluid = fluid}
+      return recipes_of[name]
     end
+    -- (Kept for the graph's life, like g.recipe: asked for every recipe of every item a plan weighs, and a plan changes neither.)
+    local enabled_of, surface_of = {}, {}
     g.enabled = function(name)
-      local r = force.recipes[name]
-      return r ~= nil and r.enabled
+      local cached = enabled_of[name]
+      if cached == nil then
+        local r = force.recipes[name]
+        cached = r ~= nil and r.enabled
+        enabled_of[name] = cached
+      end
+      return cached
     end
-    g.surface_ok = function(name) return reach.surface_ok(prototypes.recipe[name], surface) end
+    g.surface_ok = function(name)
+      local c = surface_of[name]
+      if not c then
+        local ok, why = reach.surface_ok(prototypes.recipe[name], surface)
+        c = {ok, why}
+        surface_of[name] = c
+      end
+      return c[1], c[2]
+    end
     g.unlocks = function(name)
       local out = {}
       for _, t in ipairs(unlocks[name] or {}) do

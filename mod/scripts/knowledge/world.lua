@@ -27,6 +27,7 @@ text.init(M)
 cache.init(M)
 
 M.frontier_facts = profile.frontier_facts
+M.frontier_step = profile.frontier_step
 M.profile = profile.profile
 M.source_summary = text.source_summary
 M.brief = text.brief

@@ -18,6 +18,8 @@ local M = {}
 
 -- How long a choice stands without anything changing (research, home, goals bump it sooner).
 M.REFRESH_TICKS = 18000
+-- How long before a choice expires its next facts start being made, a step a call.
+local AHEAD_TICKS = 7200
 
 local VERBS = {["mine-entity"] = "mine", ["craft-item"] = "craft", ["build-entity"] = "build", ["craft-fluid"] = "produce"}
 -- Intents kept while still candidates (an import yields to anything doable here).
@@ -153,15 +155,45 @@ end
 -- The research part of a revision ("<research rev>/<world rev>|<goals>").
 local function world_part(rev) return tostring(rev):match("^([^/|]*)") end
 
+-- What was given up on is tried again, except what is sticky for this research.
+local function drop_skips(cache, rev)
+  local keep = {}
+  for k, v in pairs(cache.skip) do
+    if v.sticky and v.world == world_part(rev) then keep[k] = v end
+  end
+  cache.skip = next(keep) and keep or nil
+end
+
 -- The cached intent for `key` (force, surface, home) at revision `rev` ("<research rev>/<world rev>|<goals>"), or a new
 -- one. The frontier is read (`read()`: a snapshot without tick, current and skip) only when the place or
 -- revision moved, REFRESH_TICKS passed or the intent's plants are grown; after a skip the cached candidate
 -- list is chosen from again without reading. `cache` is the owner's table in storage. Returns the intent and
 -- whether it read.
-function M.next(cache, key, rev, tick, read)
+function M.next(cache, key, rev, tick, read, step)
   local i = cache.intent
   local fresh = i and cache.key == key and cache.rev == rev and tick < (cache.till or 0) and not (i.ready_at and tick >= i.ready_at)
-  if fresh and not cache.again then return i, false end
+  if fresh and not cache.again then
+    -- (The choice is about to expire: the next facts are made a step a call meanwhile (`step(job)`: one step of
+    -- `read`'s, the facts when done), the job kept in `cache`, so no one call does all of it. Research, goals or
+    -- the place moving ends the job: that read is made at once, as before.)
+    if step and tick >= (cache.till or 0) - AHEAD_TICKS then
+      local job = cache.job
+      if not (job and job.key == key and job.rev == rev) then job = {key = key, rev = rev}; cache.job = job end
+      local snap = step(job)
+      if snap then
+        cache.job = nil
+        snap.tick = tick
+        local list = candidates(snap)
+        if cache.skip then drop_skips(cache, rev) end
+        cache.intent, cache.list = pick(list, i.key, cache.skip), list
+        cache.till = tick + M.REFRESH_TICKS
+        cache.skip_till = tick + M.REFRESH_TICKS
+        return cache.intent, true
+      end
+    end
+    return i, false
+  end
+  cache.job = nil
   if fresh then
     cache.again = nil
     cache.intent = pick(cache.list or {}, nil, cache.skip)
@@ -173,11 +205,7 @@ function M.next(cache, key, rev, tick, read)
   -- one intent stuck for a while never leaves the engineer with nothing but a request to the owner.)
   if cache.key ~= key then cache.skip = nil
   elseif (cache.rev ~= rev or tick >= (cache.skip_till or 0)) and cache.skip then
-    local keep = {}
-    for k, v in pairs(cache.skip) do
-      if v.sticky and v.world == world_part(rev) then keep[k] = v end
-    end
-    cache.skip = next(keep) and keep or nil
+    drop_skips(cache, rev)
   end
   local snap = read()
   snap.tick = tick
@@ -407,6 +435,11 @@ function M.current(rec, center, goal_list)
   return M.next(cache_of(rec.id), key, rev, game.tick, function()
     local snap = world.frontier_facts(force, surface, center)
     snap.automated = automated
+    return snap
+  end, function(job)
+    job.sliced = true
+    local snap = world.frontier_step(job, force, surface, center)
+    if snap then snap.automated = automated end
     return snap
   end)
 end

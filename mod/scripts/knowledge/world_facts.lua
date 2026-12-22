@@ -44,33 +44,30 @@ local names_of = core_names.names_of
 -- storage", like reach.lua's): machine items by kind, fluid tiles by fluid, natural entities
 -- with map generation, and per crafting category the usable recipes making an item.
 local P
-local function protos()
-  if P then return P end
-  P = {machines = {}, fluid_tiles = {}, natural = {}, crafts = {}}
-  for _, name in ipairs(sorted_keys(prototypes.item)) do
+local B -- the build in progress: {P, stage, names, at}
+-- The build's stages, each over a sorted name list: `list` makes it, `each(P, name)` handles one name.
+local STAGES = {
+  {list = function() return sorted_keys(prototypes.item) end, each = function(out, name)
     local it = prototypes.item[name]
     local e = it.place_result
     if not it.hidden then
       if e and KIND_OF[e.type] then
-        P.machines[#P.machines + 1] = {item = name, entity = e.name, kind = KIND_OF[e.type],
+        out.machines[#out.machines + 1] = {item = name, entity = e.name, kind = KIND_OF[e.type],
           categories = (e.type == "assembling-machine" or e.type == "furnace") and sorted_keys(e.crafting_categories or NONE) or nil}
       end
     end
-  end
-  P.fluid_tiles = core_proto.fluid_tiles()
-  P.natural = imports.protos().natural
+  end},
   -- For the source summary: made[item] (a usable recipe that isn't recycling makes it), recycles[item] (a
   -- visible recycling recipe takes it), plants (plant entities grown from a seed item), linked[location] (the
   -- technologies unlocking a space location) and mined_by[entity] (technologies a mine trigger of which names it).
-  P.made, P.recycles, P.plants, P.linked, P.mined_by = {}, {}, {}, {}, {}
-  for _, name in ipairs(sorted_keys(prototypes.recipe)) do
+  {list = function() return sorted_keys(prototypes.recipe) end, each = function(out, name)
     local r = prototypes.recipe[name]
     local recycling = util.crafted_by(r, RECYCLING) ~= nil
     if recycling and not r.hidden then
       -- (Only one turning it into something else: a recipe recycling an item into itself gives nothing new.)
       for _, i in ipairs(r.ingredients) do
         for _, p in ipairs(r.products) do
-          if p.name ~= i.name then P.recycles[i.name] = true; break end
+          if p.name ~= i.name then out.recycles[i.name] = true; break end
         end
       end
     end
@@ -79,41 +76,70 @@ local function protos()
       for _, p in ipairs(r.products) do
         if p.type == "item" then
           item = true
-          if not recycling then P.made[p.name] = true end
+          if not recycling then out.made[p.name] = true end
         end
       end
       if item then
         for _, c in ipairs(util.categories(r)) do
-          local list = P.crafts[c] or {}
+          local list = out.crafts[c] or {}
           list[#list + 1] = r
-          P.crafts[c] = list
+          out.crafts[c] = list
         end
       end
     end
-  end
-  for _, name in ipairs(sorted_keys(prototypes.item)) do
+  end},
+  {list = function() return sorted_keys(prototypes.item) end, each = function(out, name)
     local plant = prototypes.item[name].plant_result
-    if plant then P.plants[plant.name] = true end
-  end
-  for _, name in ipairs(sorted_keys(prototypes.technology)) do
+    if plant then out.plants[plant.name] = true end
+  end},
+  {list = function() return sorted_keys(prototypes.technology) end, each = function(out, name)
     local t = prototypes.technology[name]
     for _, e in ipairs(t.effects or NONE) do
       if e.type == "unlock-space-location" and e.space_location then
-        local list = P.linked[e.space_location] or {}
+        local list = out.linked[e.space_location] or {}
         list[#list + 1] = name
-        P.linked[e.space_location] = list
+        out.linked[e.space_location] = list
       end
     end
     local tr = t.research_trigger
     if tr and tr.type == "mine-entity" then
       for _, e in ipairs(tr.entities or (tr.entity and {tr.entity}) or NONE) do
         local entity = type(e) == "table" and e.name or e
-        local list = P.mined_by[entity] or {}
+        local list = out.mined_by[entity] or {}
         list[#list + 1] = name
-        P.mined_by[entity] = list
+        out.mined_by[entity] = list
       end
     end
+  end},
+}
+-- One slice of the build (`budget` names; all when nil): whether it's complete. Each stage reads prototypes only.
+local function protos_step(budget)
+  if P then return true end
+  if not imports.protos_step(budget) then return false end
+  if not B then
+    B = {P = {machines = {}, fluid_tiles = core_proto.fluid_tiles(), natural = imports.protos().natural, crafts = {},
+      made = {}, recycles = {}, plants = {}, linked = {}, mined_by = {}}, stage = 1}
   end
+  local left = budget
+  while B.stage <= #STAGES do
+    local stage = STAGES[B.stage]
+    B.names = B.names or stage.list()
+    B.at = B.at or 1
+    local last = left and math.min(#B.names, B.at + left - 1) or #B.names
+    local n = last - B.at + 1
+    while B.at <= last do
+      stage.each(B.P, B.names[B.at])
+      B.at = B.at + 1
+    end
+    if B.at <= #B.names then return false end
+    B.stage, B.names, B.at = B.stage + 1, nil, nil
+    if left then left = left - n; if left <= 0 and B.stage <= #STAGES then return false end end
+  end
+  P, B = B.P, nil
+  return true
+end
+local function protos()
+  while not protos_step() do end
   return P
 end
 
@@ -431,6 +457,7 @@ F.cap = cap
 F.plain = plain
 F.names_of = names_of
 F.protos = protos
+F.protos_step = protos_step
 F.placed = placed
 F.ticks_text = ticks_text
 F.spoils = spoils
