@@ -38,9 +38,9 @@ function P.init(M, shared)
   end
 
   -- The loop's part with this role, standing.
-  local function part_at(surface, L, role)
+  local function part_at(surface, L, role, force)
     for _, p in ipairs(L.parts) do
-      if p.role == role then return find(surface, p.item, p.position, F.force) end
+      if p.role == role then return find(surface, p.item, p.position, force) end
     end
   end
 
@@ -186,12 +186,12 @@ function P.init(M, shared)
     local L = F.loop
     local input = tower.get_inventory(defines.inventory.agricultural_tower_input)
     local n = input and input.get_item_count(F.seed) or 0
-    local asm = part_at(surface, L, "assembler")
+    local asm = part_at(surface, L, "assembler", F.force)
     if asm then
       n = n + asm.get_output_inventory().get_item_count(F.seed) + math.floor(asm.get_item_count(L.input) / L.need) * L.yield
         + (asm.is_crafting() and L.yield or 0)
     end
-    local arm = part_at(surface, L, "seed")
+    local arm = part_at(surface, L, "seed", F.force)
     local held = arm and arm.held_stack
     if held and held.valid_for_read and held.name == F.seed then n = n + held.count end
     return n
@@ -210,7 +210,7 @@ function P.init(M, shared)
     if not F.loop.built then return end
     local stock = seed_stock(surface, F, tower)
     local free = math.max(0, (F.site and F.site.cells or 0) - surface.count_entities_filtered{name = F.plant, area = F.area})
-    local arm = part_at(surface, F.loop, "wood")
+    local arm = part_at(surface, F.loop, "wood", F.force)
     if arm then arm.disabled_by_script = stock >= math.max(SEED_STOCK, free) end
     local out = export_arm(surface, F)
     if out then out.disabled_by_script = stock < free end
@@ -221,7 +221,7 @@ function P.init(M, shared)
   function M.release(goal)
     local F = goal.farm
     local surface = F and F.loop and game.surfaces[goal.surface]
-    local arm = surface and part_at(surface, F.loop, "wood")
+    local arm = surface and part_at(surface, F.loop, "wood", F.force)
     if arm then arm.disabled_by_script = false end
     local out = surface and export_arm(surface, F)
     if out then out.disabled_by_script = false end

@@ -3,7 +3,8 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (goals, sources, pollution, prune, idle, column, replan, turns, farm, cancel, emptied, refuel).
+//! `ONLY=<name>` runs one (goals, sources, pollution, prune, idle, column, replan, turns, farm, cancel, emptied, built_farm, refuel;
+//! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -11,7 +12,11 @@ use crate::suites::ports;
 use crate::{R, check};
 
 pub async fn run() -> R<()> {
-    with_server("audit", StartOptions::port(ports::AUDIT), body).await
+    let options = StartOptions {
+        space_age: std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1"),
+        ..StartOptions::port(ports::AUDIT)
+    };
+    with_server("audit", options, body).await
 }
 
 /// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals) and `put`.
@@ -284,6 +289,7 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
     emptied(server).await?;
+    built_farm(server).await?;
     refuel(server, &game).await?;
     Ok(())
 }
@@ -331,6 +337,75 @@ async fn emptied(server: &Server) -> R<()> {
         "emptied: measured {measured} of 0.25/s"
     );
     println!("ok emptied ({measured:.3}/s)");
+    Ok(())
+}
+
+/// A built farm whose harvest chest is full of a byproduct, so its tower can't harvest: the engineer carries the surplus to a
+/// storage chest it places, nothing is lost, and the tower harvests again. Needs Space Age (the agricultural tower).
+async fn built_farm(server: &Server) -> R<()> {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    if !only.is_empty() && only != "built_farm" {
+        return Ok(());
+    }
+    let setup = modl(
+        server,
+        &[HEAD, r#"if not script.active_mods['space-age'] then rcon.print('skip') return end
+          local function tiles() local t = {} for x = -34, -8 do for y = -34, -8 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) end tiles()
+          put('electric-energy-interface', -22, -15) put('small-electric-pole', -20.5, -17.5)
+          local tower = put('agricultural-tower', -20.5, -20.5)
+          local arm = put('burner-inserter', -18.5, -20.5) arm.direction = defines.direction.west arm.get_fuel_inventory().insert{name = 'coal', count = 20}
+          local chest = put('wooden-chest', -17.5, -20.5) chest.insert{name = 'stone', count = 800}
+          tower.get_inventory(defines.inventory.agricultural_tower_output).insert{name = 'stone', count = 150}
+          e.clear_items_inside() e.insert{name = 'iron-chest', count = 1} e.insert{name = 'tree-seed', count = 20} e.insert{name = 'coal', count = 20}
+          rec.built = {[chest.unit_number] = chest}
+          local F = {tower = 'agricultural-tower', entity = 'agricultural-tower', chest = 'wooden-chest', inserter = 'burner-inserter', inserter_fuel = 'coal',
+            seed = 'tree-seed', self_seeding = true, plant = 'tree-plant', product = 'wood', electric = true, unit = tower.unit_number, force = f.name, harvested = 0,
+            area = {left_top = {x = -31, y = -31}, right_bottom = {x = -10, y = -10}},
+            site = {tower = tower.position, chest = chest.position, inserter = arm.position, dir = 3, cells = 8, total = 8}}
+          storage.goals = {[0] = {next = 91, list = {{id = 'g90', item = 'wood', status = 'ACTIVE', surface = s.name, force = f.name, origin = 'PLAYER', farm = F,
+            trace = {}, tasks = {{id = 'g90/build', kind = 'BUILD', target = 'wood'}, {id = 'g90/verify', kind = 'VERIFY', target = 'wood'}}}}}}
+          local total = 800 + tower.get_inventory(defines.inventory.agricultural_tower_output).get_item_count('stone')
+          storage.t_farm = {tower = tower, chest = chest, arm = arm, stone = total}
+          game.speed = 10 rcon.print('ok')"#]
+        .concat(),
+    )
+    .await?;
+    if setup.trim() == "skip" {
+        println!("skip built_farm (needs TEST_SPACE_AGE=1)");
+        return Ok(());
+    }
+    check!("audit", setup.trim() == "ok", "built_farm setup: {setup}");
+    let done = server
+        .until_every("the farm's chest carried off and harvested again", 90.0, std::time::Duration::from_millis(500), async || {
+            let out = modl(
+                server,
+                &[HEAD, r#"local T = storage.t_farm
+                  for _, p in ipairs(s.find_entities_filtered{name = 'tree-plant'}) do if p.tick_grown > game.tick + 60 then p.tick_grown = game.tick + 60 end end
+                  local kept = 0 for _, c in ipairs(s.find_entities_filtered{name = 'iron-chest'}) do kept = kept + c.get_item_count('stone') end
+                  local hand = T.arm.held_stack
+                  local total = kept + T.chest.get_item_count('stone') + e.get_item_count('stone') + T.tower.get_inventory(defines.inventory.agricultural_tower_output).get_item_count('stone')
+                    + (hand.valid_for_read and hand.name == 'stone' and hand.count or 0)
+                  local g = storage.goals[0].list[1]
+                  rcon.print(helpers.table_to_json({kept = kept, total = total, was = T.stone, wood = T.chest.get_item_count('wood'), harvested = g.farm.harvested,
+                    why = g.farm.chest_full, job = rec.job and rec.job.describe}))"#]
+                .concat(),
+            )
+            .await?;
+            let v: serde_json::Value = serde_json::from_str(out.trim()).map_err(|e| format!("built_farm: {e}: {out}"))?;
+            check!("audit", v["total"] == v["was"], "built_farm: stone lost or made: {v}");
+            Ok((v["kept"].as_f64().unwrap_or(0.0) > 0.0 && v["wood"].as_f64().unwrap_or(0.0) > 0.0 && v["harvested"].as_f64().unwrap_or(0.0) > 0.0).then_some(v))
+        })
+        .await?;
+    modl(
+        server,
+        &[
+            HEAD,
+            "game.speed = 1 storage.goals, storage.t_farm = {}, nil rcon.print(1)",
+        ]
+        .concat(),
+    )
+    .await?;
+    println!("ok built_farm ({done})");
     Ok(())
 }
 
