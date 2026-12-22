@@ -11,6 +11,7 @@ local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
+local by_type = require("scripts.core.built")
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
@@ -120,7 +121,7 @@ end
 -- list both waiting for an outlet and collecting from it read.
 function P.outlets(rec, ore)
   local out, built, surface = {}, rec.built or {}, rec.entity.surface
-  for _, entity in pairs(built) do
+  for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     if entity.valid and entity.type == "mining-drill" and entity.surface == surface then
       local target = util.drill_target(entity)
       if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target
@@ -151,6 +152,20 @@ function P.outlet_productive(rec, ore)
     return true
   end
   return game.tick - w.since <= 3600
+end
+
+-- `plate` from the output chests of the goals added to supply it: a job taking what they hold, or (second) what a goal short
+-- of it waits for while their machines are at work.
+function P.supplied(rec, plate, wanted)
+  local chests, coming = goals.supply_chests(rec, plate)
+  local todo, ready = {}, 0
+  for _, chest in ipairs(chests) do
+    local n = math.min(chest.get_item_count(plate), wanted - ready)
+    if n > 0 then todo[#todo + 1] = take(chest, plate, n); ready = ready + n end
+  end
+  if ready > 0 then return route(rec, todo, "collecting " .. plate) end
+  local goal = rec.deciding_goal
+  if coming and goal and goals.takes_supply(goal) then return nil, "waiting for " .. plate .. " from its supply goal" end
 end
 
 -- One job toward the missing raw materials, or nil and what it's waiting for.
@@ -187,6 +202,10 @@ local function acquire(rec, w, raw)
   for _, item in ipairs(rest) do order[#order + 1] = item end
   for _, plate in ipairs(order) do
     local wanted = raw[plate]
+    local supplied, coming
+    if wanted then supplied, coming = P.supplied(rec, plate, wanted) end
+    if supplied then return supplied end
+    if coming then return nil, coming end
     -- (What an owned drill's furnace already finished of an item that isn't a plate of an ore, bricks: collected first.)
     local finished = wanted and not ORE_OF[plate] and M.from_drills(rec, w, plate, wanted)
     if finished then return finished end
@@ -316,6 +335,7 @@ local function get_items(rec, w, list, label, opts)
   return nil, nil, false
 end
 
+get_items = crafts_queue.for_builds(get_items)
 P.get_items = get_items -- (maintenance, above, asks for fuel with it)
 
 -- get_items' turn at the force's production (base_supply.lua, its map setting on): what's short of `list`

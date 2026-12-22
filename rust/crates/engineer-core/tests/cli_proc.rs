@@ -55,9 +55,9 @@ async fn without_its_watchdog_the_cli_does_not_run() {
         .expect("must fail closed");
     assert!(e.to_string().contains("watchdog"), "{e}");
     std::thread::sleep(Duration::from_millis(300));
-    // Whatever was started was killed at once.
-    if let Ok(text) = std::fs::read_to_string(&pids) {
-        let pid: u32 = text.trim().parse().unwrap();
+    // Whatever was started was killed at once (the file may be there still empty: killed before `echo` wrote the pid).
+    let text = std::fs::read_to_string(&pids).unwrap_or_default();
+    if let Ok(pid) = text.trim().parse::<u32>() {
         assert!(wait_until(|| !alive(pid), 3000));
     }
     assert_eq!(running(), 0);

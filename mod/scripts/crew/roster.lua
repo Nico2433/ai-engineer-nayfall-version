@@ -242,13 +242,16 @@ function M.remove_engineer(id, forced)
   for _, key in ipairs({"label", "marker", "marker_name"}) do
     if rec[key] and rec[key].valid then rec[key].destroy() end
   end
-  if e and e.valid then e.destroy() end
+  if e and e.valid then
+    if storage.slot_roles then storage.slot_roles[e.unit_number] = nil end -- (kit_roles' list for this body)
+    e.destroy()
+  end
   -- Its farms' wood arms stay in the world: switched back on while their goals can still be read.
   for _, goal in ipairs(goals.list(id)) do
     if goal.farm and goals.farm_release then goals.farm_release(goal) end
   end
   -- The records of everything it had (its conversation, queue, goals, milestones, pings, keep-busy, turn and events).
-  for _, key in ipairs({"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status", "grants", "event_lost", "request_points", "request_since", "msg_tick"}) do
+  for _, key in ipairs({"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status", "grants", "event_lost", "request_points", "request_since", "msg_tick", "hands_off"}) do
     if storage[key] then storage[key][id] = nil end
   end
   local events = storage.events or {}

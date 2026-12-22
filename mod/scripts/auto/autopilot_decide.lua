@@ -92,12 +92,18 @@ local function autonomous(rec, w)
 end
 
 -- The next job, or nil and what it's waiting for. With keep-busy off it only works on the owner's goals.
-local function decide(rec, w, keep_busy)
+-- The next thing to do and, with none, what is waited for. `held`: upkeep just made a trip, so the goals go first.
+local function choose(rec, w, keep_busy, held)
   local s, e = state(rec), rec.entity
   -- (Defense, scouting, the build order's repairs and storage chests are the vanilla route's; maintenance
   -- runs everywhere.)
   local vanilla = keep_busy and s.route == "vanilla"
-  local action = keep_fed.action(rec) or maintenance(rec, w) or (vanilla and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
+  local action = keep_fed.action(rec) or M.line_fuel_drill(rec, w)
+  if not action and not held then
+    action = maintenance(rec, w)
+    if action then action.info = action.info or {upkeep = game.tick} end
+  end
+  action = action or (vanilla and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.
@@ -191,6 +197,14 @@ local function decide(rec, w, keep_busy)
     gears(rec, why)
     if e.get_item_count("wood") < WOOD_RESERVE then return mine("wood", 10, "collecting wood for poles") end
   end
+  return action, why
+end
+
+-- Upkeep is held back after a trip so the goals get their turn; with nothing for them or anything else to do, it goes on.
+local function decide(rec, w, keep_busy)
+  local held = game.tick < (state(rec).upkeep_after or 0)
+  local action, why = choose(rec, w, keep_busy, held)
+  if not action and held then action = maintenance(rec, w) end
   return action, why
 end
 

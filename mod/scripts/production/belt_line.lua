@@ -131,8 +131,11 @@ end
 -- A feeder for row L's fuel drills on the map, or nil: every drill on four tiles of the fuel resource (`fuel_ore`,
 -- tile keys) and no other, dropping onto the feeder, nothing on the row's own tiles nor in an `avoid` area, all
 -- buildable (at most FEED_TRIES checked in full). {belts = {{position, dir}}, drills = {{position, dir}}}. With `all`
--- (the worst case's timing): the first FEED_TRIES shapes checked in full whatever fails, none taken.
-local FEED_TRIES = 30
+-- (the worst case's timing): the first FEED_TRIES shapes checked in full whatever fails, none taken. A call does
+-- FEED_WORK of it (a belt tile looked at 1, a check in full FEED_FULL): nil and true when more are left, to go on
+-- from `cur` ({i = shape, tries}, updated). Most shapes fail on a drill off the fuel, told without looking further.
+local FEED_TRIES, FEED_WORK, FEED_FULL = 30, 1500, 150
+local shapes_by = {} -- fuel drills -> feeder_shapes (geometry only)
 local FEED_LAYOUTS = 5
 local function in_avoid(avoid, l, t, r, b)
   for _, a in ipairs(avoid or {}) do
@@ -140,17 +143,39 @@ local function in_avoid(avoid, l, t, r, b)
   end
   return false
 end
-local function feeder(surface, force, line, kit, L, fuel_ore, avoid, all)
+local function feeder(surface, force, line, kit, L, fuel_ore, avoid, all, cur)
   local m, o = L.m, L.o
   local taken = {}
   for _, pt in ipairs(parts(line, kit, L)) do tiles_of(pt[1], pt[2], pt[3], taken) end
   local drill = entity_of(line.fuel_drill)
   local vec = prototypes.entity[drill].vector_to_place_result or {0, -1.3}
   local vx, vy = vec.x or vec[1], vec.y or vec[2]
-  local tries = 0
-  for _, shape in ipairs(feeder_shapes(line.fuel_drills)) do
+  local shapes = shapes_by[line.fuel_drills] or feeder_shapes(line.fuel_drills)
+  shapes_by[line.fuel_drills] = shapes
+  -- (Whether a drill at the shape's (x, y) stands wholly on free fuel tiles; shapes share their drills' places.)
+  local stands = {}
+  local function fueled(d)
+    local k = d[1] * 1000 + d[2]
+    local v = stands[k]
+    if v == nil then
+      local p = frame.at(m, o, d[1] + 1, d[2] + 1)
+      v = true
+      for _, c in ipairs({key(p.x - 1, p.y - 1), key(p.x, p.y - 1), key(p.x - 1, p.y), key(p.x, p.y)}) do
+        if not fuel_ore[c] or taken[c] then v = false; break end
+      end
+      stands[k] = v
+    end
+    return v
+  end
+  local tries, work = cur.tries, 0
+  for i = cur.i, #shapes do
+    local shape = shapes[i]
     local belts, at, ok = {}, {}, true
-    for _, b in ipairs(shape.belts) do
+    for _, d in ipairs(shape.drills) do
+      if not fueled(d) then ok = false; break end
+    end
+    local look = (ok or all) and shape.belts or {}
+    for _, b in ipairs(look) do
       local p = frame.at(m, o, b[1] + 0.5, b[2] + 0.5)
       local k = key(p.x, p.y)
       if taken[k] or in_avoid(avoid, p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5) then ok = false end
@@ -175,7 +200,7 @@ local function feeder(surface, force, line, kit, L, fuel_ore, avoid, all)
       drills[#drills + 1] = {position = p, dir = dir}
     end
     if ok or all then
-      tries = tries + 1
+      tries, work = tries + 1, work + FEED_FULL
       for _, d in ipairs(drills) do
         local area = {{d.position.x - 1, d.position.y - 1}, {d.position.x + 1, d.position.y + 1}}
         if surface.count_entities_filtered{area = area, type = "resource"} ~= surface.count_entities_filtered{area = area, name = line.fuel_resource}
@@ -192,6 +217,11 @@ local function feeder(surface, force, line, kit, L, fuel_ore, avoid, all)
       end
       if ok and not all then return {belts = belts, drills = drills} end
       if tries >= FEED_TRIES then return nil end
+    end
+    work = work + #look
+    if work >= FEED_WORK and i < #shapes then
+      cur.i, cur.tries = i + 1, tries
+      return nil, true
     end
   end
 end
@@ -248,7 +278,7 @@ end
 
 -- The search for a belt line's site runs over ticks (storage: goal.belt_search), a bounded share a call: the scan of
 -- the resource, the fuel resource's scan, then STEP_CHEAP candidate rows checked cheaply (the drills on the ore, fuel
--- within reach, avoided areas) and STEP_FITS rows checked for room, or one feeder search. No call takes more than
+-- within reach, avoided areas) and STEP_FITS rows checked for room, or a share of one feeder search. No call takes more than
 -- about 15 ms (test:planet-goals times each call of the worst case).
 local STEP_CHEAP, STEP_FITS = 150, 4
 -- Patch-fitted rows: drill slots skipped at most, and candidates kept for the full check.
@@ -265,14 +295,19 @@ local function frame_list()
   return frames
 end
 
--- Whether any fuel lies within the feeder's reach of a row's head, by 8-tile cells.
-local function fuel_near(cells, L)
-  local h = frame.at(L.m, L.o, -0.5, 3.5)
+-- Whether any fuel lies within the feeder's reach of a row's head, by 8-tile cells. `memo`: answers by the head's cell
+-- (neighboring rows share it).
+local function fuel_near(cells, o, m, memo)
+  local h = frame.at(m, o, -0.5, 3.5)
   local cx, cy, r = math.floor(h.x / 8), math.floor(h.y / 8), math.ceil((FEED_WINDOW + 3) / 8)
-  for x = cx - r, cx + r do
-    for y = cy - r, cy + r do if cells[x .. "," .. y] then return true end end
+  local k = cx .. "," .. cy
+  if memo[k] == nil then
+    memo[k] = false
+    for x = cx - r, cx + r do
+      for y = cy - r, cy + r do if cells[x .. "," .. y] then memo[k] = true; return true end end
+    end
   end
-  return false
+  return memo[k]
 end
 
 local function block_of(line, kit, L)
@@ -351,6 +386,28 @@ function M.step(rec, goal, home, avoid, all)
     end
     return nil
   end
+  -- The feeder of the row in S.feed ({L, ok = it has room, i, tries}), a share of its shapes: "found" and the block,
+  -- else "spent".
+  local function feed()
+    local F = S.feed
+    local L, ok = F.L, F.ok
+    local found, more = feeder(surface, force, line, kit, L, S.fuel_ore, avoid, all, F)
+    if more then return "spent" end
+    S.feed, L.feeder = nil, found
+    if L.feeder then
+      -- (The block's area takes the feeder and its drills in.)
+      local a = L.area
+      for _, pt in ipairs(parts(line, kit, L)) do
+        local p = pt[2]
+        a.left_top.x, a.left_top.y = math.min(a.left_top.x, p.x - 1.5), math.min(a.left_top.y, p.y - 1.5)
+        a.right_bottom.x, a.right_bottom.y = math.max(a.right_bottom.x, p.x + 1.5), math.max(a.right_bottom.y, p.y + 1.5)
+      end
+    elseif ok then
+      S.feedless = S.feedless + 1
+    end
+    if ok and L.feeder and not all then return "found", block_of(line, kit, L) end
+    return "spent"
+  end
   -- A layout with room checked in full (and its feeder searched, which takes the call's share): "found" and the
   -- block, "spent" when the call's share is used up by a feeder search, else nil.
   local function check(L)
@@ -358,29 +415,26 @@ function M.step(rec, goal, home, avoid, all)
     if why == "cold" then S.cold = S.cold + 1 end
     if S.fuel_ore and (ok or (all and S.rows < FEED_LAYOUTS)) then
       S.rows = S.rows + 1
-      L.feeder = feeder(surface, force, line, kit, L, S.fuel_ore, avoid, all)
-      if L.feeder then
-        -- (The block's area takes the feeder and its drills in.)
-        local a = L.area
-        for _, pt in ipairs(parts(line, kit, L)) do
-          local p = pt[2]
-          a.left_top.x, a.left_top.y = math.min(a.left_top.x, p.x - 1.5), math.min(a.left_top.y, p.y - 1.5)
-          a.right_bottom.x, a.right_bottom.y = math.max(a.right_bottom.x, p.x + 1.5), math.max(a.right_bottom.y, p.y + 1.5)
-        end
-      elseif ok then
-        S.feedless = S.feedless + 1
-      end
-      if ok and L.feeder and not all then return "found", block_of(line, kit, L) end
-      return "spent"
+      S.feed = {L = L, ok = ok, i = 1, tries = 0}
+      return feed()
     end
     if ok and not all then return "found", block_of(line, kit, L) end
   end
-  -- (Fuel within reach of the row's head, and clear of avoided areas.)
+  if S.feed then
+    local r, b = feed()
+    if r == "found" then goal.belt_search = nil; return b end
+    return nil
+  end
+  -- (Fuel within reach of the row's head: asked before a layout is made, which costs far more than asking.)
+  local heads = {}
+  local function fueled(o, m)
+    local near = not S.cells or all or fuel_near(S.cells, o, m, heads)
+    if not near then S.far = S.far + 1 end
+    return near
+  end
   local function clear_of(L)
-    local clear = not S.cells or all or fuel_near(S.cells, L)
-    if not clear then S.far = S.far + 1 end
-    for _, a in ipairs(clear and avoid or {}) do if overlaps(L.area, a) then clear = false; break end end
-    return clear
+    for _, a in ipairs(avoid or {}) do if overlaps(L.area, a) then return false end end
+    return true
   end
   local fl, cheap, fitted = frame_list(), 0, 0
   while not S.fit and S.i <= #S.list and S.tries < TRIES and S.feedless < FEED_LAYOUTS do
@@ -397,7 +451,7 @@ function M.step(rec, goal, home, avoid, all)
       local d = frame.at(m, o, 2 * k + 1, 1)
       if not (S.ore[key(d.x - 1, d.y - 1)] and S.ore[key(d.x, d.y - 1)] and S.ore[key(d.x - 1, d.y)] and S.ore[key(d.x, d.y)]) then on = false; break end
     end
-    local L = on and belt_layout(line, kit, o, m)
+    local L = on and fueled(o, m) and belt_layout(line, kit, o, m)
     if L and clear_of(L) then
       S.tries, fitted = S.tries + 1, fitted + 1
       local r, b = check(L)
@@ -415,6 +469,8 @@ function M.step(rec, goal, home, avoid, all)
   -- shorter belt, then the corner's distance from home and the frame; then those checked in full in that order.
   if S.feedless < FEED_LAYOUTS then
     if not S.fit then
+      -- (A phase never starts in a call that already did another's share.)
+      if cheap > 0 then return nil end
       -- (The phase starts in a call of its own: what's built over the corners' rows, by tile, and the least ore a
       -- drill may stand on.)
       local x0, y0, x1, y1
@@ -484,12 +540,14 @@ function M.step(rec, goal, home, avoid, all)
       if cheap >= FIT_CHEAP then return nil end
     end
     T.ranked = true
+    if cheap > 0 then return nil end
     while T.j <= #T.cands do
       local cand = T.cands[T.j]
       T.j = T.j + 1
       local f = fl[cand.f]
-      local L = belt_layout(line, kit, {x = cand.x, y = cand.y}, {f[1], f[2], f[3], f[4]}, cand.slots)
-      if clear_of(L) then
+      local o, m = {x = cand.x, y = cand.y}, {f[1], f[2], f[3], f[4]}
+      local L = fueled(o, m) and belt_layout(line, kit, o, m, cand.slots)
+      if L and clear_of(L) then
         S.tries, fitted = S.tries + 1, fitted + 1
         local r, b = check(L)
         if r == "found" then goal.belt_search = nil; return b end

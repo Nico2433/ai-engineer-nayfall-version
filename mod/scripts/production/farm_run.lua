@@ -466,7 +466,8 @@ function P.init(M, shared)
     -- (Stock is only the delivery check: the most of it the chest itself has held past its start.)
     F.seen = (chest and chest.get_item_count(goal.item) or 0) + (out and out.get_item_count(goal.item) or 0)
     if chest then
-      F.reach = F.reach or {total = F.chest_max or 0, last = F.chest_base or 0}
+      -- (An older save: chest_max and no reach; what that counted is in the chest already, not to be counted again.)
+      F.reach = F.reach or {total = F.chest_max or 0, last = (F.chest_base or 0) + (F.chest_max or 0)}
       F.chest_max = goals.arrived(F.reach, chest.get_item_count(goal.item))
     end
     F.chest_max = F.chest_max or 0

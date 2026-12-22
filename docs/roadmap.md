@@ -54,7 +54,7 @@ Details for players: [changelog](../mod/changelog.txt).
 
 Still open from the app log and the owner's reports. See [Supply and crafts](plans/supply-and-crafts.md) for the steps and checks.
 
-- (open) **Steam science.** `steam-science` needs fluids piped between several recipes (`UNKNOWN_CAPABILITY`). Keep-busy has nothing else reachable in the owner's Lignumis game. Retrying a skip can't build that line.
+- (open, first for the next version, started 2026-12-22 in `fix-097`) **Steam science: machines powered by a piped fluid.** The unlocked recipe takes two gold plates and no fluid; its one machine runs on piped steam, and the planner leaves such machines out. It then reported a locked three-stage recipe and space travel. Steps, each useful alone: the plan says what powers a machine and names the real blocker; a group of those machines on the steam from drying stromatolite remnant; the same from a boiler; upkeep and reporting. In the owner's save it is what leaves keep-busy with nothing to do. It opens nothing in Space Age, whose crafting machines don't burn fluids.
 - (open) **Feeding machines.** Check why the build order let the labs and furnaces run dry. The standing order finds machines itself; the model still needs a way to list the machines covered by an order.
 - (open) **Items of quality.** The owner reports trouble placing quality buildings; ask for a case. Audit counts, takes, crafts, inserts and placements by name only (`steps`, blueprints, kit and fuel too) against `build_site.create`, which keeps the held stack's quality. Test placing, storing and taking back an uncommon building.
 - (open) **Supply before cutting wild trees.** Include the engineer's own tower output even with force production off. Finish moving `get_items`, kit restock and job stock searches to the same supply rules.
@@ -72,6 +72,14 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 4. (open) **Split large app files.** `config.rs`, `setup.rs` and `supervisor.rs`.
 5. (open, owner 2026-12-20, decided) **Commands.** Game chat: `/ai help`, `/ai world`... (a command word right after `/ai`). The app's chat window: `/help`, `/world`... `/ai <message>` talks to the selected engineer; `/ai @name <message>` to a given one, with Tab completion of the name if the game allows it (it completes player names and command names; check for command arguments), else a unique start of the name (`/ai @Eln`). A command typed in the game shows in the game chat like a message. A message that starts with a command word ("list what you carry") must still reach the engineer: a command is only its exact form (word count and arguments), as `roster.command` does today.
 6. (open, owner 2026-12-20) **Engineer color.** Extend `/ai color` to `/ai @name color <color>` and `/color` in the app's chat when those command forms exist.
+7. (open, only if a base needs it) **Staged autopilot survey.** Grouping the buildings by type (`core/built.lua`) brought a pass on 3,969 buildings from 24 to 1.9 ms on a realistic mix, and from 56 to 20 ms when nearly all are drills, furnaces and machines. If real bases get near the second, scan about 100 buildings a tick (~1.2 ms) with the unit list, a cursor and the partial result in `storage`; inserters first (belt-fed and hand-fed depend on all of them), the closing passes staged too; decide only when the scan is complete, reading fuel, contents and `.valid` again where it acts; our own builds and removals restart it; callers that can't wait use the last complete one. Not an index kept by events: belts, poles, ore depletion, recipes, wires, goal state and fuel change without one of ours. The work is in every reader of the result, which assumes the entities are valid.
+
+   | Survey pass (ms) | before | after |
+   |---|---|---|
+   | realistic, 1,024 | 6.0 | 0.42 |
+   | realistic, 3,969 | 24.2 | 1.9 |
+   | drills and machines, 1,024 | 9.8 | 3.7 |
+   | drills and machines, 3,969 | 55.7 | 20.0 |
 
 ## Production
 
@@ -86,6 +94,9 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
   - Seeds go back at the tower itself, never filtered at the end of the harvest belt: in the owner's gold farm the ore backed up and 54 seeds stayed behind it while two towers had none.
   - Overflow chests at the end for product and by-products. Branches cross planted cells underground (reach 4 should do for one cell if the trunk stands a tile further out: try it in game), so a tower loses one cell of 24, not two.
   - Place towers by how many cells have the plant's soil. Measured plans of the owner's wood and gold farms: `.local/runs/references/farm-line-reference.md`.
+- (open, owner 2026-12-22, next version) **A fuel line that feeds itself.** The ring of four drills is only for a resource that gives nothing but fuel: with a by-product (peat brings wood) it jams, so there each drill gets a chest. The owner's peat line does better: drills along a belt whose fuel lane feeds them, the by-product going to a chest at the end. Measured plan: `.local/runs/references/`.
+- (open, 2026-12-22, next version) **Something to do off Nauvis.** With no goal or milestone left the engineer stands still, though it could extend what is running, stock up, or see to defenses, which only the Nauvis route does (`autopilot_decide`, `autopilot_routes.general`).
+- (open) **Calls still over 16 ms** (2026-12-22, 226 mods). Building and diagnosing a fluid line (20-34), the first spot for a drill or furnace (13-21), the first `recipes` call (~40), `plant_note` once per load (57).
 - (open) Start a tree farm earlier on Lignumis-like starts. Gathering wood by hand takes about 13 game minutes.
 - (open, owner priority 2026-12-20, with the next item) **Search cost.** The owner feels lag while autopilot works and researches. Measure the frame and update rate drops during keep-busy in the owner's 226-mod game. Spread or cache the costly source, site and layout searches.
 - (open) **First plan after research.** It can still take 2.5 s in one tick after wood science on Lignumis with those mods. Measure `goals_graph.choose`, especially `merge` and `tech_path`, on a copy of that save. Budget the work over ticks or defer merging research lists. Both are measured on a copy of the owner's save with the 226 mods linked (`verify2/.local/hang`: `run.sh`, `redeploy.sh instr` for per-line counters and long-tick logs).

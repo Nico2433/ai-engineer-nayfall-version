@@ -18,6 +18,7 @@ local locate = require("scripts.core.where")
 local layout = require("scripts.core.layout")
 local rings = require("scripts.core.rings")
 local reach = require("scripts.knowledge.reach")
+local by_type = require("scripts.core.built")
 local M = {}
 
 M.BATCH = 50      -- hand-recycled at a time
@@ -126,7 +127,8 @@ local function own(rec, name)
     end
     return false
   end
-  for unit, entity in pairs(rec.built or {}) do
+  local of = prototypes.entity[name]
+  for unit, entity in pairs(of and by_type.of(rec, of.type) or {}) do
     if entity.valid and entity.name == name and entity.surface == rec.entity.surface and (not id or unit < id)
         and not in_cell(entity) then
       best, id = entity, unit

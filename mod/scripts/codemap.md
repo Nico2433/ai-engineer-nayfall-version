@@ -29,6 +29,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
 | `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and is the one rule for whether a furnace or recycler can be fed now (`ready`, `holding`) |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
+| `core/built.lua` | The engineer's own buildings (`rec.built`) and their by-type groups (`rec.built_index`): the one place that writes both |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
 
@@ -149,6 +150,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
+| `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
+| `production/supply_goals.lua` | Raising the goal that supplies a shortage, and dropping it with its parents |
 | `production/goals_view.lua` | A goal in words |
 | `production/cells.lua` | Facade: a goal's column of machines |
 | `production/cells_geometry.lua` | Where its machines, inserters and poles go |

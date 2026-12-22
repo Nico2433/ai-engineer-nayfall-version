@@ -42,6 +42,7 @@ local tell = P_core.tell
 M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
+M.UPKEEP_HOLD = 18000 -- ticks: the most the goals are given before upkeep again
 local stash = require("scripts.auto.stash")
 M.memory = require("scripts.crew.memory")
 local P_survey = require("scripts.auto.autopilot_survey")
@@ -118,6 +119,7 @@ M.SEED_LIMIT = P_sources.SEED_LIMIT
 M.from_chests = P_sources.from_chests
 M.from_drills = P_sources.from_drills
 M.fuel_drill = P_sources.fuel_drill
+M.line_fuel_drill = P_sources.line_fuel_drill
 M.fuel_resource = P_sources.fuel_resource
 M.fuel_source = P_sources.fuel_source
 M.minable_near = P_sources.minable_near
@@ -191,8 +193,13 @@ function M.idle_stamp(rec)
   return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface)
 end
 
+-- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
+local SEARCHING = {"planning the ", "looking for a clear spot", "looking through the base for "}
+
 local function searching(rec, why)
-  if why and (why:find("planning ", 1, true) or why:find("looking ", 1, true)) then return true end
+  for _, phrase in ipairs(why and SEARCHING or {}) do
+    if why:find(phrase, 1, true) then return true end
+  end
   for _, x in ipairs(storage.outpost_turn and storage.outpost_turn.q or {}) do
     local mine = tostring(x[1]):match("^(%d+):(.*)$")
     if mine and tonumber(mine) == rec.id and x[1] ~= rec.id .. ":lines" then return true end
@@ -294,6 +301,8 @@ end
 function M.finished(rec, job, ok, result)
   local s, info = state(rec), job.auto
   s.idle = nil
+  -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
+  if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then

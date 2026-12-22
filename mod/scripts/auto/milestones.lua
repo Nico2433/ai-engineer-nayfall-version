@@ -365,9 +365,11 @@ end
 -- (the same request after a delivery: what came wasn't enough to plan with; the delivered mark is kept), or
 -- false (the same request, already told).
 function M.request(r, key, q)
-  local said = M.request_text(q)
+  -- (The goal's number isn't news: a blocked goal is planned again under a new one, and the same ask was said again each time.)
+  local function asked(x) return (M.request_text(x):gsub(" %(goal g%d+%)", "")) end
+  local said = asked(q)
   local old = r.requests[key]
-  if old and old.delivered and M.request_text(old) == said then return "still" end
+  if old and old.delivered and asked(old) == said then return "still" end
   r.requests[key] = q
   if r.told[key] == said then return false end
   r.told[key] = said
