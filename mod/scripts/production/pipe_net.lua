@@ -112,22 +112,25 @@ function M.spares(net, added)
   return not net.unknown and net.made - net.taken >= added * M.MARGIN
 end
 
+-- Whether a pipe `name` can go at `p` and would join nothing but `except` (an entity, or nil).
+function M.alone(surface, force, name, p, except)
+  if not surface.can_place_entity{name = name, position = p, force = force, build_check_type = defines.build_check_type.manual} then return false end
+  for _, t in ipairs(SIDES) do
+    local q = {x = p.x + t[1], y = p.y + t[2]}
+    for _, e in ipairs(surface.find_entities_filtered{area = {{q.x - 0.4, q.y - 0.4}, {q.x + 0.4, q.y + 0.4}}}) do
+      if e ~= except and (e.fluids_count > 0 or PIPES[e.type]) then return false end
+    end
+  end
+  return true
+end
+
 -- A free tile beside `pipe` where one pipe `name` joins it and nothing else: nil when there is none. Ties north, east, south, west.
 function M.joint(pipe, name)
   if pipe.type ~= "pipe" then return nil end
   local surface, at = pipe.surface, pipe.position
   for _, s in ipairs(SIDES) do
     local p = {x = at.x + s[1], y = at.y + s[2]}
-    if surface.can_place_entity{name = name, position = p, force = pipe.force, build_check_type = defines.build_check_type.manual} then
-      local alone = true
-      for _, t in ipairs(SIDES) do
-        local q = {x = p.x + t[1], y = p.y + t[2]}
-        for _, e in ipairs(surface.find_entities_filtered{area = {{q.x - 0.4, q.y - 0.4}, {q.x + 0.4, q.y + 0.4}}}) do
-          if e ~= pipe and (e.fluids_count > 0 or PIPES[e.type]) then alone = false end
-        end
-      end
-      if alone then return p end
-    end
+    if M.alone(surface, pipe.force, name, p, pipe) then return p end
   end
   return nil
 end

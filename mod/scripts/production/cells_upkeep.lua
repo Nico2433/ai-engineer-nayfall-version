@@ -8,6 +8,7 @@ local farm = require("scripts.production.farm")
 local salvage = require("scripts.production.salvage")
 local outpost = require("scripts.production.outpost")
 local supply_goals = require("scripts.production.supply_goals")
+local piped = require("scripts.production.piped_column")
 
 local P = {}
 
@@ -155,6 +156,7 @@ function P.init(M, shared)
     end
     goals.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
+    piped.watch(rec, goal, h.tell)
     local building_why
     if goal.status == "ACTIVE" then
       for _, t in ipairs(goal.tasks) do

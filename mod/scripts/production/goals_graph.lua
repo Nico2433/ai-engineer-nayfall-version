@@ -324,7 +324,7 @@ function P.init(M, shared)
           " runs on " .. fluid .. " piped to it, which goals don't build yet (" ..
           (unfit.from[1] and (fluid .. " comes from " .. table.concat(unfit.from, " or "))
             or unfit.later[1] and (fluid .. " would come from " .. table.concat(unfit.later, " or ") .. ", not researched yet")
-            or ("nothing here gives " .. fluid)) .. ")"}
+            or ("nothing here gives " .. fluid)) .. ")" .. (unfit.short or "")}
       elseif not machine and unfit then
         -- (Machines make the category, but none has a fluid box for each of the recipe's fluids.)
         o.blockers[#o.blockers + 1] = {code = "NO_FLUID_INPUT", what = name, text = "no machine for " .. r.category ..

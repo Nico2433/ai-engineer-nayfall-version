@@ -7,6 +7,8 @@ local sorted = require("scripts.core.sorted")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
+local pipe_net = require("scripts.production.pipe_net")
+local piped = require("scripts.production.piped_column")
 
 local P = {}
 
@@ -42,6 +44,23 @@ function P.init(M, shared)
         return false
       end
     end
+    -- A piped machine counts where a net of the force near here has one's worth of its fluid to spare.
+    local nets, short = {}, {}
+    local function joinable(p)
+      local fluid = plan.power_fluid(p)
+      if not fluid then return false end
+      nets[fluid] = nets[fluid] or pipe_net.nets(surface, force, fluid, center, piped.REACH)
+      for _, net in ipairs(nets[fluid]) do
+        local d = pipe_net.demand(p, fluid, net.temperature)
+        if d and pipe_net.spares(net, d) then return true end
+        if d and not short[fluid] then
+          short[fluid] = "; your " .. fluid .. " line spares " .. util.per_s(math.max(0, net.made - net.taken)) .. " a second and " ..
+            util.per_s(d * pipe_net.MARGIN) .. " is wanted"
+        end
+      end
+      return false
+    end
+    ctx.piped, hctx.piped = joinable, joinable
     -- The same without the fuel check, to tell "only unfuelable burners make this" (NO_FUEL) apart.
     local plain = plan.context(force)
     local found, machines, unfit = {}, {}, {}
@@ -260,7 +279,7 @@ function P.init(M, shared)
             local fluid = piped and plan.power_fluid(prototypes.entity[piped])
             local from, later = {}, {}
             if fluid then from, later = g.gives(fluid) end
-            unfit[key] = piped and {name = piped, why = "piped", fluid = fluid, from = from, later = later} or nil
+            unfit[key] = piped and {name = piped, why = "piped", fluid = fluid, from = from, later = later, short = short[fluid]} or nil
           end
         end
         local item = m and m.proto.items_to_place_this and m.proto.items_to_place_this[1]

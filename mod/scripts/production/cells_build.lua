@@ -12,6 +12,7 @@ local belt_line = require("scripts.production.belt_line")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
 local fluid_line = require("scripts.production.fluid_line")
+local piped = require("scripts.production.piped_column")
 
 local P = {}
 
@@ -599,15 +600,16 @@ function P.init(M, shared)
       local burner_kit = goal.kit ~= nil and not goal.kit.pole
       local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
         belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit))
+      order = piped.order(order, machines)
       local rs, ms = {}, {}
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
-      local c, why, searching = find_column(rec, s, rs, product, ms, h, goal.kit, goal)
+      local c, why, searching, code = find_column(rec, s, rs, product, ms, h, goal.kit, goal)
       if not c then
         if not searching and why:find("there's no clear", 1, true) and shrink_column(goal) then
           goals.touch(goal, rec.id)
           return nil, "no room for all the " .. goal.item .. " machines; looking for room for fewer"
         end
-        return nil, why, not searching
+        return nil, why, not searching, code
       end
       if goal.full then
         goal.capped = capped_note(goal, c, e.surface)
@@ -617,6 +619,11 @@ function P.init(M, shared)
       end
       c.kit = goal.kit
       goal.block = c goals.touch(goal, rec.id)
+      if c.piped then
+        local joint = c.piped.run[#c.piped.run]
+        h.tell(rec, "Taking " .. c.piped.fluid .. " from your line at " .. math.floor(joint.x) .. "," .. math.floor(joint.y) .. ": " ..
+          util.per_s(c.piped.added) .. " of about " .. util.per_s(c.piped.spare) .. " a second to spare.")
+      end
       if c.science then
         s.science_lanes = s.science_lanes or {}
         s.science_lanes[c.science.pack] = c.science.lane
@@ -632,6 +639,8 @@ function P.init(M, shared)
     end
     local b = goal.block
     local surface = e.surface
+    local refused = piped.refused(e, goal, b)
+    if refused then return nil, refused, true, "NO_FLUID" end
     -- (Columns planned before plan.machine_for passed over furnaces that need furnaces' products to build: a
     -- steel furnace not built yet becomes the furnace that can be, once.)
     if not b.furnaces_checked then
@@ -699,6 +708,7 @@ function P.init(M, shared)
         if m and not goals.hooked_up(m) then return nil, "the machines for " .. goal.item .. " have no power", true end
       end
       b.placed = true
+      if b.piped then b.piped.laid = true end
       -- The mall keeps only a couple of stacks of each thing: its machines stop there instead of using up plates.
       for _, out in ipairs(goal.products and b.outputs or {}) do
         local chest = out.chest and util.standing(e.surface, e.force, kit(b).chest, out.chest)

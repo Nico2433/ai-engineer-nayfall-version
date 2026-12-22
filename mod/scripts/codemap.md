@@ -147,6 +147,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
 | `production/goals_rank.lua` | Which of two ways to get an item the planner takes, and what needs space travel |
 | `production/pipe_net.lua` | What a pipe net makes and takes of its fluid, and where one pipe can join it |
+| `production/piped_column.lua` | A column of machines powered by a piped fluid, joined to the force's own net |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
 | `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
