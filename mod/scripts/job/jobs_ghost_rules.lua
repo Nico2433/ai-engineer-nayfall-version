@@ -112,4 +112,48 @@ P.GHOST_WAIT = GHOST_WAIT
 P.ghost_refusal = ghost_refusal
 P.ghost_unobtainable = ghost_unobtainable
 
+-- Whether construction robots can build `ghosts` without the engineer walking: every ghost lies in the construction range of a
+-- logistic network of the force (or of the engineer's own personal roboport) that has construction robots at all (busy ones too: they are on their way to the marks and ghosts already). Returns the
+-- answer and, when true, where from ("your base's construction robots" / "your personal roboport's robots").
+-- The engineer's own roboport (its mobile cell) works only while it holds a usable part of its energy: what its roboport equipment
+-- holds plus what the grid's batteries can feed it, at least this fraction of the equipment's capacity. Below it the engineer builds by hand.
+local PERSONAL_USABLE = 0.5
+M.PERSONAL_USABLE = PERSONAL_USABLE
+local function cell_usable(rec, cell)
+  if not cell.mobile then return true end
+  local grid = rec.entity.grid
+  if not grid then return false end
+  local have, size = grid.available_in_batteries, 0
+  for _, eq in ipairs(grid.equipment) do
+    if eq.type == "roboport-equipment" then have, size = have + eq.energy, size + eq.max_energy end
+  end
+  return size > 0 and have >= size * PERSONAL_USABLE
+end
+
+function M.robots_cover(rec, ghosts)
+  local e = rec.entity
+  local mine = e.valid and e.type == "character" and e.logistic_network or nil
+  for _, g in ipairs(ghosts) do
+    if not g.valid then return false end
+    -- (The networks whose CONSTRUCTION area holds it, in the game's order: wider than the logistic area find_logistic_network_by_position uses.)
+    local covered = false
+    local nets = e.surface.find_logistic_networks_by_construction_area(g.position, e.force)
+    for _, net in ipairs(nets) do
+      if net.all_construction_robots > 0 then
+        for _, cell in ipairs(net.cells) do
+          if cell.is_in_construction_range(g.position) and cell_usable(rec, cell) then covered = true break end
+        end
+      end
+      if covered then break end
+    end
+    if not covered and mine then
+      for _, cell in ipairs(mine.cells) do
+        if cell.is_in_construction_range(g.position) and cell_usable(rec, cell) then covered = mine.all_construction_robots > 0 break end
+      end
+    end
+    if not covered then return false end
+  end
+  return #ghosts > 0
+end
+
 return P

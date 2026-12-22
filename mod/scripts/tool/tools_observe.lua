@@ -227,8 +227,10 @@ tools.observe = function(rec, args)
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
   local resources, nature, machines, structures, enemies, neutral, ghosts = {}, {}, {}, {}, {}, {}, {}
+  local marked = 0
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius}) do
     local t = entity.type
+    if t ~= "resource" and t ~= "character" and entity.to_be_deconstructed() then marked = marked + 1 end
     if t == "resource" then
       local r = resources[entity.name] or {name = entity.name, tiles = 0, amount = 0}
       r.tiles, r.amount = r.tiles + 1, r.amount + entity.amount
@@ -303,6 +305,7 @@ tools.observe = function(rec, args)
   end
   result.resources, result.nature, result.structures = list(resources), list(nature), list(structures)
   result.ghosts = ghost_summary(rec, ghosts)
+  result.marked_for_deconstruction = marked > 0 and marked or nil
   if #neutral > 0 then
     table.sort(neutral, function(a, b) return a.d < b.d end)
     local out = {}

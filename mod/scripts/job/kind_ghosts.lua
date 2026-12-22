@@ -22,6 +22,8 @@ local drill_fed, raw_for, smelted_from, supplied, wait_for_drills = jobs_making.
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
 
+local GHOST_HANDOVER_TICKS = 120 -- how often a by-hand job asks whether robots can take the rest now
+
 local P = {}
 
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
@@ -56,6 +58,9 @@ local function ghost_result(job, left)
     built_total = built_total + n
   end
   table.sort(built, function(a, b) return a.name < b.name end)
+  local robots = {}
+  for name, n in pairs(job.by_robots or {}) do robots[#robots + 1] = {name = name, count = n} end
+  table.sort(robots, function(a, b) return a.name < b.name end)
   local by = {}
   for _, s in ipairs(job.skipped) do
     local k = s.name .. "\0" .. s.why
@@ -73,12 +78,15 @@ local function ghost_result(job, left)
   table.sort(waiting, function(a, b) return a.name < b.name end)
   return {built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
     items_not_delivered = #waiting > 0 and waiting or nil,
-    note = (#waiting > 0 and "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" or nil),
+    note = (#robots > 0 or #waiting > 0 or job.to_robots) and ((job.to_robots and ("Left " .. job.to_robots .. " ghosts to the construction robots now that they cover them (the roboport recharged or robots are free). ") or "") .. (#robots > 0 and "Construction robots built the ones under built_by_robots before the engineer got there. " or "") ..
+      (#waiting > 0 and "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" or "")) or nil,
     left = left, stopped = left and ("Stopped after " .. math.floor(GHOST_JOB_TICKS / 3600) .. " minutes; " .. left .. " ghosts left: call " ..
       (job.blueprint and "build_ghosts at the blueprint's place" or "build_ghosts") .. " again for them") or nil,
     blueprint = job.blueprint and {name = job.blueprint.name, ghosts = job.blueprint.ghosts, built = built_total} or nil,
     mined_by_hand = next(job.mined) and job.mined or nil,
-    nothing_built = #built == 0 or nil,
+    built_by_robots = #robots > 0 and robots or nil,
+    left_to_robots = job.to_robots,
+    nothing_built = (#built == 0 and #robots == 0 and not job.to_robots) or nil,
     by_script = #built > 0 and "built at once by script (revive: no build time)" or nil}
 end
 
@@ -123,25 +131,36 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
   end
 end
 
+-- The ghosts a build_ghosts call is about: `only` (a blueprint's own ghosts, kept by blueprint_place) or those of the force round
+-- the point, narrowed by `name` (an entity, tile or item).
+function M.ghosts_in(rec, args, center, radius)
+  local e = rec.entity
+  local found = {}
+  if args.only then
+    for _, ghost in ipairs(args.only) do if ghost.valid then found[#found + 1] = ghost end end
+  else
+    found = e.surface.find_entities_filtered{position = center, radius = radius, type = GHOST_TYPES, force = e.force}
+  end
+  if not args.name then return found end
+  local out = {}
+  for _, ghost in ipairs(found) do
+    if ghost.ghost_name == args.name or M.ghost_item(ghost) == args.name then out[#out + 1] = ghost end
+  end
+  return out
+end
+
 local kind_ghosts = {
   start = function(rec, args)
     local e = rec.entity
     local center = {x = tonumber(args.x) or e.position.x, y = tonumber(args.y) or e.position.y}
     local radius = math.min(math.max(tonumber(args.radius) or 32, 1), 64)
-    -- `only` (a blueprint's own ghosts, kept by blueprint_place): just those, never other ghosts round them.
-    local found = {}
-    if args.only then
-      for _, ghost in ipairs(args.only) do if ghost.valid then found[#found + 1] = ghost end end
-    else
-      found = e.surface.find_entities_filtered{position = center, radius = radius, type = GHOST_TYPES, force = e.force}
-    end
+    local found = M.ghosts_in(rec, args, center, radius)
     local list = {}
     for _, ghost in ipairs(found) do
       local item, per = M.ghost_item(ghost)
-      if not args.name or ghost.ghost_name == args.name or item == args.name then
-        list[#list + 1] = {ghost = ghost, name = ghost.ghost_name, item = item, per = per or 1, quality = ghost.quality.name,
-          d = util.distance(center, ghost.position), x = ghost.position.x, y = ghost.position.y}
-      end
+      list[#list + 1] = {ghost = ghost, name = ghost.ghost_name, item = item, per = per or 1, quality = ghost.quality.name,
+        d = util.distance(center, ghost.position), x = ghost.position.x, y = ghost.position.y,
+        pos = {x = ghost.position.x, y = ghost.position.y}}
     end
     if #list == 0 then
       util.fail("No ghosts" .. (args.name and (" of " .. args.name) or "") .. " of your force within " .. radius ..
@@ -157,7 +176,7 @@ local kind_ghosts = {
     for _, g in ipairs(list) do g.d, g.x, g.y = nil, nil, nil end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
     local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
-      safe = {}, started = game.tick, blueprint = args.blueprint,
+      safe = {}, by_robots = {}, by_hand = args.by_hand, started = game.tick, blueprint = args.blueprint,
       describe = args.blueprint and ("building blueprint '" .. args.blueprint.name .. "' (" .. #list .. " ghosts)")
         or ("building " .. #list .. " ghost" .. (#list == 1 and "" or "s"))}
     if not args.drills_ready then
@@ -186,6 +205,19 @@ local kind_ghosts = {
       return ghost_result(job, #job.todo - job.index + 1)
     end
     -- Getting an item (a job from get_items): run it to its end (GHOST_MAKING at most), then look again.
+    -- Working by hand while the robots can't (the personal roboport recharging, no free robots): once they cover what is left, hand it over.
+    if not job.by_hand and (game.tick - job.started) % GHOST_HANDOVER_TICKS == 0 then
+      local rest = {}
+      for i = job.index, #job.todo do
+        if job.todo[i].ghost.valid then rest[#rest + 1] = job.todo[i].ghost end
+      end
+      if #rest > 0 and M.robots_cover(rec, rest) then
+        job.making = nil
+        job.to_robots = #rest
+        engineer.halt(rec)
+        return ghost_result(job, nil)
+      end
+    end
     if job.making then
       local g = job.todo[job.index]
       local key = g and (g.item .. "/" .. g.quality)
@@ -220,7 +252,10 @@ local kind_ghosts = {
         return ghost_result(job, nil)
       end
       if not g.ghost.valid then
-        -- (Built or removed by someone else meanwhile: nothing to report.)
+        -- (Built or removed by someone else meanwhile. Built: the entity stands there now, the robots' work: counted, not "nothing built".)
+        if g.pos and e.surface.find_entities_filtered{name = g.name, position = g.pos, radius = 0.5, force = e.force, limit = 1}[1] then
+          job.by_robots[g.name] = (job.by_robots[g.name] or 0) + 1
+        end
         job.index, job.walk, job.since = job.index + 1, nil, nil
         g = nil
       elseif not g.checked then

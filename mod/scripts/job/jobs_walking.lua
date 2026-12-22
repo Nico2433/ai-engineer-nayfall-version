@@ -13,6 +13,47 @@ local STUCK_TICKS = 120   -- no movement for this long counts as stuck
 local REPATHS = 2         -- path requests before giving up / teleporting
 
 ---------------------------------------------------------------------------
+-- Its own robots: a careful player lets the personal construction robots dock before going far, or they chase it and run dry.
+
+local ROBOT_WAIT = 15 * 60 -- longest it waits for them
+
+-- The personal roboport's construction radius and whether ITS robots are out, or nil without a personal roboport. Its cell stands alone in its
+-- network, or joins a base roboport network when near one: then the network's totals include the base's robots, so only deployed robots that
+-- belong to its own cell count.
+local function personal_robots(e)
+  local ok, network = pcall(function() return e.logistic_network end)
+  if not (ok and network and network.valid) then return nil end
+  local cell
+  for _, c in ipairs(network.cells) do
+    if c.mobile and c.owner == e then cell = c break end
+  end
+  if not cell then return nil end
+  if #network.cells <= 1 then return cell.construction_radius, network.all_construction_robots > network.available_construction_robots end
+  for _, robot in ipairs(network.construction_robots) do
+    if robot.valid and robot.logistic_cell == cell then return cell.construction_radius, true end
+  end
+  return cell.construction_radius, false
+end
+
+-- True while it should hold still: a move to `dest` (nil: unknown, counts as far) beyond the construction radius, with its robots out, for up to
+-- ROBOT_WAIT. `holder` (a job) keeps the clock and says why in `describe`. The one rule for walks, vehicles and rocket trips.
+local function wait_for_robots(rec, holder, dest)
+  local e = rec.entity
+  local radius, out = personal_robots(e)
+  if not radius or (dest and util.distance(e.position, dest) <= radius) then return false end
+  if out and game.tick - (holder.robots_since or game.tick) < ROBOT_WAIT then
+    if not holder.robots_since then
+      holder.robots_since, holder.describe_was = game.tick, holder.describe
+      holder.describe = "waiting for my robots to come back"
+    end
+    e.walking_state = {walking = false}
+    return true
+  end
+  if holder.describe_was then holder.describe, holder.describe_was = holder.describe_was, nil end
+  return false
+end
+
+---------------------------------------------------------------------------
 -- Walking
 
 local function request_path(rec, walk)
@@ -81,7 +122,7 @@ local function unstick(rec, walk)
 end
 
 -- Advances a walk; returns "arrived", a failure reason, or nil while still walking.
-local function step_walk(rec, walk)
+local function step_walk(rec, walk, job)
   local e = rec.entity
   if util.distance(e.position, walk.target) <= walk.radius then
     e.walking_state = {walking = false}
@@ -94,7 +135,7 @@ local function step_walk(rec, walk)
   end
   if not walk.path then
     e.walking_state = {walking = false}
-    if not walk.request and game.tick >= (walk.retry_at or 0) then request_path(rec, walk) end
+    if not walk.request and game.tick >= (walk.retry_at or 0) and not (job and wait_for_robots(rec, job, walk.target)) then request_path(rec, walk) end
     return nil
   end
   local waypoint = walk.path[walk.index]
@@ -142,7 +183,7 @@ local function approach(rec, job, position, radius, strict)
     walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil}
     job.walk = walk
   end
-  local result = step_walk(rec, walk)
+  local result = step_walk(rec, walk, job)
   if result == "arrived" then return true end
   if result then util.fail(result) end
   return false
@@ -177,6 +218,7 @@ local function walk_radius(surface, target)
 end
 
 P.approach = approach
+P.wait_for_robots = wait_for_robots
 P.check_safe = check_safe
 P.walk_radius = walk_radius
 

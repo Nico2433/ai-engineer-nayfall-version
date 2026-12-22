@@ -359,27 +359,51 @@ end
 local NOT_COVERED = "What a ghost keeps comes with it (direction, recipe, settings, tiles). Modules or fuel the blueprint asks for are " ..
   "left as item requests (items_not_delivered: insert them); upgrade and deconstruction planners in a book are not applied."
 
+M.robots_cover = function(rec, ghosts) return jobs.robots_cover(rec, ghosts) end -- (the rule: jobs_ghost_rules.lua)
+
 -- Places `entry` at `at` (a position), turned `direction` (0-3), and starts the ghosts job on exactly those ghosts. Fails saying what
 -- blocks it when the game places nothing. `used`: where the position came from when the caller chose it (a ping, where it stands).
-function M.build(rec, entry, at, direction, used)
+-- `ghosts_mode`: true leaves the ghosts for robots (no job), false always walks and builds, nil leaves them for robots only when
+-- they cover every ghost and have robots free.
+function M.build(rec, entry, at, direction, used, ghosts_mode)
   local info = source.info(entry)
   local short, cannot = M.bill(rec, info.cost)
   local ghosts, why = M.place(rec, entry, info, at, direction)
   if not ghosts then
     util.fail("The blueprint '" .. entry.name .. "' " .. why .. ". Nothing was placed: choose another place or direction, or ask your owner to clear what is in the way")
   end
-  local ok, started = pcall(jobs.start, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = ghosts, blueprint = {name = entry.name, ghosts = #ghosts}})
+  local kinds, rest = count_by_name(ghosts, 8)
+  local shown = {name = entry.name, from = entry.from, ["in"] = #entry.path > 0 and table.concat(entry.path, " / ") or nil,
+    at = {x = at.x, y = at.y}, at_is = used, direction = direction, ghosts = #ghosts, kinds = kinds, more = rest > 0 and rest or nil,
+    size = info.width and (info.width .. "x" .. info.height) or nil}
+  if ghosts_mode == true or (ghosts_mode == nil and M.robots_cover(rec, ghosts)) then
+    return {blueprint = shown, started = false,
+      note = "The " .. #ghosts .. " ghosts are placed and left for construction robots: they build them (the engineer doesn't walk or build). " ..
+        "Call build_ghosts at the place to build them by hand instead. " .. NOT_COVERED}
+  end
+  local ok, started = pcall(jobs.start, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = ghosts, by_hand = ghosts_mode == false or nil, blueprint = {name = entry.name, ghosts = #ghosts}})
   if not ok then
     if type(started) ~= "table" or not started.expected then error(started, 0) end
     util.fail(started.message .. " (The blueprint's " .. #ghosts .. " ghosts are placed at " .. geometry.short_text(at) .. ".)")
   end
-  local kinds, rest = count_by_name(ghosts, 8)
-  return {started = started.started, replaced = started.replaced,
-    blueprint = {name = entry.name, from = entry.from, ["in"] = #entry.path > 0 and table.concat(entry.path, " / ") or nil,
-      at = {x = at.x, y = at.y}, at_is = used, direction = direction, ghosts = #ghosts, kinds = kinds, more = rest > 0 and rest or nil,
-      size = info.width and (info.width .. "x" .. info.height) or nil},
+  return {started = started.started, replaced = started.replaced, blueprint = shown,
     missing_materials = short, cannot_be_had = cannot,
     note = (cannot and "Parts that can't be had here will be skipped and reported. " or "") .. NOT_COVERED}
+end
+
+-- One entity placed as a ghost (no item needed), after the check a hand placement makes. Returns the ghost, or nil and why not.
+function M.ghost(rec, name, position, direction)
+  local e = rec.entity
+  local proto = prototypes.entity[name]
+  if not proto or #(proto.items_to_place_this or {}) == 0 then return nil, "'" .. tostring(name) .. "' is not a building that can be placed" end
+  local dir = geometry.direction_arg(direction or 0)
+  if not util.can_build(e.surface, e.force, name, position, direction or 0) then
+    return nil, "can't be placed at " .. geometry.short_text(position) .. ": " .. in_the_way(e.surface, name, position, direction or 0)
+  end
+  local ghost = e.surface.create_entity{name = "entity-ghost", inner_name = name, force = e.force, position = position, direction = dir,
+    raise_built = true}
+  if not ghost then return nil, "the game placed nothing at " .. geometry.short_text(position) end
+  return ghost
 end
 
 M.predicted = predicted -- (the tests compare it with the game)

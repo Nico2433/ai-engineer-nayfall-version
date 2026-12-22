@@ -87,6 +87,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     beside(c).await?;
     rails(c).await?;
     wires(c).await?;
+    ghosts_for_robots(c).await?;
     c.lua(&format!(r#"game.surfaces[1].find_entities_filtered{{type="character"}}[1].teleport({{{}}}) rcon.print(1)"#, before.trim())).await?;
     Ok(())
 }
@@ -829,5 +830,148 @@ async fn rails(c: &Ctx<'_>) -> R<()> {
         "bounded"
     );
     setup(c, "storage.blueprint_snap_off = nil").await?;
+    Ok(())
+}
+
+/// Ghosts left for robots: `ghosts: true` places them and starts no job, a single ghost is placed where asked, and a roboport with
+/// robots over the place leaves a plain build to them.
+async fn ghosts_for_robots(c: &Ctx<'_>) -> R<()> {
+    let case = "game/blueprint-ghosts";
+    let no_job = r###"rcon.print(helpers.table_to_json({job = rec.job and rec.job.kind or false, ghosts = ghosts(130,100,175,140)}))"###;
+    setup(
+        c,
+        &format!(r###"strip() make("Smelter", inv, "smelter") {SMELTER} {SITE}"###),
+    )
+    .await?;
+    let r = c
+        .tool(
+            "blueprint",
+            json!({"name":"smelter","x":150,"y":120,"ghosts":true}),
+        )
+        .await?;
+    check_eq!(
+        case,
+        r["blueprint"]["ghosts"],
+        json!(10),
+        "the ghosts are placed: {r}"
+    );
+    check_match!(
+        case,
+        text(&r["note"]),
+        "construction robots",
+        "it says robots build them: {r}"
+    );
+    check_eq!(
+        case,
+        lua(c, no_job).await?,
+        json!({"job":false,"ghosts":10}),
+        "ghosts stand and no job runs"
+    );
+    // One building as a ghost, no item needed.
+    setup(c, &format!("strip() {SITE} give({{}})")).await?;
+    let g = c
+        .tool(
+            "blueprint",
+            json!({"action":"ghost","name":"wooden-chest","x":150.5,"y":120.5}),
+        )
+        .await?;
+    check_eq!(
+        case,
+        g["at"],
+        json!({"x":150.5,"y":120.5}),
+        "the ghost is where asked: {g}"
+    );
+    check_eq!(
+        case,
+        lua(c, no_job).await?,
+        json!({"job":false,"ghosts":1}),
+        "one ghost, no job"
+    );
+    // A roboport with robots over the place: a plain build leaves the ghosts to them.
+    setup(
+        c,
+        &format!(
+            r###"strip() make("Smelter", inv, "smelter") {SMELTER} {SITE} local rp=s.create_entity{{name="roboport",position={{140,130}},force="player"}} rp.insert{{name="construction-robot",count=4}}"###
+        ),
+    )
+    .await?;
+    let r = c
+        .tool("blueprint", json!({"name":"smelter","x":150,"y":120}))
+        .await?;
+    check_match!(
+        case,
+        text(&r["note"]),
+        "construction robots",
+        "the robots get them: {r}"
+    );
+    let state = lua(c, no_job).await?;
+    check_eq!(case, state["job"], json!(false), "no walking job: {state}");
+    // build_ghosts over the same cover: left to the robots too, unless asked by hand.
+    let r = c
+        .tool("build_ghosts", json!({"x":150,"y":120,"radius":20}))
+        .await?;
+    check_eq!(
+        case,
+        r["started"],
+        json!(false),
+        "build_ghosts leaves them to the robots: {r}"
+    );
+    check_eq!(
+        case,
+        lua(c, no_job).await?["job"],
+        json!(false),
+        "and starts no job"
+    );
+    // A ghost the robots revived while the job walked: counted as built by robots, not "nothing built".
+    setup(
+        c,
+        &format!(
+            r###"strip() {SITE} give({{["wooden-chest"]=2}}) for _,x in ipairs({{150.5,160.5}}) do s.create_entity{{name="entity-ghost",inner_name="wooden-chest",position={{x,120.5}},force="player"}} end"###
+        ),
+    )
+    .await?;
+    c.tool("build_ghosts", json!({"x":150,"y":120,"radius":20}))
+        .await?;
+    setup(c, r###"for _,g in pairs(s.find_entities_filtered{name="entity-ghost",position={160.5,120.5},radius=0.5}) do g.revive() end"###).await?;
+    let r = done(c, case, 180_000).await?;
+    check_eq!(
+        case,
+        r["data"]["result"]["built_by_robots"],
+        json!([{"name":"wooden-chest","count":1}]),
+        "the revived one counts as built by robots: {r}"
+    );
+    check!(
+        case,
+        r["data"]["result"]["nothing_built"].is_null(),
+        "not nothing built: {r}"
+    );
+    // The personal roboport with its energy drained doesn't count: the job walks. Recharged, it hands the rest over.
+    setup(
+        c,
+        &format!(
+            r###"strip() {SITE} give({{["wooden-chest"]=2,["construction-robot"]=4}}) local arm=e.get_inventory(defines.inventory.character_armor) arm.clear() arm.insert{{name="modular-armor"}} local grid=arm[1].grid grid.put{{name="personal-roboport-equipment"}} grid.put{{name="battery-equipment"}} for _,q in pairs(grid.equipment) do if q.type=="roboport-equipment" then q.energy=0 end end for _,x in ipairs({{150.5,160.5}}) do s.create_entity{{name="entity-ghost",inner_name="wooden-chest",position={{x,120.5}},force="player"}} end"###
+        ),
+    )
+    .await?;
+    let r = c
+        .tool("build_ghosts", json!({"x":150,"y":120,"radius":20}))
+        .await?;
+    check!(
+        case,
+        r["started"].is_string(),
+        "a drained personal roboport: it builds by hand: {r}"
+    );
+    setup(c, r###"for _,q in pairs(e.grid.equipment) do if q.type=="roboport-equipment" then q.energy=q.max_energy end end"###).await?;
+    let r = done(c, case, 180_000).await?;
+    let res = &r["data"]["result"];
+    check!(
+        case,
+        res["left_to_robots"].is_number()
+            || res["built_by_robots"].is_array()
+            || res["built"].is_array(),
+        "the recharged roboport takes the rest (or the work was done): {r}"
+    );
+    setup(c, r###"e.get_inventory(defines.inventory.character_armor).clear() e.remove_item{name="construction-robot",count=100}"###).await?;
+    setup(c, &format!("{SITE}")).await?;
     Ok(())
 }

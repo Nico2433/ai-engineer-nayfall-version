@@ -309,8 +309,46 @@ function M.arm(rec, args)
   if worn.valid_for_read and worn.grid then
     local fitted, nofit, removed, plan = grid_fill(worn.grid, main, nil, carried)
     local why = grid_why(plan)
-    grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil,
-      taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
+    -- (`nofit` is what the plan left out, held or already fitted. Only what can be placed nowhere "doesn't fit"; the rest was left out
+    -- by choice and says why.)
+    local no_room, left_out = {}, {}
+    for _, name in ipairs(nofit) do
+      local eq = prototypes.item[name].place_as_equipment_result
+      if eq and not worn.grid.can_place{name = eq.name} then no_room[#no_room + 1] = name
+      else
+        local reason = eq and defense_equipment.KINDS[eq.type] == "roboport" and robots_in(main) == 0 and fleet(worn.grid, main) == 0
+          and "a roboport with no construction robots to charge stays out"
+          or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name)) or "the grid's plan left it out"
+        left_out[#left_out + 1] = name .. ": " .. reason
+      end
+    end
+    grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #no_room > 0 and no_room or nil,
+      left_out_by_the_plan = #left_out > 0 and left_out or nil, taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
+    -- Grid equipment that can be crafted by hand and has room in the grid (shapes against the free cells, from the prototypes).
+    local by_eq, in_grid = {}, {}
+    for _, q in ipairs(worn.grid.equipment) do in_grid[q.name] = true end
+    for name, recipe in pairs(e.force.recipes) do
+      if recipe.enabled and not recipe.hidden and util.crafted_by(recipe, e.prototype.crafting_categories) then
+        for _, pr in ipairs(recipe.products) do
+          local item = pr.type == "item" and prototypes.item[pr.name]
+          local eq = item and item.place_as_equipment_result
+          if eq and defense_equipment.KINDS[eq.type] and not in_grid[eq.name] and main.get_item_count(pr.name) == 0
+              and worn.grid.can_place{name = eq.name} and (not by_eq[eq.name] or name < by_eq[eq.name]) then
+            by_eq[eq.name] = name
+          end
+        end
+      end
+    end
+    local names = sorted.keys(by_eq)
+    if #names > 0 then
+      local shown = {}
+      for i = 1, math.min(#names, 5) do
+        local r = by_eq[names[i]]
+        shown[i] = r == names[i] and r or (names[i] .. " (craft " .. r .. ")")
+      end
+      notes[#notes + 1] = "equipment that fits the armor's free grid and can be crafted by hand (" .. #names .. "): " .. table.concat(shown, ", ") ..
+        (#names > 5 and ", ..." or "") .. "; craft one to have it fitted"
+    end
     local gen = power_of(worn.grid.equipment)
     if gen <= 0 and #nofit > 0 then
       missing[#missing + 1] = "generator: no solar panel or reactor for the grid, so what draws power was left out"
@@ -351,6 +389,14 @@ function M.arm(rec, args)
             "from a spot with nothing of mine within " .. math.floor(radius + BLAST_MARGIN) .. " tiles of the target and my own place (a long shot)"
         end
       end
+    end
+  end
+  if M.kit then
+    local want = M.kit.targets(rec).turrets
+    local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
+    local have = turret and e.get_item_count(turret) or 0
+    if turret and have <= want then
+      notes[#notes + 1] = "turrets held: " .. have .. " (the standing kit keeps " .. want .. " at this research; craft more for a bigger set)"
     end
   end
   local now = M.equipment(rec)

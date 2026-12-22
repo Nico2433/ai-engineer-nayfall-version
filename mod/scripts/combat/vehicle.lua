@@ -16,6 +16,7 @@ local defense = require("scripts.combat.defense")
 local memory = require("scripts.crew.memory")
 local route = require("scripts.combat.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
+local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
 local M = {}
 local ARRIVE, brake = route.ARRIVE, route.brake
 
@@ -444,6 +445,7 @@ jobs.kinds.drive = {
         end
         if not jobs.kinds.walk.tick(rec, job.current) then return nil end
         job.current = nil
+        if wait_for_robots(rec, job) then return nil end
         local driver = v.get_driver()
         if driver and driver ~= e then util.fail("Someone else is driving the " .. v.name) end
         job.supplied = supply(rec, e, v)

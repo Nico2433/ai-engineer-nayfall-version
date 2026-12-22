@@ -192,5 +192,6 @@ local kind_mine = {
 }
 
 P.kind_mine = kind_mine
+P.held, P.gained = held, gained -- (kind_deconstruct's result: what a job added to the inventory)
 
 return P

@@ -60,6 +60,7 @@ kinds.give = require("scripts.job.kind_give").kind_give
 kinds.come = require("scripts.job.kind_walk").kind_come
 kinds.take = require("scripts.job.kind_take").kind_take
 kinds.ghosts = require("scripts.job.kind_ghosts").kind_ghosts
+kinds.unmark = require("scripts.job.kind_deconstruct").kind_unmark
 kinds.steps = require("scripts.job.kind_steps").kind_steps
 kinds.travel = require("scripts.job.kind_travel").kind_travel
 M.kinds = kinds -- (tests: test:game times the ghost job's ticks)

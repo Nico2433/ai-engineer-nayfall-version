@@ -13,7 +13,7 @@ local danger = require("scripts.combat.danger")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade -- (the jobs facade: `allowed_chests` is read from it at call time)
 local jobs_walking = require("scripts.job.jobs_walking")
-local approach = jobs_walking.approach
+local approach, wait_for_robots = jobs_walking.approach, jobs_walking.wait_for_robots
 
 local P = {}
 
@@ -269,6 +269,7 @@ local kind_travel = {
       if not (at and e.surface.planet and at.name == e.surface.planet.name) then
         util.fail(carrier.name .. " left: it is " .. ship.where(carrier))
       end
+      if wait_for_robots(rec, job) then return nil end
       if not empty_pack(rec) then util.fail("My pack isn't empty: I don't board with anything but what I wear") end
       -- To the hub itself, as a player goes: it stays inside it.
       local ok = silo.launch_rocket({type = defines.cargo_destination.station, station = carrier.hub}, e)

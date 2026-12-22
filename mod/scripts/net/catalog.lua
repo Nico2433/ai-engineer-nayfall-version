@@ -47,6 +47,23 @@ M.list = {
   },
   {name = "inventory", description = "The engineer's inventory, free and total slots, and crafting queue length.", input_schema = object()},
   {
+    name = "deconstruct",
+    job_actions = {"clear"},
+    description = "Mark things for deconstruction for your force's construction robots, or cancel those marks; mark and cancel don't do the work, the robots do. action mark (default), cancel, or clear: take down by hand everything marked there (anyone's marks), nearest first, items into your inventory, as a job (you'll get a job_done or job_failed event); if free construction robots cover all of it, they do it and nothing starts, unless by_hand true. Where: area (x1, y1, x2, y2) or x, y with radius (default 16), else your owner's ping, else where you stand; at most 200 tiles a side. It marks your force's buildings and belts, never yourself, characters or other forces' things. Trees and rocks only with trees true or rocks true (or when name or type names them). name: only that entity; type: only that entity type. Returns the counts by name.",
+    input_schema = object({
+      action = {type = "string", enum = {"mark", "cancel", "clear"}},
+      by_hand = {type = "boolean"},
+      x = coordinate(),
+      y = coordinate(),
+      radius = {type = "number", minimum = 1, maximum = 100, description = "Default 16"},
+      area = object({x1 = coordinate(), y1 = coordinate(), x2 = coordinate(), y2 = coordinate()}, {"x1", "y1", "x2", "y2"}),
+      name = item_name(),
+      type = item_name(),
+      trees = {type = "boolean"},
+      rocks = {type = "boolean"},
+    }),
+  },
+  {
     name = "craft",
     description = "Queue hand-crafting from the engineer's inventory (crafts intermediates automatically, like a player). Returns at once; a crafting_done event comes when the queue empties. It can walk and mine while crafting. Short of materials, it first fetches them from the engineer's own buildings, given chests or the base as one job (wait for its job_done); what can't be had it names.",
     input_schema = object({recipe = item_name(), count = int(1, 200)}, {"recipe"}),
@@ -196,8 +213,8 @@ M.list = {
   },
   job {
     name = "build_ghosts",
-    description = "Build the ghosts (planned buildings and tiles: a pasted blueprint, a planner mod) around a point, nearest first: gets the item that places each one (held, crafted, from your own chests, or gathered), walks there and builds it with the ghost's direction and settings (recipe). x, y: the center (default: where the engineer stands). radius: default 32. name: only ghosts of that entity, tile or item. Ghosts it can't build (no item to be had here, a reserved area, freezing with no heat, placed by a player who can't use you) are skipped; job_done lists what was built and what was skipped and why.",
-    input_schema = object({x = coordinate(), y = coordinate(), radius = int(1, 64, "Default 32"), name = item_name()}),
+    description = "Build ghosts that are already placed (a pasted blueprint, a planner mod, blueprint action ghost) in the area given, nearest first; it never plans new setups. When free construction robots cover them all it leaves them to the robots (no job) unless by_hand is true (your personal roboport counts only while it holds at least half its energy; working by hand it hands the rest over once robots can). Otherwise it gets the item that places each one (held, crafted, from your own chests, or gathered), walks there and builds it with the ghost's direction and settings (recipe). x, y: the center (default: where the engineer stands). radius: default 32. name: only ghosts of that entity, tile or item. by_hand: true builds them yourself even under robots. Ghosts it can't build (no item to be had here, a reserved area, freezing with no heat, placed by a player who can't use you) are skipped; job_done lists what was built and what was skipped and why.",
+    input_schema = object({x = coordinate(), y = coordinate(), radius = int(1, 64, "Default 32"), name = item_name(), by_hand = {type = "boolean"}}),
   },
   {
     name = "defense",
@@ -278,10 +295,12 @@ M.list = {
   {
     name = "blueprint",
     job_actions = {"build"},
-    description = "Build from a blueprint, the way a player pastes one. Blueprints come from what you hold (or were handed or picked up), the chests you may use, the game's shared blueprint library and the library of whoever is talking to you (your owner, or the player who spoke to you last: never another player's); books are read into. If the person who asked is no longer certain, only the shared library is read and it says so; a number from an older list is refused when the libraries differ, so list again. action list (default): every blueprint there is, numbered (n), with its name, size, entity count, short contents and where it is; use it when asked what blueprints you have or can use. action build: name (a blueprint's label, or part of it; or a book's, for the blueprints in it) or pick (its number n from list), the place x, y (or place: a remembered place; without any, your owner's latest ping, else where you stand) and direction (0 north, 1 east, 2 south, 3 west: the blueprint turned that way). If several match it answers with the candidates: call again with pick. It first places the blueprint's ghosts (or says what is in the way, such as water or a building, and places nothing), then builds exactly those ghosts like build_ghosts: it fetches the materials from your inventory and the chests you may use, crafts or gathers the rest, and says up front what is missing (missing_materials) and what can't be had here (cannot_be_had); the job_done lists what was built and skipped and why. What a ghost keeps (recipe, settings, tiles) comes with it; modules and fuel it asks for are not delivered. Upgrade and deconstruction planners are not supported. Building runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    description = "Build from a blueprint, the way a player pastes one. Blueprints come from what you hold (or were handed or picked up), the chests you may use, the game's shared blueprint library and the library of whoever is talking to you (your owner, or the player who spoke to you last: never another player's); books are read into. If the person who asked is no longer certain, only the shared library is read and it says so; a number from an older list is refused when the libraries differ, so list again. action list (default): every blueprint there is, numbered (n), with its name, size, entity count, short contents and where it is; use it when asked what blueprints you have or can use. action build: name (a blueprint's label, or part of it; or a book's, for the blueprints in it) or pick (its number n from list), the place x, y (or place: a remembered place; without any, your owner's latest ping, else where you stand) and direction (0 north, 1 east, 2 south, 3 west: the blueprint turned that way). If several match it answers with the candidates: call again with pick. It first places the blueprint's ghosts (or says what is in the way, such as water or a building, and places nothing), then builds exactly those ghosts like build_ghosts: it fetches the materials from your inventory and the chests you may use, crafts or gathers the rest, and says up front what is missing (missing_materials) and what can't be had here (cannot_be_had); the job_done lists what was built and skipped and why. ghosts: true only places the ghosts and leaves them to construction robots (no job); by_hand: true always builds by hand; by default, when your force's construction robots (or your personal roboport's) cover every ghost and are free, it leaves them to the robots and says so. What a ghost keeps (recipe, settings, tiles) comes with it; modules and fuel it asks for are not delivered. action ghost: places one building as a ghost (name: the building, x, y, direction) with no item needed, for robots to build; no job. Upgrade and deconstruction planners are not supported. Building by hand runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     input_schema = object({
-      action = {type = "string", enum = {"list", "build"}},
+      action = {type = "string", enum = {"list", "build", "ghost"}},
       name = item_name(),
+      ghosts = {type = "boolean"},
+      by_hand = {type = "boolean"},
       pick = int(1, 1000, "The n of an entry of list"),
       x = coordinate(),
       y = coordinate(),

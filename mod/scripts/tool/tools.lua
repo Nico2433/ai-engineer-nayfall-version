@@ -40,6 +40,7 @@ require("scripts.tool.tools_research")
 require("scripts.tool.tools_goal")
 require("scripts.tool.tools_action")
 require("scripts.tool.tools_blueprint")
+require("scripts.tool.tools_deconstruct")
 require("scripts.tool.tools_combat")
 require("scripts.tool.tools_cheat")
 local M = {}

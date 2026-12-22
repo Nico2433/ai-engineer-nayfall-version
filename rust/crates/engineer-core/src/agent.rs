@@ -2284,7 +2284,12 @@ impl Agent {
                         .as_str()
                         .and_then(|t| serde_json::from_str::<Value>(t).ok())
                         .is_some_and(|r| r["started"].is_string());
-                if (is_job || fetches) && !is_error {
+                // (A job tool that left its work to construction robots says `started: false`: no job event will come.)
+                let left_to_robots = result["content"]
+                    .as_str()
+                    .and_then(|t| serde_json::from_str::<Value>(t).ok())
+                    .is_some_and(|r| r["started"] == Value::Bool(false));
+                if (is_job || fetches) && !is_error && !left_to_robots {
                     job_started = true;
                 }
                 let input_text = stringify_input(&tool_input);

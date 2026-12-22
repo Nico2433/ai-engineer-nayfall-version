@@ -222,6 +222,16 @@ end
 -- Ghosts around a point, built one by one (jobs' kind "ghosts"): items got like the build order gets them.
 tools.build_ghosts = function(rec, args)
   if args.x ~= nil or args.y ~= nil then number_arg(args, "x"); number_arg(args, "y") end
+  -- Robots first (jobs.robots_cover): ghosts all under free construction robots are left to them, unless asked by_hand.
+  if not args.by_hand and not args.only then
+    local e = rec.entity
+    local radius = math.min(math.max(tonumber(args.radius) or 32, 1), 64)
+    local found = jobs.ghosts_in(rec, args, {x = tonumber(args.x) or e.position.x, y = tonumber(args.y) or e.position.y}, radius)
+    if jobs.robots_cover(rec, found) then
+      return {started = false, ghosts = #found,
+        note = "All " .. #found .. " ghosts are under construction robots with robots free: they build them, the engineer doesn't walk. by_hand true builds them by hand."}
+    end
+  end
   return jobs.start(rec, "ghosts", args)
 end
 jobs.get_items = function(rec, list, label)
