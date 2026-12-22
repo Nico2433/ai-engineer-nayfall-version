@@ -104,9 +104,12 @@ local function later(rec, machine, why)
   local mark = machine.products_finished .. " " .. machine.crafting_progress
   local seen = waits[machine.unit_number]
   if not seen or seen.mark ~= mark then
-    waits[machine.unit_number] = {mark = mark, at = game.tick}
+    -- (Those nobody has asked about for long, mined machines among them, go.)
+    for unit, w in pairs(waits) do if game.tick - w.asked > 4 * LIMIT then waits[unit] = nil end end
+    waits[machine.unit_number] = {mark = mark, at = game.tick, asked = game.tick}
     return why, true
   end
+  seen.asked = game.tick
   if game.tick - seen.at < LIMIT then return why, true end
   if (rec.built or {})[machine.unit_number] == machine and not input.is_empty() and take(rec, input) then
     return why .. ", taken back after 5 minutes without progress", true
