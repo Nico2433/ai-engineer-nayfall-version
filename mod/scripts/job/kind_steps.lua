@@ -85,7 +85,12 @@ local kind_steps = {
       end
       if not step then
         if job.tolerant and M.defense_result then return M.defense_result(rec, job) end
-        return {steps_done = #job.steps, results = job.results}
+        local empty, note = job.empty, nil
+        if empty then
+          note = #empty .. " of the takes found nothing ready and were passed over: " .. table.concat(empty, ", ", 1, math.min(#empty, 4)) ..
+            (#empty > 4 and ", ..." or "")
+        end
+        return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = note}
       end
       -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool; "ride" and "equip" from arm's.
       local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip" or step.action == "ride") and step.action)
@@ -98,7 +103,7 @@ local kind_steps = {
       if not ok and step.optional then pass_over(rec, job); return nil end
       if not ok and job.tolerant then skip_step(job, step, sub); return nil end
       if not ok then step_failure(job, sub) end
-      sub.kind = kind
+      sub.kind, sub.listed = kind, true
       job.current = sub
       -- A long make (give's or insert's) says how it's going in the chat window, so it doesn't look stuck.
       local player = job.label and locate.owner_player(rec)
@@ -121,6 +126,9 @@ local kind_steps = {
     if result then
       if job.tolerant then
         job.done_steps[#job.done_steps + 1] = {step = job.index, result = result}
+      elseif result.nothing then
+        job.empty = job.empty or {}
+        job.empty[#job.empty + 1] = result.nothing
       else
         job.results[#job.results + 1] = result
       end

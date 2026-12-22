@@ -207,6 +207,7 @@ async fn body(server: &Server) -> R<()> {
     check!("tasks/ids-grow", int(&b) > int(&a), "task ids grow");
     fed_furnace(server, &mut feed).await?;
     long_craft(server, &mut feed).await?;
+    empty_take(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -350,5 +351,60 @@ async fn long_craft(server: &Server, feed: &mut Feed) -> R<()> {
         .lua("game.forces.player.manual_crafting_speed_modifier = 0 rcon.print(1)")
         .await?;
     feed.game.tool("stop", json!({"crafting": true})).await?;
+    Ok(())
+}
+
+/// Three furnaces in a list, the first with nothing ready: it is passed over, the other two are collected.
+const EMPTY_FIRST: &str = "local s, f = game.surfaces[1], game.forces.player \
+    for i = 0, 2 do local m = s.create_entity{name = 'stone-furnace', position = {4 + 4 * i, 0}, force = f} \
+      if i > 0 then m.get_output_inventory().insert{name = 'stone-brick', count = 5} end end game.speed = 1 rcon.print(1)";
+
+async fn empty_take(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    server.lua(EMPTY_FIRST).await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let takes: Vec<Value> = [4, 8, 12]
+        .iter()
+        .map(|x| json!({"action": "take", "x": x, "y": 0, "item": "stone-brick"}))
+        .collect();
+    let r = feed.game.tool("steps", json!({"steps": takes})).await?;
+    check!("tasks/empty-take-starts", r.ok, "{}", r.error);
+    feed.until(server, "the three takes", 45.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let out = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or(Value::Null);
+    check_eq!(
+        "tasks/empty-take-goes-on",
+        feed.count("job_failed"),
+        failed,
+        "the list goes on"
+    );
+    check_eq!(
+        "tasks/empty-take-count",
+        out["nothing_ready"],
+        json!(1),
+        "{out}"
+    );
+    check_eq!(
+        "tasks/empty-take-rest",
+        out["results"][1]["taken"][0]["count"],
+        json!(5),
+        "{out}"
+    );
+
+    // Alone it fails as it did.
+    feed.game
+        .tool("take", json!({"x": 4, "y": 0, "item": "stone-brick"}))
+        .await?;
+    feed.until(server, "the lone take to fail", 45.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
     Ok(())
 }

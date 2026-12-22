@@ -89,6 +89,11 @@ local kind_take = {
     end
     if #taken == 0 then
       local blocked = job.item and output_blocked(job.target, job.item)
+      -- (In a list of takes a machine with none ready yet doesn't stop the rest; kind_steps says at the end which.)
+      if job.listed and job.external and job.item and not job.count and not CHESTS[job.target.type] and job.target.get_output_inventory() then
+        return {nothing = job.target.name .. " at " .. geometry.short_text(job.target.position) ..
+          (blocked and (" (its output is blocked by " .. blocked .. ")") or "")}
+      end
       -- (A container says what it does hold: the model looked chest after chest for an item none had.)
       local holds = ""
       local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
