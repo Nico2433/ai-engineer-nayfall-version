@@ -40,13 +40,13 @@ local STAGES = {
         end
       end
     end},
-  {list = function() return sorted.keys(prototypes.item) end,
+  {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
       local result = prototypes.item[name].spoil_result
       if result then add(out.spoiled, result.name, name) end
     end},
   -- Recipes of one item ingredient making the item (smelting-shaped; the caller checks the machine).
-  {list = function() return sorted.keys(prototypes.recipe) end,
+  {list = function(_, budget) return staged.names("recipe", budget) end,
     each = function(out, name)
       local recipe = prototypes.recipe[name]
       local ingredients = recipe.ingredients
@@ -175,9 +175,10 @@ local function seen_near(surface, key, center, count)
   return found
 end
 
--- Answers many `present` (or, with `tiles`, `tiles_present`) questions ahead of them: `groups` = {{key, names}, ...}. One wide search takes
--- every name not yet answered at once; each one it finds settles the groups holding it, and when it finds nothing the rest are absent.
--- So it costs one search, plus one per group that is there, instead of one per group (hundreds, on a failed `find`).
+-- Answers many `present` (or, with `tiles`, `tiles_present`) questions ahead of them: `groups` = {{key, names}, ...}, then asked
+-- one by one. One wide search takes every name not yet answered at once; each one it finds settles the groups holding it, and when
+-- it finds nothing the rest are absent. So it costs one search a thing found (and one), not one a group. Every search counts
+-- against `cold_budget`; what was answered before a YIELD is kept.
 function M.prime(surface, groups, center, tiles)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
@@ -187,18 +188,19 @@ function M.prime(surface, groups, center, tiles)
     local hit = seen[at .. g.key]
     if #g.names > 0 and not (hit and game.tick < hit.till) then open[#open + 1] = g end
   end
+  -- (A single one is `present`'s own search.)
   if #open < 2 then return end
-  local budget = M.cold_budget
-  if budget then
-    if budget.left <= 0 then error(M.YIELD, 0) end
-    budget.left = budget.left - 1
-  end
   sweep(seen)
   local function answer(g, found)
     local k = at .. g.key
     seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
   end
+  local budget = M.cold_budget
   while #open > 0 do
+    if budget then
+      if budget.left <= 0 then error(M.YIELD, 0) end
+      budget.left = budget.left - 1
+    end
     local names, added = {}, {}
     for _, g in ipairs(open) do
       for _, n in ipairs(g.names) do
@@ -206,8 +208,8 @@ function M.prime(surface, groups, center, tiles)
       end
     end
     local filter = {name = names, position = center, radius = M.REACH, limit = 1}
-    local one
-    if tiles then one = surface.find_tiles_filtered(filter)[1] else one = surface.find_entities_filtered(filter)[1] end
+    local find = tiles and surface.find_tiles_filtered or surface.find_entities_filtered
+    local one = find(filter)[1]
     local rest = {}
     for _, g in ipairs(open) do
       local holds = false
@@ -282,14 +284,19 @@ function M.tiles_present(surface, key, names, center)
   end)
 end
 
--- Forgets what was seen of `item`'s hand sources on `surface` (every center): a mine job found none left,
--- so the next decision looks again instead of trusting a "present" for up to PRESENT_TICKS.
+-- Forgets what was seen of `item`'s hand sources on `surface` (every center), as a group and each on its own: a mine job
+-- found none left, so the next decision looks again instead of trusting a "present" for up to PRESENT_TICKS.
 function M.forget(surface, item)
   local seen = storage.sources_seen
   if not seen then return end
-  local prefix, suffix = surface.name .. "|", "|hand:" .. item
+  local prefix, suffixes = surface.name .. "|", {"|hand:" .. item}
+  for _, name in ipairs(M.hand(item)) do suffixes[#suffixes + 1] = "|entity:" .. name end
   for k in pairs(seen) do
-    if k:sub(1, #prefix) == prefix and k:sub(-#suffix) == suffix then seen[k] = nil end
+    if k:sub(1, #prefix) == prefix then
+      for _, suffix in ipairs(suffixes) do
+        if k:sub(-#suffix) == suffix then seen[k] = nil; break end
+      end
+    end
   end
 end
 

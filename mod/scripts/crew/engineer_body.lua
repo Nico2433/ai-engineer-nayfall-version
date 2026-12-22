@@ -111,7 +111,7 @@ function M.decorate(rec)
 end
 
 
--- Start armed like a player: a pistol and two magazines (skipped if it already has a gun).
+-- Start armed like a player (the game gives a player these by script too): a pistol and two magazines (skipped if it already has a gun).
 function M.arm(rec)
   local e = rec.entity
   if not (e and e.valid) then return end
@@ -131,7 +131,7 @@ function M.allocate(want)
   return id
 end
 
--- A new character near `near` (fails when it can't be made: nothing else has changed then).
+-- A new character near `near`, by script: the game makes one only for a player (fails when it can't be made: nothing else has changed then).
 local function new_body(surface, force, near, color)
   local position = surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
   local entity = surface.create_entity{name = "character", position = position, force = force}

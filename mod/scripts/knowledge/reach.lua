@@ -44,7 +44,7 @@ end
 local POWER = {["lightning-attractor"] = 1, ["solar-panel"] = 2, ["burner-generator"] = 3, generator = 4}
 
 local STAGES = {
-  {list = function() return sorted_keys(prototypes.item) end,
+  {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
       local it = prototypes.item[name]
       local e = it.place_result
@@ -72,7 +72,7 @@ local STAGES = {
       end
       if it.plant_result then add(out.seeds, it.plant_result.name, name) end
     end},
-  {list = function() return sorted_keys(prototypes.entity) end,
+  {list = function(_, budget) return staged.names("entity", budget) end,
     each = function(out, name)
       local proto = prototypes.entity[name]
       local props = proto.mineable_properties
@@ -94,7 +94,7 @@ local STAGES = {
       table.sort(list)
       out.earlier[name] = list
     end},
-  {list = function() return sorted_keys(prototypes.recipe) end,
+  {list = function(_, budget) return staged.names("recipe", budget) end,
     each = function(out, name)
       local r = prototypes.recipe[name]
       if not r.hidden and util.crafted_by(r, RECYCLING) then
@@ -104,7 +104,7 @@ local STAGES = {
         end
       end
     end},
-  {list = function() return sorted_keys(prototypes.recipe) end,
+  {list = function(_, budget) return staged.names("recipe", budget) end,
     each = function(out, name)
       local r = prototypes.recipe[name]
       local i = r.hidden and util.crafted_by(r, RECYCLING) and #r.ingredients == 1 and r.ingredients[1]
@@ -114,7 +114,7 @@ local STAGES = {
         end
       end
     end},
-  {list = function() return sorted_keys(prototypes.item) end,
+  {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
       local e = prototypes.item[name].place_result
       if e then
@@ -126,14 +126,14 @@ local STAGES = {
         elseif e.type == "electric-pole" then out.poles[#out.poles + 1] = entry end
       end
     end},
-  {list = function() return sorted_keys(prototypes.tile) end,
+  {list = function(_, budget) return staged.names("tile", budget) end,
     each = function(out, name)
       local f = prototypes.tile[name].fluid
       if f then add(out.fluid_tiles, f.name, name) end
     end},
   -- Fuel items that aren't buildings, by fuel value (highest first) then name, with their fuel categories
   -- (2.1: a list on the item; 2.0: one `fuel_category`).
-  {list = function() return sorted_keys(prototypes.item) end,
+  {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
       local it = prototypes.item[name]
       if (it.fuel_value or 0) > 0 and not it.hidden and not it.place_result then
@@ -203,11 +203,16 @@ function M.present(ctx, name)
   return sources.present(ctx.surface, g.key, g.names, ctx.center)
 end
 
--- `present` for all of `names` at once, before asking them one by one (sources.prime).
-function M.prime(ctx, names)
+-- M.present for many entities at once (one wide search for them together, sources.prime): the set of those within reach.
+function M.present_set(ctx, names)
   local groups = {}
   for i, name in ipairs(names) do groups[i] = stages(name) end
   sources.prime(ctx.surface, groups, ctx.center)
+  local found = {}
+  for i, g in ipairs(groups) do
+    if sources.present(ctx.surface, g.key, g.names, ctx.center) then found[names[i]] = true end
+  end
+  return found
 end
 
 -- surface_ok, remembered in the context ("r:" recipes, "e:" entities: a recipe and an entity can share a name).

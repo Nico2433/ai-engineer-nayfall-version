@@ -212,8 +212,9 @@ jobs.kinds.repair = {
     local target = job.queue[1]
     job.began = job.began or game.tick
     if not target or game.tick - job.began > REPAIR_LONGEST then
-      return {repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10,
-        by = "script: health restored and pack durability drained at the pack's repair speed"}
+      -- (`repair_state` reads back false and restores nothing for a character without a player: probed on 2.1.28.)
+      return util.by_script({repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10},
+        "health restored and pack durability drained at the pack's repair speed")
     end
     if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (target.get_driver() or target.speed ~= 0) then
       table.remove(job.queue, 1)

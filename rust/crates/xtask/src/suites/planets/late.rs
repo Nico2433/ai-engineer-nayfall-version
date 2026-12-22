@@ -190,6 +190,12 @@ pub(super) async fn check_brief_stable(w: &World<'_>, brief: &str) -> R<String> 
 const MILESTONE_FIXTURES: &str = r##"
 local function t(tech, extra) local x = {tech = tech, type = "craft-item", target = "thing", ok = true} for k, v in pairs(extra or {}) do x[k] = v end return x end
 local function l(tech, packs, extra) local x = {tech = tech, packs = packs, units = 10, time = 5} for k, v in pairs(extra or {}) do x[k] = v end return x end
+local function none() return false end
+local function N(cache, key, rev, tick, read)
+  local i, took = MS.next(cache, key, rev, tick, {}, {}, none)
+  if cache.job then cache.job.result = read() i, took = MS.next(cache, key, rev, tick, {}, {}, none) end
+  return i, took
+end
 local out = {}
 local function check(name, got, want) if got ~= want then out[#out + 1] = name .. ": got " .. tostring(got) .. ", want " .. tostring(want) end end
 local snap = {tick = 0, triggers = {t("b-tech"), t("a-tech", {type = "mine-entity", target = "rock"})}, labs = {l("lab-tech", {"red"})}}
@@ -249,7 +255,7 @@ check("skip chooses from the cached list", after.key, "trigger:b") check("skip d
 MS.skip(sc, "trigger:b", "no", true)
 check("second skip, cached", N(sc, "k", "1|", 20, sread).key, "trigger:c") check("still one read", sr, 1)
 check("skip cleared on new goals", N(sc, "k", "1|g", 30, sread).key, "trigger:c")
-check("sticky skip kept while research is the same", N(sc, "k", "1|g2", 40, function() return {triggers = {t("b")}} end).kind, "idle")
+check("sticky skip kept while research is the same", N(sc, "k", "1/1|g2", 40, function() return {triggers = {t("b")}} end).kind, "idle")
 check("sticky skip cleared once research changed", N(sc, "k", "2|g2", 50, function() return {triggers = {t("b")}} end).key, "trigger:b")
 check("same reason not told again", MS.skip(sc, "trigger:a", "can't"), false)
 check("new reason told", MS.skip(sc, "trigger:a", "other"), true)
@@ -263,6 +269,17 @@ local wc, wr = {}, 0
 local function wread() wr = wr + 1 return {triggers = {t("a", {ready_at = 300})}} end
 N(wc, "k", "1", 0, wread) N(wc, "k", "1", 100, wread) N(wc, "k", "1", 300, wread)
 check("grown reads again", wr, 2)
+local pc = {}
+local function P(rev, done) return MS.next(pc, "k", rev, 0, {}, {}, done or none) end
+check("no facts yet: nothing to say", P("1|"), nil)
+check("no facts yet: a job asked for", pc.job.key, "k")
+pc.job.result = {triggers = {t("a"), t("b")}}
+check("facts taken up", P("1|").key, "trigger:a")
+check("research: what still holds meanwhile", P("2|", function(tech) return tech == "a" end).key, "trigger:b")
+check("research: a job asked for", pc.job.rev, "2")
+check("research: nothing holds, not idle", P("2|x", function() return true end), nil)
+pc.job.result = {triggers = {}}
+check("new facts: idle", P("2|x").kind, "idle")
 local fake = {name = "fixture-surface", index = 9999}
 local rr = MS.record(99, fake)
 local q = {items = {"coal"}, fluids = {"water"}, count = 14, planets = {"nauvis"}, what = "stone-brick"}
@@ -308,7 +325,7 @@ fn first_intent(name: &str) -> Option<&'static str> {
 
 pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
     let case = "planets/milestones";
-    let modl = r##"__ai-engineer-nayfall__ local MS = mod('milestones') local C, N = MS.choose, MS.next "##;
+    let modl = r##"__ai-engineer-nayfall__ local MS = mod('milestones') local C = MS.choose "##;
     let fixtures = w
         .lua(&format!("{modl}{}", MILESTONE_FIXTURES.replace('\n', " ")))
         .await?;
@@ -373,7 +390,10 @@ pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
         )?;
         doing = out["doing"].as_str().unwrap_or("").to_string();
         job = out["job"].as_str().unwrap_or("").to_string();
-        if !out["route"].as_str().unwrap_or("").is_empty() && (!doing.is_empty() || !job.is_empty())
+        // (A new place's facts are made a step a tick first: keep-busy says it's looking over it.)
+        if !out["route"].as_str().unwrap_or("").is_empty()
+            && (!doing.is_empty() || !job.is_empty())
+            && !doing.contains("looking over")
         {
             check_eq!(case, out["route"], json!("general"), "{name}'s route");
             break;
