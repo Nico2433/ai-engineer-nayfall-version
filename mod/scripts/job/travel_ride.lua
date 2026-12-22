@@ -1,4 +1,5 @@
 -- Job kind travel on a one-way ride a compat pack offers (compat/loader.lua `ride`), where there's no ship: its own rocket, one each.
+-- A loaded rocket is ridden only when its owner says so (the request names it, or `force`); the cargo then goes with it, as a player's.
 -- What of its pack wouldn't go into the rocket's hold is left in chests first; it walks to the rocket, rides it up in its cargo pod and,
 -- after a player's flight time, is taken out and stands on the other planet with its pack, as such a rocket's player is. By script, and
 -- said so: the silo it launches is the pack's copy (the real one launches only by a player's button), and the arrival is a teleport.
@@ -12,6 +13,7 @@ local crafts = require("scripts.job.crafts")
 local danger = require("scripts.combat.danger")
 local compat = require("scripts.compat.loader")
 local sources = require("scripts.knowledge.sources")
+local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach, wait_for_robots = jobs_walking.approach, jobs_walking.wait_for_robots
 
@@ -73,9 +75,8 @@ local function overflow(rec, slots)
   return out
 end
 
--- What stays behind, the most first, a few named: said before it leaves.
-local function left_behind(items)
-  if #items == 0 then return "everything I carry fits the rocket's hold" end
+-- {item, count} entries, the most first, `n` of them named.
+local function few(items, n)
   local list = {}
   for _, it in ipairs(items) do list[#list + 1] = it end
   table.sort(list, function(a, b)
@@ -83,9 +84,30 @@ local function left_behind(items)
     return a.item < b.item
   end)
   local named = {}
-  for i = 1, math.min(#list, 4) do named[i] = list[i].count .. " " .. list[i].item end
-  return "doesn't fit the rocket's hold, so it stays here in chests: " .. table.concat(named, ", ") ..
-    (#list > 4 and (" and " .. (#list - 4) .. " more kinds") or "")
+  for i = 1, math.min(#list, n) do named[i] = list[i].count .. " " .. list[i].item end
+  return table.concat(named, ", ") .. (#list > n and (" and " .. (#list - n) .. " more kinds") or "")
+end
+
+-- What a hold carries: {item, count} by name, and the slots it takes.
+local function cargo_of(hold)
+  local out, at, used = {}, {}, 0
+  for i = 1, #hold do
+    local st = hold[i]
+    if st.valid_for_read then
+      used = used + 1
+      if not at[st.name] then out[#out + 1] = {item = st.name, count = 0}; at[st.name] = #out end
+      local it = out[at[st.name]]
+      it.count = it.count + st.count
+    end
+  end
+  return out, used
+end
+
+-- The slots of a rocket's hold left for its own pack.
+local function room(rocket)
+  local hold = hold_of(rocket)
+  local _, used = cargo_of(hold)
+  return #hold - used
 end
 
 local function dangerous(rec, surface, spot, force_it)
@@ -96,24 +118,37 @@ local function dangerous(rec, surface, spot, force_it)
   end
 end
 
--- The rocket it takes: ready, its hold empty, nobody else's on the way to it; the nearest. Else nil and why.
-local function pick(rec, ride)
+-- The rocket it takes, of the ready ones nobody else is on the way to: the one the request names, loaded or not; else the nearest empty
+-- one; else, with `force_it`, the nearest loaded one. Returns it, whether its cargo may fly, and how many were free; else nil and why.
+local function pick(rec, ride, force_it)
   local e = rec.entity
-  local ready = ride.ready(e.force, e.surface)
-  local best, best_d, loaded, free = nil, nil, false, 0
-  for _, rocket in ipairs(ready) do
+  local best, loaded, free = {}, {}, 0
+  local function nearer(key, rocket)
+    local d = util.distance(e.position, rocket.silo.position)
+    if not best[key] or d < best[key].d then best[key] = {rocket = rocket, d = d} end
+  end
+  for _, rocket in ipairs(ride.ready(e.force, e.surface)) do
     if not claimed(rec, rocket.silo) then
       free = free + 1
-      if not hold_of(rocket).is_empty() then loaded = true
+      if marks.names(rec, rocket.hold) then nearer("named", rocket)
+      elseif hold_of(rocket).is_empty() then nearer("empty", rocket)
       else
-        local d = util.distance(e.position, rocket.silo.position)
-        if not best_d or d < best_d then best, best_d = rocket, d end
+        local items, used = cargo_of(hold_of(rocket))
+        loaded[#loaded + 1] = "the one at " .. serpent.line(util.pos(rocket.silo.position)) .. " carries " .. few(items, 3) .. " (" .. used .. " of " ..
+          #hold_of(rocket) .. " slots)"
+        nearer("loaded", rocket)
       end
     end
   end
-  if best then return best, nil, free end
-  return nil, loaded and "the hold of every ready rocket has things somebody else put in: I don't take them, nor fly with them"
-    or "no rocket of yours here is ready (each of us needs their own)"
+  if best.named then return best.named.rocket, true, free, true end
+  if best.empty then return best.empty.rocket, false, free end
+  if best.loaded and force_it then return best.loaded.rocket, true, free end
+  if best.loaded then
+    table.sort(loaded)
+    return nil, "every ready rocket left here is loaded: " .. table.concat(loaded, "; ") ..
+      ". I fly with that cargo aboard if my owner says so: ask them which (a ping on it), or if they already said to, travel again with force true"
+  end
+  return nil, "no rocket of yours here is ready (each of us needs their own)"
 end
 
 -- Where it will stand on `surface`: free ground near the spawn, else nil.
@@ -126,13 +161,13 @@ function P.start(rec, ride, args, by)
   local e = rec.entity
   local why = ride.refusal(e.force)
   if why then util.fail("I can't take the one-way rocket: " .. why) end
-  local rocket, none, free = pick(rec, ride)
-  if not rocket then util.fail("I can't take the one-way rocket: " .. none) end
+  local rocket, cargo, free, named = pick(rec, ride, args.force)
+  if not rocket then util.fail("I can't take the one-way rocket: " .. cargo) end
   local others = 0
   for _, player in pairs(e.force.players) do
     if player.physical_surface == e.surface then others = others + 1 end
   end
-  if others > free - 1 and not args.force then
+  if others > free - 1 and not (args.force or named) then
     util.fail("I'd leave the others without a rocket: " .. others .. " player(s) are still on " .. e.surface.name .. " and " .. (free - 1) ..
       " ready rocket(s) would be left for them. Tell me to go anyway (force true) only if your owner says so")
   end
@@ -140,7 +175,7 @@ function P.start(rec, ride, args, by)
   local surface = game.planets[planet].surface
   local risk = dangerous(rec, surface, e.force.get_spawn_position(surface), args.force)
   if risk then util.fail("Not going: " .. risk) end
-  local over = overflow(rec, #hold_of(rocket))
+  local over = overflow(rec, room(rocket))
   local _, left = memory.store_plan(rec, shared_tiers(rec), over)
   if #left > 0 then
     util.fail("My pack doesn't fit the rocket's hold and I have nowhere to leave the rest (" .. left[1].count .. " " .. left[1].item ..
@@ -148,10 +183,12 @@ function P.start(rec, ride, args, by)
   end
   if rec.travel and rec.travel.token or rec.recall_token then ship.release(rec) end
   memory.told(rec, by, "sent me to " .. planet .. " by the one-way rocket")
-  return {kind_of = "ride", ride_silo = rocket.silo, rocket = rocket, planet = planet, force = args.force or nil, stage = "store",
+  local aboard = cargo_of(hold_of(rocket))
+  return {kind_of = "ride", ride_silo = rocket.silo, rocket = rocket, cargo = cargo or nil, planet = planet, force = args.force or nil, stage = "store",
     started = game.tick, by = by, describe = "travelling to " .. planet .. " by the one-way rocket",
     warnings = {"one way: this rocket can't come back; I stay on " .. planet .. " until there is a ship and a rocket silo",
-      left_behind(over)}}
+      #over == 0 and "everything I carry fits the rocket's hold" or ("doesn't fit the rocket's hold, so it stays here in chests: " .. few(over, 4)),
+      #aboard > 0 and ("the rocket's cargo comes with me: " .. few(aboard, 4)) or nil}}
 end
 
 -- What is asked again right before the launch: the landing spot there, or a failure with why not.
@@ -168,6 +205,7 @@ local function arrived(rec, job)
   local e = rec.entity
   if e.surface.name ~= job.planet then util.fail("The rocket didn't take me to " .. job.planet .. ": I'm on " .. e.surface.name) end
   return util.by_script({arrived_on = job.planet, position = util.pos(e.position), warnings = job.warnings,
+    cargo_in_my_pack = job.carried and #job.carried > 0 and few(job.carried, 8) or nil,
     note = "I'm on " .. job.planet .. " with what I carried and wear. This was one way: what I built on " .. job.from .. " stays there."},
     "the ready silo was swapped by script for one a character can launch, and I was taken from the pod to " .. job.planet ..
     " by script, as its player is")
@@ -184,10 +222,12 @@ function P.tick(rec, job, drop_off)
   if not ride then util.fail("I'm not where that rocket stands any more") end
   local rocket = job.rocket
   if not (rocket.silo.valid and rocket.hold.valid) then util.fail("The rocket I was going to ride is gone") end
-  if not hold_of(rocket).is_empty() then util.fail("Somebody put things into the rocket's hold: I don't fly with them") end
+  if not (job.cargo or hold_of(rocket).is_empty()) then
+    util.fail("Somebody put things into the rocket's hold: I fly with them only if my owner says so (ask again)")
+  end
   if job.stage == "store" then
     crafts.cancel(rec, "all")
-    local over = overflow(rec, #hold_of(rocket))
+    local over = overflow(rec, room(rocket))
     if #over == 0 then job.stage, job.plan = "board", nil return nil end
     if not job.plan or #job.plan == 0 then
       job.tries = (job.tries or 0) + 1
@@ -200,7 +240,7 @@ function P.tick(rec, job, drop_off)
   end
   if not approach(rec, job, rocket.silo.position, REACH) then return nil end
   if wait_for_robots(rec, job) then return nil end
-  if #overflow(rec, #hold_of(rocket)) > 0 then job.stage = "store" return nil end
+  if #overflow(rec, room(rocket)) > 0 then job.stage = "store" return nil end
   local surface, spot = last_checks(rec, job)
   if not (job.copy and job.copy.valid) then
     job.copy = ride.prepare(rocket)
@@ -220,6 +260,12 @@ function P.tick(rec, job, drop_off)
   engineer.halt(rec)
   e.driving = false
   job.from = e.surface.name
+  local used
+  job.carried, used = cargo_of(hold_of(rocket))
+  if e.get_main_inventory().count_empty_stacks() < used then
+    job.copy.destroy()
+    util.fail("My pack has no room for the rocket's cargo: nothing was used, it stands as before")
+  end
   if not ride.launch(job.copy, rocket, e, {type = defines.cargo_destination.surface, surface = surface, position = spot}) then
     job.copy.destroy()
     util.fail("The rocket wouldn't launch: nothing was used, it stands as before")
