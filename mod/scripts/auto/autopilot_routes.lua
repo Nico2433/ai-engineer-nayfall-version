@@ -287,7 +287,9 @@ function P.general(rec, w)
   local goal_why
   action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
   if action then return M.settle(rec, r, "working", nil, action) end
-  for _ = 1, 4 do
+  -- (One intent a call: planning one is the costly part, and a skipped one is kept in storage, so the next call takes the next. Four in one
+  -- tick froze the game for seconds after a research finished.)
+  do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.id))
     if intent.kind == "idle" then
       r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil

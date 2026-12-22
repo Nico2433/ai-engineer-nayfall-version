@@ -1,5 +1,6 @@
 -- Tools about recipes and items: recipes, items, craft.
 local util = require("scripts.core.util")
+local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
@@ -74,15 +75,14 @@ tools.recipes = function(rec, args)
     return o, rank
   end
   local found, elsewhere = {}, 0
-  for name, recipe in pairs(e.force.recipes) do
+  for _, name in ipairs(type(args.item) == "string" and core_proto.recipes_making(args.item) or {}) do
+    local recipe = e.force.recipes[name]
     -- (Only recipes whose surface conditions this surface meets.)
-    if not recipe.hidden then
-      for _, product in ipairs(recipe.products) do
-        if product.name == args.item then
-          if reach.surface_ok(recipe.prototype, e.surface) then found[#found + 1] = {name = name, product = product}
-          else elsewhere = elsewhere + 1 end
-          break
-        end
+    for _, product in ipairs(recipe.products) do
+      if product.name == args.item then
+        if reach.surface_ok(recipe.prototype, e.surface) then found[#found + 1] = {name = name, product = product}
+        else elsewhere = elsewhere + 1 end
+        break
       end
     end
   end
@@ -129,7 +129,10 @@ local ITEM_WORDS = {weapon = {"gun", "ammo", "capsule", "armor"}, weapons = {"gu
   turret = {"turret"}, turrets = {"turret"}, belts = {"belt"}, pipes = {"pipe"}, poles = {"pole"}, science = {"science-pack"}}
 
 -- Items players can have: not hidden, and not the blueprint parameter placeholders.
+-- (A memo of prototypes only, made once per load; callers only read it.)
+local listed
 local function listed_items()
+  if listed then return listed end
   local out = {}
   for name, item in pairs(prototypes.item) do
     if not item.hidden and item.subgroup.name ~= "parameters" then out[#out + 1] = item end
@@ -140,6 +143,7 @@ local function listed_items()
     if a.order ~= b.order then return a.order < b.order end
     return a.name < b.name
   end)
+  listed = out
   return out
 end
 

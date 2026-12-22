@@ -103,10 +103,29 @@ local function have_recipe_for(ctx, item)
   return false
 end
 
+-- (Kept per prototype for the load, like boxes_of: a plan asks it for every machine of a category again and again.)
+local speed_of = {}
 local function crafting_speed(p)
+  local name = p.name
+  local cached = speed_of[name]
+  if cached then return cached end
   local ok, v = pcall(function() return p.get_crafting_speed() end)
-  if ok and v then return v end
-  return p.crafting_speed or 1
+  cached = ok and v or p.crafting_speed or 1
+  speed_of[name] = cached
+  return cached
+end
+
+-- The name of the item that places entity prototype `p` (false for none), kept per prototype for the load.
+local placer_of = {}
+local function placer_name(p)
+  local name = p.name
+  local cached = placer_of[name]
+  if cached == nil then
+    local item = p.items_to_place_this and p.items_to_place_this[1]
+    cached = item and item.name or false
+    placer_of[name] = cached
+  end
+  return cached
 end
 
 -- Pick from machines (entity prototypes): the fastest the force can build, else the slowest it can't yet.
@@ -115,9 +134,9 @@ end
 local function pick(ctx, machines, speed, bootstrap)
   local now, later
   for _, p in ipairs(machines) do
-    local item = p.items_to_place_this and p.items_to_place_this[1]
+    local item = placer_name(p)
     if item then
-      if have_recipe_for(ctx, item.name) and not (bootstrap and bootstrap(item.name)) then
+      if have_recipe_for(ctx, item) and not (bootstrap and bootstrap(item)) then
         if not now or speed(p) > speed(now) then now = p end
       elseif not later or speed(p) < speed(later) then later = p end
     end
@@ -267,9 +286,16 @@ end
 
 -- Whether machine prototype `p` burns a fluid (steam) piped into it: no crafting machine of base or Space Age does, Lignumis's
 -- steam assembler does. (pcall: prototype objects raise on unknown keys.)
+local piped_of = {}
 function M.steam_piped(p)
-  local ok, fe = pcall(function() return p.fluid_energy_source_prototype end)
-  return ok and fe ~= nil
+  local name = p.name
+  local cached = piped_of[name]
+  if cached == nil then
+    local ok, fe = pcall(function() return p.fluid_energy_source_prototype end)
+    cached = ok and fe ~= nil
+    piped_of[name] = cached
+  end
+  return cached
 end
 
 -- The first (by name) machine of `category` that runs on piped steam, or nil.
@@ -292,9 +318,12 @@ local function crafters(category)
   if not crafters_of then
     crafters_of = {}
     for _, p in pairs(prototypes.entity) do
+      -- (Not the character and nothing hidden: neither is a machine to build; both are fixed by the prototype.)
       for c in pairs(p.crafting_categories or {}) do
-        crafters_of[c] = crafters_of[c] or {}
-        table.insert(crafters_of[c], p)
+        if p.type ~= "character" and not p.hidden then
+          crafters_of[c] = crafters_of[c] or {}
+          table.insert(crafters_of[c], p)
+        end
       end
     end
   end
@@ -308,7 +337,7 @@ local function machine_for(ctx, category, recipe)
     for _, p in ipairs(crafters(category)) do
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
-      if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden and not M.steam_piped(p)
+      if not M.steam_piped(p)
           and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not works_on(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end

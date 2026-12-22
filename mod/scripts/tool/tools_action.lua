@@ -1,6 +1,7 @@
 -- Instant actions and jobs: stop, remind_me, walk_to, follow_me, come_to_me, mine, place, pick_up, insert, take, give, queue, build_ghosts, steps (and the jobs.get_items / jobs.saving_plates hooks).
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
+local core_proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
@@ -62,7 +63,8 @@ tools.come_to_me = function(rec, args) return jobs.start_after(rec, "come", {pla
 -- Small models hand-mine ore for plates that are already waiting in furnaces: say so when they do.
 local function plates_waiting(e, ore)
   local waiting = waiting_output(e, FURTHER_RADIUS)
-  for _, recipe in pairs(e.force.recipes) do
+  for _, rname in ipairs(core_proto.recipes_using(ore)) do
+    local recipe = e.force.recipes[rname]
     local i, p = recipe.ingredients[1], recipe.prototype.main_product
     if util.crafted_by(recipe, {smelting = true}) and i and i.name == ore and p and waiting[p.name] then
       local w = waiting[p.name]

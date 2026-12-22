@@ -29,12 +29,21 @@ local sorted_keys = sorted.keys
 -- (Obsidiax's rock plants are placed by its script); resources[product] = resource entities giving it (an
 -- item or a fluid: crude oil), by name; fluid_tiles[fluid] = tiles giving it.
 local P
-function M.protos()
-  if P then return P end
-  P = {natural = {}, minable = {}, resources = {}, fluid_tiles = {}}
-  local natural = prototypes.get_entity_filtered({{filter = "type", type = {"resource", "tree", "simple-entity", "fish", "plant"}}})
-  for _, name in ipairs(sorted_keys(natural)) do
-    local proto = natural[name]
+local PB -- the build in progress: {P, names, at, natural}
+-- One slice of the build (`budget` entities; all when nil): whether it's complete. A pure memo of prototypes.
+function M.protos_step(budget)
+  if P then return true end
+  if not PB then
+    PB = {P = {natural = {}, minable = {}, resources = {}, fluid_tiles = {}}, at = 1,
+      natural = prototypes.get_entity_filtered({{filter = "type", type = {"resource", "tree", "simple-entity", "fish", "plant"}}})}
+    PB.names = sorted_keys(PB.natural)
+  end
+  local out = PB.P
+  local last = budget and math.min(#PB.names, PB.at + budget - 1) or #PB.names
+  while PB.at <= last do
+    local name = PB.names[PB.at]
+    PB.at = PB.at + 1
+    local proto = PB.natural[name]
     local props = proto.mineable_properties
     if props and props.minable then
       local gives, items = {}, {}
@@ -42,31 +51,45 @@ function M.protos()
         gives[#gives + 1] = (p.type == "fluid" and "f:" or "") .. p.name
         if p.type == "item" then items[#items + 1] = p.name end
         if proto.type == "resource" then
-          local list = P.resources[p.name] or {}
+          local list = out.resources[p.name] or {}
           if list[#list] ~= name then list[#list + 1] = name end
-          P.resources[p.name] = list
+          out.resources[p.name] = list
         end
       end
       table.sort(items)
       local entry = {name = name, type = proto.type, gives = gives, items = items,
         category = proto.type == "resource" and proto.resource_category or nil, needs_fluid = props.required_fluid,
         hand = not props.required_fluid}
-      P.minable[#P.minable + 1] = entry
-      if get(proto, "autoplace_specification") then P.natural[#P.natural + 1] = entry end
+      out.minable[#out.minable + 1] = entry
+      if get(proto, "autoplace_specification") then out.natural[#out.natural + 1] = entry end
     end
   end
-  P.fluid_tiles = core_proto.fluid_tiles()
+  if PB.at > #PB.names then
+    out.fluid_tiles = core_proto.fluid_tiles()
+    P, PB = out, nil
+    return true
+  end
+  return false
+end
+function M.protos()
+  while not M.protos_step() do end
   return P
 end
 
 -- Whether a map's generation settings place entity `name`: listed in its entity settings, or its autoplace
 -- control is one of the map's. (Every surface treats missing names as default and every natural entity is
 -- default-enabled, so that flag says nothing.)
+local controls = {} -- entity name -> its autoplace control (false: none): prototypes only
 function M.placed(mgs, name)
   local entity = mgs and mgs.autoplace_settings and mgs.autoplace_settings.entity
   if entity and entity.settings and entity.settings[name] then return true end
-  local spec = get(prototypes.entity[name], "autoplace_specification")
-  return spec and spec.control and mgs and mgs.autoplace_controls and mgs.autoplace_controls[spec.control] ~= nil or false
+  local control = controls[name]
+  if control == nil then
+    local spec = get(prototypes.entity[name], "autoplace_specification")
+    control = spec and spec.control or false
+    controls[name] = control
+  end
+  return control and mgs and mgs.autoplace_controls and mgs.autoplace_controls[control] ~= nil or false
 end
 local placed = M.placed
 
@@ -77,60 +100,122 @@ local placed = M.placed
 -- something raw, such as Fulgora's mined scrap: gears from scrap recycle into iron plates), not for what's
 -- crafted here: every item recycles into its main recipe's ingredients, so Lignumis's own burner drill
 -- would "give" iron plates.
-function M.native(surface, found, found_fluids)
-  local mgs = surface.map_gen_settings
-  local have, raw, todo = {}, {}, {}
-  local function gain(key, is_raw)
-    local new = not have[key] or (is_raw and not raw[key])
-    have[key] = true
-    if is_raw then raw[key] = true end
-    if new then todo[#todo + 1] = key end
+--
+-- Two memos (module locals, pure functions of their key plus the prototypes, so cold or warm gives the same
+-- answer on every peer): the recipe structure per surface (and its property values, which the recipes'
+-- surface conditions read), and the result per everything it reads (surface, properties, what the map
+-- generation and `found` place, fluids). Callers only read the returned set.
+local function key_of(x) return (x.type == "fluid" and "f:" or "") .. x.name end
+
+local function property_signature(surface)
+  local parts = {surface.index}
+  for _, name in ipairs(sorted_keys(prototypes.surface_property)) do
+    local ok, value = pcall(surface.get_property, name)
+    parts[#parts + 1] = ok and tostring(value) or "-"
   end
-  local function key_of(x) return (x.type == "fluid" and "f:" or "") .. x.name end
-  -- (Every minable natural entity: one without map generation counts when it's found near home.)
-  for _, e in ipairs(M.protos().minable) do
-    if placed(mgs, e.name) or found(e.name) then for _, g in ipairs(e.gives) do gain(g, true) end end
+  return table.concat(parts, "|")
+end
+
+-- Horn clauses: each recipe that works here waits for all its ingredients. Recycling recipes of one
+-- ingredient, hidden or visible (Fulgora's scrap recycling), wait for it raw: scrap mined on Fulgora
+-- recycles into concrete and so iron ore, scrap crafted from Obsidiax's scrap rock bacteria doesn't.
+local structures = {}
+local building = {} -- signature -> the structure being built: {s, names, at}
+-- One slice of a surface's recipe structure (`budget` recipes; all when nil): the structure when complete.
+local function structure_step(surface, signature, budget)
+  local s = structures[signature]
+  if s then return s end
+  local b = building[signature]
+  if not b then
+    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = sorted_keys(prototypes.recipe), at = 1}
+    building[signature] = b
   end
-  for _, f in ipairs(sorted_keys(found_fluids or NONE)) do gain("f:" .. f, true) end
-  local tiles = mgs.autoplace_settings and mgs.autoplace_settings.tile and mgs.autoplace_settings.tile.settings
-  for _, name in ipairs(sorted_keys(tiles or NONE)) do
-    local t = prototypes.tile[name]
-    if t and t.fluid then gain("f:" .. t.fluid.name, true) end
-  end
-  -- Horn clauses: each recipe that works here waits for all its ingredients. Recycling recipes of one
-  -- ingredient, hidden or visible (Fulgora's scrap recycling), wait for it raw: scrap mined on Fulgora
-  -- recycles into concrete and so iron ore, scrap crafted from Obsidiax's scrap rock bacteria doesn't.
-  local waiting, uses, recycle, visible = {}, {}, {}, {}
-  for _, name in ipairs(sorted_keys(prototypes.recipe)) do
+  s = b.s
+  local last = budget and math.min(#b.names, b.at + budget - 1) or #b.names
+  while b.at <= last do
+    local name = b.names[b.at]
+    b.at = b.at + 1
     local r = prototypes.recipe[name]
     local recycling = util.crafted_by(r, RECYCLING) ~= nil
     if (recycling or plan.usable(r)) and reach.surface_ok(r, surface) then
       if recycling and (r.hidden or #r.ingredients == 1) then
         local i = r.ingredients[1]
         if i then
-          local list = recycle[key_of(i)] or {}
+          local list = s.recycle[key_of(i)] or {}
           list[#list + 1] = name
-          recycle[key_of(i)] = list
+          s.recycle[key_of(i)] = list
         end
       else
-        visible[name] = recycling
+        s.visible[name] = recycling
         local key, n = {}, 0
         for _, i in ipairs(r.ingredients) do
           local k = key_of(i)
           if not key[k] then
             key[k], n = true, n + 1
-            local list = uses[k] or {}
+            local list = s.uses[k] or {}
             list[#list + 1] = name
-            uses[k] = list
+            s.uses[k] = list
           end
         end
-        waiting[name] = n
+        s.waiting[name] = n
         if n == 0 then
-          for _, p in ipairs(r.products) do gain(key_of(p), recycling) end
+          for _, p in ipairs(r.products) do s.starts[#s.starts + 1] = {key_of(p), recycling} end
         end
       end
     end
   end
+  if b.at <= #b.names then return nil end
+  building[signature] = nil
+  if table_size(structures) >= 32 then structures = {} end
+  structures[signature] = s
+  return s
+end
+local function structure(surface, signature) return structure_step(surface, signature) end
+
+-- Builds `surface`'s recipe structure a slice a call, for callers that spread it (world_profile's steps):
+-- whether it's complete.
+function M.warm(surface, budget)
+  return structure_step(surface, property_signature(surface), budget) ~= nil
+end
+
+local results = {}
+function M.native(surface, found, found_fluids)
+  local mgs = surface.map_gen_settings
+  local signature = property_signature(surface)
+  -- (Every minable natural entity: one without map generation counts when it's found near home.)
+  local entities, key = {}, {signature}
+  for _, e in ipairs(M.protos().minable) do
+    if placed(mgs, e.name) or found(e.name) then entities[#entities + 1] = e; key[#key + 1] = e.name end
+  end
+  key[#key + 1] = "|"
+  local fluids = sorted_keys(found_fluids or NONE)
+  for _, f in ipairs(fluids) do key[#key + 1] = f end
+  key[#key + 1] = "|"
+  local tiles = mgs.autoplace_settings and mgs.autoplace_settings.tile and mgs.autoplace_settings.tile.settings
+  local tile_fluids = {}
+  for _, name in ipairs(sorted_keys(tiles or NONE)) do
+    local t = prototypes.tile[name]
+    if t and t.fluid then tile_fluids[#tile_fluids + 1] = t.fluid.name; key[#key + 1] = t.fluid.name end
+  end
+  key = table.concat(key, ",")
+  local known = results[key]
+  if known then return known end
+
+  local have, raw, todo = {}, {}, {}
+  local function gain(k, is_raw)
+    local new = not have[k] or (is_raw and not raw[k])
+    have[k] = true
+    if is_raw then raw[k] = true end
+    if new then todo[#todo + 1] = k end
+  end
+  for _, e in ipairs(entities) do for _, g in ipairs(e.gives) do gain(g, true) end end
+  for _, f in ipairs(fluids) do gain("f:" .. f, true) end
+  for _, f in ipairs(tile_fluids) do gain("f:" .. f, true) end
+  local s = structure(surface, signature)
+  local uses, recycle, visible = s.uses, s.recycle, s.visible
+  local waiting = {}
+  for name, n in pairs(s.waiting) do waiting[name] = n end
+  for _, st in ipairs(s.starts) do gain(st[1], st[2]) end
   local counted, recycled = {}, {}
   local i = 1
   while todo[i] do
@@ -160,6 +245,8 @@ function M.native(surface, found, found_fluids)
       end
     end
   end
+  if table_size(results) >= 64 then results = {} end
+  results[key] = have
   return have
 end
 
@@ -198,7 +285,15 @@ end
 -- The other planets `item` comes from: one whose map generation places something dropping it, or one
 -- placing the sources of every item ingredient of a recipe for it that works there, or (for recipes with
 -- surface conditions) one where the recipe works. `index` is plan.context's (item -> recipes).
+-- Kept per item and planets (`others` comes from M.others: prototype data only, so the answer is the
+-- same every time; the lists are shared and only read).
+local origin_memo = {}
 function M.origins(item, others, index)
+  local names = {item}
+  for _, o in ipairs(others) do names[#names + 1] = o.name end
+  local memo_key = table.concat(names, "|")
+  local known = origin_memo[memo_key]
+  if known then return known end
   local out = {}
   for _, o in ipairs(others) do
     local from = false
@@ -225,6 +320,7 @@ function M.origins(item, others, index)
     end
     if from then out[#out + 1] = o.name end
   end
+  origin_memo[memo_key] = out
   return out
 end
 

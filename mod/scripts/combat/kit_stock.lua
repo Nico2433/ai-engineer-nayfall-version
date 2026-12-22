@@ -518,6 +518,17 @@ local function give_back_idle(rec, e, d)
   local started = M.stow(rec, {items = room, kit = true})
   return started ~= nil
 end
+local IDLE_SKIPS = 2 -- idle periods skipped while the pack is unchanged
+-- What the pass reads of the engineer, as one string: the pack, the gun, ammo and armor slots, the enabled-recipe count is left to the
+-- skip limit. Deterministic (the game's own contents order).
+local function pack_signature(e)
+  local parts = {}
+  for _, st in ipairs(e.get_main_inventory().get_contents()) do parts[#parts + 1] = st.name .. ":" .. (st.quality or "") .. ":" .. st.count end
+  for _, inv in ipairs({defines.inventory.character_guns, defines.inventory.character_ammo, defines.inventory.character_armor}) do
+    for _, st in ipairs(e.get_inventory(inv).get_contents()) do parts[#parts + 1] = st.name .. ":" .. st.count end
+  end
+  return table.concat(parts, "|")
+end
 -- One pass while idle: armor, grid, slot guns and ammo (defense.arm, from spare materials), the role guns, then the stock, taking
 -- raw materials from chests first and crafting one missing thing from spare materials.
 function M.tick(rec, e)
@@ -534,6 +545,14 @@ function M.tick(rec, e)
   if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then d.busy_at = game.tick return end
   if game.tick < (d.kit_next or 0) then return end
   d.kit_next = game.tick + PERIOD
+  -- A pass that changed nothing (the pack, guns, ammo and armor the same before as after) is not repeated on the same pack for
+  -- IDLE_SKIPS periods: the arm, fill and stock work costs several ms and would find the same. A change of the pack runs it at once.
+  local sig = pack_signature(e)
+  if d.kit_idle and d.kit_idle.sig == sig and d.kit_idle.skips < IDLE_SKIPS and game.tick >= d.kit_idle.tick then
+    d.kit_idle.skips = d.kit_idle.skips + 1
+    return
+  end
+  d.kit_idle = nil
   if give_back_idle(rec, e, d) then return end
   local t = M.targets(rec)
   defense.arm(rec, {surplus = true, quiet = true})
@@ -549,6 +568,9 @@ function M.tick(rec, e)
       local n = math.max(1, math.min(def.want - def.have, e.get_craftable_count(name) - 1, 5))
       if H.craft(rec, name, n, true, "kit") > 0 then return end
     end
+  end
+  if not rec.job and not rec.crafting and e.crafting_queue_size == 0 and pack_signature(e) == sig then
+    d.kit_idle = {sig = sig, tick = game.tick, skips = 0}
   end
 end
 -- The standing kit is on for every engineer once a turret can be had (`kit_on = false` in rec.defense turns it off); a call to the defense
