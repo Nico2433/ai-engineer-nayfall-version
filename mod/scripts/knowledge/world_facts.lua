@@ -9,6 +9,7 @@ local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
 local site = require("scripts.production.site")
+local staged = require("scripts.core.staged")
 local F = {}
 local NATURE_MAX, IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, FUELS_MAX, KIND_MAX, PLANTING_MAX = 8, 5, 12, 5, 8, 8, 3
 local START_MAX = 2
@@ -44,8 +45,6 @@ local names_of = core_names.names_of
 -- storage", like reach.lua's): machine items by kind, fluid tiles by fluid, natural entities
 -- with map generation, and per crafting category the usable recipes making an item.
 local P
-local B -- the build in progress: {P, stage, names, at}
--- The build's stages, each over a sorted name list: `list` makes it, `each(P, name)` handles one name.
 local STAGES = {
   {list = function() return sorted_keys(prototypes.item) end, each = function(out, name)
     local it = prototypes.item[name]
@@ -112,31 +111,16 @@ local STAGES = {
     end
   end},
 }
--- One slice of the build (`budget` names; all when nil): whether it's complete. Each stage reads prototypes only.
+local build = staged.new(STAGES, function()
+  return {machines = {}, fluid_tiles = core_proto.fluid_tiles(), natural = imports.protos().natural, crafts = {},
+    made = {}, recycles = {}, plants = {}, linked = {}, mined_by = {}}
+end)
+-- One slice of the build (`budget` names; all when nil): whether it's complete (imports' index first).
 local function protos_step(budget)
   if P then return true end
   if not imports.protos_step(budget) then return false end
-  if not B then
-    B = {P = {machines = {}, fluid_tiles = core_proto.fluid_tiles(), natural = imports.protos().natural, crafts = {},
-      made = {}, recycles = {}, plants = {}, linked = {}, mined_by = {}}, stage = 1}
-  end
-  local left = budget
-  while B.stage <= #STAGES do
-    local stage = STAGES[B.stage]
-    B.names = B.names or stage.list()
-    B.at = B.at or 1
-    local last = left and math.min(#B.names, B.at + left - 1) or #B.names
-    local n = last - B.at + 1
-    while B.at <= last do
-      stage.each(B.P, B.names[B.at])
-      B.at = B.at + 1
-    end
-    if B.at <= #B.names then return false end
-    B.stage, B.names, B.at = B.stage + 1, nil, nil
-    if left then left = left - n; if left <= 0 and B.stage <= #STAGES then return false end end
-  end
-  P, B = B.P, nil
-  return true
+  P = build(budget)
+  return P ~= nil
 end
 local function protos()
   while not protos_step() do end
