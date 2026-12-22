@@ -6,6 +6,7 @@
 -- stated exception to "no state outside storage", like reach.lua's).
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local staged = require("scripts.core.staged")
 local core_proto = require("scripts.core.proto")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
@@ -127,8 +128,11 @@ local function structure_step(surface, signature, budget)
   if s then return s end
   local b = building[signature]
   if not b then
-    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = sorted_keys(prototypes.recipe), at = 1}
+    local names = staged.names("recipe", budget)
+    if not names then return nil end
+    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = names, at = 1}
     building[signature] = b
+    if budget then return nil end
   end
   s = b.s
   local last = budget and math.min(#b.names, b.at + budget - 1) or #b.names
@@ -178,15 +182,12 @@ function M.warm(surface, budget)
   return structure_step(surface, property_signature(surface), budget) ~= nil
 end
 
-local results = {}
-function M.native(surface, found, found_fluids)
+-- The minable natural entities of `surface` that found near home would add something its map generation
+-- doesn't give (M.native asks `found` about no others), by name.
+function M.unplaced(surface)
   local mgs = surface.map_gen_settings
-  local signature = property_signature(surface)
-  -- (Every minable natural entity: one without map generation counts when it's found near home. `found` is a wide search, so it isn't
-  -- asked about one that could add nothing: all it gives the placed ones already do, which leaves the set the same.)
-  local entities, key, given = {}, {signature}, {}
   local protos = M.protos().minable
-  local here = {}
+  local here, given, out = {}, {}, {}
   for i, e in ipairs(protos) do
     if placed(mgs, e.name) then
       here[i] = true
@@ -194,11 +195,27 @@ function M.native(surface, found, found_fluids)
     end
   end
   for i, e in ipairs(protos) do
-    local use = here[i]
-    for _, g in ipairs(use and NONE or e.gives) do
-      if not given[g] then use = found(e.name); break end
+    if not here[i] then
+      for _, g in ipairs(e.gives) do
+        if not given[g] then out[#out + 1] = e.name; break end
+      end
     end
-    if use then entities[#entities + 1] = e; key[#key + 1] = e.name end
+  end
+  return out, here
+end
+
+local results = {}
+function M.native(surface, found, found_fluids)
+  local mgs = surface.map_gen_settings
+  local signature = property_signature(surface)
+  -- (Every minable natural entity: one without map generation counts when it's found near home. `found` is a wide search, so it isn't
+  -- asked about one that could add nothing: all it gives the placed ones already do, which leaves the set the same.)
+  local entities, key = {}, {signature}
+  local others, here = M.unplaced(surface)
+  local asked = {}
+  for _, name in ipairs(others) do asked[name] = true end
+  for i, e in ipairs(M.protos().minable) do
+    if here[i] or (asked[e.name] and found(e.name)) then entities[#entities + 1] = e; key[#key + 1] = e.name end
   end
   key[#key + 1] = "|"
   local fluids = sorted_keys(found_fluids or NONE)
@@ -283,15 +300,19 @@ local function planet_ok(recipe, planet)
 end
 
 -- The planets other than `surface`'s, by name: {name, proto, mgs}.
+local others_memo = {} -- planet name ("" elsewhere) -> the list: planet prototypes only, read only
 function M.others(surface)
-  local out = {}
   local here = surface.planet and surface.planet.name
+  local known = others_memo[here or ""]
+  if known then return known end
+  local out = {}
   for _, name in ipairs(sorted_keys(game.planets)) do
     if name ~= here then
       local proto = game.planets[name].prototype
       out[#out + 1] = {name = name, proto = proto, mgs = get(proto, "map_gen_settings")}
     end
   end
+  others_memo[here or ""] = out
   return out
 end
 
@@ -381,23 +402,40 @@ function M.away_text(force, surface, center, item, chk, count)
     " (found on " .. table.concat(planets, ", ") .. ")", chk
 end
 
+-- What `surface`'s map generation gives by itself: the part of M.native that needs no look around (more found
+-- near home only adds to it). A memo of M.native's (knowledge/warm.lua fills it after a load).
+local function nothing() return false end
+function M.from_map(surface) return M.native(surface, nothing) end
+
+-- M.native around the center of `rctx`: with the tile fluids near (as world.lua's profile) and the natural
+-- entities near that could add something (M.native asks only about those), looked for together.
+local function near_native(rctx)
+  local surface = rctx.surface
+  local T = M.protos().fluid_tiles
+  local groups = {}
+  for _, fluid in ipairs(sorted_keys(T)) do groups[#groups + 1] = {key = fluid, names = T[fluid]} end
+  local fluids = sources.found_set(surface, "near-fluids", groups, rctx.center, true)
+  local near
+  return M.native(surface, function(name)
+    if not near then near = reach.present_set(rctx, M.unplaced(surface)) end
+    return near[name]
+  end, fluids)
+end
+
 -- A per-call checker for `surface` around `center` (goals and tools; never cached across calls):
 -- chk.native(item) (this surface can ever give it: map generation, or present near home via reach) and
 -- chk.elsewhere(item) (the other planets that give it, sorted).
 function M.checker(force, surface, center, rctx)
   local chk = {planet = M.planet_name(surface)}
-  local here, others, idx
+  local from_map, here, others, idx
   rctx = rctx or reach.context(force, surface, center)
   center = rctx.center
   function chk.native(item)
     if not here then
-      -- Tile fluids near home, like world.lua's profile (cached in storage by sources.tiles_present).
-      local fluids = {}
-      local T = M.protos().fluid_tiles
-      for _, fluid in ipairs(sorted_keys(T)) do
-        if sources.tiles_present(surface, "tile-fluid:" .. fluid, T[fluid], center) then fluids[fluid] = true end
-      end
-      here = M.native(surface, function(name) return reach.present(rctx, name) end, fluids)
+      -- (What the map generation gives needs no look around.)
+      from_map = from_map or M.from_map(surface)
+      if from_map[item] == true then return true end
+      here = near_native(rctx)
     end
     return here[item] == true
   end

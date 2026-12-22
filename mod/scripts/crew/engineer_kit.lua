@@ -1,5 +1,6 @@
 -- The starting kit: what the engineer carries when first made, chosen from its surface and home.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
@@ -104,7 +105,7 @@ function M.kit(surface, force, center)
         local uses = false
         for _, i in ipairs(r.ingredients) do if i.name == "wood" then uses = true end end
         if uses then
-          local ok = util.crafted_by(r, hand) ~= nil
+          local ok = handcraft.by_hand(r, hand)
           for _, p in ipairs(ok and {} or r.products) do
             if p.type == "item" and reach.makeable(ctx, p.name) then ok = true; break end
           end
@@ -120,7 +121,7 @@ end
 
 -- Whether the 7x7 chunks around `center` are generated (asking for them when not).
 
--- Once per engineer, chosen around the force's spawn on the engineer's surface (home), not where it first
+-- The starting items, given by script (status says so) as a scenario gives a player's. Once per engineer, chosen around the force's spawn on the engineer's surface (home), not where it first
 -- stands beside its owner. While the land there isn't generated yet it waits (care() asks again every 15
 -- ticks), so a fresh map doesn't get a smaller kit forever.
 function M.give_kit(rec)

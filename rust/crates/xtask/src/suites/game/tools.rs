@@ -1104,6 +1104,7 @@ async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
             water["position"]
         );
     }
+    stuck_teleport(c).await?;
     c.lua(r###"game.surfaces[1].create_entity{name="crude-oil", position={-40.5,-40.5}, amount=300000} rcon.print(1)"###).await?;
     let oil = c.tool("find", json!({"name":"crude-oil"})).await?;
     check_eq!(
@@ -1249,6 +1250,51 @@ async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
         num(&c.tool("inventory", json!({})).await?["free_slots"]) > 0.,
         "free slots"
     );
+    Ok(())
+}
+
+/// A walk inside another job (an `insert`) with water all round the engineer: with the teleport setting off the job says it is stuck;
+/// with it on it goes on and its result says it was carried over by script. (The chest is out of reach from the shore.) The ground is put back.
+async fn stuck_teleport(c: &Ctx<'_>) -> R<()> {
+    c.lua(
+        r###"local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] local p=s.find_non_colliding_position("rocket-silo",e.position,120,1) storage.stuck={from=e.position,tiles={}} e.teleport(p) local set={} for x=-6,6 do for y=-6,6 do if math.max(math.abs(x),math.abs(y))>=4 then local at={x=math.floor(p.x)+x,y=math.floor(p.y)+y} storage.stuck.tiles[#storage.stuck.tiles+1]={name=s.get_tile(at.x,at.y).name,position=at} set[#set+1]={name="deepwater",position=at} end end end s.set_tiles(set) local c=s.create_entity{name="iron-chest",position=s.find_non_colliding_position("iron-chest",{p.x+22,p.y},8,1),force="player"} storage.stuck.chest=c e.insert{name="coal",count=10} rcon.print(c.position.x..","..c.position.y)"###,
+    )
+    .await?;
+    let at = c
+        .lua(r#"local p=storage.stuck.chest.position rcon.print(p.x..","..p.y)"#)
+        .await?;
+    let (x, y) = at
+        .trim()
+        .split_once(',')
+        .ok_or_else(|| format!("[game/stuck] invalid chest position {at}"))?;
+    let args = json!({"x": crate::case::number(x), "y": crate::case::number(y), "item": "coal", "count": 5});
+    for on in [false, true] {
+        c.lua(&format!(r#"__ai-engineer-nayfall__ settings.global["ai-engineer-teleport-when-stuck"] = {{value = {on}}} rcon.print(1)"#)).await?;
+        c.tool("insert", args.clone()).await?;
+        let end = c.wait_for(JOB, 60_000).await?;
+        check_eq!(
+            "game/stuck",
+            end["kind"],
+            json!(if on { "job_done" } else { "job_failed" }),
+            "an insert across water with teleport {on}: {end}"
+        );
+        let said = if on {
+            &end["data"]["result"]["by_script"]
+        } else {
+            &end["data"]["reason"]
+        };
+        check_match!(
+            "game/stuck",
+            text(said),
+            if on {
+                r"^teleported \d+ tiles when stuck"
+            } else {
+                r"^Stuck"
+            },
+            "what it says with teleport {on}: {end}"
+        );
+    }
+    c.lua(r###"local k=storage.stuck game.surfaces[1].set_tiles(k.tiles) k.chest.destroy() game.surfaces[1].find_entities_filtered{type="character"}[1].teleport(k.from) storage.stuck=nil rcon.print(1)"###).await?;
     Ok(())
 }
 

@@ -1,6 +1,8 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
@@ -15,7 +17,6 @@ local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
-local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
 local items_of_type = defense_ammo.items_of_type
@@ -212,8 +213,9 @@ jobs.kinds.repair = {
     local target = job.queue[1]
     job.began = job.began or game.tick
     if not target or game.tick - job.began > REPAIR_LONGEST then
-      return {repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10,
-        by = "script: health restored and pack durability drained at the pack's repair speed"}
+      -- (`repair_state` reads back false and restores nothing for a character without a player: probed on 2.1.28.)
+      return util.by_script({repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10},
+        "health restored and pack durability drained at the pack's repair speed")
     end
     if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (target.get_driver() or target.speed ~= 0) then
       table.remove(job.queue, 1)
@@ -228,12 +230,14 @@ jobs.kinds.repair = {
     local pack, name = repair_pack(e)
     if not pack then
       local make
-      for _, n in ipairs(items_of_type("repair-tool")) do if can_craft(e, n) then make = n break end end
+      for _, n in ipairs(items_of_type("repair-tool")) do
+        if crafts.pending(rec, n) then return nil end
+        make = make or (crafts.available(rec, n, "upkeep") > 0 and n or nil)
+      end
       if make and not job.crafting then
         job.crafting = craft(rec, make, 2, true) > 0
         return nil
       end
-      if e.crafting_queue_size > 0 then return nil end
       util.fail("No repair pack to repair with and none can be crafted (" .. why_not(e, items_of_type("repair-tool")[1] or "repair-pack") .. ")")
     end
     job.crafting = nil
@@ -255,7 +259,7 @@ jobs.kinds.repair = {
 local function repairs(rec, e)
   local d = rec.defense
   if not (d and d.repairs and next(d.repairs)) then return end
-  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then return end
+  if not crafts.free_hands(rec) then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
   local ok = pcall(jobs.start, rec, "repair", {})
   if not ok then d.next_repair = game.tick + 1800 end
@@ -593,8 +597,7 @@ function M.area_gap(rec, v, foes)
     local a, d = threat.value_vs(e.force, gunproto.attack(gun), best, foes), threat.value_vs(e.force, gunproto.attack(gun), direct, foes)
     if d > 0 and a / d >= 1.2 then text = text .. "; " .. best .. " would do about " .. string.format("%.1f", a / d) .. " times as much a target here, and hits what stands in the blast" end
   end
-  local r = e.force.recipes[best]
-  local craftable = (r and r.enabled) and e.get_craftable_count(best) or 0
+  local craftable = handcraft.count(e, best)
   if craftable > 0 then text = text .. " (I could craft " .. craftable .. " by hand now)" end
   return text
 end

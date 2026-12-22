@@ -1,6 +1,7 @@
 -- Defense artillery: reach, shells, flares and manual fire.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local copies = require("scripts.core.copy")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
@@ -274,8 +275,7 @@ local function turrets_to_hold_with(rec, total, at, target)
   local expect = {enemies = threat.enemies(e.surface, e.force, target, 100)}
   local item = arms.item_for(e.force, "ammo-turret", total, e, at, expect)
   if not item then return 0, "no turret is held or can be made" end
-  local recipe = e.force.recipes[item]
-  local n = total(item) + ((recipe and recipe.enabled) and e.get_craftable_count(item) or 0)
+  local n = total(item) + handcraft.count(e, item)
   local placed = prototypes.item[item].place_result
   if placed and placed.type == "ammo-turret" then
     local ammo = arms.supply{e = e, cats = arms.proto_categories(placed), force = e.force, ap = gunproto.attack(placed), enemies = expect.enemies,
@@ -628,6 +628,7 @@ function M.artillery(rec, args)
     local count = math.floor(math.min(math.max(args.count or 1, 1), 10))
     local made = 0
     for _ = 1, count do
+      -- (By script: the artillery remote thrown with `use_capsule` makes this same flare, but needs a remote in the engineer's pack.)
       local f = e.surface.create_entity{name = flare, position = target, force = e.force, movement = {0, 0}, height = 0,
         vertical_speed = 0, frame_speed = 1}
       if f then made = made + 1; if args.keep then args.keep[#args.keep + 1] = f end end
@@ -643,6 +644,7 @@ function M.artillery(rec, args)
     local nearest
     for _, a in ipairs(list) do nearest = math.min(nearest or math.huge, util.distance(a.position, target)) end
     out.distance_to_target = nearest and math.floor(nearest) or nil
+    if made > 0 then util.by_script(out, "the targeting flare was placed without holding an artillery remote") end
     out.note = made > 0 and ("Targeting flare placed like the artillery remote does; the guns turn and fire if in range." ..
       (auto_guns > 0 and " The guns are still in automatic mode: call mode manual if you were asked to switch them." or ""))
       or "The game refused the flare."

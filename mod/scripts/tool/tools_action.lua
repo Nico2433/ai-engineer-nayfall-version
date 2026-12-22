@@ -4,7 +4,6 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -29,7 +28,6 @@ tools.stop = function(rec, args)
   local cancelled = 0
   if args.crafting then
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
-    rec.crafting = false
   end
   -- Dead: the job ended with the body, but its task and the queue are still there.
   if not (rec.entity and rec.entity.valid) then stopped = tasks.stopped_while_dead(rec.id) or stopped end

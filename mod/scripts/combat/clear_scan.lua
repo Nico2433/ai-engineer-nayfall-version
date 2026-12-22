@@ -1,6 +1,7 @@
 -- Clear: scanning for the groups to take on (nests, worms, forces), the fight estimate's inputs and the summary.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
@@ -209,8 +210,7 @@ local function fight(list, ammo, per_second, mult, resist, moving)
   return seconds, incoming, blasts
 end
 local function craftable(e, name)
-  local recipe = e.force.recipes[name]
-  return (recipe and recipe.enabled) and e.get_craftable_count(name) or 0
+  return handcraft.count(e, name)
 end
 
 return {BASE_RADIUS = BASE_RADIUS, CALM = CALM, CHEST_ROUNDS = CHEST_ROUNDS, GROUP_TICKS = GROUP_TICKS, LINK = LINK, MARGIN = MARGIN, NO_PROGRESS = NO_PROGRESS, POINT_RADIUS = POINT_RADIUS, SCAN = SCAN, SIGHT = SIGHT, TURRET_CAP = TURRET_CAP, alive = alive, counts = counts, craftable = craftable, dash = dash, fight = fight, foes = foes, groups = groups, healing = healing, home = home, hostile = hostile, keeping_up = keeping_up, positions = positions, reach_of = reach_of, targets = targets, worm_range = worm_range}

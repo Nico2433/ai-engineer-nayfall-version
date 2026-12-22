@@ -1,6 +1,8 @@
 -- Kit roles: prototype scans for guns, capsules and robots, the three weapon roles, select, engage and the guns' ammo fill.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
@@ -83,9 +85,8 @@ function M.better_area(e)
   local best = 0
   for _, name in ipairs(arms.items_of_type("capsule")) do
     local cap = threat.capsule(name)
-    local recipe = e.force.recipes[name]
     -- (Only what it has or could make now: a better grenade it can't get doesn't keep it from the launcher.)
-    local at_hand = e.get_item_count(name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(name) > 0)
+    local at_hand = e.get_item_count(name) > 0 or handcraft.count(e, name) > 0
     if cap and at_hand and damage_only(cap) then best = math.max(best, capsule_dps(cap)) end
   end
   return area.dps > best
@@ -124,12 +125,10 @@ local function gun_info(e, g, has, count)
   -- (Whether an ammo can be had at all, and how many rounds there are of it.)
   local function can_have(name)
     if has then return has(name) end
-    local recipe = e.force.recipes[name]
-    return e.get_item_count(name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(name) > 0)
+    return e.get_item_count(name) > 0 or handcraft.count(e, name) > 0
   end
   local function rounds_of(name)
-    local recipe = e.force.recipes[name]
-    local n = count and count(name) or math.max(e.get_item_count(name), recipe and recipe.enabled and e.get_craftable_count(name) or 0)
+    local n = count and count(name) or math.max(e.get_item_count(name), handcraft.count(e, name))
     local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
     return n * (okm and mag or 1)
   end
@@ -204,9 +203,8 @@ local function roles(e, has, count)
   local guns = e.get_inventory(defines.inventory.character_guns)
   for i = 1, #guns do if guns[i].valid_for_read and not guns[i].prototype.hidden then add(guns[i].name) end end
   for _, g in ipairs(arms.hand_guns()) do
-    local recipe = e.force.recipes[g]
     local ok
-    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled and e.get_craftable_count(g) > 0) end
+    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or handcraft.count(e, g) > 0 end
     if ok then add(g) end
   end
   -- The loadout is the best SET of up to three guns for the threat, not three fixed ranges:
@@ -264,7 +262,7 @@ local function roles(e, has, count)
       -- (Plain ammo: the area gun has its own slot. At least ENOUGH_ROUNDS behind it.)
       local function rounds(name)
         local ok
-        if has then ok = has(name) else ok = e.get_item_count(name) > 0 or (e.force.recipes[name] and e.force.recipes[name].enabled and e.get_craftable_count(name) > 0) end
+        if has then ok = has(name) else ok = e.get_item_count(name) > 0 or handcraft.count(e, name) > 0 end
         if not ok then return 0 end
         local n = count and count(name) or e.get_item_count(name)
         local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
@@ -627,8 +625,7 @@ local function fill_guns(rec, e, t)
   -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)
   for _, key in ipairs(M.ROLE_KEYS) do
     local info = r[key]
-    local recipe = info and e.force.recipes[info.ammo]
-    if info and (e.get_item_count(info.ammo) > 0 or (recipe and recipe.enabled and e.get_craftable_count(info.ammo) > 0)) then add(info) end
+    if info and (e.get_item_count(info.ammo) > 0 or handcraft.count(e, info.ammo) > 0) then add(info) end
   end
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
   -- (the arm job puts them in the kit chest).
@@ -676,7 +673,7 @@ local function fill_guns(rec, e, t)
         if slot then
           if guns[slot].valid_for_read then guns[slot].swap_stack(stack) else guns[slot].transfer_stack(stack, 1) end
         end
-      elseif not crafted and e.crafting_queue_size == 0 and H.can_craft(e, w.name) and H.surplus_ok(rec, w.name) and H.craft(rec, w.name, 1, true, "kit") > 0 then
+      elseif not crafted and not crafts.busy(rec) and H.can_craft(e, w.name) and H.surplus_ok(rec, w.name) and H.craft(rec, w.name, 1, true, "kit") > 0 then
         crafted = w.name
       end
     end

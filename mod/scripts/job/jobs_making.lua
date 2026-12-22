@@ -1,5 +1,6 @@
 -- Job part, making: the give/make-steps planner (raw needs, smelting batches, drills fed) and start_making.
 local shared = require("scripts.job.jobs_shared")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local kinds = shared.kinds
@@ -47,35 +48,9 @@ end
 -- after what's held and before crafting it, partly too; the third result says how much of each
 -- (name -> count) to collect.
 local function raw_for(e, item, count, stock)
-  local held, extra, raw, times, used = {}, {}, {}, 0, {}
-  local handcraft = e.prototype.crafting_categories or {}
-  local function need(name, n, top)
-    if held[name] == nil then
-      held[name] = e.get_item_count(name)
-      extra[name] = stock and prototypes.item[name] and stock(name) or 0
-    end
-    local use = math.min(held[name], n)
-    held[name], n = held[name] - use, n - use
-    if n > 0 and extra[name] > 0 then
-      local take = math.min(extra[name], n)
-      extra[name], n = extra[name] - take, n - take
-      used[name] = (used[name] or 0) + take
-      stock(name, take)
-    end
-    if n <= 0 then return end
-    local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and util.crafted_by(recipe, handcraft) then
-      local makes = recipe.products[1].amount or 1
-      local t = math.ceil(n / makes)
-      if top then times = t end
-      for _, i in ipairs(recipe.ingredients) do need(i.name, i.amount * t) end
-      held[name] = held[name] + t * makes - n
-    else
-      raw[name] = (raw[name] or 0) + n
-    end
-  end
-  need(item, count, true)
-  return raw, times, used
+  local x = handcraft.expand(e, {{item, count}}, {stock = stock})
+  local top = x.crafts[#x.crafts]
+  return x.raw, top and top[3] == 0 and top[2] or 0, x.used
 end
 
 -- "Give me 10 iron plates" or "make me 10 magazines" with none to be had: the steps a player would take.

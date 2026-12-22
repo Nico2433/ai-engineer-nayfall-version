@@ -1,8 +1,8 @@
 -- Getting what a step needs: craft, queue the crafting, and get_items (held, made by hand, mined, taken from chests).
 
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local triggers = require("scripts.job.triggers")
 local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -31,35 +31,18 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 -- count) and the crafts to queue ({recipe, times}), in order. Crafting uses intermediates from the
 -- inventory first, as a player's does (a drill takes a furnace you hold), so they're counted in the same order.
 local function plan_crafts(e, list)
-  local avail, raw, crafts = {}, {}, {}
-  local handcraft = e.prototype.crafting_categories or {}
-  local function need(name, n, top)
-    if avail[name] == nil then avail[name] = e.get_item_count(name) end
-    local use = math.min(avail[name], n)
-    avail[name], n = avail[name] - use, n - use
-    if n <= 0 then return end
-    local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and util.crafted_by(recipe, handcraft) then
-      local makes = recipe.products[1].amount or 1
-      local times = math.ceil(n / makes)
-      for _, i in ipairs(recipe.ingredients) do need(i.name, i.amount * times) end
-      avail[name] = avail[name] + times * makes - n
-      if top then crafts[#crafts + 1] = {name, times} end
-    else
-      raw[name] = (raw[name] or 0) + n
-    end
+  local x = handcraft.expand(e, list)
+  local crafts = {}
+  for _, c in ipairs(x.crafts) do
+    if c[3] == 0 then crafts[#crafts + 1] = c end -- (the game queues the intermediates itself)
   end
-  for _, item in ipairs(list) do need(item[1], item[2], true) end
-  return raw, crafts
+  return x.raw, crafts
 end
 
 P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
 
 local function craft(rec, recipe, count)
-  if count <= 0 then return end
-  triggers.update(rec)
-  crafts_queue.start(rec, recipe, count, "autopilot")
-  triggers.update(rec)
+  crafts_queue.order(rec, {recipe = recipe, count = count, by = "autopilot", quiet = true})
 end
 
 local function queue(rec, crafts)
@@ -101,7 +84,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   if recipe then return M.hand_smelt(rec, w, plate, wanted, recipe) end
   local e = rec.entity
   local goal = {kind = "pair", ore = ORE_OF[plate]}
-  if e.get_item_count(FURNACE) == 0 and e.crafting_queue_size == 0 then
+  if e.get_item_count(FURNACE) == 0 and not crafts_queue.busy(rec) then
     if e.get_item_count("stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
     craft(rec, FURNACE, 1)
   end
@@ -326,7 +309,7 @@ local function get_items(rec, w, list, label, opts)
     return action, why and (label .. ": " .. why) or nil, true
   end
   if #crafts > 0 then
-    if rec.entity.crafting_queue_size > 0 then return nil, label .. ": waiting for crafting", true end
+    if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
   end
   return nil, nil, false
@@ -350,22 +333,7 @@ function P.from_base(rec, list, raw)
   end
   for _, item in ipairs(list) do add(item[1], item[2] - e.get_item_count(item[1])) end
   -- (Intermediates counted as plan_crafts does: what's held is used first.)
-  local avail, handcraft = {}, e.prototype.crafting_categories or {}
-  local function need(name, n, depth)
-    if avail[name] == nil then avail[name] = e.get_item_count(name) end
-    local use = math.min(avail[name], n)
-    avail[name], n = avail[name] - use, n - use
-    if n <= 0 or depth > 8 then return end
-    local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and util.crafted_by(recipe, handcraft) then
-      if depth > 0 then add(name, n) end
-      local makes = recipe.products[1].amount or 1
-      local times = math.ceil(n / makes)
-      for _, i in ipairs(recipe.ingredients) do need(i.name, i.amount * times, depth + 1) end
-      avail[name] = avail[name] + times * makes - n
-    end
-  end
-  for _, item in ipairs(list) do need(item[1], item[2], 0) end
+  for _, mid in ipairs(handcraft.expand(e, list, {depth = 9}).mid) do add(mid[1], mid[2]) end
   local names = sorted.keys(raw)
   for _, name in ipairs(names) do add(name, raw[name]) end
   if #order == 0 then return nil end

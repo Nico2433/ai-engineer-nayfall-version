@@ -1,6 +1,8 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
@@ -290,22 +292,9 @@ end
 -- The raw materials an emergency craft needs: the leaves (items nothing in hand can make) of the recipes of the turret, its
 -- ammo, a repair pack and a wall, times `crafts`. Walked through enabled hand recipes, deepest 6.
 local function leaves(e, items, crafts)
-  local out = {}
-  local function expand(name, qty, depth)
-    local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and depth < 6 and util.crafted_by(recipe, e.prototype.crafting_categories) then
-      local per = 1
-      for _, p in ipairs(recipe.products) do if p.name == name then per = p.amount or p.amount_max or 1 end end
-      local n = math.ceil(qty / per)
-      for _, ing in ipairs(recipe.ingredients) do
-        if ing.type == "item" then expand(ing.name, ing.amount * n, depth + 1) end
-      end
-    else
-      out[name] = (out[name] or 0) + qty
-    end
-  end
-  for _, name in ipairs(items) do expand(name, crafts, 0) end
-  return out
+  local list = {}
+  for _, name in ipairs(items) do list[#list + 1] = {name, crafts} end
+  return handcraft.expand(e, list, {fresh = true, depth = 6}).raw
 end
 -- The kit as it stands against its targets: one entry per thing, what is held, the target, and where it can come from.
 local function inventory(rec, e)
@@ -542,7 +531,7 @@ function M.tick(rec, e)
   if d.kit_on == nil then
     if not arms.available(e.force, "ammo-turret", function(n) return e.get_item_count(n) end) then return end
   end
-  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then d.busy_at = game.tick return end
+  if not crafts.free_hands(rec) then d.busy_at = game.tick return end
   if game.tick < (d.kit_next or 0) then return end
   d.kit_next = game.tick + PERIOD
   -- A pass that changed nothing (the pack, guns, ammo and armor the same before as after) is not repeated on the same pack for
@@ -565,11 +554,11 @@ function M.tick(rec, e)
     -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
     if recipe and recipe.enabled and H.can_craft(e, name) and H.surplus_ok(rec, name) then
       -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
-      local n = math.max(1, math.min(def.want - def.have, e.get_craftable_count(name) - 1, 5))
+      local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - 1, 5))
       if H.craft(rec, name, n, true, "kit") > 0 then return end
     end
   end
-  if not rec.job and not rec.crafting and e.crafting_queue_size == 0 and pack_signature(e) == sig then
+  if not rec.job and not crafts.busy(rec) and pack_signature(e) == sig then
     d.kit_idle = {sig = sig, tick = game.tick, skips = 0}
   end
 end

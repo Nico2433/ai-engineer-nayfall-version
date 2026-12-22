@@ -46,7 +46,7 @@ local names_of = core_names.names_of
 -- with map generation, and per crafting category the usable recipes making an item.
 local P
 local STAGES = {
-  {list = function() return sorted_keys(prototypes.item) end, each = function(out, name)
+  {list = function(_, budget) return staged.names("item", budget) end, each = function(out, name)
     local it = prototypes.item[name]
     local e = it.place_result
     if not it.hidden then
@@ -59,7 +59,7 @@ local STAGES = {
   -- For the source summary: made[item] (a usable recipe that isn't recycling makes it), recycles[item] (a
   -- visible recycling recipe takes it), plants (plant entities grown from a seed item), linked[location] (the
   -- technologies unlocking a space location) and mined_by[entity] (technologies a mine trigger of which names it).
-  {list = function() return sorted_keys(prototypes.recipe) end, each = function(out, name)
+  {list = function(_, budget) return staged.names("recipe", budget) end, each = function(out, name)
     local r = prototypes.recipe[name]
     local recycling = util.crafted_by(r, RECYCLING) ~= nil
     if recycling and not r.hidden then
@@ -87,11 +87,11 @@ local STAGES = {
       end
     end
   end},
-  {list = function() return sorted_keys(prototypes.item) end, each = function(out, name)
+  {list = function(_, budget) return staged.names("item", budget) end, each = function(out, name)
     local plant = prototypes.item[name].plant_result
     if plant then out.plants[plant.name] = true end
   end},
-  {list = function() return sorted_keys(prototypes.technology) end, each = function(out, name)
+  {list = function(_, budget) return staged.names("technology", budget) end, each = function(out, name)
     local t = prototypes.technology[name]
     for _, e in ipairs(t.effects or NONE) do
       if e.type == "unlock-space-location" and e.space_location then

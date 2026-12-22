@@ -7,6 +7,7 @@
 -- choices. Presence on the map goes through sources.present (storage). No time-based cut-offs: only the
 -- depth and memo guards.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
@@ -43,7 +44,7 @@ end
 local POWER = {["lightning-attractor"] = 1, ["solar-panel"] = 2, ["burner-generator"] = 3, generator = 4}
 
 local STAGES = {
-  {list = function() return sorted_keys(prototypes.item) end,
+  {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
       local it = prototypes.item[name]
       local e = it.place_result
@@ -71,7 +72,7 @@ local STAGES = {
       end
       if it.plant_result then add(out.seeds, it.plant_result.name, name) end
     end},
-  {list = function() return sorted_keys(prototypes.entity) end,
+  {list = function(_, budget) return staged.names("entity", budget) end,
     each = function(out, name)
       local proto = prototypes.entity[name]
       local props = proto.mineable_properties
@@ -93,7 +94,7 @@ local STAGES = {
       table.sort(list)
       out.earlier[name] = list
     end},
-  {list = function() return sorted_keys(prototypes.recipe) end,
+  {list = function(_, budget) return staged.names("recipe", budget) end,
     each = function(out, name)
       local r = prototypes.recipe[name]
       if not r.hidden and util.crafted_by(r, RECYCLING) then
@@ -103,7 +104,7 @@ local STAGES = {
         end
       end
     end},
-  {list = function() return sorted_keys(prototypes.recipe) end,
+  {list = function(_, budget) return staged.names("recipe", budget) end,
     each = function(out, name)
       local r = prototypes.recipe[name]
       local i = r.hidden and util.crafted_by(r, RECYCLING) and #r.ingredients == 1 and r.ingredients[1]
@@ -113,7 +114,7 @@ local STAGES = {
         end
       end
     end},
-  {list = function() return sorted_keys(prototypes.item) end,
+  {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
       local e = prototypes.item[name].place_result
       if e then
@@ -125,14 +126,14 @@ local STAGES = {
         elseif e.type == "electric-pole" then out.poles[#out.poles + 1] = entry end
       end
     end},
-  {list = function() return sorted_keys(prototypes.tile) end,
+  {list = function(_, budget) return staged.names("tile", budget) end,
     each = function(out, name)
       local f = prototypes.tile[name].fluid
       if f then add(out.fluid_tiles, f.name, name) end
     end},
   -- Fuel items that aren't buildings, by fuel value (highest first) then name, with their fuel categories
   -- (2.1: a list on the item; 2.0: one `fuel_category`).
-  {list = function() return sorted_keys(prototypes.item) end,
+  {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
       local it = prototypes.item[name]
       if (it.fuel_value or 0) > 0 and not it.hidden and not it.place_result then
@@ -197,6 +198,18 @@ function M.present(ctx, name)
   return sources.present(ctx.surface, "entity:" .. name, names, ctx.center)
 end
 
+-- M.present for many entities at once, as the map is now: the set of those within reach.
+function M.present_set(ctx, names)
+  local earlier = tables().earlier
+  local groups = {}
+  for _, name in ipairs(names) do
+    local all = {name}
+    for _, n in ipairs(earlier[name] or NONE) do all[#all + 1] = n end
+    groups[#groups + 1] = {key = name, names = all}
+  end
+  return sources.found_set(ctx.surface, "near-entities", groups, ctx.center)
+end
+
 -- surface_ok, remembered in the context ("r:" recipes, "e:" entities: a recipe and an entity can share a name).
 local function works(ctx, kind, proto)
   local key = kind .. proto.name
@@ -259,7 +272,7 @@ local function by_recipe(ctx, item, depth)
     for _, recipe in ipairs(list or NONE) do
       local r = ctx.force.recipes[recipe.name]
       if r and r.enabled and works(ctx, "r:", recipe) then
-        local craftable = util.crafted_by(recipe, hand) ~= nil
+        local craftable = handcraft.by_hand(recipe, hand)
         if not craftable then
           for _, c in ipairs(util.categories(recipe)) do
             local ok, t = any_made(ctx, T.machines[c], item, depth)

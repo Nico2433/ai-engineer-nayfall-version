@@ -1,5 +1,6 @@
 -- The engineer's identity and body: lookups by id and owner, spawn, respawn, labels, halt and leaving a vehicle.
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
@@ -110,7 +111,7 @@ function M.decorate(rec)
 end
 
 
--- Start armed like a player: a pistol and two magazines (skipped if it already has a gun).
+-- Start armed like a player (the game gives a player these by script too): a pistol and two magazines (skipped if it already has a gun).
 function M.arm(rec)
   local e = rec.entity
   if not (e and e.valid) then return end
@@ -130,7 +131,7 @@ function M.allocate(want)
   return id
 end
 
--- A new character near `near` (fails when it can't be made: nothing else has changed then).
+-- A new character near `near`, by script: the game makes one only for a player (fails when it can't be made: nothing else has changed then).
 local function new_body(surface, force, near, color)
   local position = surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
   local entity = surface.create_entity{name = "character", position = position, force = force}
@@ -151,7 +152,8 @@ end
 -- (a script took it) is released first: what it had set on the world goes back (M.release_job: jobs.release, set by jobs.lua).
 local function embody(rec, entity)
   if rec.job then M.release_job(rec.job) end
-  rec.entity, rec.job, rec.crafting, rec.queued = entity, nil, false, nil
+  rec.entity, rec.job = entity, nil
+  crafts.reset(rec)
   kit.give_kit(rec)
   M.arm(rec)
   M.decorate(rec)

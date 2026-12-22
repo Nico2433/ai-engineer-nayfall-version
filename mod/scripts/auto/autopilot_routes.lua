@@ -1,6 +1,7 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
 local goals = require("scripts.production.goals")
@@ -292,6 +293,10 @@ function P.general(rec, w)
   -- tick froze the game for seconds after a research finished.)
   do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.id))
+    if not intent then
+      r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
+      return M.settle(rec, r, "waiting", "looking over what can be done here")
+    end
     if intent.kind == "idle" then
       r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
       local asks = {}
@@ -335,7 +340,7 @@ function P.general(rec, w)
       local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
       -- (The base is at work when a goal of keep-busy's is being built, crafting is queued, the lab runs or
       -- a machine of the engineer's works.)
-      local busy = rec.crafting or e.crafting_queue_size > 0 or goals.has_work(rec, true)
+      local busy = crafts.busy(rec) or goals.has_work(rec, true)
         or (intent.kind == "research" and e.force.current_research ~= nil) or M.machines_working(rec)
       return M.settle(rec, r, busy and "working" or "waiting", say)
     end
