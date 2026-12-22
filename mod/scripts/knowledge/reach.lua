@@ -8,6 +8,7 @@
 -- depth and memo guards.
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
+local core_proto = require("scripts.core.proto")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
@@ -37,10 +38,6 @@ local sorted_keys = sorted.keys
 -- recycling is a real way to get things). fluid_tiles[fluid] = tiles that give it to a pump.
 -- salvaged[item] = the hidden recycling recipes (the generated "X-recycling") giving it from another item,
 -- most per craft first; power, accumulators, poles: {item, entity}. Both only for M.recycle_for.
-local function expected(p)
-  local n = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
-  return (n + (p.extra_count_fraction or 0)) * (p.probability or p.independent_probability or 1)
-end
 local POWER = {["lightning-attractor"] = 1, ["solar-panel"] = 2, ["burner-generator"] = 3, generator = 4}
 
 local STAGES = {
@@ -110,7 +107,7 @@ local STAGES = {
       local i = r.hidden and util.crafted_by(r, RECYCLING) and #r.ingredients == 1 and r.ingredients[1]
       if i and i.type == "item" then
         for _, p in ipairs(r.products) do
-          if p.type == "item" and p.name ~= i.name then add(out.salvaged, p.name, {recipe = r, from = i.name, yield = expected(p) / i.amount}) end
+          if p.type == "item" and p.name ~= i.name then add(out.salvaged, p.name, {recipe = r, from = i.name, yield = core_proto.average(p) / i.amount}) end
         end
       end
     end},

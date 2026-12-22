@@ -182,6 +182,22 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         ),
         "and blocks when chosen"
     );
+    // What a product entry gives on average: an extra count, its own roll, and its range of a roll the products share. 60 nuggets a minute
+    // are 60 crafts of 1.5, 0.25 or 0.5 of one.
+    let chancy = json!({"recipes": [
+        {"name": "extra", "ingredients": [["ore", 1]], "products": [{"name": "extra", "amount": 1, "extra_count_fraction": 0.5}], "enabled": true},
+        {"name": "rare", "ingredients": [["ore", 1]], "products": [{"name": "rare", "amount": 1, "independent_probability": 0.25}], "enabled": true},
+        {"name": "split", "ingredients": [["ore", 1]], "products": [{"name": "split", "amount": 1, "shared_probability": {"min": 0.25, "max": 0.75}}], "enabled": true},
+    ], "sources": ["ore"]});
+    for (item, want) in [("extra", 40.0), ("rare", 240.0), ("split", 120.0)] {
+        let p = game.test_plan(chancy.clone(), item, json!({})).await?;
+        check!(
+            "game/planner",
+            (num(&p["recipes"][0]["crafts"]) - want).abs() < 1e-6,
+            "{item} takes {want} crafts a minute ({})",
+            p["recipes"]
+        );
+    }
     let rate = resolve("gear", json!({"rate": 120})).await?;
     check_eq!(
         "game/planner",

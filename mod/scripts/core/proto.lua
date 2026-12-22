@@ -50,6 +50,19 @@ function M.item_names(want)
   return out
 end
 
+-- How likely a product entry (a recipe's, or what mining gives) comes out at all: its own roll (`independent_probability`; a test's
+-- recipe may say `probability`) and its range of a roll the recipe's products share (`shared_probability`).
+function M.chance(product)
+  local shared = product.shared_probability
+  return (product.probability or product.independent_probability or 1) * (shared and shared.max - shared.min or 1)
+end
+
+-- What a product entry gives on average: its amount (or the mean of the range) and extra count, times its chance.
+function M.average(product)
+  local n = product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2
+  return (n + (product.extra_count_fraction or 0)) * M.chance(product)
+end
+
 -- What an entity prototype's energy comes from, read from the prototype: "burner" (fuel), "electric", "heat" (a heat source
 -- reaching it), "fluid", "void" (nothing needed), nil for a building with none. The one place the kinds are told apart.
 function M.energy_kind(proto)

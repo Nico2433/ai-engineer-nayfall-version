@@ -4,6 +4,7 @@
 -- every game in a multiplayer session builds the same index and makes the same choices. Only presence on
 -- the map (M.present) is remembered, in storage.
 local sorted = require("scripts.core.sorted")
+local core_proto = require("scripts.core.proto")
 local staged = require("scripts.core.staged")
 local M = {}
 
@@ -315,16 +316,8 @@ function M.start_fuel(surface, center)
   return best
 end
 
--- How likely one product entry comes out at all (`probability`, and Factorio 2.1's `independent_probability`:
--- Lignumis's peat gives wood that way, 10% of the time).
-local function chance(product)
-  return (product.probability or 1) * (product.independent_probability or 1)
-end
-
 -- What one product entry gives on average.
-function M.amount(product)
-  return (product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2) * chance(product)
-end
+M.amount = core_proto.average
 
 -- What mining entity `name` once gives of `item` on average, and whether it always gives some (a product
 -- entry without a probability below 1). An entry with amount_min 0 counts as sure too, though it may give
@@ -336,7 +329,7 @@ function M.yield(name, item)
   for _, p in ipairs(props and props.products or NONE) do
     if p.name == item then
       n = n + M.amount(p)
-      if chance(p) >= 1 then sure = true end
+      if core_proto.chance(p) >= 1 then sure = true end
     end
   end
   return n, sure

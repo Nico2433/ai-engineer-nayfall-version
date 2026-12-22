@@ -2,8 +2,8 @@
 -- goal, which science packs that takes, and how many machines make them, so the progression comes from
 -- the game itself rather than a hand-written plan.
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
 local core_proto = require("scripts.core.proto")
+local sorted = require("scripts.core.sorted")
 local M = {}
 
 -- The default goals, in order: the next science pack the force can't make yet, then the rocket silo.
@@ -38,7 +38,7 @@ local function makes(recipe, item)
   local total = 0
   for _, p in ipairs(recipe.products) do
     if p.name == item then
-      total = total + (p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2) * (p.probability or 1)
+      total = total + core_proto.average(p)
     end
   end
   return total

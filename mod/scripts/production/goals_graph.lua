@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local core_proto = require("scripts.core.proto")
 local search = require("scripts.production.goals_search")
 local sorted = require("scripts.core.sorted")
 local copies = require("scripts.core.copy")
@@ -116,10 +117,10 @@ function P.init(M, shared)
       else items_in = items_in + 1; items_list[#items_list + 1] = {name = i.name, amount = i.amount} end
     end
     for _, p in ipairs(r.products) do
-      outs[#outs + 1] = {name = p.name, kind = p.type == "fluid" and "fluid" or "item",
-        amount = (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1)}
+      local amount = core_proto.average(p)
+      outs[#outs + 1] = {name = p.name, kind = p.type == "fluid" and "fluid" or "item", amount = amount}
       if p.type == "fluid" then fluid_out = true
-      else out_items = out_items + (p.amount or (((p.amount_min or 1) + (p.amount_max or 1)) / 2)) * (p.probability or 1) end
+      else out_items = out_items + amount end
     end
     entry = {recipe = name, item = item, kind = kind == "fluid" and "fluid" or nil, rate = 0, crafts = 0, category = r.category,
       energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients,
