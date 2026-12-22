@@ -506,7 +506,6 @@ function M.artillery(rec, args)
   local e = rec.entity
   local list = args.guns or artillery_of(e)
   local mode = args.mode
-  if mode ~= "auto" and mode ~= "manual" and mode ~= "fire" and mode ~= nil then util.fail("mode is auto, manual or fire") end
   local out = {artillery = #list}
   local firing = mode == "fire" and type(args.x) == "number" and type(args.y) == "number"
   if #list == 0 and not (firing and args.from_tool) then

@@ -93,6 +93,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `tool/tools.lua` | Runs a tool; refuses to load if the handlers and the catalog differ |
+| `tool/tool_args.lua` | Checks a call's arguments against its catalog schema before the handler, `steps` and `queue` included |
 | `tool/tools_common.lua` | What the handler files share |
 | `tool/tools_observe.lua` | `observe`, `find`, `marks`, `memory`, `inventory` |
 | `tool/tools_recipes.lua` | `recipes`, `items`, `craft` (queue now or start a fetch-and-craft job) |
@@ -314,7 +315,7 @@ A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` t
 
 ## Changing something
 
-- **A tool:** its schema in `net/catalog.lua`, its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
+- **A tool:** its schema in `net/catalog.lua` (the mod checks arguments against it), its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
 - **A new thing to automate:** knowing the recipe (`goals_graph`) and being able to build it (`goals_capabilities`, then cells, lines or fluid lines) are two different steps.
 - **A layout:** keep frames, reserved ground and the layouts of old saves.
 - **New state:** old saves don't have it; read it with a default.
