@@ -107,12 +107,14 @@ function M.path_finished(event)
   end
 end
 
+-- By script: a player who is stuck has no such way out. Only with the owner's setting on.
 local function unstick(rec, walk)
   local e = rec.entity
   if settings.global["ai-engineer-teleport-when-stuck"].value then
     local spot = e.surface.find_non_colliding_position("character", walk.target, walk.radius + 4, 0.5)
     if spot then
-      walk.teleported = {from = util.pos(e.position), to = util.pos(spot), distance = math.floor(util.distance(e.position, spot))}
+      -- (The job that asked for the walk says so in its result, whatever it was for: jobs.lua `finish`.)
+      rec.job.teleported = (rec.job.teleported or 0) + math.floor(util.distance(e.position, spot))
       e.teleport(spot)
       e.walking_state = {walking = false}
       return "arrived"

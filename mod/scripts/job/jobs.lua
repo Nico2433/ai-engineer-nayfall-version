@@ -211,6 +211,9 @@ local function finish(rec, job, ok, result)
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
   rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
+  if ok and job.teleported and type(result) == "table" then
+    util.by_script(result, "teleported " .. job.teleported .. " tiles when stuck (setting ai-engineer-teleport-when-stuck), not walked all the way")
+  end
   if job.auto then
     if M.on_auto_finished then M.on_auto_finished(rec, job, ok, result) end
     return
