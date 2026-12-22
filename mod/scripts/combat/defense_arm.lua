@@ -14,6 +14,7 @@ local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local gunproto = require("scripts.core.gun_proto")
+local proto = require("scripts.core.proto")
 local ammo_names = defense_ammo.ammo_names
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
@@ -34,6 +35,16 @@ local vehicles_with_grid = defense_equipment.vehicles_with_grid
 
 -- (The blast guard and the ammo choice are combat/arms.lua's.)
 local BLAST_MARGIN = arms.BLAST_MARGIN
+-- The items that are equipment for a grid, hidden ones too, sorted (prototypes only: the same on every peer).
+local equipment
+local function equipment_items()
+  if not equipment then
+    equipment = {}
+    for name, it in pairs(prototypes.item) do if it.place_as_equipment_result then equipment[#equipment + 1] = name end end
+    table.sort(equipment)
+  end
+  return equipment
+end
 local own_near = arms.own_near
 -- Damage per hit of an ammo item against the enemies (the same valuation the choice uses), for the runner-up of the one-line reason.
 local function ammo_value(name, enemies) return arms.value(name, {enemies = enemies}) end
@@ -174,10 +185,13 @@ function M.arm_target(rec, args)
   if d and d.last and game.tick - d.last.tick < 20 * 3600 then return d.last.position, "where I was last attacked" end
   return e.position, "here"
 end
+-- (`args.unread`: the caller takes nothing back (the standing kit): everything is done as ever, and none of the report is worked out - with
+-- hundreds of mods the recipes and technologies it reads cost tens of ms.)
 function M.arm(rec, args)
   args = args or {}
   -- (args.surplus: the standing kit's own call: crafts only from spare materials, quietly. A call from the AI crafts what it can.)
   local function make(name, n) return (not args.surplus or surplus_ok(rec, name)) and craft(rec, name, n, args.quiet) or 0 end
+  local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)
   local e = rec.entity
   local main = e.get_main_inventory()
@@ -225,7 +239,7 @@ function M.arm(rec, args)
     if gun_rank(g) > have_rank and (not better or gun_rank(g) > gun_rank(better)) and can_craft(e, g) then better = g end
   end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
-  if not held_gun and not better then
+  if read and not held_gun and not better then
     local want = arms.hand_guns()
     local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
     if try then missing[#missing + 1] = "gun: " .. why_not(e, try) end
@@ -243,7 +257,7 @@ function M.arm(rec, args)
     local name, v, _, off = arms.pick{holder = main, cats = cats, enemies = enemies, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil}
     chosen, chosen_v, kept_off = name, v, off or kept_off
     -- (The runner-up, for the one-line reason.)
-    for _, a in ipairs(ammo_names()) do
+    for _, a in ipairs(read and ammo_names() or {}) do
       if cats[a.category] and a.name ~= name and main.get_item_count(a.name) > 0 then
         local av = ammo_value(a.name, enemies)
         if not alt_v or av > alt_v then alt, alt_v = a.name, av end
@@ -264,7 +278,7 @@ function M.arm(rec, args)
       local make = arms.craftable(e, {cats = cats, enemies = enemies})
       if make then
         if make_ammo(make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
-      elseif have == 0 then
+      elseif read and have == 0 then
         local named = arms.makeable(e.force, {cats = cats, enemies = enemies})
         missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made")
       end
@@ -294,7 +308,7 @@ function M.arm(rec, args)
     if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and can_craft(e, a) then better_armor = a end
   end
   if better_armor and make(better_armor, 1) > 0 then crafting[#crafting + 1] = better_armor end
-  if not worn.valid_for_read and not better_armor then
+  if read and not worn.valid_for_read and not better_armor then
     -- (The best armor against these enemies by value, whatever the game has: not a fixed name.)
     local top
     for _, a in ipairs(items_of_type("armor")) do
@@ -307,52 +321,52 @@ function M.arm(rec, args)
   local notes = {}
   if worn.valid_for_read and worn.grid then
     local fitted, nofit, removed, plan = grid_fill(worn.grid, main, nil, carried)
-    local why = grid_why(plan)
-    -- (`nofit` is what the plan left out, held or already fitted. Only what can be placed nowhere "doesn't fit"; the rest was left out
-    -- by choice and says why.)
-    local no_room, left_out = {}, {}
-    for _, name in ipairs(nofit) do
-      local eq = prototypes.item[name].place_as_equipment_result
-      if eq and not defense_equipment.has_room(worn.grid, eq) then no_room[#no_room + 1] = name
-      else
-        local reason = eq and defense_equipment.KINDS[eq.type] == "roboport" and robots_in(main) == 0 and fleet(worn.grid, main) == 0
-          and "a roboport with no construction robots to charge stays out"
-          or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name)) or "the grid's plan left it out"
-        left_out[#left_out + 1] = name .. ": " .. reason
+    if read then
+      local why = grid_why(plan)
+      -- (`nofit` is what the plan left out, held or already fitted. Only what can be placed nowhere "doesn't fit"; the rest was left out
+      -- by choice and says why.)
+      local no_room, left_out = {}, {}
+      for _, name in ipairs(nofit) do
+        local eq = prototypes.item[name].place_as_equipment_result
+        if eq and not defense_equipment.has_room(worn.grid, eq) then no_room[#no_room + 1] = name
+        else
+          local reason = eq and defense_equipment.KINDS[eq.type] == "roboport" and robots_in(main) == 0 and fleet(worn.grid, main) == 0
+            and "a roboport with no construction robots to charge stays out"
+            or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name)) or "the grid's plan left it out"
+          left_out[#left_out + 1] = name .. ": " .. reason
+        end
       end
-    end
-    grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #no_room > 0 and no_room or nil,
-      left_out_by_the_plan = #left_out > 0 and left_out or nil, taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
-    -- Grid equipment that can be crafted by hand and has room in the grid (shapes against the free cells, from the prototypes).
-    local by_eq, in_grid = {}, {}
-    for _, q in ipairs(worn.grid.equipment) do in_grid[q.name] = true end
-    for name, recipe in pairs(e.force.recipes) do
-      if not recipe.hidden and handcraft.can(e, recipe) then
-        for _, pr in ipairs(recipe.products) do
-          local item = pr.type == "item" and prototypes.item[pr.name]
-          local eq = item and item.place_as_equipment_result
-          if eq and defense_equipment.KINDS[eq.type] and not in_grid[eq.name] and main.get_item_count(pr.name) == 0
-              and defense_equipment.has_room(worn.grid, eq) and (not by_eq[eq.name] or name < by_eq[eq.name]) then
-            by_eq[eq.name] = name
+      grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #no_room > 0 and no_room or nil,
+        left_out_by_the_plan = #left_out > 0 and left_out or nil, taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
+      -- Grid equipment that can be crafted by hand and has room in the grid (shapes against the free cells, from the prototypes).
+      local by_eq, in_grid = {}, {}
+      for _, q in ipairs(worn.grid.equipment) do in_grid[q.name] = true end
+      -- (Only the recipes that make an equipment item, from the prototypes' index: not every recipe of the force.)
+      for _, item in ipairs(equipment_items()) do
+        local eq = prototypes.item[item].place_as_equipment_result
+        if defense_equipment.KINDS[eq.type] and not in_grid[eq.name] and main.get_item_count(item) == 0 and defense_equipment.has_room(worn.grid, eq) then
+          for _, name in ipairs(proto.recipes_making(item)) do
+            local recipe = e.force.recipes[name]
+            if not recipe.hidden and handcraft.can(e, recipe) and (not by_eq[eq.name] or name < by_eq[eq.name]) then by_eq[eq.name] = name end
           end
         end
       end
-    end
-    local names = sorted.keys(by_eq)
-    if #names > 0 then
-      local shown = {}
-      for i = 1, math.min(#names, 5) do
-        local r = by_eq[names[i]]
-        shown[i] = r == names[i] and r or (names[i] .. " (craft " .. r .. ")")
+      local names = sorted.keys(by_eq)
+      if #names > 0 then
+        local shown = {}
+        for i = 1, math.min(#names, 5) do
+          local r = by_eq[names[i]]
+          shown[i] = r == names[i] and r or (names[i] .. " (craft " .. r .. ")")
+        end
+        notes[#notes + 1] = "equipment that fits the armor's free grid and can be crafted by hand (" .. #names .. "): " .. table.concat(shown, ", ") ..
+          (#names > 5 and ", ..." or "") .. "; craft one to have it fitted"
       end
-      notes[#notes + 1] = "equipment that fits the armor's free grid and can be crafted by hand (" .. #names .. "): " .. table.concat(shown, ", ") ..
-        (#names > 5 and ", ..." or "") .. "; craft one to have it fitted"
+      local gen = power_of(worn.grid.equipment)
+      if gen <= 0 and #nofit > 0 then
+        missing[#missing + 1] = "generator: no solar panel or reactor for the grid, so what draws power was left out"
+      end
+      notes[#notes + 1] = power_note(worn.grid, robots_in(main))
     end
-    local gen = power_of(worn.grid.equipment)
-    if gen <= 0 and #nofit > 0 then
-      missing[#missing + 1] = "generator: no solar panel or reactor for the grid, so what draws power was left out"
-    end
-    notes[#notes + 1] = power_note(worn.grid, robots_in(main))
   end
   local vehicle_guns = {}
   for _, v in ipairs(vehicles_near(e)) do
@@ -365,13 +379,16 @@ function M.arm(rec, args)
   end
   for _, v in ipairs(vehicles_with_grid(e)) do
     local fitted, nofit = grid_fill(v.grid, main, true)
-    local why = {}
-    for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
-    grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
-      did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
-      grid = grid_report(v.grid, robots_in(main))}
-    notes[#notes + 1] = power_note(v.grid, robots_in(main))
+    if read then
+      local why = {}
+      for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
+      grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
+        did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
+        grid = grid_report(v.grid, robots_in(main))}
+      notes[#notes + 1] = power_note(v.grid, robots_in(main))
+    end
   end
+  if not read then return {} end
 
   -- Area guns held in the pack with ammo whose blast is too big to fire near anything of ours (or at all in a short fight): kept for a long
   -- shot, and said when they would be used.
