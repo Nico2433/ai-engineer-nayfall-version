@@ -1631,12 +1631,6 @@ impl Agent {
         })
     }
 
-    /// Runs the turn whose input is already the history's last message (`unanswered`), without appending it again.
-    pub async fn resume(&self, hooks: &dyn Hooks, signal: &Signal) -> Result<(), AgentError> {
-        let start = self.begin_resume().map_err(AgentError::Other)?;
-        self.run_turn(start, hooks, signal).await
-    }
-
     fn push_tool_error(results: &mut Vec<Value>, id: &Value, content: String) {
         results.push(
             json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": content}),

@@ -252,7 +252,6 @@ function M.rename(player, name)
   if name == "" then return {"ai-engineer-chat.rename-empty"} end
   if #name > MAX_NAME then return {"ai-engineer-chat.rename-long", tostring(MAX_NAME)} end
   rec.name = name
-  util.roster_changed()
   engineer.decorate(rec)
   gui.log(rec.id, name, {"ai-engineer-chat.rename-done", name})
   gui.rebuild_all() -- (every picker lists its name)

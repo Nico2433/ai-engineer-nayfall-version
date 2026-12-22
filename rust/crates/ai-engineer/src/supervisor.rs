@@ -389,7 +389,6 @@ pub struct Supervisor {
     spawn_wait: RefCell<std::collections::HashMap<i64, std::time::Instant>>,
     /// A tick lower than `max_tick` was seen: an earlier point of the save was loaded; it is where the game is now.
     rewound_to: Cell<Option<i64>>,
-    owner: Cell<i64>,
     taken_request: Cell<Option<i64>>,
     /// Since when a request is kept waiting for the first detection, and how long it may wait.
     deferred_since: Cell<Option<std::time::Instant>>,
@@ -423,7 +422,6 @@ impl Supervisor {
             labels: RefCell::new(Default::default()),
             spawn_wait: RefCell::new(Default::default()),
             rewound_to: Cell::new(None),
-            owner: Cell::new(0),
             taken_request: Cell::new(None),
             deferred_since: Cell::new(None),
             defer_limit: Cell::new(std::time::Duration::from_secs(30)),
@@ -1043,7 +1041,6 @@ impl Supervisor {
             }
         }
         self.pairing.set(roster.pairing);
-        self.owner.set(roster.owner);
         if roster.session.is_some() {
             *self.session.borrow_mut() = roster.session.clone();
         }
@@ -1202,7 +1199,6 @@ impl Supervisor {
                     self.env.conversations.join(format!("{key}.state")),
                 ))),
                 profiles: Some(self.switcher.clone()),
-                app_models: true,
             },
         );
         if let Some(w) = &here {
@@ -1593,8 +1589,5 @@ impl Game for Observed {
     }
     async fn tips(&self) -> Result<Vec<engineer_core::tips::Tip>, String> {
         self.inner.tips().await
-    }
-    async fn models(&self, payload: &Value) -> Result<(), String> {
-        self.inner.models(payload).await
     }
 }

@@ -94,58 +94,6 @@ async fn a_first_poll_that_fails_saves_nothing_over_the_stored_state() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_message_taken_in_a_switchs_tick_survives_a_disconnect_before_the_next_poll() {
-    local(async {
-        let dir = TempDir::new("state");
-        let game = FakeGame::new();
-        let store = MemoryStore::new();
-        let sw = switcher_sonnet_local();
-        let r = runner(
-            &game,
-            agent(FakeApi::new(vec![]), claude(), &dir),
-            Some(&store),
-            Some(sw),
-        );
-        r.tick().await.unwrap();
-        r.request_profile("sonnet", None);
-        game.push("message", json!({"text": "make gears"}));
-        r.tick().await.unwrap(); // switched: the message waits for the next tick, the cursor is past it
-        let state = store.get().unwrap();
-        assert_eq!(state["after"], game.s.borrow().seq);
-        assert_eq!(
-            state["queued"]["messages"],
-            json!(["[Your owner says] make gears"])
-        );
-        // The connection drops before the next poll.
-        game.s.borrow_mut().fail_poll = Some("Factorio closed the RCON connection".into());
-        assert!(r.tick().await.is_err());
-        r.shutdown().await.unwrap();
-        assert_eq!(
-            store.get().unwrap()["queued"]["messages"],
-            json!(["[Your owner says] make gears"])
-        );
-        // The next session (main builds the agent from the switched backend) answers it.
-        game.s.borrow_mut().fail_poll = None;
-        let api = FakeApi::new(vec![end("Making gears.")]);
-        let next = runner(
-            &game,
-            agent(api.clone(), sonnet(), &dir),
-            Some(&store),
-            None,
-        );
-        next.tick().await.unwrap();
-        next.idle().await;
-        assert!(
-            api.request(0)["messages"]
-                .to_string()
-                .contains("[Your owner says] make gears")
-        );
-        assert!(store.get().unwrap().get("queued").is_none());
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
 async fn finished_jobs_reach_the_summary_from_the_games_event_data_not_from_the_prompt_text() {
     local(async {
         let dir = TempDir::new("state");
@@ -159,11 +107,12 @@ async fn finished_jobs_reach_the_summary_from_the_games_event_data_not_from_the_
             ],
         )]);
         let a = agent(api, claude(), &dir);
+        let sw = switcher_sonnet_local();
         let r = runner(
             &game,
             a.clone(),
             Some(&MemoryStore::new()),
-            Some(switcher_sonnet_local()),
+            Some(sw.clone()),
         );
         r.tick().await.unwrap();
         game.push("message", json!({"text": "mine coal", "from": "Bob"}));
@@ -180,8 +129,7 @@ async fn finished_jobs_reach_the_summary_from_the_games_event_data_not_from_the_
         let saved: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("s.json")).unwrap()).unwrap();
         assert_eq!(saved["done"], json!([{"at": 0, "text": "job_done: mine"}]));
-        r.request_profile("local", None);
-        r.tick().await.unwrap();
+        switch(&r, &sw, "local").await.unwrap();
         let summary = a.handoff_summary();
         assert!(summary.contains("- job_done: mine") && summary.contains("Player Bob: mine coal"));
         assert!(!summary.contains("forged") && !summary.contains("invented"));
@@ -661,231 +609,6 @@ async fn a_stop_or_a_clear_drops_the_marker_nothing_is_resumed() {
         r.idle().await;
         assert_eq!(api.request_count(), 0);
         assert!(store.get().unwrap().get("awaiting").is_none());
-    })
-    .await;
-}
-
-// ---------- model-picker ----------
-
-struct Picker {
-    game: Rc<FakeGame>,
-    runner: Rc<Runner>,
-    api: Rc<FakeApi>,
-    switcher: Rc<FakeSwitcher>,
-    _dir: TempDir,
-}
-
-fn picker() -> Picker {
-    let dir = TempDir::new("picker");
-    let game = FakeGame::new();
-    let switcher = FakeSwitcher::new(vec![("claude-opus", claude()), ("claude-sonnet", sonnet())]);
-    *switcher.catalog.borrow_mut() = Some(vec![
-        CatalogEntry {
-            name: "claude-opus".into(),
-            label: "Claude Opus".into(),
-            ..Default::default()
-        },
-        CatalogEntry {
-            name: "claude-sonnet".into(),
-            label: "Claude Sonnet".into(),
-            ..Default::default()
-        },
-    ]);
-    *switcher.active.borrow_mut() = Some("claude-opus".into());
-    let api = FakeApi::new(vec![]);
-    let a = agent(api.clone(), claude(), &dir);
-    let runner = Runner::new(
-        game.clone(),
-        a,
-        RunnerOptions {
-            profiles: Some(switcher.clone()),
-            ..Default::default()
-        },
-    );
-    Picker {
-        game,
-        runner,
-        api,
-        switcher,
-        _dir: dir,
-    }
-}
-
-fn catalog_json() -> Value {
-    json!([{"name": "claude-opus", "label": "Claude Opus"}, {"name": "claude-sonnet", "label": "Claude Sonnet"}])
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn the_models_are_published_after_the_first_poll_once_and_again_when_the_mod_lost_them() {
-    local(async {
-        let t = picker();
-        t.runner.tick().await.unwrap(); // first poll: catches up only
-        t.runner.tick().await.unwrap();
-        assert_eq!(
-            t.game.s.borrow().published,
-            vec![json!({"catalog": catalog_json(), "active": "claude-opus"})]
-        );
-        t.runner.tick().await.unwrap();
-        assert_eq!(t.game.s.borrow().published.len(), 1); // unchanged: not sent again
-        // Paired again or a reloaded save: the mod no longer has them.
-        t.game.s.borrow_mut().models_known = false;
-        t.runner.tick().await.unwrap();
-        assert_eq!(t.game.s.borrow().published.len(), 2);
-        // Nothing secret or address-like in what's sent.
-        let all = Value::Array(t.game.s.borrow().published.clone())
-            .to_string()
-            .to_lowercase();
-        assert!(!["http", "key", "url"].iter().any(|w| all.contains(w)));
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn a_model_chosen_in_game_is_taken_once_by_id_acknowledged_switched_at_the_boundary_and_never_shown_to_the_model()
- {
-    local(async {
-        let t = picker();
-        t.runner.tick().await.unwrap();
-        t.runner.tick().await.unwrap();
-        t.game.s.borrow_mut().model_request = Some((7, "claude-sonnet".into()));
-        t.runner.tick().await.unwrap();
-        // Acknowledged with the pending switch shown, then switched in the same tick (no turn running).
-        let last = t.game.s.borrow().published.last().unwrap().clone();
-        assert!(
-            last["ack"] == 7
-                && last["pending"] == "claude-sonnet"
-                && last["active"] == "claude-opus"
-        );
-        assert!(t.game.s.borrow().model_request.is_none());
-        assert_eq!(t.switcher.prepared(), vec!["claude-sonnet"]);
-        t.runner.tick().await.unwrap();
-        assert_eq!(
-            t.game.s.borrow().published.last().unwrap().clone(),
-            json!({"catalog": catalog_json(), "active": "claude-sonnet"})
-        );
-        // The same id again (an acknowledgement that didn't land): acknowledged, not requested twice.
-        t.game.s.borrow_mut().model_request = Some((7, "claude-sonnet".into()));
-        t.runner.tick().await.unwrap();
-        assert_eq!(t.switcher.prepared(), vec!["claude-sonnet"]);
-        assert!(t.game.s.borrow().model_request.is_none());
-        // No model call was made and nothing of it reached a conversation.
-        assert_eq!(t.api.request_count(), 0);
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn an_unknown_name_is_acknowledged_and_dropped_a_failed_publish_is_tried_again() {
-    local(async {
-        let t = picker();
-        t.runner.tick().await.unwrap();
-        t.game.s.borrow_mut().models_fail = 1;
-        t.runner.tick().await.unwrap();
-        assert!(t.game.s.borrow().published.is_empty());
-        t.game.s.borrow_mut().model_request = Some((3, "claude-mythical".into()));
-        t.runner.tick().await.unwrap();
-        let last = t.game.s.borrow().published.last().unwrap().clone();
-        assert!(
-            last["ack"] == 3 && last["active"] == "claude-opus" && last.get("pending").is_none()
-        );
-        assert!(t.switcher.prepared().is_empty());
-        assert!(t.runner.pending_model().is_none());
-    })
-    .await;
-}
-
-fn queue_mine(t: &Picker) {
-    t.api.responses.borrow_mut().extend([
-        reply(
-            "tool_use",
-            vec![call("t1", "mine", json!({"name": "coal"}))],
-        ),
-        end("ok"),
-    ]);
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn a_request_taken_during_a_turn_waits_for_it_shown_as_pending() {
-    local(async {
-        let t = picker();
-        let held = t.game.hold("mine");
-        queue_mine(&t);
-        t.runner.tick().await.unwrap();
-        t.game.push("message", json!({"text": "mine coal"}));
-        t.runner.tick().await.unwrap();
-        held.started().await;
-        t.game.s.borrow_mut().model_request = Some((1, "claude-sonnet".into()));
-        t.runner.tick().await.unwrap();
-        assert!(t.runner.busy());
-        let last = t.game.s.borrow().published.last().unwrap().clone();
-        assert!(
-            last["ack"] == 1
-                && last["pending"] == "claude-sonnet"
-                && last["active"] == "claude-opus"
-        );
-        assert!(t.switcher.prepared().is_empty());
-        held.release();
-        t.runner.idle().await;
-        t.runner.tick().await.unwrap();
-        assert_eq!(t.switcher.prepared(), vec!["claude-sonnet"]);
-        // The model never saw the choice.
-        let seen: Vec<String> = t
-            .api
-            .requests
-            .borrow()
-            .iter()
-            .map(|r| r["messages"].to_string())
-            .collect();
-        assert!(!seen.join("").contains("claude-sonnet"));
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn an_in_game_choice_is_dropped_when_the_app_is_paired_again_the_terminals_survives() {
-    local(async {
-        let t = picker();
-        let held = t.game.hold("mine");
-        queue_mine(&t);
-        t.runner.tick().await.unwrap();
-        t.game.push("message", json!({"text": "mine coal"}));
-        t.runner.tick().await.unwrap();
-        held.started().await;
-        t.game.s.borrow_mut().model_request = Some((4, "claude-sonnet".into()));
-        t.runner.tick().await.unwrap();
-        assert_eq!(
-            t.runner.pending_request(),
-            Some(("claude-sonnet".to_string(), Some(1)))
-        );
-        // Paired again (maybe by another player) before the turn ended: the choice goes.
-        t.game.s.borrow_mut().pairing = 2;
-        t.runner.tick().await.unwrap();
-        assert_eq!(t.runner.pending_request(), None);
-        // The terminal's request isn't bound to a pairing.
-        t.runner.request_profile("claude-sonnet", None);
-        t.game.s.borrow_mut().pairing = 3;
-        t.runner.tick().await.unwrap();
-        assert_eq!(
-            t.runner.pending_request(),
-            Some(("claude-sonnet".to_string(), None))
-        );
-        held.release();
-        t.runner.idle().await;
-        t.runner.tick().await.unwrap();
-        assert_eq!(t.switcher.prepared(), vec!["claude-sonnet"]);
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn an_active_name_that_isnt_listed_is_left_out_of_whats_published() {
-    local(async {
-        let t = picker();
-        *t.switcher.active.borrow_mut() = Some(String::new());
-        t.runner.tick().await.unwrap();
-        t.runner.tick().await.unwrap();
-        let last = t.game.s.borrow().published.last().unwrap().clone();
-        assert!(last.get("active").is_none());
     })
     .await;
 }

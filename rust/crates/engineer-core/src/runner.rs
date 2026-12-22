@@ -4,7 +4,7 @@
 use crate::agent::*;
 use crate::api::{ApiError, MessagesApi, Signal};
 use crate::config::redact_url;
-use crate::game::{Game, Poll, PollItem, PollOptions};
+use crate::game::{Game, PollItem, PollOptions};
 use crate::prompt::{WorldFacts, by_priority, world_facts, world_key};
 use crate::tips::{TIP_MAX, TIPS_MAX, fit_tips};
 use crate::tools::started_job;
@@ -211,18 +211,9 @@ fn to_fixed(n: f64, digits: usize) -> String {
     format!("{n:.digits$}")
 }
 
-/// What the app tells the mod about its models: the bounded catalog (always with the active and the pending ones), the
-/// active name when it is in the catalog and the pending switch.
-pub fn models_payload(
-    catalog: &[CatalogEntry],
-    active: &str,
-    pending: Option<&str>,
-) -> Map<String, Value> {
-    models_payload_with(catalog, active, pending, &[])
-}
-
-/// `models_payload`, also keeping in the bounded catalog every name in `extra` (each engineer's model and the one it is switching
-/// to, the requests waiting): the game must be able to show and acknowledge them whatever the bounds cut.
+/// What the app tells the mod about its models: the bounded catalog, the active name when it is in the catalog and the pending
+/// switch. The catalog always keeps the active, the pending and every name in `extra` (each engineer's model and the one it is
+/// switching to, the requests waiting): the game must be able to show and acknowledge them whatever the bounds cut.
 pub fn models_payload_with(
     catalog: &[CatalogEntry],
     active: &str,
@@ -607,11 +598,6 @@ struct Inner {
     reset_pending: bool,
     /// The chat's clear generation the mod last reported (durable: a clear whose event was lost still shows).
     clear_gen: Option<i64>,
-    pending_profile: Option<String>,
-    pending_pairing: Option<i64>,
-    published_models: String,
-    taken_request: Option<i64>,
-    models_error: String,
     closed: bool,
     auto_turns: i64,
     turn: Option<Rc<Latch>>,
@@ -636,9 +622,6 @@ pub struct RunnerOptions {
     pub on_status: Option<Log>,
     pub store: Option<Box<dyn StateStore>>,
     pub profiles: Option<Rc<dyn ProfileSwitcher>>,
-    /// The app's models are the supervisor's to publish and take requests for (one catalog for every engineer): this runner
-    /// neither publishes them nor acts on a model request of its own poll.
-    pub app_models: bool,
 }
 
 pub struct Runner {
@@ -648,7 +631,6 @@ pub struct Runner {
     on_status: Option<Log>,
     store: Option<Box<dyn StateStore>>,
     profiles: Option<Rc<dyn ProfileSwitcher>>,
-    app_models: bool,
     /// While held no new turn starts (the supervisor is switching the app's model: every engineer drains first).
     held: Cell<bool>,
     inner: RefCell<Inner>,
@@ -781,7 +763,6 @@ impl Runner {
             on_status: options.on_status,
             store: options.store,
             profiles: options.profiles,
-            app_models: options.app_models,
             held: Cell::new(false),
             play_start: std::time::Instant::now(),
             inner: RefCell::new(Inner {
@@ -808,11 +789,6 @@ impl Runner {
                 pending_world: None,
                 reset_pending: false,
                 clear_gen: None,
-                pending_profile: None,
-                pending_pairing: None,
-                published_models: String::new(),
-                taken_request: None,
-                models_error: String::new(),
                 closed: false,
                 auto_turns: 0,
                 turn: None,
@@ -827,25 +803,6 @@ impl Runner {
                 build_seen: None,
             }),
         })
-    }
-
-    /// Switch to another model (profile name) at the next turn boundary: after the running turn and its finalizer have
-    /// ended, before the next turn starts. A later request replaces this one.
-    pub fn request_profile(&self, name: &str, pairing: Option<i64>) {
-        let mut i = self.inner.borrow_mut();
-        i.pending_profile = Some(name.trim().to_string());
-        i.pending_pairing = pairing;
-    }
-
-    /// The model asked for and not switched to yet.
-    pub fn pending_model(&self) -> Option<String> {
-        self.inner.borrow().pending_profile.clone()
-    }
-
-    /// The pending switch with the pairing an in-game choice was made under, for the next runner.
-    pub fn pending_request(&self) -> Option<(String, Option<i64>)> {
-        let i = self.inner.borrow();
-        i.pending_profile.clone().map(|n| (n, i.pending_pairing))
     }
 
     /// A line for the app's log and, with the next round's others, the chat window (one `log` call, not one a line).
@@ -1034,18 +991,8 @@ impl Runner {
         if !thinking {
             self.agent.set_unavailable(poll.unavailable_tools.clone());
         }
-        // A model chosen in game under another pairing (the app was paired again, maybe by another player) is dropped.
         {
             let mut i = self.inner.borrow_mut();
-            if let (Some(p), Some(pp)) = (i.pending_profile.clone(), i.pending_pairing)
-                && poll.pairing != Some(pp)
-            {
-                (self.log)(&format!(
-                    "model: dropped {p}, chosen in game before the app was paired again"
-                ));
-                i.pending_profile = None;
-                i.pending_pairing = None;
-            }
             i.last_tick = poll.tick.unwrap_or(i.last_tick);
             i.memory = poll.memory.clone();
         }
@@ -1288,9 +1235,6 @@ impl Runner {
                 i.name_notice = true;
             }
         }
-        if !self.app_models {
-            self.sync_models(&poll).await;
-        }
         {
             let mut i = self.inner.borrow_mut();
             for item in &poll.items {
@@ -1325,22 +1269,6 @@ impl Runner {
                 i.name_notice = true;
             }
             i.world_told = None;
-        }
-        // A new model between turns: after a clear (so nothing is handed over), before the next turn starts. No work starts
-        // in the tick that switched.
-        let switch = {
-            let i = self.inner.borrow();
-            if i.turn.is_none() && !i.reset_pending {
-                i.pending_profile.clone()
-            } else {
-                None
-            }
-        };
-        if let Some(name) = switch.filter(|n| !n.is_empty()) {
-            self.switch_profile(&name).await;
-            self.flush_notes();
-            self.save_state()?;
-            return Ok(());
         }
         // Keep-busy: the game keeps progressing. While the mod's build order has work, it picks the jobs. After that,
         // nothing running for a while wakes the AI to pick the next job.
@@ -1435,130 +1363,6 @@ impl Runner {
             }
         }
         self.save_state()
-    }
-
-    /// Switches the agent to profile `name`: the backend is built and checked (its key read), the agent's history is
-    /// switched (written first: a summary when the new backend can't take it), then the profile is saved as the active
-    /// one. Any failure keeps the old model, its history and settings, and says why.
-    async fn switch_profile(&self, name: &str) {
-        {
-            let mut i = self.inner.borrow_mut();
-            i.pending_profile = None;
-            i.pending_pairing = None;
-        }
-        let Some(profiles) = self.profiles.clone() else {
-            return;
-        };
-        let failed = |error: &str| {
-            self.note(&format!(
-                "model: couldn't switch to {name}, still on the previous one: {error}"
-            ))
-        };
-        let backend = match profiles.prepare(name).await {
-            Ok(b) => b,
-            Err(e) => return failed(&e),
-        };
-        if self.inner.borrow().pending_profile.is_some() || self.inner.borrow().closed {
-            self.note(&format!(
-                "model: {name} was replaced by a newer request before it was switched to"
-            ));
-            return;
-        }
-        let before = self.agent.snapshot();
-        let outcome = match self.agent.switch_backend(
-            backend.api.clone(),
-            backend.settings.clone(),
-            backend.cli.clone(),
-        ) {
-            Ok(o) => o,
-            Err(e) => return failed(&e),
-        };
-        if let Err(error) = profiles.commit(&backend).await {
-            if let Err(undo) = self.agent.restore(before, true) {
-                self.note(&format!("model: the conversation file couldn't be put back ({undo}); the previous model goes on with it in memory"));
-            }
-            return failed(&error);
-        }
-        self.note(&format!(
-            "model: now {}{}",
-            backend.label,
-            if outcome == SwitchOutcome::Summarized {
-                " (the earlier conversation was handed over as a summary)"
-            } else {
-                ""
-            }
-        ));
-        if let Some(warning) = room_warning(
-            &self.agent,
-            &profiles
-                .settings_path()
-                .unwrap_or_else(|| "config.json".into()),
-        ) {
-            self.note(&warning);
-        }
-        if let Some(notice) = &backend.notice {
-            (self.log)(&format!("warning: {notice}"));
-        }
-        profiles.switched(&backend, &self.agent);
-        // The status shows the spend only for paid models.
-        self.inner.borrow_mut().last_status = None;
-    }
-
-    /// The owner's model choice in game becomes a request at the next turn boundary like the terminal's, taken once per
-    /// id and acknowledged; it's never a message or event for the model. Then the models are published when they
-    /// changed or the mod doesn't hold them. A failed publish is tried again on the next tick.
-    async fn sync_models(&self, poll: &Poll) {
-        let Some(profiles) = self.profiles.clone() else {
-            return;
-        };
-        let (Some(catalog), Some(active)) = (profiles.catalog(), profiles.active()) else {
-            return;
-        };
-        let mut ack: Option<i64> = None;
-        if let Some((id, name)) = &poll.model_request {
-            ack = Some(*id);
-            if self.inner.borrow().taken_request != Some(*id) {
-                self.inner.borrow_mut().taken_request = Some(*id);
-                // (Bound to this pairing: a re-pair before it's applied drops it.)
-                if catalog.iter().any(|p| &p.name == name) && poll.pairing.is_some() {
-                    self.request_profile(name, poll.pairing);
-                    (self.log)(&format!(
-                        "model: {name} chosen in game{}",
-                        if self.inner.borrow().turn.is_some() {
-                            "; switching once the current turn ends"
-                        } else {
-                            ""
-                        }
-                    ));
-                }
-            }
-        }
-        let pending = self.inner.borrow().pending_profile.clone();
-        let payload = models_payload(&catalog, &active, pending.as_deref());
-        let key = wire::stringify(&Value::Object(payload.clone()));
-        if key == self.inner.borrow().published_models && poll.models_known && ack.is_none() {
-            return;
-        }
-        let mut sent = payload;
-        if let Some(a) = ack {
-            sent.insert("ack".into(), json!(a));
-        }
-        match self.game.models(&Value::Object(sent)).await {
-            Ok(()) => {
-                let mut i = self.inner.borrow_mut();
-                i.published_models = key;
-                i.models_error = String::new();
-            }
-            Err(error) => {
-                self.inner.borrow_mut().published_models = String::new();
-                // (Said once per distinct error: it's tried again every tick.)
-                let message = format!("model: couldn't tell the game the models: {error}");
-                if message != self.inner.borrow().models_error {
-                    (self.log)(&message);
-                }
-                self.inner.borrow_mut().models_error = message;
-            }
-        }
     }
 
     fn state_value(&self) -> Value {

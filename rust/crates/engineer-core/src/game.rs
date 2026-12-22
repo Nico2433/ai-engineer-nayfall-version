@@ -28,7 +28,7 @@ pub fn bad_reply(text: &str) -> String {
     }
 }
 
-/// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/net/bridge.lua.
+/// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/net/bridge_app.lua.
 pub const PROTOCOL: i64 = 8;
 
 /// What the mod says when a call names a pairing generation that isn't the app's current one (the app was paired again).
@@ -110,8 +110,6 @@ pub struct Poll {
     /// The build order's log lines after `buildAfter` (numbered).
     pub build_log: Vec<(i64, String)>,
     pub pairing: Option<i64>,
-    pub models_known: bool,
-    pub model_request: Option<(i64, String)>,
     /// Events after the cursor were dropped (the engineer's stream is bounded): what the runner holds may be incomplete.
     pub overflow: bool,
     /// How many times this engineer's chat was cleared (durable: unlike the `reset` event it can't be lost).
@@ -166,10 +164,6 @@ impl Poll {
                 })
                 .unwrap_or_default(),
             pairing: v["pairing"].as_i64(),
-            models_known: b("models_known"),
-            model_request: v["model_request"]
-                .as_object()
-                .and_then(|r| Some((r.get("id")?.as_i64()?, r.get("name")?.as_str()?.to_string()))),
             overflow: b("overflow"),
             clear_generation: v["clear_generation"].as_i64(),
             turn: v["turn"].as_i64(),
@@ -207,7 +201,6 @@ pub struct Roster {
     /// The pairing generation this answer is under.
     pub pairing: i64,
     /// Moves whenever the roster (or a name in it) changes.
-    pub revision: i64,
     /// The owner's player index (0: the test owner).
     pub owner: i64,
     pub engineers: Vec<RosterEntry>,
@@ -230,7 +223,6 @@ impl Roster {
     pub fn from_value(v: &Value) -> Roster {
         Roster {
             pairing: v["pairing"].as_i64().unwrap_or(0),
-            revision: v["revision"].as_i64().unwrap_or(0),
             owner: v["owner_index"].as_i64().unwrap_or(0),
             engineers: v["engineers"]
                 .as_array()
@@ -306,8 +298,6 @@ pub trait Game {
     async fn tool(&self, name: &str, args: &Value) -> Result<ToolResult, String>;
     async fn world(&self) -> Result<WorldReply, String>;
     async fn tips(&self) -> Result<Vec<Tip>, String>;
-    /// Publishes the app's models and acknowledges a model request (public names and labels only).
-    async fn models(&self, payload: &Value) -> Result<(), String>;
 }
 
 /// Why this app can't talk to the mod that answered `hello`, naming the side to update; None when they match.
@@ -644,10 +634,6 @@ impl Game for ScopedGame {
             .raw_scoped("tips", self.engineer, self.pairing, &[], &self.revoked)
             .await?;
         parse_tips(&text)
-    }
-    async fn models(&self, payload: &Value) -> Result<(), String> {
-        self.check()?;
-        self.app.models(payload).await
     }
 }
 

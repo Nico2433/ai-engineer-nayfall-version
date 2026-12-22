@@ -15,7 +15,7 @@ under another protocol gets `Protocol mismatch: ...`). Protocol 8 differs from 7
 
 - `unpair`: releases only the requesting app's pairing (and its waiting codes); the owner's engineers stay in the world. The app's next `roster`/`poll` finds it unpaired (`Not paired` / `paired = false`) and asks for a new code by itself. Not a bump: an app without it and a mod without it work as before; the app turns the old mod's answer into a clear message.
 - `hello`: `protocol`, `mod_version`, `session`, `tick`, `paired`, `owner`, `owner_online`, `owner_index`, `pairing`, `cheats_allowed`.
-- `roster`: `pairing`, `revision` (moves when an engineer is added or renamed), `owner_index`, `engineers` (`id`, `number` (#1 is the owner's
+- `roster`: `pairing`, `owner_index`, `engineers` (`id`, `number` (#1 is the owner's
   first), `name`), `session`, `tick` (an app seeing it go back, or the session change, starts every cursor again), `models_known`,
   `default_model` (the model new engineers start with), `clear_generation` per engineer (a new chat while the app was offline), `default_request` (`{id, name}`: the owner's choice of a new default, until the app
   acknowledges it in `models`), `cheats_allowed`. Each engineer entry also carries `model_active` (what its host confirmed; absent: it follows the

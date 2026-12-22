@@ -194,11 +194,7 @@ pub struct GameState {
     pub world_fails: usize,
     pub cheats_allowed: bool,
     pub memory: Option<String>,
-    pub published: Vec<Value>,
-    pub models_known: bool,
     pub pairing: i64,
-    pub model_request: Option<(i64, String)>,
-    pub models_fail: usize,
     pub cheats_sent: Vec<bool>,
     pub logged: Vec<String>,
     /// How many `log` calls carried them.
@@ -359,9 +355,7 @@ impl Game for FakeGame {
             keep_busy_state: s.keep_busy_state.clone(),
             cheats_allowed: s.cheats_allowed,
             memory: s.memory.clone(),
-            models_known: s.models_known,
             pairing: Some(s.pairing),
-            model_request: s.model_request.clone(),
             turn,
             ..Default::default()
         })
@@ -440,21 +434,6 @@ impl Game for FakeGame {
         let mut s = self.s.borrow_mut();
         s.tip_calls += 1;
         Ok(s.tip_list.clone())
-    }
-    async fn models(&self, payload: &Value) -> Result<(), String> {
-        let mut s = self.s.borrow_mut();
-        if s.models_fail > 0 {
-            s.models_fail -= 1;
-            return Err("The game didn't answer".into());
-        }
-        s.published.push(payload.clone());
-        s.models_known = true;
-        if let (Some(ack), Some((id, _))) = (payload["ack"].as_i64(), s.model_request.clone())
-            && ack == id
-        {
-            s.model_request = None;
-        }
-        Ok(())
     }
 }
 
@@ -536,7 +515,7 @@ impl StateStore for SharedStore {
 // A profile switcher that hands out fake backends
 
 use engineer_core::agent::{AgentConfig, format_of};
-use engineer_core::runner::{Backend, CatalogEntry, ProfileSwitcher};
+use engineer_core::runner::{Backend, CatalogEntry, ProfileSwitcher, Runner};
 use std::collections::HashMap;
 
 pub struct FakeSwitcher {
@@ -549,9 +528,6 @@ pub struct FakeSwitcher {
     pub fail_commit: Cell<bool>,
     pub catalog: RefCell<Option<Vec<CatalogEntry>>>,
     pub active: RefCell<Option<String>>,
-    /// `prepare` of this name waits until `open_gate()`.
-    pub gate_name: RefCell<Option<String>>,
-    pub gate_tx: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl FakeSwitcher {
@@ -571,8 +547,6 @@ impl FakeSwitcher {
             fail_commit: Cell::new(false),
             catalog: RefCell::new(None),
             active: RefCell::new(None),
-            gate_name: RefCell::new(None),
-            gate_tx: RefCell::new(None),
         })
     }
     /// The scripted API a name hands out (made on first use).
@@ -582,11 +556,6 @@ impl FakeSwitcher {
             .entry(name.to_string())
             .or_insert_with(|| FakeApi::new(vec![]))
             .clone()
-    }
-    pub fn open_gate(&self) {
-        if let Some(tx) = self.gate_tx.borrow_mut().take() {
-            let _ = tx.send(());
-        }
     }
     pub fn prepared(&self) -> Vec<String> {
         self.prepared.borrow().clone()
@@ -600,11 +569,6 @@ impl FakeSwitcher {
 impl ProfileSwitcher for FakeSwitcher {
     async fn prepare(&self, name: &str) -> Result<Backend, String> {
         self.prepared.borrow_mut().push(name.to_string());
-        if self.gate_name.borrow().as_deref() == Some(name) {
-            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-            *self.gate_tx.borrow_mut() = Some(tx);
-            let _ = rx.await;
-        }
         let settings = self.settings.borrow().get(name).cloned();
         if self.fail_prepare.get() || settings.is_none() {
             return Err(format!("no key for {name}"));
@@ -662,4 +626,17 @@ impl MessagesApi for HangingApi {
         signal.cancelled().await;
         Err(ApiError::Other("aborted".into()))
     }
+}
+
+/// A model switch the way the supervisor makes one, between turns: prepare, `begin_switch`, save the choice (put back if
+/// it can't be), `finish_switch`.
+pub async fn switch(runner: &Runner, switcher: &FakeSwitcher, name: &str) -> Result<(), String> {
+    let backend = switcher.prepare(name).await?;
+    let (before, outcome) = runner.begin_switch(&backend)?;
+    if let Err(e) = switcher.commit(&backend).await {
+        runner.rollback_switch(before)?;
+        return Err(e);
+    }
+    runner.finish_switch(&backend, outcome);
+    Ok(())
 }

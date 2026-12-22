@@ -185,7 +185,7 @@ async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
             rec.entity.destroy()
             local ok, err = pcall(E.require, 770)
             out.error = type(err) == "table" and err.message or tostring(err)
-            storage.engineers[770] = nil util.roster_changed()
+            storage.engineers[770] = nil
             rcon.print(helpers.table_to_json(out))"#
             .replace('\n', " "),
     )
