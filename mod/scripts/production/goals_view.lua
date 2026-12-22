@@ -76,7 +76,7 @@ function P.init(M, shared)
       d.fed = (d.fed or "by hand") .. "; " .. note
     end
     -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
-    d.problem = goal.fluid and goal.fluid_problem or goal.belt_problem or nil
+    d.problem = goal.fluid and goal.fluid_problem or goal.belt_problem or (goal.status == "ACTIVE" and goal.short) or nil
     -- A fluid line: the fluid's rate in units a second, as the goal asks for it and as its machine at full speed could
     -- take it (what the line could carry is the pump's; the measured output stays in the VERIFY task, items a minute).
     if goal.fluid then

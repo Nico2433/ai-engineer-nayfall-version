@@ -285,9 +285,27 @@ local function smelter_layout(x0, y0, n_iron, n_copper, flip, m)
   return places, {[a_ore] = entry(LA), [b_ore] = entry(LB), coal = entry(LC)}, box, chests, frame, inner, bus.dir(g, EAST), last
 end
 
+-- smelter_layout for many places of one facing, without the places (hundreds a layout): it's the same layout wherever it
+-- stands, so it's worked out once a flip and moved. at(x0, y0, flip) gives entries, box, chests, frame, inner, entry_dir, last.
+local function smelter_sites(n_iron, n_copper, m)
+  local made = {}
+  return function(x0, y0, flip)
+    local r = made[flip]
+    if not r then r = {smelter_layout(0, 0, n_iron, n_copper, flip, m)}; made[flip] = r end
+    local function point(p) return {x = p.x + x0, y = p.y + y0} end
+    local function area(b) return {left_top = point(b.left_top), right_bottom = point(b.right_bottom)} end
+    local entries, frame = {}, {}
+    for ore, p in pairs(r[2]) do entries[ore] = point(p) end
+    for k, v in pairs(r[5]) do frame[k] = v end
+    frame.x0, frame.y0 = x0, y0
+    return entries, area(r[3]), {point(r[4][1]), point(r[4][2])}, frame, area(r[6]), r[7], r[8]
+  end
+end
+
 function P.init(facade) M = facade end
 P.edrill_fits = edrill_fits
 P.field_plan = field_plan
 P.area_clear = area_clear
 P.smelter_layout = smelter_layout
+P.smelter_sites = smelter_sites
 return P

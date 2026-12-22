@@ -127,6 +127,19 @@ local function per_swing(proto)
   return max_use(proto) / (rot * 60)
 end
 
+-- Fuel items a minute a burner `proto` takes at full use (0: it burns none, or `fuel` isn't a fuel).
+function M.burn_rate(proto, fuel)
+  local f = prototypes.item[fuel]
+  local value = f and f.fuel_value or 0
+  return value > 0 and proto.burner_prototype and max_use(proto) * 60 / value or 0
+end
+
+-- Fuel a minute a planned or built `line` takes from the engineer (none where its own fuel drills bring it).
+function M.burn(line, fuel)
+  if line.fuel_drill then return 0 end
+  return line.fuel_min or line.units * (M.burn_rate(prototypes.entity[line.drill], fuel) + M.burn_rate(prototypes.entity[line.furnace], fuel))
+end
+
 -- The fuel a line of `size` burns a second on `fuel`: drills and furnaces at full use, every burner inserter
 -- (furnace feeds, output arms, the fuel chest's) by the items it moves (ore in, products out, fuel onto the belt
 -- and into the furnaces), one item a swing. `belt`: what of it goes on the belt (all but the drills').
@@ -160,13 +173,16 @@ local function fuel_budget(force, fuel)
   return FUEL_SHARE * speed / (props.mining_time or 1) * per_mine * 60
 end
 
+-- (The same for any mined thing a minute: what the engineer can keep a goal in by hand, goals_supply.lua.)
+M.hand_budget = fuel_budget
+
 -- Fuel drills for a line burning `fuel_min` of `fuel` a minute: burner drills on a patch of the fuel's resource
 -- near home, as many as cover the line's fuel and their own with FUEL_MARGIN to spare. Nil when the fuel isn't
--- mined from a patch near home or no burner drill here mines it.
+-- mined from a patch near home, it can't go on a belt to burners (sources.feeds_drills) or no burner drill here mines it.
 local FUEL_MARGIN = 1.25
 local function fuel_drills(force, ctx, fuel, fuel_min)
   local res = fuel and plan.resource_for(fuel)
-  if not res or res.mineable_properties.required_fluid or not reach.present(ctx, res.name) then return nil end
+  if not res or res.mineable_properties.required_fluid or not reach.present(ctx, res.name) or not sources.feeds_drills(res.name, fuel) then return nil end
   local name = burner_drill(ctx, force, res.resource_category)
   if not name then return nil end
   local props, per_mine = res.mineable_properties, sources.yield(res.name, fuel)

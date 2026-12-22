@@ -6,6 +6,7 @@ local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
 local crafts_queue = require("scripts.job.crafts")
 local bus = require("scripts.production.bus")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -26,6 +27,41 @@ function P.init(M, shared)
     return inv and inv.get_item_count(item) or 0
   end
 
+  local FLOOR_TICKS = 10 * 60 * 60 -- (of the labs' use: the least stock of a pack worth keeping)
+
+  -- Whether the engineer holds enough of the science pack `item`: what the research under way and the next one need of it,
+  -- and at least what its labs use in ten minutes.
+  local function enough_packs(rec, item)
+    local e = rec.entity
+    local force = e.force
+    -- (A pack is what one of the engineer's labs takes: the item's own type doesn't say.)
+    local unit = force.current_research and force.current_research.research_unit_energy or 30 * 60
+    local floor = 0
+    for _, lab in pairs(by_type.of(rec, "lab")) do
+      if lab.valid and lab.surface == e.surface then
+        for _, input in ipairs(lab.prototype.lab_inputs) do
+          if input == item then floor = floor + lab.prototype.get_researching_speed() * FLOOR_TICKS / unit end
+        end
+      end
+    end
+    if floor == 0 then return false end
+    local stock = e.get_item_count(item)
+    for _, chest in ipairs(M.holding(rec, item)) do stock = stock + chest.get_item_count(item) end
+    local need, next_two = 0, {force.current_research, force.research_queue[2]}
+    for i = 1, 2 do
+      local t = next_two[i]
+      for _, x in ipairs(t and t.research_unit_ingredients or {}) do
+        if x.name == item then need = need + math.ceil(x.amount * t.research_unit_count * (i == 1 and 1 - force.research_progress or 1)) end
+      end
+    end
+    return stock >= math.max(need, math.ceil(floor))
+  end
+
+  -- Whether `goal` isn't worth hand feeding now: the autopilot's own, already running, its packs stocked. One asked for runs as asked.
+  function M.stocked(rec, goal)
+    return goal.origin == "AUTONOMOUS" and goal.status == "COMPLETE" and enough_packs(rec, goal.item)
+  end
+
   -- Keeps the goal's cells fed: what one cell makes is taken from it and put into the next, and plates,
   -- coal, stone and wood come from the base (gathered like everything else keep-busy needs). Burner
   -- furnaces are fueled by maintenance, like the base's.
@@ -34,6 +70,9 @@ function P.init(M, shared)
     local b = goal.block
     -- A line's drills feed its furnaces (by belt too), a fluid line's pump its machine: nothing to carry.
     if not b or b.direct or b.fluid or b.belt then return nil end
+    if M.stocked(rec, goal) then
+      return nil, "enough " .. goal.item .. " in stock for research"
+    end
     local machines, makes = {}, {}
     -- (Whether the goal's own product has come out of any of its machines yet: goal.item, or one of the
     -- mall's product recipes.)
@@ -100,7 +139,7 @@ function P.init(M, shared)
             if i.name == item then need_here = need_here + i.amount * FEED_CRAFTS end
           end
         end
-        ample_cache[item] = need_here > 0 and e.get_item_count(item) >= need_here
+        ample_cache[item] = need_here > 0 and crafts_queue.free(rec, item) >= need_here
       end
       return ample_cache[item]
     end
@@ -174,7 +213,7 @@ function P.init(M, shared)
     -- Take what other cells made first.
     local takes, available, gather, stopped = {}, {}, {}, {}
     for _, item in ipairs(order) do
-      available[item] = e.get_item_count(item)
+      available[item] = crafts_queue.free(rec, item) -- (what a build or a request set aside isn't the machines')
       -- (Only for one craft from stock: no owner's goal's output, and no more of a machine's than that.)
       local from_stock = not gatherable[item]
       if makes[item] then
@@ -235,7 +274,7 @@ function P.init(M, shared)
     -- what the engineer has left.)
     for _, t in ipairs(topup) do
       if brought[t.machine.unit_number] and not short_of[t.machine.unit_number .. ":" .. t.item] then
-        available[t.item] = available[t.item] or e.get_item_count(t.item)
+        available[t.item] = available[t.item] or crafts_queue.free(rec, t.item)
         local k = math.min(t.want, available[t.item])
         if k > 0 then
           inserts[#inserts + 1] = h.insert(t.machine, t.item, k)
@@ -253,7 +292,10 @@ function P.init(M, shared)
       if #gather > 0 then
         -- A trip's worth at a time: gathering waits until all of it is ready in the furnaces. Before the
         -- goal's machines have made anything, only a few crafts' worth, so the first output comes early.
-        for _, x in ipairs(gather) do x[2] = math.min(x[2], made_any and 50 or first[x[1]] or 50) end
+        for _, x in ipairs(gather) do
+          -- (On top of what is carried but set aside: get_items counts that as held.)
+          x[2] = math.min(x[2], made_any and 50 or first[x[1]] or 50) + e.get_item_count(x[1]) - crafts_queue.free(rec, x[1])
+        end
         local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines")
         if busy then return action, waiting end
       end
@@ -270,8 +312,8 @@ function P.init(M, shared)
   -- The engineer's chests holding `item` (science packs collect in goals' chests).
   function M.holding(rec, item)
     local out = {}
-    for _, entity in pairs(rec.built or {}) do
-      if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
+    for _, entity in pairs(by_type.of(rec, "container")) do
+      if entity.valid and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
     end
     table.sort(out, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end) -- not pairs order: it decides what is fed first
     return out

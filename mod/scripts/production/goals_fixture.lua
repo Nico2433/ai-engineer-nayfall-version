@@ -23,7 +23,7 @@ function P.init(M, shared)
   -- What a job's graph reads of the world, each kept at its first read (plain data, for storage): presence and counts on the map
   -- (sources.pinned), recipes enabled, technology states, its reach contexts' answers, fuels and power.
   function M.new_pins()
-    return {seen = {}, count = {}, sets = {}, recipe = {}, tech = {}, reach = {}, reach_fuel = {}, reach_hand = {}, fuel = {}, one = {}}
+    return {seen = {}, count = {}, recipe = {}, tech = {}, reach = {}, reach_fuel = {}, reach_hand = {}, fuel = {}, one = {}}
   end
 
   -- `pins` (a job's, with sources.pinned set to them while the graph is used): the graph answers from them, so one built again from the

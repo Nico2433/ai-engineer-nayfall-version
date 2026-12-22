@@ -93,17 +93,38 @@ function P.init(M, shared)
 
   local function toward(b, vx, vy) return inserter_toward(frame.vec(b.m, vx, vy)) end
 
-  local function recipe_uses(recipe, item)
-    for _, i in ipairs(recipe.ingredients) do if i.name == item then return true end end
-    return false
+  -- Prototype facts arrange asks hundreds of times over (reading a recipe's ingredients makes a new table each time).
+  local recipe_known, machine_known = {}, {}
+  -- {made = its main product's name, uses = {ingredient = true}}, or nil.
+  local function recipe_facts(name)
+    local f = recipe_known[name]
+    if f ~= nil then return f or nil end
+    local r = prototypes.recipe[name]
+    f = false
+    if r then
+      f = {made = r.main_product and r.main_product.name, uses = {}}
+      for _, i in ipairs(r.ingredients) do f.uses[i.name] = true end
+    end
+    recipe_known[name] = f
+    return f or nil
+  end
+  -- {w, h = half its size in tiles, assembles = takes only what its recipe uses}.
+  local function machine_facts(name)
+    local f = machine_known[name]
+    if not f then
+      local proto = prototypes.entity[name]
+      f = {w = (proto and proto.tile_width or 3) / 2, h = (proto and proto.tile_height or 3) / 2,
+        assembles = not proto or (proto.type == "assembling-machine" and not smelter.is(proto))}
+      machine_known[name] = f
+    end
+    return f
   end
 
   -- Whether point p is on cell i's machine (a 2x2 furnace covers only part of its cell).
   local function on_machine(b, i, p)
     local at = goals.machine_pos(b, i)
-    local proto = prototypes.entity[b.machines and b.machines[i] or "assembling-machine-1"]
-    local w, h = (proto and proto.tile_width or 3) / 2, (proto and proto.tile_height or 3) / 2
-    return math.abs(p.x - at.x) < w and math.abs(p.y - at.y) < h
+    local f = machine_facts(b.machines and b.machines[i] or "assembling-machine-1")
+    return math.abs(p.x - at.x) < f.w and math.abs(p.y - at.y) < f.h
   end
 
   -- Inserters in the gap between neighboring cells where one makes what the other uses (cable into
@@ -111,14 +132,14 @@ function P.init(M, shared)
   local function links(b)
     local out = {}
     for i = 1, #b.recipes - 1 do
-      local a, z = prototypes.recipe[b.recipes[i]], prototypes.recipe[b.recipes[i + 1]]
+      local a, z = recipe_facts(b.recipes[i]), recipe_facts(b.recipes[i + 1])
       local at = off(b, b.cells[i], 0, CELL_STEP / 2)
       local above, below = off(b, at, 0, -1), off(b, at, 0, 1)
-      local made_a, made_z = a and a.main_product, z and z.main_product
-      if made_a and z and recipe_uses(z, made_a.name) and on_machine(b, i, above) and on_machine(b, i + 1, below) then
-        out[#out + 1] = {position = at, direction = toward(b, 0, 1), to = i + 1, item = made_a.name}
-      elseif made_z and a and recipe_uses(a, made_z.name) and on_machine(b, i + 1, below) and on_machine(b, i, above) then
-        out[#out + 1] = {position = at, direction = toward(b, 0, -1), to = i, item = made_z.name}
+      local made_a, made_z = a and a.made, z and z.made
+      if made_a and z and z.uses[made_a] and on_machine(b, i, above) and on_machine(b, i + 1, below) then
+        out[#out + 1] = {position = at, direction = toward(b, 0, 1), to = i + 1, item = made_a}
+      elseif made_z and a and a.uses[made_z] and on_machine(b, i + 1, below) and on_machine(b, i, above) then
+        out[#out + 1] = {position = at, direction = toward(b, 0, -1), to = i, item = made_z}
       end
     end
     return out
@@ -155,11 +176,11 @@ function P.init(M, shared)
   local function makers(recipes)
     local out = {}
     for i, name in ipairs(recipes) do
-      local r = prototypes.recipe[name]
-      local p = r and r.main_product
+      local f = recipe_facts(name)
+      local p = f and f.made
       if p then
-        out[p.name] = out[p.name] or {}
-        table.insert(out[p.name], i)
+        out[p] = out[p] or {}
+        table.insert(out[p], i)
       end
     end
     return out
@@ -174,10 +195,10 @@ function P.init(M, shared)
     for item, producers in pairs(makers(b.recipes)) do
       local consumers = {}
       for j, name in ipairs(b.recipes) do
-        local r = prototypes.recipe[name]
-        local proto = b.machines and b.machines[j] and prototypes.entity[b.machines[j]]
-        if j > producers[1] and r and recipe_uses(r, item) and not linked[j .. ":" .. item]
-            and (not proto or (proto.type == "assembling-machine" and not smelter.is(proto))) then
+        local r = recipe_facts(name)
+        local machine = b.machines and b.machines[j]
+        if j > producers[1] and r and r.uses[item] and not linked[j .. ":" .. item]
+            and (not machine or machine_facts(machine).assembles) then
           consumers[#consumers + 1] = j
         end
       end
