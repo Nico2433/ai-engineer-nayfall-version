@@ -3,9 +3,12 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local smelter = require("scripts.core.smelter")
+local inventory = require("scripts.core.inventory")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
+local sources = require("scripts.knowledge.sources")
 local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -27,8 +30,68 @@ local FUEL_DEFAULT = 10
 
 local SMALL_BURNERS = {["agricultural-tower"] = true, ["mining-drill"] = true, inserter = true}
 
+-- The inventory `insert all` fills, by the target's type (inventory numbers repeat between types).
+local STORES = {container = "chest", ["logistic-container"] = "chest", ["linked-container"] = "chest", ["infinity-container"] = "chest",
+  ["temporary-container"] = "chest", ["cargo-wagon"] = "cargo_wagon", car = "car_trunk", ["spider-vehicle"] = "spider_trunk",
+  ["cargo-landing-pad"] = "cargo_landing_pad_main", ["space-platform-hub"] = "hub_main"}
+
+local function store_of(target)
+  local id = STORES[target.type]
+  return id and target.get_inventory(defines.inventory[id])
+end
+
+-- "3 kinds, 250 items: iron-plate x100, coal x100, wood x50", the biggest first and a few of them.
+local function tally(counts)
+  local names, total = {}, 0
+  for name, n in pairs(counts) do names[#names + 1], total = name, total + n end
+  if #names == 0 then return nil end
+  table.sort(names, function(a, b)
+    if counts[a] ~= counts[b] then return counts[a] > counts[b] end
+    return a < b
+  end)
+  local top = {}
+  for i = 1, math.min(#names, 4) do top[i] = names[i] .. " x" .. counts[names[i]] end
+  return #names .. " kinds, " .. total .. " items: " .. table.concat(top, ", ") .. (#names > 4 and ", ..." or "")
+end
+
+-- Everything in the main inventory goes in (worn armor, guns and ammo stay on); nothing is fetched or made.
+local function store_tick(rec, job)
+  local e = rec.entity
+  if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
+  local main, store = e.get_main_inventory(), store_of(job.target)
+  local put, left = {}, {}
+  local contents, names, at = main.get_contents(), {}, {}
+  for _, stack in ipairs(contents) do
+    if not at[stack.name] then at[stack.name], names[#names + 1] = {}, stack.name end
+    table.insert(at[stack.name], stack)
+  end
+  contents = {}
+  -- (What matters most first, as a rocket's hold is filled: a chest too small leaves the raw things out.)
+  for _, name in ipairs(sources.keep_order(names)) do
+    table.sort(at[name], function(a, b) return a.quality < b.quality end)
+    for _, stack in ipairs(at[name]) do contents[#contents + 1] = stack end
+  end
+  for _, stack in ipairs(contents) do
+    local n = inventory.move_items(main, store, stack.name, stack.quality)
+    if n > 0 then put[stack.name] = (put[stack.name] or 0) + n end
+    if n < stack.count then left[stack.name] = (left[stack.name] or 0) + stack.count - n end
+  end
+  if not next(put) then
+    util.fail(next(left) and ("Nothing went in: the " .. job.target.name .. " is full or takes none of it") or "Nothing in your inventory to put in")
+  end
+  return {into = job.target.name, inserted = tally(put), did_not_fit = tally(left)}
+end
+
 local kind_insert = {
   start = function(rec, args)
+    if args.all then
+      local target = container_at(rec, args)
+      if not store_of(target) then
+        util.fail("all=true fills a chest or a vehicle's trunk, not the " .. target.name .. ": name the item")
+      end
+      if goals.fuel_chest(target) then util.fail("That " .. target.name .. " is part of a farm goal's seed loop: put your things elsewhere") end
+      return {all = true, target = target, describe = "putting everything into " .. target.name}
+    end
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     local target = container_at(rec, args)
     -- (A goal's own chest by unit number: one put there since by someone else isn't written to.)
@@ -75,6 +138,7 @@ local kind_insert = {
   end,
   tick = function(rec, job)
     if not job.target.valid then util.fail("The building is gone") end
+    if job.all then return store_tick(rec, job) end
     if job.direct and M.order_pickup(rec, job) then return nil end
     if job.stock then
       if not M.stock_done(rec, job) then return nil end
@@ -91,7 +155,8 @@ local kind_insert = {
 
 -- Why a building takes no `item`, as a sentence to append: a chest that is full, an ammo slot that takes other ammo categories only.
 function M.refusal_why(target, item)
-  local inv = target.get_inventory(defines.inventory.chest)
+  -- (Only a chest has slots to be full: index 1 of a silo or a vehicle is its fuel.)
+  local inv = containers.is_chest(target.type) and target.get_inventory(defines.inventory.chest)
   if inv then
     local used = 0
     for i = 1, #inv do if inv[i].valid_for_read then used = used + 1 end end

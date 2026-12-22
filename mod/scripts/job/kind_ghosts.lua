@@ -257,6 +257,9 @@ local kind_ghosts = {
       local g = job.todo[job.index]
       local key = g and (g.item .. "/" .. g.quality)
       local ok, done = pcall(kinds[job.making.kind].tick, rec, job.making)
+      -- (A hand-craft that advances isn't a hung job: it takes as long as it takes.)
+      local current = job.making.current
+      if current and current.kind == "craft" and crafts.moving(rec) then job.making_since, job.since = game.tick, game.tick end
       if not ok then
         if key then job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(done) == "table" and done.message or tostring(done)) end
       elseif not done and game.tick - job.making_since > GHOST_MAKING then
@@ -317,6 +320,7 @@ local kind_ghosts = {
     end
     local key = g.item .. "/" .. g.quality
     job.since = job.since or game.tick
+    if crafts.moving(rec) and crafts.pending(rec, g.item) then job.since = game.tick end
     if game.tick - job.since > GHOST_TICKS then
       job.cant[key] = "took over " .. math.floor(GHOST_TICKS / 3600) .. " minutes (getting " .. g.item .. " or getting there)"
       return nil

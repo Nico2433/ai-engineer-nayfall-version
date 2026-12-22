@@ -301,6 +301,17 @@ function M.current(id)
   return out
 end
 
+-- Whether a point of the current request lies on `entity`.
+function M.names(rec, entity)
+  local box = entity.selection_box
+  for _, p in ipairs(M.current(rec.id)) do
+    if p.surface == entity.surface.name and p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
+      return true
+    end
+  end
+  return false
+end
+
 -- The point the request means when `at` is only where its chests are: `at` lies by a point of the current request with chests of the force's
 -- (the things are to be taken there), and one other point of it, away from that one, has neither chests nor an enemy base.
 -- nil when nothing tells them apart.

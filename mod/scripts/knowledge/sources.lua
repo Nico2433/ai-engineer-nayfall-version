@@ -439,4 +439,29 @@ function M.by_yield(item, names)
   return first, rest
 end
 
+-- How much an item is worth keeping when not all of it fits (a rocket's hold, a chest too small for the pack): gear and ammo,
+-- then what gets built, then made things, made fuel, and last what nature gives (ore, wood, coal: there is more of it).
+local GEAR = {ammo = true, gun = true, armor = true, capsule = true, module = true, ["repair-tool"] = true}
+local NATURE = {tree = true, plant = true, fish = true}
+local function rank(name)
+  local item = prototypes.item[name]
+  if GEAR[item.type] or item.place_as_equipment_result then return 1 end
+  if item.place_result or item.place_as_tile_result then return 2 end
+  for _, source in ipairs(M.of(name)) do
+    if source.resource or NATURE[prototypes.entity[source.name].type] then return 5 end
+  end
+  return item.fuel_value > 0 and 4 or 3
+end
+
+-- Sorts `names` (item names) into that order, by name within a rank, and returns it.
+function M.keep_order(names)
+  local ranks = {}
+  for _, name in ipairs(names) do ranks[name] = rank(name) end
+  table.sort(names, function(a, b)
+    if ranks[a] ~= ranks[b] then return ranks[a] < ranks[b] end
+    return a < b
+  end)
+  return names
+end
+
 return M

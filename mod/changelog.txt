@@ -38,7 +38,11 @@ Date: 19. 12. 2026
     - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
     - A goal of yours stopped by repeated failures is tried again after a few minutes.
     - It never launches a rocket that doesn't fly to ships (Lignumis's wooden rocket), and leaves chests that automation may not touch alone (that rocket's hold).
-    - Lignumis: ask it to travel to Nauvis and it takes a wooden rocket of its own, one way, with what it carries (what doesn't fit the hold stays in your chests).
+    - Lignumis: ask it to travel to Nauvis and it rides a wooden rocket of its own, one way: it gets in, takes off and the silo burns behind it. It brings what it carries (what doesn't fit the hold stays in your chests).
+    - Lignumis: ping a wooden rocket and it loads it or rides it, with whatever is already inside. Gear and ammo go in before ore and coal, and it says what stays behind.
+    - Long hand-crafts are no longer stopped after 3 minutes, and it says how many are done and about how long is left.
+    - Collecting from several furnaces: it no longer waits for good at one that an inserter keeps fed, and it skips the empty ones.
+    - "Store all your things" puts everything it carries into the chest, vehicle or rocket you point at, without fetching more. Raw materials go in last.
     - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
     - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.

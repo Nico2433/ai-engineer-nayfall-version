@@ -28,6 +28,34 @@ local function step_failure(job, result)
     (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done.") or ""))
 end
 
+-- Whether the list takes `step`'s item from another place as well: a round over several machines.
+local function in_round(steps, item, step)
+  for _, s in ipairs(steps) do
+    if s.action == "take" and s.item == item and (not step or s.x ~= step.x or s.y ~= step.y) then return true end
+  end
+  return false
+end
+
+-- A round whose takes all found nothing (or a list that found nothing at all) is no success.
+local function fail_empty(job)
+  for _, empty in ipairs(job.empty) do
+    if not (job.took and job.took[empty.item]) then
+      local first
+      for _, s in ipairs(job.steps) do
+        if s.action == "take" and s.item == empty.item then first = s break end
+      end
+      if not job.took or (first and in_round(job.steps, empty.item, first)) then
+        local where = {}
+        for _, other in ipairs(job.empty) do
+          if other.item == empty.item then where[#where + 1] = other.where end
+        end
+        util.fail("Nothing to take (" .. empty.item .. "): none of the takes of it found any ready, at " ..
+          table.concat(where, ", ", 1, math.min(#where, 4)) .. (#where > 4 and ", ..." or "") .. ". The other steps are done.")
+      end
+    end
+  end
+end
+
 -- An `optional` step (a take of what a machine held when the trip was planned: an inserter or another trip may
 -- have emptied it) is passed over when it fails; the steps after it do what they can, and the next decision looks again.
 local function pass_over(rec, job)
@@ -85,7 +113,15 @@ local kind_steps = {
       end
       if not step then
         if job.tolerant and M.defense_result then return M.defense_result(rec, job) end
-        return {steps_done = #job.steps, results = job.results}
+        local empty, note = job.empty, nil
+        if empty then
+          fail_empty(job)
+          local where = {}
+          for i, x in ipairs(empty) do where[i] = x.where end
+          note = #empty .. " of the takes found nothing ready and were passed over: " .. table.concat(where, ", ", 1, math.min(#where, 4)) ..
+            (#where > 4 and ", ..." or "")
+        end
+        return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = note}
       end
       -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool; "ride" and "equip" from arm's.
       local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip" or step.action == "ride") and step.action)
@@ -98,7 +134,8 @@ local kind_steps = {
       if not ok and step.optional then pass_over(rec, job); return nil end
       if not ok and job.tolerant then skip_step(job, step, sub); return nil end
       if not ok then step_failure(job, sub) end
-      sub.kind = kind
+      sub.kind, sub.listed = kind, true
+      if kind == "take" and step.item then sub.round = in_round(job.steps, step.item, step) or nil end
       job.current = sub
       -- A long make (give's or insert's) says how it's going in the chat window, so it doesn't look stuck.
       local player = job.label and locate.owner_player(rec)
@@ -121,7 +158,14 @@ local kind_steps = {
     if result then
       if job.tolerant then
         job.done_steps[#job.done_steps + 1] = {step = job.index, result = result}
+      elseif result.nothing then
+        job.empty = job.empty or {}
+        job.empty[#job.empty + 1] = {item = job.current.item, where = result.nothing}
       else
+        if job.current.kind == "take" and job.current.item and result.taken and result.taken[1] then
+          job.took = job.took or {}
+          job.took[job.current.item] = true
+        end
         job.results[#job.results + 1] = result
       end
       job.current = nil

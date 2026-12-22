@@ -450,12 +450,48 @@ function M.order(rec, args)
   return id, started
 end
 
+-- When the game's queue last advanced (`rec.craft_mark`): one that stands (no room, no speed) does not.
+local function watch(rec)
+  local e = rec.entity
+  local size = e.crafting_queue_size
+  if size == 0 then rec.craft_mark = nil return end
+  local progress, m = e.crafting_queue_progress, rec.craft_mark
+  if not m or m.size ~= size or m.progress ~= progress then rec.craft_mark = {size = size, progress = progress, tick = game.tick} end
+end
+
+-- Whether the queue advanced in the last ten seconds.
+function M.moving(rec)
+  local m = rec.craft_mark
+  return m ~= nil and game.tick - m.tick < 600
+end
+
+-- Of order `id` for `recipe`: how many crafts are left and, when it is the one running, the seconds they take (nil, nil when
+-- it is gone).
+function M.left(rec, id, recipe)
+  local c = rec.crafts
+  if not c then return nil end
+  if c.now and c.now.id == id and rec.entity.crafting_queue_size > 0 then
+    local e = rec.entity
+    local n, seconds = 0, 0
+    for i, q in ipairs(e.crafting_queue) do
+      local energy = prototypes.recipe[q.recipe].energy
+      seconds = seconds + energy * (q.count - (i == 1 and e.crafting_queue_progress or 0))
+      if q.recipe == recipe and not q.prerequisite then n = n + q.count end
+    end
+    return n, seconds / math.max(handcraft.speed(e), 0.001)
+  end
+  for _, o in ipairs(c.list or {}) do
+    if o.id == id then return o.count end
+  end
+end
+
 -- Once a tick (jobs.tick): credits finished crafts, starts the next order, says when the told ones are done.
 function M.tick(rec)
   local e = rec.entity
   if not (rec.queued or rec.crafting or rec.crafts or e.crafting_queue_size > 0) then return end
   if rec.queued or e.crafting_queue_size > 0 then credit(rec) end
   advance(rec)
+  watch(rec)
   let_go(rec)
   sync(rec)
   local c = rec.crafts

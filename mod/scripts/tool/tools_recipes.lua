@@ -268,6 +268,8 @@ tools.craft = function(rec, args)
     elseif steps then
       local started = jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
       started.recipe, started.asked = args.recipe, wanted
+      local seconds = handcraft.seconds(e, recipe, wanted)
+      started.craft_time = seconds > 60 and handcraft.about(seconds) or nil
       started.note = "It lacked materials: fetching them, then crafting, as one job. Wait for its job_done; start nothing else."
       return started
     end
@@ -299,7 +301,8 @@ tools.craft = function(rec, args)
     util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
   end
   -- (Not quiet: the AI's crafting always reports back.)
+  local seconds = handcraft.seconds(e, recipe, math.min(wanted, can)) -- (before the order takes the ingredients)
   local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request"})
-  return {crafting = started, recipe = args.recipe, asked = wanted,
+  return {crafting = started, recipe = args.recipe, asked = wanted, craft_time = seconds > 60 and handcraft.about(seconds) or nil,
     note = started < wanted and "Only had ingredients for " .. started or nil}
 end
