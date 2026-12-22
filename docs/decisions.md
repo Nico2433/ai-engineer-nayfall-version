@@ -56,6 +56,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **Apply saved model changes between turns** (2026-12-20). `Profiles::merge_saved` reads changes from disk before preparing, committing or reloading a profile. This keeps a running session from writing over newer settings.
 - **Its own HTTP client, no provider SDK** (owner, 2026-12-03): the SDKs tried follow redirects, which could send a key to another server.
 - **Keep keys out of `config.json`, the map and mod settings** (owner, 2026-11-30). Every player receives the map settings. Use the system credential store by default; [fallbacks](../README.md#is-the-app-safe).
+- **The engineer only waits on a machine for what passes by itself** (2026-12-22): a craft under way or power that comes back. No fuel, frozen or no power connection is said; after five minutes without progress its own machine gives the input back, or the reason is said. One rule, `core/smelter.lua`.
 
 ## Project
 

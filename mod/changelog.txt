@@ -28,6 +28,8 @@ Date: 19. 12. 2026
     - Ask it to craft something and it can fetch missing materials and set them aside for the job.
     - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
     - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
+    - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
+    - A goal of yours stopped by repeated failures is tried again after a few minutes.
     - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
     - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.

@@ -1,6 +1,7 @@
 -- Getting what a step needs: craft, queue the crafting, and get_items (held, made by hand, mined, taken from chests).
 
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local crafts_queue = require("scripts.job.crafts")
@@ -97,7 +98,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   end
   -- A hand-fed furnace of an earlier batch, done and emptied, gets the next one (no drill feeds it).
   for _, f in ipairs(w.orphans) do
-    if f.valid and f.get_output_inventory().is_empty() and f.get_inventory(defines.inventory.crafter_input).is_empty() and not f.is_crafting() then
+    if f.valid and f.get_output_inventory().is_empty() and not smelter.holding(f) then
       local x, y = f.position.x, f.position.y
       return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = {
         {action = "insert", item = fuel_item, count = 5, x = x, y = y},
