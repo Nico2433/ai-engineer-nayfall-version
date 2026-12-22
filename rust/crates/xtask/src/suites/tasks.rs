@@ -206,6 +206,7 @@ async fn body(server: &Server) -> R<()> {
     );
     check!("tasks/ids-grow", int(&b) > int(&a), "task ids grow");
     fed_furnace(server, &mut feed).await?;
+    long_craft(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -274,5 +275,80 @@ async fn fed_furnace(server: &Server, feed: &mut Feed) -> R<()> {
         json!(30),
         "{out}"
     );
+    Ok(())
+}
+
+/// 30 gun turrets are 4 minutes of crafting, past the 3 a step has without progress: fetched from a chest first, they are all
+/// made. A queue that stands still (no crafting speed) still ends at the limit.
+const LONG_CRAFT: &str = "local s, f = game.surfaces[1], game.forces.player f.recipes['gun-turret'].enabled = true \
+    local c = s.create_entity{name = 'steel-chest', position = {6.5, 0.5}, force = f} \
+    c.insert{name = 'iron-plate', count = 1200} c.insert{name = 'copper-plate', count = 600} storage.test_chest = c \
+    game.speed = 20 rcon.print(1)";
+
+const GIVE_CHEST: &str = "local _, rec = next(storage.engineers) rec.entity.clear_items_inside() \
+    rec.entity.force.recipes['gun-turret'].enabled = true mod('memory').designate(rec, game.surfaces[1].find_entities_filtered{name = 'steel-chest'}[1], 'storage') \
+    rcon.print(1)";
+
+async fn long_craft(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    server.lua(LONG_CRAFT).await?;
+    let given = server.mod_lua(GIVE_CHEST).await?;
+    check_eq!(
+        "tasks/long-craft-setup",
+        given.trim(),
+        "1",
+        "the chest is given"
+    );
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool("craft", json!({"recipe": "gun-turret", "count": 30}))
+        .await?;
+    check!("tasks/long-craft-starts", r.ok, "{}", r.error);
+    check_match!(
+        "tasks/long-craft-estimate",
+        r.result["craft_time"].as_str().unwrap_or(""),
+        "about \\d+ min",
+        "{}",
+        r.result
+    );
+    feed.until(server, "the turrets", 120.0, |f| f.count("job_done") > done)
+        .await?;
+    let have = server
+        .mod_lua("local _, rec = next(storage.engineers) rcon.print(rec.entity.get_item_count('gun-turret'))")
+        .await?;
+    check_eq!("tasks/long-craft-made", have.trim(), "30", "all of them");
+    check_eq!(
+        "tasks/long-craft-no-fail",
+        feed.count("job_failed"),
+        0,
+        "no step timed out"
+    );
+
+    server
+        .lua("local c = game.surfaces[1].find_entities_filtered{name = 'steel-chest'}[1] \
+              c.insert{name = 'iron-plate', count = 900} c.insert{name = 'copper-plate', count = 300} \
+              game.forces.player.manual_crafting_speed_modifier = -1 rcon.print(1)")
+        .await?;
+    let r = feed
+        .game
+        .tool("craft", json!({"recipe": "gun-turret", "count": 20}))
+        .await?;
+    check!("tasks/stalled-craft-starts", r.ok, "{}", r.error);
+    feed.until(server, "the stalled craft to fail", 120.0, |f| {
+        f.count("job_failed") > 0
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    check_match!("tasks/stalled-craft", why, "took over 3 minutes", "{why}");
+    server
+        .lua("game.forces.player.manual_crafting_speed_modifier = 0 rcon.print(1)")
+        .await?;
+    feed.game.tool("stop", json!({"crafting": true})).await?;
     Ok(())
 }

@@ -48,6 +48,17 @@ function M.recipe_for(e, item)
   end
 end
 
+-- Crafting time a second: the character's and the force's bonuses.
+function M.speed(e)
+  return (1 + e.character_crafting_speed_modifier) * (1 + e.force.manual_crafting_speed_modifier)
+end
+
+-- "about 8 min", for `seconds` of crafting.
+function M.about(seconds)
+  if seconds < 90 then return "about " .. math.ceil(seconds) .. " s" end
+  return "about " .. math.ceil(seconds / 60) .. " min"
+end
+
 -- (For planning what to gather: get_craftable_count says how many can be made, not what is missing.)
 -- What `list` ({{item, n}, ...}) takes, walked down the own-named hand recipes: held first (surplus of a craft counts too), then
 -- `opts.stock`, then crafted, else raw. Returns {raw = {[item] = n}, crafts = {{recipe, times, depth}, ...} (ingredients before
@@ -94,6 +105,17 @@ function M.expand(e, list, opts)
   end
   for _, item in ipairs(list) do need(item[1], item[2], opts.at or 0) end
   return out
+end
+
+-- Seconds `count` crafts of `recipe` take by hand, with the intermediates it doesn't hold.
+function M.seconds(e, recipe, count)
+  local list = {}
+  for _, i in ipairs(recipe.ingredients) do
+    if i.type == "item" then list[#list + 1] = {i.name, i.amount * count} end
+  end
+  local total = recipe.energy * count
+  for _, c in ipairs(M.expand(e, list).crafts) do total = total + prototypes.recipe[c[1]].energy * c[2] end
+  return total / math.max(M.speed(e), 0.001)
 end
 
 return M
