@@ -156,6 +156,7 @@ M.ORDER_KINDS = P_decide.ORDER_KINDS
 M.SURVEY_UNITS = P_decide.SURVEY_UNITS
 M.cut_for_fuel = P_decide.cut_for_fuel
 M.fuel_order = P_decide.fuel_order
+M.resumed = P_decide.resumed
 local P_routes = require("scripts.auto.autopilot_routes")
 P_routes.init(M)
 M.GENERAL_RATE = P_routes.GENERAL_RATE
@@ -295,7 +296,10 @@ function M.finished(rec, job, ok, result)
   if info.held_order then
     local held = rec.held_order
     rec.held_order = nil
-    if held and not rec.job then jobs.resume(rec, held) end
+    if held and not rec.job then
+      M.resumed(s, held, job, ok)
+      jobs.resume(rec, held)
+    end
     return
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.

@@ -1,7 +1,8 @@
 //! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass: a goal counts its own
 //! machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests, cancelled goals are pruned, an
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
-//! `ONLY=<name>` runs one (goals, sources, pollution, prune, idle, column, replan).
+//! an order waiting on refueling trips gets done.
+//! `ONLY=<name>` runs one (goals, sources, pollution, prune, idle, column, replan, refuel).
 use super::util::{flat, modl};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -212,5 +213,57 @@ async fn body(server: &Server) -> R<()> {
         storage.engineers[7], storage.goals, storage.test_replans = nil, {}, nil"#,
     )
     .await?;
+    refuel(server, &game).await?;
+    Ok(())
+}
+
+/// An order whose walk is longer than a refueling trip's wait, with furnaces that run low again every time it goes on: it
+/// arrives, set aside a few times at most (it was set aside every 300 ticks for ever).
+async fn refuel(server: &Server, game: &crate::game::Game) -> R<()> {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    if !only.is_empty() && only != "refuel" {
+        return Ok(());
+    }
+    modl(
+        server,
+        &format!(
+            "{HEAD}storage.keep_busy, rec.built = {{}}, {{}} storage.t_low = {{}} \
+             for i = 1, 2 do local m = put('stone-furnace', -55, i * 3 + 6) rec.built[m.unit_number] = m storage.t_low[i] = m end \
+             put('wooden-chest', 55, 0) e.teleport({{-55, 0}}) e.clear_items_inside() e.insert{{name = 'coal', count = 200}} \
+             e.insert{{name = 'iron-plate', count = 5}} storage.t_asides = 0 rcon.print(1)"
+        ),
+    )
+    .await?;
+    let sent = game
+        .tool(
+            "insert",
+            serde_json::json!({"x": 55, "y": 0, "item": "iron-plate", "count": 5}),
+        )
+        .await?;
+    check!("audit", sent.ok, "refuel: {}", sent.result);
+    // (The furnaces run low again whenever the order itself is the job.)
+    let asides = server
+        .until_every("the far order done", 150.0, std::time::Duration::from_millis(500), async || {
+            let out = modl(
+                server,
+                &format!(
+                    "{HEAD}local j = rec.held_order or rec.job \
+                     if j and not j.auto then storage.t_asides = math.max(storage.t_asides, j.set_aside or 0) end \
+                     if rec.job and not rec.job.auto and not rec.held_order then for _, m in ipairs(storage.t_low) do \
+                     local fi = m.get_fuel_inventory() fi.clear() fi.insert{{name = 'coal', count = 1}} end end \
+                     rcon.print(s.find_entities_filtered{{name = 'wooden-chest', position = {{55.5, 0.5}}}}[1].get_item_count('iron-plate') == 5 and storage.t_asides or -1)"
+                ),
+            )
+            .await?;
+            let n = out.trim().parse::<i64>().unwrap_or(-1);
+            Ok((n >= 0).then_some(n))
+        })
+        .await?;
+    check!(
+        "audit",
+        asides >= 1 && asides <= 4,
+        "refuel: set aside {asides} times"
+    );
+    println!("ok refuel (set aside {asides} times)");
     Ok(())
 }

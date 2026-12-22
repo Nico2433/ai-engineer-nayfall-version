@@ -58,6 +58,7 @@ Date: 19. 12. 2026
     - Goals: a second goal for the same thing builds its own machines instead of counting the first one's.
     - No more holding back for pollution on maps with enemy bases off.
     - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
+    - An order is no longer put off again and again by refueling.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026
