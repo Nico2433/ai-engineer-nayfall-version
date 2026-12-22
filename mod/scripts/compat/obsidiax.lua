@@ -74,8 +74,10 @@ end
 
 local FROZEN = {["frozen-obsidiax-tile"] = true, ["frozen-obsidiax-foundation"] = true}
 
+function M.heats_on(surface) return heating and is_obsidiax(surface) end
+
 function M.heats(surface, name, position)
-  return heating and is_obsidiax(surface) and near_lava(surface, position)
+  return M.heats_on(surface) and near_lava(surface, position)
 end
 
 function M.site_bonus(surface, tower, cells)
