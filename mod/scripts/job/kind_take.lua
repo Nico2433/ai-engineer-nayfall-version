@@ -55,7 +55,7 @@ local kind_take = {
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
-      on_purpose = args.tag == nil or nil, external = args.external}
+      on_purpose = args.tag == nil or nil, external = args.external, optional = args.optional}
   end,
   tick = function(rec, job)
     local e = rec.entity
@@ -68,7 +68,8 @@ local kind_take = {
       return {taken = {{name = job.item, count = got}}, from = "belts"}
     end
     -- Asked for more than is ready: wait while the machine is still making them.
-    if job.item and job.count then
+    -- (Not an optional step, kind_steps: what's there now, or nothing.)
+    if job.item and job.count and not job.optional then
       if keep_waiting(job, job.target, job.item, job.count) then
         job.describe = "waiting for " .. job.item .. " from the " .. job.target.name
         return nil
