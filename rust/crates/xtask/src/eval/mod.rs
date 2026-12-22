@@ -4,7 +4,7 @@
 //!
 //! Selectors: TIER (quick, the default; milestone; milestone2; memory; all), PLANET=a,b, SCENARIO=id,id, MINUTES (15), TURNS (30, only reported),
 //! QUIET (90), SPEED (4, milestone tiers only), REPEAT (1: each scenario that many times, with its successes counted at the end),
-//! AIE_APP_BIN.
+//! AIE_APP_BIN, MODEL and CONTEXT (instead of the settings' own, when the server offers others).
 //!
 //! The milestone tier is the first rung of the milestone ladder (docs/roadmap.md): the planet's first lab input automated, from
 //! one open-ended message. Its game runs at SPEED: every wait the engineer has (walking, crafting, growth, remind_me, goal
@@ -54,6 +54,9 @@ pub struct Local {
     chat_completions: bool,
     api_key: Option<String>,
 }
+fn env_text(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
 /// Call outside the async runtime: the credential store's client is a blocking one.
 pub fn load_local() -> R<Local> {
     let options = ConfigOptions {
@@ -71,8 +74,8 @@ pub fn load_local() -> R<Local> {
         .and_then(|c| c.local)
         .map(|l| Local {
             url: l.url.unwrap_or_default(),
-            model: l.model.unwrap_or_default(),
-            context: l.context.unwrap_or_default(),
+            model: env_text("MODEL").or(l.model).unwrap_or_default(),
+            context: env_text("CONTEXT").and_then(|c| c.parse().ok()).or(l.context).unwrap_or_default(),
             think: l.think.unwrap_or_default(),
             chat_completions: l.local_api == LocalApi::ChatCompletions,
             api_key: l.api_key.filter(|k| !k.is_empty()).map(|k| k.expose().to_string()),

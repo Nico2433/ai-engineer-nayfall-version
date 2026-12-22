@@ -100,7 +100,7 @@ pub fn list() {
         println!("{:<16} {}", s.name, s.needs);
     }
     println!(
-        "{:<16} the Rust app and a running local model; PLANET, SCENARIO, MINUTES, TURNS, QUIET, AIE_APP_BIN",
+        "{:<16} the Rust app and a running local model; PLANET, SCENARIO, MINUTES, TURNS, QUIET, AIE_APP_BIN, MODEL, CONTEXT",
         "eval planets"
     );
     println!(
