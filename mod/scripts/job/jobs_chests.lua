@@ -30,6 +30,9 @@ local function container_at(rec, args, neutral)
     return neutral and entity.force.name == "neutral" and (containers.is_chest(entity.type))
   end)
   if not target then util.fail("No building with an inventory at " .. serpent.line({args.x, args.y})) end
+  if containers.hands_off(target) and not memory.role_of(rec, target) then
+    util.fail("That " .. target.name .. " is its owner's to load by hand (automation may not touch it): I leave it alone")
+  end
   return target
 end
 
@@ -191,7 +194,7 @@ function M.chest_group(seed)
       left_top = {x = box.left_top.x - 0.6, y = box.left_top.y - 0.6}, right_bottom = {x = box.right_bottom.x + 0.6, y = box.right_bottom.y + 0.6}}}
     table.sort(found, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end)
     for _, c in ipairs(found) do
-      if c.unit_number and not seen[c.unit_number] and #out < M.GROUP_MAX and util.distance(c.position, origin) <= M.GROUP_REACH then
+      if c.unit_number and not seen[c.unit_number] and not containers.hands_off(c) and #out < M.GROUP_MAX and util.distance(c.position, origin) <= M.GROUP_REACH then
         seen[c.unit_number] = true
         out[#out + 1] = c
       end

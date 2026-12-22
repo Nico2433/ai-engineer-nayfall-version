@@ -62,7 +62,9 @@ end
 -- The chests inside a saved place (its radius; places saved before it had one use the default), nearest first.
 function P.place_chests(rec, p)
   local s = game.surfaces[p.surface]
-  return s and s.find_entities_filtered{position = {x = p.x, y = p.y}, radius = p.radius or marks.CHEST_RADIUS, force = rec.entity.force, type = CHEST_TYPES} or {}
+  local out = s and s.find_entities_filtered{position = {x = p.x, y = p.y}, radius = p.radius or marks.CHEST_RADIUS, force = rec.entity.force, type = CHEST_TYPES} or {}
+  for i = #out, 1, -1 do if containers.hands_off(out[i]) then table.remove(out, i) end end
+  return out
 end
 
 function P.init(facade, helpers)
