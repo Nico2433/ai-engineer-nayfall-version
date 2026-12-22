@@ -168,7 +168,7 @@ function M.fetch_plan(rec, more)
   -- The vehicle the loadout includes (vehicle.lua's search: the nearest free one of the force with an equipment grid): its grid is planned by
   -- the same planner as the armor's, round what is fitted (never taken out), from what is left of the pack and the chests after the armor's
   -- plan; its guns get the ammo they fire. `out.vehicle` says where it stands, so arm walks there.
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec)
   local vehicle_info
   if vehicle then
     local g = vehicle.grid

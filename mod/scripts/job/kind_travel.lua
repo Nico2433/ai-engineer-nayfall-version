@@ -299,6 +299,7 @@ local kind_travel = {
         -- (A trip that left it beside the hub: back in before anything else.)
         if game.tick < (job.retry_at or 0) then return nil end
         local ok, why = ship.enter_hub(rec, carrier)
+        if not ok and not rec.travel then util.fail(why) end -- (the exit left it off the platform: the trip is over)
         job.retry_at = game.tick + ship.RETRY
         job.outside = (job.outside or 0) + 1
         if not ok and job.outside > 20 then util.fail(why) end
@@ -365,6 +366,7 @@ local kind_travel = {
       end
       local ok, why = ship.leave_hub(rec, carrier, landing or {type = defines.cargo_destination.surface, surface = surface, position = spawn})
       if not ok then
+        if not rec.travel then util.fail(why) end
         job.hatch = job.hatch or game.tick
         if game.tick - job.hatch > HATCH_WAIT then util.fail(why) end
         job.retry_at = game.tick + ship.RETRY

@@ -8,6 +8,7 @@ local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local vehicle = require("scripts.combat.vehicle")
+local route = require("scripts.combat.vehicle_route")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -22,6 +23,7 @@ local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
 local outmatched = clear_estimate.outmatched
 local retarget = clear_estimate.retarget
+local board_load = clear_estimate.board_load
 local roamers = clear_estimate.roamers
 local standoff = clear_edge.standoff
 local BASE_RADIUS = clear_scan.BASE_RADIUS
@@ -60,6 +62,7 @@ function stages.drive(rec, job)
   if not v.valid then return finish(job, "the vehicle is gone", rec) end
   job.home = job.home or util.pos(v.position)
   job.full = job.full or v.health
+  if e.vehicle == v then board_load(rec, job) end
   local _, target, td = aim(e, job, v.position, job.plan.range)
   if not target then
     if e.vehicle == v then v.set_driver(nil) end
@@ -196,7 +199,7 @@ function stages.leave(rec, job)
     end
   end
   cease(e)
-  if v.type == "spider-vehicle" then v.autopilot_destination = nil
+  if v.type == "spider-vehicle" then route.stop(v)
   elseif math.abs(v.speed) > 0.01 then
     v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
     return

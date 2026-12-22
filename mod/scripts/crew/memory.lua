@@ -165,10 +165,11 @@ function M.prune(rec)
     end
   end
   for _, c in ipairs(gone) do
-    if not c.role then
+    -- (Replaced only when it was destroyed: one its owner mined, or a script removed, isn't.)
+    if not c.role and c.died then
       for _, e in ipairs(m.entries) do
         if e.kind == "order" and e.vehicle == c.id and e.replace then
-          e.pending = {name = c.entity_name, type = c.entity_type, label = c.label, since = game.tick}
+          e.pending = {name = c.entity_name, type = c.entity_type, label = c.label, since = game.tick, surface = c.died}
           dirty = true
         end
       end
@@ -177,6 +178,16 @@ function M.prune(rec)
       " is gone (mined or destroyed); it's forgotten.")
   end
   if dirty or #gone > 0 then changed(rec) end
+end
+
+-- A vehicle died (on_entity_died, before it is gone): the engineers that remember it note where.
+function M.vehicle_died(entity)
+  for _, id in ipairs(util.engineer_order()) do
+    local m = storage.engineers[id].memory
+    for _, v in ipairs(m and m.vehicles or {}) do
+      if v.entity == entity then v.died = entity.surface.name end
+    end
+  end
 end
 
 -- A remembered entity was destroyed (control.lua's on_object_destroyed).

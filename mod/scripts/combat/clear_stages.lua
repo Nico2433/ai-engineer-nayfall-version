@@ -9,6 +9,7 @@ local clear_scan = require("scripts.combat.clear_scan")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
 local choose = clear_estimate.choose
+local board_load = clear_estimate.board_load
 local CALM = clear_scan.CALM
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local NO_PROGRESS = clear_scan.NO_PROGRESS
@@ -45,7 +46,7 @@ function stages.pick(rec, job)
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
   if seat and seat.valid and plan.vehicle ~= seat then seat.set_driver(nil) end
-  job.group, job.plan, job.since = group, plan, game.tick
+  job.group, job.plan, job.since, job.loaded = group, plan, game.tick, nil
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
   if plan.method == "on foot" or plan.method == "vehicle" then job.stock = stock(rec, job) end
@@ -269,6 +270,7 @@ function stages.board(rec, job)
     v.set_driver(e)
   end
   if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. v.name, rec) end
+  board_load(rec, job)
   job.full = v.health
   job.home = job.home or util.pos(v.position)
   job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil

@@ -9,6 +9,7 @@ local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.combat.threat")
 local locate = require("scripts.core.where")
 local arms = require("scripts.combat.arms")
+local route = require("scripts.combat.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local ammo_count = defense_ammo.ammo_count
@@ -325,8 +326,7 @@ jobs.kinds.evade = {
       local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
       if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
-        if v.type == "spider-vehicle" then v.autopilot_destination = nil
-        else v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight} end
+        route.stop(v)
         return {survived = true, health = math.floor(e.health)}
       end
       job.orbit = job.orbit or {}

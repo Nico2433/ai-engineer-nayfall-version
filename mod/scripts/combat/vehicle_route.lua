@@ -13,6 +13,27 @@ local MAX_REPATHS = 4
 local TURN = 3             -- tiles: the turning circle a vehicle must be slow enough for when it isn't pointing where it goes
 local MARGIN = 0.8       -- tiles kept clear round the vehicle's box on the route (dropped when no route has it)
 
+-- A vehicle left going is stopped: a spidertron forgets where it was walking to, a car or tank brakes.
+function M.stop(v)
+  if not v.valid then return end
+  if v.type == "spider-vehicle" then v.autopilot_destination = nil else M.brake(v) end
+end
+
+-- Whether `v` is free for engineer `rec`: nobody but its own character in it, and no other engineer's job (nor one it set aside or
+-- has queued behind) calling, sending, walking to or driving it.
+local function uses(job, v)
+  return job ~= nil and (job.vehicle == v or uses(job.current, v) or uses(job.aside, v) or uses(job.then_job, v))
+end
+function M.free_for(rec, v)
+  local driver = v.get_driver()
+  if driver and driver ~= rec.entity then return false end
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    if other ~= rec and uses(other.job, v) then return false end
+  end
+  return true
+end
+
 -- A car or tank stopped by braking (an empty one keeps the last `riding_state` it was given, so it must be told).
 function M.brake(v)
   if v.valid and v.type == "car" then

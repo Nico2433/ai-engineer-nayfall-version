@@ -95,7 +95,7 @@ end
 -- The ammo in the pack that the vehicle arm equips fires, a set of names.
 function M.vehicle_ammo(rec)
   local e, out = rec.entity, {}
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(e)
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec)
   for _, k in ipairs(vehicle and defense.vehicle_kinds(e, vehicle, function(n) return e.get_item_count(n) end, {}) or {}) do
     if k.area then out[k.area] = true end
     if k.direct then out[k.direct] = true end

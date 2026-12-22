@@ -44,6 +44,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     every_hook_once(c).await?;
     tile_ghost_gone(c).await?;
     nearest_avoided(c).await?;
+    mined_not_replaced(c).await?;
     run_lua(
         c,
         "rec.job = nil e.teleport(storage.builds_from) storage.builds_from = nil",
@@ -272,5 +273,21 @@ s.create_entity{name = "tree-01", position = {1012, -300}} s.create_entity{name 
         target["y"].as_i64().is_some_and(|y| y > -260 && y < -200),
         "the tree beside the near enemy is left alone: {target}"
     );
+    Ok(())
+}
+
+/// Only a destroyed vehicle is replaced, and on the surface where it was: one mined (or removed by script) is just forgotten.
+async fn mined_not_replaced(c: &Ctx<'_>) -> R<()> {
+    let case = "game/vehicle-gone";
+    let r = lua(c, r###"flat(600, 100, 20) local M = mod("memory") local saved = rec.memory local out = {}
+for i, how in ipairs({"destroy", "die"}) do
+  rec.memory = nil
+  local car = s.create_entity{name = "car", position = {600, 100}, force = e.force}
+  M.set_vehicle(rec, car, "bus") M.add(rec, "order", "keep me a bus", "bus", true)
+  if how == "die" then car.die() else car.destroy() end
+  local o = M.replacing(rec) out[i] = o and o.pending.surface or "none"
+end
+rec.memory = saved rcon.print(helpers.table_to_json(out))"###).await?;
+    check_eq!(case, r, json!(["none", "nauvis"]), "{r}");
     Ok(())
 }

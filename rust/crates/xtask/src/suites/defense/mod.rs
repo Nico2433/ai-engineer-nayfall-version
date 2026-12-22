@@ -2,7 +2,7 @@
 //! really fits; `fortify` puts turrets exactly on the asked ring, loaded, with walls outside, and a wave of biters dies on it; the
 //! ammo upkeep reloads a drained turret (and says so when it can't get ammo); artillery switches mode and a manual flare makes it fire;
 //! a car and a spidertron take the engineer 60+ tiles around a lake and it gets out when asked. `CASE=arm,fortify,biters,upkeep,
-//! artillery,vehicle,loadout` runs some (the later ones need the earlier fortify).
+//! artillery,vehicle,loadout,audit` runs some (the later ones need the earlier fortify).
 use super::util::{Feed, flat, modj, modl};
 use crate::case::number;
 use crate::harness::{Session, with_session};
@@ -18,6 +18,7 @@ mod arms;
 mod artygun;
 mod artyhold;
 mod attacks;
+mod audit;
 mod c79;
 mod capsules;
 mod clear;
@@ -41,6 +42,7 @@ use arms::*;
 use artygun::*;
 use artyhold::*;
 use attacks::*;
+use audit::*;
 use c79::*;
 use capsules::*;
 use clear::*;
@@ -91,6 +93,12 @@ pub async fn run() -> R<()> {
             } else {
                 println!("defense/remote-mods skipped: set FACTORIO_MODS to run it");
             }
+        }
+        // (Grid, vehicle, memory, roster and travel fixes; with qualities.)
+        if wanted("audit") {
+            let mut o = StartOptions::port(ports::DEFENSE_AUDIT);
+            o.space_age = true;
+            session.server(o, audit).await?;
         }
         if wanted("loadout") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);

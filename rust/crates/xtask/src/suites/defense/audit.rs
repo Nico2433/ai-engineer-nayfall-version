@@ -1,0 +1,131 @@
+//! Pieces and ammo are moved, never made or lost; and what stops, counts as free or is reported matches what happened.
+use super::*;
+
+/// `rec`, `e`, `s`, and `tally`: every item of every quality the engineer holds, wears or has on the ground round it, with the
+/// equipment in `grid` and the vehicles given.
+const PRELUDE: &str = "local rec = storage.engineers[0] local e = rec.entity local s = e.surface \
+local function tally(grid, vehicles) local out = {} \
+  local function add(name, quality, n) local k = name .. '/' .. quality out[k] = (out[k] or 0) + n end \
+  local function inv(i) if i then for _, st in ipairs(i.get_contents()) do add(st.name, st.quality, st.count) end end end \
+  inv(e.get_main_inventory()) inv(e.get_inventory(defines.inventory.character_ammo)) \
+  if grid then for _, q in ipairs(grid.equipment) do add(q.prototype.take_result.name, q.quality.name, 1) end end \
+  for _, v in ipairs(vehicles or {}) do inv(v.get_inventory(defines.inventory.car_ammo)) inv(v.get_inventory(defines.inventory.car_trunk)) end \
+  for _, i in ipairs(s.find_entities_filtered{type = 'item-entity', position = e.position, radius = 20}) do add(i.stack.name, i.stack.quality.name, i.stack.count) end \
+  return out end";
+
+async fn ask(server: &Server, code: &str) -> R<Value> {
+    modj(server, &format!("{PRELUDE} {code}")).await
+}
+
+pub(super) async fn audit(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    let mut feed = Feed::new(server.game("defense-audit"));
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    set_kit(server, false).await?;
+    grid_conserves(server).await?;
+    estimate_moves_nothing(server).await?;
+    vehicles_stop_and_are_shared(server).await?;
+    Ok(())
+}
+
+/// The grid plan with one item at two qualities, and a layout that only fits once the pieces are moved: every item of every quality
+/// is there afterwards, and what stayed in kept its charge.
+async fn grid_conserves(server: &Server) -> R<()> {
+    let case = "defense/audit-grid";
+    let two = ask(server, "e.clear_items_inside() e.insert{name = 'modular-armor'} local armor = e.get_inventory(defines.inventory.character_armor) armor[1].set_stack{name = 'modular-armor'} local grid = armor[1].grid \
+        grid.put{name = 'solar-panel-equipment', quality = 'uncommon'} grid.put{name = 'solar-panel-equipment', quality = 'uncommon'} grid.put{name = 'battery-equipment', quality = 'uncommon'} \
+        e.insert{name = 'battery-equipment', count = 1} e.insert{name = 'solar-panel-equipment', count = 2} e.insert{name = 'energy-shield-equipment', count = 1} \
+        local before = tally(grid) local fitted = mod('defense').h.grid_fill(grid, e.get_main_inventory()) \
+        rcon.print(helpers.table_to_json({before = before, after = tally(grid), fitted = fitted, pieces = #grid.equipment}))").await?;
+    check_eq!(
+        case,
+        two["after"],
+        two["before"],
+        "every item of every quality, before and after: {two}"
+    );
+    check!(
+        case,
+        two["pieces"].as_i64().is_some_and(|n| n > 3),
+        "something was fitted: {two}"
+    );
+    // Batteries in columns 1 and 3 leave no two free columns for the exoskeleton: the grid is laid out again round them.
+    println!("audit grid two: {two}");
+    let tight = ask(server, "e.clear_items_inside() local armor = e.get_inventory(defines.inventory.character_armor) armor.clear() armor[1].set_stack{name = 'modular-armor'} local grid = armor[1].grid \
+        for _, x in ipairs({1, 3}) do local q = grid.put{name = 'battery-equipment', position = {x, 1}} q.energy = 1000000 end \
+        e.insert{name = 'exoskeleton-equipment'} e.insert{name = 'solar-panel-equipment', count = 13} \
+        local before = tally(grid) mod('defense').h.grid_fill(grid, e.get_main_inventory()) \
+        local charge, legs = 0, 0 for _, q in ipairs(grid.equipment) do if q.type == 'battery-equipment' then charge = charge + q.energy end if q.name == 'exoskeleton-equipment' then legs = legs + 1 end end \
+        rcon.print(helpers.table_to_json({before = before, after = tally(grid), charge = charge, legs = legs}))").await?;
+    check_eq!(
+        case,
+        tight["after"],
+        tight["before"],
+        "nothing made or lost by the new layout: {tight}"
+    );
+    check!(
+        case,
+        tight["legs"] == 1 && tight["charge"] == 2_000_000,
+        "the exoskeleton fits and the batteries keep their charge: {tight}"
+    );
+    println!("audit grid tight: {tight}");
+    modl(server, &format!("{PRELUDE} e.get_inventory(defines.inventory.character_armor).clear() e.clear_items_inside() rcon.print(1)")).await?;
+    Ok(())
+}
+
+/// Weighing two cars for a clear moves nothing; only the one chosen is loaded, as it is boarded, and no magazine is made or lost.
+async fn estimate_moves_nothing(server: &Server) -> R<()> {
+    let case = "defense/audit-estimate";
+    const COUNT: &str = "local function held(i) return i and i.get_item_count('firearm-magazine') or 0 end \
+        local cars = storage.audit_cars rcon.print(helpers.table_to_json({pack = held(e.get_main_inventory()), gun = held(e.get_inventory(defines.inventory.character_ammo)), \
+        a = held(cars[1].get_inventory(defines.inventory.car_ammo)) + held(cars[1].get_inventory(defines.inventory.car_trunk)), \
+        b = held(cars[2].get_inventory(defines.inventory.car_ammo)) + held(cars[2].get_inventory(defines.inventory.car_trunk))}))";
+    modl(server, &format!("{PRELUDE} rec.job = nil e.clear_items_inside() e.teleport({{0, 0}}) storage.audit_cars = {{}} \
+        for i = 1, 2 do local c = s.create_entity{{name = 'car', position = {{4 * i, 6}}, force = e.force}} c.insert{{name = 'coal', count = 5}} storage.audit_cars[i] = c end \
+        e.insert{{name = 'firearm-magazine', count = 200}} storage.audit_nest = s.create_entity{{name = 'biter-spawner', position = {{80, 0}}, force = 'enemy'}} rcon.print(1)")).await?;
+    let before = ask(server, COUNT).await?;
+    let plan = ask(server, "local P = mod('clear_vehicle') P.tune.wreck_limit = 100 local best, why = P.vehicle_plan(rec, {storage.audit_nest}) P.tune.wreck_limit = 0.6 \
+        storage.audit_plan = best rcon.print(helpers.table_to_json({chosen = best ~= nil, why = why}))").await?;
+    check!(case, plan["chosen"] == true, "a car takes it: {plan}");
+    let weighed = ask(server, COUNT).await?;
+    check_eq!(case, weighed, before, "nothing moved by the estimate: {weighed}");
+    let loaded = ask(server, &format!("local P = mod('clear_vehicle') local job = {{plan = storage.audit_plan, group = {{storage.audit_nest}}}} P.board_load(rec, job) P.board_load(rec, job) {COUNT}")).await?;
+    let n = |v: &Value, k: &str| v[k].as_i64().unwrap_or(-1);
+    let total = |v: &Value| ["pack", "gun", "a", "b"].iter().map(|k| n(v, k)).sum::<i64>();
+    check_eq!(case, total(&loaded), total(&before), "magazines conserved: {loaded}");
+    check!(
+        case,
+        (n(&loaded, "a") > 0) != (n(&loaded, "b") > 0),
+        "one car loaded, the other left alone: {loaded}"
+    );
+    modl(server, &format!("{PRELUDE} for _, c in ipairs(storage.audit_cars) do c.destroy() end storage.audit_nest.destroy() storage.audit_cars, storage.audit_plan, storage.audit_nest = nil, nil, nil e.clear_items_inside() rcon.print(1)")).await?;
+    Ok(())
+}
+
+/// A stopped job forgets where a spidertron was walking; a vehicle another engineer's job is on isn't free; a removed engineer
+/// leaves a spidertron's targeting as its owner had it.
+async fn vehicles_stop_and_are_shared(server: &Server) -> R<()> {
+    let case = "defense/audit-vehicles";
+    let r = ask(server, "local J = mod('jobs') local route = mod('vehicle_route') rec.job = nil e.teleport({0, 0}) \
+        local spider = s.create_entity{name = 'spidertron', position = {6, 0}, force = e.force} spider.set_driver(e) spider.autopilot_destination = {60, 0} \
+        rec.job = {kind = 'walk', describe = 'x'} J.cancel(rec) local stopped = spider.autopilot_destination == nil spider.set_driver(nil) \
+        local other = mod('engineer').create(77, s, e.force, {x = 0, y = 20}, {1, 1, 1}, 'Other', 771) \
+        local free = route.free_for(rec, spider) other.job = {kind = 'steps', current = {kind = 'ride', vehicle = spider}} local taken = route.free_for(rec, spider) \
+        local own = route.free_for(other, spider) other.job = nil \
+        local was = spider.vehicle_automatic_targeting_parameters was.auto_target_without_gunner = true spider.vehicle_automatic_targeting_parameters = was \
+        other.defense = {aim = {vehicle = spider, was = was}} spider.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = false, auto_target_without_gunner = false} \
+        mod('roster').remove_engineer(771) \
+        local restored = spider.vehicle_automatic_targeting_parameters.auto_target_without_gunner spider.destroy() \
+        rcon.print(helpers.table_to_json({stopped = stopped, free = free, taken = taken, own = own, restored = restored, gone = storage.engineers[771] == nil}))").await?;
+    check_eq!(
+        case,
+        r,
+        json!({"stopped":true,"free":true,"taken":false,"own":true,"restored":true,"gone":true}),
+        "{r}"
+    );
+    Ok(())
+}

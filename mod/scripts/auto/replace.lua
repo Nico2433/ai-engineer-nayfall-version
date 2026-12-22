@@ -61,6 +61,7 @@ local function step(rec)
   local order = memory.replacing(rec)
   if not order then return end
   local e = rec.entity
+  if order.pending.surface and order.pending.surface ~= e.surface.name then return end -- (made where it was lost)
   -- (Tried again a minute after a failure.)
   if busy(rec) or game.tick < (order.pending.retry or 0) then return end
   local item = item_for(rec, order)

@@ -1,8 +1,7 @@
 -- Thrown capsules (grenades, poison, slowdown, combat robots) used in a fight, everything read from the capsule's prototypes
 -- (threat.capsule): what it does where it lands, to whom (each area's `force` and `entity_flags` say whether it can reach buildings
 -- or the engineer: a poison cloud hits what breathes, a slowdown sticker only enemies, a grenade everything), how long it lasts.
--- A character can't use a capsule from a cursor, so the projectile the capsule's action would create is made by script and the
--- item used up, as the game's own throw does.
+-- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
@@ -325,19 +324,15 @@ function M.choose(rec, units, resist)
   return nil, why
 end
 
--- Throws it: the projectile the capsule's action makes (create_entity from the engineer at the aimed point, max_range = the capsule's range), the
--- item used up. By script on purpose: LuaItemStack.use_capsule(character, position) works for a script character (probed) but throws at once at
--- any distance and the slowdown went out ~650 ticks early and the engineer never fell back to its turret (defense/fights); the aimed, ranged
--- throw is what the fight logic is tuned on.
+-- Throws it from the engineer's inventory (LuaItemStack.use_capsule: the game's own throw, its projectile and the item used). The
+-- game throws at once, ignores the cooldown and uses the item up with nothing thrown beyond the capsule's range (probed on 2.1.28),
+-- so the range is checked on this tick and the cooldown is the mod's.
 function M.throw(rec, choice)
   local e, cap = rec.entity, choice.cap
-  if e.get_item_count(cap.name) == 0 then return false end
-  local ok, made = pcall(function()
-    return e.surface.create_entity{name = cap.projectile, position = e.position, target = choice.point, speed = cap.speed,
-      force = e.force, source = e, max_range = cap.range}
-  end)
-  if not (ok and made) then return false end
-  e.remove_item{name = cap.name, count = 1}
+  local stack = e.get_main_inventory().find_item_stack(cap.name)
+  if not stack or util.distance(e.position, choice.point) > cap.range + 0.01 then return false end
+  local ok, used = pcall(function() return stack.use_capsule(e, choice.point) end)
+  if not (ok and used) then return false end
   rec.capsule_next = game.tick + math.max(cap.cooldown, 30)
   rec.capsule_last = {item = cap.name, at = util.pos(choice.point), tick = game.tick}
   rec.capsule_thrown = (rec.capsule_thrown or 0) + 1

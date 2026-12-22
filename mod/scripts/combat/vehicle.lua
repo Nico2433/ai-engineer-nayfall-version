@@ -39,11 +39,10 @@ local function refuse_danger(rec, target)
 end
 
 -- The vehicles the engineer could take: its own seat first, then the nearest free ones of its force.
-local function candidates(e, name)
-  local out = {}
+local function candidates(rec, name)
+  local e, out = rec.entity, {}
   for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = SEARCH, force = e.force, type = KINDS}) do
-    local driver = v.get_driver()
-    if (not name or v.name == name) and (not driver or driver == e) then out[#out + 1] = v end
+    if (not name or v.name == name) and route.free_for(rec, v) then out[#out + 1] = v end
   end
   table.sort(out, function(a, b)
     local da, db = util.distance(a.position, e.position), util.distance(b.position, e.position)
@@ -64,17 +63,15 @@ end
 -- stands on the surface, else the nearest free one of its kind anywhere on the surface - which the engineer walks to (or, called by remote,
 -- that walks to it). nil when the surface has none.
 local function find_vehicle(rec, e, name, remembered)
-  local list = candidates(e, name)
+  local list = candidates(rec, name)
   if list[1] then return list[1] end
   local known = remembered and memory.vehicle_by_id(rec, remembered) or (name and memory.vehicle(rec, name))
   if known and known.entity and known.entity.valid and known.entity.surface == e.surface then
-    local driver = known.entity.get_driver()
-    if not driver or driver == e then return known.entity end
+    if route.free_for(rec, known.entity) then return known.entity end
   end
   local far = {}
   for _, v in ipairs(e.surface.find_entities_filtered{force = e.force, type = KINDS}) do
-    local driver = v.get_driver()
-    if (not name or v.name == name) and (not driver or driver == e) then far[#far + 1] = v end
+    if (not name or v.name == name) and route.free_for(rec, v) then far[#far + 1] = v end
   end
   table.sort(far, function(a, b)
     local da, db = util.distance(a.position, e.position), util.distance(b.position, e.position)
@@ -199,8 +196,8 @@ end
 
 -- What arm uses of this file (looked up at call time through defense, which this file extends): the vehicle it equips - the nearest free one of
 -- the force with an equipment grid, by the same search the drive tool makes - and the fuel it puts in.
-defense.arm_vehicle = function(e)
-  for _, v in ipairs(candidates(e)) do
+defense.arm_vehicle = function(rec)
+  for _, v in ipairs(candidates(rec)) do
     if v.grid then return v end
   end
 end
@@ -480,7 +477,7 @@ jobs.kinds.drive = {
     end)
     if not ok then
       -- A failed drive leaves the vehicle stopped and the engineer on foot.
-      brake(v)
+      route.stop(v)
       leave(rec, v)
       error(result, 0)
     end
@@ -505,10 +502,9 @@ jobs.kinds.ride = {
 defense.ride_vehicle = function(rec, e, name)
   -- (One the owner named - by what they call it or by its kind - and no other: if that one isn't at hand it walks.)
   local known = name and memory.vehicle(rec, name)
-  local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(e, name)
+  local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(rec, name)
   for _, v in ipairs(list) do
-    local driver = v.get_driver()
-    if (not driver or driver == e) and v.surface == e.surface then
+    if route.free_for(rec, v) and v.surface == e.surface then
       if util.distance(v.position, e.position) <= RIDE_NEAR then
         local fuel = v.get_fuel_inventory()
         if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end

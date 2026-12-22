@@ -46,10 +46,7 @@ end
 -- The equipment of the armor coming off, into `main` (all of it, or nothing when there may not be room).
 local function strip_grid(worn, main)
   if not (worn.valid_for_read and worn.grid and main.count_empty_stacks() > #worn.grid.equipment) then return end
-  for _, q in ipairs(worn.grid.equipment) do
-    local got = worn.grid.take{equipment = q}
-    if got then main.insert{name = got.name, count = got.count or 1, quality = got.quality} end
-  end
+  for _, q in ipairs(worn.grid.equipment) do defense_equipment.take_to(worn.grid, q, main) end
 end
 local function grid_cells(name)
   local grid = prototypes.item[name].equipment_grid
@@ -314,7 +311,7 @@ function M.arm(rec, args)
     local no_room, left_out = {}, {}
     for _, name in ipairs(nofit) do
       local eq = prototypes.item[name].place_as_equipment_result
-      if eq and not worn.grid.can_place{name = eq.name} then no_room[#no_room + 1] = name
+      if eq and not defense_equipment.has_room(worn.grid, eq) then no_room[#no_room + 1] = name
       else
         local reason = eq and defense_equipment.KINDS[eq.type] == "roboport" and robots_in(main) == 0 and fleet(worn.grid, main) == 0
           and "a roboport with no construction robots to charge stays out"
@@ -333,7 +330,7 @@ function M.arm(rec, args)
           local item = pr.type == "item" and prototypes.item[pr.name]
           local eq = item and item.place_as_equipment_result
           if eq and defense_equipment.KINDS[eq.type] and not in_grid[eq.name] and main.get_item_count(pr.name) == 0
-              and worn.grid.can_place{name = eq.name} and (not by_eq[eq.name] or name < by_eq[eq.name]) then
+              and defense_equipment.has_room(worn.grid, eq) and (not by_eq[eq.name] or name < by_eq[eq.name]) then
             by_eq[eq.name] = name
           end
         end
