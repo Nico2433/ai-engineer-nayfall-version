@@ -34,7 +34,6 @@ local route = ap_actions.route
 local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
-local present = ap_place.present
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
@@ -214,7 +213,7 @@ local function radar(rec, w)
     if entity.valid and entity.type == "radar" then return nil end
   end
   local spot = s.radar_spot
-  if not (spot and (present(e.surface, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
+  if not (spot and (util.standing(e.surface, e.force, RADAR, spot) or can_place(e.surface, e.force, RADAR, spot, NORTH))) then
     spot = nil
     local sx, sy, n = 0, 0, 0
     for _, entity in pairs(rec.built or {}) do

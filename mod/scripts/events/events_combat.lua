@@ -21,6 +21,7 @@ for _, t in ipairs({"logistic-container", "car", "spider-vehicle"}) do died_filt
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
+  if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir() end
   if entity.type == "car" or entity.type == "spider-vehicle" then
     compat.removed(entity.unit_number)
     memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)

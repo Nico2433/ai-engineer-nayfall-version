@@ -160,7 +160,6 @@ function stages.siege_fire(rec, job)
     if #job.siege.support > 0 then
       local names = siege_names(job, target)
       if defense.set_target_filter(job.siege.support, names) > 0 then job.siege.filtered = job.siege.support end
-      job.siege.filter_names = names
     end
     job.siege.order = job.siege.order or {}
     job.siege.order[#job.siege.order + 1] = target.name

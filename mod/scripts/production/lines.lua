@@ -95,11 +95,10 @@ local function pick_belt(force, ctx, need, held)
   end
   -- (The research unlocking one, by name: the same answer every time.)
   local tech
-  for name, t in pairs(force.technologies) do
-    if t.enabled and not t.researched and (not tech or name < tech) then
-      for _, eff in ipairs(t.prototype.effects or {}) do
-        if eff.type == "unlock-recipe" and locked[eff.recipe] then tech = name end
-      end
+  for recipe in pairs(locked) do -- (the smallest name of all: the order doesn't matter)
+    for _, name in ipairs(util.unlockers(recipe)) do
+      local t = force.technologies[name]
+      if t.enabled and not t.researched and (not tech or name < tech) then tech = name end
     end
   end
   return nil, "a belt line needs a transport belt, and none can be made here yet" ..

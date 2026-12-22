@@ -3,6 +3,7 @@ use crate::R;
 use std::future::Future;
 use std::pin::Pin;
 
+pub mod audit;
 pub mod autopilot;
 pub mod bus;
 pub mod bus_turned;
@@ -82,6 +83,7 @@ registry! {
     "bus" => bus,
     "combat-dump" => combat_dump,
     "fluid-lines" => fluid_lines,
+    "audit" => audit,
     "autopilot" => autopilot,
     "migration" => migration,
     "models" => models,

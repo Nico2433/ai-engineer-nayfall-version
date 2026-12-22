@@ -23,7 +23,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
-| `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item |
+| `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
 | `core/smelter.lua` | Recognizes furnaces, indexes what they smelt and sets recipes for those that need one |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/sorted.lua` | Tables in a fixed order |
@@ -179,7 +179,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
-| `production/supply.lua` | `find`, `available`, `withdraw` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
+| `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, excluding kit groups and siblings' buildings (`rec.given_view`) |
 | `production/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
 

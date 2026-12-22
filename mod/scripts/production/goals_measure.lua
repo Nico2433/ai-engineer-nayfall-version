@@ -20,6 +20,14 @@ function P.init(M, shared)
   ---------------------------------------------------------------------------
   -- Status from the world
 
+  -- How much of a goal's product has reached its chest, `n` being what the chest holds now: the rises summed, so what someone takes
+  -- out doesn't undo it. `t` is {total, last}; with no `last` this look only sets it. Returns the total.
+  function M.arrived(t, n)
+    if t.last then t.total = t.total + math.max(0, n - t.last) end
+    t.last = n
+    return t.total
+  end
+
   -- Where cell i of a column has its machine: an assembler fills the 3x3 cell; a 2x2 furnace sits in its
   -- lower right (in the column's terms, frame.lua's b.m), where the output inserter and the inserter to the
   -- next cell pick up from.
@@ -53,10 +61,24 @@ function P.init(M, shared)
     return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
   end
 
-  local function cells_of(rec, recipe)
+  -- Whether `entity` is one of `goal`'s own machines: it stands where one of its block's cells has its machine.
+  local function own_machine(goal, entity)
+    local b = goal.block
+    if not b or entity.surface.name ~= goal.surface then return false end
+    local p = entity.position
+    for i in ipairs(b.cells or {}) do
+      local at = M.machine_pos(b, i)
+      if math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then return true end
+    end
+    return false
+  end
+
+  -- The engineer's machines making `recipe`; with `goal`, only that goal's own (another's column of the same recipe is that goal's).
+  local function cells_of(rec, recipe, goal)
     local out = {}
     for _, entity in pairs(rec.built or {}) do
-      if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe then
+      if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe
+          and (not goal or own_machine(goal, entity)) then
         out[#out + 1] = entity
       end
     end
@@ -65,20 +87,31 @@ function P.init(M, shared)
 
   M.cells_of = cells_of
 
+  -- What the force's drills on a surface mine now: one scan of the surface for all who ask, kept MINED_TTL ticks in storage (every
+  -- SUPPLY task asks; it only informs).
+  local MINED_TTL = 600
+
   local function drills_on(surface, force, resource)
-    for _, d in ipairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
-      local t = d.mining_target
-      if t and t.valid and t.name == resource then return true end
+    storage.mined = storage.mined or {}
+    local key = force.index .. ":" .. surface.index
+    local c = storage.mined[key]
+    if not c or game.tick - c.tick >= MINED_TTL then
+      c = {tick = game.tick, names = {}}
+      for _, d in ipairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
+        local t = d.mining_target
+        if t and t.valid then c.names[t.name] = true end
+      end
+      storage.mined[key] = c
     end
-    return false
+    return c.names[resource] == true
   end
 
   -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
   -- doesn't make it go backwards).
-  -- The goal's machines making `recipe`: a fluid line's own machine only (this block's), else every cell of it.
+  -- The goal's machines making `recipe`: a fluid line's own machine, else the cells of its own block.
   local function goal_machines(rec, goal, recipe)
     if goal.fluid then return fluid_line.machines(rec, goal) end
-    return cells_of(rec, recipe)
+    return cells_of(rec, recipe, goal)
   end
 
   local function sample(rec, goal)
@@ -157,7 +190,10 @@ function P.init(M, shared)
       local R = goal.recycle
       local surface = game.surfaces[goal.surface]
       local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
-      if chest then R.collected = math.max(R.collected, chest.get_item_count(goal.item)) end
+      if chest then
+        R.reach = R.reach or {total = R.collected, last = R.collected}
+        R.collected = M.arrived(R.reach, chest.get_item_count(goal.item))
+      end
       local build, verify = goal.tasks[1], goal.tasks[2]
       build.status = R.at and "COMPLETE" or "AVAILABLE"
       verify.measured = R.collected
@@ -223,7 +259,7 @@ function P.init(M, shared)
         local waiting = false
         for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
         local powered = 0
-        for _, m in ipairs(cells_of(rec, t.target)) do
+        for _, m in ipairs(cells_of(rec, t.target, goal)) do
           if M.hooked_up(m) then powered = powered + 1 end
         end
         t.built = powered
@@ -234,7 +270,7 @@ function P.init(M, shared)
         -- The mall: done once every item has come out of its machine.
         local made = 0
         for _, r in ipairs(goal.products) do
-          for _, m in ipairs(cells_of(rec, r)) do
+          for _, m in ipairs(cells_of(rec, r, goal)) do
             if m.products_finished > 0 then made = made + 1; break end
           end
         end

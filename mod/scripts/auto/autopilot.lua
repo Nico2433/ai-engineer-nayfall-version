@@ -156,6 +156,7 @@ M.ORDER_KINDS = P_decide.ORDER_KINDS
 M.SURVEY_UNITS = P_decide.SURVEY_UNITS
 M.cut_for_fuel = P_decide.cut_for_fuel
 M.fuel_order = P_decide.fuel_order
+M.resumed = P_decide.resumed
 local P_routes = require("scripts.auto.autopilot_routes")
 P_routes.init(M)
 M.GENERAL_RATE = P_routes.GENERAL_RATE
@@ -177,7 +178,37 @@ M.reconcile_science = P_routes.reconcile_science
 M.route = P_routes.route
 M.settle = P_routes.settle
 
-M.LINES_UNITS = 16 -- of the tick's planning budget (util.take) an ore-line planning step takes
+M.LINES_UNITS = util.SEARCH_UNITS -- of the tick's planning budget (util.take) an ore-line planning step takes
+
+-- With nothing to do for the same reason again, it looks less often (waits double up to IDLE_MAX ticks); a change (util.stir, a goal
+-- added or changed, a job, craft or message) wakes it at once. Never while a search runs over its decisions.
+M.IDLE_MIN, M.IDLE_MAX = 30, 300
+
+function M.idle_stamp(rec)
+  local surface = rec.entity.surface.name
+  return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface)
+end
+
+local function searching(rec, why)
+  if why and (why:find("planning ", 1, true) or why:find("looking for a clear spot", 1, true)) then return true end
+  for _, x in ipairs(storage.outpost_turn and storage.outpost_turn.q or {}) do
+    local mine = tostring(x[1]):match("^(%d+):(.*)$")
+    if mine and tonumber(mine) == rec.id and x[1] ~= rec.id .. ":lines" then return true end
+  end
+  for _, goal in ipairs(goals.list(rec.id)) do
+    if goal.status == "ACTIVE" and (goal.column_search or goal.fluid_search) then return true end
+  end
+  return false
+end
+
+function M.back_off(rec, why)
+  local s = state(rec)
+  if searching(rec, why) then s.idle = nil return end
+  local kind = tostring(why):gsub("%d+", "#")
+  local was = s.idle
+  local wait = was and was.kind == kind and math.min(was.wait * 2, M.IDLE_MAX) or M.IDLE_MIN
+  s.idle = {kind = kind, wait = wait, till = game.tick + wait, stamp = M.idle_stamp(rec)}
+end
 local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
@@ -201,11 +232,14 @@ local function run(eid, rec, keep_busy)
       M.smelting_sample(rec)
     end
   end
+  local ai = (storage.ai_turn or {})[eid]
+  if rec.job or rec.crafting or (ai and game.tick - ai < M.AI_QUIET_TICKS) then s.idle = nil end
   if rec.job and not rec.job.auto then return M.fuel_order(rec, s) end
   if rec.job and rec.job.kind == "mine" then return M.cut_for_fuel(rec, s) end
   if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
-  local ai = (storage.ai_turn or {})[eid]
   if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
+  local idle = s.idle
+  if idle and not rec.starter and game.tick < idle.till and idle.stamp == M.idle_stamp(rec) then return end
   -- One engineer decides a tick (survey, planning, searches): the others ask again 30 ticks on, in turn.
   if not util.decision_turn(eid) then return end
   local st = rec.starter
@@ -237,8 +271,10 @@ local function run(eid, rec, keep_busy)
   if not action then
     if why and not why:find("%d") then note(rec, why) end
     s.status = why
+    M.back_off(rec, why)
     return
   end
+  s.idle = nil
   s.status = action.describe
   note(rec, action.describe)
   -- (Mining searches around home, where planning looked for sources: sources.REACH of the same center.)
@@ -254,12 +290,16 @@ end
 -- jobs calls this when a build order job ends (it doesn't wake the AI).
 function M.finished(rec, job, ok, result)
   local s, info = state(rec), job.auto
+  s.idle = nil
   if info.order_supply then return end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then
     local held = rec.held_order
     rec.held_order = nil
-    if held and not rec.job then jobs.resume(rec, held) end
+    if held and not rec.job then
+      M.resumed(s, held, job, ok)
+      jobs.resume(rec, held)
+    end
     return
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.
@@ -373,6 +413,7 @@ end
 function M.reset(rec, on)
   local s = state(rec)
   s.fails, s.skip, s.skipped, s.pause_until, s.complete, s.streak, s.status = {}, {}, {}, nil, nil, 0, nil
+  s.idle = nil
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end
   if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end

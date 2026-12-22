@@ -49,7 +49,7 @@ function P.init(M, shared)
 
   local KIT_READ = 3 -- inserter prototypes weighed a call
 
-  local OUTPOST_UNITS = 16 -- of the tick's shared budget (util.take; a unit is about 50 microseconds) one step takes
+  local OUTPOST_UNITS = util.SEARCH_UNITS -- of the tick's shared budget (util.take; a unit is about 50 microseconds) one step takes
 
   local ORDER, PICK = 400, 100 -- patch tiles bucketed a call, distance buckets read a call
 
@@ -68,10 +68,6 @@ function P.init(M, shared)
   local entity_of = layout.entity_of
 
   local item_for = layout.item_for
-
-  local function present(surface, name, p)
-    return surface.find_entities_filtered{name = name, position = p, radius = 0.6}[1]
-  end
 
   local function rot(x, y, d)
     for _ = 1, d do x, y = -y, x end
@@ -770,7 +766,6 @@ function P.init(M, shared)
   shared.origin = origin
   shared.overlaps = overlaps
   shared.pick_stage = pick_stage
-  shared.present = present
   shared.seed_step = seed_step
   shared.tiles_of = tiles_of
   shared.to_burner = to_burner

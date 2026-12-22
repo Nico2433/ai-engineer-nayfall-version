@@ -365,7 +365,6 @@
   },
   "autopilot_place": {
     "place_all": "function",
-    "present": "function",
     "unlock_hint": "function",
     "unlocked": "function"
   },
@@ -481,7 +480,6 @@
     "prune": "function",
     "reach": "function",
     "ready": "function",
-    "request": "function",
     "reservations": "function",
     "reserved": "function",
     "set_snapshot": "function",
@@ -1375,8 +1373,7 @@
     "research_changed": "function",
     "tower_mined": "function",
     "tower_of": "function",
-    "tower_planted": "function",
-    "upkeep": "function"
+    "tower_planted": "function"
   },
   "farm_layout": {
     "init": "function"
@@ -1500,7 +1497,6 @@
     "tile_text": "function"
   },
   "goals": {
-    "CELL_PARTS": "table",
     "MALL": "table",
     "MAX_STAGES": "number",
     "STARTER_RADIUS": "number",
@@ -1537,7 +1533,6 @@
     "farm_release": "function",
     "farm_stock": "function",
     "farm_supplies": "function",
-    "farm_upkeep": "function",
     "farmed_items": "function",
     "farms_of": "function",
     "finish": "function",
@@ -2005,7 +2000,6 @@
     "better_area": "function",
     "chased": "function",
     "chests_near": "function",
-    "enable": "function",
     "engage": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
@@ -2057,7 +2051,6 @@
     "better_area": "function",
     "chased": "function",
     "chests_near": "function",
-    "enable": "function",
     "engage": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
@@ -2089,7 +2082,6 @@
     "better_area": "function",
     "chased": "function",
     "chests_near": "function",
-    "enable": "function",
     "engage": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
@@ -2496,9 +2488,7 @@
     "tick": "function"
   },
   "supply": {
-    "available": "function",
-    "find": "function",
-    "withdraw": "function"
+    "find": "function"
   },
   "supply_given": {
     "list": "function",

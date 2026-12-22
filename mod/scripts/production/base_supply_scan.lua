@@ -1,4 +1,4 @@
--- base_supply, discovery: the incremental scan of CELL-tile squares (request, tick, prune, forget, touch). Installed on
+-- base_supply, discovery: the incremental scan of CELL-tile squares (tick, prune, forget, touch; cells are queued by the views). Installed on
 -- base_supply's table by base_supply.lua (`install(M, H)`; H: its local helpers), so nothing here requires it back.
 local sorted = require("scripts.core.sorted")
 
@@ -8,66 +8,6 @@ local SCAN_TYPES = {"furnace", "assembling-machine", "container", "transport-bel
 
 return function(M, H)
 local data, key_of, cell_key, cell_of, classify = H.data, H.key_of, H.cell_key, H.cell_of, H.classify
-
--- The cells around `center` within RADIUS, in a fixed order: the bounds, and whether a cell is in range.
-local function cell_bounds(center)
-  local r, c = M.RADIUS, M.CELL
-  return math.floor((center.x - r) / c), math.floor((center.x + r) / c), math.floor((center.y - r) / c), math.floor((center.y + r) / c)
-end
-local function cell_in_range(center, cx, cy)
-  local c = M.CELL
-  -- (The cell's nearest point to the center.)
-  local nx = math.max(cx * c, math.min(center.x, cx * c + c))
-  local ny = math.max(cy * c, math.min(center.y, cy * c + c))
-  local dx, dy = nx - center.x, ny - center.y
-  return dx * dx + dy * dy <= M.RADIUS * M.RADIUS
-end
-
-local function fresh(scan, c, now)
-  if not c then return false end
-  if c.at > now - M.TTL then return true end
-  -- (A round that takes longer than TTL still counts its cells until TTL after it finished.)
-  return scan and scan.round_start and c.at >= scan.round_start and (not scan.round_end or now - scan.round_end < M.TTL) or false
-end
-
--- Asks for the cells around `center` to be scanned; true when they're all fresh already.
-function M.request(surface, force, center)
-  local d = data()
-  local key = key_of(surface, force)
-  d.cells[key] = d.cells[key] or {}
-  local cache = d.cells[key]
-  local scan = d.scans[key]
-  local stale
-  local now = game.tick
-  local x0, x1, y0, y1 = cell_bounds(center)
-  center = {x = center.x, y = center.y}
-  for cx = x0, x1 do
-    for cy = y0, y1 do
-      local k = cell_key(cx, cy)
-      if not fresh(scan, cache[k], now) and cell_in_range(center, cx, cy) then
-        stale = stale or {}
-        stale[#stale + 1] = {x = cx, y = cy, k = k}
-      end
-    end
-  end
-  if not stale then
-    if scan then scan.asked = game.tick end
-    return true
-  end
-  if not scan then
-    scan = {surface = surface.index, force = force.index, queue = {}, queued = {}}
-    d.scans[key] = scan
-  end
-  scan.asked = game.tick
-  if #scan.queue == 0 and not scan.cur then scan.round_start, scan.round_end = game.tick, nil end
-  for _, ch in ipairs(stale) do
-    if not scan.queued[ch.k] and not (scan.cur and scan.cur.k == ch.k) then
-      scan.queued[ch.k] = true
-      scan.queue[#scan.queue + 1] = ch
-    end
-  end
-  return false
-end
 
 -- One scan's share of this tick's budget; returns what's left of it.
 local function step(d, key, scan, cells, units)

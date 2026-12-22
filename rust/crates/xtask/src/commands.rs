@@ -34,6 +34,10 @@ pub const SUITES: &[Suite] = &[
     s("grow", ""),
     s("route", ""),
     s("stash", ""),
+    s(
+        "audit",
+        "ONLY=goals,sources,pollution,prune,idle,column,replan,turns,farm,cancel,emptied,built_farm,refuel; TEST_SPACE_AGE=1 for built_farm",
+    ),
     s("memory", ""),
     s("order", ""),
     s(

@@ -31,6 +31,9 @@ local BOILER_LOW, BOILER_REFUEL, BOILER_FILL = 15, 30, 50
 local function low_at(b) return b.type == "boiler" and BOILER_LOW or LOW end
 local function refuel_at(b) return b.type == "boiler" and BOILER_REFUEL or REFUEL end
 local function fill_to(b) return b.type == "boiler" and BOILER_FILL or FILL end
+-- A trip that sets an order of the owner's aside tops up whatever is under three quarters full, not only what is nearly low: one machine
+-- left just above that line was another trip a little later.
+local function top_at(b) return math.floor(fill_to(b) * 3 / 4) end
 
 -- A job taking `fuel` off the backed-up feeder of one of the engineer's belt lines with fuel drills (belt_line.lua),
 -- off those feeder tiles alone (`belt_only`: never the line's own belt, the coal belt or anyone else's), at most
@@ -78,17 +81,24 @@ end
 
 -- A drill of the engineer's stopped because its output is full (status waiting_for_space_in_destination) and nothing takes it away: told once
 -- each, with what to do. One into a chest is emptied when its item is needed (from_drills, acquire); one dropping on the ground (nothing under its
--- drop position) needs a chest there.
+-- drop position) needs a chest there. Told again once it has run since, at most every RETELL ticks.
+local RETELL = 36000
+
 function P.report_stuck_drills(rec)
   local s = state(rec)
   s.told_drills = s.told_drills or {}
   for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "mining-drill" and entity.status == defines.entity_status.waiting_for_space_in_destination
-        and not s.told_drills[entity.unit_number] then
+    local drill = entity.valid and entity.type == "mining-drill"
+    local stuck = drill and entity.status == defines.entity_status.waiting_for_space_in_destination
+    local told = drill and s.told_drills[entity.unit_number]
+    -- (`true`: a mark from before the tick was kept.)
+    if told and not stuck and game.tick - (tonumber(told) or 0) >= RETELL then
+      s.told_drills[entity.unit_number] = nil
+    elseif stuck and not told then
       local target = util.drill_target(entity)
       local ore = ore_under(entity)
       local at = serpent.line(util.pos(entity.position))
-      s.told_drills[entity.unit_number] = true
+      s.told_drills[entity.unit_number] = game.tick
       if target and target.type == "container" then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
       elseif not target then
@@ -143,7 +153,7 @@ local function maintenance(rec, w, refuel_only)
     local low = {}
     for _, b in ipairs(w.burners) do
       local f = fuel(b)
-      if f < refuel_at(b) then low[#low + 1] = {entity = b, fuel = f, fill = fill_to(b)} end
+      if f < (refuel_only and top_at(b) or refuel_at(b)) then low[#low + 1] = {entity = b, fuel = f, fill = fill_to(b)} end
     end
     -- Boilers first (everything electric stops without them), then the emptiest.
     table.sort(low, function(a, b)
