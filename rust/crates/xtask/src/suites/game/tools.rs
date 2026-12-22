@@ -1107,6 +1107,7 @@ async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
             water["position"]
         );
     }
+    silo_keeps_out_of_trash(c).await?;
     stuck_teleport(c).await?;
     c.lua(r###"game.surfaces[1].create_entity{name="crude-oil", position={-40.5,-40.5}, amount=300000} rcon.print(1)"###).await?;
     let oil = c.tool("find", json!({"name":"crude-oil"})).await?;
@@ -1252,6 +1253,39 @@ async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
         "game/inventory",
         num(&c.tool("inventory", json!({})).await?["free_slots"]) > 0.,
         "free slots"
+    );
+    Ok(())
+}
+
+/// More than a silo's slot holds stays in the pack: its trash slots would take the rest, and robots carry that off.
+async fn silo_keeps_out_of_trash(c: &Ctx<'_>) -> R<()> {
+    let out = c
+        .lua(r###"__ai-engineer-nayfall__ local e = game.surfaces[1].find_entities_filtered{type="character"}[1] local s = e.surface
+            local silo = s.create_entity{name="rocket-silo", position=s.find_non_colliding_position("rocket-silo", e.position, 120, 1), force=e.force}
+            silo.set_recipe("rocket-part") local pack = game.create_inventory(20) pack.insert{name="rocket-fuel", count=150}
+            local I = mod("core.inventory") local moved = I.move_items(pack, silo, "rocket-fuel")
+            local again = I.move_items(pack, silo, "rocket-fuel") local input = silo.get_inventory(defines.inventory.crafter_input)
+            local trash = silo.get_inventory(defines.inventory.rocket_silo_trash)
+            rcon.print(helpers.table_to_json({moved=moved, again=again, input=input.get_item_count("rocket-fuel"), trash=trash and trash.get_item_count() or -1,
+              left=pack.get_item_count("rocket-fuel")})) pack.destroy() silo.destroy()"###)
+        .await?;
+    let v = parsed(&out)?;
+    println!("silo filled past its slot: {v}");
+    check!(
+        "game/silo-trash",
+        num(&v["moved"]) > 0. && v["input"] == v["moved"],
+        "the slot took what it holds: {v}"
+    );
+    check_eq!(
+        "game/silo-trash",
+        v["trash"],
+        json!(0),
+        "nothing in its trash"
+    );
+    check!(
+        "game/silo-trash",
+        num(&v["left"]) + num(&v["input"]) == 150.,
+        "the rest stays in the pack: {v}"
     );
     Ok(())
 }

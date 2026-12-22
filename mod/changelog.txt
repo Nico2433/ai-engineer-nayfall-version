@@ -67,6 +67,7 @@ Date: 19. 12. 2026
     - Claude Code, Codex and OpenCode: silence logged after 1 minute, stopped after 4 (6 on a local server).
     - Fixed: keep-busy could freeze the game when recipes looped in large mod packs.
     - Fixed: it sets furnace recipes to match the input in mods like Krastorio 2.
+    - Fixed: filling a rocket silo with more than its slots hold put the rest in the silo's trash; now it keeps it.
     - Fixed: it no longer asks for electricity for labs that run on heat or fuel.
     - Fixed: it could keep crafting ammo that its turrets weren't using.
     - Fixed: Codex gets the game's tools directly instead of its own JavaScript tool.
