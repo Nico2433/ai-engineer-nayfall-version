@@ -209,7 +209,7 @@ end
 -- and picked up again when the trip ends (M.finished), keep-busy on or off. (On M: this file is at Lua's
 -- limit of 200 locals.)
 -- Ticks: the least a resumed order gets before the next look at the fuel, the most, and what a cut mining trip gets.
-local ASIDE_MIN, ASIDE_MAX, CUT_GAP = 600, 18000, 1800
+local ASIDE_MIN, ASIDE_MAX, CUT_GAP = 600, 18000, 900
 P.SURVEY_UNITS = 24 -- of the tick's planning budget a survey for a held order's refuelling takes (all of it: one a tick)
 P.ORDER_KINDS = {give = true, insert = true}
 -- A hand-mining trip of the build order's own lasts minutes (50 coal: two), and refueling is only decided between jobs: a

@@ -14,6 +14,7 @@ local sources = require("scripts.knowledge.sources")
 local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local imports = require("scripts.knowledge.imports")
+local rings = require("scripts.core.rings")
 
 local P = {}
 
@@ -43,9 +44,7 @@ function P.init(M, shared)
 
   local SEED_RADII = {12, 24, 36, 48, 64, 80, 96, 112, 128, 160, 200}
 
-  local SEED_LIST = 250 -- tiles read at the radius a patch is first found (the nearest of those is the seed)
 
-  local SEED_READ = 150 -- of them looked at a call
 
   local KIT_READ = 3 -- inserter prototypes weighed a call
 
@@ -114,42 +113,10 @@ function P.init(M, shared)
     return surface.count_entities_filtered{name = name, position = at, radius = r, limit = 1} > 0
   end
 
-  -- One step of the seed search (a radius a call, growing): the tile nearest `at` in the first radius that holds any
-  -- (read up to SEED_LIST tiles of it: none lies inside the radius before, so they are the ring's). Returns the seed,
-  -- or false while looking, or nil when there is none. With `given` only tiles within GIVEN of the spot count.
+  -- One step of the seed search (rings.lua): the seed, or false while looking, or nil when there is none. With `given` only
+  -- tiles within GIVEN of the spot count.
   local function seed_step(surface, O)
-    local radii = O.at and {GIVEN} or SEED_RADII
-    O.sr = O.sr or 1
-    local r = radii[O.sr]
-    if not r then return nil end
-    local at = O.seed_from
-    -- (The tiles of the ring are listed in one call and looked at SEED_READ a call, nearest kept: O.sj the cursor.)
-    if O.sj then
-      local best, bd = O.sbest, O.sd
-      local list = O.slist
-      local stop = math.min(#list, O.sj + SEED_READ * 2 - 1)
-      for i = O.sj, stop, 2 do
-        local x, y = list[i], list[i + 1]
-        local d = (x + 0.5 - at.x) ^ 2 + (y + 0.5 - at.y) ^ 2
-        if not bd or d < bd or (d == bd and (x < best.x or (x == best.x and y < best.y))) then best, bd = {x = x, y = y}, d end
-      end
-      O.sbest, O.sd, O.sj = best, bd, stop + 1
-      if O.sj > #list then
-        O.sj, O.slist, O.sbest, O.sd = nil, nil, nil, nil
-        return best
-      end
-      return false
-    end
-    if any_within(surface, O.resource, at, r) then
-      O.slist, O.sj = {}, 1
-      for _, t in ipairs(surface.find_entities_filtered{name = O.resource, position = at, radius = r, limit = SEED_LIST}) do
-        local pos = t.position
-        O.slist[#O.slist + 1], O.slist[#O.slist + 2] = math.floor(pos.x), math.floor(pos.y)
-      end
-      return false
-    end
-    O.sr = O.sr + 1
-    return false
+    return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O)
   end
 
   -- The hand-built way round a blocker, said only for a resource a drill mines without a fluid into items. It is one drill

@@ -11,6 +11,8 @@ Date: 19. 12. 2026
     - It leaves ghosts to construction robots only when they also have the items, and builds the rest itself.
     - Vehicles and gear: stopping halts a spidertron, a car you mine isn't rebuilt, grid equipment of mixed quality isn't duplicated, and repair packs are used at their real rate.
     - Fights and big bases cost less game time.
+    - Fix: stop now also works while the engineer waits to respawn, so it does not carry on with that work afterwards.
+    - Fix: a long stutter while artillery picked and fired at targets.
     - build_ghosts leaves ghosts to free construction robots when they cover them (by_hand: true to build them itself), and counts what robots built meanwhile instead of "nothing built".
     - Travel: the engineer rides a rocket up and lands by pod. Only worn armor and unloaded guns go with it.
     - Its personal construction robots: before a long walk, a ride or a rocket trip it waits (up to 15 seconds) for them to come back, instead of leaving them behind.

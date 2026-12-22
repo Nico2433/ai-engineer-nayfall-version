@@ -51,7 +51,7 @@ local function machine_details(entity)
   end
   local fuel = entity.get_fuel_inventory()
   if fuel then d.fuel = util.contents(fuel) end
-  if entity.type == "mining-drill" then
+  if entity.type == "mining-drill" and not util.gives_fluid(entity) then
     local target = util.drill_target(entity)
     d.feeds = target and (target.name .. " at " .. serpent.line(util.pos(target.position))) or "nothing (drops on the ground)"
     d.outlet = jobs.drill_outlet_state(entity, target)

@@ -79,8 +79,8 @@ end
 -- tiles ("x,y"): a list of {position, direction} from `from` to `to`, or nil and why. With `ug` (underground
 -- belts are researched) it can also go under whatever is in its way, a pair of underground belts at a time
 -- (those entries carry item and belt_type). The engineer's own buildings in `removable` (unit numbers as keys)
--- don't block it: they
--- get picked up (CLEAR_COST more per tile), since a straight, short belt is worth more than where they stand.
+-- don't block it: they get picked up (CLEAR_COST more per tile), since a straight, short belt is worth more than
+-- where they stand.
 local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug, removable)
   local surface = e.surface
   -- States are tile * 8 + heading, plus 4 for an underground entrance (fed straight from behind).

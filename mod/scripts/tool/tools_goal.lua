@@ -13,7 +13,6 @@ local first_pack = advice.first_pack
 local pack_goal_note = advice.pack_goal_note
 local technology_not_item = advice.technology_not_item
 -- Goals the engineer works on by itself (goals.lua plans them, cells.lua builds and runs them).
-local GOAL_ACTIONS = {add = true, status = true, pause = true, resume = true, cancel = true}
 -- x,y as a position, or nil when neither is given.
 local function site_arg(args)
   if args.x == nil and args.y == nil then return nil end
@@ -21,14 +20,13 @@ local function site_arg(args)
 end
 tools.goal = function(rec, args)
   local action = args.action or (args.item and "add" or "status")
-  if not GOAL_ACTIONS[action] then util.fail("action must be add, status, pause, resume or cancel") end
   -- (A rate given with only an id: a goal's rate can't be changed, and answering with its status would look like it was.)
   if args.id and not args.item and (args.per_second or args.per_minute) then
     util.fail("A goal's rate can't be changed. Cancel " .. tostring(args.id) .. " (goal with action cancel and id " .. tostring(args.id) ..
       ") and add the goal again with the rate you want (item and per_second or per_minute)")
   end
   if action == "add" then
-    if type(args.item) ~= "string" then util.fail("Say which item to automate (item)") end
+    if not args.item then util.fail("Say which item to automate (item)") end
     if args.item ~= "mall" and not (prototypes.item[args.item] or prototypes.fluid[args.item]) then
       local tech = rec.entity.force.technologies[args.item]
       if tech then
@@ -128,7 +126,6 @@ end
 -- A mining outpost (outpost.lua), a goal in the owner's ledger: the engineer plans, builds and measures it between
 -- jobs. NO_PATCH is answered at once; NO_POWER_OR_FUEL, NO_ROOM and RATE_LIMIT come before anything is built.
 tools.mine_patch = function(rec, args)
-  if type(args.resource) ~= "string" then util.fail("Say which resource to mine (resource), e.g. iron-ore") end
   local given = (args.per_second and 1 or 0) + (args.per_minute and 1 or 0) + (args.drills and 1 or 0) + (args.whole and 1 or 0)
   if given > 1 then util.fail("Give one of per_second, per_minute, drills or whole") end
   if (args.x == nil) ~= (args.y == nil) then util.fail("Give both x and y, or neither") end

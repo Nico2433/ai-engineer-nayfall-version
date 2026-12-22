@@ -162,6 +162,23 @@ fn crafting_outside_owner(shown: &str, line: &str) -> bool {
         || crate::js_regex!(r"\brec\.crafting(_quiet)?(\s*,\s*[\w.]+)*\s*=([^=]|$)").is_match(code)
 }
 
+/// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
+/// as a use, so nothing live is ever named.
+fn unused_local_functions(text: &str) -> Vec<(usize, String)> {
+    let mut words: std::collections::BTreeMap<&str, usize> = Default::default();
+    for word in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        *words.entry(word).or_default() += 1;
+    }
+    text.lines()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            let name = line.trim_start().strip_prefix("local function ")?;
+            let name = name.split('(').next()?.trim();
+            (words.get(name) == Some(&1)).then(|| (i + 1, name.to_string()))
+        })
+        .collect()
+}
+
 /// Rules the mod's layout and the harness rely on (no Factorio): no hand-written module lookups in the harness, unique file
 /// basenames under mod/scripts (the harness finds a module by its basename), none named like a folder there, one `require` form, and
 /// no merge markers in any tracked file.
@@ -278,7 +295,18 @@ pub fn mod_rules() -> R<()> {
         }
     }
 
-    // (d) player-facing text is a locale key: every `{"ai-engineer….key"}` the scripts use is in locale.cfg, and the window's parts
+    // (d) no dead local functions.
+    for f in &lua {
+        let shown = f.strip_prefix(&repo).unwrap_or(f).display().to_string();
+        let text = std::fs::read_to_string(f).map_err(|e| format!("{shown}: {e}"))?;
+        for (line, name) in unused_local_functions(&text) {
+            bad.push(format!(
+                "{shown}:{line}: local function {name} is never used"
+            ));
+        }
+    }
+
+    // (e) player-facing text is a locale key: every `{"ai-engineer….key"}` the scripts use is in locale.cfg, and the window's parts
     // (ui/gui_*.lua) set no literal caption or tooltip (symbols such as "+" are fine).
     let cfg = std::fs::read_to_string(repo.join("mod/locale/en/locale.cfg"))
         .map_err(|e| format!("mod/locale/en/locale.cfg: {e}"))?;
@@ -360,7 +388,30 @@ pub fn mod_rules() -> R<()> {
     } else {
         println!("    (no luac here: undeclared globals not checked)");
     }
-    // (e) no conflict markers of a half-done merge, in any tracked text file.
+    // (h) no read of a field that no module defines (lua_fields.rs), in the mod or in the Lua the suites send.
+    let source =
+        |dir: &str, ext: &str, name: &dyn Fn(String) -> String| -> R<Vec<(String, String)>> {
+            let mut files = vec![];
+            files_under(&repo.join(dir), ext, &mut files);
+            files.sort();
+            files
+                .into_iter()
+                .map(|f| {
+                    let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
+                    let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+                    Ok((name(shown), text))
+                })
+                .collect()
+        };
+    let modules = source("mod", "lua", &|p| {
+        p.trim_start_matches("mod/")
+            .trim_end_matches(".lua")
+            .replace('/', ".")
+    })?;
+    let mut suites = source("rust/crates/xtask/src", "rs", &|p| p)?;
+    suites.retain(|(p, _)| !p.ends_with("lua_fields.rs"));
+    bad.extend(crate::lua_fields::missing(&modules, &suites));
+    // (i) no conflict markers of a half-done merge, in any tracked text file.
     let tracked = std::process::Command::new("git")
         .args(["grep", "-nIE", "^(<{7}|>{7}) "])
         .current_dir(&repo)
@@ -418,7 +469,13 @@ pub fn all() -> R<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{crafting_outside_owner, unknown_globals};
+    use super::{crafting_outside_owner, unknown_globals, unused_local_functions};
+
+    #[test]
+    fn a_local_function_nothing_names_is_told() {
+        let lua = "local function a() end\nlocal function ab() return a() end\n  local function c() return c() end\n";
+        assert_eq!(unused_local_functions(lua), [(2, "ab".to_string())]);
+    }
 
     #[test]
     fn a_name_nothing_declares_is_told_with_its_line() {

@@ -74,6 +74,7 @@ rust/tools/xtask.sh mod package           # the mod zip
 - Game suites in parallel need a lock each (`FACTORIO_TESTS_LOCK=/tmp/...`) and their own worktree. While the owner uses the PC: one at a time on the shared lock.
 - Planet and combat suites read the owner's mods (`FACTORIO_MODS`), never write there. A failed suite keeps its world in `.local/failed-saves/`.
 - Waits in tests count game ticks, not seconds: with the PC busy the game runs slower. Compare a doubtful failure with the last release under the same load before calling it flaky.
+- `test join` is the multiplayer gate: a server that loads a save mid-game (cold module locals, as a joining player) must reach the same `storage` and world as the one that made it. Run it, with `TEST_SPACE_AGE=1` too, after adding any module local or any work spread over ticks. It has no players, so it can't see GUI code.
 - The test engineer has id 0 and owner 0.
 - Test builds for the owner go to `.local/test-build-<version>/`; older ones are deleted once published or replaced.
 - The version is in `mod/info.json` only; `rust/tools/sync-version.sh` copies it to the app. Players in one game need the identical mod zip.

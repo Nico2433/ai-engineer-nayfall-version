@@ -44,6 +44,10 @@ pub const SUITES: &[Suite] = &[
         "reload",
         "git (RELOAD_REF, default main: its mod/ makes the save the working tree loads and runs 5,000 ticks)",
     ),
+    s(
+        "join",
+        "POINTS, TICKS; TEST_SPACE_AGE=1; a real save by hand: JOIN_SAVE + JOIN_MODS",
+    ),
     s("corpse", ""),
     s(
         "defense",

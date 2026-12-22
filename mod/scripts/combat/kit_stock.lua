@@ -16,6 +16,7 @@ local jobs_chests = require("scripts.job.jobs_chests")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
+local gunproto = require("scripts.core.gun_proto")
 local fill_guns = kit_roles.fill_guns
 local heal_names = kit_roles.heal_names
 local is_kit = kit_roles.is_kit
@@ -111,11 +112,11 @@ function M.surplus(rec)
   local fired = {}
   local guns = e.get_inventory(defines.inventory.character_guns)
   for i = 1, #guns do
-    if guns[i].valid_for_read then for c in pairs(arms.categories(guns[i].prototype.attack_parameters)) do fired[c] = true end end
+    if guns[i].valid_for_read then for c in pairs(arms.categories(gunproto.attack(guns[i].prototype))) do fired[c] = true end end
   end
   for _, s in ipairs(main.get_contents()) do
     local placed = prototypes.item[s.name].place_result
-    local okp, ap = pcall(function() return placed and placed.attack_parameters end)
+    local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
     if placed and okp and ap and ap.ammo_categories then for c in pairs(arms.categories(ap)) do fired[c] = true end end
   end
   -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, what the vehicle arm equips fires, and the best for
@@ -134,7 +135,7 @@ function M.surplus(rec)
     end
     for _, s in ipairs(main.get_contents()) do
       local placed = prototypes.item[s.name].place_result
-      local okp, ap = pcall(function() return placed and placed.attack_parameters end)
+      local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
       if placed and okp and ap and ap.ammo_categories and placed.type == "ammo-turret" then
         local best = arms.pick{holder = e, cats = arms.categories(ap), force = e.force, ap = ap, turret = placed.name, enemies = {}, e = e, at = e.position}
         if best then keep_ammo[best] = true end
@@ -336,8 +337,8 @@ local function inventory(rec, e)
   if not worn_port and k.roboport.have == 0 then k.robots.want = 0 end
   -- Ammo for the turrets it carries: the best ammo of the turret's category.
   local turret_proto = k.turret.item and prototypes.item[k.turret.item].place_result
-  local ammo_name = turret_proto and arms.supply{e = e, holder = main, cats = arms.categories(turret_proto.attack_parameters), force = e.force,
-    ap = turret_proto.attack_parameters, turret = turret_proto.name, enemies = {}, at = e.position, recipe = true} or nil -- (held, else what can be made now, else what has a recipe)
+  local ammo_name = turret_proto and arms.supply{e = e, holder = main, cats = arms.categories(gunproto.attack(turret_proto)), force = e.force,
+    ap = gunproto.attack(turret_proto), turret = turret_proto.name, enemies = {}, at = e.position, recipe = true} or nil -- (held, else what can be made now, else what has a recipe)
   k.turret_ammo = entry(ammo_name, (k.turret.item and t.turrets or 0) * t.turret_ammo)
   -- Everything held beyond what the gun itself is to carry: crafted magazines go straight into a character's ammo slot, so
   -- counting the pack alone saw none and crafted until the plates were gone.
@@ -448,7 +449,7 @@ function M.hoard(rec)
   if turret then
     keep_add(turret, t.turrets)
     local proto = prototypes.item[turret].place_result
-    local ammo = proto and arms.pick{holder = e, cats = arms.categories(proto.attack_parameters), force = e.force, ap = proto.attack_parameters,
+    local ammo = proto and arms.pick{holder = e, cats = arms.categories(gunproto.attack(proto)), force = e.force, ap = gunproto.attack(proto),
       turret = proto.name, enemies = {}, e = e, at = e.position}
     keep_add(ammo, t.turrets * t.turret_ammo)
   end

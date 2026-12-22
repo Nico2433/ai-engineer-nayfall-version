@@ -357,14 +357,17 @@ pub(crate) async fn check_farm_supply(w: &World<'_>) -> R<String> {
     );
     let id = r["result"]["id"].clone();
     let state = format!(
-        r##"{ai}local g local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end if x.farm and x.farm.product == "iron-rock-bacteria" and x.status ~= "CANCELLED" then farm = x end end local o = {{status = g.status, all = (function() local t = {{}} for _, x in ipairs(storage.goals[0].list) do t[#t + 1] = x.id .. ":" .. x.item .. ":" .. x.status .. ":" .. (x.waiting and x.waiting.text or x.reason or ""):sub(1, 140) end return table.concat(t, " | ") end)(), waiting = g.waiting and g.waiting.text or "", farm = farm and farm.id or "", trees = #e.surface.find_entities_filtered{{name = "iron-rock-tree"}}, bact = e.get_item_count("iron-rock-bacteria"), stone = e.get_item_count("stone"), plates = e.get_item_count("iron-plate"), cubes = e.get_item_count("obsidiax-obsidian-cube"), farm_status = farm and farm.status or "", farm_reason = farm and (farm.reason or "") or "", farm_built = farm and farm.farm.site ~= nil or false, harvested = farm and farm.farm.harvested or 0, carried = farm and farm.farm.carried or 0, fed = g.farm_fed and next(g.farm_fed) or ""}} rcon.print(helpers.table_to_json(o))"##
+        r##"{ai}local g local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end if x.farm and x.farm.product == "iron-rock-bacteria" and x.status ~= "CANCELLED" then farm = x end end local o = {{tick = game.tick, status = g.status, all = (function() local t = {{}} for _, x in ipairs(storage.goals[0].list) do t[#t + 1] = x.id .. ":" .. x.item .. ":" .. x.status .. ":" .. (x.waiting and x.waiting.text or x.reason or ""):sub(1, 140) end return table.concat(t, " | ") end)(), waiting = g.waiting and g.waiting.text or "", farm = farm and farm.id or "", trees = #e.surface.find_entities_filtered{{name = "iron-rock-tree"}}, bact = e.get_item_count("iron-rock-bacteria"), stone = e.get_item_count("stone"), plates = e.get_item_count("iron-plate"), cubes = e.get_item_count("obsidiax-obsidian-cube"), farm_status = farm and farm.status or "", farm_reason = farm and (farm.reason or "") or "", farm_built = farm and farm.farm.site ~= nil or false, harvested = farm and farm.farm.harvested or 0, carried = farm and farm.farm.carried or 0, fed = g.farm_fed and next(g.farm_fed) or ""}} rcon.print(helpers.table_to_json(o))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
     let start = Instant::now();
     let mut now = parse(&w.lua(&state).await?)?;
+    // (Forty game minutes: a loaded PC doesn't reach speed 10, so wall time only guards against a hung game.)
+    let until = now["tick"].as_u64().unwrap_or(0) + 40 * 60 * 60;
     while now["status"] != "COMPLETE"
         && now["status"] != "BLOCKED"
-        && start.elapsed().as_secs() < 240
+        && now["tick"].as_u64().unwrap_or(u64::MAX) < until
+        && start.elapsed().as_secs() < 900
     {
         sleep(Duration::from_millis(1000)).await;
         now = parse(&w.lua(&state).await?)?;

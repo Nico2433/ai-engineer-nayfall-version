@@ -17,6 +17,7 @@ local walls = require("scripts.combat.defense_walls")
 local cover = require("scripts.combat.defense_cover")
 local enemies_of = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
+local gunproto = require("scripts.core.gun_proto")
 local AMMO_START = defense_ammo.AMMO_START
 local RADIUS_MAX = defense_ammo.RADIUS_MAX
 local RING_SLACK = defense_ammo.RING_SLACK
@@ -89,7 +90,7 @@ local function artillery_cover(e, center, near, far)
   local list, guns = {}, {}
   for _, a in ipairs(M.artillery_of(e)) do
     local auto, manual = M.ranges(a)
-    local ok, ap = pcall(function() return a.prototype.attack_parameters end)
+    local ok, ap = pcall(function() return gunproto.attack(a.prototype) end)
     local shells = ammo_count(a)
     local min = ok and ap and ap.min_range or 0
     local mode = a.artillery_auto_targeting and "auto" or "manual"
@@ -125,7 +126,7 @@ local function size_shape(c)
   local enemies, expected, existing, can, notes, want, radius, shape = c.enemies, c.expected, c.existing, c.can, c.notes, c.want, c.radius, nil
   local chests, joins, turret, turret_entity = c.chests, c.joins, c.turret, c.turret_entity
   local turret_proto = prototypes.entity[turret_entity]
-  local turret_ap = turret_proto.attack_parameters
+  local turret_ap = gunproto.attack(turret_proto)
   local wall_item = args.walls ~= false and item_for(e.force, "wall", held, e) or nil
   local wall_place = wall_item and prototypes.item[wall_item].place_result
   local wall_proto = wall_place and prototypes.entity[wall_place.name] or nil
@@ -374,7 +375,7 @@ function M.fortify(rec, args)
   local want_est = want or 4
   if splash > 0 and want_est > 1 then
     local need = 2 * splash + 2
-    local ap_ok, tap = pcall(function() return prototypes.entity[turret_entity].attack_parameters end)
+    local ap_ok, tap = pcall(function() return gunproto.attack(prototypes.entity[turret_entity]) end)
     local reach = ap_ok and tap and tap.range or 18
     local widest = math.min(RADIUS_MAX, math.max(radius, math.floor(reach * 0.6)))
     local wanted = math.ceil(want_est * need / (2 * math.pi))
@@ -398,7 +399,7 @@ function M.fortify(rec, args)
     local ok, placed = pcall(function() return prototypes.item[item].place_result end)
     if not (ok and placed and placed.type == "ammo-turret") then return end
     for _, k in ipairs(kinds) do if k.item == item then k.role = k.role or role return end end
-    local okp, ap = pcall(function() return placed.attack_parameters end)
+    local okp, ap = pcall(function() return gunproto.attack(placed) end)
     kinds[#kinds + 1] = {item = item, entity = placed.name, count = count, tough = toughness(placed), range = okp and ap and ap.range or 0,
       min = okp and ap and ap.min_range or 0, role = role}
   end
@@ -498,7 +499,7 @@ function M.fortify(rec, args)
   -- whose blast doesn't fit in the room its turret has is never taken: the turrets stand where the enemies come.)
   local ammo, off_ammo
   if not electric then
-    local ctx = {e = e, cats = proto_categories(prototypes.entity[turret_entity]), force = e.force, ap = prototypes.entity[turret_entity].attack_parameters,
+    local ctx = {e = e, cats = proto_categories(prototypes.entity[turret_entity]), force = e.force, ap = gunproto.attack(prototypes.entity[turret_entity]),
       enemies = enemies, turret = turret_entity, full = {AMMO_START * math.max(to_place, 1), AMMO_START}, recipe = true, holder = {get_item_count = held},
       room = primary_kind and room_of(primary_kind) or nil}
     ammo = arms.supply(ctx)
@@ -513,7 +514,7 @@ function M.fortify(rec, args)
   -- weaker one) goes to the turrets of the attacked side as far as it goes, the rest get the plenty.
   local premium, premium_n, premium_each, premium_used = nil, 0, 0, 0
   if ammo and not electric then
-    local name = arms.pick{cats = proto_categories(prototypes.entity[turret_entity]), count = held, force = e.force, ap = prototypes.entity[turret_entity].attack_parameters,
+    local name = arms.pick{cats = proto_categories(prototypes.entity[turret_entity]), count = held, force = e.force, ap = gunproto.attack(prototypes.entity[turret_entity]),
       enemies = enemies, turret = turret_entity, room = primary_kind and room_of(primary_kind) or nil, holder = false}
     if name and name ~= ammo and held(name) > 0 then
       premium = name
@@ -543,7 +544,7 @@ function M.fortify(rec, args)
   for si, p in ipairs(spots) do
     -- (One with a narrow arc looks outward.)
     local kind = spot_kind[si] or kinds[1]
-    local ok, ap = pcall(function() return prototypes.entity[kind.entity].attack_parameters end)
+    local ok, ap = pcall(function() return gunproto.attack(prototypes.entity[kind.entity]) end)
     -- (Toward the threat when it is known - a turret behind the front ones faces the same way they do, its arc being all it has; else outward.)
     local facing
     if ok and ap and (ap.turn_range or 1) < 1 then
@@ -558,7 +559,7 @@ function M.fortify(rec, args)
     if premium and kind.item == turret and premium_used < premium_n then kind_ammo, kind_each, premium_used = premium, premium_each, premium_used + 1 end
     if kind.item ~= turret then
       local kcats = proto_categories(prototypes.entity[kind.entity])
-      local kctx = {holder = {get_item_count = held}, cats = kcats, force = e.force, ap = prototypes.entity[kind.entity].attack_parameters, enemies = enemies, turret = kind.entity,
+      local kctx = {holder = {get_item_count = held}, cats = kcats, force = e.force, ap = gunproto.attack(prototypes.entity[kind.entity]), enemies = enemies, turret = kind.entity,
         e = e, room = room_of(kind)}
       kctx.least = AMMO_START
       local name, _, _, off = arms.pick(kctx)
@@ -579,7 +580,7 @@ function M.fortify(rec, args)
   if ammo then
     for _, t in ipairs(existing) do
       local n = ammo_count(t)
-      local ap_ok, ap = pcall(function() return t.prototype.attack_parameters end)
+      local ap_ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
       local fits = not arms.too_wide(ammo, arms.blast_room(t.prototype, t.position, arms.neighbours(e.surface, e.force, t.position, (ap_ok and ap and ap.range or 0) + 4, t)))
       if n < each and fits then
         steps[#steps + 1] = {action = "insert", item = ammo, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", group = #steps + 1}

@@ -11,6 +11,7 @@ local locate = require("scripts.core.where")
 local arms = require("scripts.combat.arms")
 local route = require("scripts.combat.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local gunproto = require("scripts.core.gun_proto")
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local ammo_count = defense_ammo.ammo_count
 local ammo_for = defense_ammo.ammo_for
@@ -52,7 +53,7 @@ local ranges = {}
 local function range_of(en)
   local r = ranges[en.name]
   if r == nil then
-    local ok, ap = pcall(function() return en.prototype.attack_parameters end)
+    local ok, ap = pcall(function() return gunproto.attack(en.prototype) end)
     r = ok and ap ~= nil and (ap.range or 0) or false
     ranges[en.name] = r
   end
@@ -102,7 +103,7 @@ end
 -- What the selected gun reaches.
 local function gun_reach(e)
   local gun = e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1]
-  return gun and gun.valid_for_read and gun.prototype.attack_parameters.range or 15
+  return gun and gun.valid_for_read and gunproto.attack(gun.prototype).range or 15
 end
 local function stance(rec, hostile)
   local e = rec.entity
@@ -225,7 +226,7 @@ local function kite_vector(rec, hostile, fires)
   if not nearest then return nil end
   local i = e.selected_gun_index or 1
   local gun = e.get_inventory(defines.inventory.character_guns)[i]
-  local reach = gun and gun.valid_for_read and gun.prototype.attack_parameters.range or 14
+  local reach = gun and gun.valid_for_read and gunproto.attack(gun.prototype).range or 14
   local want = math.max(math.min(reach * 0.85, 24), 6)
   -- A gun that reaches farther than what they spit: stay just past their reach, where nothing lands.
   local theirs = 0
@@ -273,7 +274,7 @@ local function drop_turrets(rec, toward)
   while placed < 2 do
     local item, proto = carried_turret(e)
     if not item then break end
-    local ammo = arms.pick{holder = e, cats = arms.proto_categories(proto), force = e.force, ap = proto.attack_parameters, turret = proto.name,
+    local ammo = arms.pick{holder = e, cats = arms.proto_categories(proto), force = e.force, ap = gunproto.attack(proto), turret = proto.name,
       enemies = function() return threat.enemies(e.surface, e.force, e.position, 60) end}
     local base = toward and math.atan2(toward.y - e.position.y, toward.x - e.position.x) or 0
     local spot
