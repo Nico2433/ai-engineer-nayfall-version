@@ -156,11 +156,6 @@ function P.init(M, shared)
     end
     goals.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
-    local cut = piped.watch(rec, goal, h.tell)
-    if cut then
-      goals.block(rec, goal, "NO_FLUID", cut)
-      return nil, cut
-    end
     local building_why
     if goal.status == "ACTIVE" then
       for _, t in ipairs(goal.tasks) do
@@ -246,6 +241,15 @@ function P.init(M, shared)
       return action
     end
     return nil, building_why or why or (goal.status == "ACTIVE" and ("checking the " .. goal.item .. " output") or nil)
+  end
+
+  -- Every column joined to a fluid line, looked at whether or not its goal gets a turn: a dry line is said; a joint taken out
+  -- blocks the goal.
+  function M.watch_piped(rec, keep_busy, h)
+    for _, goal in ipairs(goals.runnable(rec, keep_busy)) do
+      local cut = piped.watch(rec, goal, h.tell)
+      if cut then goals.block(rec, goal, "NO_FLUID", cut) end
+    end
   end
 
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.

@@ -58,6 +58,7 @@ local AUTO_RATE = 10
 -- The next job for goals from `origin`, or nil and what the first of them waits for.
 local function goal_work(rec, w, origin, keep_busy)
   local why
+  cells.watch_piped(rec, keep_busy, H)
   for _, goal in ipairs(goals.runnable(rec, keep_busy)) do
     if goal.origin == origin then
       local action, waiting = cells.decide(rec, w, goal, H)
