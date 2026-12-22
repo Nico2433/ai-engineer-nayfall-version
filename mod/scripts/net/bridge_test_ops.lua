@@ -1,7 +1,7 @@
 -- Test-only ops (test_*): refused unless the world is a test world; the fake players and engineers the suites drive.
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
-local gui = require("scripts.ui.gui")
+require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
 local marks = require("scripts.crew.marks")
 local roster = require("scripts.crew.roster")

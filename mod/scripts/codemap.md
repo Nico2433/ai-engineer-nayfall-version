@@ -27,7 +27,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
 | `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
-| `core/smelter.lua` | Recognizes furnaces, indexes what they smelt and sets recipes for those that need one |
+| `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and is the one rule for whether a furnace or recycler can be fed now (`ready`, `holding`) |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/built.lua` | The engineer's own buildings (`rec.built`) and their by-type groups (`rec.built_index`): the one place that writes both |
 | `core/sorted.lua` | Tables in a fixed order |
@@ -84,6 +84,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_steps.lua` | A list of steps in turn |
 | `job/kind_ghosts.lua` | Building ghosts |
 | `job/kind_recover.lua` | Fetching its corpse |
+| `job/travel_ride.lua` | `travel` by a compat pack's one-way ride |
 | `job/kind_travel.lua` | Stows cargo, rides a rocket to the hub, manages temporary stops and lands by pod |
 | `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
 | `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
@@ -133,7 +134,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `knowledge/world.lua` | Facade: the world's profile, per planet and around home |
 | `knowledge/world_facts.lua` | The facts it is made from |
 | `knowledge/world_profile.lua` | What can be made from them; the research frontier |
-| `knowledge/warm.lua` | The once-per-load prototype memos, a slice a tick after a load |
+| `knowledge/warm.lua` | The once-per-load prototype memos: built while the save loads, the per-surface ones a slice a tick after |
 | `knowledge/world_text.lua` | The profile in words |
 | `knowledge/world_cache.lua` | Its caches, and when they go stale |
 
@@ -295,6 +296,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `events/events_gui.lua` | Clicks; players joining and leaving |
 | `events/events_wiring.lua` | Hooks between modules |
 | `compat/loader.lua` | Loads a planet mod's pack when that mod is active |
+| `compat/lignumis.lua` | Lignumis: its one-way wooden rocket, for `travel` |
 | `compat/obsidiax.lua` | Obsidiax: tips, and lava heat for what it builds |
 
 ## What is in the save (`storage`)

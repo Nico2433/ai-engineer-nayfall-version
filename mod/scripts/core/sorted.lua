@@ -9,4 +9,11 @@ function M.keys(t)
   return out
 end
 
+-- Adds `v` to the list `t[k]`, made on its first one.
+function M.push(t, k, v)
+  local list = t[k]
+  if not list then list = {}; t[k] = list end
+  list[#list + 1] = v
+end
+
 return M

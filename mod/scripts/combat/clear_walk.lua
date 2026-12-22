@@ -1,6 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
@@ -200,12 +201,7 @@ end
 local function ground(e, p)
   return e.surface.find_non_colliding_position("character", p, 12, 0.5) or p
 end
-local function away(from, toward, distance)
-  local x, y = toward.x - from.x, toward.y - from.y
-  local len = math.sqrt(x * x + y * y)
-  if len < 0.1 then x, y, len = -1, 0, 1 end
-  return {x = from.x + x / len * distance, y = from.y + y / len * distance}
-end
+local away = geometry.toward
 -- A spot to fall back to when the job has none (a hunt of loose units has no nest group to take a side of): 40 tiles from the middle of the
 -- hostiles near, away from them; bent toward home when the way home also leads away from them (never toward them: they would follow it
 -- to the chests). Where `ground` finds room to stand.

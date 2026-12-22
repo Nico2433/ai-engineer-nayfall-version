@@ -147,11 +147,7 @@ end
 -- The recipes (not hidden) that make an item or fluid, and that take it as an ingredient, as recipe
 -- names: a memo of prototypes only, built on first use (a scan of every recipe, once per load), so the same
 -- on every peer. Callers read the force's recipe (enabled and the rest) by the name.
-local function push(t, k, v)
-  local list = t[k]
-  if not list then list = {}; t[k] = list end
-  list[#list + 1] = v
-end
+local push = sorted.push
 local build = staged.new({
   {list = function() return staged.raw_names("recipe") end,
     each = function(out, name)
@@ -210,6 +206,18 @@ function M.recipes_using(item) return by_name("used_in", item) end
 function M.recipes_making_raw(item)
   if not index then M.warm() end
   return index.made_by[item] or NONE
+end
+
+-- Whether everything a technology asks for first is researched.
+function M.prerequisites_done(tech)
+  for _, pre in pairs(tech.prerequisites) do if not pre.researched then return false end end
+  return true
+end
+
+-- A field that may not exist for this type of prototype (the API raises instead of returning nil).
+function M.field(object, key)
+  local ok, value = pcall(function() return object[key] end)
+  if ok then return value end
 end
 
 return M

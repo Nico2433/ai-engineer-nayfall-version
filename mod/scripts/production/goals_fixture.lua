@@ -400,8 +400,7 @@ function P.init(M, shared)
         for _, i in ipairs(recipes[r.name].ingredients) do if i.name == p.name then uses = true end end
         local key = (p.type == "fluid" and "fluid:" or "") .. p.name
         if not uses then
-          producers[key] = producers[key] or {}
-          table.insert(producers[key], r.name)
+          sorted.push(producers, key, r.name)
         end
       end
     end
@@ -410,8 +409,7 @@ function P.init(M, shared)
       techs[t.name] = {name = t.name, prerequisites = t.prerequisites or {}, researched = t.researched == true}
       table.sort(techs[t.name].prerequisites)
       for _, r in ipairs(t.unlocks or {}) do
-        unlocks[r] = unlocks[r] or {}
-        table.insert(unlocks[r], t.name)
+        sorted.push(unlocks, r, t.name)
       end
     end
     for _, s in ipairs(f.sources or {}) do sources[s] = {kind = "mine", text = "mined"} end

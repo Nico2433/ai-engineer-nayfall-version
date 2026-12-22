@@ -1,6 +1,5 @@
 -- World text: the brief (static facts, in the system prompt), the status (dynamic facts) and the summary, worded and capped.
 local sources = require("scripts.knowledge.sources")
-local imports = require("scripts.knowledge.imports")
 local F = require("scripts.knowledge.world_facts")
 local PLANTING_CHARS, NONE, KINDS, VANILLA, get, cap, plain, protos, ticks_text =
   F.PLANTING_CHARS, F.NONE, F.KINDS, F.VANILLA, F.get, F.cap, F.plain, F.protos, F.ticks_text

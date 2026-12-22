@@ -17,6 +17,8 @@ local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local M = {}
 
+-- Recycling research of at most this many units is fed by hand (salvage.lua); bigger ones are asked of the owner.
+M.HAND_UNITS = 10
 -- How long a choice stands without anything changing (research, home, goals bump it sooner).
 M.REFRESH_TICKS = 18000
 -- How long before a choice expires its next facts start being made, a step a call.
@@ -78,7 +80,9 @@ local function candidates(snap)
   for _, l in ipairs(snap.labs or {}) do
     if not l.hidden and not l.travel then
       if l.recycle then
-        lab_recycles[#lab_recycles + 1] = recycle(l.tech, l.recycle, l.tier)
+        local c = recycle(l.tech, l.recycle, l.tier)
+        c.big = (l.units or 0) > M.HAND_UNITS or nil -- (asked of the owner: after all it can do itself)
+        lab_recycles[#lab_recycles + 1] = c
       elseif l.needs then
         imports[#imports + 1] = {kind = "import", key = "import:" .. l.tech, tech = l.tech, needs = l.needs,
           text = "import " .. table.concat(l.needs, ", ") .. " -> " .. l.tech}
@@ -111,7 +115,10 @@ local function candidates(snap)
   end
   table.sort(local_triggers, by_tier)
   table.sort(recycles, by_tier)
-  table.sort(lab_recycles, by_tier)
+  table.sort(lab_recycles, function(a, b)
+    if (a.big or false) ~= (b.big or false) then return b.big == true end
+    return by_tier(a, b)
+  end)
   table.sort(labs, function(a, b)
     if a.tier ~= b.tier then return a.tier > b.tier end
     if a.missing ~= b.missing then return a.missing < b.missing end
@@ -144,7 +151,7 @@ local function pick(list, current, skip)
   end
   if current then
     for _, c in ipairs(left) do
-      if c.key == current and (KEEP[c.kind] or left[1].kind == c.kind) then return c end
+      if c.key == current and (KEEP[c.kind] or (left[1].kind == c.kind and not (c.big and not left[1].big))) then return c end
     end
   end
   return left[1] or {kind = "idle", key = "idle", text = "nothing left to do here"}

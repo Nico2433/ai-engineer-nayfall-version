@@ -264,6 +264,10 @@ pub const FLAT: &str = concat!(
     r#"f.chart(s,{{-96,-96},{96,96}}) rcon.print("ok")"#,
 );
 
+/// `own_goals(book)`: a book's goals without those raised for the plates another one is short of, nor one of them it dropped: they come
+/// and go by themselves, so they say nothing about what a load or a respawn keeps.
+pub const LUA_OWN_GOALS: &str = "local function own_goals(book) local kept = {} for _, g in ipairs((book or {}).list or {}) do if not tostring(g.add_tag):find('^supply') and (g.status ~= 'CANCELLED' or g.owner_cancelled) then kept[#kept + 1] = g end end return kept end ";
+
 /// Lua `obj(x)`: a LuaObject as its class, name, position, unit number and index, the same text in two runs of one save.
 pub const LUA_OBJ: &str = concat!(
     "local function obj(x) local function g(k) local ok, v = pcall(function() return x[k] end) if ok then return v end end ",

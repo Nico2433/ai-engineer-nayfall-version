@@ -10,11 +10,10 @@ local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 local imports = require("scripts.knowledge.imports")
 local reach = require("scripts.knowledge.reach")
-local vehicle = require("scripts.combat.vehicle")
+require("scripts.combat.vehicle")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local waiting_output = common.waiting_output
-local weapons = common.weapons
 local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
 local advice = require("scripts.tool.tools_advice")

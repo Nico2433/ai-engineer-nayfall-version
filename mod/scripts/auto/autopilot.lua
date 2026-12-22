@@ -14,14 +14,14 @@
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
-local gui = require("scripts.ui.gui")
+require("scripts.job.triggers")
+require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
-local cells = require("scripts.production.cells")
+require("scripts.production.cells")
 local fluid_line = require("scripts.production.fluid_line")
 local pollution = require("scripts.auto.pollution")
-local bus = require("scripts.production.bus")
+require("scripts.production.bus")
 local M = {}
 M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.knowledge.reach")
@@ -43,7 +43,7 @@ M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
 M.UPKEEP_HOLD = 18000 -- ticks: the most the goals are given before upkeep again
-local stash = require("scripts.auto.stash")
+require("scripts.auto.stash")
 M.memory = require("scripts.crew.memory")
 local P_survey = require("scripts.auto.autopilot_survey")
 local adopt = P_survey.adopt

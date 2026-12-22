@@ -16,11 +16,7 @@ local M = {}
 local NONE = {}
 local RECYCLING = {recycling = true}
 
--- A prototype field that may not exist for this prototype type (the API raises instead of returning nil).
-local function get(object, key)
-  local ok, value = pcall(function() return object[key] end)
-  if ok then return value end
-end
+local get = core_proto.field
 M.get = get
 
 local sorted_keys = sorted.keys

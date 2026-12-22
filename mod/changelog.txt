@@ -13,6 +13,8 @@ Date: 19. 12. 2026
     - Fights and big bases cost less game time.
     - Finding things (the nearest coal, or an ore that isn't there) no longer makes the game stutter.
     - Planning ore lines, machine columns and belt lines no longer makes the game stutter.
+    - Placing furnaces and labs on frozen planets no longer freezes the game, and looking for a spot for a row of machines is smoother.
+    - The first keep-busy choice after loading a save no longer freezes the game; loading takes about a second longer with many mods instead.
     - Fix: stop now also works while the engineer waits to respawn, so it does not carry on with that work afterwards.
     - Fix: a long stutter while artillery picked and fired at targets.
     - build_ghosts leaves ghosts to free construction robots when they cover them (by_hand: true to build them itself), and counts what robots built meanwhile instead of "nothing built".
@@ -34,6 +36,10 @@ Date: 19. 12. 2026
     - Ask it to craft something and it can fetch missing materials and set them aside for the job.
     - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
     - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
+    - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
+    - A goal of yours stopped by repeated failures is tried again after a few minutes.
+    - It never launches a rocket that doesn't fly to ships (Lignumis's wooden rocket), and leaves chests that automation may not touch alone (that rocket's hold).
+    - Lignumis: ask it to travel to Nauvis and it takes a wooden rocket of its own, one way, with what it carries (what doesn't fit the hold stays in your chests).
     - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
     - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.
@@ -77,6 +83,7 @@ Date: 19. 12. 2026
     - What it gathered to build something is kept for it: feeding machines and its own small crafts take only what is spare.
     - Keep-busy no longer hand-feeds its own science machines once enough packs are in stock.
     - It asks you only once for something from another planet.
+    - Fulgora: it no longer stands waiting for you over a large research while there are small ones it can feed by hand.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

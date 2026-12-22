@@ -33,10 +33,6 @@ function P.init(M, shared)
   -- A farm on a standing tower without a loop is asked again this often (and after research, M.research_changed).
   local LOOP_RECHECK = 5 * 60 * 60
 
-  local function inside(p, box)
-    return p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y
-  end
-
   -- The loop's part with this role, standing.
   local function part_at(surface, L, role, force)
     for _, p in ipairs(L.parts) do
@@ -274,7 +270,6 @@ function P.init(M, shared)
   shared.PEAT_LOW = PEAT_LOW
   shared.add_loop = add_loop
   shared.cap = cap
-  shared.inside = inside
   shared.loop_starved = loop_starved
   shared.part_at = part_at
   shared.seed_loop = seed_loop

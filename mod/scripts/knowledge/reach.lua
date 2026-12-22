@@ -21,11 +21,7 @@ local RECYCLING = {recycling = true}
 
 local T
 
-local function add(t, k, v)
-  local list = t[k]
-  if not list then list = {}; t[k] = list end
-  list[#list + 1] = v
-end
+local add = sorted.push
 
 local sorted_keys = sorted.keys
 

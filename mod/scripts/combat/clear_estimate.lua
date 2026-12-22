@@ -2,11 +2,12 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local gunproto = require("scripts.core.gun_proto")
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local arms = require("scripts.combat.arms")
-local vehicle = require("scripts.combat.vehicle")
+require("scripts.combat.vehicle")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_edge = require("scripts.combat.clear_edge")
@@ -395,12 +396,6 @@ local function structures(list)
   return out
 end
 -- Where the siege stands for `group`: {first (the nearest member), stand, at (turrets), safe, depth (stand's distance to first)}.
-local function from_toward(from, toward, distance)
-  local x, y = toward.x - from.x, toward.y - from.y
-  local len = math.sqrt(x * x + y * y)
-  if len < 0.1 then x, y, len = -1, 0, 1 end
-  return {x = from.x + x / len * distance, y = from.y + y / len * distance}
-end
 local function siege_positions(e, group)
   local first
   for _, t in ipairs(group) do
@@ -409,8 +404,8 @@ local function siege_positions(e, group)
   local dist = 0
   for _, t in ipairs(group) do dist = math.max(dist, reach_of(t) + util.distance(t.position, first.position)) end
   dist = dist + SIEGE_MARGIN
-  return {first = first, stand = from_toward(first.position, e.position, dist), at = from_toward(first.position, e.position, dist - SIEGE_FRONT),
-    safe = from_toward(first.position, e.position, dist + 14), depth = dist}
+  return {first = first, stand = geometry.toward(first.position, e.position, dist), at = geometry.toward(first.position, e.position, dist - SIEGE_FRONT),
+    safe = geometry.toward(first.position, e.position, dist + 14), depth = dist}
 end
 -- The loaded (or loadable) gun with the longest effective range: {gun slot, ammo, range, rate, mult, name}.
 local function long_gun(e)
@@ -569,7 +564,7 @@ local function atomic_plan(rec, group)
     end
   end
   local fire_d = math.max(range - 1.5, 5)
-  local fire = from_toward(best.at, e.position, fire_d)
+  local fire = geometry.toward(best.at, e.position, fire_d)
   local flight = threat.flight(ammo)
   if not flight then return nil, "atomic rocket: how " .. ammo .. " flies can't be read" end
   local ticks = threat.flight_ticks(flight, fire_d)
@@ -583,7 +578,7 @@ local function atomic_plan(rec, group)
       math.floor(radius), BLAST_MARGIN, ESCAPE_FACTOR, need * ESCAPE_FACTOR - gain, wanted * 60, speed * 60)
   end
   -- The way out: straight back, free ground.
-  local out = from_toward(best.at, e.position, math.max(radius + BLAST_MARGIN + 12, fire_d + 10))
+  local out = geometry.toward(best.at, e.position, math.max(radius + BLAST_MARGIN + 12, fire_d + 10))
   local free = e.surface.find_non_colliding_position("character", out, 8, 1)
   if not free or util.distance(free, out) > 6 then return nil, "atomic rocket: no free way to run from the impact" end
   -- A swarm outside the blast that outruns the engineer would catch it on the way.

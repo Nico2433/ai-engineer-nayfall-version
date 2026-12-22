@@ -3,6 +3,7 @@
 
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local sources = require("scripts.knowledge.sources")
@@ -444,7 +445,7 @@ function P.init(M, shared)
   function M.in_farm_area(rec, p)
     for _, goal in ipairs(ledger(rec.id).list) do
       local a = goal.farm and goal.status ~= "CANCELLED" and goal.farm.area
-      if a and p.x >= a.left_top.x and p.x <= a.right_bottom.x and p.y >= a.left_top.y and p.y <= a.right_bottom.y then return true end
+      if a and geometry.inside(p, a) then return true end
     end
     return false
   end

@@ -4,7 +4,6 @@
 
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
-local smelter = require("scripts.core.smelter")
 local built = require("scripts.core.built")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")

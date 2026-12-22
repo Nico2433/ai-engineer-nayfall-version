@@ -15,6 +15,16 @@ function M.make(dir, mirror)
   return {u[1], sx, u[2], sy}
 end
 
+-- The four unmirrored frames, for directions 0 to 3 (built once: they are never changed).
+local all
+function M.all()
+  if not all then
+    all = {}
+    for dir = 0, 3 do all[#all + 1] = M.make(dir) end
+  end
+  return all
+end
+
 -- A vector in the frame's terms, on the map.
 function M.vec(m, x, y)
   if not m then return x, y end

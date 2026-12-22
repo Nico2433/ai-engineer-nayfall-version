@@ -23,12 +23,6 @@ local KIND_OF = {["mining-drill"] = "drills", furnace = "furnaces", ["assembling
   ["offshore-pump"] = "pumps", boiler = "power", generator = "power", ["burner-generator"] = "power", ["solar-panel"] = "power"}
 local RECYCLING = {recycling = true}
 
--- A prototype field that may not exist for this prototype type (the API raises instead of returning nil).
-local function get(object, key)
-  local ok, value = pcall(function() return object[key] end)
-  if ok then return value end
-end
-
 local sorted_keys = sorted.keys
 
 local function cap(list, n)
@@ -200,7 +194,7 @@ local function static_facts(surface)
     local proto = prototypes.entity[name]
     local ok = placed(mgs, name)
     if not ok and tiles and reach.surface_ok(proto, surface) then
-      local spec = get(proto, "autoplace_specification")
+      local spec = core_proto.field(proto, "autoplace_specification")
       for _, r in ipairs(spec and spec.tile_restriction or NONE) do
         if r.first and tiles[r.first] then ok = true; break end
       end
@@ -385,9 +379,7 @@ local function frontier(force)
   for _, name in ipairs(names) do
     local tech = force.technologies[name]
     if tech.enabled and not tech.researched then
-      local ok = true
-      for _, pre in pairs(tech.prerequisites) do if not pre.researched then ok = false; break end end
-      ready[name] = ok
+      ready[name] = core_proto.prerequisites_done(tech)
     end
   end
   for _, name in ipairs(names) do
@@ -432,7 +424,7 @@ F.WALK_DEPTH = WALK_DEPTH
 F.NONE = NONE
 F.KINDS = KINDS
 F.VANILLA = VANILLA
-F.get = get
+F.get = core_proto.field
 F.sorted_keys = sorted_keys
 F.cap = cap
 F.plain = plain

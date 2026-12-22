@@ -414,10 +414,12 @@ function P.init(M, shared)
     return c.how, c.shape
   end
 
+  local function cant_pipe(entry, why)
+    return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
+  end
+
   local function fluid_shape(entry, p, goal)
-    local function no(why)
-      return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
-    end
+    local function no(why) return cant_pipe(entry, why) end
     if #p.recipes ~= 1 then
       local order, why = chain_of(p)
       local g, gwhy = M.fluid_graph(p)
@@ -457,9 +459,7 @@ function P.init(M, shared)
 
   -- One machine's shape: `link_from` the fluid a machine before it pipes in (no pump), `link_to` the fluid it pipes to the next one (no tank).
   fluid_stage = function(entry, p, goal, chain)
-    local function no(why)
-      return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
-    end
+    local function no(why) return cant_pipe(entry, why) end
     local fin = entry.fluid_in or {}
     if #fin ~= 1 then return no("only one fluid going in is (a second fluid needs a net of its own to its port)") end
     -- Items going in, with the fluid (concrete: water, iron ore, stone bricks): each only with a proven supply, a raw the plan

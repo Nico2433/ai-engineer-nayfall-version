@@ -1,6 +1,7 @@
 -- Part of tools: `deconstruct` (mark things for the force's construction robots to take down, or cancel those marks; `clear` takes down by
 -- hand what is marked, a job: job/kind_deconstruct.lua, unless robots cover it all). Mark and cancel are instant: they only mark;
 -- the robots do the work. The engineer's force's own buildings, and trees and rocks only when asked for.
+local containers = require("scripts.core.containers")
 local common = require("scripts.tool.tools_common")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
@@ -70,7 +71,7 @@ tools.deconstruct = function(rec, args)
     if ok and nature then
       ok = t.force.name == "neutral" and (want_name ~= nil or want_type ~= nil or (tree and args.trees == true) or (rock and args.rocks == true))
     elseif ok then
-      ok = t.force == force and t.minable
+      ok = t.force == force and t.minable and not containers.stays(t)
     end
     if ok then
       if action == "mark" then

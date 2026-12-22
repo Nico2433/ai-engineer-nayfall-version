@@ -49,6 +49,13 @@ Details for players: [changelog](../mod/changelog.txt).
 - Travel and cold suites, a tool catalog snapshot and tests with `RECIPE_FURNACES=1`.
 - App smoke checks for re-pairing, live settings and older saves; repeatable evals and a memory tier.
 - `check` verifies codemap rows and links; release scripts check the exact set of downloads.
+- Plate and fuel goals raised by themselves when nobody makes what a goal needs; a ring of four drills for a fuel without by-products; green science alone from nothing in 39 game minutes (one run; it didn't finish in 180).
+- What is gathered for a build is set aside; the mall's own hand crafts limited; keep-busy stops feeding its machines by hand once packs are in stock.
+- Waits for busy or unpowered furnaces and recyclers have an end; the owner's blocked goals are tried again.
+- Research that recycles by hand comes before what the owner is asked for (Fulgora stood still from minute 14 to 180).
+- Searches, surveys, the kit's pass and the memos after a load spread out or cached.
+- A one-way rocket of its own from Lignumis to the next planet (`compat/lignumis.lua`); silos that don't fly to ships are never launched, and chests automation may not touch are left alone.
+- Flight armor isn't taken off in the air (it killed the engineer).
 
 ## Found in the owner's game on 2026-12-20 (Lignumis, 226 mods, Codex gpt-6-luna)
 
@@ -66,6 +73,18 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 
 ## Next, after 0.2.80
 
+0. (open, owner 2026-12-22, decided) **Retire Nauvis's fixed opening.** Keep-busy there follows a list written in the original mod (`autopilot_steps`, `autopilot_build_order`, the `"vanilla"` route, the science `LADDER`); everywhere else goals and milestones plan from the game's data. One system is to remain, the adaptive one.
+   - Measure first, from an empty start with nothing researched, on several map seeds, both routes with the same mod: game minutes to the first lab, red and green science running, share of time by hand, standing still, deaths with enemies on, worst tick.
+   - Where the general route is behind, fix what it lacks as a general rule, not by copying the step. Known gaps: defense, scouting, repairs, storage chests, growing the smelting columns, more power, moving hand-fed cells onto a bus.
+   - First, what is set aside for a build lapses for the others once its holder hasn't asked for about 30 s or nobody else is making it: with the general route forced on Nauvis the engineer stood on it 9% of the time (0 to 0.3% on the routes shipped).
+   - Move what is good in the list into the general route one piece at a time, each with its measure, and delete the list when nothing is left that wins.
+0. (open, owner 2026-12-22) **Its own rocket, from nothing.** Asked to travel with no rocket ready, or just to get one ready, the engineer makes the silo, places it, gives it power or fuel and brings what its parts take until the rocket waits. One rule for every silo, read from the prototype (its fixed recipe, `rocket_parts_required`, energy source, fluid inputs): the base game's, Igrys's glass one, Lignumis's one-way one. What it can't make becomes goals or is asked for; whose rocket it is stays clear. A goal of its own (`goal rocket`) with its own chest; `travel` without a rocket says what one costs and starts it only when asked to. A fluid ingredient (Lignumis's wood pulp) comes with the piped machines of steam science.
+0. (open, owner 2026-12-22) **Modular designs that scale.** The owner is making modular production designs (iron plates, circuits...) for the adaptive system to learn from: study each, improve it where it measures better, and use it when that item is asked for.
+   - A design is a template by its shape (inputs, outputs, machines a module, where modules join), not by item: the same one serves any recipe that fits it. Its length follows the rate asked for; machines, belts and inserters are the ones the force can make.
+   - `belt_line`, the fuel line and the farm line are such modules along a trunk already: one shared piece.
+0. (open, owner 2026-12-22) **Outposts over a whole field.** As Mining Patch Planner and P.U.M.P. do for a player: given an area, lay out all of it with the chosen structures and distribution, ore (several rows of drills on merged belts) and fluid (several pumpjacks on one pipe net), as ghosts for robots or built by hand. Today: one or two rows of drills to a chest, one pump a line.
+0. (open, owner 2026-12-22) **Quality in the plans.** Rates, reach and layouts count normal quality (`goals_capabilities`), while a placed building takes the quality of the stack held, normal first. Plan with the quality of what is held or asked for, read from the prototypes; let a goal ask for a quality. Goes with *Items of quality* above.
+0. (open) **Waits without an end, the two left.** Hand smelting counts the ore in a furnace nothing runs (`autopilot_hand.smelting`) as on its way; the sorting cell's wait for the lightning rod to power its recycler has no limit. Both should ask `smelter.stalled` and the five minutes of `core/smelter.lua`. No case covers its frozen and unconnected answers.
 1. (open) **Tools by request for local models.** Compare the [options](plans/tool-groups.md) at 32K and 65K. Ship only if wrong calls fall.
 2. (open) **Reply room.** At 32K with thinking on, compare a 4,096-token reply reserve with today's 8,192.
 3. (open) **Vehicle setup for `clear`.** Take a tank or spidertron from a chest, place it, fit the grid, load and fuel it.
@@ -98,8 +117,9 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 - (open, 2026-12-22, next version) **Something to do off Nauvis.** With no goal or milestone left the engineer stands still, though it could extend what is running, stock up, or see to defenses, which only the Nauvis route does (`autopilot_decide`, `autopilot_routes.general`).
 - (open) **Calls still over 16 ms** (2026-12-22, 226 mods). Building and diagnosing a fluid line (20-34), the first spot for a drill or furnace (13-21), the first `recipes` call (~40), `plant_note` once per load (57).
 - (open) Start a tree farm earlier on Lignumis-like starts. Gathering wood by hand takes about 13 game minutes.
-- (open, owner priority 2026-12-20, with the next item) **Search cost.** The owner feels lag while autopilot works and researches. Measure the frame and update rate drops during keep-busy in the owner's 226-mod game. Spread or cache the costly source, site and layout searches.
-- (open) **First plan after research.** It can still take 2.5 s in one tick after wood science on Lignumis with those mods. Measure `goals_graph.choose`, especially `merge` and `tech_path`, on a copy of that save. Budget the work over ticks or defer merging research lists. Both are measured on a copy of the owner's save with the 226 mods linked (`verify2/.local/hang`: `run.sh`, `redeploy.sh instr` for per-line counters and long-tick logs).
+- (open, what is left of the owner's priority of 2026-12-20) **Search cost.** On a copy of the owner's save (226 mods, 2026-12-22) an idle engineer costs 0.07 ms a tick, 5 ms at worst in a game minute (was 45 to 80); the worst tick after a load went from 490 to 30-35 ms. Measure keep-busy at work in that game next.
+- (open) **Smaller long ticks** left by the 2026-12-22 measurement, not yet fixed: the `clear` tool's estimate of every plan runs in one call (about 65 ms once per request); placing a belt line is one shot (about 25 ms once per line); assorted 5 to 16 ms calls (lab cells, `inserter_toward`, the threat cache once a load). On frozen planets a machine row's site search still reads the nearest liquid of each kind in one call (`power.nearest_fluids`, 60 to 230 ms on a loaded PC, once a search).
+- (in progress, first into the next version, `refs/perf1/land` then `refs/perf1/n6b`) **The planner over several ticks.** A research that ends still stops the game for up to 2 s with those mods, and `goal add` or `plan` for 0.5 to 1.6. The first part (the search as steps, every fact it reads kept with its job) is done and green but changes nothing a player sees by itself; the rest has never run in a game, and its passes over several goals have to be thought through first.
 - (open, last resort, owner 2026-12-20) **Heavy searches done in the app.** Only if the two items above can't be made light enough inside the mod and still hurt the game: let the app compute a heavy search (sites, layouts, the research plan) and send back the answer through RCON, applied by the mod. It reopens [the mod owns the logic](decisions.md) and needs an A/B test first. Open questions: the mod must still work without it (fall back to the in-mod search), how much world data crosses RCON, the answer going stale while it's computed, and multiplayer (only the host's app answers; the mod applies it so every client stays in sync).
 - (open) Hand-feed carried ore even when there's no site for a drill pair and no spare furnace.
 - (open) **Imports.** Blocked goals report `ask_owner`. Give player-requested goals the same follow-up on delivery as keep-busy.
@@ -130,6 +150,7 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 - (open) **Overlapping requests.** The mod keeps the turn's asker, but the app can pass a new guest message to the model in the owner's running turn. In a mixed batch the app prioritizes the owner's words while the mod uses the first guest's permissions. Match the request, permissions and points across both sides.
 - (open) Offer standing orders to replace destroyed chests, as for vehicles.
 - (blocked on the owner's game) Try travel with a player aboard, modded platforms and following a player onto a ship.
+- (blocked on the owner's game) Lignumis's rocket with real players: a player launching their own after the engineer has used one, and a first arrival that sets Nauvis up.
 - (blocked on the owner's game) Check the in-game engineer picker and model lists and the desktop engineer rows with real players.
 
 ## App

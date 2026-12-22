@@ -196,7 +196,6 @@ jobs.kinds.equip = {
     end
     -- What the plan doesn't keep (fetched and unused, and what the new loadout replaced: old armor, guns, ammo, grid equipment) goes
     -- back: to the chest it was fetched from, else the kit chest, else the first chest the owner pointed at.
-    local main = rec.entity.get_main_inventory()
     local back = {}
     local origin = {}
     for _, w in ipairs(step.wants) do origin[w.unit] = true end

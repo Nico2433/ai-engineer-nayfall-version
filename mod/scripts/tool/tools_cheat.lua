@@ -1,7 +1,7 @@
 -- Cheat tools: cheat_items, run_lua (both refused unless the map setting and the app allow cheats).
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
-local engineer = require("scripts.crew.engineer")
+require("scripts.crew.engineer")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 -- Cheats: only when the map setting allows them and the app offers them (its setup, sent with every poll).

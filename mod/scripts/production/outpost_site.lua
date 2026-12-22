@@ -4,6 +4,8 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local fluid_line = require("scripts.production.fluid_line")
+local frame = require("scripts.core.frame")
+local layout = require("scripts.core.layout")
 
 local P = {}
 
@@ -24,7 +26,6 @@ function P.init(M, shared)
   local choose_poles = shared.choose_poles
   local drill_stage = shared.drill_stage
   local entity_of = shared.entity_of
-  local frame_list = shared.frame_list
   local item_for = shared.item_for
   local key = shared.key
   local kit_stage = shared.kit_stage
@@ -34,7 +35,6 @@ function P.init(M, shared)
   local overlaps = shared.overlaps
   local pick_stage = shared.pick_stage
   local seed_step = shared.seed_step
-  local tiles_of = shared.tiles_of
   local to_burner = shared.to_burner
   local unkey = shared.unkey
 
@@ -242,7 +242,7 @@ function P.init(M, shared)
       local t = prototypes.entity[pt[1]].type
       local k = key(math.floor(pt[2].x), math.floor(pt[2].y))
       if t == "transport-belt" then belts[k] = pt[3] elseif t == "container" then chests[k] = true end
-      tiles_of(pt[1], pt[2], pt[3], ours)
+      layout.tiles_of(pt[1], pt[2], pt[3], key, ours)
     end
     local area = {{core.left_top.x - 2, core.left_top.y - 2}, {core.right_bottom.x + 2, core.right_bottom.y + 2}}
     local function tile(p) return key(math.floor(p.x), math.floor(p.y)) end
@@ -476,7 +476,7 @@ function P.init(M, shared)
       if S.need_avoid then S.need_avoid, S.avoid = nil, type(avoid) == "function" and avoid() or avoid end
       return nil
     end
-    local fl = frame_list()
+    local fl = frame.all()
     if S.stage == "rank" then
       if not stage_rank(O, S, fl) then return nil end
       S.stage, S.j = "check", 1

@@ -77,16 +77,6 @@ function P.init(M, shared)
 
   local overlaps = geometry.overlaps
 
-  local frames
-
-  local function frame_list()
-    if not frames then
-      frames = {}
-      for dir = 0, 3 do frames[#frames + 1] = frame.make(dir) end
-    end
-    return frames
-  end
-
   -- Items a second one inserter moves off a belt's end (its swings a second times what it holds a swing).
   local function inserter_rate(name, force)
     local p = prototypes.entity[name]
@@ -426,30 +416,18 @@ function P.init(M, shared)
   ---------------------------------------------------------------------------
   -- The layout of a candidate (origin tile c, frame f, drill slots)
 
-  -- Tiles (keys) a building covers at p facing dir.
-  local function tiles_of(name, p, dir, into)
-    local proto = prototypes.entity[name]
-    local tw, th = proto.tile_width or 1, proto.tile_height or 1
-    if dir == 1 or dir == 3 then tw, th = th, tw end
-    local x0, y0 = math.floor(p.x - tw / 2 + 0.01), math.floor(p.y - th / 2 + 0.01)
-    for x = x0, x0 + tw - 1 do
-      for y = y0, y0 + th - 1 do into[key(x, y)] = true end
-    end
-    return into
-  end
-
   -- The parts of one candidate as {entity, position, direction}, in the order they go up, plus `drills`,
   -- `chest`, `fuel_chests`, the poles' sites to choose among and the layout's core box. Pure geometry: nothing is
   -- read from the map here.
   local function assemble(O, cand)
-    local m = frame_list()[cand.f]
+    local m = frame.all()[cand.f]
     local o = {x = cand.x, y = cand.y}
     local w = O.w
     local function at(lx, ly) return {x = o.x + m[1] * lx + m[2] * ly, y = o.y + m[3] * lx + m[4] * ly} end
     local function dir(d) return frame.dir(m, d) end
     local ins = O.kit.inserter
     local L = {parts = {}, taken = {}, drills = {}, fuel_chests = {}, core = nil}
-    local function add(entity, p, d) L.parts[#L.parts + 1] = {entity, p, d}; tiles_of(entity, p, d, L.taken) end
+    local function add(entity, p, d) L.parts[#L.parts + 1] = {entity, p, d}; layout.tiles_of(entity, p, d, key, L.taken) end
     local tx0, tx1
     local sides = {}
     for _, s in ipairs(cand.slots) do
@@ -724,7 +702,6 @@ function P.init(M, shared)
   shared.choose_poles = choose_poles
   shared.drill_stage = drill_stage
   shared.entity_of = entity_of
-  shared.frame_list = frame_list
   shared.item_for = item_for
   shared.key = key
   shared.kit_stage = kit_stage
@@ -734,7 +711,6 @@ function P.init(M, shared)
   shared.overlaps = overlaps
   shared.pick_stage = pick_stage
   shared.seed_step = seed_step
-  shared.tiles_of = tiles_of
   shared.to_burner = to_burner
   shared.unkey = unkey
 end

@@ -6,7 +6,8 @@ local M = {}
 -- Who may plan this tick: one search slice a tick across every goal and owner (outposts, fluid lines), the goals
 -- asking taking turns (a queue in storage in the order they joined or were last served; a goal that stops asking drops
 -- out). The first that is ready is served: one that isn't (say for want of the tick's budget) keeps its place and is passed
--- over, but only STARVE times, after which the others wait for it, so a big request isn't starved by small ones.
+-- over, but only STARVE times, after which the others wait for it, so a big request isn't starved by small ones. One that
+-- hasn't asked for a few decisions (cancelled, its engineer busy with a job) keeps its place but nobody waits for it.
 -- `clock` (tests) stands in for game.tick. In storage: a peer joining, or a save loaded, must see the same queue and the
 -- same last-served tick.
 local STARVE = 4
@@ -17,7 +18,8 @@ function M.turn(id, clock, ready)
   local q = turn.q
   -- (A place is kept while the work still asks: engineers decide in turn, each every 30 ticks times their number, so the
   -- time without asking that gives a place up grows with it.)
-  local ttl = 600 + 60 * table_size(storage.engineers)
+  local engineers = table_size(storage.engineers)
+  local ttl, quiet = 600 + 60 * engineers, 60 + 60 * engineers
   for i = #q, 1, -1 do
     if now - q[i][2] > ttl or now < q[i][2] then table.remove(q, i) end
   end
@@ -35,7 +37,7 @@ function M.turn(id, clock, ready)
   local at
   for i, x in ipairs(q) do
     if x == mine then at = i break end
-    if x[3] or (x[4] or 0) >= STARVE then return false end
+    if now - x[2] <= quiet and (x[3] or (x[4] or 0) >= STARVE) then return false end
   end
   for i = 1, at - 1 do q[i][4] = (q[i][4] or 0) + 1 end
   turn.tick = now

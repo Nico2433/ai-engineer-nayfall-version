@@ -352,7 +352,6 @@ end
 -- no gear assembler).
 local CHEST_LOW, CHEST_FILL = 20, 100
 local function feed_science(rec, w)
-  local e = rec.entity
   local function fill(entity, inventory, item, low, full)
     return {entity = entity, inv = entity.get_inventory(inventory), item = item, low = low, full = full}
   end

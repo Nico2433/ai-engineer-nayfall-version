@@ -12,7 +12,7 @@
 //! identity), pings may have been answered or aged (only compared right after the load); the engineers, their memory and keep-busy
 //! must still be the same. Everything else in `storage` (events, apps, caches, turn state, `rec.job`, `rec.auto`) moves with the game
 //! and is not compared.
-use super::util::{FLAT, LUA_OBJ, PRELUDE, errors_in};
+use super::util::{FLAT, LUA_OBJ, LUA_OWN_GOALS, PRELUDE, errors_in};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir, root};
 use crate::suites::ports;
@@ -36,7 +36,7 @@ const SNAP: &str = concat!(
     "for k, r in pairs(storage.engineers) do local key = tostring(k) eng[key] = {id = r.id, owner = r.owner, number = r.number, name = r.name} ",
     // (The [Memory] text is rendered from the rest and again after an update, so its wording may differ.)
     "mem[key] = {} for mk, mv in pairs(r.memory or {}) do if mk ~= 'text' then mem[key][mk] = mv end end ",
-    "local gk = r.id or k goals[key] = pick(((storage.goals or {})[gk] or {}).list, {'id', 'item', 'origin'}) ",
+    "local gk = r.id or k goals[key] = pick(own_goals((storage.goals or {})[gk]), {'id', 'item', 'origin'}) ",
     "tasks[key] = pick(((storage.tasks or {})[gk] or {}).list, {'id', 'title', 'tool'}) end ",
     "out[#out + 1] = line('engineers', eng) out[#out + 1] = line('memory', mem) out[#out + 1] = line('pings', storage.pings or {}) ",
     "out[#out + 1] = line('keep_busy', storage.keep_busy or {}) out[#out + 1] = line('goals', goals) out[#out + 1] = line('tasks', tasks) ",
@@ -47,7 +47,7 @@ type Parts = BTreeMap<String, String>;
 
 async fn snap(server: &Server) -> R<(i64, Parts)> {
     let text = server
-        .mod_lua(&format!("{PRELUDE} {LUA_OBJ}{SNAP}"))
+        .mod_lua(&format!("{PRELUDE} {LUA_OBJ}{LUA_OWN_GOALS}{SNAP}"))
         .await?;
     let mut lines = text.lines();
     let tick = lines

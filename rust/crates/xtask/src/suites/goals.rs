@@ -52,6 +52,18 @@ pub async fn run() -> R<()> {
         )
         .await?;
     }
+    if want("goals-supply") {
+        with_server(
+            "goals-supply",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(ports::GOALS),
+                ..Default::default()
+            },
+            supply,
+        )
+        .await?;
+    }
     if want("goals-green") {
         with_server(
             "goals-green",
@@ -64,6 +76,66 @@ pub async fn run() -> R<()> {
         )
         .await?;
     }
+    Ok(())
+}
+
+/// What a plate shortage is answered by on a grown Nauvis base (looked at in single ticks, nothing built): with electric drills
+/// researched, and then everything, still a drill-fed line of burner machines (a furnace of smelted parts isn't planned from
+/// scratch); with smelting columns that still grow, no line beside them.
+async fn supply(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    game.test_spawn(None, None, None).await?;
+    // (A base on power.)
+    server
+        .lua(concat!(
+            "local s=game.surfaces[1] local at=s.find_non_colliding_position('electric-energy-interface',{-8,-8},40,1,true) ",
+            "s.create_entity{name='electric-energy-interface',position=at,force='player'} ",
+            "local p=s.find_non_colliding_position('medium-electric-pole',{at.x+2,at.y},10,1,true) ",
+            "s.create_entity{name='medium-electric-pole',position=p,force='player'} rcon.print(1)",
+        ))
+        .await?;
+    for (case, research) in [
+        (
+            "electric drills",
+            "f.technologies['electric-mining-drill'].researched=true",
+        ),
+        ("electric furnaces too", "f.research_all_technologies()"),
+    ] {
+        let line = server
+            .lua(&format!(
+                "__ai-engineer-nayfall__ local f=game.forces.player for _,n in pairs({{'electronics','steam-power','automation-science-pack','automation'}}) do f.technologies[n].researched=true end {research} \
+                 local G=mod('goals') local r=storage.engineers[0] local c=G.add(r,'iron-plate',54,'PLAYER') local plain=c.line and c.line.furnace or 'cells' c.status='CANCELLED' \
+                 local g=G.add(r,'iron-plate',55,'PLAYER',nil,'supply1') local l=g.line \
+                 rcon.print((l and (l.furnace..' '..l.drill..' burner '..tostring(prototypes.entity[l.furnace].burner_prototype~=nil)) or ('no line: '..tostring(g.no_line)))..' | a goal of the owner: '..plain) g.status='CANCELLED' g.add_tag=nil"
+            ))
+            .await?;
+        check!(
+            "goals/supply-electric",
+            line.contains("burner true"),
+            "{case}: a drill-fed line of burner furnaces ({line})"
+        );
+    }
+    let columns = server
+        .lua(concat!(
+            "__ai-engineer-nayfall__ local f=game.forces.player f.technologies['logistic-science-pack'].researched=false ",
+            "local G,S=mod('goals'),mod('supply_goals') local r=storage.engineers[0] local g=G.add(r,'logistic-science-pack',10,'PLAYER') ",
+            "local function supplies() local n=0 for _,x in ipairs(G.list(0)) do if G.is_supply(x) and x.status~='CANCELLED' then n=n+1 end end return n end ",
+            "local told=0 local function tell() told=told+1 end ",
+            "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[0]=true r.auto=r.auto or {} r.auto.route='vanilla' ",
+            "r.auto.ore_plan={done=true,layout={},fields={['iron-ore']={},['copper-ore']={}}} ",
+            "S.step(r,g,tell) local with=supplies()..' '..told..' '..tostring(g.short) ",
+            "r.auto.ore_plan,storage.keep_busy[0],g.supply_at=nil,nil,nil S.step(r,g,tell) rcon.print(with..' | without '..supplies())",
+        ))
+        .await?;
+    check!(
+        "goals/supply-columns",
+        columns.starts_with("0 0 ")
+            && columns.contains("columns grow")
+            && !columns.ends_with("without 0"),
+        "columns that grow are waited for, else a line is asked for ({columns})"
+    );
     Ok(())
 }
 

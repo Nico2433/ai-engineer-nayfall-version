@@ -50,7 +50,6 @@ local function held_rod(e)
 end
 
 local function craftable_rod(rec)
-  local e = rec.entity
   for _, name in ipairs(M.rod_items()) do
     if crafts.available(rec, name, "care") > 0 then return name end
   end

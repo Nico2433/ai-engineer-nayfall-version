@@ -14,6 +14,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **One queue for every hand craft, the urgent first** (owner, 2026-12-21): `job/crafts.lua` orders them by survival care, turret and repair upkeep, the asked-for craft, autopilot, then the kit. Only care and upkeep interrupt a craft that runs, which carries on afterwards, and only when what the game gives back fits in the inventory (with no room it spills it on the ground). The asked-for craft goes before what waits. The rules of what can be crafted by hand are in `core/handcraft.lua`; `check` refuses the game's crafting calls elsewhere.
 - **The mod owns the logic, the app relays** (2026-11-28): Lua has no network, so an outside process is unavoidable, and it stays as dumb as possible. What is still in the app: [minimal-relay.md](minimal-relay.md).
 - **A small local model is the target** (owner, 2026-11-30): every feature must work with a 9B model; a bigger one just does better.
+- **One adaptive system on every planet** (owner, 2026-12-22): what is planned from the game's own recipes, technologies and map prevails over any preset order. The fixed opening keep-busy still follows on Nauvis comes from the original mod and is to be retired, in the version after 0.2.80, once the general route does at least as well there ([roadmap](roadmap.md#next-after-0280)). New work goes into the general route, never into the fixed one.
 
 ## Who may do what
 
@@ -56,6 +57,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **Apply saved model changes between turns** (2026-12-20). `Profiles::merge_saved` reads changes from disk before preparing, committing or reloading a profile. This keeps a running session from writing over newer settings.
 - **Its own HTTP client, no provider SDK** (owner, 2026-12-03): the SDKs tried follow redirects, which could send a key to another server.
 - **Keep keys out of `config.json`, the map and mod settings** (owner, 2026-11-30). Every player receives the map settings. Use the system credential store by default; [fallbacks](../README.md#is-the-app-safe).
+- **The engineer only waits on a machine for what passes by itself** (2026-12-22): a craft under way or power that comes back. No fuel, frozen or no power connection is said; after five minutes without progress its own machine gives the input back, or the reason is said. One rule, `core/smelter.lua`.
 
 ## Project
 
