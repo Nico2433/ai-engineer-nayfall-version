@@ -26,6 +26,41 @@ function P.init(M, shared)
     return inv and inv.get_item_count(item) or 0
   end
 
+  local FLOOR_TICKS = 10 * 60 * 60 -- (of the labs' use: the least stock of a pack worth keeping)
+
+  -- Whether the engineer holds enough of the science pack `item`: what the research under way and the next one need of it,
+  -- and at least what its labs use in ten minutes.
+  local function enough_packs(rec, item)
+    local e = rec.entity
+    local force = e.force
+    -- (A pack is what one of the engineer's labs takes: the item's own type doesn't say.)
+    local unit = force.current_research and force.current_research.research_unit_energy or 30 * 60
+    local floor = 0
+    for _, lab in pairs(rec.built or {}) do
+      if lab.valid and lab.type == "lab" and lab.surface == e.surface then
+        for _, input in ipairs(lab.prototype.lab_inputs) do
+          if input == item then floor = floor + lab.prototype.get_researching_speed() * FLOOR_TICKS / unit end
+        end
+      end
+    end
+    if floor == 0 then return false end
+    local stock = e.get_item_count(item)
+    for _, chest in ipairs(M.holding(rec, item)) do stock = stock + chest.get_item_count(item) end
+    local need, next_two = 0, {force.current_research, force.research_queue[2]}
+    for i = 1, 2 do
+      local t = next_two[i]
+      for _, x in ipairs(t and t.research_unit_ingredients or {}) do
+        if x.name == item then need = need + math.ceil(x.amount * t.research_unit_count * (i == 1 and 1 - force.research_progress or 1)) end
+      end
+    end
+    return stock >= math.max(need, math.ceil(floor))
+  end
+
+  -- Whether `goal` isn't worth hand feeding now: the autopilot's own, already running, its packs stocked. One asked for runs as asked.
+  function M.stocked(rec, goal)
+    return goal.origin == "AUTONOMOUS" and goal.status == "COMPLETE" and enough_packs(rec, goal.item)
+  end
+
   -- Keeps the goal's cells fed: what one cell makes is taken from it and put into the next, and plates,
   -- coal, stone and wood come from the base (gathered like everything else keep-busy needs). Burner
   -- furnaces are fueled by maintenance, like the base's.
@@ -34,6 +69,9 @@ function P.init(M, shared)
     local b = goal.block
     -- A line's drills feed its furnaces (by belt too), a fluid line's pump its machine: nothing to carry.
     if not b or b.direct or b.fluid or b.belt then return nil end
+    if M.stocked(rec, goal) then
+      return nil, "enough " .. goal.item .. " in stock for research"
+    end
     local machines, makes = {}, {}
     -- (Whether the goal's own product has come out of any of its machines yet: goal.item, or one of the
     -- mall's product recipes.)

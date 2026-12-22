@@ -67,6 +67,7 @@ local orig = T.update T.test_orig = orig T.update = function(r, now)
     armor_during_a_long_craft(c).await?;
     queue_from_before(c).await?;
     set_aside_for_a_build(c).await?;
+    enough_packs_to_stop_feeding(c).await?;
     c.modlua(
         r##"local T = mod("triggers") T.update, T.test_orig = T.test_orig, nil storage.test_credit = nil local rec = storage.engineers[880] rec.entity.destroy() storage.engineers[880] = nil rcon.print(1)"##,
     )
@@ -330,6 +331,37 @@ reset({}) rcon.print(helpers.table_to_json(out))"#,
         case,
         s,
         json!({"plain":all,"held":spare,"kit":0,"own":1,"nested":"burner-mining-drill","ended":all,"given_up":all,"again":spare,"at_hand":all,"second":true,"lone":true,"holder":"burner-mining-drill","turn":"burner-inserter","queued":true}),
+        "{s}"
+    );
+    Ok(())
+}
+
+/// The autopilot's own running goal for a science pack isn't hand fed past what the research under way needs, and ten minutes of the
+/// labs' use; one the player asked for, or one still being proved, is.
+async fn enough_packs_to_stop_feeding(c: &Ctx<'_>) -> R<()> {
+    let case = "game/feeding-enough-packs";
+    let s = run_lua(
+        c,
+        r#"reset({}) local cells = mod("production.cells") local s, f = e.surface, e.force
+local queue, pre = {}, f.technologies["automation-science-pack"] local was, built = pre.researched, rec.built
+for _, t in ipairs(f.research_queue) do queue[#queue + 1] = t.name end f.research_queue = {}
+local lab = s.create_entity{name = "lab", position = {36, 30}, force = f} local box = s.create_entity{name = "iron-chest", position = {39, 30}, force = f}
+rec.built = {[lab.unit_number] = lab, [box.unit_number] = box}
+local goal = {origin = "AUTONOMOUS", status = "COMPLETE", item = "automation-science-pack"}
+local function at(n) box.clear_items_inside() if n > 0 then box.insert{name = goal.item, count = n} end return cells.stocked(rec, goal) end
+local out = {under = at(19), floor = at(20)}
+goal.origin = "PLAYER" out.asked = at(200) goal.origin, goal.status = "AUTONOMOUS", "ACTIVE" out.proving = at(200) goal.status = "COMPLETE"
+local big, before, names = nil, {}, {} for name, t in pairs(f.technologies) do local x = t.research_unit_ingredients if not t.researched and #x == 1 and x[1].name == goal.item and t.research_unit_count > 36000 / t.research_unit_energy then names[#names + 1] = name end end
+table.sort(names) big = f.technologies[names[1]] for name, t in pairs(big.prerequisites) do before[name] = t.researched t.researched = true end
+f.research_queue = {big.name} local n = big.research_unit_count out.short, out.covered = at(n - 1), at(n)
+f.research_queue = {} for name, done in pairs(before) do f.technologies[name].researched = done end f.research_queue = queue pre.researched = was rec.built = built lab.destroy() box.destroy()
+rcon.print(helpers.table_to_json(out))"#,
+    )
+    .await?;
+    check_eq!(
+        case,
+        s,
+        json!({"under":false,"floor":true,"asked":false,"proving":false,"short":false,"covered":true}),
         "{s}"
     );
     Ok(())
