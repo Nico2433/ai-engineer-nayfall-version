@@ -329,7 +329,10 @@ built("asked_again", function() gather(rec, nil, drill, "a") end) built("not_ask
 reset({}) rcon.print(helpers.table_to_json(out))"#,
     )
     .await?;
-    let (all, spare) = (json!({"stone":10,"plates":7}), json!({"stone":5,"plates":0}));
+    let (all, spare) = (
+        json!({"stone":10,"plates":7}),
+        json!({"stone":5,"plates":0}),
+    );
     check_eq!(
         case,
         s,
