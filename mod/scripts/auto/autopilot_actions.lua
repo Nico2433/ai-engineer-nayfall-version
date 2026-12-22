@@ -53,11 +53,13 @@ end
 -- Coal from the loops (each drill keeps 5 to stay running). A trip to the loops takes all they have, since
 -- refueling the base uses a lot. Coal is mined by hand only until the base is up, or when there's none at
 -- all to get things going again.
-local function get_coal(rec, w, amount)
+-- `item`: the fuel the loops' drills hold, coal unless the world burns another (the belt and the mine are coal's).
+local function get_coal(rec, w, amount, item)
+  item = item or "coal"
   local todo, got = {}, 0
   -- The coal belt first: coal backs up on it by its drills (the boilers take what they need further on).
   local line = state(rec).coal_line
-  if w.count.coal_belt and line and line.drills then
+  if item == "coal" and w.count.coal_belt and line and line.drills then
     local e = rec.entity
     local best, best_n
     for _, belt in ipairs(e.surface.find_entities_filtered{type = "transport-belt", force = e.force, position = line.drills[1].position, radius = 12}) do
@@ -70,7 +72,7 @@ local function get_coal(rec, w, amount)
     end
   end
   -- The coal mine's chests first: electric drills fill them much faster than loops make spare coal.
-  for _, chest in ipairs(w.mine_chests or {}) do
+  for _, chest in ipairs(item == "coal" and w.mine_chests or {}) do
     local n = chest.valid and chest.get_item_count("coal") or 0
     if n >= 10 and got < amount then
       todo[#todo + 1] = take(chest, "coal", math.min(n, amount - got + 50))
@@ -80,23 +82,23 @@ local function get_coal(rec, w, amount)
   for _, drill in ipairs(w.loop_drills) do
     local spare = fuel(drill) - 5
     if spare >= 5 then
-      todo[#todo + 1] = take(drill, "coal", spare)
+      todo[#todo + 1] = take(drill, item, spare)
       got = got + spare
     end
   end
-  if got >= math.min(amount, 10) then return route(rec, todo, "collecting coal from the loops") end
-  if state(rec).base_done then
+  if got >= math.min(amount, 10) then return route(rec, todo, "collecting " .. item .. " from the loops") end
+  if state(rec).base_done or rec.fuel_loops then
     local running = false
     for _, drill in ipairs(w.loop_drills) do
       if fuel(drill) > 0 then running = true; break end
     end
     if running then
-      if got > 0 then return route(rec, todo, "collecting coal from the loops") end
-      return nil, "waiting for the coal loops"
+      if got > 0 then return route(rec, todo, "collecting " .. item .. " from the loops") end
+      return nil, "waiting for the " .. item .. " loops"
     end
   end
   -- (A belt line's fuel feeder, for its own burners, before mining by hand.)
-  return M.feeder_fuel(rec, "coal", math.min(amount, 50)) or mine("coal", math.min(amount, 50), "mining coal")
+  return M.feeder_fuel(rec, item, math.min(amount, 50)) or mine(item, math.min(amount, 50), "mining " .. item)
 end
 
 function P.init(facade) M = facade end

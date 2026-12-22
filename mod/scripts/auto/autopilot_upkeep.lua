@@ -2,6 +2,7 @@
 
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
+local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -102,6 +103,8 @@ function P.report_stuck_drills(rec)
       s.told_drills[entity.unit_number] = game.tick
       if target and target.type == "container" then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
+      elseif target and target.type == "mining-drill" and ore and not sources.feeds_drills(ore, goals.fuel_item(entity.surface, entity.force)) then
+        tell(rec, "The " .. entity.name .. " at " .. at .. " is stuck: " .. ore .. " brings something its neighbour's burner can't take, and drills feeding each other stop for good. Give each drill a chest instead.")
       elseif not target then
         local d = entity.drop_position
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: it drops " .. tostring(ore) .. " on the ground at " ..
@@ -163,8 +166,20 @@ local function maintenance(rec, w, refuel_only)
       return a.fuel < b.fuel
     end)
     local need = 0
+    -- (A by-product of the fuel drills that burns, peat's wood: used up first, in slots that take it.)
+    local res = M.fuel_resource(fuel_item)
+    local extra = {}
+    for _, p in ipairs(res and prototypes.entity[res].mineable_properties.products or {}) do
+      local other = p.name ~= fuel_item and prototypes.item[p.name]
+      if other and other.fuel_value > 0 then extra[#extra + 1] = p.name end
+    end
     for _, l in ipairs(low) do
       local f = fuel_of(l.entity)
+      for _, name in ipairs(f == fuel_item and extra or {}) do
+        local slot = l.entity.get_fuel_inventory()
+        spare[name] = spare[name] or e.get_item_count(name)
+        if spare[name] > 0 and slot.can_insert({name = name, count = 1}) then f = name; break end
+      end
       -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
       -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
       local fi = f and l.entity.get_fuel_inventory()
@@ -218,9 +233,9 @@ local function maintenance(rec, w, refuel_only)
         looking = not action and why
       end
       if not action and not looking then
-        action = reachable and (fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE)) or nil)
+        action = reachable and ((fuel_item == "coal" or rec.fuel_loops) and get_coal(rec, w, math.max(need, COAL_RESERVE), fuel_item) or nil)
           or M.feeder_fuel(rec, fuel_item, want)
-          or (reachable and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
+          or (reachable and not rec.fuel_loops and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
       end
       if action then return action end
       if not looking and not reachable and not state(rec).no_fuel_said then

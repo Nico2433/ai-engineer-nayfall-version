@@ -153,6 +153,20 @@ function P.outlet_productive(rec, ore)
   return game.tick - w.since <= 3600
 end
 
+-- `plate` from the output chests of the goals added to supply it: a job taking what they hold, or (second) what a goal short
+-- of it waits for while their machines are at work.
+function P.supplied(rec, plate, wanted)
+  local chests, coming = goals.supply_chests(rec, plate)
+  local todo, ready = {}, 0
+  for _, chest in ipairs(chests) do
+    local n = math.min(chest.get_item_count(plate), wanted - ready)
+    if n > 0 then todo[#todo + 1] = take(chest, plate, n); ready = ready + n end
+  end
+  if ready > 0 then return route(rec, todo, "collecting " .. plate) end
+  local goal = rec.deciding_goal
+  if coming and goal and goals.takes_supply(goal) then return nil, "waiting for " .. plate .. " from its supply goal" end
+end
+
 -- One job toward the missing raw materials, or nil and what it's waiting for.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
@@ -187,6 +201,10 @@ local function acquire(rec, w, raw)
   for _, item in ipairs(rest) do order[#order + 1] = item end
   for _, plate in ipairs(order) do
     local wanted = raw[plate]
+    local supplied, coming
+    if wanted then supplied, coming = P.supplied(rec, plate, wanted) end
+    if supplied then return supplied end
+    if coming then return nil, coming end
     -- (What an owned drill's furnace already finished of an item that isn't a plate of an ore, bricks: collected first.)
     local finished = wanted and not ORE_OF[plate] and M.from_drills(rec, w, plate, wanted)
     if finished then return finished end

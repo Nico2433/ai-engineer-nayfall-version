@@ -60,10 +60,10 @@ function P.init(M, shared)
   function M.runnable(rec, keep_busy)
     local out = {}
     for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
-      -- (The goals making what a farm's finite seeds need go first: the plates the rest use up are what they are built from.)
+      -- (Goals added to feed others, and those making what a farm's finite seeds need, go first: the rest use what they make.)
       for _, first in ipairs({true, false}) do
         for _, goal in ipairs(ledger(rec.id).list) do
-          if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.for_farm == true) == first
+          if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.for_farm == true or M.is_supply(goal)) == first
             and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
             out[#out + 1] = goal
           end

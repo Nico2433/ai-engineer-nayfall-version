@@ -7,6 +7,7 @@ local bus = require("scripts.production.bus")
 local farm = require("scripts.production.farm")
 local salvage = require("scripts.production.salvage")
 local outpost = require("scripts.production.outpost")
+local supply_goals = require("scripts.production.supply_goals")
 
 local P = {}
 
@@ -243,6 +244,7 @@ function P.init(M, shared)
 
   -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
   function M.decide(rec, w, goal, h)
+    supply_goals.step(rec, goal, h.tell)
     rec.deciding_goal = goal
     local ok, action, why = pcall(decide_goal, rec, w, goal, h)
     rec.deciding_goal = nil
