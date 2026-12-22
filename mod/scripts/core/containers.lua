@@ -10,4 +10,8 @@ function M.is_chest(type)
   return type == "container" or type == "logistic-container"
 end
 
+-- A vehicle's trunk and ammo slots (a car or tank, else a spidertron).
+function M.trunk_of(v) return v.get_inventory(defines.inventory.car_trunk) or v.get_inventory(defines.inventory.spider_trunk) end
+function M.ammo_of(v) return v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo) end
+
 return M

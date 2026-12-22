@@ -1,6 +1,7 @@
 -- Defense artillery: reach, shells, flares and manual fire.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local copies = require("scripts.core.copy")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
@@ -267,8 +268,7 @@ local function turrets_to_hold_with(rec, total, at, target)
   local expect = {enemies = threat.enemies(e.surface, e.force, target, 100)}
   local item = arms.item_for(e.force, "ammo-turret", total, e, at, expect)
   if not item then return 0, "no turret is held or can be made" end
-  local recipe = e.force.recipes[item]
-  local n = total(item) + ((recipe and recipe.enabled) and e.get_craftable_count(item) or 0)
+  local n = total(item) + handcraft.count(e, item)
   local placed = prototypes.item[item].place_result
   if placed and placed.type == "ammo-turret" then
     local ammo = arms.supply{e = e, cats = arms.proto_categories(placed), force = e.force, ap = placed.attack_parameters, enemies = expect.enemies,

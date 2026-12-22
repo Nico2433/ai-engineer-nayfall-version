@@ -1,6 +1,7 @@
 -- Defense `arm`: choosing the gun, ammo and armor held against the enemies at hand, and reporting it.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
@@ -46,10 +47,7 @@ end
 -- The equipment of the armor coming off, into `main` (all of it, or nothing when there may not be room).
 local function strip_grid(worn, main)
   if not (worn.valid_for_read and worn.grid and main.count_empty_stacks() > #worn.grid.equipment) then return end
-  for _, q in ipairs(worn.grid.equipment) do
-    local got = worn.grid.take{equipment = q}
-    if got then main.insert{name = got.name, count = got.count or 1, quality = got.quality} end
-  end
+  for _, q in ipairs(worn.grid.equipment) do defense_equipment.take_to(worn.grid, q, main) end
 end
 local function grid_cells(name)
   local grid = prototypes.item[name].equipment_grid
@@ -162,14 +160,14 @@ function M.arm_target(rec, args)
   if type(args.x) == "number" and type(args.y) == "number" then return {x = args.x, y = args.y}, "the point named" end
   for _, p in ipairs(marks.current(rec.id)) do
     if p.surface == e.surface.name then
-      if #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, 60, ARM_ENEMY_TYPES) > 0 then return {x = p.x, y = p.y}, "the enemies at your ping" end
+      if enemies.any_near(e.surface, e.force, {x = p.x, y = p.y}, 60, ARM_ENEMY_TYPES) then return {x = p.x, y = p.y}, "the enemies at your ping" end
     end
   end
   local d = rec.defense
   if d and d.clear_target and game.tick - d.clear_target.tick < 20 * 3600 then
     return {x = d.clear_target.x, y = d.clear_target.y}, "the nest I was sent to"
   end
-  if #enemies.near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) > 0 then return e.position, "the enemies near me" end
+  if enemies.any_near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
   local near = e.surface.find_nearest_enemy{position = e.position, max_distance = 800, force = e.force}
   if near then return {x = near.position.x, y = near.position.y}, "the nearest enemies" end
   if d and d.last and game.tick - d.last.tick < 20 * 3600 then return d.last.position, "where I was last attacked" end
@@ -314,7 +312,7 @@ function M.arm(rec, args)
     local no_room, left_out = {}, {}
     for _, name in ipairs(nofit) do
       local eq = prototypes.item[name].place_as_equipment_result
-      if eq and not worn.grid.can_place{name = eq.name} then no_room[#no_room + 1] = name
+      if eq and not defense_equipment.has_room(worn.grid, eq) then no_room[#no_room + 1] = name
       else
         local reason = eq and defense_equipment.KINDS[eq.type] == "roboport" and robots_in(main) == 0 and fleet(worn.grid, main) == 0
           and "a roboport with no construction robots to charge stays out"
@@ -328,12 +326,12 @@ function M.arm(rec, args)
     local by_eq, in_grid = {}, {}
     for _, q in ipairs(worn.grid.equipment) do in_grid[q.name] = true end
     for name, recipe in pairs(e.force.recipes) do
-      if recipe.enabled and not recipe.hidden and util.crafted_by(recipe, e.prototype.crafting_categories) then
+      if not recipe.hidden and handcraft.can(e, recipe) then
         for _, pr in ipairs(recipe.products) do
           local item = pr.type == "item" and prototypes.item[pr.name]
           local eq = item and item.place_as_equipment_result
           if eq and defense_equipment.KINDS[eq.type] and not in_grid[eq.name] and main.get_item_count(pr.name) == 0
-              and worn.grid.can_place{name = eq.name} and (not by_eq[eq.name] or name < by_eq[eq.name]) then
+              and defense_equipment.has_room(worn.grid, eq) and (not by_eq[eq.name] or name < by_eq[eq.name]) then
             by_eq[eq.name] = name
           end
         end

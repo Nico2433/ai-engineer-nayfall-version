@@ -1,11 +1,14 @@
 -- The starting kit: what the engineer carries when first made, chosen from its surface and home.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local world = require("scripts.knowledge.world")
+local geometry = require("scripts.core.geometry")
+local proto = require("scripts.core.proto")
 local M = {}
 
 -- The starting kit, chosen from the engineer's surface, force and home (the force's spawn; prototypes and the map only,
@@ -21,15 +24,7 @@ local M = {}
 -- have no common name; Obsidiax's failed engineer holds seeds and a foundry): drill, furnace and wood are
 -- skipped when one holds them, and a chest with any seed of a planted plant means no seed. Nauvis: a burner drill, a stone furnace and a wood, as always.
 -- No plates (freeplay's 8 iron plates are the player's head start, not the engineer's). Guns are left to arm().
-local function sorted_items(want)
-  local out = {}
-  for name, it in pairs(prototypes.item) do
-    local e = it.place_result
-    if not it.hidden and want(it, e) then out[#out + 1] = name end
-  end
-  table.sort(out)
-  return out
-end
+local sorted_items = proto.item_names
 
 local function machine_ok(ctx, item)
   local e = prototypes.item[item].place_result
@@ -110,7 +105,7 @@ function M.kit(surface, force, center)
         local uses = false
         for _, i in ipairs(r.ingredients) do if i.name == "wood" then uses = true end end
         if uses then
-          local ok = util.crafted_by(r, hand) ~= nil
+          local ok = handcraft.by_hand(r, hand)
           for _, p in ipairs(ok and {} or r.products) do
             if p.type == "item" and reach.makeable(ctx, p.name) then ok = true; break end
           end
@@ -125,18 +120,6 @@ function M.kit(surface, force, center)
 end
 
 -- Whether the 7x7 chunks around `center` are generated (asking for them when not).
-local function chunks_ready(surface, center)
-  local cx, cy = math.floor(center.x / 32), math.floor(center.y / 32)
-  for dx = -3, 3 do
-    for dy = -3, 3 do
-      if not surface.is_chunk_generated({cx + dx, cy + dy}) then
-        surface.request_to_generate_chunks(center, 3)
-        return false
-      end
-    end
-  end
-  return true
-end
 
 -- Once per engineer, chosen around the force's spawn on the engineer's surface (home), not where it first
 -- stands beside its owner. While the land there isn't generated yet it waits (care() asks again every 15
@@ -145,7 +128,10 @@ function M.give_kit(rec)
   local e = rec.entity
   if rec.kit_given or not (e and e.valid) then return end
   local center = e.force.get_spawn_position(e.surface)
-  if not chunks_ready(e.surface, center) then return end
+  if not geometry.chunks_ready(e.surface, center) then
+    e.surface.request_to_generate_chunks(center, 3)
+    return
+  end
   rec.kit_given = true
   for _, name in ipairs(M.kit(e.surface, e.force, center)) do e.insert{name = name, count = 1} end
 end

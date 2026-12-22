@@ -4,7 +4,6 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
-local triggers = require("scripts.job.triggers")
 local crafts = require("scripts.job.crafts")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -28,10 +27,7 @@ tools.stop = function(rec, args)
   end
   local cancelled = 0
   if args.crafting then
-    triggers.update(rec)
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
-    triggers.reset(rec)
-    rec.crafting = false
   end
   return {stopped = stopped, crafting_cancelled = cancelled > 0 or nil}
 end
@@ -97,7 +93,7 @@ tools.mine = function(rec, args)
       and running.wanted == (args.count or 10) then
     local item = running.item
     local got = item and (rec.entity.get_item_count(item) - (running.start_count or 0)) or running.mined
-    return {already_running = true, running = running.describe, mined_so_far = got, wanted = running.wanted,
+    return {already_running = true, started = running.describe, running = running.describe, mined_so_far = got, wanted = running.wanted,
       note = "The same mine job is already running (" .. got .. " of " .. running.wanted .. " so far): it was not restarted. A job_done event comes when it ends."}
   end
   -- (Nothing drops it by hand: an import says who can bring it. The job says so too when none is in reach.)

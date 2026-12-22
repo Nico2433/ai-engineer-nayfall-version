@@ -17,7 +17,11 @@ local TTL = 30 -- ticks a view is kept (rec.given_view); each chest is read agai
 function P.list(rec)
   local e = rec.entity
   local v = rec.given_view
-  if v and game.tick - v.tick < TTL and v.surface == e.surface.index then return v.list end
+  if v and game.tick - v.tick < TTL and v.surface == e.surface.index then
+    -- (Kept across ticks: what was destroyed meanwhile is dropped here, so no reader has to check.)
+    for i = #v.list, 1, -1 do if not v.list[i].valid then table.remove(v.list, i) end end
+    return v.list
+  end
   local jobs = shared.facade
   local list, seen, kit = {}, {}, {}
   -- (The kit chest brings its row: the gear is kept there, never fuel.)

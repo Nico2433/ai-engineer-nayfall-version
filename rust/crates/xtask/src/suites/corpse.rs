@@ -528,7 +528,7 @@ async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
     );
     super::util::modl(
         server,
-        "mod('deaths').QUIET = 90 * 60 local rec = storage.engineers[771] rec.entity.destroy() storage.engineers[771] = nil mod('util').roster_changed() rcon.print(1)",
+        "mod('deaths').QUIET = 90 * 60 local rec = storage.engineers[771] rec.entity.destroy() storage.engineers[771] = nil rcon.print(1)",
     )
     .await?;
     // The spot: thirty behemoths round the spawn; the body is made outside every unit's vision plus a margin, not beside them.

@@ -43,6 +43,8 @@ local function enqueue(d, key, v, ch, first)
   if first then table.insert(scan.queue, 1, ch) else scan.queue[#scan.queue + 1] = ch end
 end
 
+M.enqueue = enqueue -- (tests queue a surface no engineer is on)
+
 -- Advances the view `v` being made (v.build) by up to `budget` cells (a cell per 4 entries counted too);
 -- what's left of the budget. A view is every cached entry in range of where the engineer stood (not
 -- reserved, with its squared distance), made across ticks; cells older than TTL are used (up to MAX_AGE)

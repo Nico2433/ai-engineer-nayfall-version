@@ -31,6 +31,25 @@ function M.crafted_by(recipe, set)
   end
 end
 
+-- Whether item prototype `item` burns in `categories` (a burner's fuel_categories: a set by name).
+function M.burns(item, categories)
+  local ok, cats = pcall(function() return item.fuel_categories end)
+  for k, v in pairs(ok and cats or {}) do
+    if categories[type(k) == "string" and k or v] then return true end
+  end
+  return false
+end
+
+-- The names of the items `want(prototype, what it places)` picks, hidden ones left out, sorted (from prototypes: callers keep them).
+function M.item_names(want)
+  local out = {}
+  for name, it in pairs(prototypes.item) do
+    if not it.hidden and want(it, it.place_result) then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
 -- What an entity prototype's energy comes from, read from the prototype: "burner" (fuel), "electric", "heat" (a heat source
 -- reaching it), "fluid", "void" (nothing needed), nil for a building with none. The one place the kinds are told apart.
 function M.energy_kind(proto)
@@ -143,10 +162,10 @@ function M.warm(budget)
   return unlocks ~= nil
 end
 local NONE = {}
--- The technologies that unlock recipe `name`, sorted.
-function M.unlocking(name)
+-- The technologies (names, sorted) whose research unlocks `recipe`.
+function M.unlockers(recipe)
   if not unlocks then M.warm() end
-  return unlocks[name] or NONE
+  return unlocks[recipe] or NONE
 end
 function M.recipes_making(item)
   if not index then M.warm() end

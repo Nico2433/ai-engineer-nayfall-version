@@ -1,6 +1,7 @@
 -- Getting anything else, where it comes from: the search centre, what is minable or farmable near, drills/chests/outlets that make an item, and the fuel the engineer's own drills supply.
 
 local jobs = require("scripts.job.jobs")
+local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local supply = require("scripts.production.supply")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -125,7 +126,7 @@ function P.fuel_drill(rec, w, wanted)
     if u.ore == res and u.drill.valid and (s.fuel_drill_repairs[u.drill.unit_number] or 0) < M.FUEL_DRILL_TRIES then
       local p = u.drill.drop_position
       if e.get_item_count(CHEST) == 0 then
-        if e.get_craftable_count(CHEST) == 0 then return nil end
+        if handcraft.count(e, CHEST) == 0 then return nil end
         craft(rec, CHEST, 1)
       end
       -- (A budget per drill: one that can't be finished doesn't use up the next one's.)
@@ -238,13 +239,13 @@ P.SEED_HOLD = 9000 -- (two and a half minutes of game time)
 function P.seed_pending(rec)
   local d = rec.deciding_goal
   if d and d.for_farm then return false end
+  local harvested = 0
+  for _, g in ipairs(goals.list(rec.id)) do
+    if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
+  end
   for _, goal in ipairs(goals.list(rec.id)) do
     -- (Bounded: the harvest rots to stone in its chest in five minutes, so the reservation lasts SEED_HOLD ticks from the first harvest that
     -- came while the seed goal was still unbuilt; after that the goal that can use it takes it, whatever the seed goal is doing.)
-    local harvested = 0
-    for _, g in ipairs(goals.list(rec.id)) do
-      if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
-    end
     if harvested > 0 and not goal.reserve_since then goal.reserve_since = game.tick end
     local idle = (goal.reserve_since and game.tick - goal.reserve_since > M.SEED_HOLD) or game.tick - (goal.created or game.tick) > M.SEED_LIMIT
     if goal.for_farm and goal.status == "ACTIVE" and goal ~= d and not (goal.block and goal.block.placed) and not idle then return true end

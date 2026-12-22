@@ -29,16 +29,21 @@ local function lab_names()
   return names
 end
 
--- The recipe making lab `proto` for the force, and whether the surface's conditions allow it.
-local function lab_recipe(force, surface, proto)
-  local item = proto.items_to_place_this and proto.items_to_place_this[1]
-  local recipe = item and force.recipes[item.name]
+-- Whether the surface's conditions allow the building `proto`.
+function M.surface_fits(surface, proto)
   local fits = true
   for _, c in ipairs(proto.surface_conditions or {}) do
     local ok, value = pcall(surface.get_property, c.property)
     if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then fits = false end
   end
-  return recipe, fits
+  return fits
+end
+
+-- The recipe making lab `proto` for the force, and whether the surface's conditions allow it.
+local function lab_recipe(force, surface, proto)
+  local item = proto.items_to_place_this and proto.items_to_place_this[1]
+  local recipe = item and force.recipes[item.name]
+  return recipe, M.surface_fits(surface, proto)
 end
 
 -- Every lab type the force can make on this surface now (its recipe enabled, its surface conditions met), by name with the vanilla lab first:

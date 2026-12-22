@@ -1,6 +1,7 @@
 -- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
@@ -25,7 +26,7 @@ local ammo_count = defense_ammo.ammo_count
 local craft = defense_ammo.craft
 local owned = defense_ammo.owned
 local why_not = defense_ammo.why_not
-local hostile_near = defense_reaction.hostile_near
+local any_hostile = defense_reaction.any_hostile
 local repairs = defense_vehicle.repairs
 
 -- The context for choosing a turret's ammo: by what it does against the enemies near it (threat.value_vs, their resistances per family),
@@ -55,7 +56,7 @@ local function fight_topup(e, low)
   local given = 0
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
-    if util.distance(e.position, l.t.position) <= e.reach_distance and #hostile_near(l.t, 35) > 0 then
+    if util.distance(e.position, l.t.position) <= e.reach_distance and any_hostile(l.t, 35) then
       local name, have = reload_ammo(e, l.t, 1)
       if name and have and have > 0 and util.move_from(e, l.t, name, nil, math.min(l.fill - l.n, have)) > 0 then given = given + 1 end
     end
@@ -93,7 +94,7 @@ local function upkeep(rec, e)
   local job = rec.job
   if job and not (job.kind == "evade" or job.kind == "clear" or job.defense == "upkeep" or job.defense == "arm" or job.aside_upkeep) then
     for _, l in ipairs(low) do
-      if l.n < AMMO_LOW / 2 and #hostile_near(l.t, 35) > 0 and game.tick >= (d.next_upkeep or 0) then
+      if l.n < AMMO_LOW / 2 and any_hostile(l.t, 35) and game.tick >= (d.next_upkeep or 0) then
         local name, have = reload_ammo(e, l.t, 1)
         if name and have > 0 then
           local give = math.min(l.fill - l.n, have)
@@ -110,7 +111,7 @@ local function upkeep(rec, e)
     end
     return
   end
-  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 then return end
+  if rec.job or rec.starter or rec.held_order then return end -- (crafting goes on while it walks: ammo goes first in the queue)
   if game.tick < (d.next_upkeep or 0) then return end
   -- Held ammo, then ammo in the engineer's own chests, then crafting.
   local steps, loaded_by, need_craft = {}, {}, {}
@@ -137,7 +138,7 @@ local function upkeep(rec, e)
         steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", group = #steps + 1}
         steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps}
       else
-        local make = arms.craftable(e, ctx)
+        local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
         else
           local named = arms.makeable(e.force, ctx)
@@ -161,7 +162,7 @@ local function upkeep(rec, e)
   for _, make in ipairs(makes) do
     local want, held = math.min(need_craft[make], 20), e.get_item_count(make)
     local last = d.last_craft
-    if held >= want or (last and last.item == make and held > last.before) then
+    if held >= want or crafts.pending(rec, make) or (last and last.item == make and held > last.before) then
       waiting = true
     else
       local started = craft(rec, make, want, true)
@@ -203,7 +204,7 @@ function M.tick()
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
     -- (Not while a job holds the gun in hand with its rocket loaded - clear's atomic fire: unloading it would read as "fired".)
-    if e and e.valid and M.kit and not (rec.job and rec.job.hold_gun) and (#hostile_near(e, 45) > 0 or M.slots_to_fill(rec, e)) then
+    if e and e.valid and M.kit and not (rec.job and rec.job.hold_gun) and (any_hostile(e, 45) or M.slots_to_fill(rec, e)) then
       M.kit.fill_ammo(rec, e, M.kit.targets(rec))
     end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end

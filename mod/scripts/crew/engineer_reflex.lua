@@ -1,6 +1,7 @@
 -- Its own defence: aiming at the nearest biter, a vehicle's gun reach (hooks set by defense/kit/capsule are read through the facade).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
+local containers = require("scripts.core.containers")
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
 function M.init(facade) F = facade end
@@ -9,7 +10,7 @@ function M.init(facade) F = facade end
 -- Nests and worms are left alone (shooting them with a pistol only starts a fight it can't win).
 -- The farthest reach of a vehicle's guns that have ammo (0 when none): its indexed guns against the ammo slot of the same index.
 function M.vehicle_range(v)
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local guns = v.prototype.indexed_guns
   if not (inv and guns) then return 0, nil end
   local best, ammo_name = 0, nil

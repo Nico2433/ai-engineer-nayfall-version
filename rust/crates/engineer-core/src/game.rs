@@ -28,7 +28,7 @@ pub fn bad_reply(text: &str) -> String {
     }
 }
 
-/// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/net/bridge.lua.
+/// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/net/bridge_app.lua.
 pub const PROTOCOL: i64 = 8;
 
 /// What the mod says when a call names a pairing generation that isn't the app's current one (the app was paired again).
@@ -110,8 +110,6 @@ pub struct Poll {
     /// The build order's log lines after `buildAfter` (numbered).
     pub build_log: Vec<(i64, String)>,
     pub pairing: Option<i64>,
-    pub models_known: bool,
-    pub model_request: Option<(i64, String)>,
     /// Events after the cursor were dropped (the engineer's stream is bounded): what the runner holds may be incomplete.
     pub overflow: bool,
     /// How many times this engineer's chat was cleared (durable: unlike the `reset` event it can't be lost).
@@ -166,10 +164,6 @@ impl Poll {
                 })
                 .unwrap_or_default(),
             pairing: v["pairing"].as_i64(),
-            models_known: b("models_known"),
-            model_request: v["model_request"]
-                .as_object()
-                .and_then(|r| Some((r.get("id")?.as_i64()?, r.get("name")?.as_str()?.to_string()))),
             overflow: b("overflow"),
             clear_generation: v["clear_generation"].as_i64(),
             turn: v["turn"].as_i64(),
@@ -207,7 +201,6 @@ pub struct Roster {
     /// The pairing generation this answer is under.
     pub pairing: i64,
     /// Moves whenever the roster (or a name in it) changes.
-    pub revision: i64,
     /// The owner's player index (0: the test owner).
     pub owner: i64,
     pub engineers: Vec<RosterEntry>,
@@ -230,7 +223,6 @@ impl Roster {
     pub fn from_value(v: &Value) -> Roster {
         Roster {
             pairing: v["pairing"].as_i64().unwrap_or(0),
-            revision: v["revision"].as_i64().unwrap_or(0),
             owner: v["owner_index"].as_i64().unwrap_or(0),
             engineers: v["engineers"]
                 .as_array()
@@ -270,6 +262,22 @@ pub struct PollOptions {
     pub turn: Option<i64>,
 }
 
+/// The response, or the error the mod answered with.
+fn ok_or_error(response: Value) -> Result<Value, String> {
+    if response["ok"] == Value::Bool(true) {
+        return Ok(response);
+    }
+    Err(error_of(&response, "Request failed"))
+}
+
+fn error_of(response: &Value, fallback: &str) -> String {
+    response["error"]
+        .as_str()
+        .filter(|e| !e.is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
 /// What the world op answered.
 #[derive(Clone, Debug, Default)]
 pub struct WorldReply {
@@ -290,8 +298,6 @@ pub trait Game {
     async fn tool(&self, name: &str, args: &Value) -> Result<ToolResult, String>;
     async fn world(&self) -> Result<WorldReply, String>;
     async fn tips(&self) -> Result<Vec<Tip>, String>;
-    /// Publishes the app's models and acknowledges a model request (public names and labels only).
-    async fn models(&self, payload: &Value) -> Result<(), String>;
 }
 
 /// Why this app can't talk to the mod that answered `hello`, naming the side to update; None when they match.
@@ -366,7 +372,13 @@ impl RconGame {
         if scope.is_some_and(|s| s.get()) {
             return Err(NOT_SENT.into());
         }
-        let reply = rcon.command(&text).await.map_err(|e| e.0);
+        // (Losing the roster or a poll drops the session and every engineer's paid turn: those two are waited for longer.)
+        let reply = if matches!(op, "roster" | "poll") {
+            rcon.command_patiently(&text).await
+        } else {
+            rcon.command(&text).await
+        }
+        .map_err(|e| e.0);
         if scope.is_some_and(|s| s.get()) {
             return Err(SENT_UNHEARD.into());
         }
@@ -393,15 +405,7 @@ impl RconGame {
         {
             all.push(("pairing", json!(self.pairing.get())));
         }
-        let response = self.request(op, &all, None).await?;
-        if response["ok"] != Value::Bool(true) {
-            return Err(response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Request failed")
-                .to_string());
-        }
-        Ok(response)
+        ok_or_error(self.request(op, &all, None).await?)
     }
 
     async fn raw_scoped(
@@ -500,14 +504,7 @@ impl RconGame {
         let response = self
             .scoped("model", id, self.pairing.get(), &pairs, &scope)
             .await?;
-        if response["ok"] != Value::Bool(true) {
-            return Err(response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Request failed")
-                .to_string());
-        }
-        Ok(())
+        ok_or_error(response).map(|_| ())
     }
 
     /// The mod's tool catalog: schemas plus job/cheat flags.
@@ -562,14 +559,7 @@ impl ScopedGame {
             .app
             .scoped(op, self.engineer, self.pairing, payload, &self.revoked)
             .await?;
-        if response["ok"] != Value::Bool(true) {
-            return Err(response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Request failed")
-                .to_string());
-        }
-        Ok(response)
+        ok_or_error(response)
     }
 }
 
@@ -620,11 +610,7 @@ impl Game for ScopedGame {
         Ok(if response["ok"] == Value::Bool(true) {
             ToolResult::Ok(response.get("result").cloned().unwrap_or(Value::Null))
         } else {
-            let error = response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Tool failed")
-                .to_string();
+            let error = error_of(&response, "Tool failed");
             // A refused call (stale pairing, foreign engineer) is an error of the app's, not a failed tool for the AI.
             if is_stale_pairing(&error) || is_foreign_engineer(&error) {
                 return Err(error);
@@ -648,10 +634,6 @@ impl Game for ScopedGame {
             .raw_scoped("tips", self.engineer, self.pairing, &[], &self.revoked)
             .await?;
         parse_tips(&text)
-    }
-    async fn models(&self, payload: &Value) -> Result<(), String> {
-        self.check()?;
-        self.app.models(payload).await
     }
 }
 

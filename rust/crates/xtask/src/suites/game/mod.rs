@@ -15,6 +15,8 @@ use std::time::Duration;
 
 mod base;
 mod blueprints;
+mod builds;
+mod crafting;
 mod deconstruct;
 mod fluid;
 mod planner;
@@ -153,12 +155,15 @@ async fn body(server: &Server) -> R<()> {
     blueprints::run(&ctx).await?;
     deconstruct::run(&ctx).await?;
     robots::run(&ctx).await?;
+    builds::run(&ctx).await?;
     base::run(&ctx).await?;
     respawn_in_any_controller(&ctx).await?;
     owner_presence_and_sources(&ctx).await?;
     corpse_grabbed_under_attack(&ctx).await?;
     engineer_charts_the_map(&ctx).await?;
     ai_message_without_window(&ctx).await?;
+    tools::started_is_said(&ctx).await?;
+    crafting::run(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
     Ok(())
@@ -184,7 +189,7 @@ async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
             rec.entity.destroy()
             local ok, err = pcall(E.require, 770)
             out.error = type(err) == "table" and err.message or tostring(err)
-            storage.engineers[770] = nil util.roster_changed()
+            storage.engineers[770] = nil
             rcon.print(helpers.table_to_json(out))"#
             .replace('\n', " "),
     )

@@ -199,6 +199,8 @@ end
 -- the engineer built is about to run out, the order is set aside (rec.held_order) for a refueling trip,
 -- and picked up again when the trip ends (M.finished), keep-busy on or off. (On M: this file is at Lua's
 -- limit of 200 locals.)
+-- Ticks: the least a resumed order gets before the next look at the fuel, the most, and what a cut mining trip gets.
+local ASIDE_MIN, ASIDE_MAX, CUT_GAP = 600, 18000, 1800
 P.SURVEY_UNITS = 24 -- of the tick's planning budget a survey for a held order's refuelling takes (all of it: one a tick)
 P.ORDER_KINDS = {give = true, insert = true}
 -- A hand-mining trip of the build order's own lasts minutes (50 coal: two), and refueling is only decided between jobs: a
@@ -214,12 +216,16 @@ function P.cut_for_fuel(rec, s)
   if not (mined and (mined.fuel_value or 0) > 0) then return end
   local fuel_item = goals.fuel_item(e.surface, e.force)
   if rec.job.item ~= fuel_item then return end
-  if game.tick < (s.order_check or 0) or e.get_item_count(fuel_item) < REFUEL then return end
+  if game.tick < math.max(s.order_check or 0, s.cut_after or 0) or e.get_item_count(fuel_item) < REFUEL then return end
   if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end
   util.take(M.SURVEY_UNITS)
   s.order_check = game.tick + 300
   local action = maintenance(rec, survey(rec), true)
-  if action and action.describe == "refueling machines" then jobs.cancel(rec) end
+  if action and action.describe == "refueling machines" then
+    -- (The trip it starts again gets a while: cut every few seconds, a walk to the fuel never arrived.)
+    s.cut_after = game.tick + CUT_GAP
+    jobs.cancel(rec)
+  end
 end
 
 function P.fuel_order(rec, s)
@@ -237,9 +243,20 @@ function P.fuel_order(rec, s)
   action.describe = action.describe .. " for your " .. job.kind
   note(rec, action.describe)
   -- (origin: kept when keep-busy is turned off, like the owner's goals' jobs.)
-  local info = {held_order = true, origin = "PLAYER"}
+  local info = {held_order = true, origin = "PLAYER", since = game.tick}
   local ok = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then jobs.resume(rec, job) end
+end
+
+-- The order is picked up again after a trip (M.finished). The next look is counted from now, not from when the trip was decided (a
+-- longer trip had used the wait up, so the order was set aside again before it got anywhere), and grows with how long the trip took and
+-- how often this order has been set aside, up to ASIDE_MAX: a walk of any length is finished, and machines still get fuel (a burner
+-- drill filled by a trip runs for minutes). Coal just mined for them is taken to them at once.
+function P.resumed(s, held, trip, ok)
+  if trip.kind == "mine" and ok then s.order_check = game.tick; return end
+  held.set_aside = (held.set_aside or 0) + 1
+  local took = game.tick - (trip.auto.since or game.tick)
+  s.order_check = game.tick + math.min(ASIDE_MAX, math.max(ASIDE_MIN, 2 * took) * held.set_aside)
 end
 
 -- The route keep-busy takes where the engineer is: the vanilla build

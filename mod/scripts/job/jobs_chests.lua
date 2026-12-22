@@ -1,5 +1,6 @@
 -- Job part, chests: direct supply from a chest, chest groups, allowed chests, stock stages, the order_supply job kind.
 local shared = require("scripts.job.jobs_shared")
+local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
@@ -141,7 +142,7 @@ end
 -- Don't discard a partial nested make, or interrupt a queued craft. A full
 -- pickup can replace its remaining steps before their final handover.
 function M.order_pickup(rec, job)
-  if job.making and rec.entity.crafting_queue_size > 0 then
+  if job.making and crafts.busy(rec) then
     engineer.halt(rec) -- (nothing steers it this tick: it would walk on)
     return true
   end

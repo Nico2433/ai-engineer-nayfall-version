@@ -8,6 +8,7 @@ local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local vehicle = require("scripts.combat.vehicle")
+local route = require("scripts.combat.vehicle_route")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -17,11 +18,13 @@ local engineer = require("scripts.crew.engineer")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
+local containers = require("scripts.core.containers")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
 local outmatched = clear_estimate.outmatched
 local retarget = clear_estimate.retarget
+local board_load = clear_estimate.board_load
 local roamers = clear_estimate.roamers
 local standoff = clear_edge.standoff
 local BASE_RADIUS = clear_scan.BASE_RADIUS
@@ -60,6 +63,7 @@ function stages.drive(rec, job)
   if not v.valid then return finish(job, "the vehicle is gone", rec) end
   job.home = job.home or util.pos(v.position)
   job.full = job.full or v.health
+  if e.vehicle == v then board_load(rec, job) end
   local _, target, td = aim(e, job, v.position, job.plan.range)
   if not target then
     if e.vehicle == v then v.set_driver(nil) end
@@ -85,7 +89,7 @@ local function tune_ammo(rec, job, v, plan, center)
   job.ammo_swaps = (job.ammo_swaps or 0) + r.swapped
   job.ammo_notes = job.ammo_notes or {}
   for _, n in ipairs(r.notes) do if #job.ammo_notes < 6 then job.ammo_notes[#job.ammo_notes + 1] = n end end
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local inv = containers.ammo_of(v)
   local slot = plan.gun and inv and inv[plan.gun]
   if slot and slot.valid_for_read then plan.ammo, plan.blast = slot.name, (threat.blast(slot.name)) end
 end
@@ -120,7 +124,7 @@ function stages.combat(rec, job)
   if game.tick - job.since > GROUP_TICKS then return leave("the " .. v.name .. " didn't finish them") end
   if plan.gun then
     v.selected_gun_index = plan.gun
-    local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+    local inv = containers.ammo_of(v)
     if not inv[plan.gun].valid_for_read then
       -- (The best safe kind of all it holds, trunk and pack, against what is there; the plan follows the ammo it ends with.)
       local ok, held = retarget(rec, job, v)
@@ -165,12 +169,12 @@ function stages.leave(rec, job)
   local shot = aim(e, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
   -- (This group is done and another waits, nothing on it: it goes straight on from the seat, driving, not out and in again.)
-  if not job.leave_why and #alive(job.group) == 0 and #defense.hostile_near(e, 20) == 0 then
+  if not job.leave_why and #alive(job.group) == 0 and not defense.any_hostile(e, 20) then
     for _, g in ipairs(job.groups) do
       if g ~= job.group and #alive(g) > 0 then return next_stage(job, "pick") end
     end
   end
-  if (not clear_of or #defense.hostile_near(e, 20) > 0) and game.tick - job.since < 15 * 60 then
+  if (not clear_of or defense.any_hostile(e, 20)) and game.tick - job.since < 15 * 60 then
     vehicle.orbit(rec, job.orbit, v, center, math.max(plan.range, 30) + 10, true)
     shoot(e, shot, v.position, plan.range)
     return
@@ -196,7 +200,7 @@ function stages.leave(rec, job)
     end
   end
   cease(e)
-  if v.type == "spider-vehicle" then v.autopilot_destination = nil
+  if v.type == "spider-vehicle" then route.stop(v)
   elseif math.abs(v.speed) > 0.01 then
     v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
     return
@@ -508,7 +512,7 @@ function M.tool(rec, args)
       if #spots == 0 then spots = marks.recalled(rec) end
       for _, p in ipairs(spots) do
         if p.surface == e.surface.name and util.distance(p, center) > radius
-          and #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, 60, enemies.BASE_TYPES) > 0 then
+          and enemies.any_near(e.surface, e.force, {x = p.x, y = p.y}, 60, enemies.BASE_TYPES) then
           other = " The enemies you were shown are at your other ping " .. geometry.short_text(p) .. ": clear x " ..
             string.format("%g", geometry.pos(p).x) .. " y " .. string.format("%g", geometry.pos(p).y) .. "."
           break

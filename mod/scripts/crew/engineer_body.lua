@@ -1,10 +1,12 @@
 -- The engineer's identity and body: lookups by id and owner, spawn, respawn, labels, halt and leaving a vehicle.
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
 local deaths = require("scripts.crew.deaths")
+local route = require("scripts.combat.vehicle_route")
 local M = {}
 
 -- Identity: `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
@@ -150,7 +152,8 @@ end
 -- (a script took it) is released first: what it had set on the world goes back (M.release_job: jobs.release, set by jobs.lua).
 local function embody(rec, entity)
   if rec.job then M.release_job(rec.job) end
-  rec.entity, rec.job, rec.crafting, rec.queued = entity, nil, false, nil
+  rec.entity, rec.job = entity, nil
+  crafts.reset(rec)
   kit.give_kit(rec)
   M.arm(rec)
   M.decorate(rec)
@@ -176,7 +179,6 @@ function M.create(owner, surface, force, near, color, name, want_id)
   while used[number] do number = number + 1 end
   local rec = {name = name, id = M.allocate(want_id), owner = owner, number = number}
   storage.engineers[rec.id] = rec
-  util.roster_changed()
   return embody(rec, entity)
 end
 
@@ -278,11 +280,9 @@ function M.halt(rec)
   if not (e and e.valid) then return end
   e.walking_state = {walking = false}
   e.mining_state = {mining = false}
-  -- A car it was driving brakes (vehicle.lua's drive job steers it every tick; a job ended or stopped leaves no pedal held).
+  -- A vehicle it was driving stops (a job ended or stopped leaves no pedal held and nowhere to walk to); not one it only rides in.
   local v = e.vehicle
-  if v and v.valid and v.type == "car" then
-    v.riding_state = {acceleration = defines.riding.acceleration.nothing, direction = defines.riding.direction.straight}
-  end
+  if v and v.valid and v.get_driver() == e then route.stop(v) end
 end
 
 -- Gets the engineer out of the vehicle it is in, if any (a walking job starts on foot).
@@ -290,7 +290,7 @@ function M.leave_vehicle(rec)
   local e = rec.entity
   local v = e and e.valid and e.vehicle
   if v and v.valid then
-    if v.type == "car" then v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight} end
+    if v.get_driver() == e then route.stop(v) end
     v.set_driver(nil)
     return v
   end

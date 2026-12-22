@@ -20,7 +20,6 @@ pub const DEFAULT_SLOTS: usize = 1;
 /// The slots of one endpoint. A tokio semaphore is first-in first-out, and a waiter that is dropped leaves the line.
 pub struct InferenceQueue {
     slots: Arc<Semaphore>,
-    capacity: usize,
     waiting: Cell<usize>,
     in_flight: Cell<usize>,
     /// Requests served in all (tests, status).
@@ -32,16 +31,12 @@ impl InferenceQueue {
         let slots = slots.max(1);
         Rc::new(InferenceQueue {
             slots: Arc::new(Semaphore::new(slots)),
-            capacity: slots,
             waiting: Cell::new(0),
             in_flight: Cell::new(0),
             served: Cell::new(0),
         })
     }
 
-    pub fn capacity(&self) -> usize {
-        self.capacity
-    }
     /// Requests waiting for a slot.
     pub fn waiting(&self) -> usize {
         self.waiting.get()

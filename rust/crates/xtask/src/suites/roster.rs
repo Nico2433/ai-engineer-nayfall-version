@@ -1244,19 +1244,7 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
-    // L7: the picker is refreshed for everyone when the roster changes (the revision moves), and replies are locale keys.
-    let rev = async || {
-        j(server, "rcon.print(storage.roster_rev or 0)")
-            .await
-            .map(|v| num(&v))
-    };
-    let r0 = rev().await?;
     say(server, 3, "create \"Fresh\"").await?;
-    check!(
-        "roster/revision",
-        rev().await? > r0,
-        "a roster revision for the other viewers' pickers"
-    );
     pairing_rules(server).await?;
     super::roster_follow::run(server).await?;
     let _ = PRELUDE;

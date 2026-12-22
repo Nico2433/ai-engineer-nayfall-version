@@ -9,6 +9,7 @@ local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.combat.threat")
 local locate = require("scripts.core.where")
 local arms = require("scripts.combat.arms")
+local route = require("scripts.combat.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local ammo_count = defense_ammo.ammo_count
@@ -25,6 +26,8 @@ local MAX_TURN = math.rad(50) -- the most its heading turns in one decision (5 t
 -- player's), by type, never by name.
 local function hostile_near(e, radius) return enemies.near(e.surface, e.force, e.position, radius) end
 M.hostile_near = hostile_near
+local function any_hostile(e, radius) return enemies.any_near(e.surface, e.force, e.position, radius) end
+M.any_hostile = any_hostile
 local function armed(e)
   local i = e.selected_gun_index or 1
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
@@ -325,8 +328,7 @@ jobs.kinds.evade = {
       local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
       if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
-        if v.type == "spider-vehicle" then v.autopilot_destination = nil
-        else v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight} end
+        route.stop(v)
         return {survived = true, health = math.floor(e.health)}
       end
       job.orbit = job.orbit or {}
@@ -421,4 +423,4 @@ jobs.kinds.evade = {
   end,
 }
 
-return {HIT_TOLD = HIT_TOLD, armed = armed, burning = burning, carried_turret = carried_turret, drop_turrets = drop_turrets, hazards = hazards, hazards_at = hazards_at, hostile_near = hostile_near, loaded_turret = loaded_turret, stance = stance, step_toward = step_toward}
+return {HIT_TOLD = HIT_TOLD, armed = armed, burning = burning, carried_turret = carried_turret, drop_turrets = drop_turrets, hazards = hazards, hazards_at = hazards_at, any_hostile = any_hostile, hostile_near = hostile_near, loaded_turret = loaded_turret, stance = stance, step_toward = step_toward}

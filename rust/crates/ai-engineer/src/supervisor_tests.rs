@@ -151,9 +151,6 @@ impl Game for Eng {
     async fn tips(&self) -> Result<Vec<Tip>, String> {
         Ok(vec![])
     }
-    async fn models(&self, _p: &Value) -> Result<(), String> {
-        Err("models are the app's".into())
-    }
 }
 
 impl EngineerGame for Eng {
@@ -183,7 +180,6 @@ impl FakeMod {
         let m = Rc::new(FakeMod::default());
         *m.roster.borrow_mut() = Roster {
             pairing: 5,
-            revision: 1,
             owner: 7,
             engineers: entries
                 .iter()
@@ -1045,7 +1041,12 @@ fn engineers_added_to_the_roster_later_are_hosted_with_their_own_files_and_a_lab
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.sup.ids(), vec![11, 14], "ids are the roster's, in order");
-        assert_eq!(r.sup.host(14).unwrap().number, 2);
+        assert_eq!(r.sup.host(14).unwrap().number(), 2);
+        // `/ai name` in game: the row and the log prefix follow.
+        r.modd.roster.borrow_mut().engineers[1].name = "Delta".into();
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.host(14).unwrap().name(), "Delta");
+        assert!(r.sup.rows().iter().any(|row| row.name == "Delta"));
         let mut q: VecDeque<i64> = r.sup.ids().into();
         assert_eq!(q.pop_front(), Some(11));
     });
@@ -2357,6 +2358,30 @@ fn no_turn_starts_on_the_old_model_once_a_switch_is_asked_for() {
             "{:?}",
             r.model.order.borrow()
         );
+    });
+}
+
+#[test]
+fn the_models_are_published_once_and_again_when_the_mod_lost_them() {
+    run(async {
+        let r = rig("republish", &TWO);
+        r.start().await;
+        let once = r.modd.published.borrow().len();
+        r.sup.tick().await.unwrap();
+        assert_eq!(
+            r.modd.published.borrow().len(),
+            once,
+            "unchanged: not sent again"
+        );
+        // Paired again or a reloaded save: the mod no longer has them.
+        r.modd.roster.borrow_mut().models_known = false;
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.modd.published.borrow().len(), once + 1);
+        // Nothing secret or address-like in what's sent.
+        let all = Value::Array(r.modd.published.borrow().clone())
+            .to_string()
+            .to_lowercase();
+        assert!(!["http", "key", "url"].iter().any(|w| all.contains(w)));
     });
 }
 

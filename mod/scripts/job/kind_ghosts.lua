@@ -1,11 +1,10 @@
 -- Job part, job kind ghosts (building blueprint ghosts), preflight and results.
 local shared = require("scripts.job.jobs_shared")
+local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
-local triggers = require("scripts.job.triggers")
-local compat = require("scripts.compat.loader")
 local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -15,6 +14,7 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local HAND_MAX, from_patch, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.from_patch, jobs_policy.too_much_by_hand
 local jobs_supply = require("scripts.job.jobs_supply")
 local SUPPLY_SCAN_TICKS = jobs_supply.SUPPLY_SCAN_TICKS
+local build_site = require("scripts.job.build_site")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local stocked = jobs_own_stock.stocked
 local jobs_making = require("scripts.job.jobs_making")
@@ -49,6 +49,13 @@ local function patch_raw(rec, need, stock)
   return out
 end
 
+-- Whether what ghost entry `g` planned stands there now (built by someone else; jobs from older saves have no `tile`).
+local function stands(e, g)
+  if not g.pos then return false end
+  if g.tile or not prototypes.entity[g.name] then return e.surface.get_tile(g.pos.x, g.pos.y).name == g.name end
+  return e.surface.find_entities_filtered{name = g.name, position = g.pos, radius = 0.5, force = e.force, limit = 1}[1] ~= nil
+end
+
 -- The ghost job's result: what was built and what was skipped, by name (and why), plus anything left.
 local function ghost_result(job, left)
   local built, skipped, waiting = {}, {}, {}
@@ -76,9 +83,9 @@ local function ghost_result(job, left)
   end)
   for name, n in pairs(job.requests) do waiting[#waiting + 1] = {name = name, count = n} end
   table.sort(waiting, function(a, b) return a.name < b.name end)
-  return {built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
+  return {robots_lack = job.robots_lack, built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
     items_not_delivered = #waiting > 0 and waiting or nil,
-    note = (#robots > 0 or #waiting > 0 or job.to_robots) and ((job.to_robots and ("Left " .. job.to_robots .. " ghosts to the construction robots now that they cover them (the roboport recharged or robots are free). ") or "") .. (#robots > 0 and "Construction robots built the ones under built_by_robots before the engineer got there. " or "") ..
+    note = (#robots > 0 or #waiting > 0 or job.to_robots) and ((job.to_robots and ("Left " .. job.to_robots .. " ghosts to the construction robots now that they cover them (in range, powered and stocked with what they take). ") or "") .. (#robots > 0 and "Construction robots built the ones under built_by_robots before the engineer got there. " or "") ..
       (#waiting > 0 and "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" or "")) or nil,
     left = left, stopped = left and ("Stopped after " .. math.floor(GHOST_JOB_TICKS / 3600) .. " minutes; " .. left .. " ghosts left: call " ..
       (job.blueprint and "build_ghosts at the blueprint's place" or "build_ghosts") .. " again for them") or nil,
@@ -102,7 +109,8 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
     -- (Ghosts known to be refused take nothing. Only the cheap checks here, over the whole list: the rest wait their turn.
     -- An entry with no `ghost` is a plain need.)
     local ghost = g.ghost
-    if g.item and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost))) then
+    -- (Ghosts left to the robots take nothing of the engineer's.)
+    if g.item and not g.robots and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost))) then
       buildable = buildable + 1
       if g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
     end
@@ -149,6 +157,25 @@ function M.ghosts_in(rec, args, center, radius)
   return out
 end
 
+-- Ends the job when construction robots can do all that is left (working by hand while they couldn't: a roboport recharging, items
+-- missing). Returns the result, or nil.
+local function hand_over(rec, job)
+  local rest = {}
+  for i = job.index, #job.todo do
+    if job.todo[i].ghost.valid then rest[#rest + 1] = job.todo[i].ghost end
+  end
+  if #rest == 0 or not M.robots_cover(rec, rest) then return nil end
+  -- (Those they built before the engineer got to them.)
+  for i = job.index, #job.todo do
+    local g = job.todo[i]
+    if not g.ghost.valid and stands(rec.entity, g) then job.by_robots[g.name] = (job.by_robots[g.name] or 0) + 1 end
+  end
+  job.making = nil
+  job.to_robots = #rest
+  engineer.halt(rec)
+  return ghost_result(job, nil)
+end
+
 local kind_ghosts = {
   start = function(rec, args)
     local e = rec.entity
@@ -160,7 +187,7 @@ local kind_ghosts = {
       local item, per = M.ghost_item(ghost)
       list[#list + 1] = {ghost = ghost, name = ghost.ghost_name, item = item, per = per or 1, quality = ghost.quality.name,
         d = util.distance(center, ghost.position), x = ghost.position.x, y = ghost.position.y,
-        pos = {x = ghost.position.x, y = ghost.position.y}}
+        pos = {x = ghost.position.x, y = ghost.position.y}, tile = ghost.type == "tile-ghost" or nil}
     end
     if #list == 0 then
       util.fail("No ghosts" .. (args.name and (" of " .. args.name) or "") .. " of your force within " .. radius ..
@@ -174,11 +201,27 @@ local kind_ghosts = {
       return a.y < b.y
     end)
     for _, g in ipairs(list) do g.d, g.x, g.y = nil, nil, nil end
+    -- What the robots can't do (out of range, or they lack the item) comes first; theirs last, handed over once nothing else is left.
+    local lacking
+    if not args.by_hand then
+      local ghosts = {}
+      for i, g in ipairs(list) do ghosts[i] = g.ghost end
+      local share, n, lack = M.robots_share(rec, ghosts)
+      lacking = lack[1] and lack or nil
+      if n > 0 then
+        local ordered = {}
+        for i, g in ipairs(list) do if not share[i] then ordered[#ordered + 1] = g end end
+        for i, g in ipairs(list) do if share[i] then g.robots = true; ordered[#ordered + 1] = g end end
+        list = ordered
+      end
+    end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
     local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
       safe = {}, by_robots = {}, by_hand = args.by_hand, started = game.tick, blueprint = args.blueprint,
-      describe = args.blueprint and ("building blueprint '" .. args.blueprint.name .. "' (" .. #list .. " ghosts)")
-        or ("building " .. #list .. " ghost" .. (#list == 1 and "" or "s"))}
+      robots_lack = lacking,
+      describe = (args.blueprint and ("building blueprint '" .. args.blueprint.name .. "' (" .. #list .. " ghosts)")
+        or ("building " .. #list .. " ghost" .. (#list == 1 and "" or "s"))) ..
+        (lacking and ("; the construction robots lack " .. table.concat(lacking, ", ")) or "")}
     if not args.drills_ready then
       local keep = args.only and {only = args.only, blueprint = args.blueprint} or nil
       -- (With base_supply's setting on, the force's production is looked through before drills are
@@ -207,16 +250,8 @@ local kind_ghosts = {
     -- Getting an item (a job from get_items): run it to its end (GHOST_MAKING at most), then look again.
     -- Working by hand while the robots can't (the personal roboport recharging, no free robots): once they cover what is left, hand it over.
     if not job.by_hand and (game.tick - job.started) % GHOST_HANDOVER_TICKS == 0 then
-      local rest = {}
-      for i = job.index, #job.todo do
-        if job.todo[i].ghost.valid then rest[#rest + 1] = job.todo[i].ghost end
-      end
-      if #rest > 0 and M.robots_cover(rec, rest) then
-        job.making = nil
-        job.to_robots = #rest
-        engineer.halt(rec)
-        return ghost_result(job, nil)
-      end
+      local result = hand_over(rec, job)
+      if result then return result end
     end
     if job.making then
       local g = job.todo[job.index]
@@ -253,7 +288,7 @@ local kind_ghosts = {
       end
       if not g.ghost.valid then
         -- (Built or removed by someone else meanwhile. Built: the entity stands there now, the robots' work: counted, not "nothing built".)
-        if g.pos and e.surface.find_entities_filtered{name = g.name, position = g.pos, radius = 0.5, force = e.force, limit = 1}[1] then
+        if stands(e, g) then
           job.by_robots[g.name] = (job.by_robots[g.name] or 0) + 1
         end
         job.index, job.walk, job.since = job.index + 1, nil, nil
@@ -274,6 +309,12 @@ local kind_ghosts = {
       engineer.halt(rec)
       return nil
     end
+    -- (Reached the robots' part: asked at once, not only every GHOST_HANDOVER_TICKS.)
+    if g.robots and not job.by_hand and not job.asked_robots then
+      job.asked_robots = true
+      local result = hand_over(rec, job)
+      if result then return result end
+    end
     local key = g.item .. "/" .. g.quality
     job.since = job.since or game.tick
     if game.tick - job.since > GHOST_TICKS then
@@ -283,7 +324,7 @@ local kind_ghosts = {
     local ghost, per = g.ghost, g.per
     local stack = {name = g.item, quality = g.quality}
     if e.get_item_count(stack) < per then
-      if e.crafting_queue_size > 0 then return nil end -- (crafting it, or something it needs)
+      if crafts.busy(rec) then return nil end -- (crafting it, or something it needs)
       if g.quality ~= "normal" then
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil
@@ -303,7 +344,7 @@ local kind_ghosts = {
         end
         local o = job.todo[scan.cursor]
         scan.cursor, checks = scan.cursor + 1, checks + 1
-        if o.item == g.item and o.quality == "normal" and o.ghost.valid and not ghost_refusal(rec, job, o.ghost) then
+        if o.item == g.item and o.quality == "normal" and not (o.robots and not g.robots) and o.ghost.valid and not ghost_refusal(rec, job, o.ghost) then
           scan.want = scan.want + o.per
         end
       end
@@ -381,7 +422,7 @@ local kind_ghosts = {
       end
       -- Crafts queued (looked at next tick), or waiting on something (smelting, drills): looked at again later.
       job.tries[key] = job.tries[key] - 1
-      if e.crafting_queue_size > 0 or e.get_item_count(stack) >= per then return nil end
+      if crafts.busy(rec) or e.get_item_count(stack) >= per then return nil end
       job.retry_at = game.tick + GHOST_RETRY
       job.waiting_since = job.waiting_since or game.tick
       if game.tick - job.waiting_since > GHOST_WAIT then
@@ -425,14 +466,7 @@ local kind_ghosts = {
     job.built[name] = (job.built[name] or 0) + 1
     job.tries[key] = 0
     if proxy and proxy.valid then job.requests[name] = (job.requests[name] or 0) + 1 end
-    if entity and entity.valid then
-      if entity.unit_number then
-        rec.built = rec.built or {}
-        rec.built[entity.unit_number] = entity
-      end
-      compat.built(entity)
-      triggers.built(rec, entity)
-    end
+    if entity and entity.valid then build_site.registered(rec, entity) end
     job.index, job.walk, job.since, job.stepped, job.step_aside, job.cleared = job.index + 1, nil, nil, nil, nil, nil
     job.mining = nil
     return nil

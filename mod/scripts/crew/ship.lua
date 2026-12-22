@@ -3,9 +3,11 @@
 -- what changes with the surface it stands on (`switch_surface`: its build-order state is kept per surface) and what happens when the
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
+local names = require("scripts.core.names")
 local M = {}
 
 local function status_name(entity)
@@ -27,6 +29,12 @@ function M.platforms(force)
   end
   table.sort(out, function(a, b) return a.index < b.index end)
   return out
+end
+
+-- The one of `force` with that index, if M.platforms would list it (asked on every tick of a trip: no list made for it).
+function M.platform(force, index)
+  local p = force.platforms[index]
+  if p and alive(p) and not p.hidden then return p end
 end
 
 -- Where a platform is, in words: the planet or location it orbits, or on its way.
@@ -59,7 +67,7 @@ function M.list_text(rec)
   return #names > 0 and table.concat(names, "; ") or "none"
 end
 
-local function plain(text) return (tostring(text):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the%s+", ""):gsub("^my%s+", "")) end
+local plain = names.plain
 
 -- A platform of the engineer's force by its name (any case, "the ship X" too): exact, else the one name that contains it. nil, and why.
 -- `exact_only`: only a name that is the whole name (a planet's name must beat "Vulcanus Runner").
@@ -291,7 +299,8 @@ function M.lost(rec)
   M.release(rec)
   rec.travel = nil
   local dropped = rec.job
-  rec.job, rec.crafting, rec.died_on = nil, false, t.from
+  rec.job, rec.died_on = nil, t.from
+  crafts.reset(rec)
   -- (What was kept for the planet it comes back to: the build order's state and the defence's places.)
   local keep = rec.defense_by_surface and rec.defense_by_surface[t.from]
   if keep then

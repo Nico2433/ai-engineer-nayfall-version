@@ -1,6 +1,7 @@
 -- Feeding a goal's machines by hand, and what the engineer holds for them.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
 local bus = require("scripts.production.bus")
@@ -18,7 +19,6 @@ function P.init(M, shared)
   local kit = shared.kit
   local links = shared.links
   local off = shared.off
-  local present = shared.present
 
   local function output_count(m, item)
     local inv = m.get_output_inventory()
@@ -62,12 +62,12 @@ function P.init(M, shared)
     -- What comes by inserter from the cell next to it: not carried by hand while that inserter is there.
     local linked, belted = {}, {}
     for _, link in ipairs(links(b)) do
-      if present(e.surface, kit(b).inserter, link.position) then linked[link.to .. ":" .. link.item] = true end
+      if util.standing(e.surface, e.force, kit(b).inserter, link.position) then linked[link.to .. ":" .. link.item] = true end
     end
     -- (And what comes down the parts belt, once the inserter off it is there.)
     for _, j in ipairs(b.parts and b.span and b.parts.consumers or {}) do
       local c = b.cells[j]
-      if present(e.surface, kit(b).inserter, off(b, c, 2, -1)) then
+      if util.standing(e.surface, e.force, kit(b).inserter, off(b, c, 2, -1)) then
         linked[j .. ":" .. b.parts.item] = true
         belted[j .. ":" .. b.parts.item] = true
       end
@@ -161,7 +161,7 @@ function P.init(M, shared)
             for _, u in ipairs(gb.direct and gb.direct.units or {}) do spots[#spots + 1] = u.chest end
             for _, o in ipairs(gb.outputs or {}) do if o.chest then spots[#spots + 1] = o.chest end end
             for _, p in pairs(spots) do
-              local found = present(e.surface, kit(gb).chest, p)
+              local found = util.standing(e.surface, e.force, kit(gb).chest, p)
               if found and found.unit_number then owners[found.unit_number] = true end
             end
           end

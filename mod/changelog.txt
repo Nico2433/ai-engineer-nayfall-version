@@ -4,6 +4,9 @@ Date: 19. 12. 2026
   Changes:
     - Blueprints: with construction robots covering the spot (or its personal roboport, once charged), it leaves the ghosts for them instead of walking, and hands the rest of a hand job over when they can take it. ghosts: true does that always.
     - It can place a single building as a ghost for robots to build.
+    - It leaves ghosts to construction robots only when they also have the items, and builds the rest itself.
+    - Vehicles and gear: stopping halts a spidertron, a car you mine isn't rebuilt, grid equipment of mixed quality isn't duplicated, and repair packs are used at their real rate.
+    - Fights and big bases cost less game time.
     - build_ghosts leaves ghosts to free construction robots when they cover them (by_hand: true to build them itself), and counts what robots built meanwhile instead of "nothing built".
     - Travel: the engineer rides a rocket up and lands by pod. Only worn armor and unloaded guns go with it.
     - Its personal construction robots: before a long walk, a ride or a rocket trip it waits (up to 15 seconds) for them to come back, instead of leaving them behind.
@@ -22,6 +25,7 @@ Date: 19. 12. 2026
     - It uses the asker's pings and checks what's there to tell the gear from the target.
     - Ask it to craft something and it can fetch missing materials and set them aside for the job.
     - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
+    - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
     - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
     - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.
@@ -55,6 +59,13 @@ Date: 19. 12. 2026
     - Fixed: it could keep crafting ammo that its turrets weren't using.
     - Fixed: Codex gets the game's tools directly instead of its own JavaScript tool.
     - Fixed: the app tells you once if the mod isn't loaded, whatever language Factorio uses.
+    - Fixed: it no longer waits for ever when a command had nothing to start (arm with the gear on it, artillery mode, leaving a vehicle).
+    - Fixed: a long autosave or a slow model's long answer no longer cuts its turn, and a silent model server no longer hangs it.
+    - Fixed: cheats work only while the request being answered is the owner's.
+    - Goals: a second goal for the same thing builds its own machines instead of counting the first one's.
+    - No more holding back for pollution on maps with enemy bases off.
+    - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
+    - An order is no longer put off again and again by refueling.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

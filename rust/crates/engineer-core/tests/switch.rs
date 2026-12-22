@@ -131,81 +131,11 @@ fn fp() -> String {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn two_switches_asked_during_a_held_turn_plus_a_guests_message_the_turn_ends_on_the_old_model_then_only_the_latest_applies()
- {
-    local(async {
-        // Claude's signed thinking: a local model can't take this history, so it gets a summary.
-        let t = setup(
-            opus(),
-            vec![
-                reply(
-                    "tool_use",
-                    vec![
-                        json!({"type": "thinking", "thinking": "x", "signature": "sig"}),
-                        call("t1", "mine", json!({"name": "coal"})),
-                    ],
-                ),
-                end("Bob, coming after the coal."),
-            ],
-            None,
-        );
-        let held = t.game.hold("mine");
-        t.tick().await;
-        t.game.push("message", json!({"text": "mine coal"}));
-        t.tick().await;
-        held.started().await; // waiting on the mine tool
-        t.runner.request_profile("sonnet", None);
-        t.runner.request_profile("local", None);
-        t.game
-            .push("message", json!({"text": "come here", "from": "Bob"}));
-        t.tick().await;
-        assert!(t.runner.busy());
-        assert!(t.switcher.prepared().is_empty()); // nothing until the turn has ended
-        held.release();
-        t.runner.idle().await;
-        assert_eq!(t.start.request_count(), 2); // the guest's message was answered by the old model
-        assert!(
-            t.start.request(1)["messages"]
-                .to_string()
-                .contains("[Player Bob says] come here")
-        );
-        t.tick().await;
-        assert_eq!(t.switcher.prepared(), vec!["local"]);
-        assert_eq!(t.switcher.committed(), vec!["local"]);
-        assert_eq!(t.agent.local().unwrap().model.as_deref(), Some("qwen"));
-        assert!(!t.runner.busy());
-        // The next request goes to the new model, with the handed-over summary first.
-        t.switcher
-            .api("local")
-            .responses
-            .borrow_mut()
-            .push_back(end("Done."));
-        t.game.push("message", json!({"text": "status?"}));
-        t.tick().await;
-        t.runner.idle().await;
-        let first = t.switcher.api("local").request(0)["messages"][0]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        assert!(
-            first.starts_with("[Prior conversation]") && first.contains("Player Bob: come here")
-        );
-        assert!(t.log_starts(
-            "model: now Model local (the earlier conversation was handed over as a summary)"
-        ));
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
 async fn an_idle_switch_makes_no_model_call_a_local_model_gets_its_warm_up_hook() {
     local(async {
         let t = setup(opus(), vec![], None);
         t.tick().await;
-        t.runner.request_profile("local", None);
-        assert_eq!(t.runner.pending_model().as_deref(), Some("local"));
-        t.tick().await;
-        assert_eq!(t.runner.pending_model(), None);
+        switch(&t.runner, &t.switcher, "local").await.unwrap();
         assert_eq!(t.start.request_count(), 0);
         for name in ["sonnet", "local", "opus", "tiny"] {
             assert_eq!(t.switcher.api(name).request_count(), 0);
@@ -213,7 +143,7 @@ async fn an_idle_switch_makes_no_model_call_a_local_model_gets_its_warm_up_hook(
         assert!(!t.runner.busy());
         assert_eq!(*t.switcher.warmed.borrow(), vec!["local"]);
         // A context too small for the conversation is said, as at start.
-        t.runner.request_profile("tiny", None);
+        switch(&t.runner, &t.switcher, "tiny").await.unwrap();
         t.tick().await;
         assert!(t.log_starts("Only about"));
         assert!(t.game.logged().iter().any(|l| l.starts_with("Only about")));
@@ -224,85 +154,20 @@ async fn an_idle_switch_makes_no_model_call_a_local_model_gets_its_warm_up_hook(
 #[tokio::test(flavor = "current_thread")]
 async fn a_switch_that_cant_be_prepared_or_saved_keeps_the_old_model() {
     local(async {
-        for fail_prepare in [true, false] {
+        for (name, fail_prepare) in [("local", true), ("local", false), ("nope", false)] {
             let t = setup(opus(), vec![end("Still here.")], None);
             t.switcher.fail_prepare.set(fail_prepare);
             t.switcher.fail_commit.set(!fail_prepare);
             t.tick().await;
-            t.runner.request_profile("local", None);
-            t.tick().await;
+            assert!(switch(&t.runner, &t.switcher, name).await.is_err());
             assert!(t.agent.local().is_none());
-            assert!(t.log_starts("model: couldn't switch to local, still on the previous one"));
+            assert!(t.switcher.committed().is_empty());
             t.game.push("message", json!({"text": "hi"}));
             t.tick().await;
             t.runner.idle().await;
             assert_eq!(t.start.request_count(), 1);
             assert_eq!(t.switcher.api("local").request_count(), 0);
         }
-        // An unknown name is refused the same way.
-        let t = setup(opus(), vec![], None);
-        t.tick().await;
-        t.runner.request_profile("nope", None);
-        t.tick().await;
-        assert!(t.agent.local().is_none());
-        assert!(t.switcher.committed().is_empty());
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn a_clear_before_the_switch_the_new_model_starts_fresh_a_stop_the_switch_still_applies_no_turn_starts()
- {
-    local(async {
-        let t = setup(
-            opus(),
-            vec![reply(
-                "tool_use",
-                vec![call("t1", "mine", json!({"name": "coal"}))],
-            )],
-            None,
-        );
-        let held = t.game.hold("mine");
-        t.tick().await;
-        t.game.push("message", json!({"text": "mine coal"}));
-        t.tick().await;
-        held.started().await;
-        t.runner.request_profile("local", None);
-        t.game.push("reset", json!(null));
-        t.tick().await;
-        held.release();
-        t.runner.idle().await;
-        t.tick().await;
-        assert_eq!(t.agent.local().unwrap().model.as_deref(), Some("qwen"));
-        assert!(t.agent.history().is_empty());
-        assert_eq!(t.agent.handoff_summary(), "");
-        assert!(!t.dir.join("s.prev.json").exists());
-
-        let u = setup(
-            opus(),
-            vec![reply(
-                "tool_use",
-                vec![call("t1", "mine", json!({"name": "coal"}))],
-            )],
-            None,
-        );
-        let held = u.game.hold("mine");
-        u.tick().await;
-        u.game.push("message", json!({"text": "mine coal"}));
-        u.tick().await;
-        held.started().await;
-        u.runner.request_profile("sonnet", None);
-        u.game.push("stop", json!(null));
-        u.tick().await;
-        held.release();
-        u.runner.idle().await;
-        u.tick().await;
-        assert!(u.game.said_texts().iter().any(|s| s == "Stopped."));
-        assert_eq!(u.switcher.committed(), vec!["sonnet"]);
-        assert!(!u.runner.busy());
-        assert_eq!(u.switcher.api("sonnet").request_count(), 0);
-        // The same kind of model: the history goes on as it is.
-        assert!(!u.agent.history().is_empty());
     })
     .await;
 }
@@ -327,8 +192,7 @@ async fn after_a_reconnect_the_new_runner_and_agent_carry_on_with_the_switched_m
         t.game.push("message", json!({"text": "make gears"}));
         t.tick().await;
         t.runner.idle().await;
-        t.runner.request_profile("local", None);
-        t.tick().await;
+        switch(&t.runner, &t.switcher, "local").await.unwrap();
         // The connection drops; main builds a new agent from the active backend and a new runner.
         use engineer_core::runner::ProfileSwitcher;
         let backend = t.switcher.prepare("local").await.unwrap();
@@ -370,8 +234,7 @@ async fn after_a_reconnect_the_new_runner_and_agent_carry_on_with_the_switched_m
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cheats_no_work_starts_in_the_switching_tick_the_next_poll_tells_the_mod_before_any_tool_call()
- {
+async fn cheats_follow_a_switch_the_next_poll_tells_the_mod_before_any_tool_call() {
     local(async {
         let t = setup(local_with(true, 32768, false), vec![], None);
         t.game.s.borrow_mut().cheats_allowed = true;
@@ -390,17 +253,14 @@ async fn cheats_no_work_starts_in_the_switching_tick_the_next_poll_tells_the_mod
             .responses
             .borrow_mut()
             .push_back(end("Hi."));
-        t.runner.request_profile("sonnet", None);
-        t.game.push("message", json!({"text": "hi"}));
-        t.tick().await;
-        assert!(!t.runner.busy()); // switched, nothing started
+        switch(&t.runner, &t.switcher, "sonnet").await.unwrap();
         assert!(!t.agent.cheats());
+        t.game.push("message", json!({"text": "hi"}));
         t.tick().await;
         t.runner.idle().await;
         assert_eq!(*sent_at_call.borrow(), vec![false]); // the turn's observe came after a poll offering no cheats
         assert_eq!(t.switcher.api("sonnet").request_count(), 1);
-        t.runner.request_profile("local", None);
-        t.tick().await;
+        switch(&t.runner, &t.switcher, "local").await.unwrap();
         t.tick().await;
         assert_eq!(t.game.s.borrow().cheats_sent.last(), Some(&true));
         assert!(t.agent.cheats());
@@ -420,7 +280,7 @@ async fn paid_limits_follow_the_model_a_free_one_is_woken_by_events_claude_pause
         t.runner.idle().await;
         assert_eq!(t.start.request_count(), 1); // free: woken without an owner message
         assert_eq!(t.game.statuses().last().unwrap(), "");
-        t.runner.request_profile("sonnet", None);
+        switch(&t.runner, &t.switcher, "sonnet").await.unwrap();
         t.tick().await;
         t.game
             .push("job_done", json!({"job": "mine", "result": {}}));
@@ -547,13 +407,11 @@ async fn a_handoff_that_cant_be_written_keeps_the_old_model_history_and_settings
         );
         std::fs::create_dir(t.dir.join("s.prev.json")).unwrap(); // the old history's copy can't be written
         t.tick().await;
-        t.runner.request_profile("local", None);
-        t.tick().await;
+        assert!(switch(&t.runner, &t.switcher, "local").await.is_err());
         assert!(t.switcher.committed().is_empty());
         assert!(t.agent.local().is_none());
         assert_eq!(Value::Array(t.agent.history()), signed_history());
         assert_eq!(t.file()["messages"], signed_history());
-        assert!(t.log_starts("model: couldn't switch to local"));
     })
     .await;
 }
@@ -569,8 +427,7 @@ async fn a_profile_that_cant_be_saved_after_the_handoff_the_agent_and_its_histor
         );
         t.switcher.fail_commit.set(true);
         t.tick().await;
-        t.runner.request_profile("local", None);
-        t.tick().await;
+        assert!(switch(&t.runner, &t.switcher, "local").await.is_err());
         assert!(t.agent.local().is_none());
         assert_eq!(Value::Array(t.agent.history()), signed_history());
         assert_eq!(t.agent.handoff_summary(), "");
@@ -586,69 +443,6 @@ async fn a_profile_that_cant_be_saved_after_the_handoff_the_agent_and_its_histor
             t.start.request(0)["messages"][0]["content"][0]["text"],
             "[Your owner says] make gears"
         );
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn a_newer_request_while_the_key_is_read_wins_no_turn_runs_on_the_superseded_model() {
-    local(async {
-        let t = setup(opus(), vec![], None);
-        *t.switcher.gate_name.borrow_mut() = Some("sonnet".into());
-        t.tick().await;
-        t.runner.request_profile("sonnet", None);
-        t.game.push("message", json!({"text": "hi"}));
-        let r = t.runner.clone();
-        let switching = tokio::task::spawn_local(async move { r.tick().await });
-        sleep(5).await;
-        t.runner.request_profile("local", None);
-        t.switcher.open_gate();
-        switching.await.unwrap().unwrap();
-        assert!(t.switcher.committed().is_empty());
-        assert!(!t.runner.busy());
-        t.tick().await; // the newer one, before any work
-        assert_eq!(t.switcher.committed(), vec!["local"]);
-        assert!(!t.runner.busy());
-        t.switcher
-            .api("local")
-            .responses
-            .borrow_mut()
-            .push_back(end("Hello."));
-        t.tick().await; // the queued message, answered by the new model
-        t.runner.idle().await;
-        assert_eq!(t.switcher.api("sonnet").request_count(), 0);
-        assert_eq!(t.start.request_count(), 0);
-        assert!(
-            t.switcher.api("local").request(0)["messages"]
-                .to_string()
-                .contains("[Your owner says] hi")
-        );
-    })
-    .await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn a_stop_that_arrives_while_switching_is_handled_before_any_work_starts() {
-    local(async {
-        let t = setup(opus(), vec![], None);
-        *t.switcher.gate_name.borrow_mut() = Some("sonnet".into());
-        t.tick().await;
-        t.runner.request_profile("sonnet", None);
-        t.game.push("message", json!({"text": "mine coal"}));
-        let r = t.runner.clone();
-        let switching = tokio::task::spawn_local(async move { r.tick().await });
-        sleep(5).await;
-        t.game.push("stop", json!(null));
-        t.switcher.open_gate();
-        switching.await.unwrap().unwrap();
-        assert_eq!(t.switcher.committed(), vec!["sonnet"]);
-        t.tick().await;
-        t.runner.idle().await;
-        assert!(t.game.said_texts().iter().any(|s| s == "Stopped."));
-        assert_eq!(t.start.request_count(), 0);
-        for name in ["sonnet", "local"] {
-            assert_eq!(t.switcher.api(name).request_count(), 0);
-        }
     })
     .await;
 }

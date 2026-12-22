@@ -43,7 +43,6 @@ local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
 local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
-local present = ap_place.present
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local rotate = ap_claims.rotate
@@ -254,7 +253,7 @@ do
     for _, k in ipairs(work.keep) do route_keep[#route_keep + 1] = k end
     local to = site.entries[l.ore]
     try.used[to.x .. "," .. to.y] = nil
-    local route, why = belt_route(e, l.field.out, l.field.out_dir, to, site.entry_dir, route_keep, try.used, work.ug, nil, work.removable)
+    local route, why = belt_route(e, l.field.out, l.field.out_dir, to, site.entry_dir, route_keep, try.used, work.ug, work.removable)
     if not route then
       next_try(work, "no belt from the " .. l.ore .. " field to the smelting area (" .. tostring(why) .. ")")
       return
@@ -588,7 +587,7 @@ do
     local new = {}
     for _, pl in ipairs(places) do
       local name = prototypes.item[pl[1]].place_result.name
-      if not present(e.surface, name, pl[2].position) then
+      if not util.standing(e.surface, e.force, name, pl[2].position) then
         if not can_place(e.surface, e.force, name, pl[2].position, pl[2].direction or NORTH) then return nil end
         new[#new + 1] = pl
       end

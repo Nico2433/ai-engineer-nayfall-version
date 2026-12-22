@@ -104,6 +104,20 @@ function M.near(surface, force, position, radius, types)
   return surface.find_entities_filtered{position = position, radius = radius, force = hostile, type = types or M.HOSTILE_TYPES}
 end
 
+-- A turret back to targeting as it likes (a siege and the owner's target filter set it): no priorities, nothing ignored.
+function M.clear_priorities(turret)
+  for i = #turret.priority_targets, 1, -1 do turret.set_priority_target(i, nil) end
+  turret.ignore_unprioritised_targets = false
+end
+
+-- Whether anything hostile to `force` of `types` is within `radius` of `position`: where only that matters, the engine stops at
+-- the first one.
+function M.any_near(surface, force, position, radius, types)
+  local hostile = M.forces(force)
+  return #hostile > 0 and surface.count_entities_filtered{position = position, radius = radius, force = hostile,
+    type = types or M.HOSTILE_TYPES, limit = 1} > 0
+end
+
 -- Hostile roaming units within `margin` of the straight line from `from` to `to`: how many, and the first found (in no order).
 -- The line is searched in segments of about 2 margins, each a circle, not the whole bounding box of a diagonal.
 function M.near_route(surface, force, from, to, margin)

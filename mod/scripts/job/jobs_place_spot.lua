@@ -1,5 +1,6 @@
 -- Job part, place spots: clearing nature, drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
 local shared = require("scripts.job.jobs_shared")
+local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
@@ -350,7 +351,7 @@ local function chest_item(e)
     end
   end
   if best then return best end
-  return e.get_craftable_count("wooden-chest") > 0 and "wooden-chest" or nil
+  return handcraft.count(e, "wooden-chest") > 0 and "wooden-chest" or nil
 end
 
 P.CONTAINERS = CONTAINERS

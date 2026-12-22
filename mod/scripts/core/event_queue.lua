@@ -1,11 +1,6 @@
 -- The event queue for the helper app and the engineers' ids (split from util.lua).
 local M = {}
 
--- The owner's roster changed (an engineer added or renamed): the revision the roster op reports moves.
-function M.roster_changed()
-  storage.roster_rev = (storage.roster_rev or 0) + 1
-end
-
 -- Events kept per engineer: past this the oldest go, and the app is told (poll's overflow) when it hadn't read them.
 M.EVENTS_PER_ENGINEER = 100
 

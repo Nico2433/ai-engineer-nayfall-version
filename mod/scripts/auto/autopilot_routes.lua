@@ -1,6 +1,7 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
 local util = require("scripts.core.util")
+local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
 local goals = require("scripts.production.goals")
@@ -179,7 +180,8 @@ function P.carry_out(rec, w, intent)
     return nil, why, stuck and why or nil
   elseif intent.kind == "recycle" then
     -- (Nil, nil: the engineer can't do it here, and M.general asks.)
-    return M.salvage.advance(rec, w, intent, H, M.unlock.advance)
+    local action, why = M.salvage.advance(rec, w, intent, H, M.unlock.advance)
+    return action, why
   elseif intent.kind == "import" then
     -- (Item names kept as they are for the delivery check; fluids apart, only said.)
     local items, fluids, said = {}, {}, {}
@@ -334,7 +336,7 @@ function P.general(rec, w)
       local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
       -- (The base is at work when a goal of keep-busy's is being built, crafting is queued, the lab runs or
       -- a machine of the engineer's works.)
-      local busy = rec.crafting or e.crafting_queue_size > 0 or goals.has_work(rec, true)
+      local busy = crafts.busy(rec) or goals.has_work(rec, true)
         or (intent.kind == "research" and e.force.current_research ~= nil) or M.machines_working(rec)
       return M.settle(rec, r, busy and "working" or "waiting", say)
     end

@@ -8,7 +8,6 @@ local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
 local memory = require("scripts.crew.memory")
 local supply_given = require("scripts.production.supply_given")
-local jobs_machines = require("scripts.job.jobs_machines")
 local jobs_supply = require("scripts.job.jobs_supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 
@@ -78,58 +77,6 @@ function P.find(rec, item, quality, need, opts)
     return src
   end
   return why
-end
-
--- How many of `item` the tiers hold together (tier 3: past its floors; 0 while its view is being made).
-function P.available(rec, item, quality, opts)
-  opts = opts or {}
-  quality = quality or "normal"
-  local id = {name = item, quality = quality}
-  local skip = skipped(opts.exclude)
-  local n, seen = 0, {}
-  for _, m in ipairs(jobs_own_stock.own_sources(rec)) do
-    seen[m.unit_number] = true
-    if m.valid and not skip[m.unit_number] and memory.role_of(rec, m) ~= "kit" and not goals.fuel_chest(m) then n = n + (holding(m, id)) end
-  end
-  local _, _, given = supply_given.nearest(rec, item, quality, setmetatable({}, {__index = function(_, u) return skip[u] or seen[u] end}))
-  n = n + given
-  if base_supply.on() then
-    local out = setmetatable({}, {__index = function(_, u) return skip[u] or seen[u] or (rec.built or {})[u] ~= nil end})
-    for _, c in ipairs(supply_given.list(rec)) do out[c.unit_number] = true end
-    n = n + base_supply.available(rec, item, quality, out)
-  end
-  return n
-end
-
--- Takes up to `need` of `item` from `src` (find's), the engineer beside it. Tier 3 is base_supply's; tiers 1 and 2 are checked
--- again (the same building, force and surface, still allowed: tier 1 by own_ok, tier 2 by the given list) and the items moved the
--- way a take does. Returns {taken, left, item, from, at, receipt} or nil and why.
-function P.withdraw(rec, src, item, quality, need)
-  if src.tier == 3 then return base_supply.withdraw(rec, src, item, quality, need) end
-  quality = quality or "normal"
-  local e, m = rec.entity, src.entity
-  if not (m and m.valid and m.unit_number == src.unit) then return nil, "the source is gone" end
-  if m.force ~= e.force or m.surface ~= e.surface then return nil, "the source changed hands" end
-  if jobs_supply.siblings(rec, m) or goals.fuel_chest(m) or memory.role_of(rec, m) == "kit" then return nil, "the " .. m.name .. " isn't for taking from" end
-  local allowed = false
-  if src.tier == 1 then
-    allowed = jobs_own_stock.own_ok(rec, m, base_supply.reservations(e.surface, true))
-  else
-    for _, c in ipairs(supply_given.list(rec)) do if c == m then allowed = true; break end end
-  end
-  if not allowed then return nil, "the " .. m.name .. " isn't one to take from any more" end
-  local have = holding(m, {name = item, quality = quality})
-  local main = e.get_main_inventory()
-  local want = math.min(need, have)
-  if main then want = math.min(want, main.get_insertable_count({name = item, quality = quality})) end
-  if want <= 0 then
-    return nil, have > 0 and ("no room in the inventory for " .. item) or ("no " .. item .. " left there")
-  end
-  local kept = jobs_machines.take_out(e, m, item, want, quality)
-  local left = holding(m, {name = item, quality = quality})
-  local p = util.pos(m.position)
-  return {taken = kept, left = left, item = item, from = "the " .. m.name, at = p,
-    receipt = "Took " .. kept .. " " .. item .. " from the " .. m.name .. " at (" .. p.x .. "," .. p.y .. "); " .. left .. " remain"}
 end
 
 return P

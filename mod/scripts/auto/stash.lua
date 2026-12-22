@@ -18,6 +18,9 @@ local MAX_STEPS = 20
 
 local box = geometry.box_around
 local overlaps = geometry.overlaps
+-- What may stand next to a storage chest besides another one: what doesn't stop building.
+local passes = {}
+for _, t in ipairs(geometry.PASSABLE) do passes[t] = true end
 
 -- The storage chests still standing.
 function M.chests(rec, s)
@@ -74,7 +77,7 @@ local function spot(rec, s, h, avoid)
     -- Only other storage chests next to it.
     if ok then
       for _, other in ipairs(surface.find_entities_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}}) do
-        if other.name ~= M.CHEST and other.type ~= "tree" and other.type ~= "resource" and other.type ~= "character" then ok = false; break end
+        if other.name ~= M.CHEST and not passes[other.type] then ok = false; break end
       end
     end
     if ok then return p end

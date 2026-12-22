@@ -891,7 +891,7 @@ async fn ghosts_for_robots(c: &Ctx<'_>) -> R<()> {
     setup(
         c,
         &format!(
-            r###"strip() make("Smelter", inv, "smelter") {SMELTER} {SITE} local rp=s.create_entity{{name="roboport",position={{140,130}},force="player"}} rp.insert{{name="construction-robot",count=4}}"###
+            r###"strip() make("Smelter", inv, "smelter") {SMELTER} {SITE} local rp=s.create_entity{{name="roboport",position={{140,130}},force="player"}} rp.insert{{name="construction-robot",count=4}} local st=s.create_entity{{name="storage-chest",position={{136,130}},force="player"}} for _,n in pairs({{"stone-furnace","assembling-machine-1","transport-belt","wooden-chest"}}) do st.insert{{name=n,count=50}} end"###
         ),
     )
     .await?;
