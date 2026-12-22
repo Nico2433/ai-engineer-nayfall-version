@@ -244,7 +244,9 @@ function M.allowed_chests(rec, item, exclude, recall)
   local seen, out = {}, {}
   local function add(c)
     if c and c.valid and c.unit_number and not seen[c.unit_number] and c.unit_number ~= exclude and c.force == e.force and c.surface == surface
-        and (containers.is_chest(c.type)) and (not item or c.get_item_count(item) > 0) and not goals.fuel_chest(c) then
+        and (containers.is_chest(c.type)) and (not item or c.get_item_count(item) > 0) and not goals.fuel_chest(c)
+        -- (A rocket's hold somebody pinged is to be loaded or ridden: no source of things, nor a place to leave what doesn't fit it.)
+        and not (containers.hands_off(c) and not memory.role_of(rec, c)) then
       seen[c.unit_number] = true
       out[#out + 1] = c
     end
