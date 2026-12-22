@@ -201,7 +201,9 @@ function P.init(M, shared)
   -- The assembler makes no more seeds than the tower can use soon (the rest of the wood is for export): the wood
   -- arm is switched off once the seeds ahead cover the free cells (at least SEED_STOCK). While the tower still
   -- has free cells no seed covers, the export arm waits, so the harvest fills the tower first (a 2-seed start
-  -- filled 7 of 17 cells in 30 min while sharing). Asked at each planting and harvest, and by evaluate.
+  -- filled 7 of 17 cells in 30 min while sharing). Where seeds can't keep up with growth (a big tower, a fast plant) free
+  -- cells stay: the export arm also works while the tower holds a stack of the harvest. Asked at each planting and harvest,
+  -- and by evaluate.
   local function cap(surface, F, tower)
     if not F.loop.built then return end
     local stock = seed_stock(surface, F, tower)
@@ -209,7 +211,10 @@ function P.init(M, shared)
     local arm = part_at(surface, F.loop, "wood", F.force)
     if arm then arm.disabled_by_script = stock >= math.max(SEED_STOCK, free) end
     local out = export_arm(surface, F)
-    if out then out.disabled_by_script = stock < free end
+    if out then
+      local held = tower.get_inventory(defines.inventory.agricultural_tower_output)
+      out.disabled_by_script = stock < free and held.get_item_count(F.loop.input) < prototypes.item[F.loop.input].stack_size
+    end
   end
 
   -- A farm that is paused, blocked, cancelled or has lost its tower leaves its wood arm working (the arm is found
