@@ -157,6 +157,7 @@ async fn body(server: &Server) -> R<()> {
     builds::run(&ctx).await?;
     base::run(&ctx).await?;
     respawn_in_any_controller(&ctx).await?;
+    stop_while_dead(&ctx).await?;
     owner_presence_and_sources(&ctx).await?;
     corpse_grabbed_under_attack(&ctx).await?;
     engineer_charts_the_map(&ctx).await?;
@@ -223,6 +224,37 @@ async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
         "isn't in the world right now",
         "a dead engineer's error: {r}"
     );
+    Ok(())
+}
+
+/// `stop` said while the engineer waits to respawn holds, by the tool and by the chat: the drills-first order, the order held for a
+/// refuel, the task it was on and the queue are all let go or paused, and automatic crafting waits.
+async fn stop_while_dead(c: &Ctx<'_>) -> R<()> {
+    let r = crate::suites::util::modj(
+        c.server,
+        &r#"local E = mod("engineer") local tools = mod("tools") local chat = mod("bridge_chat") local tasks = mod("tasks") local s = game.surfaces[1] local out = {}
+            for _, how in ipairs({"tool", "chat"}) do
+              local rec = E.create(78, s, game.forces.player, {x = 6, y = 6}, {1, 1, 1}, "Stop test", 780)
+              rec.starter = {order = {kind = "take", args = {item = "iron-plate", count = 1}}}
+              rec.held_order = {describe = "an order"}
+              storage.tasks = storage.tasks or {}
+              storage.tasks[780] = {paused = false, next = 3, list = {{id = 1, title = "was running", tool = "walk_to", args = {x = 1, y = 1}, status = "running"}, {id = 2, title = "next", tool = "walk_to", args = {x = 2, y = 2}, status = "queued"}}}
+              rec.entity.die()
+              local ok, err = true, nil
+              if how == "tool" then ok, err = pcall(tools.run, 780, "stop", {crafting = true})
+              else ok, err = pcall(chat.player_says, {index = 78, name = "t", valid = true, connected = true, admin = true, color = {1, 1, 1}, force = game.forces.player, surface = s, position = {x = 0, y = 0}, gui = {screen = {}}, print = function() end}, "stop", 780) end
+              local q = storage.tasks[780]
+              out[how] = {ok = ok, err = not ok and serpent.line(err) or nil, starter = rec.starter ~= nil, held = rec.held_order ~= nil, paused = q.paused == true, first = q.list[1].status, held_crafts = rec.crafts ~= nil and rec.crafts.held ~= nil}
+              storage.tasks[780] = nil storage.engineers[780] = nil
+            end
+            rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    let held = json!({"ok": true, "starter": false, "held": false, "paused": true, "first": "queued", "held_crafts": true});
+    for how in ["tool", "chat"] {
+        check_eq!("game/stop-dead", r[how], held, "{how}: {r}");
+    }
     Ok(())
 }
 

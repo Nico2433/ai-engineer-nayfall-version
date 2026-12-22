@@ -103,6 +103,8 @@ end
 function M.cancel(rec, index)
   local e = rec.entity
   local cancelled = 0
+  -- (No body: its queue went with it, and nothing of it counts as crafted.)
+  if not (e and e.valid) then rec.queued = nil return 0 end
   triggers.update(rec) -- (crafts finished so far count; the cancelled ones must not)
   if index == "all" then
     for _ = 1, 500 do
