@@ -1,5 +1,5 @@
 -- Storage set-up, on_init and on_configuration_changed (split out of control.lua; each event is registered once, in one file: a later registration replaces the earlier).
-local staged = require("scripts.core.staged")
+local warm = require("scripts.knowledge.warm")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local bridge = require("scripts.net.bridge")
@@ -35,9 +35,8 @@ local function init_storage()
   storage.session = storage.session or string.format("%x-%x", game.surfaces[1].map_gen_settings.seed or 0, game.tick)
 end
 
--- Listing the recipe names (tens of thousands) is the one part of warming the prototype memos that can't be
--- split over ticks, so it's made while the save loads. A pure memo: nothing in `storage` or the game.
-script.on_load(function() staged.raw_names("recipe") end)
+-- The prototype memos are made while the save loads (knowledge/warm.lua): nothing in `storage` or the game.
+script.on_load(warm.load)
 
 script.on_init(function()
   init_storage()
