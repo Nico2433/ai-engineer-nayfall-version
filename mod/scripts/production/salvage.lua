@@ -22,7 +22,7 @@ local M = {}
 
 M.BATCH = 50      -- hand-recycled at a time
 M.FEED = 10       -- put into the recycler at a time, at most
-M.HAND_UNITS = 10 -- lab technologies of at most this many units are fed by hand; bigger ones are asked for
+M.HAND_UNITS = require("scripts.auto.milestones").HAND_UNITS -- (units: bigger lab technologies are asked for)
 
 -- Offsets from the site's tile (the pole's), each the building's center: the recycler (2x4, its output
 -- north at (1.65, -2.3)) east of the pole, the power source west of it, accumulator south, lab north-west.

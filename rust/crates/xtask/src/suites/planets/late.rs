@@ -237,6 +237,11 @@ check("recycle before import", C(rs).text, "recycle unit for chip -> z")
 rs.labs = {l("lab", {"red"})}
 check("local lab before recycle", C(rs).key, "automate:red")
 check("recycle step", MS.recycle_step(step), "build a recycler (6 unit) powered by rod and acc on pole and recycle unit for chip")
+local hand = {labs = {l("big", {"red"}, {recycle = step, units = 25, tier = 2}), l("small", {"red"}, {recycle = step})}}
+check("recycling research fed by hand before the one asked for", C(hand).tech, "small")
+hand.current = "recycle:big"
+check("and the asked-for one isn't held on to", C(hand).tech, "small")
+check("asked for once nothing is left to feed by hand", C({labs = {hand.labs[1]}}).tech, "big")
 check("recycle blocker", MS.recycle_step({from = "unit", item = "chip", blocker = "no power"}), "unblock a recycler (recycle unit for chip): no power")
 local imp = {current = "import:a-tech", triggers = {t("a-tech", {ok = false, needs = {"coal"}})}}
 check("import kept while nothing local", C(imp).key, "import:a-tech")
@@ -764,8 +769,8 @@ pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
         );
         seen.push(text.to_string());
     }
-    // (What it can't do by hand, a lab technology past salvage.HAND_UNITS, is asked of the owner.)
-    w.lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] rec.entity.force.technologies.automation.researched = true rec.auto = nil storage.milestones = nil rcon.print(1)"##)
+    // (What it can't do by hand, a lab technology past salvage.HAND_UNITS, is asked of the owner: once what it can is done.)
+    w.lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] rec.entity.force.technologies.automation.researched = true for _, t in pairs(rec.entity.force.technologies) do if not t.prototype.research_trigger and t.research_unit_count <= 10 then t.researched = true end end rec.auto = nil storage.milestones = nil rcon.print(1)"##)
         .await?;
     w.game.test_keep_busy(true).await?;
     let mut doing = String::new();
