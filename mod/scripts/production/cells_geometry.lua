@@ -323,9 +323,12 @@ function P.init(M, shared)
     return out
   end
 
-  -- Whatever else is in an area, these don't stop building (trees and rocks are chopped when placing).
-  local PASSABLE = {tree = true, ["simple-entity"] = true, character = true, corpse = true, ["character-corpse"] = true,
-    fire = true, ["item-entity"] = false}
+  -- Whatever else is in an area, these don't stop building: geometry's list, but no resource (a column stands on none, asked first) and
+  -- no item on the ground; a player's corpse too.
+  local PASSABLE = {["character-corpse"] = true}
+  for _, t in ipairs(geometry.PASSABLE) do
+    if t ~= "resource" and t ~= "item-entity" then PASSABLE[t] = true end
+  end
 
   local function clear(e, area, keep_out)
     for _, k in ipairs(keep_out) do if overlaps(area, k) then return false end end

@@ -1,6 +1,7 @@
 -- Graph of the world as it stands (game_graph) and of a test fixture (fixture_graph).
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local sorted = require("scripts.core.sorted")
 local sources = require("scripts.knowledge.sources")
@@ -43,16 +44,6 @@ function P.init(M, shared)
     end
     -- The same without the fuel check, to tell "only unfuelable burners make this" (NO_FUEL) apart.
     local plain = plan.context(force)
-    local unlocks = {}
-    for name, tech in pairs(prototypes.technology) do
-      for _, effect in ipairs(tech.effects or {}) do
-        if effect.type == "unlock-recipe" then
-          unlocks[effect.recipe] = unlocks[effect.recipe] or {}
-          table.insert(unlocks[effect.recipe], name)
-        end
-      end
-    end
-    for _, list in pairs(unlocks) do table.sort(list) end
     local found, machines, unfit = {}, {}, {}
     local g = {rctx = rctx, planet = chk.planet, import = chk.import, native = chk.native, elsewhere = chk.elsewhere}
     g.kind = function(name) return not prototypes.item[name] and prototypes.fluid[name] and "fluid" or "item" end
@@ -129,7 +120,7 @@ function P.init(M, shared)
     end
     g.unlocks = function(name)
       local out = {}
-      for _, t in ipairs(unlocks[name] or {}) do
+      for _, t in ipairs(util.unlockers(name)) do
         local tech = force.technologies[t]
         if tech and tech.enabled and not tech.researched then out[#out + 1] = t end
       end

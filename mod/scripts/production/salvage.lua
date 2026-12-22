@@ -185,7 +185,7 @@ local function find_site(c, parts)
     return true
   end
   local old = s.salvage[e.surface.name]
-  if old and (e.surface.count_entities_filtered{name = parts.pole.entity, position = at(old, "pole"), radius = 0.3, limit = 1} > 0 or fits(old)) then return old end
+  if old and (util.standing(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) or fits(old)) then return old end
   -- (No room found: not looked for again at once, it checks every spot near home.)
   if game.tick < (s.salvage_none or 0) then return nil end
   local home = h.search_center(rec)
@@ -222,7 +222,7 @@ local function build(c, step, lab)
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
   local near = {pole = "electric-pole", power = false, accumulator = "accumulator"}
   local function standing(key)
-    if e.surface.count_entities_filtered{name = parts[key].entity, position = at(tile, key), radius = 0.3, limit = 1} > 0 then return true end
+    if util.standing(e.surface, e.force, parts[key].entity, at(tile, key), 0.3) then return true end
     if near[key] ~= nil then
       local filter = {position = at(tile, "machine"), radius = 5, force = e.force, limit = 1}
       if near[key] then filter.type = near[key] else filter.name = parts[key].entity end
@@ -267,7 +267,7 @@ local function recycle(c, leaf)
   local step = leaf.route
   local tile, action, why = build(c, step)
   if not tile then return answer(action, why) end
-  local r = e.surface.find_entities_filtered{name = prototypes.item[step.machine].place_result.name, position = at(tile, "machine"), radius = 0.3}[1]
+  local r = util.standing(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), 0.3)
   if not r or r.force ~= e.force then return nil end
   local out, input = r.get_output_inventory(), r.get_inventory(defines.inventory.crafter_input)
   local busy = not input.is_empty() or r.is_crafting()
@@ -277,7 +277,7 @@ local function recycle(c, leaf)
   end
   if not out.is_empty() and (not busy or out.get_item_count(leaf.item) >= leaf.n) then
     -- (A goal's products go on into its chest, in that order: route() would sort the visits by distance.)
-    local chest = leaf.goal and e.surface.find_entities_filtered{name = prototypes.item[step.chest].place_result.name, position = at(tile, "chest"), radius = 0.3}[1]
+    local chest = leaf.goal and util.standing(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), 0.3)
     local n = out.get_item_count(leaf.item)
     if chest and n > 0 then
       return {kind = "steps", args = {steps = {h.take(r).step, h.insert(chest, leaf.item, n).step}}, describe = "collecting " .. leaf.item .. " into the goal's chest"}
@@ -447,7 +447,7 @@ local function find_cell(c, parts)
   local rec, h = c.rec, c.h
   local e, s = rec.entity, h.state(rec)
   s.sort = s.sort or {}
-  local function standing(o, key, entity) return e.surface.count_entities_filtered{name = entity, position = cell_pos(o, key), radius = 0.3, limit = 1} > 0 end
+  local function standing(o, key, entity) return util.standing(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil end
   local avoid = h.keep_out(rec)
   local function fits(o, opts)
     if s.skip[o.x .. "," .. o.y] then return false end
@@ -531,7 +531,7 @@ local function cell_parts(R, step)
 end
 
 local function entity_at(e, o, key, entity, radius)
-  return e.surface.find_entities_filtered{name = entity, position = cell_pos(o, key), radius = radius or 0.3}[1]
+  return util.standing(e.surface, e.force, entity, cell_pos(o, key), radius or 0.3)
 end
 
 -- Builds what's missing of the cell, getting the parts first. Returns its origin once it all stands (the
@@ -680,14 +680,9 @@ end
 
 -- The technology unlocking `recipe` (the first by name that isn't researched yet), or nil.
 local function unlocking_tech(force, recipe)
-  local names = sorted.keys(force.technologies)
-  for _, name in ipairs(names) do
+  for _, name in ipairs(util.unlockers(recipe)) do
     local tech = force.technologies[name]
-    if not tech.researched then
-      for _, effect in ipairs(tech.prototype.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == recipe then return tech end
-      end
-    end
+    if not tech.researched then return tech end
   end
 end
 

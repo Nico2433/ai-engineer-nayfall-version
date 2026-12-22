@@ -32,9 +32,10 @@ function P.init(M, shared)
 
   local MAKE_CHECK = 1800
 
-  local function find(surface, item, p)
+  -- A farm's part at p, of `force` (nil: whoever's, as the tower is looked for: another's there is told apart).
+  local function find(surface, item, p, force)
     local e = prototypes.item[item] and prototypes.item[item].place_result
-    return e and surface.find_entities_filtered{name = e.name, position = p, radius = 0.6}[1] or nil
+    return e and util.standing(surface, force, e.name, p) or nil
   end
 
   -- The farm's tower at p: only the tower bound to it (F.unit, F.force): the standing one a farm was added on,

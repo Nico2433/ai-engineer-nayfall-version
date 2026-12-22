@@ -94,7 +94,7 @@ function P.init(M, shared)
       for _, s in ipairs(steps) do takes[#takes + 1] = s end
       local n = held + (got[F.seed] or 0)
       -- (Seeds the plant gave back, in the farm's chest.)
-      local chest = F.site and find(e.surface, F.chest, F.site.chest)
+      local chest = F.site and find(e.surface, F.chest, F.site.chest, e.force)
       local back = chest and math.min(chest.get_item_count(F.seed), batch - n) or 0
       if back > 0 then
         takes[#takes + 1] = {action = "take", item = F.seed, count = back, x = chest.position.x, y = chest.position.y}
@@ -126,7 +126,7 @@ function P.init(M, shared)
         out_of_seeds(rec, goal, h, in_tower)
       end
     end
-    local ins = find(e.surface, F.inserter, F.site.inserter)
+    local ins = find(e.surface, F.inserter, F.site.inserter, e.force)
     local fi = ins and ins.get_fuel_inventory()
     if fi and fi.is_empty() and F.inserter_fuel and e.get_item_count(F.inserter_fuel) > 0 then
       local p = ins.position
@@ -151,7 +151,7 @@ function P.init(M, shared)
     local L = F.loop
     local low, need = {}, 0
     for _, part in ipairs(L.parts) do
-      local entity = (part.filter or part.fuel) and find(e.surface, part.item, part.position)
+      local entity = (part.filter or part.fuel) and find(e.surface, part.item, part.position, e.force)
       if entity and part.filter then set_filter(entity, part.filter) end
       if entity and part.fuel then
         local have = entity.get_item_count(L.fuel)
@@ -268,7 +268,7 @@ function P.init(M, shared)
     local list = places(F)
     local missing = {}
     for _, pl in ipairs(list) do
-      if not find(surface, pl[1], pl[2].position) then missing[pl[1]] = (missing[pl[1]] or 0) + 1 end
+      if not find(surface, pl[1], pl[2].position, F.force) then missing[pl[1]] = (missing[pl[1]] or 0) + 1 end
     end
     if next(missing) then
       -- What starter chests hold of it (the tower in Obsidiax's) is taken from there, not made.
@@ -422,8 +422,8 @@ function P.init(M, shared)
     local surface = e.surface
     local S = F.site
     local tower = S and tower_of(surface, F, S.tower, rec)
-    local chest = S and find(surface, F.chest, S.chest)
-    local ins = S and find(surface, F.inserter, S.inserter)
+    local chest = S and find(surface, F.chest, S.chest, F.force)
+    local ins = S and find(surface, F.inserter, S.inserter, F.force)
     local built = tower ~= nil and chest ~= nil and ins ~= nil and (not F.electric or tower.is_connected_to_electric_network())
     local out = tower and tower.get_inventory(defines.inventory.agricultural_tower_output)
     -- (Stock is only the delivery check: the most of it the chest itself has held past its start.)
@@ -437,7 +437,7 @@ function P.init(M, shared)
     local L = F.loop
     if L then
       for _, part in ipairs(L.parts) do
-        if not find(surface, part.item, part.position) then built = false end
+        if not find(surface, part.item, part.position, F.force) then built = false end
       end
       local asm, arm = part_at(surface, L, "assembler"), part_at(surface, L, "seed")
       local recipe = asm and asm.get_recipe()
@@ -488,7 +488,7 @@ function P.init(M, shared)
     for _, goal in ipairs(book.list) do
       local F = goal.farm
       if F and F.site and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and goal.surface == surface.name then
-        local chest = find(surface, F.chest, F.site.chest)
+        local chest = find(surface, F.chest, F.site.chest, F.force)
         if chest then drain_byproducts(rec, F, goal, chest) end
       end
     end

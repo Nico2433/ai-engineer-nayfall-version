@@ -9,6 +9,7 @@ local memory = require("scripts.crew.memory")
 local supply = require("scripts.production.supply")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
+local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
 local sorted = require("scripts.core.sorted")
 local LAB_LOW = ap_core.LAB_LOW
@@ -128,6 +129,10 @@ function P.action(rec)
     local action, why
     if what ~= "fuel" then action, why = feed_labs(rec, labs) end
     if not action and what ~= "labs" and #burners > 0 then
+      -- (What a belt or a farm's arms feed is left to them, as autopilot does with its own: autopilot_survey.hand_fed.)
+      local e, k = rec.entity, o.keep
+      local arms = e.surface.find_entities_filtered{type = "inserter", position = {k.x, k.y}, radius = k.r + 3, force = e.force}
+      burners = ap_survey.hand_fed(rec, burners, arms, ap_survey.belt_boilers(arms))
       -- (The same fuel step autopilot runs for its own machines: engineer's stock, chests, the force's production, then mining.)
       local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = {}, count = {}, mine_chests = {}}
       action = ap_upkeep.maintenance(rec, w, true)

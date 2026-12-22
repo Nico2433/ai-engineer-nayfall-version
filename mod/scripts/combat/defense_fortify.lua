@@ -744,7 +744,6 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   end
   -- The kit's restocking from chests: quiet; a failure waits a while.
   if job.defense == "kit" then
-    d.kit_last = {tick = game.tick, done = #(job.done_steps or {}), skipped = job.skipped and job.skipped[1] and job.skipped[1].why or nil}
     if job.skipped and #job.skipped > 0 then d.kit_next = game.tick + 3600 end
     return true
   end

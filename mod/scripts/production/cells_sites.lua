@@ -196,10 +196,6 @@ function P.init(M, shared)
     return false
   end
 
-  local function present(surface, name, p)
-    return surface.find_entities_filtered{name = name, position = p, radius = 0.6}[1]
-  end
-
   local function key(p) return math.floor(p.x) .. "," .. math.floor(p.y) end
 
   -- A column on the main bus (bus.lua), in the first free slot where it and its bus parts fit: a feeder belt
@@ -282,7 +278,7 @@ function P.init(M, shared)
         local tiles = {c.area}
         for _, pl in ipairs(fits and places or {}) do
           local name, p = prototypes.item[pl[1]].place_result.name, pl[2].position
-          if not (skip[key(p)] or present(surface, name, p) or util.can_build(surface, force, name, p, pl[2].direction or 0)) then
+          if not (skip[key(p)] or util.standing(surface, force, name, p) or util.can_build(surface, force, name, p, pl[2].direction or 0)) then
             fits = false
             break
           end
@@ -307,7 +303,7 @@ function P.init(M, shared)
           for _, p in ipairs(network_poles(e, o)) do known[#known + 1] = p.position end
           local targets = {}
           for _, pl in ipairs(places) do
-            if pl[1] == POLE and not present(surface, POLE, pl[2].position) then targets[#targets + 1] = pl[2].position end
+            if pl[1] == POLE and not util.standing(surface, e.force, POLE, pl[2].position) then targets[#targets + 1] = pl[2].position end
           end
           targets[#targets + 1] = c.west[1]
           for _, b in ipairs(bus.corridor(g)) do tiles[#tiles + 1] = b end
@@ -348,7 +344,6 @@ function P.init(M, shared)
   shared.key = key
   shared.on_bus = on_bus
   shared.pole_line = pole_line
-  shared.present = present
 end
 
 return P

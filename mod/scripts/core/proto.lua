@@ -143,4 +143,22 @@ function M.recipes_using(item)
   return used_in[item] or NONE
 end
 
+-- The technologies (names, sorted) whose research unlocks `recipe`: an index of the prototypes, built once.
+local unlock_index
+function M.unlockers(recipe)
+  if not unlock_index then
+    unlock_index = {}
+    for name, tech in pairs(prototypes.technology) do
+      for _, effect in ipairs(tech.effects or {}) do
+        if effect.type == "unlock-recipe" then
+          unlock_index[effect.recipe] = unlock_index[effect.recipe] or {}
+          table.insert(unlock_index[effect.recipe], name)
+        end
+      end
+    end
+    for _, list in pairs(unlock_index) do table.sort(list) end
+  end
+  return unlock_index[recipe] or {}
+end
+
 return M

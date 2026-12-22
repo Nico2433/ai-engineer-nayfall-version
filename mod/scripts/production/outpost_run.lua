@@ -16,7 +16,6 @@ function P.init(M, shared)
   local VERIFY_SHARE = shared.VERIFY_SHARE
   local VERIFY_TICKS = shared.VERIFY_TICKS
   local entity_of = shared.entity_of
-  local present = shared.present
 
   ---------------------------------------------------------------------------
   -- Building, keeping and measuring
@@ -25,7 +24,7 @@ function P.init(M, shared)
   -- entity of that name stands there.
   local function own_at(surface, O, i)
     local pl = O.places[i]
-    local ent = i and present(surface, entity_of(pl[1]), pl[2].position)
+    local ent = i and util.standing(surface, nil, entity_of(pl[1]), pl[2].position)
     if not ent then return nil, false end
     local bound = O.units[i]
     if bound ~= nil and (bound == 0 or ent.unit_number == bound) then return ent, false end
@@ -81,7 +80,7 @@ function P.init(M, shared)
     local ok, absent, foreign = 0, 0, {}
     for i, pl in ipairs(O.places) do
       local name = entity_of(pl[1])
-      local ent = present(surface, name, pl[2].position)
+      local ent = util.standing(surface, nil, name, pl[2].position)
       if ent then
         local bound = O.units[i]
         if bound ~= nil and ent.force == e.force and (bound == 0 or ent.unit_number == bound) then
@@ -112,7 +111,7 @@ function P.init(M, shared)
     O.missing, O.foreign = absent, #foreign
     local drills, powered, reason = 0, 0, nil
     for _, p in ipairs(O.drills) do
-      local d = present(surface, O.drill.entity, p)
+      local d = util.standing(surface, e.force, O.drill.entity, p)
       if d then
         drills = drills + 1
         if O.mode == "burner" or d.is_connected_to_electric_network() then powered = powered + 1 end
@@ -192,7 +191,6 @@ function P.init(M, shared)
       local at_ = O.chest
       local how = O.mode == "electric" and ("powered through " .. (O.field_poles + O.line_poles) .. " poles") or ("each fed " .. O.fuel .. " off a lane")
       local asked = O.rate_s and string.format("asked %.2f/s", O.rate_s) or O.drills_asked and ("asked " .. O.drills_asked .. " drills") or "the whole of what one belt takes"
-      O.completed_at = game.tick
       goals.finish(rec, goal, "COMPLETE", string.format("%s outpost running: %d %s%s%s (%s) onto a belt into a %s at (%d,%d), measured %.2f %s/s into the chest " ..
         "over a game minute (the drills mine up to %.2f/s; %s); the rest of the patch (%d tiles) is free",
         O.resource, O.n, O.drill.item, O.n == 1 and "" or "s", O.rows == 2 and " in two shifted rows" or "", how, O.kit.chest, math.floor(at_.x), math.floor(at_.y),
@@ -282,7 +280,7 @@ function P.init(M, shared)
       if f and prototypes.item[f] then
         local missing = 0
         for _, pl in ipairs(O.places) do
-          if pl[1] == O.kit.inserter and not present(surface, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
+          if pl[1] == O.kit.inserter and not util.standing(surface, e.force, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
         end
         if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
       end

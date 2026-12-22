@@ -29,7 +29,6 @@ function P.init(M, shared)
   local keep_out = shared.keep_out
   local key = shared.key
   local kit = shared.kit
-  local present = shared.present
 
   -- Places the goal's column (what's missing of it).
   -- A goal with a line (lines.lua): drills feeding furnaces by themselves, placed on the resource.
@@ -69,7 +68,7 @@ function P.init(M, shared)
     if f and prototypes.item[f] then
       local missing = 0
       for _, pl in ipairs(places) do
-        if pl[1] == name and not present(e.surface, name, pl[2].position) then missing = missing + 1 end
+        if pl[1] == name and not util.standing(e.surface, e.force, name, pl[2].position) then missing = missing + 1 end
       end
       if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
     end
@@ -120,11 +119,6 @@ function P.init(M, shared)
     if held == 0 then return nil, "gathering " .. fuel .. " for the " .. goal.item .. " line's fuel chest" end
     return {kind = "steps", describe = "filling the " .. goal.item .. " line's fuel chest",
       args = {steps = {{action = "insert", item = fuel, count = math.min(want, held), x = chest.position.x, y = chest.position.y}}}}
-  end
-
-  -- A building of ours at p (diagnose's lookups: by force, never someone else's at that spot).
-  local function own(e, name, p)
-    return e.surface.find_entities_filtered{name = name, position = p, radius = 0.6, force = e.force}[1]
   end
 
   -- How a fluid line's burner machine `proto` gets its fuel, in this order: one obtainable here (goals.burner_fuel:
@@ -204,7 +198,7 @@ function P.init(M, shared)
     -- machine goes up now, and put in after it.
     home = F.home or home
     local proto = prototypes.entity[F.machine.entity]
-    local standing = own(e, F.machine.entity, F.machine.position)
+    local standing = util.standing(e.surface, e.force, F.machine.entity, F.machine.position)
     local extra, fuel
     if proto.burner_prototype and not standing then
       local made, chests
@@ -314,7 +308,7 @@ function P.init(M, shared)
     local F = b.fluid
     if not F.inputs then return nil end
     for _, inp in ipairs(F.inputs) do
-      local chest = inp.item and own(e, prototypes.item[b.kit.chest].place_result.name, inp.chest)
+      local chest = inp.item and util.standing(e.surface, e.force, prototypes.item[b.kit.chest].place_result.name, inp.chest)
       if chest then
         local amount = inp.amount or 1
         local inv = chest.get_inventory(defines.inventory.chest)
@@ -415,15 +409,15 @@ function P.init(M, shared)
           end
           return false
         end
-        local ins = own(e, prototypes.item[F.inserter.item].place_result.name, F.inserter.position)
+        local ins = util.standing(e.surface, e.force, prototypes.item[F.inserter.item].place_result.name, F.inserter.position)
         local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
         local out_of_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
         if refuel(ins) then out_of_fuel = false end
         for _, inp in ipairs(F.inputs or {}) do
-          refuel(own(e, prototypes.item[inp.inserter.item].place_result.name, inp.inserter.position))
+          refuel(util.standing(e.surface, e.force, prototypes.item[inp.inserter.item].place_result.name, inp.inserter.position))
         end
         -- (The inserter out of fuel: what the machine made goes into the chest by hand, if the chest takes it.)
-        local chest = own(e, prototypes.item[b.kit.chest].place_result.name, F.chest)
+        local chest = util.standing(e.surface, e.force, prototypes.item[b.kit.chest].place_result.name, F.chest)
         local out = m and m.get_output_inventory()
         local made_n = prototypes.item[goal.item] and out and out.get_item_count(goal.item) or 0 -- (a fluid goal's product isn't an item)
         if out_of_fuel and chest and made_n >= FLUID_COLLECT and prototypes.item[goal.item] and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then
@@ -456,8 +450,6 @@ function P.init(M, shared)
       return upkeep(d.slot)
     end
     if code == "MISSING_PART" then
-      -- (The last break, kept: the goal's status says it while it's open, this after it's mended.)
-      F.last_break = {text = text, tick = game.tick}
       local retry = goal.fluid_retry
       if retry and game.tick < retry.at then
         say("; putting it back failed " .. 3 .. " times (" .. tostring(retry.why) .. "), trying again in " ..
@@ -631,7 +623,7 @@ function P.init(M, shared)
       local _, old = bus.base(g)
       local room, back, need = {}, {}, {}
       for _, o in ipairs(old) do
-        local inserter, chest = present(surface, INSERTER, o.inserter), present(surface, CHEST, o.chest)
+        local inserter, chest = util.standing(surface, e.force, INSERTER, o.inserter), util.standing(surface, e.force, CHEST, o.chest)
         if inserter then room[#room + 1] = {action = "pick_up", x = o.inserter.x, y = o.inserter.y} end
         if chest then
           if not chest.get_inventory(defines.inventory.chest).is_empty() then room[#room + 1] = {action = "take", x = o.chest.x, y = o.chest.y} end
@@ -639,7 +631,7 @@ function P.init(M, shared)
         end
         -- (Taken away too early, and the bus's belt not there yet: put back, or no plates come out at all.
         -- The chest first: an inserter with nothing to drop into drops onto the ground.)
-        if not steps and not present(surface, "transport-belt", o.inserter) then
+        if not steps and not util.standing(surface, e.force, "transport-belt", o.inserter) then
           if not chest then
             back[#back + 1] = {action = "place", item = CHEST, x = o.chest.x, y = o.chest.y, exact = true}
             need[CHEST] = (need[CHEST] or 0) + 1
@@ -679,7 +671,7 @@ function P.init(M, shared)
       b.placed = true
       -- The mall keeps only a couple of stacks of each thing: its machines stop there instead of using up plates.
       for _, out in ipairs(goal.products and b.outputs or {}) do
-        local chest = out.chest and present(e.surface, kit(b).chest, out.chest)
+        local chest = out.chest and util.standing(e.surface, e.force, kit(b).chest, out.chest)
         if chest then chest.get_inventory(defines.inventory.chest).set_bar(MALL_STACKS + 1) end
       end
       return nil

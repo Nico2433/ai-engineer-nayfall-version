@@ -84,10 +84,6 @@ local function vehicle_gun(rec, group, v, fighting)
         end
         local loss = math.floor(incoming * seconds / 2)
         why = string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it", units, worms, worm_name, v.name, loss, math.floor(v.health))
-        -- (The numbers behind it, for the one who asks: not in the sentence.)
-        rec.defense = rec.defense or {}
-        rec.defense.refusal_numbers = {vehicle = v.name, ammo = slot.name, units = units, worms = worms, damage_a_second = math.floor(incoming),
-          seconds_to_kill = math.floor(seconds), damage_taken = loss, health = math.floor(v.health), limit = TUNE.wreck_limit, tick = game.tick}
       elseif seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot)) then
         why = "not enough " .. slot.name .. " for the " .. v.name .. " (" .. held_text(held_report(rec, v, gun, slot, group)) .. ")"
       elseif not best or seconds < best.seconds then

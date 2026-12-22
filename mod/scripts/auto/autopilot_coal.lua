@@ -26,7 +26,6 @@ local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local unlocked = ap_place.unlocked
 local unlock_hint = ap_place.unlock_hint
-local present = ap_place.present
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
@@ -444,7 +443,7 @@ local function coal_belt(rec, w)
   if not w.engine then return nil, "there's no steam engine", true end
   local plan = s.coal_line
   local first = plan and plan.drills[1]
-  if not (plan and (present(e.surface, EDRILL, first.position) or can_place(e.surface, e.force, EDRILL, first.position, first.direction))) then
+  if not (plan and (util.standing(e.surface, e.force, EDRILL, first.position) or can_place(e.surface, e.force, EDRILL, first.position, first.direction))) then
     local why
     -- Without a planned room (an older save, or the plant had to go at the shore) the belt goes wherever.
     -- The plant's room and the strip it grows into, with the fuel lane running on through that strip.

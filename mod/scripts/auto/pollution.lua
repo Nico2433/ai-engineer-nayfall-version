@@ -83,7 +83,7 @@ local function nestless(surface)
       if not auto.control or (control and control.size > 0) or (not control and gen.default_enable_all_autoplace_controls) then return false end
     end
   end
-  return #surface.find_entities_filtered{type = "unit-spawner", limit = 1} == 0
+  return surface.count_entities_filtered{type = "unit-spawner", limit = 1} == 0
 end
 
 -- Measure: per chunk of nests, how many chunk steps away the nearest polluted chunk is.

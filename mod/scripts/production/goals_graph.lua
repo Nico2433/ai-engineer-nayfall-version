@@ -83,7 +83,6 @@ function P.init(M, shared)
   end
 
   -- What a cell is built from (besides its machine), so research for them is planned too.
-  M.CELL_PARTS = {"small-electric-pole", "inserter", "wooden-chest"}
 
   -- Science packs, in order: keep-busy automates the next one it doesn't make yet.
   local LADDER = {"automation-science-pack", "logistic-science-pack", "mall", "military-science-pack", "chemical-science-pack",

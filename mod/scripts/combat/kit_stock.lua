@@ -573,12 +573,6 @@ function M.tick(rec, e)
     d.kit_idle = {sig = sig, tick = game.tick, skips = 0}
   end
 end
--- The standing kit is on for every engineer once a turret can be had (`kit_on = false` in rec.defense turns it off); a call to the defense
--- tools or an attack turns it on whatever the research.
-function M.enable(rec)
-  rec.defense = rec.defense or {}
-  rec.defense.kit_on = true
-end
 -- One line for observe: the guns by role, and what the kit lacks.
 function M.line(rec)
   local s = M.summary(rec)

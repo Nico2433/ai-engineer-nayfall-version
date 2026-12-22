@@ -43,7 +43,6 @@ local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
 local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
-local present = ap_place.present
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local rotate = ap_claims.rotate
@@ -588,7 +587,7 @@ do
     local new = {}
     for _, pl in ipairs(places) do
       local name = prototypes.item[pl[1]].place_result.name
-      if not present(e.surface, name, pl[2].position) then
+      if not util.standing(e.surface, e.force, name, pl[2].position) then
         if not can_place(e.surface, e.force, name, pl[2].position, pl[2].direction or NORTH) then return nil end
         new[#new + 1] = pl
       end

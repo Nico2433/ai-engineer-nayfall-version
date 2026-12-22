@@ -50,6 +50,39 @@ end
 -- Drills feeding drills that don't come round in a circle (a ring built wrong) are `broken`.
 local function key_of(p) return math.floor(p.x) .. "," .. math.floor(p.y) end
 
+-- Which of `burners` are refueled by hand. Not those still holding fuel that something else feeds: an inserter keeps only a few coal in
+-- a boiler, always under BOILER_LOW, so a boiler on the belt (`belt_fed`: unit numbers) was topped up by hand over and over; a goal's
+-- belt line (belt_line.lua) is the same, its furnaces get fuel off the belt by burner inserters, and burner inserters taking from or
+-- onto a belt fuel themselves from what they carry; a farm's seed loop is fed by its own arms. Each only once it's empty (ran dry).
+local function hand_fed(rec, burners, inserters, belt_fed)
+  for _, inserter in ipairs(inserters) do
+    if inserter.get_fuel_inventory() then
+      local from, drop = inserter.pickup_target, inserter.drop_target
+      if (from and from.type == "transport-belt") or (drop and drop.type == "transport-belt") then
+        belt_fed[inserter.unit_number] = true
+        if from and from.type == "transport-belt" and drop and (smelter.is(drop) or drop.type == "mining-drill") and drop.unit_number then belt_fed[drop.unit_number] = true end
+      end
+    end
+  end
+  local kept = {}
+  for _, b in ipairs(burners) do
+    if not (fuel(b) > 0 and (belt_fed[b.unit_number] or goals.loop_tower(rec, b.name, b.position))) then kept[#kept + 1] = b end
+  end
+  return kept
+end
+
+-- The boilers a powered inserter feeds from a belt, by unit number.
+local function belt_boilers(inserters)
+  local out = {}
+  for _, inserter in ipairs(inserters) do
+    local from, drop = inserter.pickup_target, inserter.drop_target
+    if from and from.type == "transport-belt" and drop and drop.type == "boiler" and inserter.is_connected_to_electric_network() then
+      out[drop.unit_number] = true
+    end
+  end
+  return out
+end
+
 local function survey(rec)
   local w = {count = {}, first = {}, burners = {}, loop_drills = {}, loop_pairs = {}, furnaces = {}, chests = {}, unfed = {}, orphans = {},
     labs = {}, broken = {}, poles = {}, inserters = {}, burner_pairs = {}, turrets = {}, packs = {}, science = {},
@@ -239,36 +272,11 @@ local function survey(rec)
   w.count.science_units = #w.science
   -- The coal belt counts once a powered inserter takes from a belt into a boiler, with powered electric
   -- drills feeding a belt; belt_boilers is how many boilers it feeds.
-  local belt_fed = {}
-  for _, inserter in ipairs(w.belt_drills and w.inserters or {}) do
-    local from, drop = inserter.pickup_target, inserter.drop_target
-    if from and from.type == "transport-belt" and drop and drop.type == "boiler" and inserter.is_connected_to_electric_network() then
-      w.count.coal_belt = 1
-      if not belt_fed[drop.unit_number] then
-        belt_fed[drop.unit_number] = true
-        w.belt_boilers = (w.belt_boilers or 0) + 1
-      end
-    end
+  local belt_fed = w.belt_drills and belt_boilers(w.inserters) or {}
+  if next(belt_fed) then
+    w.count.coal_belt, w.belt_boilers = 1, table_size(belt_fed)
   end
-  -- An inserter keeps only a few coal in a boiler, always under BOILER_LOW, so a boiler on the belt was
-  -- topped up by hand over and over. It's refueled by hand only once it's empty (the belt ran dry).
-  -- A goal's belt line (belt_line.lua) is the same: its furnaces get fuel off the belt by burner inserters, and
-  -- burner inserters taking from or onto a belt fuel themselves from what they carry.
-  for _, inserter in ipairs(w.inserters) do
-    if inserter.get_fuel_inventory() then
-      local from, drop = inserter.pickup_target, inserter.drop_target
-      if (from and from.type == "transport-belt") or (drop and drop.type == "transport-belt") then
-        belt_fed[inserter.unit_number] = true
-        if from and from.type == "transport-belt" and drop and (smelter.is(drop) or drop.type == "mining-drill") and drop.unit_number then belt_fed[drop.unit_number] = true end
-      end
-    end
-  end
-  -- (And a farm's seed loop, fed by its own arms: only restarted by hand once empty.)
-  local kept = {}
-  for _, b in ipairs(w.burners) do
-    if not (fuel(b) > 0 and (belt_fed[b.unit_number] or goals.loop_tower(rec, b.name, b.position))) then kept[#kept + 1] = b end
-  end
-  w.burners = kept
+  w.burners = hand_fed(rec, w.burners, w.inserters, belt_fed)
   return w
 end
 
@@ -278,4 +286,6 @@ P.ore_under = ore_under
 P.add = add
 P.key_of = key_of
 P.survey = survey
+P.hand_fed = hand_fed
+P.belt_boilers = belt_boilers
 return P

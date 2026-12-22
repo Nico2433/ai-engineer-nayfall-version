@@ -69,10 +69,6 @@ function P.init(M, shared)
 
   local item_for = layout.item_for
 
-  local function present(surface, name, p)
-    return surface.find_entities_filtered{name = name, position = p, radius = 0.6}[1]
-  end
-
   local function rot(x, y, d)
     for _ = 1, d do x, y = -y, x end
     return x, y
@@ -770,7 +766,6 @@ function P.init(M, shared)
   shared.origin = origin
   shared.overlaps = overlaps
   shared.pick_stage = pick_stage
-  shared.present = present
   shared.seed_step = seed_step
   shared.tiles_of = tiles_of
   shared.to_burner = to_burner

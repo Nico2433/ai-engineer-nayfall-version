@@ -405,7 +405,7 @@ async fn first(server: &Server, save: &std::path::Path) -> R<(Value, Value)> {
         server,
         concat!(
             "local B = mod('base_supply') local s2 = game.surfaces['aie-second'] or game.create_surface('aie-second') s2.request_to_generate_chunks({0, 0}, 4) s2.force_generate_chunk_requests() ",
-            "B.drop() B.request(game.surfaces[1], game.forces.player, {x = 0, y = 0}) B.request(s2, game.forces.player, {x = 0, y = 0}) local seen, keys = {}, {} ",
+            "B.drop() local function ask(s, f, at) storage.base_supply = storage.base_supply or {cells = {}, scans = {}} local d, key = storage.base_supply, s.index .. \"|\" .. f.index d.cells[key] = d.cells[key] or {} for cx = math.floor(at.x / 8) - 8, math.floor(at.x / 8) + 8 do for cy = math.floor(at.y / 8) - 8, math.floor(at.y / 8) + 8 do B.enqueue(d, key, {surface = s.index, force = f.index}, {x = cx, y = cy, k = cx * 1048576 + cy}) end end end ask(game.surfaces[1], game.forces.player, {x = 0, y = 0}) ask(s2, game.forces.player, {x = 0, y = 0}) local seen, keys = {}, {} ",
             "for k in pairs(storage.base_supply.scans) do keys[#keys + 1] = k end table.sort(keys) ",
             "local u, c = B.UNITS_PER_TICK, B.CELLS_PER_TICK B.UNITS_PER_TICK, B.CELLS_PER_TICK = 1, 1 ",
             "for i = 1, 6 do B.tick() seen[#seen + 1] = storage.base_supply.scan_last end B.UNITS_PER_TICK, B.CELLS_PER_TICK = u, c rcon.print(helpers.table_to_json({keys = keys, seen = seen}))",
@@ -430,10 +430,10 @@ async fn first(server: &Server, save: &std::path::Path) -> R<(Value, Value)> {
     let idle = mj(
         server,
         concat!(
-            "local B = mod('base_supply') local s1, s2 = game.surfaces[1], game.surfaces['aie-second'] B.drop() B.request(s1, game.forces.player, {x = 0, y = 0}) ",
+            "local B = mod('base_supply') local s1, s2 = game.surfaces[1], game.surfaces['aie-second'] B.drop() local function ask(s, f, at) storage.base_supply = storage.base_supply or {cells = {}, scans = {}} local d, key = storage.base_supply, s.index .. \"|\" .. f.index d.cells[key] = d.cells[key] or {} for cx = math.floor(at.x / 8) - 8, math.floor(at.x / 8) + 8 do for cy = math.floor(at.y / 8) - 8, math.floor(at.y / 8) + 8 do B.enqueue(d, key, {surface = s.index, force = f.index}, {x = cx, y = cy, k = cx * 1048576 + cy}) end end end ask(s1, game.forces.player, {x = 0, y = 0}) ",
             "local key1 for k in pairs(storage.base_supply.scans) do key1 = k end local n = 0 ",
             "while n < 3000 do n = n + 1 B.tick() local sc = storage.base_supply.scans[key1] if sc and #sc.queue == 0 and not sc.cur then break end end ",
-            "B.request(s2, game.forces.player, {x = 0, y = 0}) storage.base_supply.scan_last = nil local u, c = B.UNITS_PER_TICK, B.CELLS_PER_TICK B.UNITS_PER_TICK, B.CELLS_PER_TICK = 1, 1 B.tick() ",
+            "ask(s2, game.forces.player, {x = 0, y = 0}) storage.base_supply.scan_last = nil local u, c = B.UNITS_PER_TICK, B.CELLS_PER_TICK B.UNITS_PER_TICK, B.CELLS_PER_TICK = 1, 1 B.tick() ",
             "local out = {first_idle = key1, last = storage.base_supply.scan_last} B.UNITS_PER_TICK, B.CELLS_PER_TICK = u, c rcon.print(helpers.table_to_json(out))",
         ),
     )
