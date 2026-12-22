@@ -22,8 +22,8 @@ end
 
 tools.cheat_items = function(rec, args)
   require_cheats(rec)
-  local item = type(args.item) == "string" and prototypes.item[args.item]
-  if not item then util.fail("Unknown item " .. tostring(args.item)) end
+  local item = prototypes.item[args.item]
+  if not item then util.fail("Unknown item " .. args.item) end
   local added = rec.entity.insert({name = item.name, count = math.max(1, math.floor(tonumber(args.count) or 1))})
   if added == 0 then util.fail("Inventory full") end
   return {added = added, item = item.name}
@@ -33,7 +33,6 @@ end
 -- captured, and globals it assigns stay out of the mod's.
 tools.run_lua = function(rec, args)
   require_cheats(rec)
-  if type(args.code) ~= "string" then util.fail("code must be text") end
   local printed = {}
   local env = setmetatable({
     engineer = rec.entity,

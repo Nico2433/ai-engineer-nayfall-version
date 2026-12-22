@@ -66,6 +66,15 @@ function M.energy_kind(proto)
   return nil
 end
 
+-- Whether what the drill mines comes out as fluid: it drops nothing anywhere, so no drop target is no fault of its.
+function M.gives_fluid(drill)
+  local t = drill.mining_target
+  local products = t and t.valid and t.prototype.mineable_properties.products
+  if not (products and products[1]) then return false end
+  for _, p in ipairs(products) do if p.type ~= "fluid" then return false end end
+  return true
+end
+
 -- The building a drill drops its output into, or nil when it drops on the ground. drop_target isn't
 -- always set yet for a building placed after the drill, so look at the drop position too.
 function M.drill_target(drill)

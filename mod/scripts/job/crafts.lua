@@ -240,6 +240,8 @@ end
 local function cancel_entries(rec, index)
   local e = rec.entity
   local cancelled = 0
+  -- (No body: its queue went with it, and nothing of it counts as crafted.)
+  if not (e and e.valid) then rec.queued = nil return 0 end
   credit(rec) -- (crafts finished so far count; the cancelled ones must not)
   if index then
     if e.crafting_queue_size > 0 and e.crafting_queue[index] then

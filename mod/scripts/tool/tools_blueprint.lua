@@ -12,7 +12,6 @@ local ROWS = 25 -- entries a list shows
 tools.blueprint = function(rec, args)
   -- (No action: building when anything says what or where, else the list.)
   local action = args.action or (next(args) ~= nil and "build" or "list")
-  if action ~= "list" and action ~= "build" and action ~= "ghost" then util.fail("action must be list, build or ghost") end
   if args.x ~= nil or args.y ~= nil then number_arg(args, "x"); number_arg(args, "y") end
   if action == "ghost" then
     if type(args.name) ~= "string" or args.x == nil or args.y == nil then util.fail("ghost needs name (the building), x and y") end

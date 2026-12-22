@@ -16,6 +16,7 @@ local INSERT_BATCH, short_note = jobs_policy.INSERT_BATCH, jobs_policy.short_not
 local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 local jobs_chests = require("scripts.job.jobs_chests")
+local gunproto = require("scripts.core.gun_proto")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -104,7 +105,7 @@ function M.refusal_why(target, item)
   local okc, category = pcall(function() return prototypes.item[item].ammo_category end) -- (an item that isn't ammo may raise)
   if not okc then category = nil end
   if ammo then
-    local ok, ap = pcall(function() return target.prototype.attack_parameters end)
+    local ok, ap = pcall(function() return gunproto.attack(target.prototype) end)
     local cats = {}
     for _, c in ipairs(ok and ap and (ap.ammo_categories or {ap.ammo_category}) or {}) do cats[#cats + 1] = c end
     if #cats == 0 then

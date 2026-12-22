@@ -24,8 +24,9 @@ V.BLAST_MIN = BLAST_MIN
 -- The guns whose manual range reaches `target`, of `guns` (without: every gun of the force's on the surface).
 function V.guns_in_reach(e, target, guns)
   local out = {}
+  local modifier = e.force.artillery_range_modifier or 0
   for _, a in ipairs(guns or M.artillery_of(e)) do
-    local _, manual = M.ranges(a)
+    local _, manual = M.ranges(a, modifier)
     if util.distance(a.position, target) <= manual then out[#out + 1] = a end
   end
   return out

@@ -14,6 +14,7 @@ local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_vehicle = require("scripts.combat.defense_vehicle")
+local gunproto = require("scripts.core.gun_proto")
 local AMMO_FILL = defense_ammo.AMMO_FILL
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ARTILLERY_TYPES = defense_ammo.ARTILLERY_TYPES
@@ -33,7 +34,7 @@ local repairs = defense_vehicle.repairs
 -- from what `holder` carries (`need`: how many it must have), the kind already in the turret kept unless another does 15% more
 -- (arms.pick: the one rule every writer of ammo shares). nil when the turret has no attack parameters to weigh.
 local function turret_ctx(holder, t, need)
-  local ok, ap = pcall(function() return t.prototype.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
   if not (ok and ap) then return nil end
   local inv = t.get_inventory(defines.inventory.turret_ammo)
   local slot = inv and inv[1]

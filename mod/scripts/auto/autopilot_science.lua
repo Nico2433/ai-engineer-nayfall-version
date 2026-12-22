@@ -128,6 +128,7 @@ local function powered_lab(rec, w)
   -- Planned once (kept while half built), like the power plant.
   local spot = s.lab_spot
   if not (spot and (util.standing(e.surface, e.force, LAB, spot.lab) or can_place(e.surface, e.force, LAB, spot.lab, NORTH))) then
+    if not w.engine then return nil, "there's no steam engine", true end
     local poles, lab = lab_spot(e, w.engine, keep_clear(s, w.engine), s.home, power.growth_dir(s.plant))
     if not poles then return nil, "there's no room for a lab outside the power plant's area", true end
     spot = {poles = poles, lab = lab}
