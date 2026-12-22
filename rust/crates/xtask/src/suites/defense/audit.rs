@@ -134,16 +134,17 @@ async fn vehicles_stop_and_are_shared(server: &Server) -> R<()> {
         rec.job = {kind = 'walk', describe = 'x'} J.cancel(rec) local stopped = spider.autopilot_destination == nil spider.set_driver(nil) \
         local other = mod('engineer').create(77, s, e.force, {x = 0, y = 20}, {1, 1, 1}, 'Other', 771) \
         local free = route.free_for(rec, spider) other.job = {kind = 'steps', current = {kind = 'ride', vehicle = spider}} local taken = route.free_for(rec, spider) \
-        local own = route.free_for(other, spider) other.job = nil \
+        local own = route.free_for(other, spider) other.job = {kind = 'clear', plan = {vehicle = spider}} local planned = route.free_for(rec, spider) \
+        other.job = {kind = 'steps', aside_upkeep = {kind = 'ride', vehicle = spider}} local upkeep = route.free_for(rec, spider) other.job = nil \
         local was = spider.vehicle_automatic_targeting_parameters was.auto_target_without_gunner = true spider.vehicle_automatic_targeting_parameters = was \
         other.defense = {aim = {vehicle = spider, was = was}} spider.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = false, auto_target_without_gunner = false} \
         mod('roster').remove_engineer(771) \
         local restored = spider.vehicle_automatic_targeting_parameters.auto_target_without_gunner spider.destroy() \
-        rcon.print(helpers.table_to_json({stopped = stopped, free = free, taken = taken, own = own, restored = restored, gone = storage.engineers[771] == nil}))").await?;
+        rcon.print(helpers.table_to_json({stopped = stopped, free = free, taken = taken, own = own, planned = planned, upkeep = upkeep, restored = restored, gone = storage.engineers[771] == nil}))").await?;
     check_eq!(
         case,
         r,
-        json!({"stopped":true,"free":true,"taken":false,"own":true,"restored":true,"gone":true}),
+        json!({"stopped":true,"free":true,"taken":false,"own":true,"planned":false,"upkeep":false,"restored":true,"gone":true}),
         "{r}"
     );
     Ok(())
