@@ -5,6 +5,7 @@ local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
+local by_type = require("scripts.core.built")
 local REFUEL = ap_core.REFUEL
 local LOW = ap_core.LOW
 local FILL = ap_core.FILL
@@ -87,7 +88,7 @@ local RETELL = 36000
 function P.report_stuck_drills(rec)
   local s = state(rec)
   s.told_drills = s.told_drills or {}
-  for _, entity in pairs(rec.built or {}) do
+  for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     local drill = entity.valid and entity.type == "mining-drill"
     local stuck = drill and entity.status == defines.entity_status.waiting_for_space_in_destination and not util.gives_fluid(entity)
     local told = drill and s.told_drills[entity.unit_number]

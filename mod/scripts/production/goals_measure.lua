@@ -6,6 +6,7 @@ local smelter = require("scripts.core.smelter")
 local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local frame = require("scripts.core.frame")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -56,6 +57,31 @@ function P.init(M, shared)
     end
   end
 
+  -- `cell_recipe` for every furnace of a pass at once: the recipe of the column cell at a position (nil: none), the cells looked up
+  -- once. (The first goal's cell wins, as there.)
+  function M.cell_lookup(rec)
+    local at = {}
+    for _, goal in ipairs(ledger(rec.id).list) do
+      local b = goal.block
+      for i in ipairs(b and b.machines or {}) do
+        local p = M.machine_pos(b, i)
+        local cell = {x = p.x, y = p.y, recipe = b.recipes[i]}
+        for x = math.floor(p.x - 0.1), math.floor(p.x + 0.1) do
+          for y = math.floor(p.y - 0.1), math.floor(p.y + 0.1) do
+            local k = x .. "," .. y
+            at[k] = at[k] or {}
+            table.insert(at[k], cell)
+          end
+        end
+      end
+    end
+    return function(p)
+      for _, c in ipairs(at[math.floor(p.x) .. "," .. math.floor(p.y)] or {}) do
+        if math.abs(c.x - p.x) < 0.1 and math.abs(c.y - p.y) < 0.1 then return c.recipe end
+      end
+    end
+  end
+
   -- Whether a machine can run where it stands: on power, or burning fuel (that's maintenance's job).
   function M.hooked_up(m)
     return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
@@ -76,7 +102,8 @@ function P.init(M, shared)
   -- The engineer's machines making `recipe`; with `goal`, only that goal's own (another's column of the same recipe is that goal's).
   local function cells_of(rec, recipe, goal)
     local out = {}
-    for _, entity in pairs(rec.built or {}) do
+    -- (The survey's group: both types in rec.built's order.)
+    for _, entity in pairs((by_type.surveyed(rec))) do
       if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe
           and (not goal or own_machine(goal, entity)) then
         out[#out + 1] = entity

@@ -25,6 +25,7 @@ local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_electric = require("scripts.auto.autopilot_electric")
+local by_type = require("scripts.core.built")
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local POLE = ap_core.POLE
@@ -510,7 +511,7 @@ do
   -- The ore lines' drills still mining, by ore, and those whose ore ran out.
   local function line_drills(rec, plan)
     local have, dry = {}, {}
-    for _, d in pairs(rec.built or {}) do
+    for _, d in pairs(by_type.of(rec, "mining-drill")) do
       if d.valid and d.name == EDRILL and plan.parts[key_of(d.position)] == EDRILL then
         if d.status == S.no_minable_resources then
           dry[#dry + 1] = d
@@ -528,7 +529,7 @@ do
   -- the ore (a field at the ore's edge, its route leaving across the rest of it).
   local function line_belts(rec, plan, ore)
     local b
-    for _, d in pairs(rec.built or {}) do
+    for _, d in pairs(by_type.of(rec, "mining-drill")) do
       if d.valid and d.name == EDRILL and plan.parts[key_of(d.position)] == EDRILL and ore_under(d) == ore then
         b = d.surface.find_entities_filtered{position = d.drop_position, radius = 0.3, type = "transport-belt"}[1]
         if b then break end
@@ -603,7 +604,7 @@ do
     local g = s.grow_samples or {samples = 0}
     s.grow_samples = g
     for _, ore in ipairs(ORES) do g[ore] = g[ore] or {n = 0, working = 0, starved = 0, full = 0} end
-    for _, f in pairs(rec.built or {}) do
+    for _, f in pairs((by_type.surveyed(rec))) do
       if f.valid and smelter.is(f) and plan.parts[key_of(f.position)] == f.name then
         local c, st = g[column_of(plan, f.position)], f.status
         c.n = c.n + 1

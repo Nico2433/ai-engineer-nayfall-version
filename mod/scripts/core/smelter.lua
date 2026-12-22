@@ -22,6 +22,8 @@ local function is_set_by_recipe(name)
 end
 -- Whether `thing` (an entity or its prototype) is a furnace that takes nothing until its recipe is set.
 function M.by_recipe(thing) return thing.type == "assembling-machine" and is_set_by_recipe(thing.name) end
+-- The same for a type and a name already at hand (core/built.lua keeps both).
+function M.is_kind(t, name) return t == "furnace" or (t == "assembling-machine" and is_set_by_recipe(name)) end
 -- Whether `thing` (an entity or its prototype) is a furnace.
 function M.is(thing) return thing.type == "furnace" or M.by_recipe(thing) end
 -- The recipe to place an entity `name` with to make `recipe`: nil for a furnace that takes what it is fed.

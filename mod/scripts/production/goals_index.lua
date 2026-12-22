@@ -120,6 +120,12 @@ function P.init(M, shared)
 
   -- The unit number of the tower whose seed loop (farm.lua) has a part, or the tower itself, named `name` at p, among
   -- this engineer's farms: those parts may stand in that tower's planting area, and are fed by their own arms.
+  function M.has_loops(rec)
+    for _, goal in ipairs(M.list(rec.id)) do
+      if goal.farm and goal.farm.loop then return true end
+    end
+    return false
+  end
   function M.loop_tower(rec, name, p)
     local surface = rec.entity.surface.name
     local function at(q) return math.abs(q.x - p.x) < 0.1 and math.abs(q.y - p.y) < 0.1 end
