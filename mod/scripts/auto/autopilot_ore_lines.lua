@@ -67,7 +67,7 @@ P.belt_world = ap_belts.belt_world
 
 local ap_fields = require("scripts.auto.autopilot_fields")
 local edrill_fits = ap_fields.edrill_fits
-local field_plan = ap_fields.field_plan
+local field_plan, smelter_sites = ap_fields.field_plan, ap_fields.smelter_sites
 local area_clear = ap_fields.area_clear
 local smelter_layout = ap_fields.smelter_layout
 P.GROW_ROWS = ap_fields.GROW_ROWS
@@ -86,7 +86,7 @@ do
 
   -- The fields, each belt flowing toward the middle of them all: a share of one ore's (work.part of
   -- FIELD_PARTS), the best kept.
-  local FIELD_PARTS = 12
+  local FIELD_PARTS = 36 -- (a part is a column or two of belt tiles: about 12 ms)
   local function field_step(e, work)
     local l = work.lines[work.i]
     work.part = (work.part or 0) + 1
@@ -148,10 +148,10 @@ do
     local n_iron, n_copper = ORE_LINES[1].furnaces, ORE_LINES[2].furnaces
     local sites, gx = work.sites, work.i
     work.f = work.f or 1
-    local m = bus.FRAMES[work.f]
+    local m = bus.FRAMES[work.f]; local at = smelter_sites(n_iron, n_copper, m)
     for gy = -12, 12 do
       local x0, y0 = math.floor(center.x) + 4 * gx, math.floor(center.y) + 4 * gy
-      local _, _, box = smelter_layout(x0, y0, n_iron, n_copper, false, m)
+      local _, box = at(x0, y0, false)
       local margin = grow(box, 2)
       local ok = true
       for _, k in ipairs(keep) do if overlaps(margin, k) then ok = false; break end end
@@ -164,7 +164,7 @@ do
           + 0.2 * surface.count_entities_filtered{area = {{box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.right_bottom.y}}, type = {"tree", "simple-entity"}}
           + 2 * moved
         -- (Fields past the trunk's start cost a longer way round to its entries.)
-        local _, _, _, _, g = smelter_layout(x0, y0, n_iron, n_copper, false, m)
+        local _, _, _, g = at(x0, y0, false)
         for _, l in ipairs(lines) do
           if bus.where(g, l.field.out) > 0 then base = base + 20 end
         end
@@ -180,7 +180,7 @@ do
         -- The trunk's belts all come in at its start, side by side; seen from there, the fields should lie
         -- in that order too, or one belt has to cross another. (In the frame's terms.)
         for _, flip in ipairs({false, true}) do
-          local places, entries, _, chests, frame, inner, entry_dir, last = smelter_layout(x0, y0, n_iron, n_copper, flip, m)
+          local entries, _, chests, frame, inner, entry_dir, last = at(x0, y0, flip)
           local order = {}
           for _, l in ipairs(lines) do
             local tx, ty = bus.where(frame, {x = entries[l.ore].x + 0.5, y = entries[l.ore].y + 0.5})
@@ -194,7 +194,7 @@ do
               if order[i].angle > order[j].angle then score = score + 40 end
             end
           end
-          sites[#sites + 1] = {places = places, entries = entries, box = box, chests = chests, x0 = x0, y0 = y0, score = score,
+          sites[#sites + 1] = {entries = entries, box = box, chests = chests, x0 = x0, y0 = y0, score = score,
             frame = frame, inner = inner, entry_dir = entry_dir,
             -- (How it was laid out, so it can be laid out again longer: its columns stay above `room`.)
             layout = {x0 = x0, y0 = y0, n_iron = n_iron, n_copper = n_copper, flip = flip, m = m, room = last + M.GROW_ROWS}}
@@ -214,6 +214,7 @@ do
       end
     end
     for i = 1, math.max(#sites, #kept) do sites[i] = kept[i] end
+    for _, st in ipairs(sites) do st.places = st.places or (smelter_layout(st.x0, st.y0, n_iron, n_copper, st.layout.flip, st.layout.m)) end -- (only the kept ones get places)
     work.f = work.f + 1
     if work.f > #bus.FRAMES then work.f, work.i = 1, gx + 1 end
     if work.i > 12 then

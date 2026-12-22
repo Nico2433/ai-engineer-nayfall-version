@@ -375,16 +375,10 @@ end
 -- the first is) and `labs`, the technologies a lab can start now: {tech, packs (sorted), units, time
 -- (seconds a unit), hidden, travel, tier, to_goal, needs (sorted imports any pack waits for, or nil)}. Scans the map
 -- around `center` (resources, tile fluids, nature): milestones.lua caches what it chooses from it.
--- (The tile fluids around `center`, as fluids_near names them: only which, for the frontier: one `limit = 1` count a fluid.)
+-- (The tile fluids around `center`, as fluids_near names them: only which, for the frontier.)
 local function fluids_here(surface, center)
-  local T = protos().fluid_tiles
-  local groups = {}
-  for _, fluid in ipairs(sorted_keys(T)) do groups[#groups + 1] = {key = fluid, names = T[fluid]} end
-  local found = sources.found_set(surface, "near-fluids", groups, center, true)
   local out = {}
-  for _, g in ipairs(groups) do
-    if found[g.key] then out[#out + 1] = {fluid = g.key} end
-  end
+  for _, fluid in ipairs(sorted_keys(imports.fluids_near(surface, center))) do out[#out + 1] = {fluid = fluid} end
   return out
 end
 
