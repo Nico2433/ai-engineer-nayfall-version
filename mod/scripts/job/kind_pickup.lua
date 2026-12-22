@@ -27,7 +27,7 @@ local kind_pickup = {
     if not target then util.fail("Nothing to pick up at " .. serpent.line({args.x, args.y})) end
     -- A container the engineer didn't place itself, or one that holds items, has a role (kit, storage...) or is pinged is its owner's: take is the
     -- way to get things out of it. (Its own empty chests and the mod's internal pickups - no `external` - go as before.)
-    if containers.hands_off(target) then
+    if containers.stays(target) then
       util.fail("That " .. target.name .. " is its owner's (automation may not touch it): I don't mine it")
     end
     if args.external and not args.force and containers.is_chest(target.type) then
