@@ -1,5 +1,5 @@
 //! `cargo xtask check` / `check-version`: the fast, non-interactive gate. No Factorio, model, credentials or personal mods folder.
-//! Builds run `-j 2`, tests serially, each cargo step under a 2G memory cap with no swap (outside Cargo, see limits.rs).
+//! Builds run `-j 2`, tests serially, each cargo step under a 4G memory cap (two rustc at once pass 2G on a build from nothing) with no swap (outside Cargo, see limits.rs).
 use crate::{R, limits, server::root};
 use std::process::Command;
 use std::time::Instant;
@@ -21,7 +21,7 @@ fn run_step(name: &str, cmd: R<Command>) -> R<()> {
 
 fn cargo(args: &[&str]) -> R<Command> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    limits::limited("2G", "cargo", &args)
+    limits::limited("4G", "cargo", &args)
 }
 
 /// mod/info.json is the version authority: rust/Cargo.toml and Cargo.lock must agree.
