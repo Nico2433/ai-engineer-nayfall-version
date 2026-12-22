@@ -9,6 +9,7 @@ Date: 19. 12. 2026
     - Blueprints and ghosts: your construction robots (or its own) build what they can reach and have the items for; it builds the rest by hand. ghosts: true leaves everything to them, by_hand: true nothing.
     - It can place a single building as a ghost for robots to build.
     - Vehicles and gear: stopping halts a spidertron, a car you mine isn't rebuilt, grid equipment of mixed quality isn't duplicated, and repair packs are used at their real rate.
+    - Fix: with many mods, the game dropped to about 45 UPS after a while and stayed there.
     - Fights and big bases cost less game time.
     - Finding things (the nearest coal, or an ore that isn't there) no longer makes the game stutter.
     - Planning ore lines, machine columns and belt lines no longer makes the game stutter.
@@ -20,7 +21,7 @@ Date: 19. 12. 2026
     - Its personal construction robots: before a long walk, a ride or a rocket trip it waits (up to 15 seconds) for them to come back, instead of leaving them behind.
     - It can send its own ship to another planet and put the schedule back.
     - It keeps a separate home and building plans on each planet.
-    - /ai color red or /ai color 0 128 255 changes your engineer's color. It keeps it after respawning.
+    - /ai color red or /ai color 0 128 255 changes your engineer's color, in the world, on the map and in the chat. It keeps it after respawning.
     - It can mark buildings, trees or rocks for deconstruction (or cancel the marks) for your construction robots, and take down by hand what is marked when no robots can.
     - Blueprints: builds from its pack, chests, the shared library or the asker's library, including books.
     - Guests can stop it, send it on trips and change its memory. The owner is told.

@@ -177,9 +177,6 @@ pub const DESYNC_3: &str = r#"@FL@local g = storage.test_goals[1] local av = fun
 /// TS line 524.
 pub const DESYNC_4: &str = r#"@FL@@TRACE@local t = trace(storage.test_goals[1], 50000, 120) rcon.print(helpers.table_to_json(t))"#;
 
-/// TS line 543.
-pub const GC_MODE_1: &str = r#"__ai-engineer-nayfall__ local U = mod('util') rcon.print(helpers.table_to_json({ok = U.gc and U.gc.ok, result = U.gc and U.gc.result}))"#;
-
 /// TS line 553.
 pub const OFFSETS_DESYNC_1: &str = r#"@FL@local out = {} for _, m in ipairs({"oil-refinery", "chemical-plant"}) do for _, d in ipairs({{0, 1, 2, 3}, {0, 2}}) do FL.drop_runtime() local t = FL.offsets_total(m, d, 18) FL.drop_runtime() out[#out + 1] = {m = m, d = table.concat(d, ""), t = t, n = FL.offsets_calls(m, d, 18)} end end rcon.print(helpers.table_to_json(out))"#;
 

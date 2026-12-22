@@ -5,7 +5,7 @@ The Factorio side: the engineers, their tools, goals, building, combat and memor
 | File | What it is |
 |---|---|
 | `info.json` | Name `ai-engineer-nayfall`, incompatible with the original `ai-engineer`; optional dependencies on the planet mods it supports. The project's only version number |
-| `control.lua` | Loads the modules in order, then the events. Sets Lua's generational collector, which keeps the planners' calls short |
+| `control.lua` | Loads the modules in order, then the events. |
 | `settings.lua` | The map settings. Each is read when needed, so a change applies at once |
 | `data.lua` | The shortcut button, the window's key (Ctrl+Shift+E) and its icons |
 | `data-final-fixes.lua` | Copies into `mod-data` what the game doesn't tell a running mod: the Tips and Tricks, clouds and explosion chains, which vehicles can be driven remotely |

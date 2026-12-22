@@ -31,7 +31,7 @@ const PORT: u16 = ports::FLUID_LINES;
 const HOLDER: &str = "storage.test_goals[1]";
 
 /// (name, planet, optional), in the TS order.
-const CASES: [(&str, &str, bool); 33] = [
+const CASES: [(&str, &str, bool); 32] = [
     ("planner", "nauvis", false),
     ("wrongbox", "nauvis", false),
     ("saveload", "nauvis", false),
@@ -40,7 +40,6 @@ const CASES: [(&str, &str, bool); 33] = [
     ("underground", "nauvis", false),
     ("fulgora-underground", "fulgora", false),
     ("desync", "nauvis", false),
-    ("gc-mode", "nauvis", false),
     ("offsets-desync", "nauvis", false),
     ("slices", "nauvis", false),
     ("boxes", "nauvis", false),
@@ -613,7 +612,6 @@ async fn run_case(cx: &Cx<'_>, name: &str) -> R<Done> {
         "reach" => Box::pin(planner::reach(cx)).await,
         "underground" => Box::pin(planner::underground(cx)).await,
         "fulgora-underground" => Box::pin(planner::fulgora_underground(cx)).await,
-        "gc-mode" => Box::pin(planner::gc_mode(cx)).await,
         "slices" => Box::pin(planner::slices(cx)).await,
         "boxes" => Box::pin(planner::boxes(cx)).await,
         "neighbours" => Box::pin(planner::neighbours(cx)).await,

@@ -244,8 +244,8 @@ function M.put(rec, args)
   if #recent >= PER_MINUTE then util.fail("Too many marks: at most " .. PER_MINUTE .. " pings or tags a minute; wait, or give coordinates in your reply") end
   local force, surface = e.force, e.surface
   if action == "ping" then
-    local line = rec.name .. ": [gps=" .. x .. "," .. y .. "," .. surface.name .. "]" .. (text ~= "" and (" " .. text) or "")
-    force.print(line, {color = e.color, skip = defines.print_skip.never})
+    local line = "[color=" .. util.chat_color(rec, e.color) .. "]" .. rec.name .. ":[/color] [gps=" .. x .. "," .. y .. "," .. surface.name .. "]" .. (text ~= "" and (" " .. text) or "")
+    force.print(line, {skip = defines.print_skip.never})
     storage.placed_pings = storage.placed_pings or {}
     local list = storage.placed_pings
     list[#list + 1] = {id = rec.id, by = rec.name, force = force.name, surface = surface.name, x = x, y = y, text = text ~= "" and text or nil,
