@@ -72,10 +72,13 @@ function M.refused(e, goal, b)
   return "the pipe joining your line was taken out; it isn't laid again for this goal"
 end
 
--- A joined column's net gone short: said once, and once more when it is back. Its machines just wait.
+-- A joined column, looked after: returns why it can't go on when its joint was taken out (M.refused). Its net gone short is
+-- said once, and once more when it is back; its machines just wait.
 function M.watch(rec, goal, tell)
   local P = goal.block and goal.block.piped
-  if not (P and P.laid) or game.tick < (P.look_at or 0) then return end
+  if not (P and P.laid) then return nil end
+  local refused = M.refused(rec.entity, goal, goal.block)
+  if refused or game.tick < (P.look_at or 0) then return refused end
   P.look_at = game.tick + DRY_EVERY
   local e = rec.entity
   local at = P.run[#P.run]

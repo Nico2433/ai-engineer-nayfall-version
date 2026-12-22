@@ -156,7 +156,11 @@ function P.init(M, shared)
     end
     goals.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
-    piped.watch(rec, goal, h.tell)
+    local cut = piped.watch(rec, goal, h.tell)
+    if cut then
+      goals.block(rec, goal, "NO_FLUID", cut)
+      return nil, cut
+    end
     local building_why
     if goal.status == "ACTIVE" then
       for _, t in ipairs(goal.tasks) do

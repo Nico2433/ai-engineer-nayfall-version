@@ -132,7 +132,7 @@ function P.init(M, shared)
         end
       elseif added then
         short = short or (net.unknown and ("what the " .. net.unknown .. " on it takes can't be told")
-          or ("it spares " .. util.per_s(math.max(0, net.made - net.taken)) .. " of the " .. util.per_s(taken * pipe_net.MARGIN) .. " a second wanted"))
+          or ("it spares " .. util.per_s(math.max(0, net.made - net.taken) * 60) .. " of the " .. util.per_s(taken * pipe_net.MARGIN * 60) .. " a second wanted"))
       end
     end
     if not tries[1] then

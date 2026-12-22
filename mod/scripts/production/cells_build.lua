@@ -622,7 +622,7 @@ function P.init(M, shared)
       if c.piped then
         local joint = c.piped.run[#c.piped.run]
         h.tell(rec, "Taking " .. c.piped.fluid .. " from your line at " .. math.floor(joint.x) .. "," .. math.floor(joint.y) .. ": " ..
-          util.per_s(c.piped.added) .. " of about " .. util.per_s(c.piped.spare) .. " a second to spare.")
+          util.per_s(c.piped.added * 60) .. " of about " .. util.per_s(c.piped.spare * 60) .. " a second to spare.")
       end
       if c.science then
         s.science_lanes = s.science_lanes or {}

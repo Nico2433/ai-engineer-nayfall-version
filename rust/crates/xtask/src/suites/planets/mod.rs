@@ -996,6 +996,9 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     }
     println!("  {}", late::check_brief_stable(&w, &brief).await?);
     println!("  {}", late::check_no_second_kit(&w).await?);
+    if name == "lignumis" {
+        println!("  {}", steam::check_pipe_join(&w).await?);
+    }
     if name == "obsidiax" {
         println!("  {}", site::check_seed_goal(&w).await?);
         println!("  {}", site::check_replan(&w).await?);

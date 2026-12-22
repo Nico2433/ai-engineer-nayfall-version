@@ -54,8 +54,8 @@ function P.init(M, shared)
         local d = pipe_net.demand(p, fluid, net.temperature)
         if d and pipe_net.spares(net, d) then return true end
         if d and not short[fluid] then
-          short[fluid] = "; your " .. fluid .. " line spares " .. util.per_s(math.max(0, net.made - net.taken)) .. " a second and " ..
-            util.per_s(d * pipe_net.MARGIN) .. " is wanted"
+          short[fluid] = "; your " .. fluid .. " line spares " .. util.per_s(math.max(0, net.made - net.taken) * 60) .. " a second and " ..
+            util.per_s(d * pipe_net.MARGIN * 60) .. " is wanted"
         end
       end
       return false
