@@ -27,6 +27,7 @@ function P.init(M, shared)
   local tank_item = shared.tank_item
   local tasks_for = shared.tasks_for
   local unlock_research = shared.unlock_research
+  local space_tech = require("scripts.production.goals_rank").space_tech
 
   -- What the base supplies by smelting a plant's product by hand (Obsidiax's plates from rock bacteria) whose wild plants near home wouldn't
   -- cover PLANT_HORIZON of the plan's rate, as resolve checks the raws it plans itself: {{item = the product, rate = a minute}}.
@@ -199,7 +200,8 @@ function P.init(M, shared)
       if any then p = M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed}); supplied = more end
     end
     local electric_machines = false
-    for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
+    -- (A recipe with no machine is blocked already: it says nothing about which parts the goal needs.)
+    for _, entry in ipairs(p.recipes) do if entry.machine and electric(entry.machine) then electric_machines = true end end
     local kit = M.cell_kit(e.force, electric_machines, g.rctx)
     local parts = kit_items(kit)
     for _, entry in ipairs(p.recipes) do
@@ -320,14 +322,6 @@ function P.init(M, shared)
     -- Research that unlocks another planet means building a rocket and travelling there first (Lignumis puts
     -- iron behind reaching Nauvis): far beyond a goal, so say so now instead of sitting idle. Said apart when
     -- only the cell's parts need it (the inserter and pole every column uses are vanilla's).
-    local function space_tech(list)
-      for _, tech in ipairs(list) do
-        local proto = prototypes.technology[tech]
-        for _, effect in ipairs(proto and proto.effects or {}) do
-          if effect.type == "unlock-space-location" then return tech, effect.space_location end
-        end
-      end
-    end
     local tech, place = space_tech(p.research)
     local ask_owner = p.ask_owner
     if tech then

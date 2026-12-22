@@ -89,11 +89,17 @@ fn complete(g: &Got) -> Option<String> {
 }
 
 // Lignumis's steam pack needs machines that burn piped steam, which no goal builds: the goal says so at once (before, it built five
-// steam assemblers that stood idle with "no input fluid" for the whole run).
+// steam assemblers that stood idle with "no input fluid" for the whole run), about the recipe it has, naming where the steam comes
+// from (before, it spoke of a locked three-stage variant and space travel).
 fn steam_blocked(g: &Got) -> Option<String> {
-    (!(g.status == "BLOCKED" && g.reason.contains("UNKNOWN_CAPABILITY"))).then(|| {
+    let said = g.status == "BLOCKED"
+        && g.reason.starts_with("UNKNOWN_CAPABILITY: the steam-assembling-machine")
+        && g.reason
+            .contains("the recipe moist-stromatolite-remnant-desiccation")
+        && !g.reason.contains("; ");
+    (!said).then(|| {
         format!(
-            "wanted BLOCKED UNKNOWN_CAPABILITY, got {} {}",
+            "wanted one BLOCKED sentence about the steam assembler and its steam, got {} {}",
             g.status, g.reason
         )
     })

@@ -312,6 +312,12 @@ function M.steam_piped(p)
   return cached
 end
 
+-- The fluid piped into machine prototype `p` to power it (its energy port's filter), or nil when it takes none or any.
+function M.power_fluid(p)
+  local ok, name = pcall(function() return p.fluid_energy_source_prototype.fluid_box.filter.name end)
+  return ok and name or nil
+end
+
 -- The first (by name) machine of `category` that runs on piped steam, or nil.
 function M.piped_for(category)
   local best

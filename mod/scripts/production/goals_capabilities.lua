@@ -789,7 +789,8 @@ function P.init(M, shared)
     local blockers = {}
     for _, e in ipairs(p.recipes) do
       local how, why, code = executor(e, p, goal)
-      if not how then blockers[#blockers + 1] = {code = code or "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. why} end
+      -- (No machine: the plan's own blocker says why.)
+      if not how and (e.machine or not p.blockers[1]) then blockers[#blockers + 1] = {code = code or "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. why} end
       -- (A fluid line: what fluid_line.lua builds, kept on the goal.)
       if how == "fluid_line" then goal.fluid = why end
       add({kind = "BUILD", target = e.recipe, item = e.item, rate = round(e.rate), count = e.count, machine = e.machine, executor = how,

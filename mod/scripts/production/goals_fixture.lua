@@ -192,6 +192,32 @@ function P.init(M, shared)
     end
     -- The machine for `category`; with `recipe` (a name), one with a fluid box for each of its fluids. Nil and
     -- {name, why, text} when machines make the category but none can be used here (see below).
+    -- What gives `fluid` here, recipes then boilers: those the force has now, and those still to research.
+    g.gives = function(fluid)
+      local have, later = {}, {}
+      -- (The list `recipe` belongs in: nil when it can't be had here.)
+      local function listed(recipe)
+        if not g.surface_ok(recipe) then return nil end
+        return g.enabled(recipe) and have or g.unlocks(recipe)[1] and later or nil
+      end
+      for _, name in ipairs(g.producers(fluid, "fluid")) do
+        local out = listed(name)
+        if out then out[#out + 1] = "the recipe " .. name end
+      end
+      for _, name in ipairs(sorted.keys(prototypes.get_entity_filtered({{filter = "type", type = "boiler"}}))) do
+        local p = prototypes.entity[name]
+        local makes = false
+        for _, b in ipairs(p.fluidbox_prototypes) do
+          if b.production_type == "output" and b.filter and b.filter.name == fluid then makes = true end
+        end
+        local item = p.items_to_place_this and p.items_to_place_this[1]
+        for _, r in ipairs(makes and item and g.producers(item.name) or {}) do
+          local out = listed(r)
+          if out then out[#out + 1] = "a " .. name; break end
+        end
+      end
+      return have, later
+    end
     g.machine = function(category, recipe)
       local proto_r = recipe and prototypes.recipe[recipe]
       local key = proto_r and plan.recipe_fluids(proto_r) and (category .. "|" .. recipe) or category
@@ -231,7 +257,10 @@ function P.init(M, shared)
           -- (Only machines that run on piped steam make it: Lignumis's steam assembler.)
           if not unfit[key] then
             local piped = plan.piped_for(category)
-            unfit[key] = piped and {name = piped, why = "steam"} or nil
+            local fluid = piped and plan.power_fluid(prototypes.entity[piped])
+            local from, later = {}, {}
+            if fluid then from, later = g.gives(fluid) end
+            unfit[key] = piped and {name = piped, why = "piped", fluid = fluid, from = from, later = later} or nil
           end
         end
         local item = m and m.proto.items_to_place_this and m.proto.items_to_place_this[1]
