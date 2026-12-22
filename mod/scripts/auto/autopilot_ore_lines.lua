@@ -253,7 +253,7 @@ do
     for _, k in ipairs(work.keep) do route_keep[#route_keep + 1] = k end
     local to = site.entries[l.ore]
     try.used[to.x .. "," .. to.y] = nil
-    local route, why = belt_route(e, l.field.out, l.field.out_dir, to, site.entry_dir, route_keep, try.used, work.ug, nil, work.removable)
+    local route, why = belt_route(e, l.field.out, l.field.out_dir, to, site.entry_dir, route_keep, try.used, work.ug, work.removable)
     if not route then
       next_try(work, "no belt from the " .. l.ore .. " field to the smelting area (" .. tostring(why) .. ")")
       return
