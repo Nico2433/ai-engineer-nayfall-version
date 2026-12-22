@@ -16,8 +16,15 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | File | What it does |
 |---|---|
 | `lib.rs` | The modules |
-| `runner.rs` | Polls the game, decides when to start a turn and builds its input |
-| `agent.rs` | The conversation: requests, tool rounds, history, the text a small model needs to hear again |
+| `runner.rs` | Polls the game and decides when to start a turn; switches models |
+| `runner/turn.rs` | A turn: its input, what its hooks do, how it ends |
+| `runner/state.rs` | What is kept across restarts: queued, awaited and in-flight work |
+| `runner/models.rs` | The models as the app and the game know them: the switcher and what is published |
+| `agent.rs` | The conversation's state and settings: what an agent is |
+| `agent/run.rs`, `agent/cli_turn.rs` | One turn over an API (tool rounds), or through a coding CLI |
+| `agent/request.rs` | What goes to the model; a local model's window and warm-up |
+| `agent/history.rs` | The conversation on disk and across models: load, save, hand-off, switch, repair |
+| `agent/words.rs`, `agent/blocks.rs` | The nudges and guards read from what was said; content block helpers |
 | `agent/turns.rs` | How a turn begins (its stamp, the older save found at a poll) and the conversation the model is shown |
 | `compaction.rs` | Batches older messages for a summary and shortens superseded observations mid-turn |
 | `room.rs` | How much context a local model has left for the conversation, and the warning when it is too little |
