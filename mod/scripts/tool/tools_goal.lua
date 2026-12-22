@@ -3,6 +3,7 @@ local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
 local outpost = require("scripts.production.outpost")
+local supply_goals = require("scripts.production.supply_goals")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local number_arg = common.number_arg
@@ -115,6 +116,7 @@ tools.goal = function(rec, args)
     goal.status, goal.owner_cancelled = "CANCELLED", true
     goals.touch(goal, rec.id)
     if goal.farm then goals.farm_release(goal) end
+    supply_goals.release(rec)
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)
   end

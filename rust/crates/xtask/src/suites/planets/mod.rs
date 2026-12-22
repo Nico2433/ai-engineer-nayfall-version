@@ -951,6 +951,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
         println!("  {}", lignumis::check_outpost_blockers(&w).await?);
         println!("  {}", peat::check_peat_chest(&w).await?);
         println!("  {}", peat::check_peat_chest_safety(&w).await?);
+        println!("  {}", peat::check_peat_ring(&w).await?);
         println!("  {}", lignumis::check_supply_chest(&w).await?);
         println!("  {}", lignumis::check_next_pack(&w).await?);
         println!("  {}", lignumis::check_gold_outlet(&w).await?);

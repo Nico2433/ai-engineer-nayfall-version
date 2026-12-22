@@ -97,7 +97,13 @@ local function decide(rec, w, keep_busy)
   -- (Defense, scouting, the build order's repairs and storage chests are the vanilla route's; maintenance
   -- runs everywhere.)
   local vanilla = keep_busy and s.route == "vanilla"
-  local action = keep_fed.action(rec) or maintenance(rec, w) or (vanilla and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
+  local action = keep_fed.action(rec) or M.line_fuel_drill(rec, w)
+  local held = game.tick < (s.upkeep_after or 0)
+  if not action and not held then
+    action = maintenance(rec, w)
+    if action then action.info = action.info or {upkeep = game.tick} end
+  end
+  action = action or (vanilla and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.
@@ -124,7 +130,10 @@ local function decide(rec, w, keep_busy)
     action, why_starter = M.starter(rec, w)
     if action or why_starter then return action, why_starter end
   end
-  if not keep_busy then return nil, why_player end
+  if not keep_busy then
+    -- (Nothing for the goals: the upkeep held back for them goes on.)
+    return held and maintenance(rec, w) or nil, why_player
+  end
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
   if s.route ~= "vanilla" then return M.general(rec, w) end
   -- While pollution is held back from nests: no new drills, boilers or production (the owner's goals still run).

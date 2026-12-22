@@ -99,15 +99,39 @@ async fn green(server: &Server) -> R<()> {
     )
     .await?;
     let id = goal["id"].clone();
+    // (The engineer's time on fuel, looked at once a second: refuelling and coal jobs against all.)
+    server
+        .lua(concat!(
+            "__ai-engineer-nayfall__ storage.t_fuel={0,0} script.on_nth_tick(61,function() local j=storage.engineers[0].job ",
+            "local d=j and j.describe or '' local t=storage.t_fuel t[2]=t[2]+1 ",
+            "if d:find('refuel') or d:find('coal') or d:find('fuel') then t[1]=t[1]+1 end end) rcon.print(1)",
+        ))
+        .await?;
     server.lua("game.speed=30").await?;
     let mut next_dump = 1.0;
+    let (mut at_30, mut checked_40) = (None, false);
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
         let minutes = game_minutes(server).await?;
         let status = tool(&game, "goal", json!({"action": "status", "id": id})).await?;
+        if minutes >= 30.0 && at_30.is_none() {
+            at_30 = Some(research(server).await?);
+        }
+        if (minutes >= 40.0 || status["status"] == "COMPLETE") && !checked_40 {
+            checked_40 = true;
+            let (share, now) = (fuel_share(server).await?, research(server).await?);
+            println!("at {minutes:.1} game min: {share:.2} of the time on fuel, research {now:.2} (1: done; at 30 min {at_30:?})");
+            if share >= 1.0 / 3.0 {
+                return Err(format!("[goals/green] fuel takes {share:.2} of the engineer's time"));
+            }
+            if now < 1.0 && at_30.is_some_and(|before| now <= before) {
+                return Err(format!("[goals/green] research doesn't advance: {now:.2} at {minutes:.1} game min"));
+            }
+        }
         if status["status"] == "COMPLETE" {
-            println!("green science goal COMPLETE at {minutes:.1} game min");
-            return Ok(());
+            let share = fuel_share(server).await?;
+            println!("green science goal COMPLETE at {minutes:.1} game min, {share:.2} of the time on fuel");
+            return held(server, &game, &id, minutes).await;
         }
         if minutes >= next_dump {
             next_dump = minutes + 2.0;
@@ -126,6 +150,44 @@ async fn green(server: &Server) -> R<()> {
             ));
         }
     }
+}
+
+/// The share of the looks so far that found the engineer refuelling or fetching coal.
+async fn fuel_share(server: &Server) -> R<f64> {
+    let r = server
+        .lua("__ai-engineer-nayfall__ rcon.print(storage.t_fuel[1] / math.max(storage.t_fuel[2], 1))")
+        .await?;
+    Ok(crate::case::number(&r))
+}
+
+/// The green science research: 1 once done, else its progress.
+async fn research(server: &Server) -> R<f64> {
+    let r = server
+        .lua("local f=game.forces.player local t=f.technologies['logistic-science-pack'] rcon.print(t.researched and 1 or (f.current_research==t and f.research_progress or t.saved_progress))")
+        .await?;
+    Ok(crate::case::number(&r))
+}
+
+/// One good minute can be a stock running through: the goal's output, measured a minute apart five times after it
+/// completed, has to average what completing takes (0.8 of 0.167 a second).
+async fn held(server: &Server, game: &Game, id: &Value, from: f64) -> R<()> {
+    let mut rates = Vec::new();
+    while rates.len() < 5 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if game_minutes(server).await? < from + rates.len() as f64 + 1.0 {
+            continue;
+        }
+        let status = tool(game, "goal", json!({"action": "status", "id": id})).await?;
+        rates.push(status["measured_per_second"].as_f64().unwrap_or(0.0));
+    }
+    let mean = rates.iter().sum::<f64>() / rates.len() as f64;
+    println!("green science a second, the five minutes after: {rates:?}, mean {mean:.3}");
+    if mean < 0.8 * 0.167 {
+        return Err(format!(
+            "[goals/green] the rate didn't hold after completing: {rates:?}, mean {mean:.3}"
+        ));
+    }
+    Ok(())
 }
 
 /// Steam power and red science researched (as after a milestone's research), no power built: the red science goal builds the steam
@@ -402,6 +464,23 @@ async fn body(server: &Server) -> R<()> {
         Some(1),
         "no goals besides the owner's"
     );
+    // A young goal with a small hand-fed input (gears: 12 iron plates a minute) is short of nothing: no supply goal, no word.
+    let gears = tool(&game, "goal", json!({"item": "iron-gear-wheel", "per_minute": 6})).await?;
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    let seen = tool(&game, "goal", json!({"action": "status", "id": gears["id"]})).await?;
+    let listed = tool(&game, "goal", json!({"action": "status"})).await?;
+    let told = server
+        .lua("__ai-engineer-nayfall__ local n=0 for _,l in ipairs(storage.engineers[0].auto.log or {}) do if serpent.line(l):find('short of iron') and serpent.line(l):find('gear') then n=n+1 end end rcon.print(n)")
+        .await?;
+    check!(
+        "goals/young-goal",
+        !seen.to_string().contains("short of")
+            && listed["goals"].as_array().map(Vec::len) == Some(2)
+            && told.trim() == "0",
+        "a small hand-fed input of a young goal is no shortage ({seen}; {listed}; told {told})"
+    );
+    tool(&game, "goal", json!({"action": "cancel", "id": gears["id"]})).await?;
+
     // A paused goal stops its work; resumed, it carries on (and stays complete).
     check_eq!(
         "goals/pause",

@@ -326,6 +326,18 @@ function M.amount(product)
   return (product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2) * chance(product)
 end
 
+-- Whether drills on resource `name` can feed one another, or burners off a belt, with what they dig: it gives `fuel` and
+-- nothing else. A by-product (Lignumis's peat brings wood) finds the burner's one fuel slot taken, the drill stops with it
+-- in hand, and in the end they all do, for good.
+function M.feeds_drills(name, fuel)
+  local proto = prototypes.entity[name]
+  local products = proto and proto.mineable_properties.products
+  for _, p in ipairs(products or NONE) do
+    if p.name ~= fuel then return false end
+  end
+  return products ~= nil
+end
+
 -- What mining entity `name` once gives of `item` on average, and whether it always gives some (a product
 -- entry without a probability below 1). An entry with amount_min 0 counts as sure too, though it may give
 -- none: it's still a main product (only chance-based entries are by-products here).

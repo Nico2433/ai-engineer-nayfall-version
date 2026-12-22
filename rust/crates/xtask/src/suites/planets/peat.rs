@@ -171,6 +171,60 @@ pub(super) async fn check_fuel(name: &str, w: &World<'_>) -> R<String> {
     Ok(format!("stone furnace fuel: {out}"))
 }
 
+// Drills feed each other only where what they dig is all fuel (sources.feeds_drills): peat brings wood, which finds the next
+// drill's one fuel slot holding peat. Said by the prototype, and shown: a ring of four on peat stops for good.
+pub(super) async fn check_peat_ring(w: &World<'_>) -> R<String> {
+    let case = "planets/peat-ring";
+    let s = q(&w.surface);
+    let rule = w
+        .lua(concat!(
+            "__ai-engineer-nayfall__ local S = mod('sources') local o = {} ",
+            "for name, p in pairs(prototypes.entity) do if p.type == 'resource' then for _, x in ipairs(p.mineable_properties.products or {}) do ",
+            "if x.name == 'peat' or name == 'coal' then o[name] = S.feeds_drills(name, x.name == 'peat' and 'peat' or 'coal') end end end end ",
+            "rcon.print(helpers.table_to_json(o))"
+        ))
+        .await?;
+    let rule = parse(&rule)?;
+    let peat = rule
+        .as_object()
+        .into_iter()
+        .flatten()
+        .find(|(name, _)| name.as_str() != "coal")
+        .map(|(name, v)| (name.clone(), v.clone()));
+    check!(
+        case,
+        peat.as_ref().is_some_and(|(_, v)| *v == json!(false))
+            && (rule["coal"].is_null() || rule["coal"] == json!(true)),
+        "peat can't feed drills, coal can ({rule})"
+    );
+    let res = q(&peat.map(|p| p.0).unwrap_or_default());
+    w.lua(&tpl(
+        r##"local s=game.surfaces[@S@] s.request_to_generate_chunks({300,300},2) s.force_generate_chunk_requests() for _,e in pairs(s.find_entities_filtered{area={{292,292},{310,310}}}) do e.destroy() end for x=-4,5 do for y=-4,5 do s.create_entity{name=@R@,position={300.5+x,300.5+y},amount=100000} end end local d=defines.direction storage.ring={} for i,r in ipairs({{0,0,d.east},{2,0,d.south},{2,2,d.west},{0,2,d.north}}) do storage.ring[i]=s.create_entity{name="burner-mining-drill",position={300+r[1],300+r[2]},direction=r[3],force="player"} end storage.ring[1].insert{name="peat",count=1} game.speed=100 rcon.print("ring")"##,
+        &[("S", &s), ("R", &res)],
+    ))
+    .await?;
+    let look = "local o={} for i,d in ipairs(storage.ring) do o[i]={fuel=d.get_fuel_inventory().get_item_count(),status=d.status,mined=math.floor(d.mining_progress*1000)} end o.tick=game.tick rcon.print(helpers.table_to_json(o))";
+    // Twenty game minutes, then whether anything still moves over two more.
+    let from = number(&w.lua("rcon.print(game.tick)").await?);
+    while number(&w.lua("rcon.print(game.tick)").await?) < from + 72000.0 {
+        sleep(Duration::from_secs(2)).await;
+    }
+    let first = parse(&w.lua(look).await?)?;
+    while number(&w.lua("rcon.print(game.tick)").await?) < from + 79200.0 {
+        sleep(Duration::from_secs(1)).await;
+    }
+    let second = parse(&w.lua(look).await?)?;
+    w.lua("game.speed=1 for _,d in ipairs(storage.ring) do d.destroy() end storage.ring=nil rcon.print(1)")
+        .await?;
+    let stuck = ["1", "2", "3", "4"].iter().all(|i| {
+        first[i]["fuel"].is_number()
+            && first[i]["fuel"] == second[i]["fuel"]
+            && first[i]["mined"] == second[i]["mined"]
+    });
+    check!(case, stuck, "the peat ring has stopped ({first} then {second})");
+    Ok(format!("peat ring stops for good: {second}"))
+}
+
 // A burner drill and a chest on Lignumis's peat (the owner's live report: the model put the chest up and to the side of the drill, where
 // it collected nothing, then fed and mined by hand). Placed near the drill, a chest snaps onto the drill's drop position; a drill placed
 // with output = "chest" brings its chest to that tile; the result says where the chest is; fueled, the drill fills the chest with peat.

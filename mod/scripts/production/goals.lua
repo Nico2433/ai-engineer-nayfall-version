@@ -35,6 +35,7 @@ require("scripts.production.goals_capabilities").init(M, shared)
 require("scripts.production.goals_farms").init(M, shared)
 require("scripts.production.goals_create").init(M, shared)
 require("scripts.production.goals_measure").init(M, shared)
+require("scripts.production.goals_supply").init(M, shared)
 require("scripts.production.goals_lifecycle").init(M, shared)
 require("scripts.production.goals_view").init(M, shared)
 
