@@ -407,14 +407,25 @@ end
 local function nothing() return false end
 function M.from_map(surface) return M.native(surface, nothing) end
 
--- M.native around the center of `rctx`: with the tile fluids near (as world.lua's profile) and the natural
--- entities near that could add something (M.native asks only about those), looked for together.
+-- The set of fluids some tile near `center` holds, all looked for together (sources.prime), under the keys world.lua's
+-- profile asks with.
+function M.fluids_near(surface, center)
+  local T = M.protos().fluid_tiles
+  local fluids, groups = sorted_keys(T), {}
+  for i, fluid in ipairs(fluids) do groups[i] = {key = "tile-fluid:" .. fluid, names = T[fluid]} end
+  sources.prime(surface, groups, center, true)
+  local found = {}
+  for i, fluid in ipairs(fluids) do
+    if sources.tiles_present(surface, groups[i].key, T[fluid], center) then found[fluid] = true end
+  end
+  return found
+end
+
+-- M.native around the center of `rctx`: with the tile fluids near and the natural entities near that could add
+-- something (M.native asks only about those), looked for together.
 local function near_native(rctx)
   local surface = rctx.surface
-  local T = M.protos().fluid_tiles
-  local groups = {}
-  for _, fluid in ipairs(sorted_keys(T)) do groups[#groups + 1] = {key = fluid, names = T[fluid]} end
-  local fluids = sources.found_set(surface, "near-fluids", groups, rctx.center, true)
+  local fluids = M.fluids_near(surface, rctx.center)
   local near
   return M.native(surface, function(name)
     if not near then near = reach.present_set(rctx, M.unplaced(surface)) end

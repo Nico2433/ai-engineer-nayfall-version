@@ -15,6 +15,7 @@ local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_sources = require("scripts.auto.autopilot_sources")
+local by_type = require("scripts.core.built")
 local FURNACE = ap_core.FURNACE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
@@ -108,20 +109,6 @@ function P.hand_made(rec, item)
   return false
 end
 
--- The engineer's own burner (rec.built) holding the most of fuel `item` in its fuel slots, other than the hand machines: where the cubes a
--- model put into a tower or a foundry by hand are taken back from. entity, count; nil when none holds any.
-function P.reclaimable(rec, item)
-  local best, most
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.surface == rec.entity.surface and not M.is_hand_machine(rec, entity) then
-      local fi = entity.get_fuel_inventory()
-      local n = fi and fi.get_item_count(item) or 0
-      if n > 0 and (not best or n > most or (n == most and entity.unit_number < best.unit_number)) then best, most = entity, n end
-    end
-  end
-  return best, most
-end
-
 -- The entity types whose prototypes burn fuel (not the character's): from the prototypes alone.
 local burner_types
 local function fuel_types()
@@ -133,6 +120,22 @@ local function fuel_types()
     burner_types = sorted.keys(seen)
   end
   return burner_types
+end
+
+-- The engineer's own burner (rec.built) holding the most of fuel `item` in its fuel slots, other than the hand machines: where the cubes a
+-- model put into a tower or a foundry by hand are taken back from. entity, count; nil when none holds any.
+function P.reclaimable(rec, item)
+  local best, most
+  for _, t in ipairs(fuel_types()) do -- (the unit number breaks ties: the order of these doesn't matter)
+    for _, entity in pairs(by_type.of(rec, t)) do
+      if entity.valid and entity.surface == rec.entity.surface and not M.is_hand_machine(rec, entity) then
+        local fi = entity.get_fuel_inventory()
+        local n = fi and fi.get_item_count(item) or 0
+        if n > 0 and (not best or n > most or (n == most and entity.unit_number < best.unit_number)) then best, most = entity, n end
+      end
+    end
+  end
+  return best, most
 end
 
 -- Where `item` sits in fuel slots of the force's machines that aren't the engineer's own (a player's, left alone): " (it sits in ...)" or "".

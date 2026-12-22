@@ -220,6 +220,8 @@ function P.init(M, shared)
   -- by its own spot, tower or not).
   function M.release(goal)
     local F = goal.farm
+    -- (A goal let go holds no site search: blocked or paused; cancelled: goals_index.)
+    if F then F.search = nil end
     local surface = F and F.loop and game.surfaces[goal.surface]
     local arm = surface and part_at(surface, F.loop, "wood", F.force)
     if arm then arm.disabled_by_script = false end

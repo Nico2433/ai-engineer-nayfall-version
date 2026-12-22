@@ -70,7 +70,8 @@ function P.find(rec, item, quality, need, opts)
   if max < 3 or not base_supply.on() then return nil end
   -- (Tier 3 never counts an own or given building: the shared sum leaves them out.)
   for _, c in ipairs(supply_given.list(rec)) do skip[c.unit_number] = true end
-  for unit in pairs(rec.built or {}) do skip[unit] = true end
+  local own = rec.built or {}
+  setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
   local src, why = base_supply.find(rec, item, quality, need or 1, skip)
   if src then
     src.tier = 3
