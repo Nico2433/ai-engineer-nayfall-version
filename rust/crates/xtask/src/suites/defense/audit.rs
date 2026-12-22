@@ -32,6 +32,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     vehicles_stop_and_are_shared(server).await?;
     built_index(server).await?;
     triggers_and_kit(server).await?;
+    arm_counts_the_pack(server).await?;
     siege_filters_released(server, &feed).await?;
     Ok(())
 }
@@ -192,6 +193,27 @@ rec.queued = {[recipe] = 1} T.update(rec, {})
 out[#out + 1] = ft.researched or T.progress(e.force, tech) > before ft.researched = was
 rcon.print(helpers.table_to_json(out))"###).await?;
     check_eq!(case, r, json!([true, true, true, true, true]), "{r}");
+    Ok(())
+}
+
+/// A gun with a few better rounds still loaded: the pass makes more of the plain ones only while the pack holds few of them (it made
+/// ten more a pass, for ever: a thousand magazines, and all the wood of a Lignumis start with them).
+async fn arm_counts_the_pack(server: &Server) -> R<()> {
+    let case = "defense/audit-ammo";
+    let r = ask(server, r###"local D, C = mod("defense"), mod("crafts") local out = {} local main = e.get_main_inventory()
+local g, a = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+for _, held in ipairs({0, 30}) do C.stop(rec) C.resume(rec) main.clear() g.clear() a.clear()
+  g[1].set_stack{name = "pistol", count = 1} a[1].set_stack{name = "piercing-rounds-magazine", count = 2}
+  if held > 0 then main.insert{name = "firearm-magazine", count = held} end main.insert{name = "iron-plate", count = 200}
+  D.arm(rec, {quiet = true}) out[#out + 1] = {loaded = a[1].valid_for_read and a[1].name, makes = C.pending(rec, "firearm-magazine") and true or false} end
+C.stop(rec) C.resume(rec) main.clear() rcon.print(helpers.table_to_json(out))"###).await?;
+    let loaded = "piercing-rounds-magazine";
+    check_eq!(
+        case,
+        r,
+        json!([{"loaded": loaded, "makes": true}, {"loaded": loaded, "makes": false}]),
+        "{r}"
+    );
     Ok(())
 }
 
