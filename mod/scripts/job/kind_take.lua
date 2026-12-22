@@ -70,7 +70,7 @@ local kind_take = {
     -- Asked for more than is ready: wait while the machine is still making them.
     -- (Not an optional step, kind_steps: what's there now, or nothing.)
     if job.item and job.count and not job.optional then
-      if keep_waiting(job, job.target, job.item, job.count) then
+      if keep_waiting(job, job.target, job.item, job.count, true) then
         job.describe = "waiting for " .. job.item .. " from the " .. job.target.name
         return nil
       end
@@ -126,6 +126,7 @@ local kind_take = {
     local blocked = job.item and output_blocked(job.target, job.item)
     local note = job.item and short_note(taken[1].count, job.count, job.item,
       blocked and ("its output is blocked by " .. blocked .. ": take that out too and it goes on") or
+      job.still_made and "that's what was in it; the rest is still being made there, take it later" or
       making(job.target, job.item) and "the rest are still being made there, but too slowly to wait for (check its fuel); take them later" or
       job.item and short_input(job.target, job.item) or "that's all it had")
     -- Combat gear: better armor goes on at once (not inside a steps job, which may be fetching it to give away), and `arm` is named.

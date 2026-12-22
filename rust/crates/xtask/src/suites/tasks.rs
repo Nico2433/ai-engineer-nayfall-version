@@ -205,7 +205,74 @@ async fn body(server: &Server) -> R<()> {
         "clear cancels every open task"
     );
     check!("tasks/ids-grow", int(&b) > int(&a), "task ids grow");
+    fed_furnace(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
+    Ok(())
+}
+
+/// A furnace an inserter keeps fed from a full chest never stops: a take of far more than it holds gets what was in it and
+/// the steps after it go on (the owner's game: it stood at one furnace for 500 bricks).
+const FED: &str = "local s, f = game.surfaces[1], game.forces.player \
+    local m = s.create_entity{name = 'stone-furnace', position = {10, 0}, force = f} m.get_fuel_inventory().insert{name = 'coal', count = 20} \
+    m.get_inventory(defines.inventory.crafter_input).insert{name = 'stone', count = 10} \
+    local c = s.create_entity{name = 'wooden-chest', position = {12.5, 0.5}, force = f} c.insert{name = 'stone', count = 800} \
+    local i = s.create_entity{name = 'burner-inserter', position = {11.5, 0.5}, direction = defines.direction.east, force = f} \
+    i.get_fuel_inventory().insert{name = 'coal', count = 20} \
+    local other = s.create_entity{name = 'wooden-chest', position = {0.5, 8.5}, force = f} other.insert{name = 'iron-plate', count = 30} \
+    storage.test_fed = {i = i, m = m, c = c} game.speed = 1 rcon.print(1)";
+
+async fn fed_furnace(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    server.lua(FED).await?;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let fed = server
+        .lua("local t = storage.test_fed rcon.print(tostring(t.i.pickup_target == t.c) .. ' ' .. tostring(t.i.drop_target == t.m))")
+        .await?;
+    check_eq!(
+        "tasks/fed-setup",
+        fed.trim(),
+        "true true",
+        "the inserter feeds the furnace"
+    );
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool(
+            "steps",
+            json!({"steps": [
+                {"action": "take", "x": 10, "y": 0, "item": "stone-brick", "count": 500},
+                {"action": "take", "x": 0.5, "y": 8.5, "item": "iron-plate", "count": 30}
+            ]}),
+        )
+        .await?;
+    check!("tasks/fed-starts", r.ok, "{}", r.error);
+    // (What the furnace holds is a few crafts of 3.2 s: the whole list is a matter of seconds.)
+    feed.until(server, "both takes", 45.0, |f| f.count("job_done") > done)
+        .await?;
+    let out = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or(Value::Null);
+    let bricks = out["results"][0]["taken"][0]["count"].as_i64().unwrap_or(0);
+    check!(
+        "tasks/fed-bricks",
+        (1..30).contains(&bricks),
+        "what was in it: {out}"
+    );
+    check_match!(
+        "tasks/fed-note",
+        out["results"][0]["note"].as_str().unwrap_or(""),
+        "still being made there",
+        "{out}"
+    );
+    check_eq!(
+        "tasks/fed-next",
+        out["results"][1]["taken"][0]["count"],
+        json!(30),
+        "{out}"
+    );
     Ok(())
 }
