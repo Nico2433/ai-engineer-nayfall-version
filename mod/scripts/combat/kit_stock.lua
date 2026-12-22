@@ -675,8 +675,7 @@ function M.tick(rec, e)
     return
   end
   d.kit_idle = nil
-  d.kit_run = {stage = 1, sig = sig, tick = game.tick, unit = e.unit_number, surface = e.surface.index}
-  step(rec)
+  d.kit_run = {stage = 1, sig = sig, tick = game.tick, unit = e.unit_number, surface = e.surface.index} -- (step_all, from the next tick)
 end
 -- One line for observe: the guns by role, and what the kit lacks.
 function M.line(rec)
