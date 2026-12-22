@@ -650,13 +650,13 @@ end
 M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
 M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
 M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes, M.live_order = recipe_fluids, boxes_fit, proto_boxes, bind_boxes, live_order
--- `M.fuel_ok_for(force, surface)`: set by reach.lua when it loads (it requires plan, so plan can't require it):
+-- `M.fuel_ok_for(force, surface, center)`: set by reach.lua when it loads (it requires plan, so plan can't require it):
 -- a check that something obtainable on the surface fuels a burner machine.
 -- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, and machines whose
 -- surface conditions it doesn't meet, for every caller (goals, cells, the plan tool, tools' messages) alike.
-function M.context(force, surface)
+function M.context(force, surface, center)
   local ctx = {force = force, index = INDEX, machines = {}, surface = surface}
-  if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface) end
+  if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface, center) end
   return ctx
 end
 

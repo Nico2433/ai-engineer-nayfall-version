@@ -28,10 +28,10 @@ function P.init(M, shared)
     -- (With the surface: a burner machine counts only when something obtainable here fuels it. For a fluid line's
     -- machine also a fuel at hand (`at_hand`, a set of items the engineer holds or a starter chest has: Obsidiax's
     -- obsidian cubes for its ice foundry); never for other recipes, whose machines would burn that up and stop.)
-    local ctx = plan.context(force, surface)
+    local ctx = plan.context(force, surface, center)
     local hctx = ctx
     if at_hand and ctx.fuel_ok then
-      hctx = plan.context(force, surface)
+      hctx = plan.context(force, surface, center)
       local base = hctx.fuel_ok
       hctx.fuel_ok = function(p)
         if base(p) then return true end

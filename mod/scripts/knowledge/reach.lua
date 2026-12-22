@@ -701,12 +701,13 @@ function M.planting(ctx, plant, supplies, power)
   return out
 end
 
--- plan.context(force, surface)'s fuel check (plan can't require reach): one reach context per plan context.
-plan.fuel_ok_for = function(force, surface)
+-- plan.context's fuel check (plan can't require reach), asked around `center` (the spawn when there is none): one reach context per plan
+-- context.
+plan.fuel_ok_for = function(force, surface, center)
   local rctx
   return function(p)
-    rctx = rctx or M.context(force, surface, force.get_spawn_position(surface))
-    return M.fuel_for(p, surface, force, nil, rctx) ~= nil
+    rctx = rctx or M.context(force, surface, center or force.get_spawn_position(surface))
+    return M.fuel_for(p, surface, force, rctx.center, rctx) ~= nil
   end
 end
 
