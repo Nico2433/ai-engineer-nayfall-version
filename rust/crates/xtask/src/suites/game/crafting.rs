@@ -183,12 +183,13 @@ order("iron-chest", 1, "request") local s = state() s.before = waiting rcon.prin
         "topped up, not doubled: {s}"
     );
     run_lua(c, "e.character_crafting_speed_modifier = 4 out()").await?;
-    // (The request takes a few ticks: a slow poll may find it done and the kit's order running. Either way it no longer waits.)
+    // (The request takes a few ticks: a slow poll may find it done, and the autopilot's gears after it, with the kit's order running.
+    // Done is told; dropped or passed over isn't.)
     let s = until(c, "the next order", |s| s["by"] != json!("autopilot")).await?;
     check!(
         case,
-        !s["waiting"].to_string().contains("request:")
-            && s["waiting"].to_string().contains("autopilot:"),
+        s["by"] == json!("request")
+            || (!s["waiting"].to_string().contains("request:") && s["told"] == json!(1)),
         "request is next: {s}"
     );
     let s = run_lua(c, r#"C.stop(rec) out()"#).await?;
