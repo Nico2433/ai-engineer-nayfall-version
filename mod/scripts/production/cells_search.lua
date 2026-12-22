@@ -190,12 +190,60 @@ function P.init(M, shared)
     return nil, "there's no clear area for the " .. goal.item .. " machines within " .. runs .. " pipes of your " .. fluid .. " line"
   end
 
+  -- A column with its own supply cell: the nearest clear area round home, facing south, a tile wider on the west for the
+  -- chest of what else the supply makes. Stepped like the others.
+  local function find_supplied(rec, s, recipes, product, machines, h, cells_kit, goal, supply, fluid)
+    local e = rec.entity
+    local surface, force, n = e.surface, e.force, #recipes
+    local pipe = piped.pipe_item(force)
+    if not pipe then return nil, "no pipe can be made here yet for the " .. fluid .. " of the " .. goal.item .. " machines" end
+    local home = goal.site or s.home or e.position
+    local avoid = keep_out(rec, s, h)
+    local belt_ok = belt_makeable(force, surface, home, true)
+    local offs = h.offsets()
+    local S = goal.column_search
+    if not (S and S.supplied) then S = {supplied = true, d = 1}; goal.column_search = S end
+    local hx, hy = math.floor(home.x), math.floor(home.y)
+    growth.now = 0
+    for _ = 1, 60 do
+      local d = offs[S.d]
+      if not d then break end
+      S.d = S.d + 1
+      if d[1] % 2 == 0 and d[2] % 2 == 0 then
+        local o = {x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}
+        local c = column(o, recipes, product, machines, nil, 3.5)
+        if clear(e, c.area, avoid) then
+          settle(c, false, cells_kit.long ~= nil, false, belt_ok)
+          c.kit, c.line = cells_kit, {}
+          c.supply = piped.supply_spot(c, supply, machines[supply], fluid)
+          growth.now = GROWTH_CELLS
+          goal.column_search = nil
+          if not c.supply then return nil, "the " .. machines[supply] .. "'s " .. fluid .. " output can't face the column" end
+          c.supply.pipe = pipe
+          for _, p in ipairs(prototypes.recipe[recipes[supply]].products) do
+            if p.type == "item" then c.supply.byproduct = p.name end
+          end
+          return c
+        end
+      end
+    end
+    growth.now = GROWTH_CELLS
+    if offs[S.d] then return nil, "looking for a clear spot for the " .. goal.item .. " machines and their " .. fluid .. " supply", true end
+    goal.column_search = nil
+    return nil, "there's no clear area near home for the " .. goal.item .. " machines and their " .. fluid .. " supply"
+  end
+
   local function find_column(rec, s, recipes, product, machines, h, cells_kit, goal)
     local e = rec.entity
     local n = #recipes
     for _, name in ipairs(machines) do
       local fluid = cells_kit and piped.fluid(name)
       if fluid then
+        local supply = piped.supply_cell(recipes, machines)
+        if supply then
+          local c, why, searching = find_supplied(rec, s, recipes, product, machines, h, cells_kit, goal, supply, fluid)
+          return c, why, searching, "NO_FLUID"
+        end
         local c, why, searching = find_piped(rec, s, recipes, product, machines, h, cells_kit, goal, fluid)
         return c, why, searching, "NO_FLUID"
       end
@@ -392,9 +440,10 @@ function P.init(M, shared)
       local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
       places[#places + 1] = {item and item.name or "assembling-machine-1",
         {position = goals.machine_pos(b, i), recipe = (not proto or proto.type ~= "furnace") and recipe or nil,
-          direction = b.piped and piped.fluid(machine) and frame.dir(b.m, 1) or nil}}
+          direction = b.supply and b.supply.cell == i and b.supply.direction
+            or (b.piped or b.supply) and piped.fluid(machine) and frame.dir(b.m, 1) or nil}}
     end
-    for _, pl in ipairs(piped.places(b)) do places[#places + 1] = pl end
+    for _, pl in ipairs(piped.places(b, K.inserter, K.chest)) do places[#places + 1] = pl end
     -- Inserters into machines only once the machines (with their recipes) are there: one placed before would
     -- pick up whatever passes and hold it, waiting for a machine that doesn't take it.
     for _, f in ipairs(b.feeds or {}) do places[#places + 1] = {K.inserter, f} end

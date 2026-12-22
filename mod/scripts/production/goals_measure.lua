@@ -34,6 +34,7 @@ function P.init(M, shared)
   -- next cell pick up from.
   function M.machine_pos(b, i)
     local c = b.cells[i]
+    if b.supply and b.supply.cell == i then return b.supply.position end
     local proto = b.machines and prototypes.entity[b.machines[i]]
     if not proto then return c end
     return frame.at(b.m, c, proto.tile_width % 2 == 0 and 0.5 or 0, proto.tile_height % 2 == 0 and 0.5 or 0)

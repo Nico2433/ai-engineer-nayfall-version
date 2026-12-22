@@ -600,7 +600,7 @@ function P.init(M, shared)
       local burner_kit = goal.kit ~= nil and not goal.kit.pole
       local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
         belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit))
-      order = piped.order(order, machines)
+      order = piped.order(order, recipes, machines)
       local rs, ms = {}, {}
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
       local c, why, searching, code = find_column(rec, s, rs, product, ms, h, goal.kit, goal)

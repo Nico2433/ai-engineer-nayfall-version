@@ -7,6 +7,9 @@ local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 
+local piped = require("scripts.production.piped_column")
+local pipe_net = require("scripts.production.pipe_net")
+
 local P = {}
 
 function P.init(M, shared)
@@ -558,7 +561,34 @@ function P.init(M, shared)
     return #parts > 0 and (", plus " .. table.concat(parts, ", ")) or ""
   end
 
+  -- Adds to plan `p` the supply cell for each fluid its piped machines take and no line can be joined for (g.supply): its
+  -- recipe entry (first: the rest stand on it) and what it takes among the raws. 
+  function M.add_supply(g, p)
+    if not g.supply then return end
+    local wanted = {}
+    for _, e in ipairs(p.recipes) do
+      local fluid = e.machine and piped.fluid(e.machine)
+      if fluid and not g.joinable(e.machine) then
+        local s = g.supply(fluid)
+        local d = s and pipe_net.demand(prototypes.entity[e.machine], fluid, s.temperature)
+        wanted[fluid] = (wanted[fluid] or 0) + (d or 0) * (e.count or 1)
+      end
+    end
+    for _, fluid in ipairs(sorted.keys(wanted)) do
+      local s = g.supply(fluid)
+      -- (One supply machine a column: more than it gives is left to a line of the owner's.)
+      if s and wanted[fluid] <= s.yield * s.speed / s.energy then
+        local crafts = wanted[fluid] / s.yield * 60 -- (a minute)
+        table.insert(p.recipes, 1, {recipe = s.recipe, item = fluid, supply = true, category = s.category, machine = s.machine,
+          machine_type = "furnace", count = 1, rate = wanted[fluid] * 60, crafts = crafts, energy = s.energy, ingredients = 1,
+          items_in = 1, items_list = {{name = s.ingredient, amount = s.amount}}, outs = {}, ins = {}})
+        p.raw[#p.raw + 1] = {item = s.ingredient, rate = crafts * s.amount, source = g.source(s.ingredient)}
+      end
+    end
+  end
+
   local function executor(entry, p, goal)
+    if entry.supply then return "cell" end
     if entry.fluid then return fluid_shape(entry, p, goal) end
     if entry.machine_type == "furnace" and entry.ingredients ~= 1 then
       return nil, "can't feed a " .. entry.machine .. " the " .. entry.ingredients .. " ingredients of " .. entry.recipe

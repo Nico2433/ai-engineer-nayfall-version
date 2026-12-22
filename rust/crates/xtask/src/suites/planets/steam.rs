@@ -109,7 +109,7 @@ for _, c in pairs(s.find_entities_filtered{name = "wooden-chest", position = @AT
 local said = {} for _, l in ipairs(rec.auto and rec.auto.log or {}) do said[#said + 1] = l.text end out.said = table.concat(said, " | ")
 rcon.print(helpers.table_to_json(out))"##;
 
-/// The last Lignumis case: it leaves its world changed.
+/// Leaves its world changed: only check_supply follows it.
 pub(super) async fn check_pipe_join(w: &World<'_>) -> R<String> {
     let case = "planets/steam-join";
     tool(w, "stop", json!({})).await?;
@@ -223,4 +223,73 @@ pub(super) async fn check_pipe_join(w: &World<'_>) -> R<String> {
         "not laid again ({cut})"
     );
     Ok("steam join: packs from a joined line, a dry line said, a removed joint left out".into())
+}
+
+// No line of theirs: the join case's machines and pipes gone, a furnace and the column's parts in the pockets.
+const BARE: &str = r##"__ai-engineer-nayfall__ local f = game.forces.player f.recipes["moist-stromatolite-remnant-desiccation"].enabled = true
+local rec = storage.engineers[0] local e = rec.entity local s = e.surface
+for _, q in pairs(s.find_entities_filtered{force = f, name = {"gold-pipe", "steam-assembling-machine", "desiccation-furnace", "wooden-chest", "stone-furnace", "burner-inserter"}}) do q.destroy() end
+local inv = e.get_main_inventory() inv.clear()
+for n, k in pairs({["desiccation-furnace"] = 1, ["steam-assembling-machine"] = 4, ["gold-pipe"] = 30, ["burner-inserter"] = 10, ["wooden-chest"] = 6, ["stone-furnace"] = 4, coal = 100, ["gold-ore"] = 200, ["gold-plate"] = 60, ["moist-stromatolite-remnant"] = 100, wood = 100}) do inv.insert{name = n, count = k} end
+rcon.print("")"##;
+
+// What the supplied column stands as: its furnace, pipes, packs and by-product.
+const SUPPLIED: &str = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local s = rec.entity.surface local g
+for _, x in pairs(storage.goals[0].list) do if x.id == @ID@ then g = x end end
+local function n(name) return s.count_entities_filtered{name = name, force = "player"} end
+local out = {status = g.status, reason = g.reason or "", supply = g.block and g.block.supply and true or false, furnaces = n("desiccation-furnace"), pipes = n("gold-pipe"), packs = 0, peat = 0}
+for _, c in pairs(s.find_entities_filtered{name = "wooden-chest", force = "player"}) do local i = c.get_inventory(defines.inventory.chest) out.packs = out.packs + i.get_item_count("steam-science-pack") out.peat = out.peat + i.get_item_count("peat") end
+rcon.print(helpers.table_to_json(out))"##;
+
+/// The last Lignumis case: with no line to join, the column has a steam supply of its own.
+pub(super) async fn check_supply(w: &World<'_>) -> R<String> {
+    let case = "planets/steam-supply";
+    tool(w, "stop", json!({})).await?;
+    let old = w
+        .lua(r#"__ai-engineer-nayfall__ for _, x in pairs(storage.goals[0].list) do if x.item == "steam-science-pack" and x.status ~= "CANCELLED" then rcon.print(x.id) return end end rcon.print("")"#)
+        .await?;
+    if !old.is_empty() {
+        tool(w, "goal", json!({"action": "cancel", "id": old})).await?;
+    }
+    w.lua(BARE).await?;
+    let goal = tool(
+        w,
+        "goal",
+        json!({"item": "steam-science-pack", "per_minute": 6}),
+    )
+    .await?;
+    check!(
+        case,
+        goal["result"]["status"] == json!("ACTIVE"),
+        "no line: the goal starts with its own steam ({goal})"
+    );
+    let id = goal["result"]["id"].to_string();
+    let tick = async || -> R<u64> {
+        w.lua("rcon.print(game.tick)")
+            .await?
+            .parse()
+            .map_err(|_| "no tick".to_string())
+    };
+    let end = tick().await? + 15 * 3600;
+    loop {
+        let seen = w.lua(&tpl(SUPPLIED, &[("ID", &id)])).await?;
+        let v: Value = serde_json::from_str(&seen).map_err(|e| format!("[{case}] {e}: {seen}"))?;
+        let n = |k: &str| v[k].as_i64().unwrap_or(-1);
+        if n("packs") > 0 && n("peat") > 0 {
+            // One gap between its two steam assemblers, one above the furnace.
+            check!(
+                case,
+                v["supply"] == json!(true) && n("furnaces") == 1 && n("pipes") == 2,
+                "one furnace, two pipes ({v})"
+            );
+            break;
+        }
+        check!(
+            case,
+            tick().await? < end,
+            "packs and peat from the supplied column ({v})"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    Ok("steam supply: packs from a column with its own furnace, its peat in a chest".into())
 }

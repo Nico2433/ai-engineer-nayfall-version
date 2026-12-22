@@ -138,7 +138,9 @@ function P.init(M, shared)
       local above, below = off(b, at, 0, -1), off(b, at, 0, 1)
       local made_a, made_z = a and a.made, z and z.made
       -- (Between two piped machines the gap holds their pipe.)
-      if b.machines and piped.fluid(b.machines[i]) and piped.fluid(b.machines[i + 1]) then made_a, made_z = nil, nil end
+      if b.machines and piped.fluid(b.machines[i]) and (piped.fluid(b.machines[i + 1]) or b.supply and b.supply.cell == i + 1) then
+        made_a, made_z = nil, nil
+      end
       if made_a and z and z.uses[made_a] and on_machine(b, i, above) and on_machine(b, i + 1, below) then
         out[#out + 1] = {position = at, direction = toward(b, 0, 1), to = i + 1, item = made_a}
       elseif made_z and a and a.uses[made_z] and on_machine(b, i + 1, below) and on_machine(b, i, above) then

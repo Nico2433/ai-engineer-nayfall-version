@@ -230,6 +230,8 @@ function P.init(M, shared)
       if line and line.fuel_drill and line.fuel_drill ~= line.drill then parts[#parts + 1] = line.fuel_drill end
     end
     p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, parts = parts, farmed = farmed})
+    -- Piped machines with no line of the force to join get a supply of their own in the same column.
+    M.add_supply(g, p)
     -- Something only plants give (or a seed: what it grows): a farm, when a tower can plant it here now. Else the
     -- plan as it is, its NOT_MADE saying what farming it lacks.
     -- (A seed only when no enabled recipe makes it here (seed_made, above): else it's a goal for the seed itself.)
