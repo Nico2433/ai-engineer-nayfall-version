@@ -4,6 +4,7 @@
 --   * struck with no rod to be had, it sets its job aside, walks under the nearest lightning attractor, heals and goes on.
 -- Coverage is the attractor's own range (prototype); which planets have lightning is copied from the data stage.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -55,8 +56,7 @@ end
 
 local function craftable_rod(e)
   for _, name in ipairs(M.rod_items()) do
-    local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories) and e.get_craftable_count(name) > 0 then return name end
+    if handcraft.count(e, name) > 0 then return name end
   end
 end
 

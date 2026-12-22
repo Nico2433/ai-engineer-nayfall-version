@@ -7,6 +7,7 @@
 -- choices. Presence on the map goes through sources.present (storage). No time-based cut-offs: only the
 -- depth and memo guards.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
@@ -243,7 +244,7 @@ local function by_recipe(ctx, item, depth)
     for _, recipe in ipairs(list or NONE) do
       local r = ctx.force.recipes[recipe.name]
       if r and r.enabled and works(ctx, "r:", recipe) then
-        local craftable = util.crafted_by(recipe, hand) ~= nil
+        local craftable = handcraft.by_hand(recipe, hand)
         if not craftable then
           for _, c in ipairs(util.categories(recipe)) do
             local ok, t = any_made(ctx, T.machines[c], item, depth)

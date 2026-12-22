@@ -1,6 +1,6 @@
 -- Defense helpers: the ammo/turret numbers and timings, owned buildings, hand-crafting (the choices themselves are arms.lua's).
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
-local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local triggers = require("scripts.job.triggers")
@@ -90,8 +90,7 @@ local function why_not(e, name)
   return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first")
 end
 local function can_craft(e, name)
-  local recipe = e.force.recipes[name]
-  return recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories) and e.get_craftable_count(name) > 0
+  return handcraft.count(e, name) > 0
 end
 -- Whether making `name` now takes only what is spare: nothing is saved up for a goal, the turrets aren't short of ammo (ammo first),
 -- and what is held covers two of it (so the last set of materials stays for whatever needs it).
@@ -99,12 +98,12 @@ local function surplus_ok(rec, name)
   local d = rec.defense or {}
   if d.low or d.short then return false end
   if jobs.saving_plates and jobs.saving_plates(rec) then return false end
-  return rec.entity.get_craftable_count(name) >= 2
+  return handcraft.count(rec.entity, name) >= 2
 end
 -- Queues hand-crafting like the craft tool does. `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
 local function craft(rec, name, count, quiet, by)
   local e = rec.entity
-  local n = math.min(count, e.get_craftable_count(name))
+  local n = math.min(count, handcraft.count(e, name))
   if n <= 0 then return 0 end
   triggers.update(rec)
   local started = crafts.start(rec, name, n, by or "upkeep")

@@ -8,6 +8,7 @@
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
@@ -45,50 +46,36 @@ local function scrap_recipe(e, item)
   end
   for _, name in ipairs(SCRAP[item] or {}) do
     local r = e.force.recipes[name]
-    if r and r.enabled and util.crafted_by(r, e.prototype.crafting_categories or {}) then return r end
+    if handcraft.can(e, r) then return r end
   end
-end
-
-local function makes(recipe, item)
-  for _, p in ipairs(recipe.products) do
-    if p.name == item then return p.amount or p.amount_min or 1 end
-  end
-  return 1
 end
 
 -- What it takes to hold `n` more of `item`, added to `todo` (the first of each kind is done first):
 -- salvage (hand-recycle scrap), mine, leaf (only a recycler gives it), smelt, crafts (in order), stuck.
 local function walk(c, item, n, depth)
   local e, todo = c.rec.entity, c.todo
-  local have = todo.avail[item] or e.get_item_count(item)
-  local use = math.min(have, n)
-  todo.avail[item], n = have - use, n - use
-  if n <= 0 then return end
-  if depth > 6 then todo.stuck = todo.stuck or item; return end
-  local scrap = scrap_recipe(e, item)
-  if scrap then todo.salvage = todo.salvage or scrap; return end
-  if c.h.minable_near(c.rec, item) then todo.mine = todo.mine or {item, n}; return end
-  local route = reach.recycle_for(c.ctx, item)
-  if route and route.item == item then todo.leaf = todo.leaf or {item = item, n = n, route = route}; return end
-  local recipe = e.force.recipes[item]
-  if recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories or {}) then
-    local times = math.ceil(n / makes(recipe, item))
-    for _, i in ipairs(recipe.ingredients) do walk(c, i.name, i.amount * times, depth + 1) end
-    todo.avail[item] = (todo.avail[item] or 0) + times * makes(recipe, item) - n
-    todo.crafts[#todo.crafts + 1] = {recipe.name, times}
-    return
-  end
-  local smelt = c.h.smelt_recipe(c.rec, item, 0, true)
-  if smelt then
-    walk(c, c.h.fuel_item(e), 2, depth + 1)
-    walk(c, smelt.ingredients[1].name, smelt.ingredients[1].amount * n, depth + 1)
-    if e.surface.count_entities_filtered{name = "stone-furnace", force = e.force, position = c.h.search_center(c.rec), radius = 64, limit = 1} == 0 then
-      walk(c, "stone-furnace", 1, depth + 1)
+  handcraft.expand(e, {{item, n}}, {avail = todo.avail, crafts = todo.crafts, at = depth, leaf = function(name, short, at)
+    if at > 6 then todo.stuck = todo.stuck or name; return true end
+    local scrap = scrap_recipe(e, name)
+    if scrap then todo.salvage = todo.salvage or scrap; return true end
+    if c.h.minable_near(c.rec, name) then todo.mine = todo.mine or {name, short}; return true end
+    local route = reach.recycle_for(c.ctx, name)
+    if route and route.item == name then todo.leaf = todo.leaf or {item = name, n = short, route = route}; return true end
+    local recipe = e.force.recipes[name]
+    if handcraft.can(e, recipe) and handcraft.makes(recipe, name) > 0 then return false end
+    local smelt = c.h.smelt_recipe(c.rec, name, 0, true)
+    if smelt then
+      walk(c, c.h.fuel_item(e), 2, at + 1)
+      walk(c, smelt.ingredients[1].name, smelt.ingredients[1].amount * short, at + 1)
+      if e.surface.count_entities_filtered{name = "stone-furnace", force = e.force, position = c.h.search_center(c.rec), radius = 64, limit = 1} == 0 then
+        walk(c, "stone-furnace", 1, at + 1)
+      end
+      todo.smelt = todo.smelt or {name, short}
+      return true
     end
-    todo.smelt = todo.smelt or {item, n}
-    return
-  end
-  todo.stuck = todo.stuck or item
+    todo.stuck = todo.stuck or name
+    return true
+  end})
 end
 
 local function new_todo(c) c.todo = {avail = {}, crafts = {}} return c.todo end
@@ -239,7 +226,7 @@ local function build(c, step, lab)
   end
   -- (An accumulator only once it takes nothing more to get: three times the running time.)
   local acc = parts.accumulator
-  if acc and #places == 0 and not standing("accumulator") and (e.get_item_count(acc.item) > 0 or e.get_craftable_count(acc.item) > 0) then
+  if acc and #places == 0 and not standing("accumulator") and (e.get_item_count(acc.item) > 0 or handcraft.count(e, acc.item) > 0) then
     walk(c, acc.item, 1, 0)
     places[#places + 1] = {acc.item, {position = at(tile, "accumulator")}}
   end
@@ -354,9 +341,7 @@ end
 
 -- How many accumulators the cell can have: those held, craftable or standing near it, at most MAX_ACC.
 local function accumulators(e)
-  local acc = e.force.recipes.accumulator
-  local n = e.get_item_count("accumulator")
-  if acc and acc.enabled then n = n + e.get_craftable_count("accumulator") end
+  local n = e.get_item_count("accumulator") + handcraft.count(e, "accumulator")
   return math.min(M.MAX_ACC, n)
 end
 M.accumulators = accumulators
@@ -555,7 +540,7 @@ local function cell_build(c, R, step)
   local acc = step.accumulator
   if acc and #places == 0 then
     local entity = prototypes.item[acc].place_result.name
-    local free = e.get_item_count(acc) + e.get_craftable_count(acc)
+    local free = e.get_item_count(acc) + handcraft.count(e, acc)
     for _, key in ipairs({"acc1", "acc2"}) do
       if free > 0 and not entity_at(e, o, key, entity) then
         free = free - 1

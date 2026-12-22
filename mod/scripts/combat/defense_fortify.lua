@@ -1,6 +1,7 @@
 -- Defense fortify: the turret and wall ring (spots, turret choice) and the result hooks of the tolerant jobs.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
@@ -401,7 +402,7 @@ function M.fortify(rec, args)
     kinds[#kinds + 1] = {item = item, entity = placed.name, count = count, tough = toughness(placed), range = okp and ap and ap.range or 0,
       min = okp and ap and ap.min_range or 0, role = role}
   end
-  local function can_have(item) return held(item) + ((e.force.recipes[item] and e.force.recipes[item].enabled) and e.get_craftable_count(item) or 0) end
+  local function can_have(item) return held(item) + handcraft.count(e, item) end
   add_kind(turret, can_have(turret))
   for _, entry in ipairs(set) do
     if entry.item ~= dropped then add_kind(entry.item, can_have(entry.item), entry.role) end

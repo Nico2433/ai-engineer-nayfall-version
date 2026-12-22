@@ -3,6 +3,7 @@
 -- finished crafts are read off its crafting queue, and a trigger technology whose prerequisites are
 -- done is completed once the engineer has crafted enough of the item.
 local sorted = require("scripts.core.sorted")
+local handcraft = require("scripts.core.handcraft")
 local M = {}
 
 -- Queued crafts per recipe. Intermediates are their own entries; an entry's count drops as crafts finish.
@@ -12,16 +13,6 @@ local function queued(e)
     for _, item in ipairs(e.crafting_queue) do counts[item.recipe] = (counts[item.recipe] or 0) + item.count end
   end
   return counts
-end
-
--- How many of `item` a craft of `recipe` (a prototype or LuaRecipe) makes, on average: the one count both the
--- credit below and unlock.lua's crafting use.
-function M.makes(recipe, item)
-  local n = 0
-  for _, p in ipairs(recipe.products) do
-    if p.name == item then n = n + (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1) end
-  end
-  return n
 end
 
 local function prerequisites_done(tech)
@@ -68,7 +59,7 @@ function M.update(rec)
       for _, product in ipairs(proto.products) do
         if product.type == "item" and not seen[product.name] then
           seen[product.name] = true
-          credit(rec, product.name, done * M.makes(proto, product.name))
+          credit(rec, product.name, done * handcraft.makes(proto, product.name))
         end
       end
     end

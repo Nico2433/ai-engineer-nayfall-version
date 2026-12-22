@@ -1,6 +1,7 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
@@ -522,8 +523,7 @@ function M.area_gap(rec, v, foes)
     local a, d = threat.value_vs(e.force, gun.attack_parameters, best, foes), threat.value_vs(e.force, gun.attack_parameters, direct, foes)
     if d > 0 and a / d >= 1.2 then text = text .. "; " .. best .. " would do about " .. string.format("%.1f", a / d) .. " times as much a target here, and hits what stands in the blast" end
   end
-  local r = e.force.recipes[best]
-  local craftable = (r and r.enabled) and e.get_craftable_count(best) or 0
+  local craftable = handcraft.count(e, best)
   if craftable > 0 then text = text .. " (I could craft " .. craftable .. " by hand now)" end
   return text
 end

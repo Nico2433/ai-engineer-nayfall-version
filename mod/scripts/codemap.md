@@ -23,6 +23,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, and guesses for wrong ones |
+| `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, which recipes make or take an item |
 | `core/smelter.lua` | Recognizes furnaces and sets recipes for those that need one |
 | `core/sorted.lua` | Tables in a fixed order |

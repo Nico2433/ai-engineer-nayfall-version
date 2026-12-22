@@ -1,6 +1,7 @@
 -- Getting anything else, where it comes from: the search centre, what is minable or farmable near, drills/chests/outlets that make an item, and the fuel the engineer's own drills supply.
 
 local jobs = require("scripts.job.jobs")
+local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local supply = require("scripts.production.supply")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -125,7 +126,7 @@ function P.fuel_drill(rec, w, wanted)
     if u.ore == res and u.drill.valid and (s.fuel_drill_repairs[u.drill.unit_number] or 0) < M.FUEL_DRILL_TRIES then
       local p = u.drill.drop_position
       if e.get_item_count(CHEST) == 0 then
-        if e.get_craftable_count(CHEST) == 0 then return nil end
+        if handcraft.count(e, CHEST) == 0 then return nil end
         craft(rec, CHEST, 1)
       end
       -- (A budget per drill: one that can't be finished doesn't use up the next one's.)

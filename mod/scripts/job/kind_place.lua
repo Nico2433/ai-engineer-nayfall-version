@@ -1,5 +1,6 @@
 -- Job part, job kind place (validation and placing a building).
 local shared = require("scripts.job.jobs_shared")
+local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
@@ -38,13 +39,13 @@ local kind_place = {
     local craft_first, to_gather = false, nil
     if e.get_item_count(args.item) == 0 then
       local recipe = e.force.recipes[args.item]
-      if not (recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories)) then
+      if not handcraft.can(e, recipe) then
         local labs = item.place_result.type == "lab" and util.makeable_labs(e.force, e.surface) or {}
         util.fail("No " .. args.item .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or "") ..
           (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or ""))
       end
       craft_first = true
-      if e.get_craftable_count(args.item) == 0 then
+      if handcraft.count(e, args.item) == 0 then
         local missing, raw = {}, {}
         for _, i in ipairs(recipe.ingredients) do
           local have = e.get_item_count(i.name)
@@ -149,7 +150,7 @@ local kind_place = {
         return nil
       end
       job.to_gather = nil
-      if e.get_craftable_count(job.item) == 0 then util.fail("Gathered the ingredients but still can't craft " .. job.item) end
+      if handcraft.count(e, job.item) == 0 then util.fail("Gathered the ingredients but still can't craft " .. job.item) end
       craft_one(rec, job.item)
     end
     if job.step_aside then

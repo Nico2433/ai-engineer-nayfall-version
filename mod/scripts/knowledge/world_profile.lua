@@ -1,6 +1,7 @@
 -- World profile: what a surface offers and what the force can make from it (the decision walk over recipes and technologies), the
 -- research frontier as data for keep-busy, and the profile itself (static part + dynamic part around home).
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -610,7 +611,7 @@ function M.profile(force, surface, center, static, engineer)
   local character = prototypes.entity.character
   local can_craft = character and character.crafting_categories or {}
   for name, r in pairs(force.recipes) do
-    if r.enabled and not r.hidden and util.crafted_by(r, can_craft) then hand[#hand + 1] = name end
+    if r.enabled and not r.hidden and handcraft.by_hand(r, can_craft) then hand[#hand + 1] = name end
   end
   table.sort(hand)
   local fits, missing = vanilla_fits(rctx.plan, raw)
