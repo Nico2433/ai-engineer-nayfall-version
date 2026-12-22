@@ -26,6 +26,8 @@ local MAX_TURN = math.rad(50) -- the most its heading turns in one decision (5 t
 -- player's), by type, never by name.
 local function hostile_near(e, radius) return enemies.near(e.surface, e.force, e.position, radius) end
 M.hostile_near = hostile_near
+local function any_hostile(e, radius) return enemies.any_near(e.surface, e.force, e.position, radius) end
+M.any_hostile = any_hostile
 local function armed(e)
   local i = e.selected_gun_index or 1
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
@@ -421,4 +423,4 @@ jobs.kinds.evade = {
   end,
 }
 
-return {HIT_TOLD = HIT_TOLD, armed = armed, burning = burning, carried_turret = carried_turret, drop_turrets = drop_turrets, hazards = hazards, hazards_at = hazards_at, hostile_near = hostile_near, loaded_turret = loaded_turret, stance = stance, step_toward = step_toward}
+return {HIT_TOLD = HIT_TOLD, armed = armed, burning = burning, carried_turret = carried_turret, drop_turrets = drop_turrets, hazards = hazards, hazards_at = hazards_at, any_hostile = any_hostile, hostile_near = hostile_near, loaded_turret = loaded_turret, stance = stance, step_toward = step_toward}

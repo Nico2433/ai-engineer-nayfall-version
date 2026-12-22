@@ -168,12 +168,12 @@ function stages.leave(rec, job)
   local shot = aim(e, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
   -- (This group is done and another waits, nothing on it: it goes straight on from the seat, driving, not out and in again.)
-  if not job.leave_why and #alive(job.group) == 0 and #defense.hostile_near(e, 20) == 0 then
+  if not job.leave_why and #alive(job.group) == 0 and not defense.any_hostile(e, 20) then
     for _, g in ipairs(job.groups) do
       if g ~= job.group and #alive(g) > 0 then return next_stage(job, "pick") end
     end
   end
-  if (not clear_of or #defense.hostile_near(e, 20) > 0) and game.tick - job.since < 15 * 60 then
+  if (not clear_of or defense.any_hostile(e, 20)) and game.tick - job.since < 15 * 60 then
     vehicle.orbit(rec, job.orbit, v, center, math.max(plan.range, 30) + 10, true)
     shoot(e, shot, v.position, plan.range)
     return
@@ -511,7 +511,7 @@ function M.tool(rec, args)
       if #spots == 0 then spots = marks.recalled(rec) end
       for _, p in ipairs(spots) do
         if p.surface == e.surface.name and util.distance(p, center) > radius
-          and #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, 60, enemies.BASE_TYPES) > 0 then
+          and enemies.any_near(e.surface, e.force, {x = p.x, y = p.y}, 60, enemies.BASE_TYPES) then
           other = " The enemies you were shown are at your other ping " .. geometry.short_text(p) .. ": clear x " ..
             string.format("%g", geometry.pos(p).x) .. " y " .. string.format("%g", geometry.pos(p).y) .. "."
           break

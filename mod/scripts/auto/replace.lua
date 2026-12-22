@@ -52,7 +52,7 @@ local function busy(rec)
   if rec.job or rec.starter or rec.held_order or e.crafting_queue_size > 0 then return true end
   if game.tick - ((storage.ai_turn or {})[rec.id] or -1000) < 180 then return true end
   -- (Not the engine's find_nearest_enemy: under a one-way cease-fire it sees no one while they attack, tested.)
-  return #enemies.near(e.surface, e.force, e.position, ENEMY_NEAR) > 0
+  return enemies.any_near(e.surface, e.force, e.position, ENEMY_NEAR)
 end
 
 M.busy = busy -- (the standing keep-fed order starts only when it's free too: autopilot_keep.tick)

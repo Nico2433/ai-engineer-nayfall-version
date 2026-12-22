@@ -513,7 +513,7 @@ function M.tune_vehicle_ammo(rec, v, center)
     local key = r .. ":" .. pad
     if cache[key] == nil then
       local radius = r + BLAST_MARGIN + pad
-      cache[key] = #enemies.near(e.surface, e.force, v.position, radius, {"unit"}) == 0 and arms.own_near(e, v.position, radius, v) == nil
+      cache[key] = not enemies.any_near(e.surface, e.force, v.position, radius, {"unit"}) and arms.own_near(e, v.position, radius, v) == nil
     end
     return cache[key]
   end

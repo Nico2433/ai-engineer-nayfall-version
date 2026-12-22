@@ -159,14 +159,14 @@ function M.arm_target(rec, args)
   if type(args.x) == "number" and type(args.y) == "number" then return {x = args.x, y = args.y}, "the point named" end
   for _, p in ipairs(marks.current(rec.id)) do
     if p.surface == e.surface.name then
-      if #enemies.near(e.surface, e.force, {x = p.x, y = p.y}, 60, ARM_ENEMY_TYPES) > 0 then return {x = p.x, y = p.y}, "the enemies at your ping" end
+      if enemies.any_near(e.surface, e.force, {x = p.x, y = p.y}, 60, ARM_ENEMY_TYPES) then return {x = p.x, y = p.y}, "the enemies at your ping" end
     end
   end
   local d = rec.defense
   if d and d.clear_target and game.tick - d.clear_target.tick < 20 * 3600 then
     return {x = d.clear_target.x, y = d.clear_target.y}, "the nest I was sent to"
   end
-  if #enemies.near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) > 0 then return e.position, "the enemies near me" end
+  if enemies.any_near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
   local near = e.surface.find_nearest_enemy{position = e.position, max_distance = 800, force = e.force}
   if near then return {x = near.position.x, y = near.position.y}, "the nearest enemies" end
   if d and d.last and game.tick - d.last.tick < 20 * 3600 then return d.last.position, "where I was last attacked" end

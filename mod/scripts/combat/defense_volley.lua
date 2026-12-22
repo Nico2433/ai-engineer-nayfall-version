@@ -21,10 +21,10 @@ local FEED_REACH, FEED_TICKS = 100, 1200 -- how far it walks to an empty gun, an
 local FEED_TRIES, FEED_AGAIN = 12, 600 -- walks to one empty gun that may fail (too dangerous there while a counterattack lasts), the wait before the next
 V.BLAST_MIN = BLAST_MIN
 
--- The guns whose manual range reaches `target`.
-function V.guns_in_reach(e, target)
+-- The guns whose manual range reaches `target`, of `guns` (without: every gun of the force's on the surface).
+function V.guns_in_reach(e, target, guns)
   local out = {}
-  for _, a in ipairs(M.artillery_of(e)) do
+  for _, a in ipairs(guns or M.artillery_of(e)) do
     local _, manual = M.ranges(a)
     if util.distance(a.position, target) <= manual then out[#out + 1] = a end
   end
@@ -118,7 +118,7 @@ function V.release(v)
   for _, g in ipairs(v.guns_seen or {}) do
     if g.entity.valid then g.entity.artillery_auto_targeting = g.auto end
   end
-  v.guns_seen = nil
+  v.guns_seen, v.guns_kept = nil, nil
 end
 -- The mode its owner had `gun` in: another engineer firing with it has it on manual for a while, and remembers what it was.
 local function owners_mode(gun)
@@ -213,6 +213,19 @@ local function feed(rec, v, guns, job)
   if best then v.going, v.going_since, job.current = best, game.tick, nil end
   return again
 end
+-- The force's guns on the surface, kept by the volley: searching the whole surface costs more the more of it is charted (4.7 ms
+-- measured on a 40x40-chunk one, at every pass). Searched again every GUNS_AGAIN ticks (one placed meanwhile joins then) and as soon as one of them is gone.
+local GUNS_AGAIN = 600
+local function guns_of(e, v)
+  local kept = v.guns_kept
+  local fresh = kept and game.tick - kept.tick < GUNS_AGAIN and kept.surface == e.surface.index
+  for _, g in ipairs(fresh and kept.guns or {}) do fresh = fresh and g.valid end
+  if not fresh then
+    kept = {tick = game.tick, surface = e.surface.index, guns = M.artillery_of(e)}
+    v.guns_kept = kept
+  end
+  return kept.guns
+end
 -- One tick of the volley `v` run by `job`; it looks every PASS_EVERY ticks: nil while it goes on; at the end what it did ({ended, destroyed,
 -- targets_left, ...}), with everything released. Fails (util.fail) when no gun is left or every shot is refused.
 function V.step(rec, v, job)
@@ -224,7 +237,7 @@ function V.step(rec, v, job)
   v.group = v.group or V.group_of(e, v.target)
   v.total = v.total or #v.group
   local targets = standing(v)
-  local guns = V.guns_in_reach(e, v.target)
+  local guns = V.guns_in_reach(e, v.target, guns_of(e, v))
   if #guns == 0 then util.fail("The artillery that reached " .. serpent.line(util.pos(v.target)) .. " is gone") end
   note_modes(v, guns)
   local radius = blast_of(v.item, guns)

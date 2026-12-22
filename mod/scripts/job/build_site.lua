@@ -41,6 +41,7 @@ function M.registered(rec, entity)
   if entity.unit_number then
     rec.built = rec.built or {}
     rec.built[entity.unit_number] = entity
+    rec.built_index = nil -- (combat/defense_ammo.lua's by-type view of it)
   end
   -- (A farm's tower is bound to its goal: farm.placed, set as on_placed by control.lua.)
   if shared.facade.on_placed then shared.facade.on_placed(rec, entity) end

@@ -29,16 +29,36 @@ local function prerequisites_done(tech)
   return true
 end
 
+-- Technologies by what their trigger of one kind names, sorted (several may name one thing: the order must not come from pairs):
+-- from prototypes only, once per load.
+local triggers_by = {}
+local function triggered_by(kind, field, name)
+  if not triggers_by[kind] then
+    local out = {}
+    for tname, t in pairs(prototypes.technology) do
+      local trigger = t.research_trigger
+      if trigger and trigger.type == kind then
+        local wanted = type(trigger[field]) == "table" and trigger[field].name or trigger[field]
+        if wanted then
+          out[wanted] = out[wanted] or {}
+          table.insert(out[wanted], tname)
+        end
+      end
+    end
+    for _, list in pairs(out) do table.sort(list) end
+    triggers_by[kind] = out
+  end
+  return triggers_by[kind][name]
+end
+
 local function credit(rec, item, amount)
   local force = rec.entity.force
   storage.trigger_progress = storage.trigger_progress or {}
-  local names = sorted.keys(force.technologies) -- several technologies may name one item: the order must not come from pairs
-  for _, name in ipairs(names) do
+  for _, name in ipairs(triggered_by("craft-item", "item", item) or {}) do
     local tech = force.technologies[name]
-    local trigger = tech.prototype.research_trigger
-    if trigger and trigger.type == "craft-item" and tech.enabled and not tech.researched then
-      local wanted = type(trigger.item) == "table" and trigger.item.name or trigger.item
-      if wanted == item and prerequisites_done(tech) then
+    if tech and tech.enabled and not tech.researched then
+      local trigger = tech.prototype.research_trigger
+      if prerequisites_done(tech) then
         local key = force.name .. "/" .. name
         local progress = (storage.trigger_progress[key] or 0) + amount
         if progress >= (trigger.count or 1) then
@@ -86,27 +106,8 @@ end
 -- credited here: every ready trigger technology naming `entity` is researched. (Mining needs no help: the
 -- character mines the way a player does, and the game credits mine triggers itself; crediting those here too
 -- would only repeat it.)
--- Build-entity trigger technologies by the entity they name, sorted: from prototypes only, once per load.
-local building
-local function build_triggers()
-  if building then return building end
-  building = {}
-  for name, t in pairs(prototypes.technology) do
-    local trigger = t.research_trigger
-    if trigger and trigger.type == "build-entity" then
-      local wanted = type(trigger.entity) == "table" and trigger.entity.name or trigger.entity
-      if wanted then
-        building[wanted] = building[wanted] or {}
-        table.insert(building[wanted], name)
-      end
-    end
-  end
-  for _, list in pairs(building) do table.sort(list) end
-  return building
-end
-
 function M.built(rec, entity)
-  local list = build_triggers()[entity.name]
+  local list = triggered_by("build-entity", "entity", entity.name)
   if not list then return end
   local force = rec.entity.force
   for _, name in ipairs(list) do

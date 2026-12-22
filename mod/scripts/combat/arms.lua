@@ -438,6 +438,14 @@ local function placing_items(entity_type)
   end
   return placing[entity_type]
 end
+-- Whether item_for, asked without a place, would name anything: one held or researched. Only a yes or no, so nothing is valued.
+function M.available(force, entity_type, held_of)
+  for _, it in ipairs(placing_items(entity_type)) do
+    local recipe = not it.power and force.recipes[it.name]
+    if not it.power and (held_of(it.name) > 0 or (recipe and recipe.enabled)) then return true end
+  end
+  return false
+end
 -- The electric turret items (lasers, tesla), sorted.
 function M.electric_turret_items()
   local out = {}

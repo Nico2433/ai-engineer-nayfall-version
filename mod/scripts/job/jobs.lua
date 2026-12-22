@@ -230,7 +230,7 @@ function M.tick()
   for _, eid in ipairs(util.engineer_order()) do
     local rec = storage.engineers[eid]
     local job, e = rec.job, rec.entity
-    if e and e.valid and game.tick % 15 == 0 then
+    if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
       engineer.defend(rec)
       engineer.care(rec)
     end

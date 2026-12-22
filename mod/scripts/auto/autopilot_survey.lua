@@ -25,6 +25,7 @@ local function adopt(rec)
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 128, force = e.force, type = TRACKED}) do
     if not entity.last_user and entity.unit_number and not entity.name:find("^crash%-site") then
       rec.built[entity.unit_number] = entity
+      rec.built_index = nil
     end
   end
 end

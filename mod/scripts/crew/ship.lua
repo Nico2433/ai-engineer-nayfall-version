@@ -29,6 +29,12 @@ function M.platforms(force)
   return out
 end
 
+-- The one of `force` with that index, if M.platforms would list it (asked on every tick of a trip: no list made for it).
+function M.platform(force, index)
+  local p = force.platforms[index]
+  if p and alive(p) and not p.hidden then return p end
+end
+
 -- Where a platform is, in words: the planet or location it orbits, or on its way.
 function M.where(p)
   local at = p.space_location

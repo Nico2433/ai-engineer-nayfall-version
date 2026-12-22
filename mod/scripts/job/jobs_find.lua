@@ -1,8 +1,8 @@
 -- Job part, finding: resolving mine names, nearest-source search, entity_at, smelting lookups (owns the smelting_by_input cache).
 local shared = require("scripts.job.jobs_shared")
-local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local util = require("scripts.core.util")
+local smelter = require("scripts.core.smelter")
 local sources = require("scripts.knowledge.sources")
 
 local P = {}
@@ -114,32 +114,12 @@ local function entity_at(surface, position, filter)
   end
 end
 
--- Single-ingredient smelting recipes by ingredient ({{recipe, product}, ...} by recipe name), built once per
--- load from prototypes only, in sorted order (the same on every client; enabled is read from the force per call).
-local smelting_by_input
-
-local function smelting_recipes(item)
-  if not smelting_by_input then
-    smelting_by_input = {}
-    local names = sorted.keys(prototypes.recipe)
-    for _, name in ipairs(names) do
-      local r = prototypes.recipe[name]
-      local p = r.main_product
-      if p and util.crafted_by(r, SMELTING) and #r.ingredients == 1 then
-        local input = r.ingredients[1].name
-        smelting_by_input[input] = smelting_by_input[input] or {}
-        table.insert(smelting_by_input[input], {name, p.name})
-      end
-    end
-  end
-  return smelting_by_input[item]
-end
-
--- What `item` smelts into, when a furnace takes it (iron-ore -> iron-plate).
+-- What `item` smelts into, when a furnace takes it (iron-ore -> iron-plate): by a recipe of it alone.
 local function smelts_into(force, item)
-  for _, r in ipairs(smelting_recipes(item) or {}) do
-    local recipe = force.recipes[r[1]]
-    if recipe and recipe.enabled then return r[2] end
+  for _, name in ipairs(smelter.by_input(item)) do
+    local r = prototypes.recipe[name]
+    local recipe = #r.ingredients == 1 and r.main_product and force.recipes[name]
+    if recipe and recipe.enabled then return r.main_product.name end
   end
 end
 

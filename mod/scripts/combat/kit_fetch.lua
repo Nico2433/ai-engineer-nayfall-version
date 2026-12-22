@@ -78,7 +78,7 @@ function M.fetch_plan(rec, more)
   local seen = threat.enemies(e.surface, e.force, at, 150)
   M.note_priority(e, seen)
   -- (A nest there: turrets and their ammo come along, what the clear that will follow needs.)
-  if not more and #enemies.near(e.surface, e.force, at, 60, enemies.BASE_TYPES) > 0 then
+  if not more and enemies.any_near(e.surface, e.force, at, 60, enemies.BASE_TYPES) then
     more = {turrets = 12, turret_ammo = 10, sizer = defense.job_sizer and defense.job_sizer(rec, at) or nil}
   end
   local sizer = more and more.sizer

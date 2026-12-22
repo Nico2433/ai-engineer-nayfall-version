@@ -30,6 +30,8 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     grid_conserves(server).await?;
     estimate_moves_nothing(server).await?;
     vehicles_stop_and_are_shared(server).await?;
+    built_index(server).await?;
+    triggers_and_kit(server).await?;
     Ok(())
 }
 
@@ -127,5 +129,52 @@ async fn vehicles_stop_and_are_shared(server: &Server) -> R<()> {
         json!({"stopped":true,"free":true,"taken":false,"own":true,"restored":true,"gone":true}),
         "{r}"
     );
+    Ok(())
+}
+
+/// `owned()` (its by-type index) names what a full walk of `rec.built` does: after more is built, after one dies and one is mined.
+async fn built_index(server: &Server) -> R<()> {
+    let case = "defense/audit-owned";
+    let r = ask(server, r###"local H, B = mod("defense").h, mod("build_site") local saved, index = rec.built, rec.built_index rec.built, rec.built_index = {}, nil
+e.teleport({0, 0}) e.clear_items_inside() local made = {}
+local function put(name, x) local c = s.create_entity{name = name, position = {x, 20}, force = e.force} made[#made + 1] = c B.registered(rec, c) return c end
+local types = {["ammo-turret"] = true, container = true}
+local function same() local want = {} for _, c in pairs(rec.built) do if c.valid and types[c.type] and c.surface == e.surface then want[#want + 1] = c.unit_number end end
+  table.sort(want) local got = {} for _, c in ipairs(H.owned(rec, types)) do got[#got + 1] = c.unit_number end
+  return #want == #got and table.concat(want, ",") == table.concat(got, ","), #got end
+local out = {}
+local a, b = put("gun-turret", 4), put("wooden-chest", 8) put("small-electric-pole", 12) out[1] = {same()}
+local c = put("gun-turret", 16) out[2] = {same()}
+a.die() b.mine{inventory = e.get_main_inventory()} out[3] = {same()}
+for _, x in ipairs(made) do if x.valid then x.destroy() end end rec.built, rec.built_index = saved, index
+rcon.print(helpers.table_to_json(out))"###).await?;
+    check_eq!(
+        case,
+        r,
+        json!([[true, 2], [true, 3], [true, 1]]),
+        "as the walk, at every step: {r}"
+    );
+    Ok(())
+}
+
+/// A craft-item technology is still credited from the engineer's own crafts, and the kit's yes-or-no on turrets matches the
+/// valuation it replaced.
+async fn triggers_and_kit(server: &Server) -> R<()> {
+    let case = "defense/audit-cheap";
+    let r = ask(server, r###"local A, T = mod("arms"), mod("triggers") local out = {}
+for _, n in ipairs({0, 1}) do local held = function(i) return i == "gun-turret" and n or 0 end
+  local recipe = e.force.recipes["gun-turret"] local was = recipe.enabled
+  for _, on in ipairs({false, true}) do recipe.enabled = on out[#out + 1] = A.available(e.force, "ammo-turret", held) == (A.item_for(e.force, "ammo-turret", held, e) ~= nil) end
+  recipe.enabled = was end
+local tech, item for name, t in pairs(prototypes.technology) do local tr = t.research_trigger
+  if tr and tr.type == "craft-item" and (not tech or name < tech) and e.force.technologies[name].enabled then tech, item = name, type(tr.item) == "table" and tr.item.name or tr.item end end
+local ft = e.force.technologies[tech] local was = ft.researched ft.researched = false
+for _, p in pairs(ft.prerequisites) do p.researched = true end
+local before = T.progress(e.force, tech) local recipe
+for name, p in pairs(prototypes.recipe) do if T.makes(p, item) > 0 and (not recipe or name == item) then recipe = name end end
+rec.queued = {[recipe] = 1} T.update(rec)
+out[#out + 1] = ft.researched or T.progress(e.force, tech) > before ft.researched = was
+rcon.print(helpers.table_to_json(out))"###).await?;
+    check_eq!(case, r, json!([true, true, true, true, true]), "{r}");
     Ok(())
 }

@@ -59,11 +59,34 @@ local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local each = math.ceil(needed * 1.5 / math.max(n, 1))
   return math.min(math.max(each, floor_), cap), count
 end
--- The engineer's own buildings of some types, by unit number.
+-- rec.built by entity type, so asking for its turrets doesn't walk every drill and pole it ever built (asked several times a
+-- second in a fight; measured with 2000 buildings: 0.55 ms a walk, 0.15 ms from this, 4.7 ms the engine's own search of the
+-- surface by type). Made again when something was built (build_site.lua and the adoption of old saves clear it) or when
+-- rec.built holds another number of entries; what stopped being valid is skipped as it is read.
+local function typed(rec)
+  local built = rec.built or {}
+  local n = table_size(built)
+  local index = rec.built_index
+  if not index or index.n ~= n then
+    index = {n = n, types = {}}
+    for unit, entity in pairs(built) do
+      if entity.valid then
+        local t = entity.type
+        index.types[t] = index.types[t] or {}
+        index.types[t][unit] = entity
+      end
+    end
+    rec.built_index = index
+  end
+  return index.types
+end
+-- The engineer's own buildings of some types on its surface, by unit number.
 local function owned(rec, types)
-  local out = {}
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and types[entity.type] and entity.surface == rec.entity.surface then out[#out + 1] = entity end
+  local out, index = {}, typed(rec)
+  for t in pairs(types) do
+    for _, entity in pairs(index[t] or {}) do
+      if entity.valid and entity.surface == rec.entity.surface then out[#out + 1] = entity end
+    end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
   return out
