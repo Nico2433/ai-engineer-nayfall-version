@@ -2,6 +2,7 @@
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
@@ -211,15 +212,12 @@ function P.init(M, shared)
       return a.position.y < c.position.y
     end)
     -- (By where it picks up and drops: an inserter's targets are only set once it has run.)
-    local function on(p, box)
-      return p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y
-    end
     for _, ins in ipairs(inserters) do
       local drop = ins.drop_target or surface.find_entities_filtered{position = ins.drop_position, force = e.force,
         type = containers.CHEST_TYPES}[1]
       local ii = ins.prototype.items_to_place_this
       local ci = drop and drop.prototype.items_to_place_this
-      if (ins.pickup_target == tower or on(ins.pickup_position, b)) and drop and (containers.is_chest(drop.type))
+      if (ins.pickup_target == tower or geometry.inside(ins.pickup_position, b)) and drop and (containers.is_chest(drop.type))
           and drop.force == e.force and ii and ii[1] and ci and ci[1] then
         F.inserter, F.chest = ii[1].name, ci[1].name
         -- (Its own fuel, not the kit inserter's; and what the chest held already isn't harvest.)

@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local fluid_line = require("scripts.production.fluid_line")
+local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 
 local P = {}
@@ -25,7 +26,6 @@ function P.init(M, shared)
   local choose_poles = shared.choose_poles
   local drill_stage = shared.drill_stage
   local entity_of = shared.entity_of
-  local frame_list = shared.frame_list
   local item_for = shared.item_for
   local key = shared.key
   local kit_stage = shared.kit_stage
@@ -476,7 +476,7 @@ function P.init(M, shared)
       if S.need_avoid then S.need_avoid, S.avoid = nil, type(avoid) == "function" and avoid() or avoid end
       return nil
     end
-    local fl = frame_list()
+    local fl = frame.all()
     if S.stage == "rank" then
       if not stage_rank(O, S, fl) then return nil end
       S.stage, S.j = "check", 1

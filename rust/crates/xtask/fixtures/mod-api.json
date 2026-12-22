@@ -21,6 +21,7 @@
     "blast_hit": "function",
     "blast_room": "function",
     "categories": "function",
+    "count_in": "function",
     "craftable": "function",
     "electric_turret_items": "function",
     "engage_distance": "function",
@@ -1534,6 +1535,7 @@
   },
   "frame": {
     "IDENTITY": "table",
+    "all": "function",
     "at": "function",
     "box": "function",
     "dir": "function",
@@ -1555,11 +1557,13 @@
     "distance": "function",
     "facing": "function",
     "footprint": "function",
+    "inside": "function",
     "overlaps": "function",
     "pos": "function",
     "short_text": "function",
     "text": "function",
-    "tile_text": "function"
+    "tile_text": "function",
+    "toward": "function"
   },
   "goals": {
     "MALL": "table",
@@ -2442,9 +2446,11 @@
     "crafted_by": "function",
     "drill_target": "function",
     "energy_kind": "function",
+    "field": "function",
     "fluid_tiles": "function",
     "gives_fluid": "function",
     "item_names": "function",
+    "prerequisites_done": "function",
     "recipes_making": "function",
     "recipes_making_raw": "function",
     "recipes_using": "function",
@@ -2592,7 +2598,8 @@
     "unset": "function"
   },
   "sorted": {
-    "keys": "function"
+    "keys": "function",
+    "push": "function"
   },
   "sources": {
     "REACH": "number",

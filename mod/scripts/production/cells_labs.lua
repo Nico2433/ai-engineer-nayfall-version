@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
+local core_proto = require("scripts.core.proto")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local reach = require("scripts.knowledge.reach")
@@ -24,9 +25,7 @@ function P.init(M, shared)
       if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then
         local tech = force.technologies[t.target]
         if tech and not tech.researched and not (skip and skip[tech.name]) then
-          local ready = true
-          for _, pre in pairs(tech.prerequisites) do if not pre.researched then ready = false end end
-          if ready then return tech end
+          if core_proto.prerequisites_done(tech) then return tech end
         end
       end
     end
@@ -464,8 +463,7 @@ function P.init(M, shared)
     for name, tech in pairs(force.technologies) do
       local p = tech.prototype
       if tech.enabled and not tech.researched and not p.research_trigger and not (p.max_level and p.max_level > 1000) then
-        local ok = true
-        for _, pre in pairs(tech.prerequisites) do if not pre.researched then ok = false; break end end
+        local ok = core_proto.prerequisites_done(tech)
         local tier = 0
         for _, i in ipairs(ok and tech.research_unit_ingredients or {}) do
           if not made[i.name] then ok = false; break end

@@ -77,16 +77,6 @@ function P.init(M, shared)
 
   local overlaps = geometry.overlaps
 
-  local frames
-
-  local function frame_list()
-    if not frames then
-      frames = {}
-      for dir = 0, 3 do frames[#frames + 1] = frame.make(dir) end
-    end
-    return frames
-  end
-
   -- Items a second one inserter moves off a belt's end (its swings a second times what it holds a swing).
   local function inserter_rate(name, force)
     local p = prototypes.entity[name]
@@ -430,7 +420,7 @@ function P.init(M, shared)
   -- `chest`, `fuel_chests`, the poles' sites to choose among and the layout's core box. Pure geometry: nothing is
   -- read from the map here.
   local function assemble(O, cand)
-    local m = frame_list()[cand.f]
+    local m = frame.all()[cand.f]
     local o = {x = cand.x, y = cand.y}
     local w = O.w
     local function at(lx, ly) return {x = o.x + m[1] * lx + m[2] * ly, y = o.y + m[3] * lx + m[4] * ly} end
@@ -712,7 +702,6 @@ function P.init(M, shared)
   shared.choose_poles = choose_poles
   shared.drill_stage = drill_stage
   shared.entity_of = entity_of
-  shared.frame_list = frame_list
   shared.item_for = item_for
   shared.key = key
   shared.kit_stage = kit_stage

@@ -2,6 +2,7 @@
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -26,7 +27,6 @@ function P.init(M, shared)
   local add_loop = shared.add_loop
   local cap = shared.cap
   local find = shared.find
-  local inside = shared.inside
   local loop_starved = shared.loop_starved
   local part_at = shared.part_at
   local set_filter = shared.set_filter
@@ -486,7 +486,7 @@ function P.init(M, shared)
       else
         local crafted = asm.products_finished * L.yield
         L.crafted = math.max(L.crafted, crafted)
-        if arm and tower and inside(arm.drop_position, tower.bounding_box) then
+        if arm and tower and geometry.inside(arm.drop_position, tower.bounding_box) then
           local held = arm.held_stack
           local pending = asm.get_output_inventory().get_item_count(F.seed) +
             (held.valid_for_read and held.name == F.seed and held.count or 0)

@@ -274,15 +274,6 @@ local FIT_SKIP, FIT_KEEP, FIT_CHEAP = 4, 40, 100
 -- Seconds the ore under each of a fitted row's drills lasts at least, at the drill's mining rate: 2 game hours.
 local FIT_LIFE = 2 * 3600
 
-local frames
-local function frame_list()
-  if not frames then
-    frames = {}
-    for dir = 0, 3 do frames[#frames + 1] = frame.make(dir) end
-  end
-  return frames
-end
-
 -- Whether any fuel lies within the feeder's reach of a row's head, by 8-tile cells. `memo`: answers by the head's cell
 -- (neighboring rows share it).
 local function fuel_near(cells, o, m, memo)
@@ -424,7 +415,7 @@ function M.step(rec, goal, home, avoid, all)
     for _, a in ipairs(avoid or {}) do if overlaps(L.area, a) then return false end end
     return true
   end
-  local fl, cheap, fitted = frame_list(), 0, 0
+  local fl, cheap, fitted = frame.all(), 0, 0
   while not S.fit and S.i <= #S.list and S.tries < TRIES and S.feedless < FEED_LAYOUTS do
     local c = S.list[S.i]
     -- (A copy: the layout keeps it in storage.)
