@@ -9,6 +9,7 @@ local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
 local F = require("scripts.knowledge.world_facts")
 local profile = require("scripts.knowledge.world_profile")
+local kit = require("scripts.combat.kit")
 local M = {}
 
 -- About this many prototype names a tick.
@@ -27,6 +28,7 @@ local WARMERS = {
   function() return reach.warm(SLICE) end,
   function() return sources.warm(SLICE) end,
   function() return core_proto.warm(SLICE) end,
+  kit.warm,
   -- (Each engineer's surface's recipe structure.)
   function()
     local e = engineer()

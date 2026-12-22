@@ -243,6 +243,25 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
             Ok((n < 300.0).then_some(()))
         })
         .await?;
+    // A pass is not repeated while nothing it reads has changed, and is once something has (all in one call: no upkeep between).
+    let idle = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local d=r.defense local K=mod('defense').kit \
+             if storage.kit_chest.valid then r.built[storage.kit_chest.unit_number]=nil storage.kit_chest.destroy() end \
+             r.job=nil r.crafts=nil e.clear_items_inside() d.swapped=nil d.kit_run=nil d.kit_idle=nil d.busy_at=game.tick \
+             local function pass() d.kit_next=0 K.tick(r,e) end local out={} \
+             pass() for _=1,4 do if d.kit_run then d.kit_run.tick=0 K.step_all() end end out[1]=tostring(d.kit_idle~=nil) \
+             pass() out[2]=tostring(d.kit_run==nil and d.kit_idle~=nil) \
+             e.insert{name='iron-plate',count=1} pass() out[3]=tostring(d.kit_run~=nil) d.kit_run=nil \
+             rcon.print(table.concat(out,' '))",
+        )
+        .await?;
+    check_eq!(
+        "defense/kit-idle",
+        idle.trim(),
+        "true true true",
+        "a pass with nothing to do is remembered, skipped while unchanged and run again on a change"
+    );
     set_kit(server, false).await?;
     Ok(())
 }
