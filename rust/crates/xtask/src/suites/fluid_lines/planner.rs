@@ -617,19 +617,6 @@ pub(super) async fn fulgora_underground(cx: &Cx<'_>) -> R<String> {
     ))
 }
 
-pub(super) async fn gc_mode(cx: &Cx<'_>) -> R<String> {
-    let r = cx.json(l::GC_MODE_1).await?;
-    println!("  collector: {r}");
-    check!(
-        &cx.id,
-        r["ok"] == true && r["result"] == 0,
-        "collectgarbage(\"generational\") was taken by the mod's runtime: {r}"
-    );
-    Ok(format!(
-        "the mod's runtime took the generational mode ({r})"
-    ))
-}
-
 pub(super) async fn slices(cx: &Cx<'_>) -> R<String> {
     cx.lua(l::SLICES_1).await?;
     cx.plan(HOLDER, "layout", 60, "nil").await?;

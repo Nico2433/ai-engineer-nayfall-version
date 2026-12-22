@@ -60,12 +60,11 @@ fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::path::PathBu
 }
 
 /// What Lua and Factorio define globally (any stage). Any other global a mod file names is a slip: a misspelling, or a local used
-/// above its declaration, which is nil there and only fails when that line runs.
+/// above its declaration, which is nil there and only fails when that line runs. `collectgarbage` is left out on purpose: see mod/control.lua.
 const LUA_GLOBALS: &[&str] = &[
     "_G",
     "assert",
     "bit32",
-    "collectgarbage",
     "commands",
     "data",
     "debug",

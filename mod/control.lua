@@ -1,16 +1,8 @@
 -- AI Engineer (Nayfall version): a second engineer driven by a model through the helper app. A fork of AI Engineer by Xvv.
 -- The mod's name is `ai-engineer-nayfall`; the settings, locale keys, custom inputs and the `aie` command keep the original's `ai-engineer-*`/`aie`
 -- names: info.json declares `! ai-engineer` (incompatible), so the original can never be loaded beside this mod and nothing clashes.
--- The memory collector in generational mode: the planner's route calls churn a lot of small tables and strings,
--- and the default (incremental) collector turned that into single calls of 3-9 ms (a row of seven machines: 25 of 174,000 calls over 2.5 ms; none, and 10 MB
--- instead of 26, in this mode). Set in the main chunk, so it holds on a new game and on every load alike. Nothing in the simulation reads the collector (no
--- __gc, no collectgarbage("count"), weak tables only for caches looked up by live keys: fluid_line RT, goals OWNERS and GRAPH_CACHE).
-local gc_ok, gc_result = pcall(collectgarbage, "generational")
-
-local util = require("scripts.core.util")
--- (What the call answered, said once in the log and kept for the tests: ok and 0 when this runtime took the mode.)
-util.gc = {ok = gc_ok, result = gc_result}
-log("AI engineer: garbage collector, generational mode: " .. tostring(gc_ok) .. " (" .. tostring(gc_result) .. ")")
+-- Lua's collector stays as the game sets it. In generational mode every tick pays a whole pass over the mod's memory: 0.09 ms with 1,000 small tables,
+-- 20.7 ms with 150,000, against 0.04 in the default mode (measured with --benchmark-verbose, luaGarbageIncremental).
 require("scripts.crew.engineer")
 require("scripts.job.jobs")
 require("scripts.ui.gui")

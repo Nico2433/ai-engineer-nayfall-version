@@ -9,6 +9,7 @@ Date: 19. 12. 2026
     - Blueprints and ghosts: your construction robots (or its own) build what they can reach and have the items for; it builds the rest by hand. ghosts: true leaves everything to them, by_hand: true nothing.
     - It can place a single building as a ghost for robots to build.
     - Vehicles and gear: stopping halts a spidertron, a car you mine isn't rebuilt, grid equipment of mixed quality isn't duplicated, and repair packs are used at their real rate.
+    - Fix: with many mods, the game dropped to about 45 UPS after a while and stayed there.
     - Fights and big bases cost less game time.
     - Finding things (the nearest coal, or an ore that isn't there) no longer makes the game stutter.
     - Planning ore lines, machine columns and belt lines no longer makes the game stutter.
