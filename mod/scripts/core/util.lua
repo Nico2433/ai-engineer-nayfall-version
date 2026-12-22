@@ -74,6 +74,9 @@ M.afford = budget.afford
 M.decision_order = budget.decision_order
 M.decision_turn = budget.decision_turn
 
+-- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): a building, research, a job or goal.
+function M.stir() storage.stir = (storage.stir or 0) + 1 end
+
 M.lab_takes = labs.lab_takes
 M.labs_for = labs.labs_for
 M.makeable_labs = labs.makeable_labs

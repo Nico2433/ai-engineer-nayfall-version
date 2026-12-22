@@ -1,6 +1,7 @@
 //! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass: a goal counts its own
-//! machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests, cancelled goals are pruned.
-//! `ONLY=<name>` runs one (goals, sources, pollution, prune).
+//! machines only, a cached list drops what was destroyed, no pollution watch on a map with no nests, cancelled goals are pruned, an
+//! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
+//! `ONLY=<name>` runs one (goals, sources, pollution, prune, idle, column, replan).
 use super::util::{flat, modl};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -129,5 +130,87 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    // The same reason again waits longer; a change wakes it at once.
+    case(
+        server,
+        "idle",
+        r#"local A, util = mod('autopilot'), mod('util')
+        local st = mod('autopilot_core').state(rec)
+        st.idle = nil
+        local waits = {}
+        for i = 1, 6 do A.back_off(rec, "waiting for " .. i .. " iron-plate") waits[i] = st.idle.wait end
+        assert(table.concat(waits, ",") == "30,60,120,240,300,300", table.concat(waits, ","))
+        A.back_off(rec, "something else") assert(st.idle.wait == 30, "a new reason starts over")
+        A.back_off(rec, "planning the iron-plate belt line") assert(st.idle == nil, "a search never waits")
+        local function woken(what, change)
+          local was = A.idle_stamp(rec) change() assert(A.idle_stamp(rec) ~= was, what .. " doesn't wake it")
+        end
+        woken("a building", function() s.create_entity{name = "wooden-chest", position = {5.5, -8.5}, force = f, raise_built = true} end)
+        woken("research", function() f.technologies["automation"].researched = false f.technologies["automation"].researched = true end)
+        woken("a goal", function() G.touch({id = "g1", surface = s.name, status = "CANCELLED"}, 0) end)
+        storage.keep_busy = {[0] = true} storage.ai_turn = {}
+        st.idle = {kind = "x", wait = 300, till = game.tick + 300, stamp = A.idle_stamp(rec)} st.status, st.pause_until = "sentinel", nil
+        A.tick()
+        assert(st.status == "sentinel", "it decided while waiting")
+        util.stir() A.tick()
+        assert(st.status ~= "sentinel", "a change didn't make it decide")
+        storage.keep_busy = {} st.idle = nil"#,
+    )
+    .await?;
+
+    // In slices the search finds the spot the whole one finds.
+    case(
+        server,
+        "column",
+        r#"local cells = mod('cells')
+        local st, h = mod('autopilot_core').state(rec), mod('autopilot_helpers').H
+        put("small-electric-pole", -20.5, 20.5) put("electric-energy-interface", -22, 20)
+        for x = -20, -12 do for y = 8, 30 do if y ~= 20 then s.create_entity{name = "stone-wall", position = {x + 0.5, y + 0.5}, force = f} end end end
+        local goal = {id = "g50", item = "iron-gear-wheel", site = {x = -16, y = 20}}
+        local function find() return cells.find_column(rec, st, {"iron-gear-wheel"}, "iron-gear-wheel", {"assembling-machine-1"}, h, nil, goal) end
+        local was = cells.COLUMN_WORK
+        cells.COLUMN_WORK = 1e9 local whole = find() assert(whole, "a spot")
+        cells.COLUMN_WORK = 30
+        local part, why, searching, calls = nil, nil, nil, 0
+        repeat part, why, searching = find() calls = calls + 1 until part or not searching or calls > 5000
+        cells.COLUMN_WORK = was
+        assert(part, why) assert(calls > 1, "one call") assert(goal.column_search == nil, "cursor left")
+        assert(part.o.x == whole.o.x and part.o.y == whole.o.y and #part.line == #whole.line, serpent.line({part.o, whole.o}))"#,
+    )
+    .await?;
+
+    // Two engineers with blocked goals after research: one replan a tick, in turn.
+    case(
+        server,
+        "replan",
+        r#"local other = {} for k, v in pairs(rec) do other[k] = v end other.id, other.auto = 7, nil storage.engineers[7] = other
+        local function g(id)
+          return {id = id, kind = "automate", item = "iron-gear-wheel", rate = 1, origin = "PLAYER", status = "BLOCKED", reason = "NO_FUEL: x",
+            surface = s.name, force = f.name, trace = {}, tasks = {}}
+        end
+        storage.goals = {[0] = {next = 9, list = {g("g1"), g("g2")}, replan_at = 0}, [7] = {next = 9, list = {g("g1")}, replan_at = 0}}
+        storage.outpost_turn, storage.tick_budget = nil, nil
+        local n, add = 0, G.add
+        G.add = function(...) n = n + 1 return add(...) end
+        local ok, err = pcall(function()
+          G.replan_tick(rec) G.replan_tick(storage.engineers[7])
+          assert(n == 1, n .. " replans in one tick")
+        end)
+        G.add = add assert(ok, err)
+        storage.test_replans = n"#,
+    )
+    .await?;
+    case(
+        server,
+        "replan",
+        r#"local n, add = 0, G.add
+        G.add = function(...) n = n + 1 return add(...) end
+        storage.tick_budget = nil
+        G.replan_tick(storage.engineers[7])
+        G.add = add
+        assert(n == 1, "the one waiting is served next: " .. n)
+        storage.engineers[7], storage.goals, storage.test_replans = nil, {}, nil"#,
+    )
+    .await?;
     Ok(())
 }

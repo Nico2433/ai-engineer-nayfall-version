@@ -2,6 +2,8 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 
+local util = require("scripts.core.util")
+
 local P = {}
 
 function P.init(M, shared)
@@ -168,7 +170,9 @@ function P.init(M, shared)
   -- plans now keeps its id and goes ACTIVE (`M.on_unblocked`); one still blocked just takes the new reason.
   local REPLAN_TICKS = 5 * 60 * 60
 
-  local REPLAN_PER_CALL = 2
+  -- One blocked goal is planned again a call, and it takes its turn (util.turn) and a share of the tick's planning budget: after research
+  -- every engineer asks at once.
+  M.REPLAN_UNITS = 16
 
   local REPLAN_CODES = {"NO_FUEL", "NO_SOURCE", "NEEDS_IMPORT", "NOT_MADE", "NO_MATERIAL", "NO_INGREDIENT"}
 
@@ -270,16 +274,18 @@ function P.init(M, shared)
       if game.tick < (book.replan_at or REPLAN_TICKS) then return end
       book.replan_cursor = 1
     end
-    local done = 0
-    while book.replan_cursor <= #book.list and done < REPLAN_PER_CALL do
+    while book.replan_cursor <= #book.list do
       local goal = book.list[book.replan_cursor]
-      book.replan_cursor = book.replan_cursor + 1
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == rec.entity.force.name) then
+        if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
+        util.take(M.REPLAN_UNITS)
+        book.replan_cursor = book.replan_cursor + 1
         replan(rec, book, goal)
-        done = done + 1
         -- (The list may have shrunk by one: the new goal added at its end is dropped, the old one kept in place.)
+        break
       end
+      book.replan_cursor = book.replan_cursor + 1
     end
     if book.replan_cursor > #book.list then
       book.replan_cursor = nil

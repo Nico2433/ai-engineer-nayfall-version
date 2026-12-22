@@ -37,6 +37,8 @@ local GUARD_AHEAD = 10
 -- With no nest known: the cloud is kept this many chunks inside the revealed map (polluted chunks checked
 -- at most MAX_EDGE_CHUNKS a reading).
 local EDGE_BUFFER, MAX_EDGE_CHUNKS = 2, 400
+-- ...and at most MAX_WALK chunks of the surface looked at a reading: a bigger map is gone round over several (`p.walk`).
+M.MAX_WALK = 2000
 
 local function chunk_of(p) return math.floor(p.x / CHUNK), math.floor(p.y / CHUNK) end
 local function chunk_center(cx, cy) return {x = cx * CHUNK + CHUNK / 2, y = cy * CHUNK + CHUNK / 2} end
@@ -157,10 +159,15 @@ local function measure(rec, home, last)
   -- EDGE_BUFFER chunks from its edge. Before that (prepare_at chunks), the engineer scouts the edge nearest
   -- the cloud (p.scout), revealing more and looking for nests again.
   if not p.nests then
-    local checked = 0
+    -- (Where the last reading stopped, and what the round going on has found so far; `done`: the last whole round's.)
+    local was = last and last.walk or {at = 0}
+    local walk = {at = was.at, gap = was.gap, scout = was.scout, done = was.done}
+    local checked, i, looked, ended = 0, 0, 0, true
     for chunk in surface.get_chunks() do
-      if checked >= MAX_EDGE_CHUNKS then break end
-      if revealed(chunk.x, chunk.y) and amount(chunk.x, chunk.y) > POLLUTED then
+      i = i + 1
+      if i > was.at and (checked >= MAX_EDGE_CHUNKS or looked >= M.MAX_WALK) then ended = false break end
+      if i > was.at then looked = looked + 1 end
+      if i > was.at and revealed(chunk.x, chunk.y) and amount(chunk.x, chunk.y) > POLLUTED then
         checked = checked + 1
         for d = 0, p.prepare_at do
           local found
@@ -171,12 +178,18 @@ local function measure(rec, home, last)
             end
           end
           if found then
-            if not p.edge_gap or d < p.edge_gap then p.edge_gap, p.scout = d, chunk_center(found[1], found[2]) end
+            if not walk.gap or d < walk.gap then walk.gap, walk.scout = d, chunk_center(found[1], found[2]) end
             break
           end
         end
       end
     end
+    if ended then walk.done, walk.at, walk.gap, walk.scout = {gap = walk.gap, scout = walk.scout}, 0, nil, nil
+    else walk.at = i - 1 end
+    p.walk = walk
+    -- (The nearer of the last round's and this one's.)
+    p.edge_gap, p.scout = walk.done and walk.done.gap, walk.done and walk.done.scout
+    if walk.gap and (not p.edge_gap or walk.gap < p.edge_gap) then p.edge_gap, p.scout = walk.gap, walk.scout end
     if p.edge_gap then p.edge_level = p.edge_gap <= EDGE_BUFFER and "reduce" or "scout" end
   end
   -- Closing in: a chunk nearer than last time counts one chunk nearer still (the cloud spreads fast here).

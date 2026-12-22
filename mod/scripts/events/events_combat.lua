@@ -20,6 +20,7 @@ died_filters[#died_filters + 1] = {filter = "type", type = "logistic-container"}
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
+  if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir() end
   if defense.real_attack(entity, event) then autopilot.attacked(entity); defense.note_attack(entity) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.

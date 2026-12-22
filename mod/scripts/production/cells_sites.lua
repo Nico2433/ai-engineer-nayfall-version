@@ -18,6 +18,7 @@ function P.init(M, shared)
   local clear = shared.clear
   local column = shared.column
   local network_poles = shared.network_poles
+  local pole_before = shared.pole_before
   local off = shared.off
   local overlaps = shared.overlaps
   local settle = shared.settle
@@ -181,12 +182,12 @@ function P.init(M, shared)
         local dup = false
         for _, b in ipairs(N.best) do if b.un == un then dup = true end end
         if d <= 200 and not dup then
-          local at = #N.best + 1
+          local at, mine = #N.best + 1, {d = d, x = p.x, y = p.y, un = un}
           for i, b in ipairs(N.best) do
-            if d < b.d or (d == b.d and (p.x < b.x or (p.x == b.x and (p.y < b.y or (p.y == b.y and un < b.un))))) then at = i; break end
+            if pole_before(mine, b) then at = i; break end
           end
           if at <= keep then
-            table.insert(N.best, at, {d = d, x = p.x, y = p.y, un = un})
+            table.insert(N.best, at, mine)
             if #N.best > keep then table.remove(N.best) end
           end
         end

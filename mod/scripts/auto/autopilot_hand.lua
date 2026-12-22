@@ -122,11 +122,24 @@ function P.reclaimable(rec, item)
   return best, most
 end
 
+-- The entity types whose prototypes burn fuel (not the character's): from the prototypes alone.
+local burner_types
+local function fuel_types()
+  if not burner_types then
+    local seen = {}
+    for _, p in pairs(prototypes.entity) do
+      if p.burner_prototype and p.type ~= "character" then seen[p.type] = true end
+    end
+    burner_types = sorted.keys(seen)
+  end
+  return burner_types
+end
+
 -- Where `item` sits in fuel slots of the force's machines that aren't the engineer's own (a player's, left alone): " (it sits in ...)" or "".
 function P.fuel_sitting(rec, item)
   local e, out = rec.entity, {}
-  for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force}) do
-    local fi = entity.type ~= "character" and entity.get_fuel_inventory()
+  for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force, type = fuel_types()}) do
+    local fi = entity.get_fuel_inventory()
     if fi and fi.get_item_count(item) > 0 and (rec.built or {})[entity.unit_number] ~= entity then
       out[#out + 1] = fi.get_item_count(item) .. " in the " .. entity.name .. " at " .. math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)
     end

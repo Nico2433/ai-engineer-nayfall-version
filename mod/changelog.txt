@@ -57,6 +57,7 @@ Date: 19. 12. 2026
     - Fixed: the app tells you once if the mod isn't loaded, whatever language Factorio uses.
     - Goals: a second goal for the same thing builds its own machines instead of counting the first one's.
     - No more holding back for pollution on maps with enemy bases off.
+    - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

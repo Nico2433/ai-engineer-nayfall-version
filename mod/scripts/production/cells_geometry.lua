@@ -53,6 +53,16 @@ function P.init(M, shared)
 
   local overlaps = geometry.overlaps
 
+  -- The order poles are tried in: nearest first, ties by x, y, unit number. a, b: {d, x, y, un}. One rule for network_poles and its
+  -- sliced form (anchors_step).
+  local function pole_before(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    if a.x ~= b.x then return a.x < b.x end
+    if a.y ~= b.y then return a.y < b.y end
+    return a.un < b.un
+  end
+  shared.pole_before = pole_before
+
   -- Poles on a network that has a power source, near `near`.
   local function network_poles(e, near)
     local nets = {}
@@ -60,17 +70,17 @@ function P.init(M, shared)
       local id = source.electric_network_id
       if id then nets[id] = true end
     end
-    local out = {}
+    local found = {}
     for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = near, radius = 200}) do
-      if pole.electric_network_id and nets[pole.electric_network_id] then out[#out + 1] = pole end
+      local id = pole.electric_network_id
+      if id and nets[id] then
+        local p = pole.position
+        found[#found + 1] = {pole = pole, d = util.distance(p, near), x = p.x, y = p.y, un = pole.unit_number or 0}
+      end
     end
-    table.sort(out, function(a, b)
-      local da, db = util.distance(a.position, near), util.distance(b.position, near)
-      if da ~= db then return da < db end
-      if a.position.x ~= b.position.x then return a.position.x < b.position.x end
-      if a.position.y ~= b.position.y then return a.position.y < b.position.y end
-      return (a.unit_number or 0) < (b.unit_number or 0)
-    end)
+    table.sort(found, pole_before)
+    local out = {}
+    for i, f in ipairs(found) do out[i] = f.pole end
     return out
   end
 

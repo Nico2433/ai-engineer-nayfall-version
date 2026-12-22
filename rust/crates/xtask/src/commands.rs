@@ -34,7 +34,7 @@ pub const SUITES: &[Suite] = &[
     s("grow", ""),
     s("route", ""),
     s("stash", ""),
-    s("audit", "ONLY=goals,sources,pollution,prune"),
+    s("audit", "ONLY=goals,sources,pollution,prune,idle,column,replan"),
     s("memory", ""),
     s("order", ""),
     s(

@@ -79,12 +79,23 @@ function P.init(M, shared)
 
   M.cells_of = cells_of
 
+  -- What the force's drills on a surface mine now: one scan of the surface for all who ask, kept MINED_TTL ticks in storage (every
+  -- SUPPLY task asks; it only informs).
+  local MINED_TTL = 600
+
   local function drills_on(surface, force, resource)
-    for _, d in ipairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
-      local t = d.mining_target
-      if t and t.valid and t.name == resource then return true end
+    storage.mined = storage.mined or {}
+    local key = force.index .. ":" .. surface.index
+    local c = storage.mined[key]
+    if not c or game.tick - c.tick >= MINED_TTL then
+      c = {tick = game.tick, names = {}}
+      for _, d in ipairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
+        local t = d.mining_target
+        if t and t.valid then c.names[t.name] = true end
+      end
+      storage.mined[key] = c
     end
-    return false
+    return c.names[resource] == true
   end
 
   -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
