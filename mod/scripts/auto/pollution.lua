@@ -10,7 +10,8 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
-local jobs = require("scripts.job.jobs")
+local by_type = require("scripts.core.built")
+local ore_under = require("scripts.auto.autopilot_survey").ore_under
 local M = {}
 
 local CHUNK = 32
@@ -260,9 +261,9 @@ end
 -- and copper nearest the nest, keeping KEEP of each running.
 local function candidates(rec, toward)
   local running, list = {}, {}
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "mining-drill" and not entity.disabled_by_script then
-      local ore = next(jobs.drill_resources(entity.surface, entity.prototype, entity.position))
+  for _, entity in pairs(by_type.of(rec, "mining-drill")) do
+    if entity.valid and not entity.disabled_by_script then
+      local ore = ore_under(entity)
       local rank
       if ore == "stone" then rank = 0
       elseif ore == "iron-ore" or ore == "copper-ore" then rank = 2

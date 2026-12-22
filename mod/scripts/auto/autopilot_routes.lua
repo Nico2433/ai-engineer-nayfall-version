@@ -9,6 +9,7 @@ local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_decide = require("scripts.auto.autopilot_decide")
+local by_type = require("scripts.core.built")
 local state = ap_core.state
 local tell = ap_core.tell
 local H = ap_helpers.H
@@ -218,8 +219,10 @@ end
 -- Whether a machine of the engineer's is at work (a hand furnace smelting what's waited for, a drill, a lab).
 P.WORKING_TYPES = {furnace = true, ["assembling-machine"] = true, lab = true, ["mining-drill"] = true}
 function P.machines_working(rec)
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and M.WORKING_TYPES[entity.type] and entity.status == defines.entity_status.working then return true end
+  for t in pairs(M.WORKING_TYPES) do
+    for _, entity in pairs(by_type.of(rec, t)) do
+      if entity.valid and entity.status == defines.entity_status.working then return true end
+    end
   end
   return false
 end
@@ -227,8 +230,8 @@ end
 -- How many of `item` the engineer has where it can take them: its inventory and its own chests.
 function P.held(rec, item)
   local n = rec.entity.get_item_count(item)
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface then n = n + entity.get_item_count(item) end
+  for _, entity in pairs(by_type.of(rec, "container")) do
+    if entity.valid and entity.surface == rec.entity.surface then n = n + entity.get_item_count(item) end
   end
   return n
 end

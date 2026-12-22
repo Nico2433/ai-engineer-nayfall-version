@@ -6,6 +6,7 @@ local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
 local crafts_queue = require("scripts.job.crafts")
 local bus = require("scripts.production.bus")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -311,8 +312,8 @@ function P.init(M, shared)
   -- The engineer's chests holding `item` (science packs collect in goals' chests).
   function M.holding(rec, item)
     local out = {}
-    for _, entity in pairs(rec.built or {}) do
-      if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
+    for _, entity in pairs(by_type.of(rec, "container")) do
+      if entity.valid and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
     end
     table.sort(out, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end) -- not pairs order: it decides what is fed first
     return out

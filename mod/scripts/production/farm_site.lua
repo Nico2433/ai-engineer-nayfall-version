@@ -61,17 +61,29 @@ function P.init(M, shared)
         for _, r in ipairs({32, 64, 128, TILE_SEARCH}) do
           local found = surface.find_tiles_filtered{name = tiles, position = home, radius = r}
           if #found > 0 then
-            local list = {}
-            for _, t in ipairs(found) do list[#list + 1] = t.position end
+            -- (Each grid cell ranked by its nearest tile: one pass over the tiles, a sort of the cells only.)
+            local nearest, list = {}, {}
+            for _, t in ipairs(found) do
+              local p = t.position
+              local x, y = p.x, p.y
+              local d, cx, cy = (x - home.x) ^ 2 + (y - home.y) ^ 2, math.floor(x / g), math.floor(y / g)
+              local k = cx * 1000000 + cy
+              local n = nearest[k]
+              if not n then
+                n = {d = d, x = x, y = y, cx = cx, cy = cy}
+                nearest[k], list[#list + 1] = n, n
+              elseif d < n.d or (d == n.d and (x < n.x or (x == n.x and y < n.y))) then
+                n.d, n.x, n.y = d, x, y
+              end
+            end
             table.sort(list, function(a, b)
-              local da, db = util.distance(a, home), util.distance(b, home)
-              if da ~= db then return da < db end
+              if a.d ~= b.d then return a.d < b.d end
               if a.x ~= b.x then return a.x < b.x end
               return a.y < b.y
             end)
             cands, seen = {}, {}
-            for _, t in ipairs(list) do
-              add(math.floor(t.x / g) * g + g / 2, math.floor(t.y / g) * g + g / 2)
+            for _, c in ipairs(list) do
+              add(c.cx * g + g / 2, c.cy * g + g / 2)
               if #cands >= MAX_CANDIDATES then break end
             end
             if #cands >= MAX_SITES then break end

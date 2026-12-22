@@ -11,6 +11,7 @@ local short_note = jobs_policy.short_note
 local jobs_machines = require("scripts.job.jobs_machines")
 local WAIT_TICKS, fed_by_drill, keep_waiting, making, take_out, takeable = jobs_machines.WAIT_TICKS, jobs_machines.fed_by_drill, jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.take_out, jobs_machines.takeable
 local jobs_supply = require("scripts.job.jobs_supply")
+local by_type = require("scripts.core.built")
 local SUPPLY_RADIUS, SUPPLY_SCAN_TICKS, owned, siblings, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.SUPPLY_SCAN_TICKS, jobs_supply.owned, jobs_supply.siblings, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
@@ -57,7 +58,11 @@ local function own_sources(rec)
     if not built[unit] then info[unit] = nil end
   end
   local r2 = SUPPLY_RADIUS * SUPPLY_RADIUS
-  for unit, m in pairs(built) do
+  local sources = {}
+  for t in pairs(OWN_TYPES) do
+    for unit, m in pairs(by_type.of(rec, t)) do sources[unit] = m end
+  end
+  for unit, m in pairs(sources) do -- (the list is sorted below)
     local i = info[unit]
     if not i and m.valid then
       local p = m.position

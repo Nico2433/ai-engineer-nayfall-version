@@ -10,6 +10,7 @@ local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
+local by_type = require("scripts.core.built")
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
@@ -119,7 +120,7 @@ end
 -- list both waiting for an outlet and collecting from it read.
 function P.outlets(rec, ore)
   local out, built, surface = {}, rec.built or {}, rec.entity.surface
-  for _, entity in pairs(built) do
+  for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     if entity.valid and entity.type == "mining-drill" and entity.surface == surface then
       local target = util.drill_target(entity)
       if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target

@@ -18,6 +18,44 @@ pub(crate) use keepbusy::*;
 pub(crate) use lava::*;
 pub(crate) use science::*;
 pub(crate) use tower::*;
+// A wait in game time at a raised speed: a loaded PC doesn't reach the speed asked, so the wall clock only guards against a hung game.
+struct GameWait {
+    from: u64,
+    ticks: u64,
+    started: Instant,
+}
+
+impl GameWait {
+    async fn tick(w: &World<'_>) -> R<u64> {
+        Ok(number(&w.lua("rcon.print(game.tick)").await?) as u64)
+    }
+
+    async fn start(w: &World<'_>, minutes: u64) -> R<Self> {
+        Ok(Self {
+            from: Self::tick(w).await?,
+            ticks: minutes * 60 * 60,
+            started: Instant::now(),
+        })
+    }
+
+    async fn left(&self, w: &World<'_>) -> R<bool> {
+        Ok(
+            Self::tick(w).await? < self.from + self.ticks
+                && self.started.elapsed().as_secs() < 1800,
+        )
+    }
+
+    // The game minutes it took, said (so a budget can be set from what a passing run takes).
+    async fn done(&self, w: &World<'_>, case: &str) -> R<f64> {
+        let took = (Self::tick(w).await? - self.from) as f64 / 3600.0;
+        println!(
+            "  {case}: waited {took:.1} of {} game min",
+            self.ticks / 3600
+        );
+        Ok(took)
+    }
+}
+
 fn q(s: &str) -> String {
     json!(s).to_string()
 }

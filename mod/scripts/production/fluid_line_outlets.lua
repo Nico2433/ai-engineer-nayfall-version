@@ -250,6 +250,11 @@ function P.init(M, shared)
   -- Work units a call may spend of the tick's shared budget (util.take): a part looked at, the verdict's live checks.
   M.PART_COST, M.VERDICT_COST = 0.5, 6
 
+  -- A sweep, or a fresh answer asked for, that nobody has asked about this long is abandoned (the missing part was put back by
+  -- hand, say): read by sweeping and diagnose alike.
+  local ABANDONED = 3600
+  local function abandoned(asked) return not asked or game.tick - asked >= ABANDONED end
+
   -- Every call draws on the tick's shared budget (util.take / afford): a slice of parts, then, once the sweep has looked at all
   -- of them, the verdict. `mode` nil: the last verdict is returned while a sweep goes on (before the first one, pending); "fresh":
   -- a sweep of its own, begun at the first call and carried on by the following ones (`F.fresh`), pending until it is done: what
@@ -266,7 +271,11 @@ function P.init(M, shared)
     local unbudgeted = mode == true
     -- A fresh request (`F.fresh_at`, the tick it was made) throws away a sweep begun before it, and is answered by any verdict completed since,
     -- by this call or an ordinary one's: the two share one sweep, and neither may keep restarting the other's.
+    F.swept = game.tick
     if mode == "fresh" then
+      -- (An old request nobody followed up: its verdict is no answer to this one.)
+      if F.fresh_at and abandoned(F.fresh_asked) then F.fresh_at = nil end
+      F.fresh_asked = game.tick
       local v = F.verdict
       if F.fresh_at and v and (v.tick or 0) >= F.fresh_at then
         F.fresh_at = nil
@@ -400,9 +409,9 @@ function P.init(M, shared)
   -- decisions meanwhile, or a long line's fresh answers expire before the round is done.
   function M.sweeping(b)
     if not (b and b.fluid) then return false end
-    if b.row_fresh then return true end
+    if b.row_fresh and not abandoned(b.row_fresh_at) then return true end
     for _, F in ipairs(M.fluids(b)) do
-      if F.sweep or F.fresh_at then return true end
+      if (F.sweep and not abandoned(F.swept)) or (F.fresh_at and not abandoned(F.fresh_asked)) then return true end
     end
     return false
   end
