@@ -2,13 +2,12 @@
 Version: 0.2.80
 Date: 19. 12. 2026
   Changes:
-    - The mall no longer stalls or gets blocked when an inserter takes an item before the engineer arrives; it crafts the few parts a starved mall machine needs from what it carries.
-    - The engineer no longer stands still for minutes while making something from plates or ore: the route it asked for is no longer lost.
-    - Goals no longer count on iron or copper plates nobody makes: short of them, the engineer first builds drills and furnaces for them (a goal of its own, said in chat) instead of smelting by hand.
-    - Coal for the burners of those lines comes from a ring of four coal drills that keeps itself going, not from mining by hand, and refuelling no longer takes all its time: after a trip the goals get as long as it took.
-    - Blueprints: with construction robots covering the spot (or its personal roboport, once charged), it leaves the ghosts for them instead of walking, and hands the rest of a hand job over when they can take it. ghosts: true does that always.
+    - Its little factory for belts, inserters and the like no longer stalls when it runs short of a few parts.
+    - It no longer stands still for minutes while making something from plates or ore.
+    - Goals: short of iron or copper plates, it first builds drills and furnaces for them (it says so in chat) instead of smelting by hand.
+    - Coal for those furnaces comes from a ring of four drills that keeps itself going, so refueling no longer takes all its time.
+    - Blueprints and ghosts: your construction robots (or its own) build what they can reach and have the items for; it builds the rest by hand. ghosts: true leaves everything to them, by_hand: true nothing.
     - It can place a single building as a ghost for robots to build.
-    - It leaves ghosts to construction robots only when they also have the items, and builds the rest itself.
     - Vehicles and gear: stopping halts a spidertron, a car you mine isn't rebuilt, grid equipment of mixed quality isn't duplicated, and repair packs are used at their real rate.
     - Fights and big bases cost less game time.
     - Finding things (the nearest coal, or an ore that isn't there) no longer makes the game stutter.
@@ -17,7 +16,6 @@ Date: 19. 12. 2026
     - The first keep-busy choice after loading a save no longer freezes the game; loading takes about a second longer with many mods instead.
     - Fix: stop now also works while the engineer waits to respawn, so it does not carry on with that work afterwards.
     - Fix: a long stutter while artillery picked and fired at targets.
-    - build_ghosts leaves ghosts to free construction robots when they cover them (by_hand: true to build them itself), and counts what robots built meanwhile instead of "nothing built".
     - Travel: the engineer rides a rocket up and lands by pod. Only worn armor and unloaded guns go with it.
     - Its personal construction robots: before a long walk, a ride or a rocket trip it waits (up to 15 seconds) for them to come back, instead of leaving them behind.
     - It can send its own ship to another planet and put the schedule back.
