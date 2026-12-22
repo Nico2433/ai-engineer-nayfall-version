@@ -159,7 +159,9 @@ end
 
 tools.insert = function(rec, args)
   loop_part_refusal(rec, args, false)
-  local result = jobs.start(rec, "insert", args)
+  local copy = copies.shallow(args)
+  copy.external, copy.hold = true, jobs.named_hold(rec, args)
+  local result = jobs.start(rec, "insert", copy)
   local advisory = lab_advisory(rec, args)
   if advisory and type(result) == "table" then result.advisory = advisory end
   return result
@@ -192,7 +194,9 @@ tools.take = function(rec, args)
   if args.all and d and d.arm_done and game.tick - d.arm_done < 5 * 3600 then
     util.fail("defense arm just took what the plan uses; take with all=true would empty the chest of gear you don't need. Name the items with item and count, or ask your owner if they want everything.")
   end
-  return jobs.start(rec, "take", external_take(args))
+  local copy = external_take(args)
+  copy.hold = jobs.named_hold(rec, args)
+  return jobs.start(rec, "take", copy)
 end
 
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
@@ -255,8 +259,10 @@ tools.steps = function(rec, args)
     if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
     if step.action == "take" then loop_part_refusal(rec, step, true) end
-    if step.action == "pick_up" then step = copies.shallow(step); step.external = true end
-    checked[i] = step.action == "take" and external_take(step, "Step " .. i .. ": ") or step
+    if step.action == "pick_up" or step.action == "insert" then step = copies.shallow(step); step.external = true end
+    if step.action == "take" then step = external_take(step, "Step " .. i .. ": ") end
+    if step.action == "take" or step.action == "insert" then step.hold = jobs.named_hold(rec, step) end
+    checked[i] = step
   end
   return jobs.start(rec, "steps", {steps = checked})
 end

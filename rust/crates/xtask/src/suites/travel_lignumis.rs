@@ -138,7 +138,7 @@ async fn case(server: &Server) -> R<String> {
     lua(server, r##"local E = mod("engineer") local rec = E.create(88, s, f, {x = 0, y = 8}, {1, 1, 1}, "Second", 880) rec.kit_given = true local third = E.create(89, s, f, {x = 0, y = 12}, {1, 1, 1}, "Third", 881) third.kit_given = true rcon.print("{}")"##).await?;
     // 40 stacks of wood and one of plates: one stack more than the hold takes.
     lua(server, r##"for _, rec in ipairs({a, b}) do local e = rec.entity e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{name = "heavy-armor"} e.get_inventory(defines.inventory.character_guns).insert{name = "pistol"} e.get_inventory(defines.inventory.character_ammo).insert{name = "firearm-magazine", count = 10} end
-a.entity.insert{name = "iron-plate", count = 100} a.entity.insert{name = "wood", count = 4000} b.entity.insert{name = "copper-plate", count = 30}
+a.entity.insert{name = "coal", count = 2000} a.entity.insert{name = "gun-turret", count = 5} a.entity.insert{name = "wood-darts-magazine", count = 100} a.entity.insert{name = "iron-plate", count = 100} b.entity.insert{name = "copper-plate", count = 30} b.entity.insert{name = "gun-turret", count = 5}
 local ar = b.entity.get_inventory(defines.inventory.character_armor) ar.clear() ar.insert{name = "power-armor"} ar[1].grid.put{name = "solar-panel-equipment"} b.entity.insert{name = "stone", count = 1950}
 rcon.print("{}")"##).await?;
 
@@ -150,6 +150,22 @@ rcon.print("{}")"##).await?;
         .lua("__lignumis__ storage.nauvis_visited = true rcon.print(1)")
         .await?;
     refusal(server, "no rocket of yours here is ready").await?;
+    // A silo with no hold is no chest: what it won't take isn't for want of slots.
+    lua(server, r#"storage.events = {} rcon.print("{}")"#).await?;
+    let r = server
+        .game("travel")
+        .tool(
+            "insert",
+            json!({"item": "iron-plate", "count": 5, "x": 20, "y": 0}),
+        )
+        .await?;
+    check!(T, r.ok, "insert at an unready silo starts: {}", r.error);
+    let said = arrives(server, "a").await?;
+    check!(
+        T,
+        said.contains("won't accept iron-plate") && !said.contains("slots used"),
+        "the silo's refusal: {said}"
+    );
     ready_silo(server, 20).await?;
     ready_silo(server, 36).await?;
     ready_silo(server, 52).await?;
@@ -201,7 +217,14 @@ return out .. holds()[1].get_item_count("coal") end)()"#).await?;
         "5",
         "neither is marked, and the hold keeps what was in it"
     );
-    refusal(server, "somebody else put in").await?;
+    let asked = say(server, r#"go(a, {to = "nauvis"})"#).await?;
+    check!(
+        T,
+        asked.contains("is loaded")
+            && asked.contains("5 coal (1 of")
+            && asked.contains("force true"),
+        "loaded holds are asked about: {asked}"
+    );
     lua(server, r#"for _, h in ipairs(holds()) do h.get_inventory(defines.inventory.chest).clear() end rcon.print("{}")"#).await?;
     let free = say(server, r#"(function() local c = s.create_entity{name = "aie-test-output-chest", position = {-4.5, -6.5}, force = f} c.insert{name = "coal", count = 3}
 local had = count(a.entity, "coal") local ok, err = pcall(mod("jobs").start, a, "take", {x = c.position.x, y = c.position.y, item = "coal", count = 3}) storage.t_had = had
@@ -222,12 +245,72 @@ return tostring(mod("containers").hands_off(c)) .. " " .. tostring(ok) end)()"#)
         .await?;
     lua(
         server,
-        r#"a.entity.remove_item{name = "coal", count = 100} rcon.print("{}")"#,
+        r#"a.entity.remove_item{name = "coal", count = 3} rcon.print("{}")"#,
     )
     .await?;
 
+    // The hold of a rocket the request names is loaded and emptied; nobody named: refused, and told to ask.
+    let load = json!({"item": "iron-plate", "count": 5, "x": 20, "y": 0});
+    let r = server.game("travel").tool("insert", load.clone()).await?;
+    check!(
+        T,
+        !r.ok && r.error.contains("Ask them"),
+        "an unnamed hold is left alone: {} {}",
+        r.ok,
+        r.error
+    );
+    lua(server, r#"storage.events = {} mod("marks").annotate(a.id, a.owner, "that rocket (20.5,-1.0)") rcon.print("{}")"#).await?;
+    for (tool, held) in [("insert", "5 0"), ("take", "0 0")] {
+        lua(server, r#"storage.events = {} rcon.print("{}")"#).await?;
+        let r = server.game("travel").tool(tool, load.clone()).await?;
+        check!(T, r.ok, "{tool} at the named hold: {}", r.error);
+        let said = arrives(server, "a").await?;
+        check!(T, said.contains("job_done"), "{tool} ends: {said}");
+        let got = say(server, r#"(function() local n = 0 local silo = s.find_entities_filtered{name = "provisional-rocket-silo", position = {20, 0}, radius = 1}[1] for i = 1, silo.get_max_inventory_index() do local inv = silo.get_inventory(i) if inv then n = n + inv.get_item_count("iron-plate") end end
+return s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {20, 0}, radius = 1}[1].get_item_count("iron-plate") .. " " .. n end)()"#).await?;
+        check_eq!(
+            T,
+            got.as_str(),
+            held,
+            "{tool}: the hold, never the silo under it"
+        );
+    }
+    // Named when the call came in: a later message without points leaves the rest of its steps to go on.
+    lua(server, r#"storage.events = {} mod("marks").annotate(a.id, a.owner, "that rocket (20.5,-1.0)") rcon.print("{}")"#).await?;
+    let insert = json!({"action": "insert", "item": "iron-plate", "count": 2, "x": 20, "y": 0});
+    let r = server.game("travel").tool("steps", json!({"steps": [insert.clone(), {"action": "walk_to", "x": 0, "y": 30}, insert.clone(), insert]})).await?;
+    check!(T, r.ok, "steps into the named hold: {}", r.error);
+    let held = r#"s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {20, 0}, radius = 1}[1].get_item_count("iron-plate")"#;
+    server
+        .until("the first insert", 60.0, async || {
+            Ok((say(server, held).await? != "0").then_some(()))
+        })
+        .await?;
+    lua(
+        server,
+        r#"mod("marks").annotate(a.id, a.owner, "hurry") rcon.print("{}")"#,
+    )
+    .await?;
+    check_eq!(
+        T,
+        say(server, held).await?.as_str(),
+        "2",
+        "only the first is in when the next message comes"
+    );
+    let said = arrives(server, "a").await?;
+    check!(T, said.contains("job_done"), "the rest still go in: {said}");
+    check_eq!(
+        T,
+        say(server, held).await?.as_str(),
+        "6",
+        "all three inserts"
+    );
+    let r = server.game("travel").tool("insert", load.clone()).await?;
+    check!(T, !r.ok, "a new call after that message is not named");
+    lua(server, r#"s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {20, 0}, radius = 1}[1].clear_items_inside() a.entity.insert{name = "iron-plate", count = 6} rcon.print("{}")"#).await?;
+
     refusal(server, "nowhere to leave the rest").await?;
-    lua(server, r##"local c = s.create_entity{name = "steel-chest", position = {-8.5, 0.5}, force = f} mod("memory").designate(a, c, "storage") rcon.print("{}")"##).await?;
+    lua(server, r##"local c = s.create_entity{name = "steel-chest", position = {-8.5, 0.5}, force = f} mod("memory").designate(a, c, "storage") local c2 = s.create_entity{name = "steel-chest", position = {-8.5, 2.5}, force = f} mod("memory").designate(b, c2, "storage") rcon.print("{}")"##).await?;
 
     // The trips, all three at once. (At the game's own speed: the flight is read while it lasts.)
     let started = game_tick(server).await?;
@@ -236,8 +319,22 @@ return tostring(mod("containers").hands_off(c)) .. " " .. tostring(ok) end)()"#)
         r#"game.speed = 1 storage.events = {} storage.t_start = game.tick rcon.print("{}")"#,
     )
     .await?;
-    let why = say(server, r#"go(a, {to = "nauvis"}) .. go(b, {to = "nauvis"}) .. go(storage.engineers[881], {to = "nauvis"})"#).await?;
+    // (`b` is sent to the rocket at 52, which its owner loaded: 30 of 40 slots, so only its turrets and plates fit beside them.)
+    lua(server, r#"s.find_entities_filtered{name = "provisional-rocket-silo-ready", position = {52, 0}, radius = 1}[1].insert{name = "iron-gear-wheel", count = 3000} mod("marks").annotate(b.id, b.owner, "ride it (52.0,-0.5)") rcon.print("{}")"#).await?;
+    let why = say(server, r#"go(b, {to = "nauvis"}) .. go(a, {to = "nauvis"}) .. go(storage.engineers[881], {to = "nauvis"})"#).await?;
     check_eq!(T, why.as_str(), "", "the trips start");
+    let told = say(
+        server,
+        r#"table.concat(a.job.warnings, "; ") .. " | " .. table.concat(b.job.warnings, "; ")"#,
+    )
+    .await?;
+    check!(
+        T,
+        told.contains("2000 coal")
+            && told.contains("1950 stone")
+            && told.contains("3000 iron-gear-wheel"),
+        "what stays and what comes is said first: {told}"
+    );
     server
         .until("all three launched", 120.0, async || {
             Ok((say(server, r#"tostring(a.ride ~= nil and b.ride ~= nil and storage.engineers[881].ride ~= nil)"#).await? == "true").then_some(()))
@@ -266,8 +363,19 @@ return tostring(mod("containers").hands_off(c)) .. " " .. tostring(ok) end)()"#)
     let before = say(server, r#"pack(a) .. " | " .. pack(b)"#).await?;
     check!(
         T,
-        before.contains("stone=1950") && before.contains("grid:solar-panel-equipment"),
-        "a full load and a grid in the pod: {before}"
+        before.contains("iron-gear-wheel=3000")
+            && !before.contains("stone=")
+            && !before.contains("coal=")
+            && before.contains("grid:solar-panel-equipment"),
+        "cargo, pack and grid in the pod: {before}"
+    );
+    let counts = say(server, r#"(function() local coal, stone = 0, 0 for _, c in ipairs(s.find_entities_filtered{name = "steel-chest"}) do coal, stone = coal + c.get_item_count("coal"), stone + c.get_item_count("stone") end
+return table.concat({coal, stone, count(a.entity, "gun-turret"), count(a.entity, "wood-darts-magazine"), count(a.entity, "iron-plate") + 4 * (count(a.entity, "firearm-magazine") - 10), count(b.entity, "gun-turret"), count(b.entity, "copper-plate"), count(b.entity, "iron-gear-wheel")}, " ") end)()"#).await?;
+    check_eq!(
+        T,
+        counts.as_str(),
+        "2000 1950 5 100 100 5 30 3000",
+        "turrets, ammo and made things fly, coal and stone stay in the chests, the cargo whole"
     );
     let early = say(server, "flight()").await?;
     println!("  in flight: {early}");

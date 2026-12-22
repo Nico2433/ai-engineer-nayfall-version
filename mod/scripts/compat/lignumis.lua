@@ -62,10 +62,21 @@ local ride = {
     return copy
   end,
   is_ready = function(copy) return copy.rocket_silo_status == defines.rocket_silo_status.rocket_ready end,
-  -- The launch, `passenger` aboard; then the real rocket goes. False: nothing changed. The destination is only for a pod nobody
+  -- The launch, `passenger` aboard, the hold's cargo then in its pack (same tick: never in two places); then the real rocket goes. False:
+  -- nothing changed. The destination is only for a pod nobody
   -- takes the passenger out of in time (the arrival does, as Lignumis does).
   launch = function(copy, rocket, passenger, destination)
     if not copy.launch_rocket(destination, passenger) then return false end
+    local main, hold = passenger.get_main_inventory(), rocket.hold.get_inventory(defines.inventory.chest)
+    for i = 1, #hold do
+      local stack = hold[i]
+      if stack.valid_for_read then
+        local free = main.find_empty_stack(stack.name)
+        -- (The room was counted before the launch: what still finds none lies by the silo rather than being lost.)
+        if free then free.swap_stack(stack)
+        else copy.surface.spill_item_stack{position = copy.position, stack = stack, allow_belts = false} stack.clear() end
+      end
+    end
     rocket.hold.destroy()
     rocket.silo.destroy()
     for _, c in ipairs(copies()) do
