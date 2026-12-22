@@ -127,13 +127,27 @@ local build = staged.new({
       end
     end},
 }, function() return {made_by = {}, used_in = {}} end)
-local index
--- The index a slice at a time (core/staged.lua): whether it is complete.
+local build_unlocks = staged.new({
+  {list = function() return sorted.keys(prototypes.technology) end,
+    each = function(out, name)
+      for _, effect in ipairs(prototypes.technology[name].effects or {}) do
+        if effect.type == "unlock-recipe" then push(out, effect.recipe, name) end
+      end
+    end},
+}, function() return {} end)
+local index, unlocks
+-- The indexes a slice at a time (core/staged.lua): whether they are complete.
 function M.warm(budget)
   index = index or build(budget)
-  return index ~= nil
+  unlocks = unlocks or index and build_unlocks(budget)
+  return unlocks ~= nil
 end
 local NONE = {}
+-- The technologies that unlock recipe `name`, sorted.
+function M.unlocking(name)
+  if not unlocks then M.warm() end
+  return unlocks[name] or NONE
+end
 function M.recipes_making(item)
   if not index then M.warm() end
   return index.made_by[item] or NONE

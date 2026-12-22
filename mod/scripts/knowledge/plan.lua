@@ -408,13 +408,21 @@ local function recipe_machine(ctx, recipe)
   return first, first_category or list[1]
 end
 
+-- The drills of each resource category, in the order prototypes.entity gives them (pick's ties follow it): one pass for the load.
+local drills_of
 local function miner_for(ctx, category)
-  local list = {}
-  for _, p in pairs(prototypes.entity) do
-    if p.type == "mining-drill" and p.resource_categories and p.resource_categories[category] and not p.hidden then
-      list[#list + 1] = p
+  if not drills_of then
+    drills_of = {}
+    for _, p in pairs(prototypes.entity) do
+      if p.type == "mining-drill" and not p.hidden then
+        for c in pairs(p.resource_categories or {}) do
+          drills_of[c] = drills_of[c] or {}
+          table.insert(drills_of[c], p)
+        end
+      end
     end
   end
+  local list = drills_of[category] or {}
   local miner, built = pick(ctx, list, function(p) return p.mining_speed or 0 end)
   return miner, built
 end

@@ -355,6 +355,10 @@ end
 
 makeable = function(ctx, item, depth) return ask(ctx, item, item, depth, answer_item) end
 
+-- (A question cut short by sources' YIELD leaves it "open", which a context that lives on would read as a cycle. No question asks another
+-- through these entries, so each begins with none open.)
+local function fresh(ctx) if next(ctx.open) then ctx.open = {} end end
+
 -- The tile/pump branch shared by fluid_makeable and goals (M.pumps_for): whether a tile giving `fluid` is
 -- within REACH of home, the offshore pumps ({item, entity, fluid}, by item name) whose filter allows it and
 -- that work here, and the pump items filtered to another fluid.
@@ -399,7 +403,7 @@ end
 
 fluid_makeable = function(ctx, fluid, depth) return ask(ctx, "fluid:" .. fluid, fluid, depth, answer_fluid) end
 
-function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
+function M.makeable(ctx, item) fresh(ctx) return (makeable(ctx, item, 0)) end
 
 ---------------------------------------------------------------------------
 -- Salvage: what only comes out of a recycler's hidden recipes (Fulgora's green circuits off processing
@@ -483,7 +487,7 @@ function M.recycle_for(ctx, item, plan)
   tables()
   return salvage(ctx, item, 0, {}, plan)
 end
-function M.fluid_makeable(ctx, fluid) return (fluid_makeable(ctx, fluid, 0)) end
+function M.fluid_makeable(ctx, fluid) fresh(ctx) return (fluid_makeable(ctx, fluid, 0)) end
 
 -- Whether `item` comes out of a patch near home that the character also mines by hand and that drill item
 -- `drill` (the one an order's starter places: jobs.STARTER_DRILL) mines, with the force able to make that
@@ -587,6 +591,7 @@ end
 -- qualifies when it gives the item or one it spoils into it, grows here and has a seed and a tower.
 function M.plant_hint(ctx, item)
   tables()
+  fresh(ctx)
   local targets, via, depth = {[item] = true}, {}, 0
   local frontier = {item}
   local resources = {}
