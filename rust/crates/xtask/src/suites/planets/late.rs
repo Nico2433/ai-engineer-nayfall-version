@@ -788,6 +788,149 @@ pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
     Ok(format!("recycle steps: {}; {doing}", seen.join("; ")))
 }
 
+// A machine asked to take something while it still holds other work (an unpowered recycler with gears, or one starved of power
+// mid-craft, whose input is empty and which says it isn't crafting) is no failed step; the engineer's own furnace gives back ore
+// it can't work on; a goal of the owner's blocked by failing jobs is taken up again.
+pub(super) async fn check_busy_machines(w: &World<'_>) -> R<String> {
+    let case = "planets/busy-machines";
+    let pre = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
+    let made = w
+        .lua(&format!(
+            r##"{pre}local function put(name) local p = s.find_non_colliding_position(name, e.position, 8, 0.5, true) local x = s.create_entity{{name = name, position = p, force = e.force}} rec.built = rec.built or {{}} rec.built[x.unit_number] = x return x end
+e.force.technologies.recycling.researched = true local r, f = put("recycler"), put("stone-furnace") local pole = s.create_entity{{name = "medium-electric-pole", position = s.find_non_colliding_position("medium-electric-pole", r.position, 4, 0.5, true), force = e.force}} storage.t_r, storage.t_f = r, f e.insert{{name = "processing-unit", count = 4}} e.insert{{name = "iron-ore", count = 10}}
+local held = r.insert{{name = "iron-gear-wheel", count = 3}} rcon.print(helpers.table_to_json({{r = r.position, f = f.position, energy = r.energy, held = held}}))"##
+        ))
+        .await?;
+    let made = parse(&made)?;
+    check!(
+        case,
+        made["energy"] == json!(0) && made["held"] == json!(3),
+        "the recycler holds the gears without power ({made})"
+    );
+    // The insert's job to its end: its kind (job_done or job_failed) and what it said.
+    let feed = async |item: &str, at: &Value| -> R<(String, Value)> {
+        let seen = w.game.poll(0).await?["seq"].as_i64().unwrap_or(0);
+        tool(
+            w,
+            "insert",
+            json!({"item": item, "count": 2, "x": at["x"], "y": at["y"]}),
+        )
+        .await?;
+        for _ in 0..120 {
+            let poll = w.game.poll(seen).await?;
+            if let Some(x) = list(&poll["items"])
+                .iter()
+                .find(|x| x["kind"] == "job_failed" || x["kind"] == "job_done")
+            {
+                return Ok((
+                    x["kind"].as_str().unwrap_or("").to_string(),
+                    x["data"].clone(),
+                ));
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        Err("the insert job didn't end".into())
+    };
+    let got = feed("processing-unit", &made["r"]).await?;
+    check!(
+        case,
+        got.0 == "job_done" && got.1.to_string().contains("still holds iron-gear-wheel"),
+        "an unpowered recycler holding gears: nothing put in, no failure ({got:?})"
+    );
+    // (A craft started with too little energy to progress: the state a lightning-fed recycler is left in.)
+    w.lua(&format!(r##"{pre}storage.t_r.get_inventory(defines.inventory.crafter_input).clear() storage.t_r.insert{{name = "iron-gear-wheel", count = 1}} storage.t_r.energy = 3000 game.tick_paused = false rcon.print(1)"##)).await?;
+    sleep(Duration::from_millis(1500)).await;
+    let starved = w
+        .lua(&format!(r##"{pre}local r = storage.t_r r.crafting_progress = 0 rcon.print(helpers.table_to_json({{empty = r.get_inventory(defines.inventory.crafter_input).is_empty(), crafting = r.is_crafting(), takes = r.can_insert{{name = "processing-unit"}}}}))"##))
+        .await?;
+    let starved = parse(&starved)?;
+    check!(
+        case,
+        starved == json!({"empty": true, "crafting": false, "takes": false}),
+        "starved mid-craft it looks idle and still takes nothing else ({starved})"
+    );
+    let got = feed("processing-unit", &made["r"]).await?;
+    check!(
+        case,
+        got.0 == "job_done"
+            && got
+                .1
+                .to_string()
+                .contains("still finishing iron-gear-wheel-recycling"),
+        "a recycler starved mid-craft: nothing put in, no failure ({got:?})"
+    );
+    // The wait ends: the same craft five minutes old is said as a failure, gears still in the input come back instead.
+    let age = format!(
+        r##"{pre}rec.machine_waits[storage.t_r.unit_number].at = game.tick - 18000 rcon.print(1)"##
+    );
+    w.lua(&age).await?;
+    let got = feed("processing-unit", &made["r"]).await?;
+    check!(
+        case,
+        got.0 == "job_failed" && got.1.to_string().contains("no progress for 5 minutes"),
+        "a craft that made no progress for five minutes is said ({got:?})"
+    );
+    let had = w.lua(&format!(r##"{pre}storage.t_r.get_inventory(defines.inventory.crafter_input).insert{{name = "iron-gear-wheel", count = 2}} rcon.print(e.get_item_count("iron-gear-wheel"))"##)).await?;
+    feed("processing-unit", &made["r"]).await?;
+    let has = w
+        .lua(&format!(
+            r##"{pre}rcon.print(e.get_item_count("iron-gear-wheel"))"##
+        ))
+        .await?;
+    check!(
+        case,
+        number(&has) - number(&had) == 2.0,
+        "past the wait the gears come back ({had} -> {has})"
+    );
+    // Somebody else's furnace with other ore and no fuel: nothing will happen by itself, so it is said at once.
+    w.lua(&format!(r##"{pre}storage.t_f.get_inventory(defines.inventory.crafter_input).clear() storage.t_f.insert{{name = "copper-ore", count = 3}} rec.built[storage.t_f.unit_number] = nil rcon.print(1)"##)).await?;
+    let got = feed("iron-ore", &made["f"]).await?;
+    check!(
+        case,
+        got.0 == "job_failed" && got.1.to_string().contains("has no fuel"),
+        "a dry furnace is not waited for ({got:?})"
+    );
+    w.lua(&format!(r##"{pre}storage.t_f.get_inventory(defines.inventory.crafter_input).clear() rec.built[storage.t_f.unit_number] = storage.t_f rcon.print(1)"##)).await?;
+    // The engineer's own furnace with no fuel and other ore, then another metal's plates in its output: both come back.
+    for (prep, back) in [
+        (
+            r#"storage.t_f.insert{name = "copper-ore", count = 3}"#,
+            "copper-ore",
+        ),
+        (
+            r#"storage.t_f.get_inventory(defines.inventory.crafter_input).clear() storage.t_f.get_output_inventory().insert{name = "copper-plate", count = 3}"#,
+            "copper-plate",
+        ),
+    ] {
+        let had = w
+            .lua(&format!(
+                r##"{pre}{prep} rcon.print(e.get_item_count("{back}"))"##
+            ))
+            .await?;
+        let got = feed("iron-ore", &made["f"]).await?;
+        let has = w
+            .lua(&format!(r##"{pre}rcon.print(e.get_item_count("{back}"))"##))
+            .await?;
+        check!(
+            case,
+            got.0 == "job_done" && number(&has) - number(&had) == 3.0,
+            "the furnace's {back} comes back and the iron ore goes in ({had} -> {has}; {got:?})"
+        );
+    }
+    // A goal of the owner's that failing jobs blocked long ago.
+    w.lua(&format!(r##"{pre}local G = mod('goals') local r = G.add(rec, "iron-gear-wheel", 0.1, "player") local g = G.get(0, r.id) G.block(rec, g, "EXECUTOR_ERROR", "test") g.finished = game.tick - 36000 storage.goals[0].replan_at = 0 storage.t_goal = g.id rcon.print(1)"##)).await?;
+    sleep(Duration::from_millis(2000)).await;
+    let goal = w
+        .lua(&format!(r##"{pre}local g = mod('goals').get(0, storage.t_goal) rcon.print(g.status .. " " .. tostring(g.retries))"##))
+        .await?;
+    check!(
+        case,
+        goal.ends_with(" 1"),
+        "the blocked goal is tried again ({goal})"
+    );
+    Ok("busy machines: waited for without failing, stuck ore and plates taken back, a blocked goal retried".into())
+}
+
 // Keep-busy builds and runs the recycler (salvage.lua), on a fresh Fulgora server: the technologies hand-recycling reaches are
 // marked done and the parts granted, then the engineer sets up recycler, lightning rod and pole, recycles blue circuits into
 // green ones (electronics), makes the lab out of them (automation-science-pack) and feeds it red packs (automation).

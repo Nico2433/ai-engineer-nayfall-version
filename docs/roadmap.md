@@ -66,6 +66,16 @@ Still open from the app log and the owner's reports. See [Supply and crafts](pla
 
 ## Next, after 0.2.80
 
+0. (open, owner 2026-12-22, decided) **Retire Nauvis's fixed opening.** Keep-busy there follows a list written in the original mod (`autopilot_steps`, `autopilot_build_order`, the `"vanilla"` route, the science `LADDER`); everywhere else goals and milestones plan from the game's data. One system is to remain, the adaptive one.
+   - Measure first, from an empty start with nothing researched, on several map seeds, both routes with the same mod: game minutes to the first lab, red and green science running, share of time by hand, standing still, deaths with enemies on, worst tick.
+   - Where the general route is behind, fix what it lacks as a general rule, not by copying the step. Known gaps: defense, scouting, repairs, storage chests, growing the smelting columns, more power, moving hand-fed cells onto a bus.
+   - Move what is good in the list into the general route one piece at a time, each with its measure, and delete the list when nothing is left that wins.
+0. (open, owner 2026-12-22) **Modular designs that scale.** The owner is making modular production designs (iron plates, circuits...) for the adaptive system to learn from: study each, improve it where it measures better, and use it when that item is asked for.
+   - A design is a template by its shape (inputs, outputs, machines a module, where modules join), not by item: the same one serves any recipe that fits it. Its length follows the rate asked for; machines, belts and inserters are the ones the force can make.
+   - `belt_line`, the fuel line and the farm line are such modules along a trunk already: one shared piece.
+0. (open, owner 2026-12-22) **Outposts over a whole field.** As Mining Patch Planner and P.U.M.P. do for a player: given an area, lay out all of it with the chosen structures and distribution, ore (several rows of drills on merged belts) and fluid (several pumpjacks on one pipe net), as ghosts for robots or built by hand. Today: one or two rows of drills to a chest, one pump a line.
+0. (open, owner 2026-12-22) **Quality in the plans.** Rates, reach and layouts count normal quality (`goals_capabilities`), while a placed building takes the quality of the stack held, normal first. Plan with the quality of what is held or asked for, read from the prototypes; let a goal ask for a quality. Goes with *Items of quality* above.
+0. (open) **Waits without an end, the two left.** Hand smelting counts the ore in a furnace nothing runs (`autopilot_hand.smelting`) as on its way; the sorting cell's wait for the lightning rod to power its recycler has no limit. Both should ask `smelter.stalled` and the five minutes of `core/smelter.lua`. No case covers its frozen and unconnected answers.
 1. (open) **Tools by request for local models.** Compare the [options](plans/tool-groups.md) at 32K and 65K. Ship only if wrong calls fall.
 2. (open) **Reply room.** At 32K with thinking on, compare a 4,096-token reply reserve with today's 8,192.
 3. (open) **Vehicle setup for `clear`.** Take a tank or spidertron from a chest, place it, fit the grid, load and fuel it.
