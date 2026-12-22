@@ -7,7 +7,7 @@
 -- Same modules, same order as before the split (load order matters for modules that stub each other).
 require("scripts.core.util")
 require("scripts.core.where")
-require("scripts.core.enemies")
+local enemies = require("scripts.core.enemies")
 require("scripts.core.containers")
 require("scripts.crew.engineer")
 require("scripts.job.triggers")
