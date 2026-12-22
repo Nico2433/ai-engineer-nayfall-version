@@ -459,11 +459,12 @@ async fn corpse_grabbed_under_attack(c: &Ctx<'_>) -> R<()> {
 }
 
 /// An engineer walking into land nobody charted reveals it as it goes (a script character charts nothing by itself; only radars do):
-/// the chunks along its path are charted, with the setting on; with it off, none.
+/// the chunks along its path are charted, with the setting on; with it off, none. (Indestructible meanwhile: the walk goes through
+/// nests, and this is about the chart.)
 async fn engineer_charts_the_map(c: &Ctx<'_>) -> R<()> {
     let line = |y: i64| {
         format!(
-            "local rec = storage.engineers[0] local e = rec.entity local s = e.surface rec.job = nil e.teleport({{x = 4000.5, y = {y}.5}}) rec.chart = nil rcon.print(1)"
+            "local rec = storage.engineers[0] local e = rec.entity local s = e.surface rec.job = nil e.destructible = false e.teleport({{x = 4000.5, y = {y}.5}}) rec.chart = nil rcon.print(1)"
         )
     };
     let charted = |y: i64, x: i64| {
@@ -507,7 +508,7 @@ async fn engineer_charts_the_map(c: &Ctx<'_>) -> R<()> {
     tokio::time::sleep(Duration::from_millis(4000)).await;
     let off = c.lua(&charted(-4000, -4000)).await?;
     c.server
-        .mod_lua("settings.global['ai-engineer-chart-around-engineers'] = {value = true} local e = storage.engineers[0].entity e.teleport({x = 0.5, y = 20.5}) rcon.print(1)")
+        .mod_lua("settings.global['ai-engineer-chart-around-engineers'] = {value = true} local e = storage.engineers[0].entity e.teleport({x = 0.5, y = 20.5}) e.destructible = true rcon.print(1)")
         .await?;
     check_eq!(
         "game/chart",

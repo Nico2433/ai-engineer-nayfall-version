@@ -1369,6 +1369,10 @@ pub(super) async fn started_is_said(c: &Ctx<'_>) -> R<()> {
             tool["name"]
         );
     }
+    // Healthy and left alone: what earlier cases did to the engineer or left on the map is not what this one is about.
+    c.server
+        .mod_lua("for _, x in ipairs(game.surfaces[1].find_entities_filtered{force = 'enemy'}) do x.destroy() end local e = storage.engineers[0].entity e.health = e.max_health rcon.print(1)")
+        .await?;
     for (name, args, must) in samples {
         c.tool("stop", json!({})).await?;
         let r = c.game.tool(name, args.clone()).await?;
