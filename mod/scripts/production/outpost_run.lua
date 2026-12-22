@@ -121,7 +121,7 @@ function P.init(M, shared)
         elseif st == defines.entity_status.no_power or st == defines.entity_status.low_power then reason = "INSUFFICIENT_POWER" end
       end
     end
-    O.drills_built, O.drills_powered = drills, powered
+    O.drills_built = drills
     local built = present_n == #O.places and powered == #O.drills
     local chest = chest_of(surface, O)
     local n = chest and chest.get_item_count(O.product) or 0

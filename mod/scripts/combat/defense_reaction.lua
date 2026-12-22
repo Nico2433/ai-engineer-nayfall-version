@@ -379,7 +379,7 @@ jobs.kinds.evade = {
       elseif full then
         job.move, job.alt, job.frac, job.heading, job.to = nil, nil, nil, nil, nil
         if job.stance == "to turrets" or job.stance == "retreating" then
-          local turret, d = loaded_turret(rec, 60)
+          local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
             local nearest = nearest_of(e, list)
             job.dropped = drop_turrets(rec, nearest and nearest.position)

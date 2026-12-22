@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local fluid_line = require("scripts.production.fluid_line")
+local layout = require("scripts.core.layout")
 
 local P = {}
 
@@ -34,7 +35,6 @@ function P.init(M, shared)
   local overlaps = shared.overlaps
   local pick_stage = shared.pick_stage
   local seed_step = shared.seed_step
-  local tiles_of = shared.tiles_of
   local to_burner = shared.to_burner
   local unkey = shared.unkey
 
@@ -242,7 +242,7 @@ function P.init(M, shared)
       local t = prototypes.entity[pt[1]].type
       local k = key(math.floor(pt[2].x), math.floor(pt[2].y))
       if t == "transport-belt" then belts[k] = pt[3] elseif t == "container" then chests[k] = true end
-      tiles_of(pt[1], pt[2], pt[3], ours)
+      layout.tiles_of(pt[1], pt[2], pt[3], key, ours)
     end
     local area = {{core.left_top.x - 2, core.left_top.y - 2}, {core.right_bottom.x + 2, core.right_bottom.y + 2}}
     local function tile(p) return key(math.floor(p.x), math.floor(p.y)) end

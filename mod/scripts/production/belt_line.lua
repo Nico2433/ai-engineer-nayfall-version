@@ -73,18 +73,6 @@ end
 
 local parts -- (below)
 
--- The map tiles (keys) a building covers at p facing dir.
-local function tiles_of(name, p, dir, into)
-  local proto = prototypes.entity[name]
-  local w, h = proto.tile_width or 1, proto.tile_height or 1
-  if dir == 1 or dir == 3 then w, h = h, w end
-  local x0, y0 = math.floor(p.x - w / 2 + 0.01), math.floor(p.y - h / 2 + 0.01)
-  for x = x0, x0 + w - 1 do
-    for y = y0, y0 + h - 1 do into[key(x, y)] = true end
-  end
-  return into
-end
-
 -- Feeder candidates for a line's fuel drills, shortest first, in the row's frame (tiles by their top-left corner):
 -- the feeder ends on tile (-1, 3), flowing toward the belt (frame north) into the side of the belt's tile x -1, so
 -- what it carries goes onto the belt's right lane (the fuel lane). A straight leg of v tiles up from there, with
@@ -146,7 +134,7 @@ end
 local function feeder(surface, force, line, kit, L, fuel_ore, avoid, all, cur)
   local m, o = L.m, L.o
   local taken = {}
-  for _, pt in ipairs(parts(line, kit, L)) do tiles_of(pt[1], pt[2], pt[3], taken) end
+  for _, pt in ipairs(parts(line, kit, L)) do layout.tiles_of(pt[1], pt[2], pt[3], key, taken) end
   local drill = entity_of(line.fuel_drill)
   local vec = prototypes.entity[drill].vector_to_place_result or {0, -1.3}
   local vx, vy = vec.x or vec[1], vec.y or vec[2]

@@ -1,6 +1,5 @@
 -- Raising what a goal is short of: a goal of the engineer's own for that item (a plate line), belonging to the goals that need it. The only place one is added. (What is short: goals_supply.lua.)
 
-local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 
 local M = {}

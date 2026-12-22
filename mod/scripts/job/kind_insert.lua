@@ -74,7 +74,6 @@ local kind_insert = {
     return job
   end,
   tick = function(rec, job)
-    local e = rec.entity
     if not job.target.valid then util.fail("The building is gone") end
     if job.direct and M.order_pickup(rec, job) then return nil end
     if job.stock then

@@ -106,7 +106,6 @@ local LOGISTICS = {inserter = true, ["transport-belt"] = true, ["underground-bel
 local CONTAINERS = containers.CHEST_SET
 local ADJACENT = 1
 M.FARM_ADJACENT = 2
-M.LOGISTICS = LOGISTICS
 
 local function inside(a, b)
   return a.left_top.x >= b.left_top.x and a.right_bottom.x <= b.right_bottom.x

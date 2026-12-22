@@ -566,7 +566,6 @@ function M.engage(rec)
     end
   end
   if not pick then return nil end
-  local current = held and held.slot
   if held and held.slot ~= pick.slot and game.tick - held.tick < KEEP_TICKS then
     for _, s in ipairs(guns) do
       if s.slot == held.slot and s.range >= d then
@@ -647,7 +646,6 @@ local function fill_guns(rec, e, t)
         waiting = waiting or (held and not placed)
       end
       if not keep and (waiting or guns[i].prototype.hidden) then
-        local name = guns[i].name
         if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
         util.move_stack(guns[i], main)
       end

@@ -1,7 +1,6 @@
 -- The app's models: the list the owner's window shows, choosing and switching (/ai model, the window's picker), the models and model ops.
 local util = require("scripts.core.util")
 local naming = require("scripts.core.names")
-local catalog = require("scripts.net.catalog")
 local gui = require("scripts.ui.gui")
 local roster = require("scripts.crew.roster")
 local link = require("scripts.net.bridge_app")

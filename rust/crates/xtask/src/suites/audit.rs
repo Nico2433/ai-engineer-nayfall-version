@@ -297,6 +297,11 @@ async fn body(server: &Server) -> R<()> {
         for _, id in ipairs({"a", "b", "c", "d", "e"}) do assert((served[id] or 0) >= 20, id .. " served " .. tostring(served[id])) end
         storage.outpost_turn = nil
         for t = 3000, 3009 do assert(util.turn("alone", t, true), "one alone is served every tick") end
+        -- (Ready but passed by when the tick was taken, then never asking again: the others wait for it a few decisions, no more.)
+        storage.outpost_turn = nil
+        assert(util.turn("first", 4000, true) and not util.turn("gone", 4000, true))
+        assert(not util.turn("late", 4001, true), "one ready ahead is served first")
+        assert(util.turn("late", 4061 + 60 * table_size(storage.engineers), true), "one that stopped asking held the queue")
         storage.outpost_turn, storage.tick_budget = nil, nil"#,
     )
     .await?;

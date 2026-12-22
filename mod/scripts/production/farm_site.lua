@@ -120,7 +120,7 @@ function P.init(M, shared)
           S.tried, work = S.tried + 1, work - 15
           local parts = parts_layout(e, F, t, half_tiles)
           if parts then
-            local n, total, centers = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
+            local _, total, centers = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
             -- (Cells its own logistics take.)
             local lost = {}
             for _, p in ipairs({parts.inserter, parts.chest, parts.pole}) do

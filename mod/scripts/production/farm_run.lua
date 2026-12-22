@@ -218,7 +218,6 @@ function P.init(M, shared)
     return F.chest_unit == chest.unit_number and chest or nil
   end
 
-  M.own_chest = own_chest
 
   -- The harvest chest stalls the tower's inserter once it is full, whatever fills it: a plant gives byproducts nobody asked for beside its
   -- product and seed (Lignumis's stromatolite gives 25 moist-stromatolite-remnant a plant; a farm of 20 plants fills a wooden chest in

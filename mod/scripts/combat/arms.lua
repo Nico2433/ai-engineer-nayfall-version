@@ -349,7 +349,6 @@ end
 -- The best ammo of `ctx.cats` that `e` can hand-craft right now (an enabled recipe and the materials in hand).
 -- `count(name)`: how many could be made (default: from what is held).
 function M.craftable(e, ctx, count)
-  local force = e.force
   local function craftable(n)
     if count then return count(n) end
     return handcraft.count(e, n)
