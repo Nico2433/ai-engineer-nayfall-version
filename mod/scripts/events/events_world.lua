@@ -28,6 +28,7 @@ script.on_event(defines.events.on_research_finished, function(event)
   local research = event.research
   -- What's makeable changed: the world's dynamic facts are stale and fuels are looked for again.
   world.stale(research.force)
+  util.stir()
   autopilot.milestones.research_changed(research.force) -- (keep-busy's requests and skips look again)
   farm.research_changed(research.force) -- (farms without a seed loop ask again)
   goals.research_changed(research.force) -- (blocked goals are planned again)

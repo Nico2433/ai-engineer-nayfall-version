@@ -40,7 +40,7 @@ function P.hand_machine(rec, recipe)
   if furnace and util.crafted_by(recipe, furnace.crafting_categories) then return FURNACE end
   -- (Kept for the tick, as belt_makeable: asked for each recipe of an item many times in a decision.)
   if M.machine_tick ~= game.tick then M.machine_tick, M.machine_cache = game.tick, {} end
-  local key = e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
+  local key = rec.id .. "|" .. e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
   if M.machine_cache[key] ~= nil then return M.machine_cache[key] or nil end
   local found = false
   -- (Items in and out only: a fluid recipe isn't something to feed by hand.)
@@ -122,11 +122,24 @@ function P.reclaimable(rec, item)
   return best, most
 end
 
+-- The entity types whose prototypes burn fuel (not the character's): from the prototypes alone.
+local burner_types
+local function fuel_types()
+  if not burner_types then
+    local seen = {}
+    for _, p in pairs(prototypes.entity) do
+      if p.burner_prototype and p.type ~= "character" then seen[p.type] = true end
+    end
+    burner_types = sorted.keys(seen)
+  end
+  return burner_types
+end
+
 -- Where `item` sits in fuel slots of the force's machines that aren't the engineer's own (a player's, left alone): " (it sits in ...)" or "".
 function P.fuel_sitting(rec, item)
   local e, out = rec.entity, {}
-  for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force}) do
-    local fi = entity.type ~= "character" and entity.get_fuel_inventory()
+  for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force, type = fuel_types()}) do
+    local fi = entity.get_fuel_inventory()
     if fi and fi.get_item_count(item) > 0 and (rec.built or {})[entity.unit_number] ~= entity then
       out[#out + 1] = fi.get_item_count(item) .. " in the " .. entity.name .. " at " .. math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)
     end
@@ -142,7 +155,7 @@ end
 function P.machine_fuel(rec, proto, recipe)
   local e = rec.entity
   if M.fuel_tick ~= game.tick then M.fuel_tick, M.fuel_cache, M.fuel_busy = game.tick, {}, {} end
-  local key = e.force.index .. "|" .. proto.name
+  local key = rec.id .. "|" .. e.force.index .. "|" .. proto.name
   local hit = M.fuel_cache[key]
   if hit ~= nil then return hit[1], hit[2] end
   -- (Asked again inside itself, through the smelting of a fuel: that is the cycle.)

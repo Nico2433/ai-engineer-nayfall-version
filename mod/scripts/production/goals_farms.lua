@@ -210,6 +210,22 @@ function P.init(M, shared)
     return goal, false
   end
 
+  -- The seeds (by name) whose plant gives `item`: from the prototypes alone, worked out once.
+  local seed_names = {}
+  local function seeds_giving(item)
+    local names = seed_names[item]
+    if names then return names end
+    names = {}
+    for name, si in pairs(prototypes.item) do
+      if si.plant_result then
+        for _, p in ipairs(plant_products(si.plant_result.name)) do if p == item then names[#names + 1] = name; break end end
+      end
+    end
+    table.sort(names)
+    seed_names[item] = names
+    return names
+  end
+
   -- A farm goal on the agricultural tower standing at `at` (the owner's or an allowed player's, on the engineer's
   -- force): `item` a seed it takes or a product of a plant grown from one. Its soil is checked for that seed and
   -- its fuel; farm.lua then adds the harvest inserter and chest (or uses ones already taking from it) and keeps it
@@ -233,14 +249,7 @@ function P.init(M, shared)
       if not p then util.fail("The " .. tower.name .. " doesn't take " .. item) end
       cands[1] = {seed = item, plant = p}
     else
-      local names = {}
-      for name, si in pairs(prototypes.item) do
-        if si.plant_result then
-          for _, p in ipairs(plant_products(si.plant_result.name)) do if p == item then names[#names + 1] = name; break end end
-        end
-      end
-      table.sort(names)
-      for _, name in ipairs(names) do
+      for _, name in ipairs(seeds_giving(item)) do
         local p = site.seed_plant(tower.name, name)
         if p then cands[#cands + 1] = {seed = name, plant = p} end
       end
@@ -632,7 +641,11 @@ function P.init(M, shared)
     local e = rec.entity
     local home = locate.home(rec)
     -- A tower of the engineer's standing already, farmed by no goal (placed by hand: a model puts one down and plants by hand): that one first.
-    local towers = e.surface.find_entities_filtered{type = "agricultural-tower", force = e.force}
+    -- (Its own, or one near home: each is tried in full.)
+    local towers = {}
+    for _, tower in ipairs(e.surface.find_entities_filtered{type = "agricultural-tower", force = e.force}) do
+      if (rec.built or {})[tower.unit_number] or util.distance(tower.position, home) <= sources.REACH then towers[#towers + 1] = tower end
+    end
     table.sort(towers, function(a, b)
       local da, db = util.distance(a.position, home), util.distance(b.position, home)
       if da ~= db then return da < db end

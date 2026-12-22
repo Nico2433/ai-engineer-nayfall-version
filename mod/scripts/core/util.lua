@@ -25,6 +25,7 @@ M.PASSABLE = geometry.PASSABLE
 M.body_radius = geometry.body_radius
 
 M.category = proto.category
+M.unlockers = proto.unlockers
 M.categories = proto.categories
 M.crafted_by = proto.crafted_by
 M.drill_target = proto.drill_target
@@ -69,9 +70,18 @@ M.turn = budget.turn
 M.TICK_UNITS = budget.TICK_UNITS
 M.budget_left = budget.budget_left
 M.take = budget.take
+M.SEARCH_UNITS = budget.SEARCH_UNITS
 M.afford = budget.afford
 M.decision_order = budget.decision_order
 M.decision_turn = budget.decision_turn
+
+-- The building `name` of `force` (nil: anyone's) standing at p, within `radius`, or nil: the one rule for "one is there already".
+function M.standing(surface, force, name, p, radius)
+  return surface.find_entities_filtered{name = name, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
+end
+
+-- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): a building, research, a job or goal.
+function M.stir() storage.stir = (storage.stir or 0) + 1 end
 
 M.lab_takes = labs.lab_takes
 M.labs_for = labs.labs_for

@@ -2,6 +2,8 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 
+local util = require("scripts.core.util")
+
 local P = {}
 
 function P.init(M, shared)
@@ -168,7 +170,9 @@ function P.init(M, shared)
   -- plans now keeps its id and goes ACTIVE (`M.on_unblocked`); one still blocked just takes the new reason.
   local REPLAN_TICKS = 5 * 60 * 60
 
-  local REPLAN_PER_CALL = 2
+  -- One blocked goal is planned again a call, and it takes its turn (util.turn) and a share of the tick's planning budget: after research
+  -- every engineer asks at once.
+  M.REPLAN_UNITS = 16
 
   local REPLAN_CODES = {"NO_FUEL", "NO_SOURCE", "NEEDS_IMPORT", "NOT_MADE", "NO_MATERIAL", "NO_INGREDIENT"}
 
@@ -226,29 +230,57 @@ function P.init(M, shared)
     for _, book in pairs(storage.goals or {}) do book.replan_at = 0 end
   end
 
+  -- Cancelled goals that hold nothing are forgotten after PRUNE_TICKS (most passes walk the whole ledger): not one with a block, a farm,
+  -- an outpost or a chest of its own, one the owner cancelled, one keep-busy replaced or a scale goal (its index counts), nor one another
+  -- goal names.
+  M.PRUNE_TICKS, M.PRUNE_EVERY = 5 * 3600, 1800
+
+  function M.prune(rec, book)
+    local named = {}
+    for _, goal in ipairs(book.list) do
+      for _, id in pairs(goal.farm_fed or {}) do named[id] = true end
+      if goal.farm and goal.farm.seed_goal then named[goal.farm.seed_goal] = true end
+    end
+    for i = #book.list, 1, -1 do
+      local goal = book.list[i]
+      if goal.status == "CANCELLED" and not (goal.owner_cancelled or goal.replaced or goal.tag or goal.add_tag or goal.block or goal.farm or goal.outpost
+          or (goal.recycle and goal.recycle.at) or named[goal.id]) then
+        goal.cancelled_at = goal.cancelled_at or game.tick
+        if game.tick - goal.cancelled_at >= M.PRUNE_TICKS then
+          M.touch(goal, rec.id)
+          table.remove(book.list, i)
+        end
+      elseif goal.status ~= "CANCELLED" then
+        goal.cancelled_at = nil
+      end
+    end
+  end
+
   -- Called every 30 ticks for each engineer: a pass over the ledger is due (`replan_at` reached), a few goals a call.
   function M.replan_tick(rec)
     local book = (storage.goals or {})[rec.id]
     if not book or not (rec.entity and rec.entity.valid) then return end
-    -- (The farms' harvest chests, whatever the engineer is busy with: farm.lua's upkeep, every ten seconds.)
-    if M.farm_upkeep and game.tick >= (book.upkeep_at or 0) then
-      book.upkeep_at = game.tick + 600
-      M.farm_upkeep(rec, book)
+    -- (Not during a pass: its cursor counts places in the list.)
+    if not book.replan_cursor and game.tick >= (book.prune_at or 0) then
+      book.prune_at = game.tick + M.PRUNE_EVERY
+      M.prune(rec, book)
     end
     if not book.replan_cursor then
       if game.tick < (book.replan_at or REPLAN_TICKS) then return end
       book.replan_cursor = 1
     end
-    local done = 0
-    while book.replan_cursor <= #book.list and done < REPLAN_PER_CALL do
+    while book.replan_cursor <= #book.list do
       local goal = book.list[book.replan_cursor]
-      book.replan_cursor = book.replan_cursor + 1
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == rec.entity.force.name) then
+        if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
+        util.take(M.REPLAN_UNITS)
+        book.replan_cursor = book.replan_cursor + 1
         replan(rec, book, goal)
-        done = done + 1
         -- (The list may have shrunk by one: the new goal added at its end is dropped, the old one kept in place.)
+        break
       end
+      book.replan_cursor = book.replan_cursor + 1
     end
     if book.replan_cursor > #book.list then
       book.replan_cursor = nil

@@ -118,6 +118,7 @@ tools.goal = function(rec, args)
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)
   end
+  if action ~= "status" then util.stir() end
   if action ~= "status" and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
   return goals.describe(goal, action == "status")
 end

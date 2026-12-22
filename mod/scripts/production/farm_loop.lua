@@ -38,9 +38,9 @@ function P.init(M, shared)
   end
 
   -- The loop's part with this role, standing.
-  local function part_at(surface, L, role)
+  local function part_at(surface, L, role, force)
     for _, p in ipairs(L.parts) do
-      if p.role == role then return find(surface, p.item, p.position) end
+      if p.role == role then return find(surface, p.item, p.position, force) end
     end
   end
 
@@ -146,7 +146,7 @@ function P.init(M, shared)
       feeder("fuel-wood", at(2, -1), nx, ny)
       feeder("fuel-seed", at(2, 1), -nx, -ny)
       -- (And the harvest inserter's, on its first free side.)
-      local standing = reused and find(surface, F.inserter, reused.inserter)
+      local standing = reused and find(surface, F.inserter, reused.inserter, F.force)
       if ok and (not reused or (standing and standing.burner)) then
         local served = false
         for _, v in ipairs({{0, -1}, {0, 1}, {-1, 0}, {1, 0}}) do
@@ -186,12 +186,12 @@ function P.init(M, shared)
     local L = F.loop
     local input = tower.get_inventory(defines.inventory.agricultural_tower_input)
     local n = input and input.get_item_count(F.seed) or 0
-    local asm = part_at(surface, L, "assembler")
+    local asm = part_at(surface, L, "assembler", F.force)
     if asm then
       n = n + asm.get_output_inventory().get_item_count(F.seed) + math.floor(asm.get_item_count(L.input) / L.need) * L.yield
         + (asm.is_crafting() and L.yield or 0)
     end
-    local arm = part_at(surface, L, "seed")
+    local arm = part_at(surface, L, "seed", F.force)
     local held = arm and arm.held_stack
     if held and held.valid_for_read and held.name == F.seed then n = n + held.count end
     return n
@@ -199,7 +199,7 @@ function P.init(M, shared)
 
   -- The harvest's way out: the export arm (a reused inserter or the loop's own).
   local function export_arm(surface, F)
-    return F.site and F.site.inserter and find(surface, F.inserter, F.site.inserter)
+    return F.site and F.site.inserter and find(surface, F.inserter, F.site.inserter, F.force)
   end
 
   -- The assembler makes no more seeds than the tower can use soon (the rest of the wood is for export): the wood
@@ -210,7 +210,7 @@ function P.init(M, shared)
     if not F.loop.built then return end
     local stock = seed_stock(surface, F, tower)
     local free = math.max(0, (F.site and F.site.cells or 0) - surface.count_entities_filtered{name = F.plant, area = F.area})
-    local arm = part_at(surface, F.loop, "wood")
+    local arm = part_at(surface, F.loop, "wood", F.force)
     if arm then arm.disabled_by_script = stock >= math.max(SEED_STOCK, free) end
     local out = export_arm(surface, F)
     if out then out.disabled_by_script = stock < free end
@@ -221,7 +221,7 @@ function P.init(M, shared)
   function M.release(goal)
     local F = goal.farm
     local surface = F and F.loop and game.surfaces[goal.surface]
-    local arm = surface and part_at(surface, F.loop, "wood")
+    local arm = surface and part_at(surface, F.loop, "wood", F.force)
     if arm then arm.disabled_by_script = false end
     local out = surface and export_arm(surface, F)
     if out then out.disabled_by_script = false end
@@ -243,7 +243,7 @@ function P.init(M, shared)
     local F, S = goal.farm, goal.farm.site
     if F.loop or not (F.at and S.existing) or (F.loop_at and game.tick < F.loop_at) then return end
     local surface = rec.entity.surface
-    if not (find(surface, F.inserter, S.inserter) and find(surface, F.chest, S.chest)) then return end
+    if not (find(surface, F.inserter, S.inserter, F.force) and find(surface, F.chest, S.chest, F.force)) then return end
     F.loop_at = game.tick + LOOP_RECHECK
     local loop, _, cells, no_loop = seed_loop(rec, goal, tower, {inserter = S.inserter, chest = S.chest})
     F.loop, F.no_loop = loop, no_loop

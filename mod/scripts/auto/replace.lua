@@ -65,12 +65,18 @@ local function step(rec)
   -- (Tried again a minute after a failure.)
   if busy(rec) or game.tick < (order.pending.retry or 0) then return end
   local item = item_for(rec, order)
-  if not item then return memory.missing(rec, order, "nothing places " .. order.pending.name) end
+  if not item then
+    order.pending.retry = game.tick + 3600
+    return memory.missing(rec, order, "nothing places " .. order.pending.name)
+  end
   local action, why
   if e.get_item_count(item) > 0 then
     local proto = prototypes.item[item].place_result
     local spot = e.surface.find_non_colliding_position(proto.name, e.position, 40, 1)
-    if not spot then return memory.missing(rec, order, "no free spot for the " .. proto.name .. " near me") end
+    if not spot then
+      order.pending.retry = game.tick + 3600
+      return memory.missing(rec, order, "no free spot for the " .. proto.name .. " near me")
+    end
     action = {kind = "place", args = {item = item, x = spot.x, y = spot.y}}
   else
     local ok, a, w = pcall(jobs.get_items, rec, {{item, 1}}, "replacing " .. item)
@@ -96,7 +102,7 @@ end
 function M.tick()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    if rec.entity and rec.entity.valid and rec.memory and step(rec) then return end
+    if rec.entity and rec.entity.valid and rec.memory then step(rec) end
   end
 end
 

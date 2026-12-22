@@ -61,6 +61,10 @@ Date: 19. 12. 2026
     - Fixed: it no longer waits for ever when a command had nothing to start (arm with the gear on it, artillery mode, leaving a vehicle).
     - Fixed: a long autosave or a slow model's long answer no longer cuts its turn, and a silent model server no longer hangs it.
     - Fixed: cheats work only while the request being answered is the owner's.
+    - Goals: a second goal for the same thing builds its own machines instead of counting the first one's.
+    - No more holding back for pollution on maps with enemy bases off.
+    - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
+    - An order is no longer put off again and again by refueling.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

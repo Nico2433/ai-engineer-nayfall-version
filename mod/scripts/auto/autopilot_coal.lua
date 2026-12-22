@@ -26,7 +26,6 @@ local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local unlocked = ap_place.unlocked
 local unlock_hint = ap_place.unlock_hint
-local present = ap_place.present
 local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
@@ -48,7 +47,66 @@ local MAX_BELTS, MIN_COAL = 300, 12
 -- What a turn costs a belt route, in belts: worth a few more belts to run straight.
 local TURN = 4
 
-local function coal_line_plan(e, w, room, lane, avoid)
+-- Whether tile (x, y) touches `box`.
+local function within(box, x, y)
+  return box and x + 1 > box.left_top.x and x < box.right_bottom.x and y + 1 > box.left_top.y and y < box.right_bottom.y
+end
+
+local function dir_of(v)
+  for k = 0, 3 do
+    if SIDES[k][1] == v[1] and SIDES[k][2] == v[2] then return k end
+  end
+end
+
+local function push(heap, c, st)
+  heap[#heap + 1] = {c, st}
+  local i = #heap
+  while i > 1 do
+    local p = math.floor(i / 2)
+    if heap[p][1] <= heap[i][1] then break end
+    heap[p], heap[i] = heap[i], heap[p]
+    i = p
+  end
+end
+
+local function pop(heap)
+  local top, n = heap[1], #heap
+  local tail = heap[n]
+  heap[n] = nil
+  n = n - 1
+  if n == 0 then return top end
+  heap[1] = tail
+  local i = 1
+  while true do
+    local l, r, m = 2 * i, 2 * i + 1, i
+    if l <= n and heap[l][1] < heap[m][1] then m = l end
+    if r <= n and heap[r][1] < heap[m][1] then m = r end
+    if m == i then break end
+    heap[m], heap[i] = heap[i], heap[m]
+    i = m
+  end
+  return top
+end
+
+-- The search's grid, `S` (in storage) holding its bounds, what blocks it, the plant's room and fuel lane and the lane's straight run:
+-- its tile numbers, what is inside, open to a belt and in the room.
+local function grid_of(S)
+  local x0, y0, x1, y1, room, lane, blocked = S.x0, S.y0, S.x1, S.y1, S.room, S.lane, S.blocked
+  local H = y1 - y0 + 1
+  local function idx(x, y) return (x - x0) * H + (y - y0) end
+  local function inside(x, y) return x >= x0 and x <= x1 and y >= y0 and y <= y1 end
+  local function in_room(x, y) return within(room, x, y) and not within(lane, x, y) end
+  -- In the lane, the belt only runs straight along it (`S.straight`, coal_grid), never in the column
+  -- next to the boilers, which is for their inserters.
+  local function open(x, y)
+    return inside(x, y) and not blocked[idx(x, y)] and not in_room(x, y) and not (#S.straight > 0 and within(lane, x, y))
+  end
+  return idx, inside, open, in_room, H
+end
+
+-- The first stage of the search: the grid around the boiler and the coal, the inserter, the lane's straight run and the belt's end
+-- as the start of the costs. Nil, or why there's no belt.
+local function coal_grid(e, w, S, room, lane, avoid)
   local surface, force = e.surface, e.force
   local engine = w.engine
   local boiler
@@ -77,9 +135,8 @@ local function coal_line_plan(e, w, room, lane, avoid)
     x0, y0 = math.min(x0, math.floor(room.left_top.x) - 8), math.min(y0, math.floor(room.left_top.y) - 8)
     x1, y1 = math.max(x1, math.ceil(room.right_bottom.x) + 8), math.max(y1, math.ceil(room.right_bottom.y) + 8)
   end
-  local H = y1 - y0 + 1
-  local function idx(x, y) return (x - x0) * H + (y - y0) end
-  local function inside(x, y) return x >= x0 and x <= x1 and y >= y0 and y <= y1 end
+  S.x0, S.y0, S.x1, S.y1, S.room, S.lane, S.blocked, S.straight = x0, y0, x1, y1, room, lane, {}, {}
+  local idx, inside, open, in_room = grid_of(S)
   local blocked = {}
   local function block(box)
     for x = math.floor(box.left_top.x + 0.01), math.ceil(box.right_bottom.x - 0.01) - 1 do
@@ -94,18 +151,6 @@ local function coal_line_plan(e, w, room, lane, avoid)
   end
   for _, thing in ipairs(surface.find_entities_filtered{area = area, type = PASSABLE, invert = true}) do block(thing.bounding_box) end
   for _, box in ipairs(avoid or {}) do block(box) end
-  -- The belt stays out of the plant's room but for its fuel lane (poles may go in it: that's power).
-  local function within(box, x, y)
-    return box and x + 1 > box.left_top.x and x < box.right_bottom.x and y + 1 > box.left_top.y and y < box.right_bottom.y
-  end
-  local function in_room(x, y) return within(room, x, y) and not within(lane, x, y) end
-  -- In the lane, the belt only runs straight along it (`straight`, worked out below), never in the column
-  -- next to the boilers, which is for their inserters.
-  local straight, straight_way = {}, nil
-  local function open(x, y)
-    return inside(x, y) and not blocked[idx(x, y)] and not in_room(x, y) and not (#straight > 0 and within(lane, x, y))
-  end
-
   -- The inserter beside the boiler (any of the three tiles along it), and the belt's end beside that.
   if not ins_dir then return nil, "can't work out which way an inserter drops" end
   local ins, last
@@ -141,6 +186,7 @@ local function coal_line_plan(e, w, room, lane, avoid)
     end
   end
 
+  local straight, straight_way = S.straight, nil
   -- Power plants have to be right the first time (fixing one means shutting it down). In the fuel lane the
   -- belt's last stretch runs straight along the boilers to its end beside the inserter (belt, inserter,
   -- boiler in a line), coming in from the lane's far end, the way the plant grows: the boilers added later
@@ -156,7 +202,7 @@ local function coal_line_plan(e, w, room, lane, avoid)
       run[#run + 1] = {x = x, y = y}
       x, y = x + grow[1], y + grow[2]
     end
-    straight, straight_way = run, grow
+    straight, straight_way, S.straight = run, grow, run
     -- The inserters' column beside it stays clear of the line's poles too.
     for _, t in ipairs(run) do
       local cx, cy = t.x + side[1], t.y + side[2]
@@ -167,55 +213,44 @@ local function coal_line_plan(e, w, room, lane, avoid)
   -- What a belt costs from each tile to its end, over open tiles, by the way the belt flows on that tile
   -- (state idx * 4 + direction): a tile each, plus TURN for each turn, so belts run straight, in an L
   -- rather than a staircase or a jog. From the lane's far end, along it, when there is a lane.
-  local cost = {}
-  local heap = {}
-  local function push(c, st)
-    heap[#heap + 1] = {c, st}
-    local i = #heap
-    while i > 1 do
-      local p = math.floor(i / 2)
-      if heap[p][1] <= heap[i][1] then break end
-      heap[p], heap[i] = heap[i], heap[p]
-      i = p
-    end
-  end
-  local function pop()
-    local top, n = heap[1], #heap
-    local tail = heap[n]
-    heap[n] = nil
-    n = n - 1
-    if n == 0 then return top end
-    heap[1] = tail
-    local i = 1
-    while true do
-      local l, r, m = 2 * i, 2 * i + 1, i
-      if l <= n and heap[l][1] < heap[m][1] then m = l end
-      if r <= n and heap[r][1] < heap[m][1] then m = r end
-      if m == i then break end
-      heap[m], heap[i] = heap[i], heap[m]
-      i = m
-    end
-    return top
-  end
-  local function dir_of(v)
-    for k = 0, 3 do
-      if SIDES[k][1] == v[1] and SIDES[k][2] == v[2] then return k end
-    end
-  end
+  local cost, heap = {}, {}
   if #straight > 0 then
     local flow = dir_of({-straight_way[1], -straight_way[2]})
     for k, t in ipairs(straight) do cost[idx(t.x, t.y) * 4 + flow] = k - 1 end
     local tail = straight[#straight]
-    push(#straight - 1, idx(tail.x, tail.y) * 4 + flow)
+    push(heap, #straight - 1, idx(tail.x, tail.y) * 4 + flow)
   else
     for h = 0, 3 do
       cost[idx(last.x, last.y) * 4 + h] = 0
-      push(0, idx(last.x, last.y) * 4 + h)
+      push(heap, 0, idx(last.x, last.y) * 4 + h)
     end
   end
+  S.cost, S.heap, S.stage = cost, heap, "cost"
+  S.boiler, S.ins, S.ins_dir, S.last, S.cp = boiler.unit_number, ins, ins_dir, last, util.pos(cp)
+  S.bp = util.pos(bp)
+end
+
+-- What one call of the search does: states priced, coal tiles looked at for drill spots, drill spots tried.
+local COAL_POPS, COAL_SPOTS, COAL_FITS = 4000, 100, 10
+
+-- One slice of the search for the coal belt (`S`: its state, in storage; {} to begin): the plan once found; nil, why when there is
+-- none; nil, nil, true while it goes on.
+local function coal_line_plan(e, w, S, room, lane, avoid)
+  if not S.stage then
+    local _, why = coal_grid(e, w, S, room, lane, avoid)
+    if why then return nil, why end
+    return nil, nil, true
+  end
+  local surface, force = e.surface, e.force
+  local idx, inside, open, _, H = grid_of(S)
+  local x0, y0, x1, y1, cost, heap = S.x0, S.y0, S.x1, S.y1, S.cost, S.heap
+  local area = {{x0, y0}, {x1 + 1, y1 + 1}}
   local MAX_COST = MAX_BELTS + 8 * TURN
-  while #heap > 0 do
-    local top = pop()
+  if S.stage == "cost" then
+    local left = COAL_POPS
+  while #heap > 0 and left > 0 do
+    left = left - 1
+    local top = pop(heap)
     local c, st = top[1], top[2]
     if c == cost[st] and c < MAX_COST then
       local i, h2 = math.floor(st / 4), st % 4
@@ -228,12 +263,18 @@ local function coal_line_plan(e, w, room, lane, avoid)
             local ps = idx(px, py) * 4 + h
             if not cost[ps] or nc < cost[ps] then
               cost[ps] = nc
-              push(nc, ps)
+              push(heap, nc, ps)
             end
           end
         end
       end
     end
+  end
+    if #heap == 0 then
+      S.stage, S.res, S.at, S.candidates = "spots", {}, 1, {}
+      for _, r in ipairs(surface.find_entities_filtered{area = area, type = "resource", name = "coal"}) do S.res[#S.res + 1] = r.position end
+    end
+    return nil, nil, true
   end
   -- The cheapest way on from tile (x, y) for a belt coming in heading `heading`: cost and direction.
   local function entry(x, y, heading)
@@ -253,8 +294,10 @@ local function coal_line_plan(e, w, room, lane, avoid)
   local proto = prototypes.entity[EDRILL]
   local v = proto.vector_to_place_result or {0, -2.3}
   local candidates = {}
-  for _, res in ipairs(surface.find_entities_filtered{area = area, type = "resource", name = "coal"}) do
-    local c = res.position
+  if S.stage == "spots" then
+    local candidates, stop = S.candidates, math.min(#S.res, S.at + COAL_SPOTS - 1)
+    for i = S.at, stop do
+    local c = S.res[i]
     for dir = 0, 3 do
       local vx, vy = rotate(v, dir)
       local ox, oy = math.floor(c.x + vx), math.floor(c.y + vy)
@@ -272,7 +315,14 @@ local function coal_line_plan(e, w, room, lane, avoid)
       end
     end
   end
-  table.sort(candidates, function(p, q) return p.d < q.d end)
+    S.at = stop + 1
+    if S.at > #S.res then
+      table.sort(candidates, function(p, q) return p.d < q.d end)
+      S.stage, S.res, S.at, S.fitting = "fit", nil, 1, 0
+    end
+    return nil, nil, true
+  end
+  local candidates = S.candidates
   local function coal_under(p)
     local counts = jobs.drill_resources(surface, proto, p)
     return (counts.coal or 0) >= MIN_COAL and table_size(counts) == 1
@@ -286,13 +336,14 @@ local function coal_line_plan(e, w, room, lane, avoid)
     end
     return true
   end
-  local fitting = 0
-  for _, cand in ipairs(candidates) do
+  local stop = math.min(#candidates, S.at + COAL_FITS - 1)
+  for n = S.at, stop do
+    local cand = candidates[n]
     local a = cand.a
     local b = {x = a.x + 3 * cand.perp[1], y = a.y + 3 * cand.perp[2]}
     local fits_here = footprint_open(a) and footprint_open(b) and coal_under(a) and coal_under(b)
       and owner_clear(surface, force, a) and owner_clear(surface, force, b)
-    if fits_here then fitting = fitting + 1 end
+    if fits_here then S.fitting = S.fitting + 1 end
     if fits_here then
       -- The belt: along the drills' fronts, then down the distances to the boiler, keeping straight where it can.
       local avoid = {}
@@ -336,14 +387,16 @@ local function coal_line_plan(e, w, room, lane, avoid)
           end
           belts[k] = {position = {x = t.x + 0.5, y = t.y + 0.5}, direction = dir}
         end
-        return {boiler = boiler.unit_number, inserter = ins, inserter_dir = ins_dir, belts = belts,
+        return {boiler = S.boiler, inserter = S.ins, inserter_dir = S.ins_dir, belts = belts,
           drills = {{position = a, direction = cand.dir}, {position = b, direction = cand.dir}},
-          taken = avoid, blocked = blocked, area = {x0 = x0, y0 = y0, x1 = x1, y1 = y1}}
+          taken = avoid, blocked = S.blocked, area = {x0 = x0, y0 = y0, x1 = x1, y1 = y1}}
       end
     end
   end
+  S.at = stop + 1
+  if S.at <= #candidates then return nil, nil, true end
   return nil, "there's no belt route from the coal to the boiler (within " .. MAX_BELTS .. " belts; " .. #candidates ..
-    " drill spots in reach, " .. fitting .. " with room, coal at " .. serpent.line(util.pos(cp)) .. ")"
+    " drill spots in reach, " .. S.fitting .. " with room, coal at " .. serpent.line(S.cp) .. ")"
 end
 
 -- Poles for the coal line: from the nearest pole on the network to the inserter, then along the belt to
@@ -444,19 +497,30 @@ local function coal_belt(rec, w)
   if not w.engine then return nil, "there's no steam engine", true end
   local plan = s.coal_line
   local first = plan and plan.drills[1]
-  if not (plan and (present(e.surface, EDRILL, first.position) or can_place(e.surface, e.force, EDRILL, first.position, first.direction))) then
-    local why
+  if not (plan and (util.standing(e.surface, e.force, EDRILL, first.position) or can_place(e.surface, e.force, EDRILL, first.position, first.direction))) then
+    local why, pending
     -- Without a planned room (an older save, or the plant had to go at the shore) the belt goes wherever.
     -- The plant's room and the strip it grows into, with the fuel lane running on through that strip.
     local room = plant_room(s, w.engine)
     local lane = s.plant and s.plant.room == room and s.plant.fuel_lane or nil
-    -- (Water or ore in that strip: just the room.)
-    local avoid = M.planned_all(rec, false)
-    plan, why = coal_line_plan(e, w, lane and power.grown(s.plant, room), lane and power.grown(s.plant, lane), avoid)
-    if not plan and lane then
-      note(rec, "coal belt: no way in along the plant's growth strip (" .. tostring(why) .. "); planning it with just the room")
-      plan, why = coal_line_plan(e, w, room, lane, avoid)
+    -- The search goes on a slice a decision (s.coal_work), along the growth strip first, then in the room alone.
+    local work = s.coal_work
+    if not (work and work.surface == e.surface.name and game.tick - work.tick < 3600) then
+      work = {surface = e.surface.name, along = lane ~= nil, S = {}}
+      s.coal_work = work
     end
+    work.tick = game.tick
+    -- (Water or ore in that strip: just the room.)
+    local avoid = not work.S.stage and M.planned_all(rec, false) or nil
+    plan, why, pending = coal_line_plan(e, w, work.S, work.along and power.grown(s.plant, room) or room,
+      work.along and power.grown(s.plant, lane) or lane, avoid)
+    if pending then return nil, "planning the coal belt" end
+    if not plan and work.along then
+      note(rec, "coal belt: no way in along the plant's growth strip (" .. tostring(why) .. "); planning it with just the room")
+      work.along, work.S = false, {}
+      return nil, "planning the coal belt"
+    end
+    s.coal_work = nil
     if not plan then return nil, why, true end
     plan.poles = coal_line_poles(e, w, plan)
     if not plan.poles then return nil, "there's no way to run poles along the coal belt", true end
