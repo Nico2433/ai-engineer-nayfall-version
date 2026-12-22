@@ -9,6 +9,7 @@ local defense = require("scripts.combat.defense")
 local H = defense.h
 local arms = require("scripts.combat.arms")
 local kit = require("scripts.combat.kit")
+local gunproto = require("scripts.core.gun_proto")
 local M = {}
 
 local OWN_SAFE = {enemy = true, ["not-same"] = true, ["not-friend"] = true}
@@ -154,7 +155,7 @@ local function record(store, key, entity)
 end
 
 local function stop_distance(u)
-  local ok, r = pcall(function() return u.prototype.attack_parameters.range end)
+  local ok, r = pcall(function() return gunproto.attack(u.prototype).range end)
   return (ok and r or 1) + 1
 end
 
@@ -380,7 +381,7 @@ local function discharge(rec, units)
       local ok, ca = pcall(function() return stack.prototype.capsule_action end)
       if ok and ca and ca.type == "equipment-remote" and ca.equipment then
         local proto = prototypes.equipment[ca.equipment]
-        local ap = proto and proto.attack_parameters
+        local ap = proto and gunproto.attack(proto)
         local cost = ap and ap.ammo_type and ap.ammo_type.energy_consumption or 0
         local reach = (ap and ap.range or 10) + 1
         local charged = false

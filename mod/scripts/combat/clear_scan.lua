@@ -7,6 +7,7 @@ local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
 local M = require("scripts.combat.clear_shared")
 local locate = require("scripts.core.where")
+local gunproto = require("scripts.core.gun_proto")
 
 local SCAN = 500              -- how far nests are looked for (charted ground and what is in sight, unless a point is named)
 local SIGHT = 100             -- the engineer sees this far by itself
@@ -132,19 +133,19 @@ local function healing(e, seconds)
   return total
 end
 local function damage_per_second(proto, resist, moving)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap) then return 0 end
   -- (`moving`: what it costs someone who has to run through it: a spit's puddles and stickers slow them down, a crude allowance.)
   return threat.unit_dps(proto, resist) * (moving and ap.type == "stream" and PUDDLE or 1)
 end
 -- How far a nest or worm reaches: a worm by its spit, a nest by its guards.
 local function reach_of(t)
-  local ok, ap = pcall(function() return t.prototype.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
   return math.max(ok and ap and ap.range or 0, 16)
 end
 local function worm_range(t)
   if t.type ~= "turret" then return 0 end
-  local ok, ap = pcall(function() return t.prototype.attack_parameters end)
+  local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
   return ok and ap and ap.range or 0
 end
 -- Where to stand, place and wait for a group. The nearest nest (else worm) is shot at from just inside the turrets' range, from the
@@ -198,7 +199,7 @@ local function fight(list, ammo, per_second, mult, resist, moving)
     seconds = seconds + f.n * f.proto.get_max_health() / dps
     incoming = incoming + f.n * damage_per_second(f.proto, resist, moving)
     -- (Only what bites is right by it when it dies.)
-    local ok, ap = pcall(function() return f.proto.attack_parameters end)
+    local ok, ap = pcall(function() return gunproto.attack(f.proto) end)
     if f.proto.type == "unit" and ok and ap and ap.range < 4 then
       local death = threat.death(f.proto)
       if death.radius >= ap.range then

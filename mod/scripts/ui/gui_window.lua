@@ -486,10 +486,8 @@ end
 M.panel = panel
 M.shown = shown
 M.add_line = add_line
-M.size_button = size_button
 M.fill_log = fill_log
 M.switch = switch
-M.size_tooltip = size_tooltip
 M.apply_size = apply_size
 
 return M

@@ -29,6 +29,8 @@ tools.stop = function(rec, args)
   if args.crafting then
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
   end
+  -- Dead: the job ended with the body, but its task and the queue are still there.
+  if not (rec.entity and rec.entity.valid) then stopped = tasks.stopped_while_dead(rec.id) or stopped end
   return {stopped = stopped, crafting_cancelled = cancelled > 0 or nil}
 end
 
@@ -110,7 +112,6 @@ tools.mine = function(rec, args)
   return result
 end
 tools.place = function(rec, args)
-  number_arg(args, "x"); number_arg(args, "y")
   -- (A chest near the engineer's own drill snaps onto its output only when asked for through this tool, never for a planner's own placements.)
   local copy = copies.shallow(args)
   copy.snap = true
@@ -167,14 +168,12 @@ end
 -- everything. The engineer's own jobs start kinds.take directly, where no item still means everything.
 local function check_take(args, where)
   local why
-  if args.all ~= nil and type(args.all) ~= "boolean" then
-    why = "all must be true or false"
-  elseif args.all then
+  if args.all then
     if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count" end
-  elseif type(args.item) ~= "string" then
+  elseif not args.item then
     why = "take needs item (and count for a chest); observe shows what's there. all=true takes everything, " ..
       "only when the player explicitly asked for that"
-  elseif args.count ~= nil and not (type(args.count) == "number" and args.count >= 1 and args.count <= 10000 and args.count % 1 == 0) then
+  elseif args.count ~= nil and not (args.count >= 1 and args.count <= 10000 and args.count % 1 == 0) then
     why = "count must be a positive whole number no greater than 10000"
   end
   if why then util.fail((where or "") .. why) end
@@ -201,11 +200,11 @@ tools.give = function(rec, args) return jobs.start(rec, "give", args) end
 tools.queue = function(rec, args)
   local action = args.action or (args.tool and "add") or "list"
   if action == "add" then
-    if type(args.tool) ~= "string" then util.fail("add needs tool: the job tool to queue") end
+    if not args.tool then util.fail("add needs tool: the job tool to queue") end
     -- (Refused now rather than pausing the queue when its turn comes.)
-    local queued = type(args.args) == "table" and args.args or {}
+    local queued = args.args or {}
     if args.tool == "take" then check_take(queued) end
-    if args.tool == "steps" and type(queued.steps) == "table" then
+    if args.tool == "steps" then
       for i, step in ipairs(queued.steps) do
         if type(step) == "table" and step.action == "take" then check_take(step, "Step " .. i .. ": ") end
       end
@@ -243,7 +242,6 @@ jobs.saving_plates = function(rec)
   return saving ~= nil and game.tick < saving.till
 end
 
-local POSITIONED = {walk_to = true, place = true, pick_up = true, insert = true, take = true}
 tools.steps = function(rec, args)
   local steps = args.steps
   if type(steps) ~= "table" or #steps == 0 or #steps > 20 then util.fail("steps must be a list of 1 to 20 steps") end
@@ -253,7 +251,8 @@ tools.steps = function(rec, args)
       util.fail("Step " .. i .. ": action must be one of " .. table.concat(catalog.STEP_ACTIONS, ", "))
     end
     step = step.action == "walk_to" and at_place(rec, step) or step
-    if POSITIONED[step.action] then number_arg(step, "x"); number_arg(step, "y") end
+    -- (The others that go somewhere require x and y.)
+    if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
     if step.action == "take" then loop_part_refusal(rec, step, true) end
     if step.action == "pick_up" then step = copies.shallow(step); step.external = true end

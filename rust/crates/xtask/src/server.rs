@@ -194,6 +194,11 @@ pub struct StartOptions {
     pub startup: BTreeMap<String, StartupValue>,
     /// Another copy of the mod's folder than the embedded zip (an older release, to build a save with its code).
     pub mod_dir: Option<PathBuf>,
+    /// No watcher polling the game (test join: nothing may be typed into the console between a save and the stop).
+    pub unwatched: bool,
+    /// A whole mods folder to copy (its mod-list.json and settings stand), with this tree's mod in place of its copy of ours: a real
+    /// save's mods, from a private copy.
+    pub mods_from: Option<PathBuf>,
     /// Replaces `version` in the copied mod's info.json, so loading an older save runs on_configuration_changed.
     pub mod_version: Option<String>,
     /// Another `factorio` than the discovered one (the lifecycle tests' stand-in).
@@ -530,7 +535,32 @@ impl Server {
         std::fs::create_dir(&mods).map_err(|e| format!("{}: {e}", mods.display()))?;
         let io = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
         // The mod: the embedded zip (what a player installs), or a folder copy for historical versions.
-        if options.mod_dir.is_some() || options.mod_version.is_some() {
+        if let Some(from) = &options.mods_from {
+            for e in std::fs::read_dir(from).map_err(|e| io(from, e))?.flatten() {
+                let (src, name) = (e.path(), e.file_name());
+                if name.to_string_lossy().starts_with("ai-engineer-nayfall") {
+                    continue;
+                }
+                // (A zip the copy itself only links to is linked the same way: the game reads it, and they are gigabytes.)
+                #[cfg(unix)]
+                if name.to_string_lossy().ends_with(".zip")
+                    && let Ok(to) = std::fs::read_link(&src)
+                {
+                    std::os::unix::fs::symlink(to, mods.join(&name)).map_err(|e| io(&src, e))?;
+                    continue;
+                }
+                if src.is_dir() {
+                    copy_dir(&src, &mods.join(&name))?;
+                } else {
+                    std::fs::copy(&src, mods.join(&name)).map_err(|e| io(&src, e))?;
+                }
+            }
+            std::fs::write(
+                mods.join(engineer_core::modinstall::zip_name()),
+                engineer_core::modinstall::MOD_ZIP,
+            )
+            .map_err(|e| io(&mods, e))?;
+        } else if options.mod_dir.is_some() || options.mod_version.is_some() {
             let from = options.mod_dir.clone().unwrap_or_else(tree_mod);
             copy_dir(&from, &mods.join("ai-engineer-nayfall"))?;
             if let Some(v) = &options.mod_version {
@@ -605,11 +635,13 @@ impl Server {
                 .iter()
                 .map(|(n, _)| json!({"name": n, "enabled": true})),
         );
-        std::fs::write(
-            mods.join("mod-list.json"),
-            json!({"mods": list}).to_string(),
-        )
-        .map_err(|e| io(&mods, e))?;
+        if options.mods_from.is_none() {
+            std::fs::write(
+                mods.join("mod-list.json"),
+                json!({"mods": list}).to_string(),
+            )
+            .map_err(|e| io(&mods, e))?;
+        }
         let config = root.join("config.ini");
         let slashes = |p: &Path| p.to_string_lossy().replace('\\', "/");
         std::fs::write(
@@ -774,7 +806,9 @@ impl Server {
         }
         // (The connection that read the settings back is the one the suites use.)
         *server.rcon.lock().await = rcon;
-        server.watch_in_background();
+        if !options.unwatched {
+            server.watch_in_background();
+        }
         Ok(server)
     }
 

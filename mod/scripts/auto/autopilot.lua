@@ -19,6 +19,7 @@ local gui = require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
+local fluid_line = require("scripts.production.fluid_line")
 local pollution = require("scripts.auto.pollution")
 local bus = require("scripts.production.bus")
 local M = {}
@@ -77,6 +78,7 @@ local P_science = require("scripts.auto.autopilot_science")
 P_science.init(M)
 local P_coal = require("scripts.auto.autopilot_coal")
 P_coal.init(M)
+M.COAL_STALE = P_coal.COAL_STALE
 local P_build_order = require("scripts.auto.autopilot_build_order")
 local progress = P_build_order.progress
 P_build_order.init(M)
@@ -190,13 +192,14 @@ function M.idle_stamp(rec)
 end
 
 local function searching(rec, why)
-  if why and (why:find("planning ", 1, true) or why:find("looking for a clear spot", 1, true)) then return true end
+  if why and (why:find("planning ", 1, true) or why:find("looking ", 1, true)) then return true end
   for _, x in ipairs(storage.outpost_turn and storage.outpost_turn.q or {}) do
     local mine = tostring(x[1]):match("^(%d+):(.*)$")
     if mine and tonumber(mine) == rec.id and x[1] ~= rec.id .. ":lines" then return true end
   end
   for _, goal in ipairs(goals.list(rec.id)) do
     if goal.status == "ACTIVE" and (goal.column_search or goal.fluid_search) then return true end
+    if (goal.status == "ACTIVE" or goal.status == "COMPLETE") and fluid_line.sweeping(goal.block) then return true end
   end
   return false
 end
@@ -394,6 +397,9 @@ function M.tick()
   for _, eid in ipairs(util.decision_order()) do
     local rec = storage.engineers[eid]
     local keep_busy = (storage.keep_busy or {})[eid] == true
+    -- (A coal belt's search left behind: autopilot_coal.)
+    local work = rec.auto and rec.auto.coal_work
+    if work and game.tick - work.tick >= M.COAL_STALE then rec.auto.coal_work = nil end
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
     if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then

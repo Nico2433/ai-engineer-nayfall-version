@@ -17,6 +17,7 @@ pub mod game;
 pub mod game_agent;
 pub mod goals;
 pub mod grow;
+pub mod join;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
@@ -92,6 +93,7 @@ registry! {
     "route" => route,
     "stash" => stash,
     "reload" => reload,
+    "join" => join,
     "memory" => memory,
     "tasks" => tasks,
     "travel-flight" => travel_flight,

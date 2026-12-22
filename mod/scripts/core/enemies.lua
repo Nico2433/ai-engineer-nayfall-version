@@ -1,6 +1,7 @@
 -- Enemy kinds, and where the enemy's bases are (split from util.lua).
 
 local geometry = require("scripts.core.geometry")
+local gunproto = require("scripts.core.gun_proto")
 
 local M = {}
 
@@ -152,7 +153,7 @@ function M.reach(entity, margin)
   local proto = entity.prototype
   local r
   if entity.type == "turret" then
-    local ap = proto.attack_parameters
+    local ap = gunproto.attack(proto)
     r = ap and ap.range or nil
   elseif entity.type ~= "unit-spawner" then
     local ok, v = pcall(function() return proto.vision_distance end)

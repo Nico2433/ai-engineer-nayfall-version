@@ -287,8 +287,9 @@ function P.init(M, shared)
     if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
     local F, e = goal.farm, rec.entity
     if not F.site then
-      local s, why
-      if F.at then s, why = M.existing_site(rec, goal) else s, why = M.find_site(rec, goal, h, C) end
+      local s, why, looking
+      if F.at then s, why = M.existing_site(rec, goal) else s, why, looking = M.find_site(rec, goal, h, C) end
+      if looking then return nil, why end
       if not s then
         goals.block(rec, goal, "NO_PLACEMENT", why)
         return nil, why

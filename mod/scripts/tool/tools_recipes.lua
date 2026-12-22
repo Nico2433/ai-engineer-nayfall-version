@@ -133,16 +133,22 @@ local ITEM_WORDS = {weapon = {"gun", "ammo", "capsule", "armor"}, weapons = {"gu
 local listed
 local function listed_items()
   if listed then return listed end
-  local out = {}
+  -- (Each item's sort keys are read once: read in the comparison, thousands of items took over 60 ms.)
+  local keys = {}
   for name, item in pairs(prototypes.item) do
-    if not item.hidden and item.subgroup.name ~= "parameters" then out[#out + 1] = item end
+    local sub = item.subgroup
+    if not item.hidden and sub.name ~= "parameters" then
+      keys[#keys + 1] = {item = item, name = name, group = item.group.order, sub = sub.order, order = item.order}
+    end
   end
-  table.sort(out, function(a, b)
-    if a.group.order ~= b.group.order then return a.group.order < b.group.order end
-    if a.subgroup.order ~= b.subgroup.order then return a.subgroup.order < b.subgroup.order end
+  table.sort(keys, function(a, b)
+    if a.group ~= b.group then return a.group < b.group end
+    if a.sub ~= b.sub then return a.sub < b.sub end
     if a.order ~= b.order then return a.order < b.order end
     return a.name < b.name
   end)
+  local out = {}
+  for i, k in ipairs(keys) do out[i] = k.item end
   listed = out
   return out
 end
@@ -232,7 +238,7 @@ end
 tools.craft = function(rec, args)
   local e = rec.entity
   local recipe = e.force.recipes[args.recipe]
-  if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe) .. "." .. util.did_you_mean(args.recipe)) end
+  if not recipe then util.fail("Unknown recipe " .. args.recipe .. "." .. util.did_you_mean(args.recipe)) end
   -- The product as an import (Lignumis's iron plates): said only on a failure where the inventory can't cover
   -- the recipe either, so plates the owner brought are told research or craft into gears.
   local function away()

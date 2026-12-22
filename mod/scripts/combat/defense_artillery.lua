@@ -14,6 +14,7 @@ local enemies_of = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local volley = require("scripts.combat.defense_volley")
+local gunproto = require("scripts.core.gun_proto")
 local ammo_count = defense_ammo.ammo_count
 local ammo_inventory = defense_ammo.ammo_inventory
 local BLAST_MARGIN = arms.BLAST_MARGIN
@@ -26,15 +27,21 @@ local function artillery_of(e)
   return out
 end
 M.artillery_of = artillery_of
--- (A prototype's ranges with the force's research: also what a gun still in the pack will have.)
-local function proto_ranges(proto, force)
-  local ok, ap = pcall(function() return proto.attack_parameters end)
-  local base = ok and ap and ap.range or proto.turret_range or 0
-  local modifier = force.artillery_range_modifier or 0
-  local auto = base * (1 + modifier)
-  return auto, auto * (proto.manual_range_modifier or 1)
+-- (A prototype's ranges with the force's research: also what a gun still in the pack will have.) The prototype's part is kept by name
+-- (read per gun and per target); `modifier`: the force's artillery_range_modifier, when the caller read it for a whole pass.
+local reach_of = {}
+local function proto_ranges(proto, force, modifier)
+  local name = proto.name
+  local kept = reach_of[name]
+  if not kept then
+    local ap = gunproto.attack(proto)
+    kept = {base = ap and ap.range or proto.turret_range or 0, manual = proto.manual_range_modifier or 1}
+    reach_of[name] = kept
+  end
+  local auto = kept.base * (1 + (modifier or force.artillery_range_modifier or 0))
+  return auto, auto * kept.manual
 end
-local function ranges(entity) return proto_ranges(entity.prototype, entity.force) end
+local function ranges(entity, modifier) return proto_ranges(entity.prototype, entity.force, modifier) end
 M.ranges = ranges -- (the eval's setup places a nest between the two)
 -- Said by `place` of an artillery turret (kind_place reads it through the jobs facade).
 jobs.range_note = function(entity)
@@ -271,7 +278,7 @@ local function turrets_to_hold_with(rec, total, at, target)
   local n = total(item) + handcraft.count(e, item)
   local placed = prototypes.item[item].place_result
   if placed and placed.type == "ammo-turret" then
-    local ammo = arms.supply{e = e, cats = arms.proto_categories(placed), force = e.force, ap = placed.attack_parameters, enemies = expect.enemies,
+    local ammo = arms.supply{e = e, cats = arms.proto_categories(placed), force = e.force, ap = gunproto.attack(placed), enemies = expect.enemies,
       turret = placed.name, full = defense_ammo.AMMO_START, recipe = true, holder = {get_item_count = total}}
     if not ammo then return 0, "no ammo for the " .. item .. " is held or can be made" end
   end
@@ -499,7 +506,6 @@ function M.artillery(rec, args)
   local e = rec.entity
   local list = args.guns or artillery_of(e)
   local mode = args.mode
-  if mode ~= "auto" and mode ~= "manual" and mode ~= "fire" and mode ~= nil then util.fail("mode is auto, manual or fire") end
   local out = {artillery = #list}
   local firing = mode == "fire" and type(args.x) == "number" and type(args.y) == "number"
   if #list == 0 and not (firing and args.from_tool) then

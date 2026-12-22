@@ -11,6 +11,7 @@ local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
 local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
 local heal_names = kit_roles.heal_names
 local robot_items = kit_roles.robot_items
 local robot_limit = kit_roles.robot_limit
@@ -241,8 +242,8 @@ function M.fetch_plan(rec, more)
   if turret and has(turret) then
     local tproto = prototypes.item[turret].place_result
     -- (Ammo for the turret by what it does against the enemies the job expects, else by its damage.)
-    turret_ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(tproto.attack_parameters),
-      force = e.force, ap = tproto.attack_parameters, turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
+    turret_ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(gunproto.attack(tproto)),
+      force = e.force, ap = gunproto.attack(tproto), turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
     size = sizer and turret_ammo and sizer.turrets(prototypes.item[turret].place_result, turret_ammo) or nil
     if size then
       t.turrets, t.turret_ammo = size.turrets, size.each

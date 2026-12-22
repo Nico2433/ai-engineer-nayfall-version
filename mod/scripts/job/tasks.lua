@@ -172,6 +172,25 @@ function M.tick()
   end
 end
 
+-- `stop` said while the engineer is dead: the task it was on (still "running", its job gone with the body) goes back to the front,
+-- and the queue pauses, so nothing of it starts after the respawn. Returns that task's title, if there was one.
+function M.stopped_while_dead(id)
+  local q, title = queue_of(id), nil
+  for i, t in ipairs(q.list) do
+    if t.status == "running" then
+      t.status, title = "queued", t.title
+      table.remove(q.list, i)
+      table.insert(q.list, 1, t)
+      break
+    end
+  end
+  for _, t in ipairs(q.list) do
+    if t.status == "queued" then q.paused = true break end
+  end
+  M.changed(id)
+  return title
+end
+
 -- The task's job ended (jobs.lua's finish).
 jobs.on_task_finished = function(rec, job, ok, result)
   local q = queue_of(rec.id)

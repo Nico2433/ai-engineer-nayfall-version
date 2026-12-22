@@ -9,6 +9,7 @@ local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
+local gunproto = require("scripts.core.gun_proto")
 local choose = clear_estimate.choose
 local board_load = clear_estimate.board_load
 local CALM = clear_scan.CALM
@@ -355,7 +356,7 @@ function stages.fight(rec, job)
     end
     if job.close then
       gun = plan.alt
-      range = e.get_inventory(defines.inventory.character_guns)[gun].prototype.attack_parameters.range
+      range = gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype).range
     end
   end
   e.selected_gun_index = gun
