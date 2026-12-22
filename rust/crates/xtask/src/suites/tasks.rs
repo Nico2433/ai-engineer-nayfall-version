@@ -398,7 +398,78 @@ async fn empty_take(server: &Server, feed: &mut Feed) -> R<()> {
         "{out}"
     );
 
+    // With a count, over several machines, the same: the first idle and empty, the other two collected.
+    server.lua(&flat(120, true)).await?;
+    server.lua(EMPTY_FIRST).await?;
+    let takes: Vec<Value> = [4, 8, 12]
+        .iter()
+        .map(|x| json!({"action": "take", "x": x, "y": 0, "item": "stone-brick", "count": 500}))
+        .collect();
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let r = feed.game.tool("steps", json!({"steps": takes})).await?;
+    check!("tasks/empty-counted-starts", r.ok, "{}", r.error);
+    feed.until(server, "the three counted takes", 90.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    check_eq!(
+        "tasks/empty-counted-goes-on",
+        feed.count("job_failed"),
+        failed,
+        "the round goes on"
+    );
+    let out = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or(Value::Null);
+    check_eq!(
+        "tasks/empty-counted-count",
+        out["nothing_ready"],
+        json!(1),
+        "{out}"
+    );
+    check_eq!(
+        "tasks/empty-counted-rest",
+        out["results"][1]["taken"][0]["count"],
+        json!(5),
+        "{out}"
+    );
+
+    // All three empty by now: the list fails and says why, with a count or without.
+    for count in [true, false] {
+        let takes: Vec<Value> = [4, 8, 12]
+            .iter()
+            .map(|x| {
+                let mut s = json!({"action": "take", "x": x, "y": 0, "item": "stone-brick"});
+                if count {
+                    s["count"] = json!(500);
+                }
+                s
+            })
+            .collect();
+        let failed = feed.count("job_failed");
+        let r = feed.game.tool("steps", json!({"steps": takes})).await?;
+        check!("tasks/empty-all-starts", r.ok, "{}", r.error);
+        feed.until(server, "the empty round to fail", 90.0, |f| {
+            f.count("job_failed") > failed
+        })
+        .await?;
+        let why = feed
+            .of("job_failed")
+            .last()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        check_match!(
+            "tasks/empty-all",
+            why,
+            "none of the takes of it found any ready",
+            "{why}"
+        );
+    }
+
     // Alone it fails as it did.
+    let failed = feed.count("job_failed");
     feed.game
         .tool("take", json!({"x": 4, "y": 0, "item": "stone-brick"}))
         .await?;

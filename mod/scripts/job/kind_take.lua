@@ -90,7 +90,9 @@ local kind_take = {
     if #taken == 0 then
       local blocked = job.item and output_blocked(job.target, job.item)
       -- (In a list of takes a machine with none ready yet doesn't stop the rest; kind_steps says at the end which.)
-      if job.listed and job.external and job.item and not job.count and not CHESTS[job.target.type] and job.target.get_output_inventory() then
+      -- (With a count only in a round over several machines: a lone counted take is what the next steps count on.)
+      if job.listed and job.external and job.item and (not job.count or job.round) and not CHESTS[job.target.type]
+          and job.target.get_output_inventory() and job.target.get_item_count(job.item) == 0 then
         return {nothing = job.target.name .. " at " .. geometry.short_text(job.target.position) ..
           (blocked and (" (its output is blocked by " .. blocked .. ")") or "")}
       end
