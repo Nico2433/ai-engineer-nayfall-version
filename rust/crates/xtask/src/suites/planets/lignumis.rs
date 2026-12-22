@@ -414,8 +414,11 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         let mut st = Value::Null;
         for _ in 0..240 {
             if hurry {
+                // (From two seeds the farm takes several growths to fill: fast until a farm's worth of seeds is back.)
+                let filled = st["seed_loop"]["seed_returned"].as_u64().unwrap_or(0) >= 16;
+                let grown_in = if filled { GROWN_IN } else { 60 };
                 w.lua(&format!(
-                    r##"{ai}for _, p in pairs(s.find_entities_filtered{{name = "tree-plant", position = {{{tx}, {ty}}}, radius = 11}}) do if p.tick_grown > game.tick + {GROWN_IN} then p.tick_grown = game.tick + {GROWN_IN} end end rcon.print(1)"##
+                    r##"{ai}for _, p in pairs(s.find_entities_filtered{{name = "tree-plant", position = {{{tx}, {ty}}}, radius = 11}}) do if p.tick_grown > game.tick + {grown_in} then p.tick_grown = game.tick + {grown_in} end end rcon.print(1)"##
                 ))
                 .await?;
             }
