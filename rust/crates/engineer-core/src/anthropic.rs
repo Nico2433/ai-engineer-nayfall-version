@@ -49,6 +49,12 @@ impl MessageBuilder {
                     block["text"] = json!("");
                 }
                 let content = m["content"].as_array_mut().unwrap();
+                // (The index is the server's: one far past the next block would grow the list without limit.)
+                if i > content.len() + MAX_BLOCK_GAP {
+                    return Err(ApiError::Other(
+                        "The stream named a content block far past the last one".into(),
+                    ));
+                }
                 while content.len() <= i {
                     content.push(Value::Null);
                 }
@@ -274,16 +280,20 @@ pub async fn read_sse(
     Ok(())
 }
 
+/// How far past the next content block a streamed index may point.
+const MAX_BLOCK_GAP: usize = 4;
+
 /// A Messages API server. `base_url` is the server's address (no `/v1`); the key goes in `x-api-key`.
 pub struct AnthropicApi {
     pub base_url: String,
     pub api_key: String,
     pub max_retries: u32,
+    /// How long the server may go without sending anything (not a limit on the whole reply).
     pub timeout: Duration,
 }
 
 impl AnthropicApi {
-    /// A local model server (Ollama, llama-server): a dummy key when it needs none, one retry, a ten-minute timeout.
+    /// A local model server (Ollama, llama-server): a dummy key when it needs none, one retry, the shared idle limit.
     pub fn local(url: &str, api_key: Option<&str>) -> AnthropicApi {
         let url = url.trim_end_matches('/');
         AnthropicApi {
@@ -293,7 +303,7 @@ impl AnthropicApi {
                 .unwrap_or("ollama")
                 .to_string(),
             max_retries: 1,
-            timeout: Duration::from_secs(600),
+            timeout: crate::http::IDLE_LIMIT,
         }
     }
 
@@ -317,13 +327,12 @@ impl AnthropicApi {
     async fn attempt(&self, body: &Value, betas: &[String]) -> Result<Value, (ApiError, bool)> {
         // Our own client, which follows no redirect (the SDK's own client follows them, and reqwest keeps `x-api-key`
         // across origins): the key goes to this server and nowhere else.
-        let mut req = crate::http::client()
+        let mut req = crate::http::client_idle(self.timeout)
             .post(format!("{}/v1/messages?beta=true", self.base_url))
             .header("content-type", "application/json")
             .header("accept", "application/json")
             .header("x-api-key", &self.api_key)
             .header("anthropic-version", API_VERSION)
-            .timeout(self.timeout)
             .body(wire::stringify(body));
         if !betas.is_empty() {
             req = req.header("anthropic-beta", betas.join(","));

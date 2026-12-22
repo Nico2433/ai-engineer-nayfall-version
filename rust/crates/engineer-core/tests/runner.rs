@@ -737,6 +737,8 @@ async fn terminal_lines_the_chat_window_doesnt_already_show_go_to_it_too() {
                 .any(|l| l.contains("tool mine {\"name\":\"coal\"}"))
         );
         assert!(logged.iter().any(|l| l.contains("turn took")));
+        // Lines noted together go in one call.
+        assert!(t.game.s.borrow().log_calls < logged.len());
         // The owner's message and the reply are already in the window.
         assert!(
             !logged
@@ -1511,6 +1513,32 @@ async fn a_local_model_told_something_is_yours_is_nudged_to_save_it() {
         t.say("the chest at (1,2) is yours").await;
         assert!(t.input(1).contains("didn't save it"), "{}", t.input(1));
         assert_eq!(t.game.called("memory"), 1);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn keep_busy_wake_ups_past_the_55th_still_wait_the_longest_gap() {
+    local(async {
+        let t = setup((0..70).map(|_| end("ok")).collect());
+        t.tick().await;
+        t.game.s.borrow_mut().keep_busy = true;
+        let mut tick = 0;
+        for n in 1..=70 {
+            // Idle from here, then one tick short of the longest gap, then past it.
+            t.game.s.borrow_mut().tick = tick;
+            t.turn().await;
+            if n > 10 {
+                t.game.s.borrow_mut().tick = tick + IDLE_NUDGE_MAX_TICKS - 1;
+                t.turn().await;
+                assert_eq!(t.api.request_count(), n - 1, "woken early at nudge {n}");
+            }
+            tick += IDLE_NUDGE_MAX_TICKS;
+            t.game.s.borrow_mut().tick = tick;
+            t.turn().await;
+            assert_eq!(t.api.request_count(), n);
+            tick += 1;
+        }
     })
     .await;
 }

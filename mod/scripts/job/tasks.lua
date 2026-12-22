@@ -13,13 +13,6 @@ local KEEP_FINISHED = 10 -- finished, failed and cancelled tasks kept for the li
 local MAX_QUEUED = 30
 local TITLE_MAX = 80
 
--- Tools a task can run: those that start a job, except follow_me (it never ends).
-local QUEUEABLE = {}
-for _, def in ipairs(catalog.list) do
-  if def.job and def.name ~= "follow_me" then QUEUEABLE[def.name] = true end
-end
-M.QUEUEABLE = QUEUEABLE
-
 local function queue_of(id)
   storage.tasks = storage.tasks or {}
   local q = storage.tasks[id]
@@ -62,7 +55,7 @@ end
 
 -- Queue a job tool call. `by`: "ai" or "owner".
 function M.add(id, tool, args, title, by)
-  if not QUEUEABLE[tool] then
+  if not catalog.QUEUEABLE[tool] then
     util.fail("Only tools that start a job can be queued (not " .. tostring(tool) .. "; follow_me never ends)")
   end
   local q = queue_of(id)

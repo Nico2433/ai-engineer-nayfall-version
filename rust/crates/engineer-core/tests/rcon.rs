@@ -252,3 +252,25 @@ async fn the_stale_listener_hint_needs_an_own_non_loopback_address_and_a_loopbac
     assert_eq!(stale_listener("localhost", port).await, None);
     assert_eq!(stale_listener("192.0.2.1", port).await, None);
 }
+
+#[tokio::test]
+async fn a_patient_command_outlasts_a_stall_that_times_out_a_plain_one() {
+    // After the password, each answer takes about 400 ms (80 writes of nothing first).
+    let port = server("pw", {
+        let mut calls = 0;
+        move |id, body| {
+            calls += 1;
+            let mut parts = vec![Vec::new(); if calls == 1 { 0 } else { 80 }];
+            parts.push(encode(id, 0, body));
+            parts
+        }
+    })
+    .await;
+    let mut r = rcon(port, "pw", 150);
+    r.connect().await.unwrap();
+    assert_eq!(r.command_patiently("poll").await.unwrap(), "poll");
+    assert_eq!(
+        r.command("tool").await.unwrap_err().0,
+        "Factorio didn't answer in time"
+    );
+}

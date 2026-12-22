@@ -105,7 +105,6 @@ end
 
 -- The windows (every viewer's) drawn again after the roster changed: the pickers list what each may use now.
 local function changed()
-  util.roster_changed()
   gui.rebuild_all()
 end
 

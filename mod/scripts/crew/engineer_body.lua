@@ -176,7 +176,6 @@ function M.create(owner, surface, force, near, color, name, want_id)
   while used[number] do number = number + 1 end
   local rec = {name = name, id = M.allocate(want_id), owner = owner, number = number}
   storage.engineers[rec.id] = rec
-  util.roster_changed()
   return embody(rec, entity)
 end
 

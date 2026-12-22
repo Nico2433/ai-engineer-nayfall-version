@@ -77,7 +77,7 @@ async fn fake_mod() -> (u16, Arc<Mutex<Vec<Value>>>) {
         let reply = match op.as_str() {
             "hello" => json!({"ok": true, "protocol": PROTOCOL, "paired": true, "pairing": 5, "owner_index": 7, "session": "s"}),
             _ if req["session"] != json!("s") => json!({"ok": false, "error": "Stale pairing: this call is for another save"}),
-            "roster" => json!({"ok": true, "pairing": 5, "revision": 3, "owner_index": 7, "session": "s", "tick": 900,
+            "roster" => json!({"ok": true, "pairing": 5, "owner_index": 7, "session": "s", "tick": 900,
                 "engineers": [{"id": 11, "number": 1, "name": "Alpha"}, {"id": 12, "number": 2, "name": "Beta"}],
                 "models_known": true, "default_model": "small", "default_request": {"id": 4, "name": "big"}}),
             _ if req["pairing"] != json!(5) => json!({"ok": false, "error": "Stale pairing: this app's pairing is generation 5"}),
@@ -113,7 +113,7 @@ fn every_call_names_the_protocol_and_an_engineers_calls_name_it_and_the_pairing_
         assert_eq!(hello["protocol"], PROTOCOL);
         assert_eq!(game.pairing(), 5, "hello tells the generation");
         let roster = game.roster().await.unwrap();
-        assert_eq!((roster.pairing, roster.revision, roster.owner), (5, 3, 7));
+        assert_eq!((roster.pairing, roster.owner), (5, 7));
         assert_eq!(
             roster
                 .engineers

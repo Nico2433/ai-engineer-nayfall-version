@@ -236,10 +236,7 @@ function M.put(rec, args)
   local action = args.action
   if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail(action .. " needs x and y (or place)") end
   local x, y = math.floor(args.x * 2 + 0.5) / 2, math.floor(args.y * 2 + 0.5) / 2
-  local text = (names.clean(args.text, true):sub(1, TEXT_MAX):gsub("[\192-\247][\128-\191]*$", function(last)
-    local lead = last:byte()
-    return #last < (lead >= 240 and 4 or lead >= 224 and 3 or 2) and "" or last -- (a letter cut in half by the cap)
-  end))
+  local text = names.cut(names.clean(args.text, true), TEXT_MAX)
   storage.mark_ticks = storage.mark_ticks or {}
   local recent = {}
   for _, t in ipairs(storage.mark_ticks[rec.id] or {}) do if game.tick - t < 3600 then recent[#recent + 1] = t end end

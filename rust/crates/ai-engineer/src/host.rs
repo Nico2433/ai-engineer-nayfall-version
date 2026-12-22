@@ -54,9 +54,11 @@ impl ConsoleHost {
         url: &str,
         api_key: Option<&str>,
     ) -> Result<Vec<String>, String> {
-        let list = self.list_models_at(&format!("{url}/models"), api_key)?;
+        let list = self
+            .models_at(&format!("{url}/models"), &bearer(api_key))
+            .map_err(|e| e.to_string())?;
         if list.is_empty() {
-            Err("The server's answer has no model list.".into())
+            Err(ListError::NoList(true).to_string())
         } else {
             Ok(list)
         }
@@ -69,27 +71,32 @@ impl ConsoleHost {
         api_key: Option<&str>,
     ) -> Result<Vec<String>, String> {
         if api == LocalApi::Messages
-            && let Ok((200..=299, Some(body))) =
-                self.get(&format!("{url}/api/tags"), &key_headers(api_key))
-            && body["models"].is_array()
+            && let Some(list) = self.ollama_models(url, api_key)
         {
-            return Ok(ids(&Some(body), "models", "name"));
+            return Ok(list);
         }
-        self.list_models_at(&models_url(url), api_key)
+        self.models_at(&models_url(url), &bearer(api_key))
+            .map_err(|e| e.to_string())
     }
 
-    fn list_models_at(&self, url: &str, api_key: Option<&str>) -> Result<Vec<String>, String> {
-        let headers: Vec<(&str, String)> = api_key
-            .map(|k| vec![("authorization", format!("Bearer {k}"))])
-            .unwrap_or_default();
-        let (status, body) = self
-            .get(url, &headers)
-            .map_err(|_| "The server didn't answer.".to_string())?;
+    /// Ollama's own listing, when the server has it.
+    fn ollama_models(&self, url: &str, api_key: Option<&str>) -> Option<Vec<String>> {
+        match self.get(&format!("{url}/api/tags"), &key_headers(api_key)) {
+            Ok((200..=299, Some(body))) if body["models"].is_array() => {
+                Some(ids(&Some(body), "models", "name"))
+            }
+            _ => None,
+        }
+    }
+
+    /// The one listing of an OpenAI-style `.../models`: what each caller makes of a failure is its own.
+    fn models_at(&self, url: &str, headers: &[(&str, String)]) -> Result<Vec<String>, ListError> {
+        let (status, body) = self.get(url, headers).map_err(|_| ListError::Unreachable)?;
         match status {
             200..=299 => {}
-            401 | 403 => return Err("The server didn't accept the key (or asks for one).".into()),
-            300..=399 => return Err("The server redirected the request; that isn't followed (a key goes only to the address it was typed for).".into()),
-            s => return Err(format!("The server answered {s}.")),
+            401 | 403 => return Err(ListError::Key),
+            300..=399 => return Err(ListError::Redirected),
+            s => return Err(ListError::Status(s)),
         }
         let list = ids(&body, "data", "id");
         if !list.is_empty()
@@ -99,9 +106,37 @@ impl ConsoleHost {
         {
             Ok(list)
         } else {
-            Err("The server's answer has no model list.".into())
+            Err(ListError::NoList(body.is_some()))
         }
     }
+}
+
+/// Why a model listing failed.
+enum ListError {
+    Unreachable,
+    Key,
+    Redirected,
+    Status(u16),
+    /// The answer has no list (whether it was JSON at all).
+    NoList(bool),
+}
+
+impl std::fmt::Display for ListError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ListError::Unreachable => f.write_str("The server didn't answer."),
+            ListError::Key => f.write_str("The server didn't accept the key (or asks for one)."),
+            ListError::Redirected => f.write_str("The server redirected the request; that isn't followed (a key goes only to the address it was typed for)."),
+            ListError::Status(s) => write!(f, "The server answered {s}."),
+            ListError::NoList(_) => f.write_str("The server's answer has no model list."),
+        }
+    }
+}
+
+fn bearer(api_key: Option<&str>) -> Vec<(&'static str, String)> {
+    api_key
+        .map(|k| vec![("authorization", format!("Bearer {k}"))])
+        .unwrap_or_default()
 }
 
 fn key_headers(api_key: Option<&str>) -> Vec<(&'static str, String)> {
@@ -300,32 +335,22 @@ impl Host for ConsoleHost {
     }
 
     fn local_models(&self, url: &str, api_key: Option<&str>) -> Result<Vec<String>, ModelsError> {
-        let headers = key_headers(api_key);
-        let (status, body) = self
-            .get(&format!("{url}/api/tags"), &headers)
-            .map_err(ModelsError::Other)?;
-        if (200..300).contains(&status) {
-            return Ok(ids(&body, "models", "name"));
+        if let Some(list) = self.ollama_models(url, api_key) {
+            return Ok(list);
         }
-        let (status, body) = self
-            .get(&engineer_core::detect::models_url(url), &headers)
-            .map_err(ModelsError::Other)?;
-        if status == 401 {
-            return Err(ModelsError::KeyNeeded);
+        let url = engineer_core::detect::models_url(url);
+        match self.models_at(&url, &key_headers(api_key)) {
+            Ok(list) => Ok(list),
+            Err(ListError::Key) => Err(ModelsError::KeyNeeded),
+            // (A server that answers without a list is there: the name is typed.)
+            Err(ListError::Status(_) | ListError::NoList(true)) => Ok(vec![]),
+            Err(e) => Err(ModelsError::Other(e.to_string())),
         }
-        if body.is_none() {
-            return Err(ModelsError::Other("the answer isn't JSON".into()));
-        }
-        Ok(ids(&body, "data", "id"))
     }
 
     fn openai_models(&self, url: &str, api_key: Option<&str>) -> Result<Vec<String>, String> {
-        let headers: Vec<(&str, String)> = api_key
-            .map(|k| vec![("authorization", format!("Bearer {k}"))])
-            .unwrap_or_default();
-        let (_, body) = self.get(&format!("{url}/models"), &headers)?;
-        body.map(|b| ids(&Some(b), "data", "id"))
-            .ok_or_else(|| "the answer isn't JSON".into())
+        self.models_at(&format!("{url}/models"), &bearer(api_key))
+            .map_err(|e| e.to_string())
     }
 
     /// `opencode models --standalone` in the app-owned home: its free models and the signed-in provider's.

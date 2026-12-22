@@ -292,3 +292,75 @@ async fn a_server_that_ignores_stream_true_and_answers_with_the_whole_message_is
     })
     .await;
 }
+
+/// Answers one request with `head` and then each chunk after `gap`; holds the connection afterwards.
+async fn dripping(head: &'static str, chunks: Vec<String>, gap: std::time::Duration) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 8192];
+        let _ = s.read(&mut buf).await;
+        let _ = s.write_all(head.as_bytes()).await;
+        for c in chunks {
+            tokio::time::sleep(gap).await;
+            let _ = s.write_all(c.as_bytes()).await;
+        }
+        let _ = s.shutdown().await;
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    });
+    url
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_time_limit_is_on_silence_not_on_the_whole_reply() {
+    local(async {
+        let idle = std::time::Duration::from_millis(600);
+        // Longer in all than the limit, never silent for it: read whole.
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        let mut chunks = vec![": ping\n\n".to_string(); 6];
+        for e in [
+            json!({"type": "message_start", "message": {"content": [], "usage": {}}}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {}}),
+            json!({"type": "message_stop"}),
+        ] {
+            chunks.push(format!("data: {e}\n\n"));
+        }
+        let url = dripping(head, chunks, std::time::Duration::from_millis(150)).await;
+        let mut api = AnthropicApi::local(&url, None);
+        api.timeout = idle;
+        api.max_retries = 0;
+        api.create(&request(), &Signal::new()).await.unwrap();
+        // Silent for the limit: an error, not a turn that hangs for ever.
+        let url = dripping("", vec![], std::time::Duration::ZERO).await;
+        let mut api = AnthropicApi::local(&url, None);
+        api.timeout = idle;
+        api.max_retries = 0;
+        let e = api.create(&request(), &Signal::new()).await.unwrap_err();
+        assert!(
+            matches!(e, ApiError::Connection(_) | ApiError::Other(_)),
+            "{e:?}"
+        );
+        let url = dripping("", vec![], std::time::Duration::ZERO).await;
+        let mut api = engineer_core::openai::OpenAiApi::new(&url, None, None);
+        api.timeout = idle;
+        let e = api.create(&request(), &Signal::new()).await.unwrap_err();
+        assert!(matches!(e, ApiError::Connection(_)), "{e:?}");
+    })
+    .await;
+}
+
+#[test]
+fn a_content_block_index_far_past_the_last_is_refused() {
+    let mut m = MessageBuilder::new();
+    m.apply(&json!({"type": "message_start", "message": {"content": []}}))
+        .unwrap();
+    m.apply(&json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text"}}))
+        .unwrap();
+    let e = m
+        .apply(&json!({"type": "content_block_start", "index": 4_000_000_000u64, "content_block": {"type": "text"}}))
+        .unwrap_err();
+    assert!(e.to_string().contains("far past"), "{e}");
+}

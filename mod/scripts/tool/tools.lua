@@ -166,8 +166,21 @@ local function dispatch(id, name, args)
   return result
 end
 
+-- A result with `started` as text is what tells the app a job began (it ends the turn and waits for the job's event). Said here
+-- for every handler: one that replaced the job gets it from the job, so none can forget; one that started nothing says none.
+local function say_started(id, before, result)
+  local rec = engineer.rec(id)
+  local job = rec and rec.job
+  if job and job ~= before and type(result) == "table" and result[1] == nil and type(result.started) ~= "string" then
+    result.started = job.describe
+  end
+end
+
 function M.run(id, name, args)
+  local rec = engineer.rec(id)
+  local before = rec and rec.job
   local result = dispatch(id, name, args)
+  say_started(id, before, result)
   if game.tick_paused and type(result) == "table" and result[1] == nil then
     result.game_paused = PAUSED
     -- (Once per pause: the tick stands still while it lasts.)

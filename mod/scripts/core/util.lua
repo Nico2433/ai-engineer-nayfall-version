@@ -40,7 +40,6 @@ M.move_off_line = inventory.move_off_line
 M.inventories = inventory.inventories
 M.move_from = inventory.move_from
 
-M.roster_changed = event_queue.roster_changed
 M.EVENTS_PER_ENGINEER = event_queue.EVENTS_PER_ENGINEER
 M.emit = event_queue.emit
 M.first_engineer = event_queue.first_engineer

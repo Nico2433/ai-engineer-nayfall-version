@@ -692,7 +692,7 @@
   },
   {
     "name": "queue",
-    "description": "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: walk_to, come_to_me, mine, place, pick_up, insert, take, give, steps, recover_corpse, build_ghosts, fortify, clear, drive, travel; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
+    "description": "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: walk_to, come_to_me, mine, place, pick_up, insert, take, give, recover_corpse, steps, build_ghosts, fortify, clear, drive, travel; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -790,12 +790,22 @@
                 "minimum": -1000000,
                 "maximum": 1000000
               },
-              "item": {
+              "place": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 100
               },
               "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "item": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 100
@@ -810,21 +820,30 @@
                 "minLength": 1,
                 "maxLength": 100
               },
-              "place": {
+              "output": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 100
+                "enum": [
+                  "chest"
+                ]
               },
-              "count": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 10000
-              },
-              "all": {
+              "exact": {
                 "type": "boolean"
               },
               "force": {
                 "type": "boolean"
+              },
+              "all": {
+                "type": "boolean"
+              },
+              "player": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "engineer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
               }
             },
             "required": [
@@ -1167,7 +1186,7 @@
     "job_actions": [
       "build"
     ],
-    "description": "Build from a blueprint, the way a player pastes one. Blueprints come from what you hold (or were handed or picked up), the chests you may use, the game's shared blueprint library and the library of whoever is talking to you (your owner, or the player who spoke to you last: never another player's); books are read into. If the person who asked is no longer certain, only the shared library is read and it says so; a number from an older list is refused when the libraries differ, so list again. action list (default): every blueprint there is, numbered (n), with its name, size, entity count, short contents and where it is; use it when asked what blueprints you have or can use. action build: name (a blueprint's label, or part of it; or a book's, for the blueprints in it) or pick (its number n from list), the place x, y (or place: a remembered place; without any, your owner's latest ping, else where you stand) and direction (0 north, 1 east, 2 south, 3 west: the blueprint turned that way). If several match it answers with the candidates: call again with pick. It first places the blueprint's ghosts (or says what is in the way, such as water or a building, and places nothing), then builds exactly those ghosts like build_ghosts: it fetches the materials from your inventory and the chests you may use, crafts or gathers the rest, and says up front what is missing (missing_materials) and what can't be had here (cannot_be_had); the job_done lists what was built and skipped and why. ghosts: true only places the ghosts and leaves them to construction robots (no job); by_hand: true always builds by hand; by default, when your force's construction robots (or your personal roboport's) cover every ghost and are free, it leaves them to the robots and says so. What a ghost keeps (recipe, settings, tiles) comes with it; modules and fuel it asks for are not delivered. action ghost: places one building as a ghost (name: the building, x, y, direction) with no item needed, for robots to build; no job. Upgrade and deconstruction planners are not supported. Building by hand runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "description": "Build from a blueprint, the way a player pastes one. Blueprints come from what you hold (or were handed or picked up), the chests you may use, the game's shared blueprint library and the library of whoever is talking to you (your owner, or the player who spoke to you last: never another player's); books are read into. If the person who asked is no longer certain, only the shared library is read and it says so; a number from an older list is refused when the libraries differ, so list again. action list (default when no arguments are given): every blueprint there is, numbered (n), with its name, size, entity count, short contents and where it is; use it when asked what blueprints you have or can use. action build (the default when any argument is given without an action): name (a blueprint's label, or part of it; or a book's, for the blueprints in it) or pick (its number n from list), the place x, y (or place: a remembered place; without any, your owner's latest ping, else where you stand) and direction (0 north, 1 east, 2 south, 3 west: the blueprint turned that way). If several match it answers with the candidates: call again with pick. It first places the blueprint's ghosts (or says what is in the way, such as water or a building, and places nothing), then builds exactly those ghosts like build_ghosts: it fetches the materials from your inventory and the chests you may use, crafts or gathers the rest, and says up front what is missing (missing_materials) and what can't be had here (cannot_be_had); the job_done lists what was built and skipped and why. ghosts: true only places the ghosts and leaves them to construction robots (no job); by_hand: true always builds by hand; by default, when your force's construction robots (or your personal roboport's) cover every ghost and are free, it leaves them to the robots and says so. What a ghost keeps (recipe, settings, tiles) comes with it; modules and fuel it asks for are not delivered. action ghost: places one building as a ghost (name: the building, x, y, direction) with no item needed, for robots to build; no job. Upgrade and deconstruction planners are not supported. Building by hand runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {

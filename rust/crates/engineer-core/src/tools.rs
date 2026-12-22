@@ -22,6 +22,12 @@ fn for_model(t: &Value) -> Value {
     json!({"name": t["name"], "description": t["description"], "input_schema": t["input_schema"]})
 }
 
+/// Whether a tool's result says a job began: `started` as text (the mod says so for every job it starts; `false` or nothing
+/// when none did). The one owner of "the turn ends and waits for the job's event".
+pub fn started_job(result: &Value) -> bool {
+    result["started"].is_string()
+}
+
 fn name_of(t: &Value) -> &str {
     t["name"].as_str().unwrap_or("")
 }
@@ -76,7 +82,8 @@ impl Catalog {
         }
     }
 
-    /// Whether this call starts a job: a job tool, or a tool whose `action` is one of its job actions. The one owner of the rule.
+    /// Whether this call may start a job: a job tool, or a tool whose `action` is one of its job actions. Used to refuse a second
+    /// job in one reply; whether one did start is the mod's to say (`started_job`).
     pub fn is_job(&self, name: &str, input: &Value) -> bool {
         self.job_names.contains(name)
             || input["action"].as_str().is_some_and(|action| {

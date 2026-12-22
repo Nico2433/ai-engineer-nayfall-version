@@ -1307,3 +1307,95 @@ async fn enemies(c: &Ctx<'_>) -> R<()> {
         .await?;
     Ok(())
 }
+
+/// The app ends a turn on `started` as text and on nothing else, so every tool the catalog marks as able to start a job says it
+/// whenever one is running after its call. A new job tool needs a sample here.
+/// Run last: it leaves jobs and events behind in the shared world.
+pub(super) async fn started_is_said(c: &Ctx<'_>) -> R<()> {
+    let case = "game/started";
+    // (tool, args, whether it must start a job here: None, either way)
+    let samples: &[(&str, Value, Option<bool>)] = &[
+        ("walk_to", json!({"x": 40, "y": 40}), Some(true)),
+        ("come_to_me", json!({}), None),
+        ("follow_me", json!({}), None),
+        ("mine", json!({"name": "wood", "count": 50}), Some(true)),
+        (
+            "place",
+            json!({"item": "wooden-chest", "x": 6, "y": 6}),
+            None,
+        ),
+        ("pick_up", json!({"x": 6, "y": 6}), None),
+        (
+            "insert",
+            json!({"x": 6, "y": 6, "item": "coal", "count": 1}),
+            None,
+        ),
+        (
+            "take",
+            json!({"x": 6, "y": 6, "item": "coal", "count": 1}),
+            None,
+        ),
+        ("give", json!({"item": "coal", "count": 1}), None),
+        ("recover_corpse", json!({"forget": true}), Some(false)),
+        (
+            "steps",
+            json!({"steps": [{"action": "walk_to", "x": 40, "y": 40}]}),
+            Some(true),
+        ),
+        ("build_ghosts", json!({}), None),
+        ("defense", json!({"action": "arm"}), None),
+        (
+            "defense",
+            json!({"action": "artillery", "mode": "auto"}),
+            Some(false),
+        ),
+        ("fortify", json!({"x": 10, "y": 10}), None),
+        ("clear", json!({}), None),
+        ("drive", json!({"leave": true}), Some(false)),
+        ("blueprint", json!({"action": "list"}), Some(false)),
+        ("deconstruct", json!({"action": "clear"}), None),
+        ("travel", json!({"to": "nauvis"}), None),
+    ];
+    for tool in crate::suites::util::expected_catalog()?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["job"] == true || t["job_actions"].is_array())
+    {
+        check!(
+            case,
+            samples.iter().any(|(name, ..)| tool["name"] == *name),
+            "no sample call for the job tool {}",
+            tool["name"]
+        );
+    }
+    for (name, args, must) in samples {
+        c.tool("stop", json!({})).await?;
+        let r = c.game.tool(name, args.clone()).await?;
+        let said = r.ok && r.result["started"].is_string();
+        if let Some(must) = must {
+            check_eq!(case, said, *must, "{name} {args}: {} {}", r.result, r.error);
+        }
+        if r.ok && !said {
+            let seen = c.tool("observe", json!({"radius": 8})).await?;
+            check!(
+                case,
+                seen["engineer"].get("job").is_none_or(falsy),
+                "{name} {args} left a job running and didn't say `started`: {}",
+                r.result
+            );
+        }
+    }
+    // Asked again while it runs, the same mine says it is still the job being waited for.
+    c.tool("stop", json!({})).await?;
+    let args = json!({"name": "wood", "count": 50});
+    c.tool("mine", args.clone()).await?;
+    let again = c.tool("mine", args).await?;
+    check!(
+        case,
+        again["already_running"] == true && again["started"].is_string(),
+        "{again}"
+    );
+    c.tool("stop", json!({})).await?;
+    Ok(())
+}

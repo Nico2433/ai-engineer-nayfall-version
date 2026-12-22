@@ -190,9 +190,16 @@ async fn run(sc: &Value) -> Value {
         )
     };
     let mut runner = make(&active, &logs);
+    // The traces switched inside the next tick, after its poll: the switch is made there.
+    let mut switching: Option<String> = None;
     for step in sc["steps"].as_array().unwrap() {
         if step["tick"] == true {
             runner.tick().await.unwrap();
+            if let Some(name) = switching.take() {
+                switch(&runner, switcher.as_ref().unwrap(), &name)
+                    .await
+                    .unwrap();
+            }
         } else if step["idle"] == true {
             runner.idle().await;
         } else if let Some(p) = step.get("push") {
@@ -205,7 +212,7 @@ async fn run(sc: &Value) -> Value {
                 set_game(&game, k, v);
             }
         } else if let Some(name) = step["switch"].as_str() {
-            runner.request_profile(name, None);
+            switching = Some(name.to_string());
             active = agent_config(&sc["profiles"][name]["config"]);
         } else if step["restart"] == true {
             runner.shutdown().await.unwrap();

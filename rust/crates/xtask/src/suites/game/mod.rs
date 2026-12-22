@@ -159,6 +159,7 @@ async fn body(server: &Server) -> R<()> {
     corpse_grabbed_under_attack(&ctx).await?;
     engineer_charts_the_map(&ctx).await?;
     ai_message_without_window(&ctx).await?;
+    tools::started_is_said(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
     Ok(())
@@ -184,7 +185,7 @@ async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
             rec.entity.destroy()
             local ok, err = pcall(E.require, 770)
             out.error = type(err) == "table" and err.message or tostring(err)
-            storage.engineers[770] = nil util.roster_changed()
+            storage.engineers[770] = nil
             rcon.print(helpers.table_to_json(out))"#
             .replace('\n', " "),
     )

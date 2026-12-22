@@ -113,4 +113,12 @@ function M.clean(text, tags)
   return (text:gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$"))
 end
 
+-- `text` cut to at most `max` bytes, never in the middle of a letter.
+function M.cut(text, max)
+  if #text <= max then return text end
+  local n = max
+  while n > 0 and text:byte(n + 1) >= 128 and text:byte(n + 1) < 192 do n = n - 1 end
+  return text:sub(1, n)
+end
+
 return M

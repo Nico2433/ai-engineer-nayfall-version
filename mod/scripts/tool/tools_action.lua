@@ -97,7 +97,7 @@ tools.mine = function(rec, args)
       and running.wanted == (args.count or 10) then
     local item = running.item
     local got = item and (rec.entity.get_item_count(item) - (running.start_count or 0)) or running.mined
-    return {already_running = true, running = running.describe, mined_so_far = got, wanted = running.wanted,
+    return {already_running = true, started = running.describe, running = running.describe, mined_so_far = got, wanted = running.wanted,
       note = "The same mine job is already running (" .. got .. " of " .. running.wanted .. " so far): it was not restarted. A job_done event comes when it ends."}
   end
   -- (Nothing drops it by hand: an import says who can bring it. The job says so too when none is in reach.)
