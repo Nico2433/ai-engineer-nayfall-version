@@ -168,7 +168,7 @@ M.list = {
   },
   {
     name = "queue",
-    description = "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: walk_to, come_to_me, mine, place, pick_up, insert, take, give, steps, recover_corpse, build_ghosts, fortify, clear, drive, travel; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
+    description = "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: {queueable}; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
     input_schema = object({
       action = {type = "string", enum = {"add", "list", "cancel", "pause", "resume", "clear"}},
       tool = item_name(),
@@ -186,29 +186,7 @@ M.list = {
     name = "steps",
     description = "Do several jobs in a row as one job. Chain jobs, e.g. take then give. Each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus exactly that tool's arguments (e.g. mine takes only name and count, no x/y). You're woken once: job_done when all steps are done (with each step's result), or job_failed at the first step that fails (earlier steps stay done). A place or insert step waits for hand-crafting if its item is still being crafted, so you can craft and then build in one go. Prefer this over single jobs whenever you know the next few actions.",
     input_schema = object({
-      steps = {
-        type = "array",
-        minItems = 1,
-        maxItems = 20,
-        items = {
-          type = "object",
-          properties = {
-            action = {type = "string", enum = M.STEP_ACTIONS},
-            x = coordinate(),
-            y = coordinate(),
-            item = item_name(),
-            name = item_name(),
-            direction = int(0, 3),
-            recipe = item_name(),
-            place = item_name(),
-            count = int(1, 10000),
-            all = {type = "boolean"},
-            force = {type = "boolean"},
-          },
-          required = {"action"},
-          additionalProperties = false,
-        },
-      },
+      steps = {type = "array", minItems = 1, maxItems = 20}, -- (items: below, from the step actions' own schemas)
     }, {"steps"}),
   },
   job {
@@ -328,5 +306,40 @@ M.list = {
     cheat = true,
   },
 }
+
+local by_name = {}
+for _, def in ipairs(M.list) do by_name[def.name] = def end
+
+-- A step takes exactly its action's arguments, so the step's schema is theirs put together (the widest bounds where two differ).
+do
+  local properties = {action = {type = "string", enum = M.STEP_ACTIONS}}
+  for _, action in ipairs(M.STEP_ACTIONS) do
+    for key, field in pairs(by_name[action].input_schema.properties) do
+      local have = properties[key]
+      if not have then
+        have = {type = field.type, enum = field.enum, minimum = field.minimum, maximum = field.maximum,
+          minLength = field.minLength, maxLength = field.maxLength}
+        properties[key] = have
+      elseif field.maximum then
+        have.minimum, have.maximum = math.min(have.minimum, field.minimum), math.max(have.maximum, field.maximum)
+      end
+    end
+  end
+  by_name.steps.input_schema.properties.steps.items =
+    {type = "object", properties = properties, required = {"action"}, additionalProperties = false}
+end
+
+-- Tools a queued task can run (job/tasks.lua): those that start a job, except follow_me (it never ends).
+M.QUEUEABLE = {}
+do
+  local names = {}
+  for _, def in ipairs(M.list) do
+    if def.job and def.name ~= "follow_me" then
+      M.QUEUEABLE[def.name] = true
+      names[#names + 1] = def.name
+    end
+  end
+  by_name.queue.description = (by_name.queue.description:gsub("{queueable}", table.concat(names, ", ")))
+end
 
 return M

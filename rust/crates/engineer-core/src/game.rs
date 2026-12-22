@@ -270,6 +270,22 @@ pub struct PollOptions {
     pub turn: Option<i64>,
 }
 
+/// The response, or the error the mod answered with.
+fn ok_or_error(response: Value) -> Result<Value, String> {
+    if response["ok"] == Value::Bool(true) {
+        return Ok(response);
+    }
+    Err(error_of(&response, "Request failed"))
+}
+
+fn error_of(response: &Value, fallback: &str) -> String {
+    response["error"]
+        .as_str()
+        .filter(|e| !e.is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
 /// What the world op answered.
 #[derive(Clone, Debug, Default)]
 pub struct WorldReply {
@@ -399,15 +415,7 @@ impl RconGame {
         {
             all.push(("pairing", json!(self.pairing.get())));
         }
-        let response = self.request(op, &all, None).await?;
-        if response["ok"] != Value::Bool(true) {
-            return Err(response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Request failed")
-                .to_string());
-        }
-        Ok(response)
+        ok_or_error(self.request(op, &all, None).await?)
     }
 
     async fn raw_scoped(
@@ -506,14 +514,7 @@ impl RconGame {
         let response = self
             .scoped("model", id, self.pairing.get(), &pairs, &scope)
             .await?;
-        if response["ok"] != Value::Bool(true) {
-            return Err(response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Request failed")
-                .to_string());
-        }
-        Ok(())
+        ok_or_error(response).map(|_| ())
     }
 
     /// The mod's tool catalog: schemas plus job/cheat flags.
@@ -568,14 +569,7 @@ impl ScopedGame {
             .app
             .scoped(op, self.engineer, self.pairing, payload, &self.revoked)
             .await?;
-        if response["ok"] != Value::Bool(true) {
-            return Err(response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Request failed")
-                .to_string());
-        }
-        Ok(response)
+        ok_or_error(response)
     }
 }
 
@@ -626,11 +620,7 @@ impl Game for ScopedGame {
         Ok(if response["ok"] == Value::Bool(true) {
             ToolResult::Ok(response.get("result").cloned().unwrap_or(Value::Null))
         } else {
-            let error = response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Tool failed")
-                .to_string();
+            let error = error_of(&response, "Tool failed");
             // A refused call (stale pairing, foreign engineer) is an error of the app's, not a failed tool for the AI.
             if is_stale_pairing(&error) || is_foreign_engineer(&error) {
                 return Err(error);

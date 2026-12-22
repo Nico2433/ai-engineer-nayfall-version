@@ -692,7 +692,7 @@
   },
   {
     "name": "queue",
-    "description": "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: walk_to, come_to_me, mine, place, pick_up, insert, take, give, steps, recover_corpse, build_ghosts, fortify, clear, drive, travel; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
+    "description": "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: walk_to, come_to_me, mine, place, pick_up, insert, take, give, recover_corpse, steps, build_ghosts, fortify, clear, drive, travel; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -790,12 +790,22 @@
                 "minimum": -1000000,
                 "maximum": 1000000
               },
-              "item": {
+              "place": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 100
               },
               "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "item": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 100
@@ -810,21 +820,30 @@
                 "minLength": 1,
                 "maxLength": 100
               },
-              "place": {
+              "output": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 100
+                "enum": [
+                  "chest"
+                ]
               },
-              "count": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 10000
-              },
-              "all": {
+              "exact": {
                 "type": "boolean"
               },
               "force": {
                 "type": "boolean"
+              },
+              "all": {
+                "type": "boolean"
+              },
+              "player": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "engineer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
               }
             },
             "required": [

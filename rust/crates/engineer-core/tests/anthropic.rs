@@ -318,7 +318,8 @@ async fn the_time_limit_is_on_silence_not_on_the_whole_reply() {
     local(async {
         let idle = std::time::Duration::from_millis(600);
         // Longer in all than the limit, never silent for it: read whole.
-        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
         let mut chunks = vec![": ping\n\n".to_string(); 6];
         for e in [
             json!({"type": "message_start", "message": {"content": [], "usage": {}}}),
@@ -338,7 +339,10 @@ async fn the_time_limit_is_on_silence_not_on_the_whole_reply() {
         api.timeout = idle;
         api.max_retries = 0;
         let e = api.create(&request(), &Signal::new()).await.unwrap_err();
-        assert!(matches!(e, ApiError::Connection(_) | ApiError::Other(_)), "{e:?}");
+        assert!(
+            matches!(e, ApiError::Connection(_) | ApiError::Other(_)),
+            "{e:?}"
+        );
         let url = dripping("", vec![], std::time::Duration::ZERO).await;
         let mut api = engineer_core::openai::OpenAiApi::new(&url, None, None);
         api.timeout = idle;

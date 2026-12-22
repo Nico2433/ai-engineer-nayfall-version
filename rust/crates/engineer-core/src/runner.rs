@@ -617,6 +617,8 @@ struct Inner {
     turn: Option<Rc<Latch>>,
     abort: Option<Signal>,
     last_status: Option<String>,
+    /// Lines noted for the chat window and not sent yet.
+    notes: Vec<String>,
     paused_notice: bool,
     idle_since: Option<i64>,
     idle_nudges: u32,
@@ -675,6 +677,7 @@ impl Hooks for RunnerHooks {
             "{} {text}",
             if quiet { "  ..." } else { "engineer:" }
         ));
+        self.runner.flush_notes();
         let _ = self.runner.game.say(text, quiet).await;
     }
 
@@ -815,6 +818,7 @@ impl Runner {
                 turn: None,
                 abort: None,
                 last_status: None,
+                notes: vec![],
                 paused_notice: false,
                 idle_since: None,
                 idle_nudges: 0,
@@ -844,11 +848,20 @@ impl Runner {
         i.pending_profile.clone().map(|n| (n, i.pending_pairing))
     }
 
+    /// A line for the app's log and, with the next round's others, the chat window (one `log` call, not one a line).
     fn note(&self, line: &str) {
         (self.log)(line);
-        let game = self.game.clone();
-        let line = line.to_string();
-        fire(async move { game.log(&line).await });
+        self.inner.borrow_mut().notes.push(line.replace('\n', " "));
+    }
+
+    /// Sends the lines noted since the last time, in order: at every tick, before anything is said, when a turn or a model
+    /// switch ends and at shutdown.
+    fn flush_notes(&self) {
+        let lines = std::mem::take(&mut self.inner.borrow_mut().notes);
+        if !lines.is_empty() {
+            let (game, text) = (self.game.clone(), lines.join("\n"));
+            fire(async move { game.log(&text).await });
+        }
     }
 
     /// The chat was cleared: the running turn is dropped with everything queued or in flight, and the conversation starts again at
@@ -925,6 +938,7 @@ impl Runner {
             }
             profiles.switched(backend, &self.agent);
         }
+        self.flush_notes();
         self.inner.borrow_mut().last_status = None;
     }
 
@@ -962,6 +976,7 @@ impl Runner {
             a.abort();
         }
         self.idle().await;
+        self.flush_notes();
         // The first poll never answered: nothing was loaded, so nothing is saved over what's there.
         if !self.inner.borrow().started {
             return Ok(());
@@ -976,6 +991,7 @@ impl Runner {
     }
 
     pub async fn tick(self: &Rc<Self>) -> Result<(), String> {
+        self.flush_notes();
         if self.inner.borrow().closed {
             return Ok(());
         }
@@ -1322,6 +1338,7 @@ impl Runner {
         };
         if let Some(name) = switch.filter(|n| !n.is_empty()) {
             self.switch_profile(&name).await;
+            self.flush_notes();
             self.save_state()?;
             return Ok(());
         }
@@ -1773,6 +1790,7 @@ impl Runner {
                 }
                 let _ = me.save_state();
             }
+            me.flush_notes();
             // Still the running turn until its last status write is done: nothing else starts (or shuts down) before.
             let _ = me.set_status("").await;
             me.inner.borrow_mut().turn = None;

@@ -2154,7 +2154,10 @@ fn limit_tool_calls_keeps_distinct_calls_up_to_the_cap() {
 async fn the_mods_started_text_ends_the_turn_not_the_catalogs_job_flag() {
     // A job tool with nothing to start (arm with everything in hand): the model goes on.
     let t = claude(vec![
-        reply("tool_use", vec![call("a", "defense", json!({"action": "arm"}))]),
+        reply(
+            "tool_use",
+            vec![call("a", "defense", json!({"action": "arm"}))],
+        ),
         reply("end_turn", vec![text("Armed.")]),
     ]);
     *t.hooks.handler.borrow_mut() = Box::new(|_, _| Ok(ToolResult::Ok(json!({"equipped": {}}))));

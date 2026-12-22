@@ -146,7 +146,10 @@ end
 -- The app's terminal lines (tool calls, timings, cost, errors), as small grey lines in the chat window.
 ops.log = function(req)
   local id, _, player = scoped(req)
-  if player and id then gui.note(id, tostring(req.text or "")) end
+  -- (The app sends the lines of a round together, one note each.)
+  if player and id then
+    for line in tostring(req.text or ""):gmatch("[^\n]+") do gui.note(id, line) end
+  end
   return {}
 end
 

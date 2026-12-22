@@ -840,7 +840,8 @@ impl Supervisor {
             Err(e) => {
                 let message = format!(
                     "#{} {}: couldn't tell the game its model: {e}",
-                    h.number(), h.name()
+                    h.number(),
+                    h.name()
                 );
                 if message != *h.model_error.borrow() {
                     self.say(&message);
@@ -1267,7 +1268,9 @@ impl Supervisor {
         forget_files(&self.env.conversations, &host.key);
         self.say(&format!(
             "engineer #{} {} (id {}) {why}: its conversation is closed",
-            host.number(), host.name(), host.id
+            host.number(),
+            host.name(),
+            host.id
         ));
         self.report();
     }

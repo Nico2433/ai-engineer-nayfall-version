@@ -737,6 +737,8 @@ async fn terminal_lines_the_chat_window_doesnt_already_show_go_to_it_too() {
                 .any(|l| l.contains("tool mine {\"name\":\"coal\"}"))
         );
         assert!(logged.iter().any(|l| l.contains("turn took")));
+        // Lines noted together go in one call.
+        assert!(t.game.s.borrow().log_calls < logged.len());
         // The owner's message and the reply are already in the window.
         assert!(
             !logged

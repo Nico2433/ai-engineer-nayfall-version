@@ -201,6 +201,8 @@ pub struct GameState {
     pub models_fail: usize,
     pub cheats_sent: Vec<bool>,
     pub logged: Vec<String>,
+    /// How many `log` calls carried them.
+    pub log_calls: usize,
     /// Make these operations fail (a dropped connection).
     pub fail_poll: Option<String>,
     pub fail_status: Option<String>,
@@ -387,7 +389,12 @@ impl Game for FakeGame {
         Ok(())
     }
     async fn log(&self, text: &str) -> Result<(), String> {
-        self.s.borrow_mut().logged.push(text.to_string());
+        // (As the mod: one note a line.)
+        self.s.borrow_mut().log_calls += 1;
+        self.s
+            .borrow_mut()
+            .logged
+            .extend(text.lines().map(String::from));
         Ok(())
     }
     async fn tool(&self, name: &str, args: &Value) -> Result<ToolResult, String> {
