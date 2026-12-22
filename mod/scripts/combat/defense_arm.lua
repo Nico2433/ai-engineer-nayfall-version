@@ -83,6 +83,11 @@ local function outclasses(a, b)
   end
   return better
 end
+-- Whether the worn armor may be changed for `name` now. In the air, taking off the armor it hovers in kills the engineer - over water, a wall
+-- or bare ground alike (tried) - unless what goes on flies too. Whoever changes worn armor asks here; care and the kit ask again once it landed.
+function M.may_wear(e, name)
+  return not e.is_flying or prototypes.item[name].provides_flight
+end
 -- Puts on armor held that outclasses what's worn (taken from a chest, handed over), its grid's equipment moving across. Returns its
 -- name, else nil. engineer.care calls it while idle, `take` when it ends.
 function M.wear_best(rec)
@@ -93,7 +98,7 @@ function M.wear_best(rec)
   local best
   for i = 1, #main do
     local stack = main[i]
-    if stack.valid_for_read and stack.is_armor and (not worn.valid_for_read or outclasses(stack.name, worn.name))
+    if stack.valid_for_read and stack.is_armor and M.may_wear(e, stack.name) and (not worn.valid_for_read or outclasses(stack.name, worn.name))
       and (not best or outclasses(stack.name, best.name)) then best = stack end
   end
   if not best then return nil end
@@ -293,7 +298,7 @@ function M.arm(rec, args)
   local best_armor, best = nil, worn.valid_for_read and armor_value(worn.name, incoming) or -1
   for _, a in ipairs(items_of_type("armor")) do
     local s = armor_value(a, incoming)
-    if s > best and main.get_item_count(a) > 0 then best_armor, best = a, s end
+    if s > best and main.get_item_count(a) > 0 and M.may_wear(e, a) then best_armor, best = a, s end
   end
   if best_armor then
     local stack = main.find_item_stack(best_armor)
