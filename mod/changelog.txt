@@ -3,6 +3,7 @@ Version: 0.2.80
 Date: 19. 12. 2026
   Changes:
     - The mall no longer stalls or gets blocked when an inserter takes an item before the engineer arrives; it crafts the few parts a starved mall machine needs from what it carries.
+    - The engineer no longer stands still for minutes while making something from plates or ore: the route it asked for is no longer lost.
     - Blueprints: with construction robots covering the spot (or its personal roboport, once charged), it leaves the ghosts for them instead of walking, and hands the rest of a hand job over when they can take it. ghosts: true does that always.
     - It can place a single building as a ghost for robots to build.
     - It leaves ghosts to construction robots only when they also have the items, and builds the rest itself.

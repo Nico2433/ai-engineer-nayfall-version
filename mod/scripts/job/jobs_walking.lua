@@ -76,20 +76,20 @@ local function request_path(rec, walk)
   storage.path_requests[walk.request] = rec
 end
 
+-- The walk of `job` waiting for path `id`, at whatever depth: the walking job may be a steps job's current step, what a
+-- give or insert makes first (`making`), what it mines (`gather`), or a job driving inside another (clear). A missed one
+-- is never asked again: the engineer stood still for good.
+local function walk_waiting(job, id)
+  if type(job) ~= "table" then return nil end
+  if job.walk and job.walk.request == id then return job.walk end
+  return walk_waiting(job.current, id) or walk_waiting(job.making, id) or walk_waiting(job.gather, id)
+end
+
 function M.path_finished(event)
   local rec = storage.path_requests[event.id]
   storage.path_requests[event.id] = nil
-  -- A steps job walks inside its current step (a give making its items first runs one), and give or insert
-  -- inside the mining they do first.
-  local active = rec and rec.job
-  if not (active and active.direct and active.direct.started) then
-    if active and active.making then active = active.making end
-    active = active and (active.current or active)
-    -- (A job driving inside another, `clear` in a car or tank, holds its walk one level further down.)
-    while active and not active.walk and (active.gather or active.current) do active = active.gather or active.current end
-  end
-  local walk = active and active.walk
-  if not (walk and walk.request == event.id) then return end
+  local walk = rec and walk_waiting(rec.job, event.id)
+  if not walk then return end
   walk.request = nil
   if event.path then
     walk.path, walk.index = event.path, 1
