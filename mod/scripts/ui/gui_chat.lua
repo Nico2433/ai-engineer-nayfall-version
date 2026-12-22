@@ -1,4 +1,5 @@
 -- The conversation: lines pushed into the log, hover and scroll, the status light, new-chat confirm, status and input.
+local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local state = require("scripts.ui.gui_state")
 local names = require("scripts.core.names")
@@ -46,7 +47,8 @@ end
 
 -- A line in the conversation of engineer `id`, said by `who` (its own name, the app, the build order).
 function M.log(id, who, text, progress)
-  push(id, {who = who, text = text, progress = progress or nil, color = "0.6,0.85,1"})
+  local rec = storage.engineers[id]
+  push(id, {who = who, text = text, progress = progress or nil, color = rec and rec.name == who and util.chat_color(rec) or "0.6,0.85,1"})
 end
 
 -- `speaker` (its owner or a guest) said `text` to engineer `id`: a line of its shared conversation, by name.

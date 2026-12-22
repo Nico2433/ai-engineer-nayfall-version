@@ -33,7 +33,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 | `/ai autopilot` | Autopilot on or off |
 | `/ai model [name]` | Lists your models, or switches |
 | `/ai list`, `select`, `create`, `remove`, `assign`, `unassign`, `name` | Several engineers |
-| `/ai color red`, `/ai color 0 128 255` | Changes the selected engineer's body color (owner only). Use a name or `r g b [a]` on a scale of 0–1 or 0–255. It keeps the color after respawning |
+| `/ai color red`, `/ai color 0 128 255` | Changes the selected engineer's color: body, name and chat (owner only). Use a name or `r g b [a]` on a scale of 0–1 or 0–255. It keeps the color after respawning |
 | `/ai supply [gps=x,y,surface]`, `/ai supply off` | Directs one pickup from a plain chest for a delivery, insertion or gathering job, or cancels the pickup |
 | `/ai world` | What this planet offers |
 | `/ai help` | Every command, and the map settings in effect |

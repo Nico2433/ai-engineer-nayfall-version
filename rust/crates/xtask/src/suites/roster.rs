@@ -195,6 +195,21 @@ async fn body(server: &Server) -> R<()> {
         json!({"head": [1, 0, 0, 1], "map": [1, 0, 0, 1], "body": 1}),
         "the engineer's color is on its body and its names"
     );
+    // (In the chat too, light enough to read; an engineer without a color talks in its owner's.)
+    let talks = j(
+        server,
+        "local U, rec = mod('util'), storage.engineers[20] \
+         local out = {red = U.chat_color(rec), none = U.chat_color({}, {r = 1, g = 0.63, b = 0.26}), black = U.chat_color({color = {0, 0, 0}})} \
+         mod('gui').log(20, rec.name, 'hello') local l = storage.chat_log[20] out.window = l[#l].color \
+         rcon.print(helpers.table_to_json(out))",
+    )
+    .await?;
+    check_eq!(
+        "roster/chat-color",
+        talks,
+        json!({"red": "1.00,0.29,0.29", "none": "1.00,0.63,0.26", "black": "0.50,0.50,0.50", "window": "1.00,0.29,0.29"}),
+        "the engineer talks in its color"
+    );
 
     // ---- The cap: three by default; a fourth is refused; lowering it deletes nobody and blocks the next.
     check_match!(

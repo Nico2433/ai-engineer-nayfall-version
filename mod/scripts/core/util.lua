@@ -151,4 +151,15 @@ function M.fail(message)
   error({expected = true, message = message}, 0)
 end
 
+-- The color engineer `rec` talks in, as "r,g,b" for rich text: its own (/ai color), lightened as far as the chat's dark background needs, as the
+-- game does with a player's; else `other` (a color), else nil.
+function M.chat_color(rec, other)
+  local c = rec and rec.color
+  if not c then return other and string.format("%.2f,%.2f,%.2f", other.r, other.g, other.b) end
+  local r, g, b = c.r or c[1] or 1, c.g or c[2] or 1, c.b or c[3] or 1
+  local light = 0.299 * r + 0.587 * g + 0.114 * b
+  local k = light < 0.5 and (0.5 - light) / (1 - light) or 0
+  return string.format("%.2f,%.2f,%.2f", r + (1 - r) * k, g + (1 - g) * k, b + (1 - b) * k)
+end
+
 return M
