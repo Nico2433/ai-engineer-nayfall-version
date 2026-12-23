@@ -165,6 +165,7 @@ async fn body(server: &Server) -> R<()> {
     engineer_charts_the_map(&ctx).await?;
     ai_message_without_window(&ctx).await?;
     stop_said(&ctx).await?;
+    hit_in_a_vehicle(&ctx).await?;
     tools::started_is_said(&ctx).await?;
     crafting::run(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
@@ -576,6 +577,34 @@ async fn stop_said(c: &Ctx<'_>) -> R<()> {
         "game/stop-said",
         r,
         json!({"error": "none", "stops": ["Guest chat", "Guest button"], "Owner": 1, "Guest": 1}),
+        "{r}"
+    );
+    Ok(())
+}
+
+/// The engineer in an armed vehicle is hit: the event names the place, the attackers near and whether it can shoot back.
+async fn hit_in_a_vehicle(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local E = mod("engineer") local defense = mod("defense") local s = game.surfaces[1]
+        local rec = E.create(79, s, game.forces.player, {x = 300, y = 300}, {1, 1, 1}, "Hit test", 781)
+        local car = s.create_entity{name = "car", position = {x = 303, y = 300}, force = game.forces.player}
+        car.get_inventory(defines.inventory.car_ammo).insert{name = "firearm-magazine", count = 5}
+        car.set_driver(rec.entity)
+        local biter = s.create_entity{name = "small-biter", position = {x = 310, y = 300}, force = game.forces.enemy}
+        local seq = storage.seq
+        defense.ride_hit(car, {cause = biter})
+        local out = {} for _, e in ipairs(storage.events) do if e.id > seq and e.kind == "engineer_attacked" then out = e.data end end
+        out.at_car = out.position ~= nil and util_distance(out.position, car.position) < 1
+        biter.destroy() car.destroy() rec.entity.destroy() storage.engineers[781] = nil
+        rcon.print(helpers.table_to_json(out))"#
+            .replace("util_distance", "mod(\"util\").distance")
+            .replace('\n', " "),
+    )
+    .await?;
+    check!(
+        "game/hit-vehicle",
+        r["at_car"] == json!(true) && r["attackers"] == json!(1) && r["armed"] == json!(true),
         "{r}"
     );
     Ok(())
