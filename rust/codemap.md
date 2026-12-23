@@ -142,6 +142,9 @@ Its design rules are in [docs/design.md](../docs/design.md).
 | `theme.rs` | Colours |
 | `icon.rs` | The icon |
 | `worker.rs` | The app running in its own thread |
+| `worker/actions.rs` | What the window asks, done |
+| `worker/opencode.rs` | OpenCode as the window shows and signs in to it |
+| `worker/self_update.rs` | Looking for, downloading and describing updates |
 | `tray.rs` | The tray menu |
 | `quit.rs` | Ends the program even if something hangs |
 | `fixtures.rs` | Made-up states for tests and captures |
