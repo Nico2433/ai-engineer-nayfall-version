@@ -293,6 +293,34 @@ Pure modules take plain tables of facts. The repo has no Lua runner outside the 
 - **The head differs from section 3's diagram:** each part is a straight chain of machines handing on by inserter, one chain to a column; belt c runs one tile right of belt a and steps across once a has ended. Two corridor rows, not three.
 - **Planning** is stepped (`block_shape.start`/`step`, plain data): a step is a drawing, a few poles or a part of the check, at most 2.3 ms (`block-green` holds 3), and gives the same block as `plan`.
 
+## Later: a branch that adds to the bus
+
+The owner (2026-12-23): a branch either sustains itself (it takes base plates and makes its own parts on the spot, as every block does today) or **adds to the bus**: it makes an intermediate (steel, gears...) and puts it on the bus as one more line, for everybody after it, instead of each branch making its own. Nothing of this is built. What exists already: an item found on a line of the bus is taken from it and not made in the block (`block_plan.search`'s `carried`), whoever put it there.
+
+**Which items earn a line.** From the recipes and what hangs from the bus, no list of names:
+
+| The item | Then |
+|---|---|
+| can't be made by a block's machines (steel: a furnace's) and something on the bus takes it | adds to the bus; there is no other way |
+| takes less belt than what it is made of (a gear: half its plates; a circuit), and two or more products here take it | adds to the bus |
+| takes more belt than what it is made of (cable: two from one plate) | made on the spot, always |
+| has one taker | made on the spot |
+
+The owner's word wins over the table, both ways.
+
+**How it joins.**
+- A line of that item with room to spare is filled up first, before a new one is laid.
+- A new line takes a free row of the bus: two free tiles from the next, or in a group, as [main-bus.md](../main-bus.md) says. It starts where the branch gives it and exists only for what lies after that, so the branch goes as far upstream as there is ground, past the last balancer.
+- **Rows have to be kept free.** A block hung beside the outer line closes that side to new lines. So one side of a bus is for blocks and the other grows, decided before the first block goes in and read from what stands. This touches today's site search and comes first.
+- It runs as far as its last taker and is made longer when a block is hung further on.
+- The product leaves the block on a belt, not into a chest, and passes under the lines it has to cross.
+
+**What it takes.** Its tap is budgeted like any block's: what the plate lines have to spare. The plates that go into gears here are plates no later block asks for. When its line is full the branch stops by itself. When it runs short, everybody after it does: its rate is what its takers ask for with some to spare, and it says which line limits it.
+
+**The request.** "Add steel to the bus" is a goal for the item with the bus as its destination. A block refused for want of a solid item (`NOT_ON_BUS`) that the bus's own lines could make says so: "the bus has no steel; I can add a line of it from the iron". Keep-busy does it by itself only once it hangs its own goals.
+
+**Order:** the free side in the site search; a product on a belt; joining a line that stands; a new line; the request; the table for keep-busy.
+
 ## Left out of the first release
 
 - Planning modules, beacons or quality above normal (they are read on standing machines).
