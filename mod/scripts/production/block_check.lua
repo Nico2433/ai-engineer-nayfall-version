@@ -167,18 +167,20 @@ local function power(block, errors)
   if #queue < #poles then errors[#errors + 1] = "the poles aren't all wired together" end
 end
 
--- The load on everything at `goal_rate` items a second of the goal. Returns the first thing over its capacity, or nil;
--- appends what can't work at any rate to `errors`.
-local function load_at(c, goal_rate, errors)
-  local demand, over = {}, nil
+-- The load on everything for each item a second of the goal, and the rate at which the first thing is full. Every limit is
+-- linear in the rate, so one pass says it: {rate, limit}. Appends what can't work at any rate to `errors`.
+local function loads(c, errors)
+  local demand, best = {}, {rate = math.huge}
   local lane_load, taken, put_load = {}, {}, {}
   local direct = {} -- what a maker hands straight to another machine
   local function limit(what, e, capacity, load)
-    if not over and load > capacity + 1e-9 then over = {what = what, x = e.x, y = e.y, capacity = capacity} end
+    if load > 0 and capacity / load < best.rate - 1e-9 then
+      best = {rate = capacity / load, limit = {what = what, x = e.x, y = e.y, capacity = capacity}}
+    end
   end
   for _, item in ipairs(c.order) do
     local makers = c.makers[item]
-    local want = item == c.block.goal and goal_rate or demand[item] or 0
+    local want = item == c.block.goal and 1 or demand[item] or 0
     for _, m in ipairs(makers) do
       local out = want / #makers
       limit("the " .. item .. " machine", m, m.step.yield * m.step.per_s, out)
@@ -232,8 +234,11 @@ local function load_at(c, goal_rate, errors)
   for _, i in ipairs(c.droppers) do
     local n = i.drop[1] .. "," .. i.drop[2] .. "," .. i.lane
     local share = taken[i] or 0
-    local other = (put_load[n] or 0) / i.e.fact.stack
-    limit("the inserter", i.e, rates.put(i.e.fact, i.to.lane or math.huge, other), share)
+    local f, lane = i.e.fact, i.to.lane or math.huge
+    local other = put_load[n] or 0
+    -- (Two limits: the arm, which is slower onto a lane in use, and the room the others leave on the lane.)
+    limit("the inserter", i.e, rates.put(f, lane, other > 0 and 1e-9 or 0), share)
+    if other > 0 then limit("the inserter", i.e, lane * f.stack, share + other) end
     for _, m in ipairs(c.downstream(n)) do
       put_load[m] = (put_load[m] or 0) + share
       lane_load[m] = math.max(lane_load[m] or 0, put_load[m])
@@ -254,7 +259,7 @@ local function load_at(c, goal_rate, errors)
     if s.rate then limit("what the " .. s.item .. " line has left", s, s.rate, s.load or 0) end
     s.load = nil
   end
-  return over
+  return best
 end
 
 function M.check(block)
@@ -380,16 +385,9 @@ function M.check(block)
   c.order = order
   if not c.makers[block.goal] then errors[#errors + 1] = "nothing here makes " .. block.goal end
   if errors[1] then return {errors = errors} end
-  load_at(c, 1e-6, errors)
+  local got = loads(c, errors)
   if errors[1] then return {errors = errors} end
-  -- The highest rate at which nothing is over what it can do.
-  local lo, hi = 0, 1
-  while not load_at(c, hi, errors) and hi < 1e4 do lo, hi = hi, hi * 2 end
-  for _ = 1, 30 do
-    local mid = (lo + hi) / 2
-    if load_at(c, mid, errors) then hi = mid else lo = mid end
-  end
-  return {rate = lo, limit = load_at(c, hi, errors)}
+  return got
 end
 
 return M

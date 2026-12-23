@@ -191,9 +191,10 @@ pub async fn run() -> R<()> {
                         let moved = last["n"][at].as_f64().unwrap_or(0.0) - first["n"][at].as_f64().unwrap_or(0.0);
                         let rate = moved / seconds;
                         row.push_str(&format!("{:>9.2} ({:>3.0}%)", rate, 100.0 * rate / formula));
-                        // (0.03: what 60 s of counting whole items leaves open.)
+                        // (A window counts whole swings: a hand of items, and two more, either way.)
+                        let slack = (fact["hand"].as_f64().unwrap_or(1.0) + 2.0) / seconds;
                         let plan = planned[k][c].as_f64().unwrap_or(f64::MAX);
-                        if plan > rate + 0.03 {
+                        if plan > rate + slack {
                             slow.push(format!("{label} {name} {case}: planned {plan:.2}, moved {rate:.2}"));
                         }
                         if moved <= 0.0 {
@@ -207,6 +208,10 @@ pub async fn run() -> R<()> {
                 }
             }
             server.lua("game.speed = 1 rcon.print(1)").await?;
+            // Green science as the base game has it, from a bus of iron and copper.
+            level(server, 0, 0, 0).await?;
+            let (planned, measured) = super::block_check::shaped(server, "logistic-science-pack", &["iron-plate", "copper-plate"]).await?;
+            check!(T, planned > 0.6 && measured >= planned * 0.96, "green built gives {measured:.2}/s of {planned:.2} planned");
             check!(T, slow.is_empty(), "{slow:?}");
             println!("Block facts test passed.");
             Ok(())

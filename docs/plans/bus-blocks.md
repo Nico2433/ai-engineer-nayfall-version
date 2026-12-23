@@ -284,6 +284,15 @@ Pure modules take plain tables of facts. The repo has no Lua runner outside the 
 | 6 | S2, F1, pipe lines in the reader | Blue science or plastic; the first enabled recipe of a mod pack with four or more solid inputs |
 | 7 | Feed chests for goals with no bus; delete the column code and the bus slot code | Today's goal suites pass on the block |
 
+## What passes 1 to 3 showed
+
+- **Built:** `bus_read`, `bus_meter`, `bus_taps` (`bus-tap`), `block_facts`, `block_rates` (`block-facts`), `block_check`, `block_shape` (`block-check`). No site, budget or build module yet.
+- **Red (Krastorio 2):** planned 1.25/s, 13 by 34 tiles, 15 machines, 31 inserters; built and fed it gives 1.21. The card machine runs full; with supply equal to demand the last pack machine stocks up only slowly.
+- **Green (vanilla), from iron and copper:** planned 0.67/s (8 pack machines); built 0.66. The default 1.0/s isn't built: the inserter maker's chain would need a machine with three neighbours.
+- **Green in Krastorio 2 can't be made from the owner's two-line bus:** circuits take wood (made from water), and the packs take three made parts, which one parts belt doesn't carry (S2).
+- **The head differs from section 3's diagram:** each part is a straight chain of machines handing on by inserter, one chain to a column; belt c runs one tile right of belt a and steps across once a has ended. Two corridor rows, not three.
+- **Planning cost:** 12 ms red, 42 ms green, in one call. The build pass should spread the arrangements over ticks.
+
 ## Left out of the first release
 
 - Planning modules, beacons or quality above normal (they are read on standing machines).
