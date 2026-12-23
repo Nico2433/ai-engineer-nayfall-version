@@ -26,6 +26,8 @@ pub(super) struct CliTurn<'a> {
     pub(super) hooks: &'a dyn Hooks,
     pub(super) signal: &'a Signal,
     pub(super) cheats_now: bool,
+    /// The turn is only being asked for its answer: the tools stay offered (the CLI's session is the same) and are refused.
+    pub(super) answer_only: bool,
     pub(super) tools: Vec<Value>,
     pub(super) state: RefCell<CliTurnState>,
     pub(super) queue: tokio::sync::Mutex<()>,
@@ -41,6 +43,9 @@ impl CliTurn<'_> {
         let error = |t: String| Ok(McpResult::error(t));
         if self.signal.aborted() {
             return error("Stopped by your owner before this ran.".into());
+        }
+        if self.answer_only {
+            return error("No more tools this turn: answer your owner now, in words.".into());
         }
         let catalog = &self.agent.catalog;
         if catalog.cheat_names.contains(name) && !self.cheats_now {
@@ -181,6 +186,7 @@ impl Agent {
         cli: Rc<dyn CliHandle>,
         input: &str,
         turn_start: usize,
+        answer_only: bool,
         hooks: &dyn Hooks,
         signal: &Signal,
     ) -> Result<(), AgentError> {
@@ -216,6 +222,7 @@ impl Agent {
             hooks,
             signal,
             cheats_now,
+            answer_only,
             tools,
             state: RefCell::new(CliTurnState::default()),
             queue: tokio::sync::Mutex::new(()),
