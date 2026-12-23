@@ -37,16 +37,30 @@ and `base_supply`'s rules (floors, hands_off, reservations, other engineers).
 
 | Buildings | First call | Ticks | Median tick | 99th | Worst |
 |---|---|---|---|---|---|
-| 1,500 | 10 ms (read whole) | 0 | - | - | - |
-| 50,000 | 3-20 ms | about 1,050 (17 s) | 0.5 ms | 3.4-4.4 ms | 11-35 ms |
+| 1,500 | 1.4 ms | 35 | 0.2 ms | 0.5-2.6 ms | 0.5-2.6 ms |
+| 50,000 | 1.7-2.0 ms | about 1,500 (25 s) | 0.3 ms | 2.1-2.3 ms | 13-17 ms |
 
-At 50,000, 6 to 17 ticks of a search go over 4 ms. A control loop running none of the mod's code, but allocating like a
+At 50,000, 6 or 7 ticks of a search go over 4 ms. A control loop running none of the mod's code, but allocating like a
 tick does, pauses up to 12 ms there too (Lua's garbage collector); one allocating nothing never passed 0.8 ms.
-`find_entities_filtered` over all 50,000 at once is 17-20 ms, hence the chunks.
+`find_entities_filtered` over all 50,000 at once is 17-20 ms, hence the slices: regions of 4x4 chunks, 400 units in the
+call (answered there when that is all of it), then 75 a tick. A surface of many chunks takes ticks however few its
+buildings: a region looked at is 1 unit and 0.25 a chunk. Which regions have chunks is kept in `storage.ground` (made at
+init and on a mod change, added to on `on_chunk_generated`): listing 15,000 chunks took 30 ms. A chunk a script marks
+generated without that event isn't looked at until the next mod change.
 
 A reading in `storage` (up to a minute) makes a 50,000 save 2.7 MB instead of 1.5, and 140 ms instead of 67.
 
-A real save with 244 mods (2,000 entities, 578 of them read): first call 12-35 ms, read whole.
+A real save with 244 mods (2,000 entities, 578 of them read): first call 12-35 ms, read whole, before the slices.
+
+A copy of a late Obsidiax world (`find iron-plate`, two runs after, one before):
+
+| Surface (buildings, chunks) | First call before (read whole) | First call after | Ticks until answered | Worst tick after |
+|---|---|---|---|---|
+| Cerys (1,772, 3,395) | 14.6 ms | 1.6-1.7 ms | 45 | 3.3 ms |
+| Obsidiax (1,077, 1,976) | 18.9 ms | 3.2-3.8 ms | 32 | 2.7 ms |
+| Crucible (351, 14,636) | 30.5 ms | 2.8-3.0 ms | 72 | 2.7 ms |
+
+One of the two runs had two ticks of 23 ms that the other didn't.
 
 ## Group take
 

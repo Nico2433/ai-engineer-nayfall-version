@@ -175,8 +175,23 @@ async fn body(server: &Server) -> R<()> {
             r.error
         );
     }
+    // A chunk generated after the surface was listed is looked through too, and nothing is read twice.
+    check_eq!(
+        "search/late-chunk",
+        server.mod_lua(LATE).await?.trim(),
+        "20001",
+        "every assembler, the far one too"
+    );
     Ok(())
 }
+
+/// One more assembler on a chunk generated now, then the whole reading (stepped here): how many make gears.
+const LATE: &str = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface local I = mod('production.index') \
+    s.request_to_generate_chunks({3000, 3000}, 0) s.force_generate_chunk_requests() \
+    s.create_entity{name = 'assembling-machine-1', position = {3010.5, 3010.5}, force = e.force}.set_recipe('iron-gear-wheel') \
+    storage.find_index = nil local data = I.get(s, e.force) \
+    for _ = 1, 100000 do if data then break end I.tick() data = I.get(s, e.force) end \
+    rcon.print(#data.machines['iron-gear-wheel'])";
 
 async fn cost(server: &Server, count: u32, what: &str) -> R<()> {
     let (mut first, mut answer, mut ticks) = (0.0, 0.0, Vec::new());

@@ -11,6 +11,7 @@ script.on_event(defines.events.on_cargo_pod_finished_descending, outside.landed)
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
 local memory = require("scripts.crew.memory")
+local index = require("scripts.production.index")
 
 -- Using the base switched off: its cache and scans go at once. (Switched on, an order still collecting the
 -- old way keeps only the engineer's own buildings from then on: jobs' `collected`.)
@@ -56,9 +57,18 @@ script.on_event(defines.events.on_pre_surface_deleted, function(event)
 end)
 script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
   world.forget_surface(event.surface_index)
+  index.forget_surface(event.surface_index)
   autopilot.milestones.forget_surface(event.surface_index)
   storage.fuel_for = {}
   storage.fuel_items = {} -- (by surface name, gone with the surface; the rest are worked out again)
+end)
+
+-- The regions `find` looks through (production/index.lua).
+script.on_event(defines.events.on_surface_created, function(event)
+  index.list_surface(game.get_surface(event.surface_index))
+end)
+script.on_event(defines.events.on_chunk_generated, function(event)
+  index.chunk_made(event.surface, event.position)
 end)
 
 -- A force merged into another or reset: what it can make changed.

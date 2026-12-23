@@ -8,6 +8,7 @@ local goals = require("scripts.production.goals")
 local memory = require("scripts.crew.memory")
 local world = require("scripts.knowledge.world")
 local milestones = require("scripts.auto.milestones")
+local index = require("scripts.production.index")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -42,6 +43,7 @@ script.on_init(function()
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
+  index.list_ground()
 end)
 script.on_configuration_changed(function()
   storage.had_here, storage.had_open = nil, nil -- (what can be had, asked again)
@@ -60,6 +62,8 @@ script.on_configuration_changed(function()
   storage.sources_sets = nil -- (an older version's cache)
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   storage.mined = nil -- (from before goals_supply.lua: nothing reads it)
+  storage.find_index = nil -- (a reading under way had another shape)
+  index.list_ground()
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
