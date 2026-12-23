@@ -12,6 +12,7 @@ local SMELTING = jobs_find.SMELTING
 local P = {}
 
 -- Half the width and height of a building about to be placed, and whether the engineer stands in its way.
+-- (Not geometry.in_the_way: that is what stands there, this is whether the engineer's own body does, with half a tile to spare.)
 local function in_the_way(e, job)
   local box = prototypes.entity[job.entity].collision_box
   local hx, hy = (box.right_bottom.x - box.left_top.x) / 2, (box.right_bottom.y - box.left_top.y) / 2
@@ -26,6 +27,7 @@ local FARM_PARTS = {container = true, inserter = true, ["electric-pole"] = true}
 local CLEAR_PATIENCE = 20 * 60 -- ticks of real mining of one thing before the instant mine_entity takes over
 
 -- The next minable thing in the footprint, or nil when the spot is clear.
+-- (Not geometry.in_the_way: this picks what to clear by hand, plants and items included whether or not the building collides with them.)
 local function next_in_the_way(e, job, rec)
   local box = prototypes.entity[job.entity].collision_box
   local w, h = box.right_bottom.x, box.right_bottom.y
