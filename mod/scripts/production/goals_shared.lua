@@ -67,7 +67,7 @@ function P.init(M, shared)
   end
 
   -- A maker blocked this long won't be back soon.
-  local GONE_TICKS = 18000
+  local GONE_TICKS = util.RETRY_TICKS -- (a blocked goal is planned again this often)
 
   local function outputs(g)
     local b = g.block

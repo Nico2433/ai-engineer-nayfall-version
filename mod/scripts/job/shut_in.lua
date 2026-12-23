@@ -21,7 +21,6 @@ local HALF = 0.2 -- the character's collision box
 -- A gap narrower than this wider than the character is closed: the pathfinder found no way through the 0.6 between machines.
 local SQUEEZE = 0.2
 local CANDIDATES = 10
-local PATIENCE = 20 * 60 -- mining one thing, or walking out
 
 -- What can be put back as it was.
 -- (A pipe only when empty, as anything with a fluid: what it held can't be put back exactly.)
@@ -337,7 +336,7 @@ function M.tick(rec)
     if c and c.valid then
       next.saved = snapshot(c) -- (as it is now: a drill keeps mining while it is taken down)
       e.walking_state = {walking = false}
-      if game.tick - esc.since > PATIENCE or not e.can_reach_entity(c) then
+      if game.tick - esc.since > util.DIG_TICKS or not e.can_reach_entity(c) then
         if not e.mine_entity(c, false) then finish(rec) return false end
       else
         e.selected = c
@@ -355,7 +354,7 @@ function M.tick(rec)
     esc.step = esc.step + 1
     to = esc.out[esc.step]
   end
-  if to and game.tick - esc.since <= PATIENCE then
+  if to and game.tick - esc.since <= util.DIG_TICKS then
     e.walking_state = {walking = true, direction = util.direction_to(e.position, to)}
     return true
   end

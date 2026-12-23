@@ -223,6 +223,7 @@ async fn body(server: &Server) -> R<()> {
     waits_on_crafts(server, &mut feed).await?;
     line(server, &mut feed).await?;
     goal_parts(server, &mut feed).await?;
+    stopped(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -1346,5 +1347,42 @@ async fn line(server: &Server, feed: &mut Feed) -> R<()> {
         "made nothing for 5 minutes \\(\\d+ no_ingredients",
         "{r}"
     );
+    Ok(())
+}
+
+/// A machine that stopped says why, as the machine itself has it: a furnace with ore and no fuel, an assembler with its
+/// ingredients and no power. Nothing comes of waiting on either, and neither is waited on for long.
+const STOPPED: &str = "local s, f = game.surfaces[1], game.forces.player f.recipes['iron-gear-wheel'].enabled = true \
+    local m = s.create_entity{name = 'stone-furnace', position = {4, 4}, force = f} \
+    m.get_inventory(defines.inventory.crafter_input).insert{name = 'iron-ore', count = 20} \
+    local a = s.create_entity{name = 'assembling-machine-1', position = {4.5, -4.5}, force = f} a.set_recipe('iron-gear-wheel') \
+    a.get_inventory(defines.inventory.crafter_input).insert{name = 'iron-plate', count = 20} game.speed = 1 rcon.print(1)";
+
+async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
+    server.lua(&flat(120, true)).await?;
+    server.lua(STOPPED).await?;
+    for (x, y, item, why) in [
+        (4.0, 4.0, "iron-plate", "has no fuel"),
+        (4.5, -4.5, "iron-gear-wheel", "power"),
+    ] {
+        feed.game.tool("stop", json!({})).await?;
+        let failed = feed.count("job_failed");
+        let r = feed
+            .game
+            .tool("take", json!({"x": x, "y": y, "item": item, "count": 5}))
+            .await?;
+        check!("tasks/stopped", r.ok, "{}", r.error);
+        feed.until(server, "the take to end", 25.0, |f| {
+            f.count("job_failed") > failed
+        })
+        .await?;
+        let said = feed
+            .of("job_failed")
+            .last()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        check_match!("tasks/stopped-why", said, why, "{said}");
+    }
+    feed.game.tool("stop", json!({})).await?;
     Ok(())
 }

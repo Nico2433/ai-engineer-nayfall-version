@@ -158,9 +158,7 @@ local function keep_waiting(job, machine, item, wanted, inside)
           local n = from_inside(machine, item, recipe)
           job.most = {unit = machine.unit_number, item = item, count = n and ready + n}
         end
-        -- Two crafts' time without one finishing counts as stalled (at least 20 s: a burner drill's ore comes
-        -- every 4 s, and the first takes a moment).
-        kw.stall = math.max(recipe and math.ceil(recipe.energy / machine.crafting_speed * 120) + 60 or 0, 20 * 60)
+        kw.stall = smelter.patience(machine, recipe)
       end
     end
     job.wait_facts = kw

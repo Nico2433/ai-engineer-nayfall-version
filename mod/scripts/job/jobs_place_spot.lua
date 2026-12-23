@@ -24,7 +24,6 @@ end
 -- Trees and rocks (and grown plants) where a building is about to go, and picks up items lying there (into the inventory, with their state).
 -- (A farm's own inserter, chest and poles stand among its crops: a plant on their spot is harvested like any other.)
 local FARM_PARTS = {container = true, inserter = true, ["electric-pole"] = true}
-local CLEAR_PATIENCE = 20 * 60 -- ticks of real mining of one thing before the instant mine_entity takes over
 
 -- The next minable thing in the footprint, or nil when the spot is clear.
 -- (Not geometry.in_the_way: this picks what to clear by hand, plants and items included whether or not the building collides with them.)
@@ -53,7 +52,7 @@ end
 -- One tick of clearing a building's spot (`where` = {entity, position, direction} when the spot isn't the job's own), as a player does it: the character mines each tree or rock itself (mining_state on the selected
 -- thing, upkept every tick like kind pickup; the game takes the mining time, gives the products to the character's inventory and raises
 -- the events). Returns true while something is still being mined (call again next tick), false when the spot is clear. A thing the mining
--- doesn't finish in CLEAR_PATIENCE ticks (or out of reach) is mined at once by mine_entity, the same mining as the player's but instant.
+-- doesn't finish in util.DIG_TICKS ticks (or out of reach) is mined at once by mine_entity, the same mining as the player's but instant.
 local function clear_nature(e, job, rec, where)
   local target = job.mining
   if not (target and target.valid) then
@@ -61,7 +60,7 @@ local function clear_nature(e, job, rec, where)
     job.mining, job.mining_since = target, game.tick
     if not target then return false end
   end
-  if game.tick - job.mining_since > CLEAR_PATIENCE or not e.can_reach_entity(target) then
+  if game.tick - job.mining_since > util.DIG_TICKS or not e.can_reach_entity(target) then
     if not e.mine_entity(target, false) then
       job.unclearable = job.unclearable or {}
       job.unclearable[target.unit_number or 0] = true

@@ -38,7 +38,7 @@ function P.init(M, shared)
 
   local FARM_RETRY = 216000 -- a farm or seed goal for an item is tried once an hour
 
-  local FARM_RETRY_FAILED = 18000 -- a farm that couldn't be added is tried again after five minutes
+  local FARM_RETRY_FAILED = util.RETRY_TICKS -- a farm that couldn't be added is tried again
 
   -- Supplied raws smelted by hand from wild plants: a farm is added when they won't cover this much (game seconds), well short of the 30 minutes
   -- a goal that plans them itself asks (the farm costs a tower, fuel and plates).

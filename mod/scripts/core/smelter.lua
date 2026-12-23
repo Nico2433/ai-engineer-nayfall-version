@@ -2,6 +2,7 @@
 -- turn them into assembling machines (Krastorio 2 does): the same machine, but it takes nothing until its recipe is set. Everything that asks
 -- "is this a furnace" asks here, and whoever feeds or places one has its recipe set here.
 local proto_of = require("scripts.core.proto")
+local status = require("scripts.core.status")
 local inventory = require("scripts.core.inventory")
 local M = {}
 
@@ -89,13 +90,32 @@ function M.stalled(machine)
   end
 end
 
+-- When a machine is no longer producing, THE one rule: nothing finished for M.patience(it) ticks - two of its crafts, at
+-- least 30 s (a burner drill's ore comes every 4 s, and the first takes a moment). Longer only where said why (M.LIMIT).
+local PATIENCE = 30 * 60
+function M.patience(machine, recipe)
+  if machine.type ~= "furnace" and machine.type ~= "assembling-machine" then return PATIENCE end
+  recipe = recipe or machine.get_recipe()
+  return math.max(recipe and math.ceil(recipe.energy / machine.crafting_speed * 120) + 60 or 0, PATIENCE)
+end
+
+local CAUSES = {full = "has a full output", power = "has no power", fuel = "has no fuel", short = "has nothing coming in"}
+
+-- Why a crafting machine with work in it isn't doing it, as the machine says itself ("has no fuel"), or nil.
+function M.cause(machine)
+  if not (machine.valid and (machine.type == "furnace" or machine.type == "assembling-machine") and M.holding(machine)) then return nil end
+  return M.stalled(machine) or CAUSES[status.kind(machine.status)]
+end
+
 local function take(rec, inv)
   local main = rec.entity.get_main_inventory()
   for _, i in ipairs(inv.get_contents()) do inventory.move_items(inv, main, i.name, i.quality) end
   return inv.is_empty()
 end
 
-local LIMIT = 5 * 3600 -- ticks without any progress after which a wait is over
+-- The longer patience, for the two places where giving up costs more than waiting: a machine holding other work, whose ore
+-- is then taken out of it, and a take round a whole line, fed by belts that run dry and come back (jobs_group).
+local LIMIT = 5 * 3600
 M.LIMIT = LIMIT
 
 -- The answer for a machine with work in it: `why`, and true only while that passes by itself (a craft under way, power that
@@ -120,7 +140,8 @@ local function later(rec, machine, why)
   if (rec.built or {})[machine.unit_number] == machine and not input.is_empty() and take(rec, input) then
     return why .. ", taken back after 5 minutes without progress", true
   end
-  return why .. " and has made no progress for 5 minutes (check its power and fuel)"
+  local cause = M.cause(machine)
+  return why .. " and has made no progress for 5 minutes" .. (cause and (": it " .. cause) or " (check its power and fuel)")
 end
 
 -- A plain furnace or recycler before it is given `item`. In the engineer's own, what would never clear by itself is taken out:
