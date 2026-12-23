@@ -4,7 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -243,6 +243,30 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
+    // column is found there; with no room at all the answer says what the owner can do.
+    case(
+        server,
+        "edge",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        e.teleport({0, 0})
+        local made = {}
+        for x = -50, 50, 5 do for y = -50, 50, 5 do made[#made + 1] = put("small-electric-pole", x + 0.5, y + 0.5) end end
+        made[#made + 1] = put("small-electric-pole", 55.5, 0.5)
+        made[#made + 1] = put("electric-energy-interface", 2, 2)
+        local st = mod('autopilot_core').state(rec)
+        st.home = nil
+        local goal = {id = "g60", item = "iron-gear-wheel"}
+        local part, why, searching
+        for _ = 1, 5000 do
+          part, why, searching = cells.find_column(rec, st, {"iron-gear-wheel"}, "iron-gear-wheel", {"assembling-machine-1"}, h, nil, goal)
+          if part or not searching then break end
+        end
+        for _, m in ipairs(made) do m.destroy() end
+        assert(part, why)
+        assert(math.max(math.abs(part.o.x), math.abs(part.o.y)) > 45, "not at the edge: " .. serpent.line(part.o))"#,
+    )
+    .await?;
     // A belt laid across a column's site before its machines stand: it moves (near the named site), it isn't placed
     // into the belt again and again.
     case(
