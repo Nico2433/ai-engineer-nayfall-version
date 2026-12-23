@@ -605,8 +605,9 @@ end
 ---------------------------------------------------------------------------
 -- Equipment inserted into something with an equipment grid (a spidertron, a tank): the grid takes it, never the trunk.
 
--- Why a grid took none of `item`, from the prototypes: the categories it takes, the cells left, the power rule.
-local function why_unfitted(grid, item)
+-- Why a grid took none of `item`, from the prototypes: the categories it takes, the cells left, the power rule. `generator`: one that
+-- can be crafted, to name.
+local function why_unfitted(grid, item, generator)
   local eq = prototypes.item[item].place_as_equipment_result
   local accepts, kinds = {}, {}
   for _, c in ipairs(grid.prototype.equipment_categories) do accepts[c] = true; kinds[#kinds + 1] = c end
@@ -620,7 +621,14 @@ local function why_unfitted(grid, item)
   local free = grid.width * grid.height - used
   local need = eq.shape.width * eq.shape.height
   if free < need then return "no room: " .. free .. " free cells of " .. grid.width * grid.height .. ", it needs " .. need end
-  return "the grid's plan left it out: what draws power needs a generator the grid has no cells left for, or it can't be laid out round what is fitted"
+  if defense_equipment.KINDS[eq.type] ~= "power" and defense_equipment.power_of(grid.equipment) <= 0 then
+    return "the grid has no working generator and none held works: " .. (generator and ("craft " .. generator) or "get one") .. ", then arm again"
+  end
+  if eq.burner_prototype then return "it burns fuel and none of its kind is in the pack" end
+  if not defense_equipment.has_room(grid, eq) then
+    return "no free space of its " .. eq.shape.width .. "x" .. eq.shape.height .. " shape round what is fitted"
+  end
+  return "the fitted generators don't carry what it draws: add a generator"
 end
 M.why_unfitted = why_unfitted
 -- The `insert` of equipment into a target with an equipment grid (jobs' insert kind calls it): fitted by the grid plan, only added (what the

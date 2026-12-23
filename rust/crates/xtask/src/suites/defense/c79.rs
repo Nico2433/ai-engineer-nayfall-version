@@ -782,6 +782,30 @@ async fn c79_grid(server: &Server, feed: &mut Feed) -> R<()> {
         "the better piece replaces the worse one: {better}"
     );
 
+    // No generator: the reason says that, and the roboports stay in the pack, as many as the free cells take (25: six of 2x2).
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} e.get_inventory(defines.inventory.character_armor).clear() e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+             e.insert{{name='personal-roboport-equipment',count=8}} e.insert{{name='construction-robot',count=10}} rcon.print(1)"
+        ))
+        .await?;
+    let report = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let spare = modl(
+        server,
+        "local o={} for _,x in ipairs(mod('kit').surplus(storage.engineers[0])) do if x.item=='personal-roboport-equipment' then o[#o+1]=x.count end end rcon.print(table.concat(o,','))",
+    )
+    .await?;
+    let why = report["grids"].to_string();
+    println!("c79 no generator: spare {spare} / {why}");
+    check!(
+        "defense/c79-grid",
+        why.contains("no working generator")
+            && why.contains("craft solar-panel-equipment")
+            && spare.trim() == "2",
+        "the reason names the generator and what the grid can take stays: spare {spare} {why}"
+    );
+
     // Old magazines go back to the kit chest.
     tidy(server).await?;
     server

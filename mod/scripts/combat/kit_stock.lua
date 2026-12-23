@@ -149,12 +149,22 @@ function M.surplus(rec)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local grid = armor.valid_for_read and armor.grid
   local best_capsule = M.best_capsule(e)
+  -- Grid pieces the worn grid's free cells could still take stay (once it has the generator or robots they need), no more than that.
+  local free = grid and grid.width * grid.height or 0
+  for _, q in ipairs(grid and grid.equipment or {}) do free = free - q.shape.width * q.shape.height end
   local steps = {}
   for _, s in ipairs(main.get_contents()) do
     local it = prototypes.item[s.name]
-    local drop = false
+    local drop, count = false, s.count
     if it.type == "gun" or it.type == "armor" then drop = true
-    elseif it.place_as_equipment_result then drop = true
+    elseif it.place_as_equipment_result then
+      local eq = it.place_as_equipment_result
+      if grid and defense_equipment.KINDS[eq.type] and defense_equipment.has_room(grid, eq) then
+        local cells = eq.shape.width * eq.shape.height
+        local keep = math.min(count, math.floor(free / cells))
+        free, count = free - keep * cells, count - keep
+      end
+      drop = count > 0
     elseif it.type == "ammo" then
       local okc, cat = pcall(function() return it.ammo_category and it.ammo_category.name end)
       drop = not (okc and cat and fired[cat] and keep_ammo[s.name])
@@ -168,7 +178,7 @@ function M.surplus(rec)
         drop = s.name ~= best_capsule
       end
     end
-    if drop and not taken_on_purpose(rec, s.name) then steps[#steps + 1] = {item = s.name, count = s.count} end
+    if drop and not taken_on_purpose(rec, s.name) then steps[#steps + 1] = {item = s.name, count = count} end
   end
   return steps
 end

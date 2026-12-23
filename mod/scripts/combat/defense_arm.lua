@@ -355,13 +355,25 @@ function M.arm(rec, args)
       -- (`nofit` is what the plan left out, held or already fitted. Only what can be placed nowhere "doesn't fit"; the rest was left out
       -- by choice and says why.)
       local no_room, left_out = {}, {}
+      -- (The smallest generator the grid has room for that can be crafted by hand, to name where one is missing.)
+      local generator, small
+      for _, item in ipairs(equipment_items()) do
+        local eq = prototypes.item[item].place_as_equipment_result
+        local cells = eq.shape.width * eq.shape.height
+        if defense_equipment.KINDS[eq.type] == "power" and (not small or cells < small) and defense_equipment.has_room(worn.grid, eq) then
+          for _, name in ipairs(proto.recipes_making(item)) do
+            local recipe = e.force.recipes[name]
+            if not recipe.hidden and handcraft.can(e, recipe) then generator, small = item, cells end
+          end
+        end
+      end
       for _, name in ipairs(nofit) do
         local eq = prototypes.item[name].place_as_equipment_result
         if eq and not defense_equipment.has_room(worn.grid, eq) then no_room[#no_room + 1] = name
         else
           local reason = eq and defense_equipment.KINDS[eq.type] == "roboport" and robots_in(main) == 0 and fleet(worn.grid, main) == 0
             and "a roboport with no construction robots to charge stays out"
-            or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name)) or "the grid's plan left it out"
+            or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name, generator)) or "the grid's plan left it out"
           left_out[#left_out + 1] = name .. ": " .. reason
         end
       end
