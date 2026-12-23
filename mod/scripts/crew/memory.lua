@@ -5,6 +5,7 @@
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
 local names = require("scripts.core.names")
+local route = require("scripts.combat.vehicle_route")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
@@ -151,6 +152,11 @@ function M.prune(rec)
       if not (c.entity and c.entity.valid) then
         table.remove(list, i)
         table.insert(gone, 1, c)
+      elseif list == m.vehicles then
+        -- (Where it is now, under its plain name: it moves, and a mod may swap the entity.)
+        local plain = route.name(c.entity)
+        if c.label == c.entity_name then c.label = plain end
+        c.entity_name, c.x, c.y = plain, c.entity.position.x, c.entity.position.y
       end
     end
   end
@@ -451,7 +457,7 @@ local function vehicle_entry(m, entity)
 end
 
 local function new_vehicle(m, entity)
-  local v = {id = new_id(m), entity = entity, entity_name = entity.name, entity_type = entity.type, x = entity.position.x, y = entity.position.y}
+  local v = {id = new_id(m), entity = entity, entity_name = route.name(entity), entity_type = entity.type, x = entity.position.x, y = entity.position.y}
   m.vehicles[#m.vehicles + 1] = v
   script.register_on_object_destroyed(entity)
   return v
@@ -466,7 +472,7 @@ function M.set_vehicle(rec, entity, label, by)
     if #m.vehicles >= MAX.vehicles then util.fail("You already remember " .. #m.vehicles .. " vehicles: forget one first") end
     v = new_vehicle(m, entity)
   end
-  v.label = clip(label and label ~= "" and label or entity.name, MAX_NAME)
+  v.label = clip(label and label ~= "" and label or route.name(entity), MAX_NAME)
   v.by = by
   changed(rec)
   return v
@@ -730,11 +736,11 @@ end
 
 local function vehicle_details(v)
   local e = v.entity
-  local out = {name = v.label, by = v.by, vehicle = e.name, position = util.pos(e.position), surface = e.surface.name,
+  local out = {name = v.label, by = v.by, vehicle = route.name(e), position = util.pos(e.position), surface = e.surface.name,
     health = math.floor(e.health) .. "/" .. math.floor(e.max_health), fuel = util.contents(e.get_fuel_inventory()),
     ammo = util.contents(containers.ammo_of(e)),
     trunk = util.contents(containers.trunk_of(e)),
-    driver = e.get_driver() and true or nil}
+    driver = route.occupant(e) and true or nil}
   if e.grid then
     local equipment = {}
     for _, q in ipairs(e.grid.equipment) do equipment[#equipment + 1] = q.name end

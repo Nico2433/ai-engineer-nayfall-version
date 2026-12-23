@@ -46,6 +46,7 @@ pub mod travel;
 pub mod travel_flight;
 pub mod travel_lignumis;
 pub mod util;
+pub mod vehicle_seat;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
 
@@ -103,4 +104,5 @@ registry! {
     "tasks" => tasks,
     "travel-flight" => travel_flight,
     "travel" => travel,
+    "vehicle-seat" => vehicle_seat,
 }
