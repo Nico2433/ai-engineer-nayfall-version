@@ -44,7 +44,7 @@ script.on_init(function()
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
 end)
 script.on_configuration_changed(function()
-  storage.had_here = nil -- (what can be had, asked again)
+  storage.had_here, storage.had_open = nil, nil -- (what can be had, asked again)
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   bridge.migrate_models() -- (the app's active model is its default now)
