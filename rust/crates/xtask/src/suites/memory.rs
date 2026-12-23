@@ -387,7 +387,7 @@ async fn first(server: &Server) -> R<String> {
         "the remembered car, to the place"
     );
     app.tool("stop", json!({})).await?;
-    lua(server, "local e = rec.entity if e.vehicle then e.vehicle.set_driver(nil) end s.create_entity{name = 'spidertron', position = {-20, 20}, force = e.force} rcon.print('ok')").await?;
+    lua(server, "local e = rec.entity if e.vehicle then e.vehicle.set_driver(nil) end e.force.technologies.spidertron.researched = true s.create_entity{name = 'spidertron', position = {-20, 20}, force = e.force} rcon.print('ok')").await?;
     memory(
         &app,
         json!({"action": "vehicle", "x": -20, "y": 20, "name": "spider"}),

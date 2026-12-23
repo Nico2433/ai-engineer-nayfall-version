@@ -33,8 +33,8 @@ local function remote_locked(force)
     if proto and proto.type == "spidertron-remote" then
       local okt, tech = pcall(function() return sc.technology_to_unlock end)
       local tname = okt and tech and (type(tech) == "string" and tech or tech.name) or nil
-      local okl, locked = pcall(function() return sc.unavailable_until_unlocked end)
-      if tname and okl and locked and force.technologies[tname] and not force.technologies[tname].researched then return tname end
+      -- (The runtime doesn't tell `unavailable_until_unlocked`: a remote's shortcut that names a technology waits for it, as the base one does.)
+      if tname and force.technologies[tname] and not force.technologies[tname].researched then return tname end
       return nil
     end
   end

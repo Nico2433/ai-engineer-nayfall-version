@@ -18,7 +18,7 @@ pub async fn run() -> R<()> {
 }
 
 /// Another mod's spidertron: a `spider-vehicle` of another name.
-fn walker_mod() -> (String, Vec<(String, String)>) {
+pub(super) fn walker_mod() -> (String, Vec<(String, String)>) {
     let info = json!({"name": "t107", "version": "0.0.1", "title": "t107", "author": "test", "factorio_version": "2.1"});
     let data = "local p = table.deepcopy(data.raw['spider-vehicle'].spidertron) p.name = 't107-walker' p.minable = nil data:extend{p}";
     (
@@ -170,6 +170,24 @@ async fn cases(server: &Server) -> R<()> {
     );
     there(server, "selected", 4.0).await?;
     modl(server, "storage.engineers[0].speaker = nil rcon.print(1)").await?;
+
+    // No remote before its technology: nothing is sent.
+    modl(server, &format!("{STAGE} spider('spidertron', -20, 0, 'S1') spider('spidertron', -20, 10, 'S2') e.force.technologies['spidertron'].researched = false rcon.print(1)")).await?;
+    let got = tool(&feed.game, "drive", json!({"all": true, "x": 60, "y": 0}))
+        .await
+        .err()
+        .unwrap_or_default();
+    println!("not researched: {got}");
+    check!(
+        "spider-group",
+        got.contains("remote free once spidertron is researched"),
+        "refused without the research: {got}"
+    );
+    modl(
+        server,
+        "game.forces.player.technologies['spidertron'].researched = true rcon.print(1)",
+    )
+    .await?;
 
     // Stop halts all of them.
     modl(
