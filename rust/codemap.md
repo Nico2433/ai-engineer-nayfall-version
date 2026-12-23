@@ -48,6 +48,12 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `detect.rs` | What is installed and running on this computer |
 | `opencode_model.rs` | OpenCode's model names |
 | `config.rs` | `config.json` and its migrations |
+| `config/check.rs` | What a saved profile must look like to be taken |
+| `config/load.rs` | Loading, and moving an older version's keys out of the file |
+| `config/models.rs` | The Claude models and their prices |
+| `config/parse.rs` | `config.json` read into settings: defaults filled in and each key looked up |
+| `config/save.rs` | Saving: the file and the keys, all or nothing |
+| `config/slots.rs` | Addresses, and which key slot a setting uses |
 | `settings.rs` | The settings both programs change |
 | `setup.rs` | The console's questions |
 | `credentials.rs` | Where each key is kept |
