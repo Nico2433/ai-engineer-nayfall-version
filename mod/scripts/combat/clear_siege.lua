@@ -15,6 +15,7 @@ local run_speed = clear_estimate.run_speed
 local siege_positions = clear_estimate.siege_positions
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local alive = clear_scan.alive
+local reach_of = clear_scan.reach_of
 local cease = clear_stages.cease
 local hurt = clear_stages.hurt
 local finish = clear_walk.finish
@@ -24,6 +25,9 @@ local place = clear_walk.place
 local stages = clear_walk.stages
 local standing = clear_walk.standing
 local walk = clear_walk.walk
+
+local CLOSE_TILES = 8    -- short of the gun's reach by no more than this, it walks the rest itself
+local CLOSE_TICKS = 300  -- and no longer than this without a target
 
 local function siege_names(job, first)
   local out, seen = {}, {}
@@ -42,9 +46,13 @@ function stages.siege_prepare(rec, job)
     local short = want[2] - e.get_item_count(want[1])
     if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
-  local pos = siege_positions(e, job.group)
+  local left = alive(job.group)
+  if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
+  local pos = siege_positions(e, left)
   job.siege = job.siege or {moves = 0}
-  job.siege.placed = false
+  job.siege.placed, job.siege.closing = false, nil
+  job.siege.anchors = job.siege.anchors or {}
+  job.siege.anchors[pos.first.unit_number] = true
   job.siege.at, job.siege.first = pos.at, {x = pos.first.position.x, y = pos.first.position.y}
   job.stand, job.safe, job.first, job.at = ground(e, pos.stand), ground(e, pos.safe), job.siege.first, pos.at
   job.siege.far = e.surface.find_non_colliding_position("character", pos.safe, 12, 0.5) and true
@@ -124,6 +132,16 @@ local function siege_end(rec, job)
   engineer.halt(rec)
   rec.entity.shooting_state = {state = defines.shooting.not_shooting}
 end
+-- The nearest of `left`, when the engineer is a few tiles short of having it in reach and outside every reach itself, else nil.
+local function close_on(e, left, range)
+  local near, nd
+  for _, t in ipairs(left) do
+    local d = util.distance(e.position, t.position)
+    if d <= reach_of(t) + 1 then return nil end
+    if not nd or d < nd then near, nd = t, d end
+  end
+  if nd - (range - 1) <= CLOSE_TILES then return near end
+end
 function stages.siege_fire(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then siege_end(rec, job) return end
@@ -144,9 +162,27 @@ function stages.siege_fire(rec, job)
   end
   local target = siege_target(job, e.position, plan.range)
   if not target then
+    -- (The stand as reached can be short of the gun's reach - moved off an obstacle, the walk stops short: the last tiles first.)
+    local near = (job.siege.closing or 0) < CLOSE_TICKS and close_on(e, left, plan.range)
+    if near then
+      job.siege.closing = (job.siege.closing or 0) + 1
+      e.shooting_state = {state = defines.shooting.not_shooting}
+      local way = H.step_toward(e, near.position.x - e.position.x, near.position.y - e.position.y) -- (nil: walled in)
+      e.walking_state = way and {walking = true, direction = way} or {walking = false}
+      return
+    end
     -- None in reach from here: the position moves up, outside the reaches of what is left.
     local pos = siege_positions(e, left)
     if pos.depth + 1 > plan.range then siege_end(rec, job) return finish(job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name, rec) end
+    -- A position taken on the same nest or worm as one before is the same position: never set up twice.
+    if job.siege.anchors[pos.first.unit_number] then
+      siege_end(rec, job)
+      job.siege.why = "no shot from the siege's position: " .. plan.gun_name .. " reaches " .. math.floor(plan.range) ..
+        " tiles and I couldn't get that near what is left of the nest"
+      next_stage(job, "recover")
+      job.after_recover = "siege_over"
+      return
+    end
     siege_unfilter(job)
     job.siege.moves = job.siege.moves + 1
     job.siege.target = nil
@@ -154,6 +190,7 @@ function stages.siege_fire(rec, job)
     job.after_recover = "siege_prepare"
     return
   end
+  job.siege.closing = nil
   if job.siege.target ~= target.unit_number then
     job.siege.target = target.unit_number
     siege_unfilter(job)
@@ -176,6 +213,8 @@ function stages.siege_fire(rec, job)
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
   e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
 end
+
+function stages.siege_over(rec, job) return finish(job, job.siege.why, rec) end
 
 ---------------------------------------------------------------------------
 -- The atomic rocket: to the firing place, load it, fire, run, wait for it to land.
