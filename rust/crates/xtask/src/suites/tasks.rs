@@ -10,7 +10,13 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("tasks", StartOptions::port(ports::TASKS), body).await
+    with_server("tasks", StartOptions::port(ports::TASKS), body).await?;
+    // (An agricultural tower is Space Age's.)
+    let tower = StartOptions {
+        space_age: true,
+        ..StartOptions::port(ports::TASKS)
+    };
+    with_server("tasks-tower", tower, by_a_tower).await
 }
 
 async fn queue(feed: &Feed, args: Value) -> R<Value> {
@@ -209,6 +215,13 @@ async fn body(server: &Server) -> R<()> {
     long_craft(server, &mut feed).await?;
     empty_take(server, &mut feed).await?;
     store_all(server, &mut feed).await?;
+    obstructed(server, &mut feed).await?;
+    big_blocker(server, &mut feed).await?;
+    shore(server, &mut feed).await?;
+    pipe_rings(server, &mut feed).await?;
+    shut_in(server, &mut feed).await?;
+    waits_on_crafts(server, &mut feed).await?;
+    goal_parts(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -543,5 +556,564 @@ async fn store_all(server: &Server, feed: &mut Feed) -> R<()> {
         !r.ok,
         "all and an item together"
     );
+    Ok(())
+}
+
+/// A chest asked for just inside the edge of a rocket silo, two tiles from another chest: the silo is what's named.
+const BIG: &str = "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.clear_items_inside() \
+    e.insert{name = 'wooden-chest', count = 1} s.create_entity{name = 'rocket-silo', position = {10.5, 0.5}, force = e.force} \
+    s.create_entity{name = 'wooden-chest', position = {4.5, 3.5}, force = e.force} rcon.print(1)";
+
+async fn big_blocker(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    let set = server.mod_lua(BIG).await?;
+    check_eq!("tasks/big-blocker-setup", set.trim(), "1", "set up");
+    let failed = feed.count("job_failed");
+    let r = feed
+        .game
+        .tool("place", json!({"item": "wooden-chest", "x": 6.5, "y": 3.5}))
+        .await?;
+    check!("tasks/big-blocker-starts", r.ok, "{}", r.error);
+    feed.until(server, "the place to fail", 45.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    check_match!(
+        "tasks/big-blocker",
+        why,
+        "in the way: rocket-silo \\(x ",
+        "{why}"
+    );
+    check!(
+        "tasks/big-blocker-only",
+        !why.contains("wooden-chest ("),
+        "the chest beside it is not in the way: {why}"
+    );
+    check_match!("tasks/big-blocker-free", why, "nearest free spot", "{why}");
+    Ok(())
+}
+
+/// A ring of its own furnaces and drills round the engineer: told to walk out it takes one down, leaves, and puts it back
+/// with what it held. Ringed by water it says water; ringed by another force's walls it names them and takes nothing down.
+/// A goal's oil row as it stood when this stopped it (tiles from (33,-4): p pipe, ~ water, the refinery beside): the
+/// engineer at the shore, inside a water tile's box as the game allows, with open ground south-east. Not shut in.
+const SHORE: &str = "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.clear_items_inside() e.insert{name = 'pipe', count = 1} \
+    local rows = {'.........~~~~~~~~~~', '.........~~~~~~~~~~', '...ppppp.~~~~~~~~~~', '.p.......~~~~~~~~~~', '.pp...ppp~~~~~~~~~~', 'p.......p~~~~~~~~~~', '.ppppppp.~~~~~~~~~~', 'pp.....pp~~~~~~~~~~', 'p.p...p.p~~~~~~~~~~', 'p.p...p.p~~~~~~~~~~', 'p.p...p.p..........', 'p.p.p.p.p.p.p.p....', 'p.....p.p.p.p.p....', 'p.....p.p.p.p.p....', '......p.p.p.p.p....', 'pp....p.p.p.p.p....', 'pp....p.p.p.p.p....', '.p.p.pppp.p.p.p....', '.p.......pp.p......'} \
+    local water = {} for r, row in ipairs(rows) do for c = 1, #row do local ch, x, y = row:sub(c, c), 32 + c, r - 5 \
+      if ch == '~' then water[#water + 1] = {name = 'water', position = {x, y}} \
+      elseif ch == 'p' then s.create_entity{name = 'pipe', position = {x + 0.5, y + 0.5}, force = e.force} end end end \
+    s.create_entity{name = 'oil-refinery', position = {37.5, 10.5}, force = e.force} s.set_tiles(water) \
+    e.teleport({42.00390625, 5.578125}) rcon.print(1)";
+
+async fn placed(server: &Server, feed: &mut Feed, tool: &str, args: Value) -> R<(bool, String)> {
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let r = feed.game.tool(tool, args).await?;
+    check!("tasks/pipes-starts", r.ok, "{}", r.error);
+    feed.until(server, "the placing to end", 120.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let ok = feed.count("job_done") > done;
+    let kind = if ok { "job_done" } else { "job_failed" };
+    let said = feed.of(kind).last().map(|e| e.to_string());
+    Ok((ok, said.unwrap_or_default()))
+}
+
+async fn shore(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    check_eq!(
+        "tasks/shore-setup",
+        server.mod_lua(SHORE).await?.trim(),
+        "1",
+        "set up"
+    );
+    let verdict =
+        "local _, rec = next(storage.engineers) rcon.print(tostring(mod('shut_in').start(rec)))";
+    check_eq!(
+        "tasks/shore",
+        server.mod_lua(verdict).await?.trim(),
+        "nil",
+        "not shut in"
+    );
+
+    // Really walled in, by what it may not take down, a build spot just out of reach: it walks as far as it can, as a
+    // build walk did before it looked for that, and builds from there.
+    server.lua(&flat(120, true)).await?;
+    let walled = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface e.teleport({0.5, 0.5}) e.clear_items_inside() e.insert{name = 'pipe', count = 1} \
+        local other = game.forces.other or game.create_force('other') e.force.set_friend(other, true) other.set_friend(e.force, true) \
+        for x = -2, 2 do for y = -2, 2 do if math.abs(x) == 2 or math.abs(y) == 2 then \
+          s.create_entity{name = 'stone-wall', position = {x + 0.5, y + 0.5}, force = other} end end end rcon.print(1)";
+    check_eq!(
+        "tasks/walled-setup",
+        server.mod_lua(walled).await?.trim(),
+        "1",
+        "set up"
+    );
+    let (ok, said) = placed(
+        server,
+        feed,
+        "place",
+        json!({"item": "pipe", "x": 10.5, "y": 0.5}),
+    )
+    .await?;
+    check!("tasks/walled-build", ok, "built from inside: {said}");
+
+    // Closed in by its own machines, a build far off: straight first, then it takes one down.
+    server.lua(&flat(120, true)).await?;
+    let ringed = RING.replace(
+        "e.teleport({0, 0})",
+        "e.teleport({0, 0}) e.insert{name = 'pipe', count = 1}",
+    );
+    check_eq!(
+        "tasks/ringed-setup",
+        server.mod_lua(&ringed).await?.trim(),
+        "1",
+        "set up"
+    );
+    let (ok, said) = placed(
+        server,
+        feed,
+        "place",
+        json!({"item": "pipe", "x": 30.5, "y": 0.5}),
+    )
+    .await?;
+    check!("tasks/ringed-build", ok, "it gets out and builds: {said}");
+    check_match!(
+        "tasks/ringed-said",
+        said,
+        "I was shut in: took down .* put it back",
+        "{said}"
+    );
+    Ok(())
+}
+
+/// Pipes left in the pack and on the ground round (0,0), and where the engineer is: "16 0 out".
+const PIPES: &str = "local _, rec = next(storage.engineers) local e = rec.entity local p = e.position \
+    rcon.print(e.surface.count_entities_filtered{name = 'pipe', area = {{-3, -3}, {4, 4}}} .. ' ' .. e.get_item_count('pipe') .. ' ' .. \
+    ((p.x > -1.5 and p.x < 2.5 and p.y > -1.5 and p.y < 2.5) and 'in' or 'out'))";
+
+async fn pipe_rings(server: &Server, feed: &mut Feed) -> R<()> {
+    let ring: Vec<(f64, f64)> = [
+        (-2, -2),
+        (-1, -2),
+        (0, -2),
+        (1, -2),
+        (2, -2),
+        (2, -1),
+        (2, 0),
+        (2, 1),
+        (2, 2),
+        (1, 2),
+        (0, 2),
+        (-1, 2),
+        (-2, 2),
+        (-2, 1),
+        (-2, 0),
+        (-2, -1),
+    ]
+    .iter()
+    .map(|&(x, y)| (x as f64 + 0.5, y as f64 + 0.5))
+    .collect();
+    // Laying a ring round itself by a build order: it doesn't end up inside.
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    let open = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0.5, 0.5}) e.clear_items_inside() e.insert{name = 'pipe', count = 16} rcon.print(1)";
+    check_eq!(
+        "tasks/ring-setup",
+        server.mod_lua(open).await?.trim(),
+        "1",
+        "set up"
+    );
+    let steps: Vec<Value> = ring
+        .iter()
+        .map(|&(x, y)| json!({"action": "place", "item": "pipe", "x": x, "y": y}))
+        .collect();
+    let (ok, said) = placed(server, feed, "steps", json!({"steps": steps})).await?;
+    check!("tasks/ring-built", ok, "{said}");
+    check_eq!(
+        "tasks/ring-outside",
+        server.mod_lua(PIPES).await?.trim(),
+        "16 0 out",
+        "the whole ring, and not inside it"
+    );
+
+    // Already inside one: a pipe comes down and goes back.
+    let inside = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0.5, 0.5}) rcon.print(1)";
+    check_eq!(
+        "tasks/ring-inside-setup",
+        server.mod_lua(inside).await?.trim(),
+        "1",
+        "set up"
+    );
+    let (ok, said) = placed(server, feed, "walk_to", json!({"x": 20, "y": 0})).await?;
+    check!("tasks/ring-leaves", ok, "it gets out: {said}");
+    check_match!(
+        "tasks/ring-said",
+        said,
+        "I was shut in: took down pipe .* put it back",
+        "{said}"
+    );
+    check_eq!(
+        "tasks/ring-whole",
+        server.mod_lua(PIPES).await?.trim(),
+        "16 0 out",
+        "the ring as it was"
+    );
+    Ok(())
+}
+
+const RING: &str = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface e.clear_items_inside() e.teleport({0, 0}) \
+    for x = -2, 2, 2 do for y = -2, 2, 2 do if x ~= 0 or y ~= 0 then \
+      local drill = x == 0 local m = s.create_entity{name = drill and 'burner-mining-drill' or 'stone-furnace', position = {x, y}, force = e.force} \
+      m.get_fuel_inventory().insert{name = 'coal', count = 7} \
+      if not drill then m.get_output_inventory().insert{name = 'iron-plate', count = 3} end end end end rcon.print(1)";
+
+/// Each of the eight as it was: how many there are, their fuel and their plates.
+const WHOLE: &str = "local n, coal, plates = 0, 0, 0 for _, m in ipairs(game.surfaces[1].find_entities_filtered{name = {'stone-furnace', 'burner-mining-drill'}}) do \
+    n = n + 1 coal = coal + m.get_fuel_inventory().get_item_count('coal') + (m.burner.currently_burning and 1 or 0) \
+    if m.type == 'furnace' then plates = plates + m.get_output_inventory().get_item_count('iron-plate') end end \
+    local _, rec = next(storage.engineers) rcon.print(n .. ' ' .. coal .. ' ' .. plates .. ' ' .. rec.entity.get_main_inventory().get_item_count())";
+
+async fn walk_out(server: &Server, feed: &mut Feed, setup: &str) -> R<(bool, String)> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    let set = server.mod_lua(setup).await?;
+    check_eq!("tasks/shut-setup", set.trim(), "1", "set up");
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let r = feed.game.tool("walk_to", json!({"x": 20, "y": 0})).await?;
+    check!("tasks/shut-starts", r.ok, "{}", r.error);
+    feed.until(server, "the walk to end", 120.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let ok = feed.count("job_done") > done;
+    let kind = if ok { "job_done" } else { "job_failed" };
+    Ok((
+        ok,
+        feed.of(kind)
+            .last()
+            .map(|e| e.to_string())
+            .unwrap_or_default(),
+    ))
+}
+
+async fn shut_in(server: &Server, feed: &mut Feed) -> R<()> {
+    let (ok, said) = walk_out(server, feed, RING).await?;
+    check!("tasks/shut-out", ok, "it gets out and arrives: {said}");
+    check_match!(
+        "tasks/shut-said",
+        said,
+        "I was shut in: took down .* put it back",
+        "{said}"
+    );
+    let whole = server.mod_lua(WHOLE).await?;
+    check_eq!(
+        "tasks/shut-whole",
+        whole.trim(),
+        "8 56 18 0",
+        "the ring as it was, nothing left in the pack"
+    );
+
+    let water = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) local t = {} \
+        for x = -4, 3 do for y = -4, 3 do if x < -2 or x > 1 or y < -2 or y > 1 then t[#t + 1] = {name = 'water', position = {x, y}} end end end \
+        e.surface.set_tiles(t) rcon.print(1)";
+    let (ok, said) = walk_out(server, feed, water).await?;
+    check!(
+        "tasks/shut-water",
+        !ok && said.contains("water/lava or cliffs"),
+        "{said}"
+    );
+
+    let walls = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface e.teleport({0, 0}) \
+        local other = game.forces.other or game.create_force('other') \
+        e.force.set_friend(other, true) other.set_friend(e.force, true) \
+        for x = -2, 2 do for y = -2, 2 do if math.abs(x) == 2 or math.abs(y) == 2 then \
+          s.create_entity{name = 'stone-wall', position = {x + 0.5, y + 0.5}, force = other} end end end rcon.print(1)";
+    let (ok, said) = walk_out(server, feed, walls).await?;
+    check!("tasks/shut-walls", !ok, "{said}");
+    check_match!(
+        "tasks/shut-walls-named",
+        said,
+        "shut in by stone-wall \\(not yours\\) at",
+        "{said}"
+    );
+    let left = server
+        .lua("rcon.print(game.surfaces[1].count_entities_filtered{name = 'stone-wall'})")
+        .await?;
+    check_eq!(
+        "tasks/shut-walls-whole",
+        left.trim(),
+        "16",
+        "nothing is touched"
+    );
+
+    // The last wall of a ring round itself: it steps outside before it puts it there.
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    let open = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() e.insert{name = 'stone-wall', count = 1} \
+        for x = -2, 2 do for y = -2, 2 do if (math.abs(x) == 2 or math.abs(y) == 2) and not (x == 2 and y == 0) then \
+          e.surface.create_entity{name = 'stone-wall', position = {x + 0.5, y + 0.5}, force = e.force} end end end rcon.print(1)";
+    check_eq!(
+        "tasks/shut-last-setup",
+        server.mod_lua(open).await?.trim(),
+        "1",
+        "set up"
+    );
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool("place", json!({"item": "stone-wall", "x": 2.5, "y": 0.5}))
+        .await?;
+    check!("tasks/shut-last-starts", r.ok, "{}", r.error);
+    feed.until(server, "the last wall", 60.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let outside = server
+        .mod_lua("local _, rec = next(storage.engineers) local p = rec.entity.position rcon.print(tostring(p.x < -1 or p.x > 2 or p.y < -1 or p.y > 2))")
+        .await?;
+    check_eq!(
+        "tasks/shut-last",
+        outside.trim(),
+        "true",
+        "it stands outside the ring"
+    );
+    Ok(())
+}
+
+/// A place step whose building is crafted after five minutes of gears: it waits, says for what, and places it. With no room
+/// for what is crafted the queue stands, and the step is cut at the limit saying so.
+const BEHIND_GEARS: &str = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() \
+    e.force.recipes['gun-turret'].enabled = true e.insert{name = 'iron-plate', count = 1220} e.insert{name = 'copper-plate', count = 10} \
+    local crafts = mod('job/crafts') crafts.order(rec, {recipe = 'iron-gear-wheel', count = 600, by = 'request', quiet = true}) \
+    crafts.order(rec, {recipe = 'gun-turret', count = 1, by = 'request', quiet = true}) game.speed = 20 rcon.print(1)";
+
+async fn waits_on_crafts(server: &Server, feed: &mut Feed) -> R<()> {
+    let steps = json!({"steps": [{"action": "place", "item": "gun-turret", "x": 5, "y": 0}]});
+    for stands in [false, true] {
+        feed.game.tool("stop", json!({"crafting": true})).await?;
+        server.lua(&flat(120, true)).await?;
+        feed.game.tool("stop", json!({})).await?;
+        check_eq!(
+            "tasks/wait-setup",
+            server.mod_lua(BEHIND_GEARS).await?.trim(),
+            "1",
+            "set up"
+        );
+        if stands {
+            server
+                .mod_lua("local _, rec = next(storage.engineers) local inv = rec.entity.get_main_inventory() for i = 1, #inv do if not inv[i].valid_for_read then inv[i].set_stack{name = 'stone', count = 50} end end rcon.print(1)")
+                .await?;
+        }
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let r = feed.game.tool("steps", steps.clone()).await?;
+        check!("tasks/wait-starts", r.ok, "{}", r.error);
+        if !stands {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let seen = feed
+                .game
+                .tool("observe", json!({}))
+                .await?
+                .result
+                .to_string();
+            check_match!(
+                "tasks/wait-said",
+                seen,
+                "waiting for 1 gun-turret being crafted, about \\d+ (min|s) left",
+                "{seen}"
+            );
+        }
+        feed.until(server, "the place step to end", 120.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await?;
+        if stands {
+            let why = feed
+                .of("job_failed")
+                .last()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+            check_match!(
+                "tasks/wait-stands",
+                why,
+                "took over 3 minutes.*crafting stands still: no room in my inventory",
+                "{why}"
+            );
+        } else {
+            check_eq!(
+                "tasks/wait-placed",
+                feed.count("job_failed"),
+                failed,
+                "it is not cut while the queue advances"
+            );
+        }
+    }
+    feed.game.tool("stop", json!({"crafting": true})).await?;
+    Ok(())
+}
+
+/// A 3x3 asked over a row of five belts (three under it) and beside a 2x2 furnace: the refusal gives the tiles it takes and each thing's.
+const OBSTRUCTED: &str = "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.teleport({0, 0}) e.clear_items_inside() \
+    e.insert{name = 'assembling-machine-1', count = 1} for x = 5, 9 do s.create_entity{name = 'transport-belt', position = {x + 0.5, 4.5}, force = e.force} end \
+    s.create_entity{name = 'stone-furnace', position = {10, 7}, force = e.force} game.speed = 10 rcon.print(1)";
+
+async fn obstructed(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    check_eq!(
+        "tasks/areas-setup",
+        server.mod_lua(OBSTRUCTED).await?.trim(),
+        "1",
+        "set up"
+    );
+    let failed = feed.count("job_failed");
+    let r = feed
+        .game
+        .tool(
+            "place",
+            json!({"item": "assembling-machine-1", "x": 8.5, "y": 5.5}),
+        )
+        .await?;
+    check!("tasks/areas-starts", r.ok, "{}", r.error);
+    feed.until(server, "the place to fail", 45.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"]["reason"].as_str().unwrap_or("").to_string())
+        .unwrap_or_default();
+    let want = "Can't place assembling-machine-1 at (8.5,5.5), which takes the tiles x 7 to 10, y 4 to 7 (edge to edge); in the way: 3 transport-belt (x 7 to 10, y 4 to 5), stone-furnace (x 9 to 11, y 6 to 8). The nearest free spot: ";
+    check!("tasks/areas", why.starts_with(want), "{why}");
+    Ok(())
+}
+
+/// Belts across the spot asked, a tower's planting area just east of it: the free spot named is west, not the one east
+/// that `place` would refuse.
+const BY_TOWER: &str = "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.teleport({0, 0}) e.clear_items_inside() \
+    e.insert{name = 'assembling-machine-1', count = 1} for y = -12, 12 do s.create_entity{name = 'transport-belt', position = {7.5, y + 0.5}, force = e.force} end \
+    s.create_entity{name = 'agricultural-tower', position = {20.5, 0.5}, force = e.force} game.speed = 10 rcon.print(1)";
+
+async fn by_a_tower(server: &Server) -> R<()> {
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    let mut feed = Feed::new(server.game("tasks-test"));
+    server.lua(&flat(120, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    check_eq!(
+        "tasks/tower-setup",
+        server.mod_lua(BY_TOWER).await?.trim(),
+        "1",
+        "set up"
+    );
+    let failed = feed.count("job_failed");
+    let r = feed
+        .game
+        .tool(
+            "place",
+            json!({"item": "assembling-machine-1", "x": 8.5, "y": 0.5}),
+        )
+        .await?;
+    check!("tasks/tower-starts", r.ok, "{}", r.error);
+    feed.until(server, "the place to fail", 45.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"]["reason"].as_str().unwrap_or("").to_string())
+        .unwrap_or_default();
+    check!(
+        "tasks/tower-spot",
+        why.contains("The nearest free spot: {x = 5.5, y = 0.5}"),
+        "{why}"
+    );
+    Ok(())
+}
+
+/// An outpost the engineer built (two drills into a chest), then walls of another force make a pocket one of whose sides
+/// is a drill of the goal's.
+const PATCH: &str = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface e.teleport({0, 0}) e.clear_items_inside() \
+    for x = 20, 29 do for y = -5, 4 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 5000} end end storage.sources_seen = nil \
+    for name, n in pairs({['burner-mining-drill'] = 6, ['transport-belt'] = 100, ['wooden-chest'] = 4, ['burner-inserter'] = 10, inserter = 10, coal = 200, \
+      ['stone-furnace'] = 4, ['small-electric-pole'] = 20}) do e.insert{name = name, count = n} end game.speed = 20 rcon.print(1)";
+const POCKET: &str = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface local d \
+    for _, c in ipairs(s.find_entities_filtered{name = 'burner-mining-drill', force = e.force}) do if not d or c.position.y < d.position.y then d = c end end local p = d.position \
+    local other = game.forces.other or game.create_force('other') e.force.set_friend(other, true) other.set_friend(e.force, true) \
+    for _, at in ipairs{{-1.5, -0.5}, {1.5, -0.5}, {-1.5, -1.5}, {1.5, -1.5}, {-1.5, -2.5}, {-0.5, -2.5}, {0.5, -2.5}, {1.5, -2.5}} do \
+      s.create_entity{name = 'stone-wall', position = {p.x + at[1], p.y + at[2]}, force = other} end \
+    e.teleport({p.x, p.y - 1.4}) storage.pocket_drill = d rcon.print(1)";
+
+async fn goal_parts(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    check_eq!(
+        "tasks/goal-setup",
+        server.mod_lua(PATCH).await?.trim(),
+        "1",
+        "set up"
+    );
+    let done = feed.count("goal_done");
+    let r = feed
+        .game
+        .tool("mine_patch", json!({"resource": "iron-ore", "drills": 2}))
+        .await?;
+    check!("tasks/goal-starts", r.ok, "{}", r.error);
+    feed.until(server, "the outpost", 240.0, |f| {
+        f.count("goal_done") > done
+    })
+    .await?;
+    check_eq!(
+        "tasks/goal-pocket",
+        server.mod_lua(POCKET).await?.trim(),
+        "1",
+        "walled in"
+    );
+    let (ok, said) = placed(server, feed, "walk_to", json!({"x": 0, "y": 20})).await?;
+    check!(
+        "tasks/goal-kept",
+        !ok,
+        "a goal's drill is not taken down: {said}"
+    );
+    check_match!(
+        "tasks/goal-named",
+        said,
+        "shut in by .*\\(a goal's\\)",
+        "{said}"
+    );
+    let still = "local d = storage.pocket_drill local _, rec = next(storage.engineers) \
+        for _, w in ipairs(d.surface.find_entities_filtered{name = 'stone-wall'}) do w.destroy() end \
+        rcon.print(tostring(d.valid) .. ' ' .. storage.goals[rec.id].list[1].status)";
+    check_eq!(
+        "tasks/goal-whole",
+        server.mod_lua(still).await?.trim(),
+        "true COMPLETE",
+        "the outpost as it was"
+    );
+    let chest = "local n = 0 for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'wooden-chest'}) do \
+        n = n + c.get_item_count('iron-ore') end rcon.print(n)";
+    let before: u32 = server
+        .mod_lua(chest)
+        .await?
+        .trim()
+        .parse()
+        .map_err(|e| format!("{e}"))?;
+    server
+        .until("more ore in the chest", 60.0, async || {
+            let now: u32 = server.mod_lua(chest).await?.trim().parse().unwrap_or(0);
+            Ok((now > before).then_some(()))
+        })
+        .await?;
+    server.lua("game.speed = 1 rcon.print(1)").await?;
     Ok(())
 }

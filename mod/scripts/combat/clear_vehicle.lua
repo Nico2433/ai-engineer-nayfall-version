@@ -92,7 +92,7 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
           elseif f.proto.type ~= "unit-spawner" then units = units + f.n end
         end
         local loss = math.floor(incoming * seconds / 2)
-        why = string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it", units, worms, worm_name, v.name, loss, math.floor(v.health))
+        why = string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it", units, worms, worm_name, route.name(v), loss, math.floor(v.health))
       elseif not shared and seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
         why = "not enough " .. slot.name .. " for the " .. route.name(v) .. " (" .. held_text(held_report(rec, v, gun, slot, group, load)) .. ")"
       elseif not best or seconds < best.seconds then
@@ -223,21 +223,19 @@ local function vehicle_plan(rec, group, only)
   if #items > 0 then why = why .. "; but " .. table.concat(items, "; ") end
   local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
   for _, v in ipairs(free) do
-    do
-      local fuel = v.get_fuel_inventory()
-      local fuelled = not fuel or not fuel.is_empty()
-      for _, stack in ipairs(e.get_main_inventory().get_contents()) do
-        fuelled = fuelled or (fuel ~= nil and prototypes.item[stack.name].fuel_value > 0 and fuel.can_insert{name = stack.name})
-      end
-      if not fuelled then why = "the " .. route.name(v) .. " has no fuel"
+    local fuel = v.get_fuel_inventory()
+    local fuelled = not fuel or not fuel.is_empty()
+    for _, stack in ipairs(e.get_main_inventory().get_contents()) do
+      fuelled = fuelled or (fuel ~= nil and prototypes.item[stack.name].fuel_value > 0 and fuel.can_insert{name = stack.name})
+    end
+    if not fuelled then why = "the " .. route.name(v) .. " has no fuel"
+    else
+      -- (Judged by what it would be loaded with: nothing moves until the engineer gets into the one chosen.)
+      local plan, no = vehicle_gun(rec, group, v, false, defense.plan_load(rec, v, enemies))
+      if not plan then why = no
       else
-        -- (Judged by what it would be loaded with: nothing moves until the engineer gets into the one chosen.)
-        local plan, no = vehicle_gun(rec, group, v, false, defense.plan_load(rec, v, enemies))
-        if not plan then why = no
-        else
-          others[#others + 1] = route.name(v) .. " " .. string.format("%.1f s, %.1f%% of its health lost", plan.seconds, plan.loss * 100)
-          if not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds) then best = plan end
-        end
+        others[#others + 1] = route.name(v) .. " " .. string.format("%.1f s, %.1f%% of its health lost", plan.seconds, plan.loss * 100)
+        if not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds) then best = plan end
       end
     end
   end

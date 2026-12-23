@@ -33,11 +33,20 @@ Date: 19. 12. 2026
     - It warns you when a chest is lost and leaves your chests in place when fetching items.
     - It uses the asker's pings and checks what's there to tell the gear from the target.
     - Ask it to craft something and it can fetch missing materials and set them aside for the job.
+    - A craft you ask for goes before autopilot's own work, and it says what was short and how many it made.
     - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
     - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
     - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
     - A goal of yours stopped by repeated failures is tried again after a few minutes.
-    - It never launches a rocket that doesn't fly to ships (Lignumis's wooden rocket), and leaves chests that automation may not touch alone (that rocket's hold).
+    - It no longer launches a rocket that doesn't fly to ships (Lignumis's wooden rocket) as if it did, and leaves chests that automation may not touch alone (that rocket's hold).
+    - It can use a car that AAI Programmable Vehicles' AI drives, and says who is sitting in a vehicle it can't take.
+    - It no longer forgets your vehicle when a mod swaps it (as when you get in).
+    - Goals use the base's labs and power: it no longer needs a steam engine of its own to research (with the production setting on).
+    - It takes what it needs from the base's chests anywhere on the planet before chopping or digging it by hand (with the production setting on).
+    - Goals pick the recipe that takes less when all of it is at hand (green circuits from iron on Nauvis, from gold and basic boards on Lignumis). You can also name the recipe of any part.
+    - If something takes a goal's ground before it is finished, its machines move elsewhere. A finished line waits for you to name a spot.
+    - Fix: in a crowded base a goal said there was no room though there was open ground at the edge.
+    - A goal says when it will have to feed its machines by hand.
     - Lignumis: ask it to travel to Nauvis and it rides a wooden rocket of its own, one way: it gets in, takes off and the silo burns behind it. It brings what it carries (what doesn't fit the hold stays in your chests).
     - Lignumis: ping a wooden rocket and it loads it or rides it, with whatever is already inside. Gear and ammo go in before ore and coal, and it says what stays behind.
     - Long hand-crafts are no longer stopped after 3 minutes, and it says how many are done and about how long is left.
@@ -46,6 +55,10 @@ Date: 19. 12. 2026
     - Mining reports everything gained, including by-products, and leaves crops in tower fields alone.
     - When unarmored it now considers armor from mods, not just light armor.
     - Arming: fills spare slots with other guns it can use and explains its choices.
+    - Arming says what would be better than what it wears, where it is or how to craft it. From chests you filled by hand it asks first.
+    - Arming compares the guns in every slot and gives the ammo to the best one.
+    - Arming sees to one vehicle (the one it drives, or you name or ping), not every one parked nearby.
+    - What its armor carries no longer comes off because its fuel or remote isn't in the pack, and it says when a generator is missing.
     - Clear: fights on foot when the odds are good. If it refuses a fight, it tells you why.
     - Artillery: guns in range shell whole groups together, even on Clear, then return to their old modes.
     - When asked to shell nests, it first defends the gun against the biters they can send.
@@ -54,6 +67,7 @@ Date: 19. 12. 2026
     - It sizes defenses for the expected attack, builds around obstacles and reports gaps in the walls.
     - It repairs damage near home and avoids driving or clearing nests far away during an attack.
     - It can call any empty vehicle that supports remote driving, not just spidertrons.
+    - Fix: it called spidertrons by remote before the spidertron was researched. Now it needs the research, as you do.
     - Vehicles switch between plain and explosive ammo. Spidertrons get their targeting settings back.
     - On cold planets it checks what would freeze and where heat reaches.
     - You can suggest a site for a production line or retry a goal that ran out of room.
@@ -84,6 +98,9 @@ Date: 19. 12. 2026
     - No more holding back for pollution on maps with enemy bases off.
     - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
     - An order is no longer put off again and again by refueling.
+    - Closed in by buildings, it takes one of its own down, walks out and puts it back as it was. It no longer closes itself in while building.
+    - When something can't be placed it says what is in the way, which tiles are taken and a free spot it can really use.
+    - Waiting for its hand-crafting no longer cuts a build after 3 minutes, and it says what it is waiting for.
     - What it gathered to build something is kept for it: feeding machines and its own small crafts take only what is spare.
     - Keep-busy no longer hand-feeds its own science machines once enough packs are in stock.
     - It asks you only once for something from another planet.

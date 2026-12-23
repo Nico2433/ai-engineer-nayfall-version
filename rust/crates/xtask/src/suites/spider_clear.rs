@@ -95,8 +95,8 @@ fn restored(q: &Value, what: &str) -> R<()> {
     println!("{what}: {q}");
     check!(
         "spider-clear",
-        q["own"] == q["of"] && q["going"] == json!(0) && q["job"] == json!(false),
-        "{what}: every targeting setting as its owner had it, none left walking, the job over: {q}"
+        q["own"] == q["of"] && q["going"] == json!(0) && q["job"] != json!("clear"),
+        "{what}: every targeting setting as its owner had it, none left walking, the clear over: {q}"
     );
     Ok(())
 }

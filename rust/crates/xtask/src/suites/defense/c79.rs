@@ -23,6 +23,19 @@ port.robot_limit, port.construction_radius = 60, 25
 local port_item = table.deepcopy(data.raw.item["personal-roboport-equipment"])
 port_item.name, port_item.place_as_equipment_result = "c79-big-roboport-equipment", "c79-big-roboport-equipment"
 data:extend{port, port_item}
+-- Two hand guns of one ammo, the second reaching farther (as a modpack's pistol and submachine gun: 20 and 30).
+for _, spec in ipairs{{"c79-short-gun", "pistol", 20}, {"c79-long-gun", "submachine-gun", 30}} do
+  local g = table.deepcopy(data.raw.gun[spec[2]])
+  g.name, g.attack_parameters.range = spec[1], spec[3]
+  data:extend{g}
+end
+-- A grid generator that burns something (vanilla has none).
+local gen = table.deepcopy(data.raw["solar-panel-equipment"]["solar-panel-equipment"])
+gen.type, gen.name, gen.take_result, gen.power = "generator-equipment", "c79-burner-generator-equipment", "c79-burner-generator-equipment", "600kW"
+gen.burner = {type = "burner", fuel_categories = {"chemical"}, effectivity = 1, fuel_inventory_size = 1}
+local gen_item = table.deepcopy(data.raw.item["solar-panel-equipment"])
+gen_item.name, gen_item.place_as_equipment_result = gen.name, gen.name
+data:extend{gen, gen_item}
 -- Rocket ammo: a small blast (radius 4) and one with a blast of radius 20 that does five times the damage.
 local function rocket(name, radius, factor)
   local proj = table.deepcopy(data.raw.projectile["explosive-rocket"])
@@ -681,6 +694,118 @@ async fn c79_grid(server: &Server, feed: &mut Feed) -> R<()> {
         "a fitted roboport is never taken out because the pack holds no robots: {kept}"
     );
 
+    // The pack goes into a chest, fuel and all (`insert all`): what is worn stays through the standing pass, the burner generator
+    // and the roboport it powers too.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.get_inventory(defines.inventory.character_armor).clear() e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+             local g=e.get_inventory(defines.inventory.character_armor)[1].grid g.put{{name='c79-burner-generator-equipment'}} g.put{{name='personal-roboport-equipment'}} g.put{{name='battery-equipment'}} \
+             e.insert{{name='coal',count=30}} e.insert{{name='iron-plate',count=10}} s.create_entity{{name='steel-chest',position={{2.5,0.5}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    let done = feed.count("job_done");
+    tool(feed, "insert", json!({"x": 2.5, "y": 0.5, "all": true})).await?;
+    feed.until(server, "the pack put away", 60.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let held = format!(
+        "local e={E} local o={{}} for _,q in ipairs(e.get_inventory(defines.inventory.character_armor)[1].grid.equipment) do o[#o+1]=q.name..(q.burner and (q.burner.inventory.is_empty() and ' dry' or ' fuelled') or '') end table.sort(o) rcon.print(table.concat(o,','))"
+    );
+    let pass = async || -> R<String> {
+        server
+            .mod_lua("local d=storage.engineers[0].defense d.kit_idle=nil d.kit_run=nil d.kit_next=0 rcon.print(1)")
+            .await?;
+        set_kit(server, true).await?;
+        server
+            .until("a pass of the standing kit", 60.0, async || {
+                Ok((modl(
+                    server,
+                    "rcon.print(tostring(storage.engineers[0].defense.kit_idle ~= nil))",
+                )
+                .await?
+                .trim()
+                    == "true")
+                    .then_some(()))
+            })
+            .await?;
+        set_kit(server, false).await?;
+        Ok(modl(server, &held).await?.trim().to_string())
+    };
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let kept = pass().await?;
+    println!("c79 grid: after insert all and a pass: {kept}");
+    check_eq!(
+        "defense/c79-grid",
+        kept,
+        "battery-equipment,c79-burner-generator-equipment fuelled,personal-roboport-equipment",
+        "nothing worn comes off, the pack having no fuel"
+    );
+    // Burnt out, too: it is still worn.
+    server.lua(&format!("local e={E} for _,q in ipairs(e.get_inventory(defines.inventory.character_armor)[1].grid.equipment) do if q.burner then q.burner.inventory.clear() end end rcon.print(1)")).await?;
+    let dry = pass().await?;
+    println!("c79 grid: burnt out: {dry}");
+    check_eq!(
+        "defense/c79-grid",
+        dry,
+        "battery-equipment,c79-burner-generator-equipment dry,personal-roboport-equipment",
+        "nothing worn comes off for want of fuel"
+    );
+    server
+        .lua(&format!(
+            "local e={E} e.insert{{name='coal',count=30}} rcon.print(1)"
+        ))
+        .await?;
+    let fuelled = pass().await?;
+    println!("c79 grid: with fuel in the pack: {fuelled}");
+    check!(
+        "defense/c79-grid",
+        fuelled.contains("c79-burner-generator-equipment fuelled")
+            && fuelled.contains("personal-roboport-equipment"),
+        "it is refuelled: {fuelled}"
+    );
+    // A better piece held still replaces a worse one, with no room for both.
+    server
+        .mod_lua(&format!(
+            "local e={E} e.get_main_inventory().clear() local g=e.get_inventory(defines.inventory.character_armor)[1].grid g.clear() \
+             for i=1,24 do g.put{{name='solar-panel-equipment'}} end g.put{{name='battery-equipment'}} \
+             e.insert{{name='battery-mk2-equipment'}} mod('defense').h.grid_fill(g, e.get_main_inventory()) rcon.print(1)"
+        ))
+        .await?;
+    let better = modl(server, &held).await?;
+    println!("c79 grid: a better battery held: {better}");
+    check!(
+        "defense/c79-grid",
+        better.contains("battery-mk2-equipment")
+            && !better.split(',').any(|n| n == "battery-equipment"),
+        "the better piece replaces the worse one: {better}"
+    );
+
+    // No generator: the reason says that, and the roboports stay in the pack, as many as the free cells take (25: six of 2x2).
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} e.get_inventory(defines.inventory.character_armor).clear() e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+             e.insert{{name='personal-roboport-equipment',count=8}} e.insert{{name='construction-robot',count=10}} rcon.print(1)"
+        ))
+        .await?;
+    let report = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let spare = modl(
+        server,
+        "local o={} for _,x in ipairs(mod('kit').surplus(storage.engineers[0])) do if x.item=='personal-roboport-equipment' then o[#o+1]=x.count end end rcon.print(table.concat(o,','))",
+    )
+    .await?;
+    let why = report["grids"].to_string();
+    println!("c79 no generator: spare {spare} / {why}");
+    check!(
+        "defense/c79-grid",
+        why.contains("no working generator")
+            && why.contains("craft solar-panel-equipment")
+            && spare.trim() == "2",
+        "the reason names the generator and what the grid can take stays: spare {spare} {why}"
+    );
+
     // Old magazines go back to the kit chest.
     tidy(server).await?;
     server
@@ -730,6 +855,70 @@ async fn c79_grid(server: &Server, feed: &mut Feed) -> R<()> {
 /// fitted; an `insert` of equipment into it goes into the grid, not the trunk, and says why when it doesn't fit; a spidertron that is
 /// only an item in the pack is no vehicle to equip.
 async fn c79_vehicle(server: &Server, feed: &mut Feed) -> R<()> {
+    // Three cars parked beside it, none of them its own: `arm` leaves them their empty slots and keeps the pack's ammo and fuel for
+    // them, in one line; the one it drives gets served.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] r.memory=nil e.clear_items_inside() e.teleport({{0,0}}) storage.c79_cars={{}} \
+             for i=1,3 do storage.c79_cars[i]=s.create_entity{{name='car',position={{i*3-6,4}},force='player'}} end \
+             e.insert{{name='coal',count=30}} e.insert{{name='firearm-magazine',count=60}} rcon.print(1)"
+        ))
+        .await?;
+    let loaded = "local o={} for i,c in ipairs(storage.c79_cars) do o[i]=(c.get_fuel_inventory().get_item_count()>0 and 'f' or '-')..(c.get_inventory(defines.inventory.car_ammo).get_item_count()>0 and 'a' or '-') end rcon.print(table.concat(o,' '))";
+    let parked = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let cars = modl(server, loaded).await?;
+    println!("c79 parked: {cars} / {}", parked["other_vehicles"]);
+    check!(
+        "defense/c79-vehicle",
+        cars.trim() == "-- -- --"
+            && parked["other_vehicles"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("3 more"))
+            && parked["vehicles"].is_null()
+            && parked["grids"].to_string().matches("car at").count() == 0,
+        "three parked cars are left alone, one line: {cars} {parked}"
+    );
+    // Named, on an arm that fetches from a chest first: the equip step serves the one named.
+    server
+        .mod_lua("local r=storage.engineers[0] local c=game.surfaces[1].create_entity{name='steel-chest',position={-6.5,0.5},force='player'} c.insert{name='submachine-gun'} mod('memory').designate(r, c, 'kit') storage.c79_chest=c rcon.print(1)")
+        .await?;
+    let done = feed.count("job_done");
+    let started = tool(feed, "defense", json!({"action": "arm", "vehicle": "car"})).await?;
+    feed.until(server, "the arm for the named car", 120.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let cars = modl(server, loaded).await?;
+    println!("c79 named: {} / {}", cars.trim(), started["started"]);
+    check!(
+        "defense/c79-vehicle",
+        started["started"].is_string()
+            && cars.split_whitespace().filter(|c| *c != "--").count() == 1,
+        "the named car is served after the trip to the chest: {cars} {started}"
+    );
+    server
+        .mod_lua(&format!("local e={E} storage.c79_chest.destroy() e.teleport({{0,0}}) for _,c in ipairs(storage.c79_cars) do c.clear_items_inside() end e.clear_items_inside() e.insert{{name='coal',count=30}} e.insert{{name='firearm-magazine',count=60}} storage.engineers[0].memory=nil rcon.print(1)"))
+        .await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} storage.c79_cars[2].set_driver(e) rcon.print(1)"
+        ))
+        .await?;
+    let seated = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let cars = modl(server, loaded).await?;
+    println!("c79 seated: {cars} / {}", seated["other_vehicles"]);
+    check!(
+        "defense/c79-vehicle",
+        cars.trim() == "-- fa --"
+            && seated["other_vehicles"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("2 more")),
+        "the one it drives gets served: {cars} {seated}"
+    );
+    server
+        .mod_lua(&format!("local e={E} storage.c79_cars[2].set_driver(nil) storage.engineers[0].memory=nil rcon.print(1)"))
+        .await?;
     // 1 and 2: the spidertron near the chest and 30 tiles from it.
     for (label, at) in [
         ("beside the chests", 6.0),
@@ -887,6 +1076,27 @@ async fn num_mod(server: &Server, code: &str) -> R<f64> {
 /// Items 12 and 13: an empty spidertron is called (remote) from 100+ tiles and over water, an occupied one and a tank are refused; a vehicle
 /// 86+ tiles away is walked to; a tank leaving from right below a row of chests breaks none of them.
 async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
+    // Two tanks and a ping on the farther one: `drive` with no name takes that one, the one `arm` would serve.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] storage.engineers[0].memory=nil e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='coal',count=20}} \
+             storage.c79_a=s.create_entity{{name='tank',position={{6,0}},force='player'}} storage.c79_b=s.create_entity{{name='tank',position={{-24,0}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    ping_at(server, -24.0, 0.0).await?;
+    let both = modl(server, "local r=storage.engineers[0] local a=mod('defense').arm_vehicle(r) rcon.print(tostring(a==storage.c79_b))").await?;
+    tool(feed, "drive", json!({"x": -15.0, "y": -80.0})).await?;
+    let taken = modl(server, "local r=storage.engineers[0] local v=r.job and r.job.vehicle or r.entity.vehicle rcon.print(v==storage.c79_b and 'B' or v==storage.c79_a and 'A' or tostring(v))").await?;
+    println!("c79 drive ping: arm {} drive {}", both.trim(), taken.trim());
+    check!(
+        "defense/c79-drive",
+        both.trim() == "true" && taken.trim() == "B",
+        "drive takes the pinged tank, as arm does: {both} {taken}"
+    );
+    server
+        .mod_lua("local r=storage.engineers[0] if r.job then mod('jobs').cancel(r) end storage.pings={} storage.c79_a.destroy() storage.c79_b.destroy() r.memory=nil rcon.print(1)")
+        .await?;
     // The tank under the kit chests drives north through them without touching one.
     tidy(server).await?;
     server
@@ -1404,6 +1614,37 @@ async fn c79_audit(server: &Server, _feed: &mut Feed) -> R<()> {
 /// vehicles that are only items are named with how to use them.
 async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
     tidy(server).await?;
+    // The better gun in slot 2 and the bullets on the pistol (or in the pack): it becomes the general gun, loaded; the launcher in
+    // slot 3 stays. Twice by `arm`, once by the standing kit's own pass, it stays so.
+    for (short, long, on_pistol, packed) in [
+        ("pistol", "submachine-gun", 20, 0),
+        ("pistol", "submachine-gun", 0, 20),
+        ("c79-short-gun", "c79-long-gun", 20, 0),
+    ] {
+        let roles = "local R=mod('kit').roles(e) local t={} for _,k in ipairs({'general','area','priority','backup','spare'}) do t[#t+1]=k..'='..(R[k] and R[k].name or '-') end";
+        let out = modl(
+            server,
+            &format!(
+                "local e={E} local r=storage.engineers[0] local D=mod('defense') e.clear_items_inside() \
+                 local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) \
+                 g[1].set_stack{{name='{short}'}} g[2].set_stack{{name='{long}'}} g[3].set_stack{{name='rocket-launcher'}} a[3].set_stack{{name='rocket',count=10}} \
+                 if {on_pistol}>0 then a[1].set_stack{{name='firearm-magazine',count={on_pistol}}} end if {packed}>0 then e.insert{{name='firearm-magazine',count={packed}}} end \
+                 {roles} local o={{table.concat(t,' ')}} for i,args in ipairs{{{{}},{{}},{{surplus=true,quiet=true,unread=true}}}} do D.arm(r,args) \
+                 o[i+1]=g[1].name..' '..(a[1].valid_for_read and a[1].name or 'empty')..' '..e.selected_gun_index..' '..(g[3].valid_for_read and g[3].name or 'none')..' '..(a[3].valid_for_read and a[3].count or 0) end \
+                 rcon.print(table.concat(o,';'))"
+            ),
+        )
+        .await?;
+        println!("c79 guns, slot 2: {out}");
+        let want = format!("{long} firearm-magazine 1 rocket-launcher 10");
+        check_eq!(
+            "defense/c79-guns",
+            out.trim().split_once(';').map_or("", |(_, v)| v),
+            [want.as_str(); 3].join(";"),
+            "the better gun of another slot is the general one, loaded, and stays"
+        );
+    }
+    tidy(server).await?;
     server
         .mod_lua(&format!(
             "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.teleport({{0,0}}) r.defense=r.defense or {{}} r.defense.taken=nil \
@@ -1429,6 +1670,58 @@ async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
             && before["vehicles"].to_string().contains("place"),
         "a vehicle's hidden gun is no hand gun, and the vehicles in the chest are named with how to use them: {before}"
     );
+    // What beats what it wears and holds is told, hand-filled chests too, with the call; with nothing better, nothing.
+    server
+        .mod_lua("storage.c79_chest.destroy() rcon.print(1)")
+        .await?;
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{{name='light-armor'}} \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='pistol'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=40}} \
+             local a=s.create_entity{{name='steel-chest',position={{20.5,0.5}},force='player'}} a.insert{{name='submachine-gun'}} \
+             local b=s.create_entity{{name='steel-chest',position={{20.5,3.5}},force='player'}} b.insert{{name='copper-plate',count=200}} b.insert{{name='steel-plate',count=100}} rcon.print(1)"
+        ))
+        .await?;
+    let report = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let better = report["better"].to_string();
+    println!("c79 better: {better}");
+    check!(
+        "defense/c79-guns",
+        better.contains("heavy-armor: take ")
+            && better.contains("then craft item=heavy-armor")
+            && better.contains(
+                "submachine-gun x1 in the steel-chest at (20.5, 0.5): take it from there, then defense arm"
+            )
+            && better.contains("filled by hand"),
+        "better armor from the chest's plates and the gun kept by hand are named: {report}"
+    );
+    server
+        .mod_lua(&format!(
+            "local e={E} for _,c in ipairs(game.surfaces[1].find_entities_filtered{{name='steel-chest'}}) do c.destroy() end e.clear_items_inside() \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=40}} rcon.print(1)"
+        ))
+        .await?;
+    let report = tool(feed, "defense", json!({"action": "arm"})).await?;
+    check!(
+        "defense/c79-guns",
+        report["better"].is_null(),
+        "nothing better anywhere: no list: {report}"
+    );
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+             local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{{name='pistol'}} g[2].set_stack{{name='pistol'}} g[3].set_stack{{name='tank-cannon'}} \
+             local a=e.get_inventory(defines.inventory.character_ammo) a[1].set_stack{{name='uranium-rounds-magazine',count=100}} a[2].set_stack{{name='firearm-magazine',count=2}} \
+             local c=s.create_entity{{name='steel-chest',position={{-4.5,4.5}},force='player'}} \
+             for _,i in ipairs({{{{'submachine-gun',5}},{{'combat-shotgun',5}},{{'shotgun',5}},{{'flamethrower',5}},{{'rocket-launcher',5}},{{'rocket',100}},{{'piercing-shotgun-shell',100}},{{'spidertron',1}},{{'tank',1}}}}) do c.insert{{name=i[1],count=i[2]}} end \
+             mod('memory').designate(storage.engineers[0], c, 'kit') storage.c79_chest=c rcon.print(1)"
+        ))
+        .await?;
+
     let done = feed.count("job_done");
     let started = tool(feed, "defense", json!({"action": "arm"})).await?;
     println!("c79 guns, arm: {}", started["guns_considered"]);

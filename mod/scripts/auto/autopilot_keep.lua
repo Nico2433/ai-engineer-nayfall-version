@@ -18,7 +18,6 @@ local P = {}
 P.CHECK_TICKS = 300 -- between two looks at the machines of one engineer
 local LAB_FILL = 50 -- packs of one kind a low lab is filled to (cells' hand feeding gives up to 50 too)
 local MAX_LABS = 12 -- labs fed in one trip; the rest next round
-local SOURCES = 12 -- most sources one pack is taken from
 local BURNER_TYPES = {"boiler", "furnace", "mining-drill", "assembling-machine", "inserter"}
 
 -- The names of the entity prototypes that burn fuel (from the loaded prototypes: no list of machines), built once.
@@ -80,26 +79,9 @@ local function feed_labs(rec, labs)
   local steps, avail, short = {}, {}, nil
   for _, item in ipairs(sorted.keys(total)) do
     local held = e.get_item_count(item)
-    local left, used = total[item] - held, {}
-    avail[item] = held
-    for _ = 1, SOURCES do
-      if left <= 0 then break end
-      local src = supply.find(rec, item, "normal", left, {exclude = used})
-      if type(src) ~= "table" then
-        if src == "scanning" then short = short or ("looking through the base for " .. item) end
-        break
-      end
-      used[src.unit] = true
-      local n = math.min(src.avail or left, left)
-      if src.tier == 3 then
-        steps[#steps + 1] = {action = "collect", item = item, count = left}
-        n = left
-      else
-        steps[#steps + 1] = {action = "take", item = item, count = n, x = src.x, y = src.y, expect_unit = src.unit}
-      end
-      left = left - n
-      avail[item] = avail[item] + n
-    end
+    local left, n, looking = supply.take_steps(rec, item, total[item] - held, steps)
+    avail[item] = held + n
+    if looking then short = short or ("looking through the base for " .. item) end
     if left > 0 then short = short or ("no " .. item .. " left to take for the labs") end
   end
   local visits = {}

@@ -1,5 +1,6 @@
 -- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local route = require("scripts.combat.vehicle_route")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
@@ -217,7 +218,7 @@ local function pack(width, height, fixed, by_kind, gens, robots)
     gen, use, peak = gen + sign * c.gen, use + sign * c.use, peak + sign * c.peak
   end
   local function put(c)
-    if (count[c] or 0) >= c.count or (have[c.kind] or 0) >= (MAX_OF[c.kind] or math.huge) then return false end
+    if (count[c] or 0) >= (c.limit or c.count) or (have[c.kind] or 0) >= (MAX_OF[c.kind] or math.huge) then return false end
     picked[#picked + 1] = c
     local found = layout(width, height, taken_cells, picked)
     if not found then picked[#picked] = nil return false end
@@ -309,6 +310,7 @@ local function remote_for(equipment_name)
 end
 M.remote_for = remote_for
 -- `remote_ok(equipment name)`: whether the remote that fires an on-demand weapon is at hand (else it stays out).
+-- Pool entries say how many of theirs are already worn (`fitted`): those stay planned without their fuel or remote at hand.
 local function plan_grid(width, height, categories, fixed, pool, robots, fuel, remote_ok)
   local accepts = {}
   for _, c in ipairs(categories) do accepts[c] = true end
@@ -318,8 +320,12 @@ local function plan_grid(width, height, categories, fixed, pool, robots, fuel, r
     local f, fits = facts(eq, robots), false
     for _, cat in ipairs(eq.equipment_categories) do fits = fits or accepts[cat] end
     -- (A weapon that only fires when told to is no use to it; nor a roboport with nothing to charge.)
-    if f and f.fuel and fuel and not fuel(f.fuel) then fits = false end
-    if f and fits and not (f.kind == "weapon" and read(eq, "automatic") == false and not (remote_ok and remote_ok(eq.name))) and not (f.kind == "roboport" and (robots or 0) == 0) then
+    local lacking = f and ((f.fuel and fuel and not fuel(f.fuel))
+      or (f.kind == "weapon" and read(eq, "automatic") == false and not (remote_ok and remote_ok(eq.name))))
+    -- (What is worn doesn't come off for that; only no more of it goes in.)
+    p.limit = lacking and p.fitted or nil
+    if lacking and not p.fitted then fits = false end
+    if f and fits and not (f.kind == "roboport" and (robots or 0) == 0) then
       for k, v in pairs(f) do p[k] = v end
       by_kind[p.kind] = by_kind[p.kind] or {}
       table.insert(by_kind[p.kind], p)
@@ -391,14 +397,19 @@ local function grid_why(plan)
   return lines
 end
 -- Adds `count` of an equipment item to a pool (merged by name and quality); items that are no equipment are passed over.
-local function pool_add(pool, item, quality, count)
+-- `fitted`: they are worn now.
+local function pool_add(pool, item, quality, count, fitted)
   local proto = prototypes.item[item]
   local eq = proto and proto.place_as_equipment_result
   if not (eq and KINDS[eq.type] and count > 0) then return end
   for _, p in ipairs(pool) do
-    if p.item == item and p.quality == quality then p.count = p.count + count return end
+    if p.item == item and p.quality == quality then
+      p.count = p.count + count
+      if fitted then p.fitted = (p.fitted or 0) + count end
+      return
+    end
   end
-  pool[#pool + 1] = {item = item, quality = quality, eq = eq.name, count = count}
+  pool[#pool + 1] = {item = item, quality = quality, eq = eq.name, count = count, fitted = fitted and count or nil}
 end
 local function quality_name(q) return type(q) == "string" and q or (q and q.name) or "normal" end
 -- What a grid really holds: counts by name, cells left, shield, battery and solar power (read from the grid, never assumed).
@@ -467,6 +478,7 @@ local function take_to(grid, q, inv)
   end
   local got = grid.take{equipment = q}
   if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
+  return got
 end
 -- Puts one `item` (equipment `eq`) of `quality` from `inv` into `grid`: out of the inventory first, so nothing is put that isn't there,
 -- and back when the grid takes none. (put takes no stack: there is no transfer into a grid.) Returns the piece, or nil.
@@ -530,7 +542,8 @@ end
 -- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
 -- add, what is in stays put; a vehicle's grid is the owner's). Returns the names added, the ones left out of the grid though held,
 -- and the ones taken out. Items leave the inventory only when they went in.
--- `carry`: robots that were in the network of a grid the equipment has just come out of (an armor swap). `only`: {item = count}: of `inv` only
+-- Nothing goes in, so nothing comes out. `carry`: what has just come out of another grid (an armor swap): `robots` that were in its
+-- network, `pieces` ({item, quality}) that were worn. `only`: {item = count}: of `inv` only
 -- these items, at most that many, are put in (an `insert` of one kind of equipment into a vehicle's grid).
 local function grid_fill(grid, inv, keep, carry, only)
   local fixed, mine, pool = {}, {}, {}
@@ -538,7 +551,7 @@ local function grid_fill(grid, inv, keep, carry, only)
     if keep or not KINDS[q.type] then fixed[#fixed + 1] = q
     else
       mine[#mine + 1] = q
-      pool_add(pool, item_of(q), quality_name(q.quality), 1)
+      pool_add(pool, item_of(q), quality_name(q.quality), 1, true)
     end
   end
   local left = {}
@@ -551,11 +564,16 @@ local function grid_fill(grid, inv, keep, carry, only)
       pool_add(pool, s.name, s.quality, n)
     end
   end
-  -- (The robots there are: held, in the network, carried over. A roboport already fitted stays while the engineer has any robots at all
+  for _, c in ipairs(carry and carry.pieces or {}) do
+    for _, p in ipairs(pool) do
+      if p.item == c.item and p.quality == c.quality then p.fitted = math.min((p.fitted or 0) + 1, p.count) end
+    end
+  end
+  -- (The robots there are: held, in the network, carried over. A roboport already worn stays while the engineer has any robots at all
   -- or its fitted roboport had them - it is never taken out because they are all in it.)
-  local robots = math.max(fleet(grid, inv), carry or 0)
+  local robots = math.max(fleet(grid, inv), carry and carry.robots or 0)
   if robots == 0 then
-    for _, q in ipairs(mine) do if KINDS[q.type] == "roboport" then robots = 1 end end
+    for _, p in ipairs(pool) do if p.fitted and prototypes.equipment[p.eq].type == "roboport-equipment" then robots = 1 end end
   end
   local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots, M.fuel_in(inv),
     function(name) local r = remote_for(name) return r ~= nil and inv.get_item_count(r) > 0 end)
@@ -571,11 +589,11 @@ local function grid_fill(grid, inv, keep, carry, only)
     after[k] = (after[k] or 0) + 1
     names[k] = p.c.item .. (p.c.quality ~= "normal" and (" (" .. p.c.quality .. ")") or "")
   end
-  local same = true
-  for k, n in pairs(before) do same = same and after[k] == n end
-  for k, n in pairs(after) do same = same and before[k] == n end
+  local adds = false
+  for k, n in pairs(after) do adds = adds or n > (before[k] or 0) end
   local fitted, removed, nofit = {}, {}, {}
-  if not same then
+  if not adds then after = before
+  else
     -- (Room for all of it first: nothing is dropped.)
     if #mine > 0 and inv.count_empty_stacks() < #mine then return {}, {}, {} end
     -- What stays stays where it is, with the charge it has: only the surplus comes out (the least charged first) and only what is
@@ -629,23 +647,15 @@ local function power_note(grid, robots)
   if grid.max_solar_energy * 60 >= 1 and grid.max_solar_energy * 60 >= gen - use then text = text .. "; solar panels give no power at night" end
   return text
 end
--- Vehicles of the force that have an equipment grid, near `position`: where the engineer drives or stands beside.
--- Vehicles of the force within `radius` (12) of the engineer that nobody else sits in (one another character or player drives is theirs).
-local function vehicles_near(e, radius)
-  local out = {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius or 12, force = e.force,
+local REACH = 12 -- tiles: arm serves a vehicle (guns, fuel, grid) from where the engineer stands within this, and walks to one farther
+-- Vehicles of the force within REACH of the engineer that are its to get into (route.free_for).
+local function vehicles_near(rec)
+  local e, out = rec.entity, {}
+  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = REACH, force = e.force,
     type = {"car", "spider-vehicle"}}) do
-    local driver = v.get_driver()
-    if not driver or driver == e or (driver.object_name == "LuaPlayer" and driver.character == e) then out[#out + 1] = v end
+    if route.free_for(rec, v) then out[#out + 1] = v end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
-  return out
-end
-local function vehicles_with_grid(e)
-  local out = {}
-  for _, v in ipairs(vehicles_near(e)) do
-    if v.grid then out[#out + 1] = v end
-  end
   return out
 end
 -- What the engineer wears and what is in its grid (observe and arm report it from here).
@@ -661,4 +671,4 @@ end
 ---------------------------------------------------------------------------
 -- arm
 
-return {has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near, vehicles_with_grid = vehicles_with_grid}
+return {REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}

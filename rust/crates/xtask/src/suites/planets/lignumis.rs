@@ -398,7 +398,7 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         }
         check!(
             case,
-            said.contains(&format!("part of your goal {gid}")),
+            said.contains(&format!("reserved by your goal {gid}")),
             "a hand-placed inserter on the goal's tower is told whose it is ({said})"
         );
     }
@@ -505,6 +505,18 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
                 case,
                 !put.ok && put.error.contains("seed loop"),
                 "insert into the loop's assembler is refused ({put:?})"
+            );
+            let step = w
+                .game
+                .tool(
+                    "steps",
+                    json!({"steps": [{"action": "insert", "x": p["x"], "y": p["y"], "item": "wood", "count": 1}]}),
+                )
+                .await?;
+            check!(
+                case,
+                !step.ok && step.error.contains("seed loop"),
+                "an insert step into the loop's assembler is refused ({step:?})"
             );
         }
     }
