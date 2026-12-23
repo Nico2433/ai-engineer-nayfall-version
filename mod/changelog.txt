@@ -38,6 +38,8 @@ Date: 19. 12. 2026
     - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
     - A goal of yours stopped by repeated failures is tried again after a few minutes.
     - It never launches a rocket that doesn't fly to ships (Lignumis's wooden rocket), and leaves chests that automation may not touch alone (that rocket's hold).
+    - Goals use the base's labs and power: it no longer needs a steam engine of its own to research (with the production setting on).
+    - It takes what it needs from the base's chests anywhere on the planet before chopping or digging it by hand (with the production setting on).
     - Lignumis: ask it to travel to Nauvis and it rides a wooden rocket of its own, one way: it gets in, takes off and the silo burns behind it. It brings what it carries (what doesn't fit the hold stays in your chests).
     - Lignumis: ping a wooden rocket and it loads it or rides it, with whatever is already inside. Gear and ammo go in before ore and coal, and it says what stays behind.
     - Long hand-crafts are no longer stopped after 3 minutes, and it says how many are done and about how long is left.
