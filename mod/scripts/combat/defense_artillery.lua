@@ -460,6 +460,7 @@ function M.start_volley(rec, fire, job)
   if fire.hold and not fire.hold_started then
     fire.hold_started = true
     local ok, res = pcall(M.fortify, rec, {x = at.x, y = at.y, walls = true})
+    if not ok then util.unexpected("artillery fortify", res) end
     if ok then
       rec.job.then_fire = fire
       return nil

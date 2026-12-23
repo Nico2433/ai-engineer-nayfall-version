@@ -104,6 +104,7 @@ local kind_unmark = {
         return nil
       end
       local ok, done = pcall(kind_pickup.tick, rec, cur)
+      if not ok then util.unexpected("deconstruct pickup", done) end
       if not ok then
         job.skipped[#job.skipped + 1] = {name = cur.name, why = type(done) == "table" and done.message or tostring(done)}
         job.skip[cur.key] = true

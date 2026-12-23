@@ -267,6 +267,7 @@ function V.step(rec, v, job)
   for _, pt in ipairs(points) do
     local keep = {}
     local ok, result = pcall(M.artillery, rec, {mode = "fire", x = pt.x, y = pt.y, keep = keep, guns = guns})
+    if not ok then util.unexpected("artillery volley", result) end
     if not ok then
       -- (Refused - something of ours in the blast there -: that one is left out, the others go on; every one refused is the caller's failure.)
       v.unsafe = v.unsafe or {}

@@ -206,6 +206,7 @@ function M.tick_group(rec, job)
         m.ended, m.why = true, "it is gone"
       else
         local ok, result = pcall(M.tick, rec, m, m.vehicle)
+        if not ok then util.unexpected("remote vehicle", result) end
         if not ok then
           m.ended, m.why = true, type(result) == "table" and result.message or tostring(result)
         elseif result then

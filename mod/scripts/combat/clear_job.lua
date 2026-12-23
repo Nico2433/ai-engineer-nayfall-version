@@ -444,6 +444,7 @@ function M.adopt(rec, job, t)
   if #fresh == 0 then return false end
   local group = groups(fresh, e.position)[1]
   local ok, plan, why = pcall(choose, rec, job, group)
+  if not ok then util.unexpected("clear plan", plan) end
   if not (ok and plan) then job.blocker_why = ok and why or tostring(plan) return false end
   table.insert(job.groups, 1, group)
   for _, m in ipairs(group) do job.all[#job.all + 1] = m end
@@ -561,6 +562,7 @@ function M.tool(rec, args)
   local fetch = may_fetch and (#wants > 0 or #defense.kit.swap_steps(rec) > 0)
   if fetch then
     local ok, plan = pcall(choose, rec, job, found[1])
+    if not ok then util.unexpected("clear plan", plan) end
     if ok and plan then fetch = false end
   end
   -- The same fight refused with the same gear a moment ago (the refusal is of the fight, not of what was missing): no trip to the chests again.

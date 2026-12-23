@@ -140,6 +140,7 @@ local kind_steps = {
       job.waiting = nil
       job.index = job.index + 1
       local ok, sub = pcall(kinds[kind].start, rec, step)
+      if not ok then util.unexpected("step " .. kind, sub) end
       if not ok and type(sub) == "table" and sub.pending then error(sub, 0) end
       if not ok and step.optional then pass_over(rec, job); return nil end
       if not ok and job.tolerant then skip_step(job, step, sub); return nil end
@@ -154,6 +155,7 @@ local kind_steps = {
       end
     end
     local ok, result = pcall(kinds[job.current.kind].tick, rec, job.current)
+    if not ok then util.unexpected("step " .. job.current.kind, result) end
     if not ok and type(result) == "table" and result.pending then error(result, 0) end
     if not ok and job.steps[job.index].optional then
       pass_over(rec, job)

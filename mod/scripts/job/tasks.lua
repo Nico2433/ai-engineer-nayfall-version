@@ -144,6 +144,7 @@ function M.tick()
           local before = rec.job
           rec.task_asker = {index = t.asker}
           local ok, err = pcall(M.run_tool, eid, t.tool, t.args)
+          if not ok then util.unexpected("task " .. t.tool, err) end
           rec.task_asker = nil
           if ok and rec.job and rec.job ~= before then
             t.status = "running"

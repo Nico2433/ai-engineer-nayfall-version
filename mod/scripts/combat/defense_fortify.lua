@@ -721,6 +721,7 @@ jobs.on_defense_finished = function(rec, job, ok, result)
       end
       if not why then
         local started, res = pcall(M.fortify_tool, rec, round)
+        if not started then util.unexpected("fortify", res) end
         if not started then why = "the artillery stands at " .. serpent.line({x = round.x, y = round.y}) .. ", but no turrets or walls round it: " .. tostring(type(res) == "table" and res.message or res) end
       end
       if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
@@ -728,6 +729,7 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     end
     if ok and job.then_fire then
       local fired, res = pcall(M.artillery, rec, {mode = "fire", x = job.then_fire.x, y = job.then_fire.y, count = job.then_fire.count})
+      if not fired then util.unexpected("artillery", res) end
       result.fired = fired and res or nil
       result.not_fired = (not fired) and tostring(type(res) == "table" and res.message or res) or nil
     end
