@@ -375,8 +375,8 @@ function P.general(rec, w)
   local goal_why
   action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
   if action then return M.settle(rec, r, "working", nil, action) end
-  -- (One intent a call: planning one is the costly part, and a skipped one is kept in storage, so the next call takes the next. Four in one
-  -- tick froze the game for seconds after a research finished.)
+  -- (One goal planned a call: that is the costly part, and a skipped one is kept in storage, so the next call takes the next. Four in
+  -- one tick froze the game for seconds after a research finished.)
   do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.id))
     if not intent then
@@ -412,6 +412,7 @@ function P.general(rec, w)
         first = waits
         first.tech, first.input, first.progress, first.next_check, first.key = r.tech, r.input, r.progress, r.next_check, each.key
       end
+      if goals.planned_now(rec.id) then break end
     end
     if first then
       r.tech, r.input, r.progress, r.next_check = first.tech, first.input, first.progress, first.next_check
