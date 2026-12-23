@@ -11,8 +11,11 @@ local M = {}
 local box, overlaps = geometry.box, geometry.overlaps
 
 -- What one more pole to carry, place and wire is worth, in units of material: what makes a few dear poles beat a long
--- row of cheap ones on a long way, and not on a short one. (To be measured.)
-M.PLACE_WORTH = 30
+-- row of cheap ones on a long way, and not on a short one. Worked out for ways of 20, 60, 150 and 300 tiles, every value
+-- from 10 to 100: with the game's own poles (costs: small 1, medium 13, big 31, substation about 80) the pick is the
+-- same from 17 up; with a cheap mod pole of 24 wire reach and no supply added (cost up to 10) it is the same from 17 to
+-- 66. This is the middle of that.
+M.PLACE_WORTH = 40
 
 -- Wire kept short of its limit, as the planners have it (a pole's spot is a tile or so off the straight line).
 M.SLACK = 0.5
