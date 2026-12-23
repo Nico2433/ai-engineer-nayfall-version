@@ -3,6 +3,7 @@
 //! they run together. Defense cases each have their own, as do the planet and outpost suites.
 
 pub const GOALS: u16 = 34420;
+pub const BASE_LABS: u16 = 34422;
 pub const BUS: u16 = 34430;
 pub const AUDIT: u16 = 34428;
 pub const POLLUTION: u16 = 34430;

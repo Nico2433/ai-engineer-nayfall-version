@@ -5,6 +5,7 @@ use std::pin::Pin;
 
 pub mod audit;
 pub mod autopilot;
+pub mod base_labs;
 pub mod bus;
 pub mod bus_turned;
 pub mod cold;
@@ -87,6 +88,7 @@ registry! {
     "fluid-lines" => fluid_lines,
     "audit" => audit,
     "autopilot" => autopilot,
+    "base-labs" => base_labs,
     "migration" => migration,
     "models" => models,
     "multi-engineer" => multi_engineer,
