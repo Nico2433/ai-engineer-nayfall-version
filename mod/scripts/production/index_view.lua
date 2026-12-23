@@ -31,7 +31,7 @@ local function most(members)
   for _, state in ipairs(sorted.keys(members.states)) do
     if members.states[state] > n then best, n = state, members.states[state] end
   end
-  return (n == #members and "all " or "most ") .. best
+  return (#members == 1 and "" or n == #members and "all " or "most ") .. best
 end
 
 -- `groups` (core/group.lua's, with their boxes), nearest first, each written by `text(members, where)`; "and N more"

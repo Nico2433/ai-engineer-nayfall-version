@@ -1130,6 +1130,14 @@ const LINE: &str = "settings.global['ai-engineer-use-force-production'] = {value
     for _, p in ipairs({{-31, 3}, {-31, 5}, {-36, 5}, {-36, 7}, {-36, 9}}) do furnace(p[1], p[2], nil, 'stone-brick') end \
     game.speed = 20 rcon.print(1)";
 
+/// The brick line with three bricks a furnace and ore in one only; prints the tick.
+const BACKED: &str = "local _, rec = next(storage.engineers) rec.entity.clear_items_inside() \
+    for _, m in ipairs(game.surfaces[1].find_entities_filtered{name = 'stone-furnace', area = {{19, 21}, {26, 41}}}) do \
+      local input = m.get_inventory(defines.inventory.crafter_input) input.clear() \
+      m.get_output_inventory().clear() m.get_output_inventory().insert{name = 'stone-brick', count = 3} \
+      if m.position.x == 20 and m.position.y == 22 then input.insert{name = 'stone', count = 40} end end \
+    rcon.print(game.tick)";
+
 /// Bricks in the decoys, and in the iron line's furnaces.
 const OTHERS: &str = "local n, i = 0, 0 for _, m in ipairs(game.surfaces[1].find_entities_filtered{name = 'stone-furnace'}) do \
     if m.position.x < 0 then n = n + m.get_output_inventory().get_item_count('stone-brick') \
@@ -1267,6 +1275,35 @@ async fn line(server: &Server, feed: &mut Feed) -> R<()> {
     .await?;
     feed.until(server, "the queued take", 120.0, done("bricks"))
         .await?;
+
+    // Backed up onto a belt, each furnace holds a few and one of them is always crafting: what is there is still collected.
+    let from = server.mod_lua(BACKED).await?;
+    let r = feed
+        .game
+        .tool(
+            "take",
+            json!({"x": 22.3, "y": 31.2, "item": "stone-brick", "count": 200}),
+        )
+        .await?;
+    check!("tasks/line-backed-starts", r.ok, "{}", r.error);
+    let code = format!(
+        "local _, rec = next(storage.engineers) rcon.print(rec.entity.get_item_count('stone-brick') .. ' ' .. (game.tick - {}))",
+        from.trim()
+    );
+    let said = server
+        .until("the first bricks of a backed-up line", 120.0, async || {
+            let said = server.mod_lua(&code).await?;
+            let (got, ticks) = said.trim().split_once(' ').unwrap_or(("0", "0"));
+            Ok((got != "0" || ticks.parse::<u64>().unwrap_or(0) > 60 * 60).then_some(said))
+        })
+        .await?;
+    check!(
+        "tasks/line-backed",
+        !said.starts_with("0 "),
+        "nothing taken in a minute: {said}"
+    );
+    feed.game.tool("stop", json!({})).await?;
+    queue(feed, json!({"action": "resume"})).await?;
 
     // Its ore gone, it says so five minutes after the last craft instead of waiting for good.
     server

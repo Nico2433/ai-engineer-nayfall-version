@@ -21,7 +21,7 @@ local SEED_RADIUS = 8 -- tiles from the point to a line's nearest machine
 local PINGED = 0.6 -- a point this close to a ping of the request is that ping
 local PER_MACHINE = 5 -- a round starts once there is this much a machine (or all that is still wanted)
 local LOOK = 30 -- ticks between looks while waiting
-local SETTLED = 30 * 60 -- ticks without a craft after which what is there is collected
+local ROUNDS = 30 * 60 -- ticks after the last round began at which what is there is collected, however little
 
 -- Whether (x, y) is on a building or chest with an inventory the engineer could take from, or on a belt.
 local function exact(e, x, y)
@@ -70,6 +70,7 @@ end
 function M.group_job(rec, args, list, floor)
   local name = list[1].name
   return {group = list, floor = floor, name = name, item = args.item, count = args.count, got = 0, visited = {}, progress_at = game.tick,
+    round_at = game.tick,
     label = #list .. " " .. name, own_limit = true, describe = "collecting " .. args.item .. " from " .. #list .. " " .. name,
     on_purpose = args.tag == nil or nil}
 end
@@ -150,8 +151,10 @@ function M.group_tick(rec, job)
     if not job.count then return done(rec, job, "nothing more is ready") end
   end
   local idle = game.tick - job.progress_at
-  if ready > 0 and (not job.count or ready >= math.min(job.count - job.got, #job.group * PER_MACHINE) or idle >= SETTLED) then
-    job.round = {}
+  -- (A line backed up onto a belt holds one or two a machine for good, with one or another always crafting.)
+  if ready > 0 and (not job.count or ready >= math.min(job.count - job.got, #job.group * PER_MACHINE)
+      or game.tick - job.round_at >= ROUNDS) then
+    job.round, job.round_at = {}, game.tick
     return nil
   end
   -- (The same five minutes as a machine waited on by insert: smelter.LIMIT.)
