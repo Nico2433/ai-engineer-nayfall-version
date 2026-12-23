@@ -294,6 +294,7 @@ async fn body(server: &Server) -> R<()> {
         f.recipes[big].enabled = false
         e.remove_item{name = big, count = 10000}
         local from, to = {x = -29.5, y = 26.5}, {x = 30.5, y = 26.5}
+        for _, x in pairs(s.find_entities_filtered{area = {{-33, 22}, {34, 31}}}) do if x ~= e then x.destroy() end end
         local function way() return P.way(e, P.usable(e), small, from, nil, to, {}) end
         local plain, item = way()
         assert(item == small and serpent.line(plain) == serpent.line(P.line(e, from, to, P.wire_of(small) - 0.5, {}, small)),
