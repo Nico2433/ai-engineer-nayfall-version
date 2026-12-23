@@ -96,6 +96,7 @@ end
 
 -- Whether a drive asked with `args` leaves the engineer where it is (the vehicle it would take goes by remote).
 function M.goes_alone(rec, args)
+  if remote.is_group(args) then return true end
   local known = args.vehicle and memory.vehicle(rec, args.vehicle)
   local v = known and known.entity and known.entity.valid and known.entity or rec.entity.vehicle or find_vehicle(rec, rec.entity, args.vehicle, args.remembered)
   return v ~= nil and M.by_remote(rec, v, args)
@@ -346,6 +347,7 @@ jobs.kinds.drive = {
     local target = {x = args.x, y = args.y}
     -- (`enter`: just get in. Where the vehicle stands is where "driving" ends; no danger to judge there.)
     if not args.enter then refuse_danger(rec, target) end
+    if remote.is_group(args) then return remote.start_group(rec, args, target) end
     local v = e.vehicle
     if not (v and v.valid) then
       v = find_vehicle(rec, e, args.vehicle, args.remembered)
@@ -399,6 +401,7 @@ jobs.kinds.drive = {
   release = remote.release,
   tick = function(rec, job)
     local e = rec.entity
+    if job.members then return remote.tick_group(rec, job) end
     local v = job.vehicle
     if not v.valid then util.fail("The vehicle is gone") end
     if job.remote then return remote.tick(rec, job, v) end
@@ -529,6 +532,7 @@ end
 
 function M.drive(rec, args)
   if args.leave and args.x == nil and args.y == nil then return M.leave_now(rec) end
+  if remote.is_group(args) and (args.x == nil or args.y == nil) then util.fail("Several together need x and y (or here true): where they should go") end
   if args.remote and (args.x == nil or args.y == nil) then util.fail("remote needs x and y (or here true: to where I stand): where the vehicle should go to") end
   -- A vehicle named and no place: get in.
   if args.x == nil and args.y == nil and not args.leave then

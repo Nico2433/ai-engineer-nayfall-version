@@ -87,6 +87,7 @@ pub const SUITES: &[Suite] = &[
     ),
     s("travel", "Space Age"),
     s("vehicle-seat", ""),
+    s("spider-group", ""),
     s(
         "route-bench",
         "ROUTE=base,straight,goal,curve, ROUTE_WHO=aai",

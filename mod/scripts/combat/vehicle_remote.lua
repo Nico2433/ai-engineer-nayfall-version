@@ -10,11 +10,14 @@ local sorted = require("scripts.core.sorted")
 local danger = require("scripts.combat.danger")
 local route = require("scripts.combat.vehicle_route")
 local compat = require("scripts.compat.loader")
+local memory = require("scripts.crew.memory")
 local M = {}
 
 local EVERY, STUCK = 120, 5      -- a spidertron's progress is looked at every 120 ticks; this many looks without moving is stuck
 local AHEAD = 100            -- tiles of the way looked at for enemies while it goes
 local DANGER_EVERY = 600         -- ticks between looks at what stands on the rest of the way
+local SPACING = 6            -- tiles between the spots of spidertrons sent together (one destination piles them up: docs/plans)
+local ON_SPOT = 1.5          -- how near its own spot one of a group counts as there (they end about 1 tile off)
 
 -- What a player has for a spidertron without a recipe: the remote (a shortcut that gives it, once its technology is researched). The
 -- technology that still locks it for this force, or nil when it is free to have.
@@ -85,8 +88,147 @@ function M.start(rec, v, target)
     describe = "calling the " .. route.name(v) .. " to " .. serpent.line({target.x, target.y}) .. " by remote (nobody in it)"}
 end
 
+---------------------------------------------------------------------------
+-- Several spidertrons at once, as a player with the remote and several selected: by entity type, never by name, nobody boarding.
+
+-- Whether a tool call means a group rather than one vehicle.
+function M.is_group(args) return args.vehicles ~= nil or args.selected == true or args.all == true end
+
+-- The spots round `target` for `n` of them: a ring with neighbours SPACING apart, the same on every peer.
+function M.spots(target, n)
+  local r = n > 1 and SPACING / (2 * math.sin(math.pi / n)) or 0
+  local out = {}
+  for i = 1, n do
+    local a = 2 * math.pi * (i - 1) / n
+    out[i] = {x = target.x + r * math.cos(a), y = target.y + r * math.sin(a)}
+  end
+  return out
+end
+
+-- Which ones are meant, and which are left out and why. Named (the name the owner gave one, or its label in the game) or selected
+-- with the asker's remote is the owner's word for those; `all` (of `vehicle`'s kind, default spidertrons) takes only the ones somebody
+-- gave this engineer. One given to another engineer and not to this one is theirs.
+function M.gather(rec, args)
+  local e = rec.entity
+  local given, theirs = {}, {}
+  for _, v in ipairs(memory.given(rec)) do given[v.entity.unit_number] = v.label end
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    if other ~= rec then
+      for _, v in ipairs(memory.given(other)) do theirs[v.entity.unit_number] = other.name or "another engineer" end
+    end
+  end
+  local chosen, left, seen = {}, {}, {}
+  local function leave(v, why) left[#left + 1] = {vehicle = given[v.unit_number] or v.entity_label or route.name(v), at = util.pos(v.position), why = why} end
+  local function consider(v, named)
+    local unit = v.unit_number
+    if seen[unit] then return end
+    seen[unit] = true
+    if v.type ~= "spider-vehicle" then leave(v, "only spidertrons can be sent together")
+    elseif v.force ~= e.force or v.surface ~= e.surface then leave(v, "it is another force's or on another surface")
+    elseif theirs[unit] and not given[unit] then leave(v, "it is " .. theirs[unit] .. "'s: they were given it")
+    elseif not (named or given[unit]) then leave(v, "nobody gave it to me (memory action vehicle, or name or select it)")
+    else chosen[#chosen + 1] = v end
+  end
+  local here = e.surface.find_entities_filtered{force = e.force, type = "spider-vehicle"}
+  table.sort(here, function(a, b) return a.unit_number < b.unit_number end)
+  for _, name in ipairs(args.vehicles or {}) do
+    local key, found = tostring(name):lower(), false
+    for _, v in ipairs(memory.given(rec)) do
+      if v.label:lower() == key then consider(v.entity, true) found = true end
+    end
+    if not found then
+      for _, v in ipairs(here) do
+        if v.entity_label and v.entity_label:lower() == key then consider(v, true) found = true end
+      end
+    end
+    if not found then left[#left + 1] = {vehicle = name, why = "I know of none by that name here"} end
+  end
+  if args.selected then
+    local asker = util.asking(rec)
+    local selection = asker and asker.spidertron_remote_selection
+    if not (selection and #selection > 0) then
+      util.fail("I see no spidertrons selected: whoever asks must hold a spidertron remote with them selected (or name them)")
+    end
+    for _, v in ipairs(selection) do consider(v, true) end
+  end
+  if args.all then
+    local kind = args.vehicle or "spidertron"
+    for _, v in ipairs(here) do
+      if kind == "spidertron" or route.is_kind(v, kind) then consider(v, false) end
+    end
+  end
+  table.sort(chosen, function(a, b) return a.unit_number < b.unit_number end)
+  return chosen, left
+end
+
+local function reasons(list)
+  local out = {}
+  for _, l in ipairs(list) do out[#out + 1] = l.vehicle .. ": " .. l.why end
+  return table.concat(out, "; ")
+end
+
+-- The job's fields for sending the group to `target`: each to its own spot. One that can't be sent is left out, saying why.
+function M.start_group(rec, args, target)
+  local locked = remote_locked(rec.entity.force)
+  if locked then util.fail("A player has the spidertron remote free once " .. locked .. " is researched; it isn't, so no remote exists to send several with") end
+  local list, left = M.gather(rec, args)
+  local ready = {}
+  for _, v in ipairs(list) do
+    local why = M.refusal(rec, v)
+    if not why then
+      local a = danger.assess_route(v.surface, v.position, target, v.force)
+      if a.level == "deadly" then why = "its way there is too dangerous (" .. danger.describe(a) .. ")" end
+    end
+    if why then left[#left + 1] = {vehicle = v.entity_label or route.name(v), at = util.pos(v.position), why = why}
+    else ready[#ready + 1] = v end
+  end
+  if #ready == 0 then util.fail("None can be sent. " .. reasons(left)) end
+  local names = {}
+  for _, v in ipairs(memory.given(rec)) do names[v.entity.unit_number] = v.label end
+  local members, spots = {}, M.spots(target, #ready)
+  for i, v in ipairs(ready) do
+    members[i] = {vehicle = v, target = spots[i], remote = true, arrive = ON_SPOT,
+      name = names[v.unit_number] or v.entity_label or (route.name(v) .. " " .. i)}
+  end
+  return {members = members, target = target, left_out = left, remote = true, leave = false, stage = "remote",
+    describe = "sending " .. #members .. " spidertron(s) to " .. serpent.line({target.x, target.y}) .. " by remote"}
+end
+
+-- One tick of the group: each makes its own trip; the job ends when every one has arrived or given up, saying which and why.
+function M.tick_group(rec, job)
+  local going = false
+  for _, m in ipairs(job.members) do
+    if not m.ended then
+      if not m.vehicle.valid then
+        m.ended, m.why = true, "it is gone"
+      else
+        local ok, result = pcall(M.tick, rec, m, m.vehicle)
+        if not ok then
+          m.ended, m.why = true, type(result) == "table" and result.message or tostring(result)
+        elseif result then
+          m.ended = true
+        end
+      end
+      going = going or not m.ended
+    end
+  end
+  if going then return nil end
+  local arrived, not_arrived = {}, {}
+  for _, m in ipairs(job.members) do
+    if m.why then not_arrived[#not_arrived + 1] = {vehicle = m.name, why = m.why}
+    else arrived[#arrived + 1] = {vehicle = m.name, position = util.pos(m.vehicle.position)} end
+  end
+  if #arrived == 0 then util.fail("None arrived. " .. reasons(not_arrived)) end
+  return {arrived = arrived, not_arrived = #not_arrived > 0 and not_arrived or nil,
+    left_out = #job.left_out > 0 and job.left_out or nil, by = "remote (nobody in them)"}
+end
+
 -- Stops the vehicle a remote job left going (the job ended: done, failed, stopped or replaced). A car keeps its last `riding_state`.
 function M.release(job)
+  for _, m in ipairs(job.members or {}) do
+    if not m.ended then M.release(m) end
+  end
   local v = job.vehicle
   if not (v and v.valid and (job.remote or job.stage == "call")) then return end
   route.stop(v)
@@ -111,7 +253,7 @@ function M.tick(rec, job, v, target)
     util.fail("Someone (" .. route.who(who) .. ") got into the " .. route.name(v) .. ": it stopped at " .. serpent.line(util.pos(v.position)))
   end
   local d = util.distance(v.position, target)
-  if d <= route.ARRIVE then
+  if d <= (job.arrive or route.ARRIVE) then
     if v.type == "spider-vehicle" then
       v.autopilot_destination = nil
     elseif not route.stopped(v) then

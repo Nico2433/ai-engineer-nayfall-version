@@ -450,94 +450,6 @@ function M.ship(rec)
   return m and m.ship or nil
 end
 
-local function vehicle_entry(m, entity)
-  for _, v in ipairs(m.vehicles) do
-    if v.entity == entity then return v end
-  end
-end
-
-local function new_vehicle(m, entity)
-  local v = {id = new_id(m), entity = entity, entity_name = route.name(entity), entity_type = entity.type, x = entity.position.x, y = entity.position.y}
-  m.vehicles[#m.vehicles + 1] = v
-  script.register_on_object_destroyed(entity)
-  return v
-end
-
--- A vehicle the owner gave the engineer, under the name they call it.
-function M.set_vehicle(rec, entity, label, by)
-  M.prune(rec)
-  local m = store(rec)
-  local v = vehicle_entry(m, entity)
-  if not v then
-    if #m.vehicles >= MAX.vehicles then util.fail("You already remember " .. #m.vehicles .. " vehicles: forget one first") end
-    v = new_vehicle(m, entity)
-  end
-  v.label = clip(label and label ~= "" and label or route.name(entity), MAX_NAME)
-  v.by = by
-  changed(rec)
-  return v
-end
-
--- The vehicle it drives now: remembered as the last one (one such, besides the owner's).
-function M.drove(rec, entity)
-  M.prune(rec)
-  local m = store(rec)
-  local v = vehicle_entry(m, entity)
-  if not v then
-    for i = #m.vehicles, 1, -1 do
-      if not m.vehicles[i].label then table.remove(m.vehicles, i) end
-    end
-    if #m.vehicles >= MAX.vehicles then return end
-    v = new_vehicle(m, entity)
-  end
-  m.last_vehicle = v.id
-  changed(rec)
-  return v
-end
-
-local KIND_WORDS = {spidertron = "spider-vehicle", car = "car"}
-
--- The remembered vehicle `name` means (its label, its entity name, or its kind), the last driven first; without
--- a name, the last driven (else the only one).
-function M.vehicle(rec, name)
-  M.prune(rec)
-  local m = peek(rec)
-  if not m or #m.vehicles == 0 then return nil end
-  local list = {}
-  for _, v in ipairs(m.vehicles) do
-    if v.id == m.last_vehicle then table.insert(list, 1, v) else list[#list + 1] = v end
-  end
-  if not name then return (list[1].id == m.last_vehicle or #list == 1) and list[1] or nil end
-  local key = key_of(name)
-  for _, v in ipairs(list) do
-    if v.label and key_of(v.label) == key then return v end
-  end
-  for _, v in ipairs(list) do
-    if v.entity_name == key or v.entity.type == KIND_WORDS[key] then return v end
-  end
-end
-
-function M.vehicle_by_id(rec, id)
-  M.prune(rec)
-  for _, v in ipairs(peek(rec) and rec.memory.vehicles or {}) do
-    if v.id == id then return v end
-  end
-end
-
--- The force's vehicle at a spot, else the one the engineer sits in or the nearest round it.
-function M.vehicle_at(rec, position)
-  local e = rec.entity
-  if not position and e.vehicle then return e.vehicle end
-  local around = position or e.position
-  local best, d
-  for _, v in ipairs(e.surface.find_entities_filtered{position = around, radius = position and 2.5 or 10, type = VEHICLE_TYPES, force = e.force}) do
-    local dist = util.distance(v.position, around)
-    if not d or dist < d then best, d = v, dist end
-  end
-  if not best then util.fail("No car, tank or spidertron of yours " .. (position and ("at " .. at(position)) or "close by; give x, y")) end
-  return best
-end
-
 local function place_index(m, name)
   local key = name:lower()
   for i, p in ipairs(m.places) do
@@ -800,5 +712,7 @@ function M.chest_at(rec, position)
 end
 
 require("scripts.crew.memory_chests").init(M, {peek = peek, changed = changed})
+require("scripts.crew.memory_vehicles").init(M, {peek = peek, store = store, changed = changed, new_id = new_id, clip = clip, key_of = key_of, at = at,
+  max = MAX.vehicles, max_name = MAX_NAME, types = VEHICLE_TYPES})
 
 return M
