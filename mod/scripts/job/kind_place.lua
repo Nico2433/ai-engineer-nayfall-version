@@ -4,6 +4,7 @@ local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
@@ -227,7 +228,7 @@ local kind_place = {
           local what = other == e and "you (the engineer is standing there)"
             or (other.type == "character" and other.player and ("player " .. other.player.name .. " standing there"))
             or (other.type == "item-entity" and "items on the ground") or other.name
-          blockers[#blockers + 1] = what .. " at " .. serpent.line(util.pos(other.position))
+          blockers[#blockers + 1] = {name = what, box = other.bounding_box}
           -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
           local held = not goal_note and other.force == e.force and goals.reservation(rec, e.surface.name, other.bounding_box)
           -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
@@ -239,7 +240,12 @@ local kind_place = {
         end
       end
       local free = #blockers > 0 and free_spot(rec, job)
-      util.fail("Can't place " .. job.item .. " there" .. (#blockers > 0 and (": blocked by " .. table.concat(blockers, ", ", 1, math.min(#blockers, 5))) or " (terrain or water)") .. (goal_note or "") ..
+      local box, at = prototypes.entity[job.entity].collision_box, job.position
+      local w, h = box.right_bottom.x, box.right_bottom.y
+      if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
+      util.fail("Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
+        geometry.tiles_text(geometry.box(at.x - w, at.y - h, at.x + w, at.y + h)) .. " (edge to edge); " ..
+        (#blockers > 0 and ("in the way: " .. geometry.areas(blockers)) or "terrain or water is in the way") .. (goal_note or "") ..
         (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
     end
     -- A piece that would close the engineer in (the last of a ring it is building round itself): it steps outside first.

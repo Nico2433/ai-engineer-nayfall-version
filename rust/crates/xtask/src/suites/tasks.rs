@@ -209,6 +209,7 @@ async fn body(server: &Server) -> R<()> {
     long_craft(server, &mut feed).await?;
     empty_take(server, &mut feed).await?;
     store_all(server, &mut feed).await?;
+    obstructed(server, &mut feed).await?;
     big_blocker(server, &mut feed).await?;
     shut_in(server, &mut feed).await?;
     waits_on_crafts(server, &mut feed).await?;
@@ -577,12 +578,12 @@ async fn big_blocker(server: &Server, feed: &mut Feed) -> R<()> {
     check_match!(
         "tasks/big-blocker",
         why,
-        "blocked by rocket-silo at",
+        "in the way: rocket-silo \\(x ",
         "{why}"
     );
     check!(
         "tasks/big-blocker-only",
-        !why.contains("wooden-chest at"),
+        !why.contains("wooden-chest ("),
         "the chest beside it is not in the way: {why}"
     );
     check_match!("tasks/big-blocker-free", why, "nearest free spot", "{why}");
@@ -778,5 +779,42 @@ async fn waits_on_crafts(server: &Server, feed: &mut Feed) -> R<()> {
         }
     }
     feed.game.tool("stop", json!({"crafting": true})).await?;
+    Ok(())
+}
+
+/// A 3x3 asked over a row of five belts (three under it) and beside a 2x2 furnace: the refusal gives the tiles it takes and each thing's.
+const OBSTRUCTED: &str = "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.teleport({0, 0}) e.clear_items_inside() \
+    e.insert{name = 'assembling-machine-1', count = 1} for x = 5, 9 do s.create_entity{name = 'transport-belt', position = {x + 0.5, 4.5}, force = e.force} end \
+    s.create_entity{name = 'stone-furnace', position = {10, 7}, force = e.force} game.speed = 10 rcon.print(1)";
+
+async fn obstructed(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    check_eq!(
+        "tasks/areas-setup",
+        server.mod_lua(OBSTRUCTED).await?.trim(),
+        "1",
+        "set up"
+    );
+    let failed = feed.count("job_failed");
+    let r = feed
+        .game
+        .tool(
+            "place",
+            json!({"item": "assembling-machine-1", "x": 8.5, "y": 5.5}),
+        )
+        .await?;
+    check!("tasks/areas-starts", r.ok, "{}", r.error);
+    feed.until(server, "the place to fail", 45.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"]["reason"].as_str().unwrap_or("").to_string())
+        .unwrap_or_default();
+    let want = "Can't place assembling-machine-1 at (8.5,5.5), which takes the tiles x 7 to 10, y 4 to 7 (edge to edge); in the way: 3 transport-belt (x 7 to 10, y 4 to 5), stone-furnace (x 9 to 11, y 6 to 8). The nearest free spot: ";
+    check!("tasks/areas", why.starts_with(want), "{why}");
     Ok(())
 }
