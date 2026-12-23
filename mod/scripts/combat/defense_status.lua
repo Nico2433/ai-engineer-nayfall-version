@@ -6,6 +6,8 @@ local jobs = require("scripts.job.jobs")
 local marks = require("scripts.crew.marks")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
+local route = require("scripts.combat.vehicle_route")
+local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
@@ -63,11 +65,12 @@ local function equip_all(rec, args)
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
   -- A vehicle's gun that could fire area ammo nothing at hand holds: said, with what it would do more.
-  local v = M.arm_vehicle and M.arm_vehicle(rec)
+  local v = M.arm_vehicle and M.arm_vehicle(rec, args.vehicle)
   result.area_ammo = v and M.area_gap(rec, v, nil) or nil
+  -- (`args.tell`: the model's own `arm`; it reads every container, so no other caller asks.)
+  result.better = args.tell and M.better(rec, args) or nil
   return result
 end
-local FIT_NEAR = 10 -- tiles: a vehicle this near is fitted from where the engineer stands (defense_equipment's vehicles_near looks 12 far)
 local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
@@ -80,7 +83,7 @@ function M.arm_up(rec, args)
     if chased and not args.held_only then result.not_fetched = "enemies within 40 tiles: no trip to the chests with them behind" end
     return result
   end
-  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
+  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more, args.vehicle) or {}
   local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
   -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
   -- it to: still a job, the equip step puts it back.)
@@ -102,17 +105,17 @@ function M.arm_up(rec, args)
   end
   local vehicle = wants.vehicle
   if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then
-    local v = M.arm_vehicle(rec)
-    if v then
+    local v = M.arm_vehicle(rec, args.vehicle)
+    if v and v.grid then
       for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
-        if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, entity = v} break end
+        if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = route.name(v), entity = v} break end
       end
     end
   end
   local ends_at = rec.entity.position
   for _, w in ipairs(wants) do ends_at = {x = w.x, y = w.y} end
   -- (The one it rides stands by the chests by then: no trip back to where it was.)
-  local trip = vehicle and vehicle.entity ~= ride and util.distance(ends_at, vehicle) > FIT_NEAR
+  local trip = vehicle and vehicle.entity ~= ride and util.distance(ends_at, vehicle) > defense_equipment.REACH
   if #wants == 0 and #swap == 0 and not spare and not trip then
     local result = equip_all(rec, args)
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
@@ -120,8 +123,8 @@ function M.arm_up(rec, args)
     local spots = marks.current(rec.id)
     if #spots == 0 then for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end end
     local chests = jobs.allowed_chests(rec, nil, nil, true)
-    for _, c in ipairs(chests) do looked[#looked + 1] = c.name .. " at " .. serpent.line(util.pos(c.position)) .. ": nothing the loadout needs" end
-    if #chests == 0 then
+    if #chests > 0 then looked[1] = #chests .. " of your chests: nothing the loadout needs in them"
+    else
       for _, p in ipairs(spots) do looked[#looked + 1] = "(" .. util.pos(p).x .. ", " .. util.pos(p).y .. "): no chest of yours within 8 tiles" end
     end
     if #looked > 0 then result.chests_looked_at = looked end
@@ -129,7 +132,7 @@ function M.arm_up(rec, args)
   end
   local main = rec.entity.get_main_inventory()
   local steps, before, listed = {}, {}, {}
-  if ride then steps[#steps + 1] = {action = "ride", x = wants[1].x, y = wants[1].y, vehicle = ride.name, tag = "arm"} end
+  if ride then steps[#steps + 1] = {action = "ride", x = wants[1].x, y = wants[1].y, vehicle = route.name(ride), tag = "arm"} end
   -- (The building items go into their chest first, so the pack has room for the kit.)
   if #swap > 0 then
     rec.defense = rec.defense or {}
@@ -147,13 +150,13 @@ function M.arm_up(rec, args)
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
   end
-  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before,
+  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y, vehicle = args.vehicle, tell = args.tell}, wants = wants, before = before,
     vehicle = vehicle and vehicle.entity or nil}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
   started.guns_considered = wants.guns_considered
   started.area_ammo = vehicle and M.area_gap(rec, vehicle.entity, nil) or nil
-  started.ride = ride and (ride.name .. ": to the chests with it, then armed there") or nil
+  started.ride = ride and (route.name(ride) .. ": to the chests with it, then armed there") or nil
   started.vehicle = vehicle and (vehicle.name .. " at " .. serpent.line(util.pos(vehicle)) .. (trip and ": I walk there to fit its grid, load its guns and fuel it" or "")) or nil
   -- Which chests it draws from (the whole group at a ping or of the kit chest counts), by where it walks.
   local used, seen = {}, {}
@@ -174,7 +177,7 @@ end
 local function beside_vehicle(rec, sub)
   local v, e = sub.step.vehicle, rec.entity
   if sub.beside or not (v and v.valid) or v.surface ~= e.surface then return true end
-  if not sub.current and util.distance(e.position, v.position) <= FIT_NEAR then return true end
+  if not sub.current and util.distance(e.position, v.position) <= defense_equipment.REACH then return true end
   local ok, done = pcall(function()
     sub.current = sub.current or jobs.kinds.walk.start(rec, {x = v.position.x, y = v.position.y})
     return jobs.kinds.walk.tick(rec, sub.current)
@@ -191,7 +194,7 @@ jobs.kinds.equip = {
     local report = equip_all(rec, step.args)
     job.arm_report = report
     local ride = step.wants.vehicle
-    if ride and ride.entity and ride.entity.valid and util.distance(rec.entity.position, ride.entity.position) <= FIT_NEAR then
+    if ride and ride.entity and ride.entity.valid and util.distance(rec.entity.position, ride.entity.position) <= defense_equipment.REACH then
       report.into_the_trunk = M.stock_trunk(rec, ride.entity, ride.ammo)
     end
     -- What the plan doesn't keep (fetched and unused, and what the new loadout replaced: old armor, guns, ammo, grid equipment) goes
@@ -222,7 +225,11 @@ function M.run(rec, args)
   rec.defense = rec.defense or {}
   if rec.defense.kit_on == nil then rec.defense.kit_on = true end
   if action == "status" then return M.status(rec) end
-  if action == "arm" then return M.arm_up(rec, args) end
+  if action == "arm" then
+    local call = copies.shallow(args)
+    call.tell = true
+    return M.arm_up(rec, call)
+  end
   -- (Only the tool's own call brings a gun or tops guns up: `clear`'s artillery stage and the finish of a loading job fire as they stand.)
   if action == "artillery" then
     local call = copies.shallow(args)

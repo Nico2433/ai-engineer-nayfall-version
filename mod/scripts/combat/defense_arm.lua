@@ -12,6 +12,7 @@ local marks = require("scripts.crew.marks")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local route = require("scripts.combat.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local gunproto = require("scripts.core.gun_proto")
 local proto = require("scripts.core.proto")
@@ -30,8 +31,6 @@ local power_note = defense_equipment.power_note
 local power_of = defense_equipment.power_of
 local robots_in = defense_equipment.robots_in
 local fleet = defense_equipment.fleet
-local vehicles_near = defense_equipment.vehicles_near
-local vehicles_with_grid = defense_equipment.vehicles_with_grid
 
 -- (The blast guard and the ammo choice are combat/arms.lua's.)
 local BLAST_MARGIN = arms.BLAST_MARGIN
@@ -56,10 +55,16 @@ local function armor_value(name, incoming)
   end
   return threat.armor_saves(name, incoming) + (prototypes.item[name].equipment_grid and 0.001 or 0)
 end
--- The equipment of the armor coming off, into `main` (all of it, or nothing when there may not be room).
+-- The equipment of the armor coming off, into `main` (all of it, or nothing when there may not be room). Returns what came out
+-- ({item, quality}), for grid_fill to know it was worn.
 local function strip_grid(worn, main)
   if not (worn.valid_for_read and worn.grid and main.count_empty_stacks() > #worn.grid.equipment) then return end
-  for _, q in ipairs(worn.grid.equipment) do defense_equipment.take_to(worn.grid, q, main) end
+  local pieces = {}
+  for _, q in ipairs(worn.grid.equipment) do
+    local got = defense_equipment.take_to(worn.grid, q, main)
+    if got then pieces[#pieces + 1] = {item = got.name, quality = defense_equipment.quality_name(got.quality)} end
+  end
+  return pieces
 end
 local function grid_cells(name)
   local grid = prototypes.item[name].equipment_grid
@@ -105,8 +110,8 @@ function M.wear_best(rec)
   local equipped = worn.valid_for_read and worn.grid and #worn.grid.equipment > 0
   if equipped and (grid_cells(best.name) == 0 or main.count_empty_stacks() <= #worn.grid.equipment) then return nil end
   local name = best.name
-  local carried = equipped and fleet(worn.grid, main) or 0
-  strip_grid(worn, main)
+  local carried = {robots = equipped and fleet(worn.grid, main) or 0}
+  carried.pieces = strip_grid(worn, main)
   if worn.valid_for_read then worn.swap_stack(best) else worn.transfer_stack(best) end
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
   local player = locate.owner_player(rec)
@@ -208,11 +213,24 @@ function M.arm(rec, args)
   local incoming = threat.incoming(enemies)
   if M.kit then M.kit.note_priority(e, enemies) end
 
-  -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded).
+  -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded), whatever slot or the pack it is in.
   local held_gun, best_value
   local current = guns[1].valid_for_read and guns[1].name or nil
+  local slot_of = {}
+  for i = #guns, 1, -1 do if guns[i].valid_for_read then slot_of[guns[i].name] = i end end
+  -- (A gun in slot 2 or 3 keeps its place only for what the general gun can't do: the kit's area gun, its reach gun, or one with ammo
+  -- loaded that the general one doesn't take. Its being a backup or spare by the same ammo is no reason.)
+  local role = M.kit and M.kit.roles(e) or {}
+  local function keeps_place(g)
+    local i = slot_of[g] or 1
+    if i == 1 then return false end
+    if (role.area and role.area.name == g) or (role.priority and role.priority.name == g) then return true end
+    local loaded = ammo[i]
+    if not (role.general and role.general.name ~= g and loaded.valid_for_read) then return false end
+    return not categories_of(gunproto.attack(prototypes.item[role.general.name]))[loaded.prototype.ammo_category.name]
+  end
   for _, g in ipairs(arms.hand_guns()) do
-    if g == current or main.get_item_count(g) > 0 then
+    if slot_of[g] or main.get_item_count(g) > 0 then
       local ap = gunproto.attack(prototypes.item[g])
       local name, v, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
       local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
@@ -223,12 +241,18 @@ function M.arm(rec, args)
         value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
       end
       value = value + gun_rank(g) * 1e-6
-      if not best_value or value > best_value then held_gun, best_value = g, value end
+      if not keeps_place(g) and (not best_value or value > best_value) then held_gun, best_value = g, value end
     end
   end
   if held_gun and held_gun ~= current then
-    local stack = main.find_item_stack(held_gun)
-    if stack then
+    local from = slot_of[held_gun]
+    local stack = not from and main.find_item_stack(held_gun)
+    if from then
+      -- (The two change places, their ammo to the pack first: the general slot is loaded again below. No other slot is touched.)
+      util.move_stack(ammo[1], main)
+      util.move_stack(ammo[from], main)
+      guns[1].swap_stack(guns[from])
+    elseif stack then
       if guns[1].valid_for_read then guns[1].swap_stack(stack) else guns[1].transfer_stack(stack) end
     end
   end
@@ -294,7 +318,7 @@ function M.arm(rec, args)
 
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]
-  local carried = 0
+  local carried
   local best_armor, best = nil, worn.valid_for_read and armor_value(worn.name, incoming) or -1
   for _, a in ipairs(items_of_type("armor")) do
     local s = armor_value(a, incoming)
@@ -304,8 +328,8 @@ function M.arm(rec, args)
     local stack = main.find_item_stack(best_armor)
     if stack then
       -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
-      carried = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0
-      strip_grid(worn, main)
+      carried = {robots = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0}
+      carried.pieces = strip_grid(worn, main)
       if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
     end
   end
@@ -332,13 +356,25 @@ function M.arm(rec, args)
       -- (`nofit` is what the plan left out, held or already fitted. Only what can be placed nowhere "doesn't fit"; the rest was left out
       -- by choice and says why.)
       local no_room, left_out = {}, {}
+      -- (The smallest generator the grid has room for that can be crafted by hand, to name where one is missing.)
+      local generator, small
+      for _, item in ipairs(equipment_items()) do
+        local eq = prototypes.item[item].place_as_equipment_result
+        local cells = eq.shape.width * eq.shape.height
+        if defense_equipment.KINDS[eq.type] == "power" and (not small or cells < small) and defense_equipment.has_room(worn.grid, eq) then
+          for _, name in ipairs(proto.recipes_making(item)) do
+            local recipe = e.force.recipes[name]
+            if not recipe.hidden and handcraft.can(e, recipe) then generator, small = item, cells end
+          end
+        end
+      end
       for _, name in ipairs(nofit) do
         local eq = prototypes.item[name].place_as_equipment_result
         if eq and not defense_equipment.has_room(worn.grid, eq) then no_room[#no_room + 1] = name
         else
           local reason = eq and defense_equipment.KINDS[eq.type] == "roboport" and robots_in(main) == 0 and fleet(worn.grid, main) == 0
             and "a roboport with no construction robots to charge stays out"
-            or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name)) or "the grid's plan left it out"
+            or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name, generator)) or "the grid's plan left it out"
           left_out[#left_out + 1] = name .. ": " .. reason
         end
       end
@@ -374,24 +410,28 @@ function M.arm(rec, args)
       notes[#notes + 1] = power_note(worn.grid, robots_in(main))
     end
   end
-  local vehicle_guns = {}
-  for _, v in ipairs(vehicles_near(e)) do
+  local vehicle_guns, others = {}, 0
+  local v, busy
+  if M.arm_vehicle then v, others, busy = M.arm_vehicle(rec, args.vehicle) end
+  notes[#notes + 1] = busy
+  if v and util.distance(v.position, e.position) <= defense_equipment.REACH then
     local filled = M.fill_vehicle(rec, v, enemies)
     local fuel = M.vehicle_fuel and M.vehicle_fuel(e, v)
     if filled or fuel then
-      vehicle_guns[#vehicle_guns + 1] = {vehicle = v.name .. " at " .. serpent.line(util.pos(v.position)), guns = filled and filled.guns or nil,
+      vehicle_guns[#vehicle_guns + 1] = {vehicle = route.name(v) .. " at " .. serpent.line(util.pos(v.position)), guns = filled and filled.guns or nil,
         note = filled and filled.note or nil, fuel = fuel}
     end
-  end
-  for _, v in ipairs(vehicles_with_grid(e)) do
-    local fitted, nofit = grid_fill(v.grid, main, true)
-    if read then
-      local why = {}
-      for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
-      grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
-        did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
-        grid = grid_report(v.grid, robots_in(main))}
-      notes[#notes + 1] = power_note(v.grid, robots_in(main))
+    if v.grid then
+      local fitted, nofit = grid_fill(v.grid, main, true)
+      -- (Its grid is reported only when something went in or the vehicle was asked for.)
+      if read and (#fitted > 0 or args.vehicle) then
+        local why = {}
+        for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
+        grids[#grids + 1] = {of = route.name(v) .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
+          did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
+          grid = grid_report(v.grid, robots_in(main))}
+        notes[#notes + 1] = power_note(v.grid, robots_in(main))
+      end
     end
   end
   if not read then return {} end
@@ -432,9 +472,10 @@ function M.arm(rec, args)
       M.kit and M.kit.priority_line(e, enemies, why_there) or nil),
     grids = #grids > 0 and grids or nil,
     vehicles = #vehicle_guns > 0 and vehicle_guns or nil,
+    other_vehicles = others > 0 and (others .. " more vehicle(s) stand about, not armed; to arm one, get in it, ping it or call defense arm with vehicle=<name>") or nil,
     crafting = #crafting > 0 and crafting or nil,
     missing = #missing > 0 and missing or nil,
-    note = (#crafting > 0 and "Crafting started; call arm again when crafting_done arrives to equip it. " or "") ..
+    note = (#crafting > 0 and "Crafting started; call defense arm again when crafting_done arrives to equip it. " or "") ..
       table.concat(notes, "; "),
   }
 end
