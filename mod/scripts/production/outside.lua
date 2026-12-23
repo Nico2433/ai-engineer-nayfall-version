@@ -1,6 +1,7 @@
 -- What is there from outside on an engineer's surface, the one owner of it: what of an item stands where it may be taken (carried,
 -- its own and given chests, the force's production and landing pads), and what keeps coming to a pad from a platform, measured from
 -- the pods that landed, never promised. Nothing here starts a shipment.
+local core_proto = require("scripts.core.proto")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
@@ -226,7 +227,7 @@ end
 local function per_craft(goal)
   local n = 0
   for _, x in ipairs(prototypes.recipe[goal.recipe] and prototypes.recipe[goal.recipe].products or {}) do
-    if x.name == goal.item then n = n + (x.amount or 1) end
+    if x.name == goal.item then n = n + core_proto.average(x) end
   end
   return n > 0 and n or 1
 end

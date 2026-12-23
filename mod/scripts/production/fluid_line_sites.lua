@@ -1,6 +1,7 @@
 -- The wells field scan, the sites step, M.advance and M.search.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 
@@ -74,7 +75,7 @@ function P.init(M, shared)
     local product = props and props.products and props.products[1]
     local dp = prototypes.entity[drill]
     local normal = rp.normal_resource_amount or 300000
-    local per_cycle = product and (product.amount or product.amount_max or 10) or 10
+    local per_cycle = product and core_proto.average(product) or 10
     return per_cycle * (res.amount / normal) * (dp.mining_speed or 1) / math.max(props and props.mining_time or 1, 0.01)
   end
 

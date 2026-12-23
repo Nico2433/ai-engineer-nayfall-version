@@ -1,6 +1,7 @@
 -- Graph of the world as it stands (game_graph) and of a test fixture (fixture_graph).
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local sorted = require("scripts.core.sorted")
@@ -253,7 +254,7 @@ function P.init(M, shared)
             local yield, temperature = 0, prototypes.fluid[fluid].default_temperature
             for _, x in ipairs(prototypes.recipe[name].products) do
               if x.name == fluid then
-                yield = x.amount or (x.amount_min + x.amount_max) / 2
+                yield = core_proto.average(x)
                 temperature = x.temperature or temperature
               end
             end

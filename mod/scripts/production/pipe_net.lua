@@ -1,5 +1,6 @@
 -- A force's own pipe net as a source: what its machines make and take of its fluid (from the machines and their prototypes,
 -- never from how full the pipes are), and where one pipe can join it without touching anything else. Reads only.
+local core_proto = require("scripts.core.proto")
 local group = require("scripts.core.group")
 local M = {}
 
@@ -42,7 +43,7 @@ local function per_second(e, list, fluid)
   local amount = 0
   for _, x in ipairs(recipe[list]) do
     if x.type == "fluid" and x.name == fluid then
-      amount = amount + (x.amount or ((x.minimum_amount or x.amount_min or 0) + (x.maximum_amount or x.amount_max or 0)) / 2) * (x.probability or 1)
+      amount = amount + core_proto.average(x)
     end
   end
   return amount * e.crafting_speed / recipe.energy

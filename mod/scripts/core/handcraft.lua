@@ -45,6 +45,14 @@ function M.sure(recipe, item)
   return n
 end
 
+-- The crafts that give `n` of `item`, for whoever gets the ingredients together: by what a craft gives for certain, else
+-- (the item only comes by a roll) by what it gives on average.
+function M.crafts_for(recipe, item, n)
+  local each = M.sure(recipe, item)
+  if each <= 0 then each = M.makes(recipe, item) end
+  return math.ceil(n / (each > 0 and each or 1) - 1e-9)
+end
+
 -- Whether `r` makes `item` out of something else (not one that only unpacks, recycles or gives it for nothing).
 local function another(r, item)
   if not (r.prototype.allow_decomposition and M.makes(r, item) > 0 and #r.ingredients > 0) then return false end

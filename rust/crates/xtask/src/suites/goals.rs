@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-fresh, goals-steamed, goals-green).
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-green).
     let only = std::env::var("ONLY").unwrap_or_default();
     let want = |name: &str| only.is_empty() || only == name;
     if want("goals") {
@@ -27,6 +27,9 @@ pub async fn run() -> R<()> {
             body,
         )
         .await?;
+    }
+    if want("goals-rates") {
+        super::goals_rates::run().await?;
     }
     if want("goals-fresh") {
         with_server(

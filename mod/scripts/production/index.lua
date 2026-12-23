@@ -10,6 +10,7 @@
 -- Which regions hold generated chunks is kept in storage.ground (listing 15,000 chunks took 30 ms, and one
 -- find_entities_filtered over such a surface 9 ms): made at init and on a mod change, then added to as chunks come.
 local status = require("scripts.core.status")
+local handcraft = require("scripts.core.handcraft")
 local group = require("scripts.core.group")
 
 local M = {}
@@ -52,11 +53,7 @@ local function crafted(m)
   local proto = recipe.prototype
   local main = proto.main_product or recipe.products[1]
   if not main then return nil end
-  local amount = 1
-  for _, p in ipairs(recipe.products) do
-    if p.name == main.name then amount = p.amount or (p.amount_min + p.amount_max) / 2 end
-  end
-  return main.name, m.crafting_speed / proto.energy * amount * (1 + m.productivity_bonus)
+  return main.name, m.crafting_speed / proto.energy * handcraft.makes(recipe, main.name) * (1 + m.productivity_bonus)
 end
 
 -- Reads `c` into `data`; the units it cost.
