@@ -1,0 +1,89 @@
+//! What the engineer shoots first: the enemy that matters most to what it wears, on foot, in a vehicle and while clearing,
+//! not the nearest one. `BENCH=1` also prints what the choice costs with 200 biters near.
+
+use super::util::modl;
+use crate::harness::with_session;
+use crate::server::{Server, StartOptions};
+use crate::suites::ports;
+use crate::{R, check};
+
+pub async fn run() -> R<()> {
+    with_session("target-score", async |s| {
+        s.server(
+            StartOptions::port(ports::TRAVEL),
+            async |server: &Server| cases(server).await,
+        )
+        .await
+    })
+    .await
+}
+
+/// Flat ground, the engineer at the middle, in a loaded car when `car`, and still enemies where the case puts them.
+const STAGE: &str = "local s = game.surfaces.nauvis local rec = storage.engineers[0] local e = rec.entity \
+    if e.vehicle then e.vehicle.set_driver(nil) end \
+    for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e then x.destroy() end end \
+    e.teleport({0, 0}) rec.engage, rec.shooting, rec.aim = nil, nil, nil \
+    local function car() local v = s.create_entity{name = 'car', position = {0, 0}, force = e.force} \
+    v.insert{name = 'firearm-magazine', count = 50} v.set_driver(e) return v end \
+    local function biter(name, x, y) local u = s.create_entity{name = name, position = {x, y}, force = 'enemy'} u.disabled_by_script = true return u end ";
+
+const SHOT: &str = "local function at() local p = e.shooting_state.position return math.floor(p.x + 0.5) .. ',' .. math.floor(p.y + 0.5) end ";
+
+async fn cases(server: &Server) -> R<()> {
+    let game = server.game("target-score");
+    server.lua("rcon.print(1)").await?;
+    server.lua("local s = game.surfaces.nauvis s.peaceful_mode = true s.request_to_generate_chunks({0,0}, 3) s.force_generate_chunk_requests() \
+        local t = {} for x = -60, 60 do for y = -60, 60 do t[#t+1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) rcon.print(1)").await?;
+    game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+
+    if std::env::var("BENCH").is_ok() {
+        for (label, seat) in [("on foot", ""), ("in a car", "car()")] {
+            let out = modl(server, &format!("{STAGE} {seat} if not e.vehicle then e.get_inventory(defines.inventory.character_guns)[1].set_stack('submachine-gun') \
+                e.get_inventory(defines.inventory.character_ammo)[1].set_stack({{name = 'firearm-magazine', count = 100}}) end \
+                local kinds = {{'small-biter', 'medium-biter', 'big-biter', 'small-spitter', 'medium-spitter'}} \
+                for i = 0, 199 do local a = i * 0.31 local r = 5 + (i % 12) biter(kinds[i % 5 + 1], math.cos(a) * r, math.sin(a) * r) end \
+                local E, S = mod('engineer'), mod('clear_stages') local job = {{group = {{}}}} \
+                local p = helpers.create_profiler() for _ = 1, 100 do E.defend(rec) end p.stop() p.divide(100) \
+                local q = helpers.create_profiler() for _ = 1, 100 do S.aim(e, job, e.position, 18) end q.stop() q.divide(100) \
+                local r = helpers.create_profiler() for _ = 1, 100 do job.foe = nil S.aim(e, job, e.position, 18) end r.stop() r.divide(100) \
+                rcon.print({{'', 'defend ', p, ' | aim, same tick ', q, ' | aim, chosen anew ', r}})")).await?;
+            println!("BENCH {label}, 200 biters: {out}");
+        }
+    }
+
+    // A small biter close by and a big one farther off, both in reach: the big one, in a car and on the way to a nest.
+    let in_car = modl(
+        server,
+        &format!(
+            "{STAGE}{SHOT} car() biter('small-biter', 6, 0) biter('big-biter', 0, 14) \
+        mod('engineer').defend(rec) rcon.print(at())"
+        ),
+    )
+    .await?;
+    println!("in the car shoots at {in_car}");
+    check!(
+        "target-score",
+        in_car.trim() == "0,14",
+        "from the seat the big biter comes first: {in_car}"
+    );
+    let clearing = modl(server, &format!("{STAGE} car() local small = biter('small-biter', 6, 0) biter('big-biter', 0, 14) \
+        local shot = mod('clear_stages').aim(e, {{group = {{}}}}, e.position, 18) rcon.print(shot.name)")).await?;
+    println!("clearing aims at {clearing}");
+    check!(
+        "target-score",
+        clearing.trim() == "big-biter",
+        "clear's aim too: {clearing}"
+    );
+    // It holds the one it has over one only a little better, and drops it for one much better.
+    let held = modl(server, &format!("{STAGE}{SHOT} car() local a = biter('medium-biter', 10, 0) mod('engineer').defend(rec) local first = at() \
+        biter('medium-biter', 0, 9) mod('engineer').defend(rec) local kept = at() biter('behemoth-biter', -12, 0) mod('engineer').defend(rec) \
+        rcon.print(first .. ' ' .. kept .. ' ' .. at())")).await?;
+    println!("held: {held}");
+    check!(
+        "target-score",
+        held.trim() == "10,0 10,0 -12,0",
+        "kept until clearly worse: {held}"
+    );
+
+    Ok(())
+}

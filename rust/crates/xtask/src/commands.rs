@@ -87,6 +87,7 @@ pub const SUITES: &[Suite] = &[
     ),
     s("travel", "Space Age"),
     s("vehicle-seat", ""),
+    s("target-score", "BENCH=1"),
     s("travel-flight", "Space Age; a ship that really flies"),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(

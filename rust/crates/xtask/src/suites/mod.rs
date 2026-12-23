@@ -39,6 +39,7 @@ pub mod smelter;
 pub mod soak;
 pub mod startup;
 pub mod stash;
+pub mod target_score;
 pub mod tasks;
 pub mod travel;
 pub mod travel_flight;
@@ -100,5 +101,6 @@ registry! {
     "tasks" => tasks,
     "travel-flight" => travel_flight,
     "travel" => travel,
+    "target-score" => target_score,
     "vehicle-seat" => vehicle_seat,
 }

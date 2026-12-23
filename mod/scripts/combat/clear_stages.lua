@@ -1,5 +1,6 @@
 -- Clear job stages: pick, guard, prepare, approach, wait, reload, recover, board, advance, fight.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local threat = require("scripts.combat.threat")
 local util = require("scripts.core.util")
 local route = require("scripts.combat.vehicle_route")
 local crafts = require("scripts.job.crafts")
@@ -281,7 +282,7 @@ function stages.board(rec, job)
   job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
   next_stage(job, "combat")
 end
--- What to shoot at: the nearest biter in range, else the nearest of the group.
+-- What to shoot at: the biter in range that matters most (threat.priority), else the nearest of the group.
 -- The hostile things within `range` of the engineer, scanned at most every SCAN_EVERY ticks (aim runs every tick; they move a few
 -- tenths of a tile in that time, and what it picks from them is measured from their live positions).
 local SCAN_EVERY = 4
@@ -297,17 +298,23 @@ local function nearby(e, job, range)
   return list
 end
 local function aim(e, job, from, range)
-  local unit, ud
-  for _, u in ipairs(nearby(e, job, range)) do
-    local d = util.distance(from, u.position)
-    if u.type ~= "turret" and u.type ~= "unit-spawner" and (not ud or d < ud) then unit, ud = u, d end
+  -- (Chosen again every SCAN_EVERY ticks, and at once when the one aimed at is gone or out of reach.)
+  local foe = job.foe
+  local unit = foe and foe.target.valid and game.tick - foe.seen < SCAN_EVERY and util.distance(from, foe.target.position) <= range and foe.target
+  if not unit then
+    local units = {}
+    for _, u in ipairs(nearby(e, job, range)) do
+      if u.type ~= "turret" and u.type ~= "unit-spawner" then units[#units + 1] = u end
+    end
+    unit = units[1] and threat.priority(units, from, threat.worn(e), foe, range)
+    job.foe = unit and {target = unit, tick = foe and foe.target == unit and foe.tick or game.tick, seen = game.tick} or nil
   end
   local target, td
   for _, t in ipairs(alive(job.group)) do
     local d = util.distance(from, t.position)
     if not td or d < td then target, td = t, d end
   end
-  return (unit and ud <= range and unit) or target, target, td
+  return unit or target, target, td
 end
 local function shoot(e, target, from, range)
   if target and util.distance(from, target.position) <= range then
