@@ -156,6 +156,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
+| `production/goals_shared.lua` | A part another goal already makes: what is spare of it, and the chests it comes from |
 | `production/supply_goals.lua` | Raising the goal that supplies a shortage, and dropping it with its parents |
 | `production/goals_view.lua` | A goal in words |
 | `production/cells.lua` | Facade: a goal's column of machines |

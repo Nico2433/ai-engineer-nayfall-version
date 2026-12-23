@@ -234,6 +234,10 @@ function P.init(M, shared)
       end
       if any then p = M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed}); supplied = more end
     end
+    local counts, shared_lines
+    p, supplied, counts, shared_lines = M.share_parts(rec, item, p, supplied, function(more)
+      return M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed})
+    end)
     local electric_machines = false
     for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
     local kit = M.cell_kit(e.force, electric_machines, g.rctx)
@@ -393,6 +397,8 @@ function P.init(M, shared)
       ask_owner = ask_owner or bring
     end
     goal.ask_owner = ask_owner
+    goal.counts_on = counts
+    for _, line_ in ipairs(shared_lines) do goal.trace[#goal.trace + 1] = line_ end
     if M.outside then M.outside.planned(rec, goal, p) end
     for _, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and not b.fuel and prototypes.item[b.item] then

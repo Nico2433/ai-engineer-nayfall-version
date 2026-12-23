@@ -207,5 +207,67 @@ async fn body(server: &Server) -> R<()> {
                 .is_some_and(|r| r.contains("platform that brought it is gone")),
         "{v}"
     );
+
+    // A part another goal already makes is counted on while it has that much to spare.
+    w.lua(&format!("{PRE}for _,g in ipairs(storage.goals[0].list) do g.status='CANCELLED' end storage.goals[0].list={{}} mod('jobs').cancel(rec) rec.auto=nil {PADS}local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() i.insert{{name='iron-plate',count=600}} i.insert{{name='copper-cable',count=600}} rcon.print(1)")).await?;
+    let circuits = "local out={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then out[#out+1]={item=g.item,id=g.id,status=g.status,counts=g.counts_on,trace=g.trace} end end rcon.print(helpers.table_to_json({list=out}))";
+    for (item, per_minute) in [
+        ("electronic-circuit", 30),
+        ("inserter", 5),
+        ("small-lamp", 28),
+    ] {
+        w.game
+            .tool_ok("goal", json!({"item": item, "per_minute": per_minute}))
+            .await?;
+    }
+    let v = w.server.lua_json(&format!("{PRE}{circuits}")).await?;
+    let of = |item: &str| {
+        v["list"]
+            .as_array()
+            .and_then(|a| a.iter().find(|g| g["item"] == item))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let line = |g: &Value, what: &str| {
+        g["trace"].as_array().is_some_and(|a| {
+            a.iter()
+                .any(|l| l.as_str().is_some_and(|l| l.contains(what)))
+        })
+    };
+    check!(
+        "imports/shared",
+        of("inserter")["counts"]["electronic-circuit"]["goal"] == of("electronic-circuit")["id"]
+            && line(&of("inserter"), "electronic-circuit: counts on goal"),
+        "the inserter goal counts on the circuit goal: {v}"
+    );
+    check!(
+        "imports/spare",
+        of("small-lamp")["counts"].is_null()
+            && line(&of("small-lamp"), "electronic-circuit: planned its own"),
+        "what is left over is not enough for the lamps: {v}"
+    );
+
+    // And its machines are fed from the maker's chest; with that empty and the maker built, it waits rather than making them.
+    let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local at={x=math.floor(e.position.x)+0.5,y=math.floor(e.position.y)+4.5} local chest=s.find_entity('wooden-chest',at) or assert(s.create_entity{name='wooden-chest',position=at,force=f}) chest.get_inventory(defines.inventory.chest).clear() maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} ";
+    let ask = "local a,why=mod('autopilot_acquire').get_items(rec,{},{{'electronic-circuit',5}},'inserter machines',{counted=user.counts_on}) rcon.print(helpers.table_to_json({a=a and a.args and a.args.steps,why=why}))";
+    let full = w
+        .server
+        .lua_json(&format!(
+            "{PRE}{feed}chest.insert{{name='electronic-circuit',count=9}} {ask}"
+        ))
+        .await?;
+    check!(
+        "imports/feed",
+        full["a"][0]["action"] == "take" && full["a"][0]["item"] == "electronic-circuit",
+        "{full}"
+    );
+    let empty = w.server.lua_json(&format!("{PRE}{feed}{ask}")).await?;
+    check!(
+        "imports/wait",
+        empty["why"]
+            .as_str()
+            .is_some_and(|t| t.contains("waiting for electronic-circuit from goal")),
+        "{empty}"
+    );
     Ok(())
 }

@@ -300,6 +300,15 @@ local function get_items(rec, w, list, label, opts)
     local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
     if chest then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
   end
+  -- (What this goal counts on another goal for: from that goal's chests.)
+  local wait
+  if opts and opts.counted then
+    local chests
+    chests, wait = goals.counted_chests(rec, opts.counted, list)
+    for _, c in ipairs(chests) do
+      if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
+    end
+  end
   for _, chest in ipairs(sources) do
     for _, item in ipairs(list) do
       local n = math.min(chest.get_item_count(item[1]), item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0))
@@ -317,6 +326,7 @@ local function get_items(rec, w, list, label, opts)
     job.describe = label .. ": " .. job.describe
     return job, nil, true
   end
+  if wait then return nil, label .. ": " .. wait, true end
   local raw, crafts = plan_crafts(rec.entity, list)
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
