@@ -2,6 +2,7 @@
 -- A pole's facts are {name, item, w, h, supply (half the side of the square it powers, 0 for none), wire}, the shape
 -- the bus blocks' placer takes too. `choose` and the counts are pure; `facts`, `cost` and `usable` read prototypes and
 -- the force.
+local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
@@ -102,27 +103,6 @@ function M.choose(list, use, need)
   return out
 end
 
--- The recipes that make each item, by name (built once per load from prototypes only).
-local MADE_BY
-local function made_by(item)
-  if not MADE_BY then
-    MADE_BY = {}
-    for _, name in ipairs(sorted.keys(prototypes.recipe)) do
-      local r = prototypes.recipe[name]
-      if not r.hidden then
-        for _, p in ipairs(r.products) do
-          if p.type == "item" then
-            local list = MADE_BY[p.name] or {}
-            list[#list + 1] = name
-            MADE_BY[p.name] = list
-          end
-        end
-      end
-    end
-  end
-  return MADE_BY[item] or {}
-end
-
 -- Material units in one `item`: what its first recipe takes, ingredient by ingredient down to what nothing makes (a
 -- ring of recipes, or one deeper than six, counts as one unit). Only for ranking poles against each other.
 local COSTS = {} -- (by item, from prototypes only)
@@ -131,7 +111,7 @@ function M.cost(item, seen, depth)
   if not seen and COSTS[item] then return COSTS[item] end
   local outer = not seen
   seen, depth = seen or {}, depth or 0
-  local name = made_by(item)[1]
+  local name = core_proto.recipes_making(item)[1]
   if not name or seen[item] or depth >= 6 then return 1 end
   seen[item] = true
   local r, total = prototypes.recipe[name], 0
@@ -163,7 +143,7 @@ end
 function M.a_choice(force)
   local n = 0
   for _, kind in ipairs(kinds()) do
-    for _, made in ipairs(made_by(kind.item)) do
+    for _, made in ipairs(core_proto.recipes_making(kind.item)) do
       local r = force.recipes[made]
       if r and r.enabled then n = n + 1 break end
     end
@@ -178,7 +158,7 @@ function M.usable(e, rec)
   local stock = rec and M.stock and M.stock(rec)
   for _, kind in ipairs(kinds()) do
     local held, craftable, recipe = e.get_item_count(kind.item), 0, nil
-    for _, made in ipairs(made_by(kind.item)) do
+    for _, made in ipairs(core_proto.recipes_making(kind.item)) do
       local r = e.force.recipes[made]
       if r and r.enabled then
         recipe = recipe or r

@@ -285,7 +285,7 @@ function P.init(M, shared)
         e.machine = machine.name
         e.machine_type = machine.type
         e.exact = e.crafts * e.energy / (60 * machine.speed)
-        e.count = math.max(1, math.ceil(e.exact - 0.001))
+        e.count = rates.count(e.exact)
         if not machine.unlocked and machine.item then append_unique(research, seen, unlock_item(ctx, machine.item).research) end
       end
       recipes[#recipes + 1] = e

@@ -105,6 +105,24 @@ function M.smelted_by(item)
   return smelted_by[item] or NONE
 end
 
+--- The smelt that turns one thing into `item`: of the one-ingredient smelted recipes `ok` accepts, the one giving most an
+-- ingredient (then by name). The recipe prototype and that yield; nil: none.
+function M.best_smelt(item, ok)
+  local best, best_yield
+  for _, name in ipairs(M.smelted_by(item)) do
+    local r = prototypes.recipe[name]
+    if r and #r.ingredients == 1 and ok(r) then
+      local made = 0
+      for _, p in ipairs(r.products) do
+        if p.name == item then made = made + M.amount(p) end
+      end
+      local y = made / r.ingredients[1].amount
+      if y > 0 and (not best or y > best_yield or (y == best_yield and name < best.name)) then best, best_yield = r, y end
+    end
+  end
+  return best, best_yield
+end
+
 -- The sentence for reach.plant_hint's answer: where the item really comes from and how to farm it. The living
 -- ENTITIES are what a drill can't mine (the item may have other ways).
 function M.plant_text(item, hint)

@@ -41,4 +41,18 @@ function M.yield(recipe, item, bonus)
   return n
 end
 
+-- Watts of fuel a burner entity prototype burns at full use, its effectivity counted (0 for none; the API gives joules a tick).
+function M.burner_watts(proto)
+  if not proto then return 0 end
+  local use = proto.energy_usage
+  if not use or use == 0 then
+    local ok, v = pcall(function() return proto.get_max_energy_usage() end)
+    use = ok and v or 0
+  end
+  return use * 60 / ((proto.burner_prototype and proto.burner_prototype.effectivity) or 1)
+end
+
+-- Machines (or drills) for `n` of them worked out in floats: a thousandth over isn't another one; at least one.
+function M.count(n) return math.max(1, math.ceil(n - 0.001)) end
+
 return M

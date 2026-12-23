@@ -7,6 +7,7 @@
 -- The site is rec.auto.salvage[surface] (the pole's tile); it's found again from the engineer's own recycler.
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
+local labs = require("scripts.core.labs")
 local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
@@ -478,7 +479,7 @@ function M.advance(rec, w, intent, h, unlock)
   local left = math.ceil(tech.research_unit_count * (1 - (e.force.current_research and e.force.research_progress or 0)))
   local steps, list = {}, {}
   for _, i in ipairs(tech.research_unit_ingredients) do
-    local short = left * i.amount - lab.get_item_count(i.name)
+    local short = labs.packs(e.force, left, i.amount, labs.drain(lab.prototype)) - lab.get_item_count(i.name)
     if short > 0 and e.get_item_count(i.name) >= short then steps[#steps + 1] = h.insert(lab, i.name, short)
     elseif short > 0 then list[#list + 1] = {i.name, short} end
   end

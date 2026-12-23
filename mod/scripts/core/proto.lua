@@ -224,4 +224,16 @@ function M.field(object, key)
   if ok then return value end
 end
 
+-- Whether `proto`'s surface_conditions (a recipe's or an entity's) hold on `surface`; when not, false and why.
+function M.surface_ok(proto, surface)
+  local ok, conditions = pcall(function() return proto and proto.surface_conditions end)
+  for _, c in ipairs(ok and conditions or {}) do
+    local got, value = pcall(surface.get_property, c.property)
+    if got and value and ((c.min and value < c.min) or (c.max and value > c.max)) then
+      return false, c.property .. " is " .. value .. " on " .. surface.name
+    end
+  end
+  return true
+end
+
 return M

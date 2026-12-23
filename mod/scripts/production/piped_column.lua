@@ -1,6 +1,7 @@
 -- A column of machines powered by a piped fluid (Lignumis's steam assembler): which of them are, the pipes that carry the fluid
 -- down the column, and what keeps it joined to the force's own net (pipe_net). The piped machines stand last in the column, turned
 -- so their ports face up and down it: one pipe in each gap between them, and a straight run below the last to the joint.
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
@@ -18,8 +19,7 @@ local DRY_EVERY = 3600
 function M.pipe_item(force)
   local best
   for name, item in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = "pipe"}}}}) do
-    local r = force.recipes[name]
-    if not item.hidden and r and r.enabled and (not best or name < best) then best = name end
+    if not item.hidden and handcraft.enabled_for(force, name) and (not best or name < best) then best = name end
   end
   return best
 end

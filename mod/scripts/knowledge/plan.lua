@@ -299,17 +299,6 @@ local function proto_boxes(p)
   return out
 end
 
--- Whether entity prototype `p` works on `surface` (its surface_conditions; reach.surface_ok's rule: plan can't
--- require reach).
-local function works_on(p, surface)
-  local ok, conds = pcall(function() return p.surface_conditions end)
-  for _, c in ipairs(ok and conds or {}) do
-    local got, value = pcall(surface.get_property, c.property)
-    if got and value and ((c.min and value < c.min) or (c.max and value > c.max)) then return false end
-  end
-  return true
-end
-
 -- Whether machine prototype `p` burns a fluid (steam) piped into it: no crafting machine of base or Space Age does, Lignumis's
 -- steam assembler does. (pcall: prototype objects raise on unknown keys.)
 local piped_of = {}
@@ -371,7 +360,7 @@ local function machine_for(ctx, category, recipe)
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
       if (not M.steam_piped(p) or ctx.piped and ctx.piped(p))
-          and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not works_on(p, ctx.surface)) then
+          and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not core_proto.surface_ok(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end
       end
@@ -520,7 +509,7 @@ local function build_lines(ctx)
     local machine, category = recipe_machine(ctx, recipe)
     local text
     if machine then
-      local count = math.max(1, math.ceil(entry.crafts * recipe.energy / (60 * crafting_speed(machine.proto)) - 0.001))
+      local count = rates.count(entry.crafts * recipe.energy / (60 * crafting_speed(machine.proto)))
       text = count .. " " .. machine.proto.name .. (machine.built and "" or " (not unlocked yet)")
     else
       text = "a " .. category .. " machine"
@@ -553,7 +542,7 @@ local function build_lines(ctx)
         text = text .. miner.name .. "s on " .. resource.name .. " (output depends on the field)"
       else
         local per_drill = rates.drill(miner, resource, item, ctx.force.mining_drill_productivity_bonus) * 60
-        local count = per_drill > 0 and math.max(1, math.ceil(rate / per_drill - 0.001)) or 1
+        local count = per_drill > 0 and rates.count(rate / per_drill) or 1
         text = text .. count .. " " .. miner.name .. (built and "" or " (not unlocked yet)") .. " on " .. resource.name
       end
     else
@@ -637,7 +626,7 @@ local function research_line(tech)
 end
 
 -- For goals.lua, which plans from the same recipes.
-M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
+M.recipe_for, M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = recipe_for, usable, makes, uses, crafting_speed, resource_for
 M.enabled = enabled
 M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
 M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes, M.live_order = recipe_fluids, boxes_fit, proto_boxes, bind_boxes, live_order
@@ -669,11 +658,13 @@ function M.run(rec, args, here)
 
   -- Science packs the path needs, in total.
   local packs, pack_order = {}, {}
+  local standing = path[1] and e.surface.find_entities_filtered{type = "lab", force = force, limit = 1}[1]
+  local drain = labs.drain(standing and standing.prototype)
   for _, t in ipairs(path) do
     if not t.prototype.research_trigger then
       for _, i in ipairs(t.research_unit_ingredients) do
         if not packs[i.name] then packs[i.name] = 0; pack_order[#pack_order + 1] = i.name end
-        packs[i.name] = packs[i.name] + i.amount * t.research_unit_count
+        packs[i.name] = packs[i.name] + labs.packs(force, t.research_unit_count, i.amount, drain)
       end
     end
   end

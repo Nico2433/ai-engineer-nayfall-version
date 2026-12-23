@@ -55,8 +55,8 @@ function M.size(spec, target)
   local ore = crafts * spec.amount
   local per_drill = spec.mining_speed / spec.mining_time * spec.per_mine * (1 + (spec.productivity or 0))
   -- (A hair under a whole number is that number: 60/min of plates is exactly 4 burner drills.)
-  local drills = math.max(1, math.ceil(ore / per_drill - 1e-9))
-  local furnaces = math.max(1, math.ceil(crafts * spec.energy / spec.crafting_speed - 1e-9))
+  local drills = rates.count(ore / per_drill)
+  local furnaces = rates.count(crafts * spec.energy / spec.crafting_speed)
   return {crafts = crafts, ore = ore, per_drill = per_drill, drills = drills, furnaces = furnaces}
 end
 
@@ -109,16 +109,7 @@ end
 
 M.pick_belt = pick_belt
 
--- Watts of fuel a burner entity prototype burns at full use (0 for none; the API gives joules a tick).
-local function max_use(proto)
-  if not proto then return 0 end
-  local use = proto.energy_usage
-  if not use or use == 0 then
-    local ok, v = pcall(function() return proto.get_max_energy_usage() end)
-    use = ok and v or 0
-  end
-  return use * 60 / ((proto.burner_prototype and proto.burner_prototype.effectivity) or 1)
-end
+local max_use = rates.burner_watts
 
 -- Joules a burner inserter uses for one item moved: its full use over one swing out and back (one turn).
 local function per_swing(proto)

@@ -38,16 +38,9 @@ function P.init(M, shared)
     if not g.rctx then return out end
     for _, r in ipairs(p.raw) do
       if r.supplied and not r.fluid then
-        local best, best_y
-        for _, name in ipairs(sources.smelted_by(r.item)) do
-          local rc = prototypes.recipe[name]
-          if rc and #rc.ingredients == 1 and g.enabled(name) and g.surface_ok(name) and g.source(rc.ingredients[1].name) then
-            local made = 0
-            for _, x in ipairs(rc.products) do if x.name == r.item then made = made + sources.amount(x) end end
-            local y = made / rc.ingredients[1].amount
-            if not best or y > best_y then best, best_y = rc, y end
-          end
-        end
+        local best, best_y = sources.best_smelt(r.item, function(rc)
+          return g.enabled(rc.name) and g.surface_ok(rc.name) and g.source(rc.ingredients[1].name) ~= nil
+        end)
         local src = best and g.source(best.ingredients[1].name)
         if src and src.plant then
           local ing = best.ingredients[1].name
@@ -304,8 +297,7 @@ function P.init(M, shared)
       local rctx = reach.context(e.force, e.surface, home, {fluids = true})
       local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
       local machine = "assembling-machine-1"
-      local r = e.force.recipes
-      local function on(name) return r[name] and r[name].enabled end
+      local function on(name) return handcraft.enabled_for(e.force, name) ~= nil end
       -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
       local ready = on(item) and on(machine) and on(VANILLA_KIT.inserter) and on("recycler")
       -- (Only where the cell can work: scrap to mine and lightning to power it.)

@@ -38,14 +38,8 @@ function P.init(M, shared)
   local function mined_from(item)
     local res = plan.resource_for(item)
     if res then return res, 1 end
-    for _, name in ipairs(sources.smelted_by(item)) do
-      local r = prototypes.recipe[name]
-      if r and #r.ingredients == 1 then
-        local ore = plan.resource_for(r.ingredients[1].name)
-        local made = plan.makes(r, item)
-        if ore and made > 0 then return ore, r.ingredients[1].amount / made end
-      end
-    end
+    local r, per = sources.best_smelt(item, function(r) return plan.resource_for(r.ingredients[1].name) ~= nil end)
+    if r then return plan.resource_for(r.ingredients[1].name), 1 / per end
   end
 
   M.mined_from = mined_from

@@ -160,6 +160,21 @@ async fn body(server: &Server) -> R<()> {
         "a goal's sizing: {goal}"
     );
 
+    // With +50% lab productivity a pack goes half as far again: the path to automation-2 takes 118 red packs, not 175.
+    server
+        .mod_lua("game.forces.player.laboratory_productivity_bonus = 0.5 rcon.print(1)")
+        .await?;
+    let packs = game
+        .tool("plan", json!({"goal": "automation-2", "per_minute": 10}))
+        .await?
+        .result
+        .to_string();
+    check!(
+        "goals-rates/packs",
+        packs.contains("automation-science-pack: 118 needed"),
+        "packs on the way with lab productivity: {packs}"
+    );
+
     // A technology behind a disabled one can't be researched: the plan names none, where it named it.
     server
         .mod_lua("game.forces.player.technologies['electronics'].enabled = false rcon.print(1)")

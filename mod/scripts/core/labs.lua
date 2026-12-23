@@ -1,4 +1,6 @@
 -- Labs the force can make or has, by the packs a technology needs (split from util.lua).
+local core_proto = require("scripts.core.proto")
+
 local M = {}
 
 -- The science packs in tier order, the one list of it.
@@ -13,6 +15,15 @@ function M.lab_takes(proto, tech)
     if not inputs[i.name] then return false end
   end
   return true
+end
+
+-- The share of a pack's durability lab prototype `proto` takes for a unit of research (a biolab: half; nil: all of it).
+function M.drain(proto) return (proto and proto.science_pack_drain_rate_percent or 100) / 100 end
+
+-- The science packs `units` of research take at `amount` a unit, in labs that drain `drain` of a pack, with the force's lab
+-- productivity.
+function M.packs(force, units, amount, drain)
+  return math.ceil(units * amount * (drain or 1) / (1 + force.laboratory_productivity_bonus) - 1e-9)
 end
 
 -- Labs of `force` on `surface` that take `tech`'s packs, and how many labs there are at all.
@@ -34,14 +45,7 @@ local function lab_names()
 end
 
 -- Whether the surface's conditions allow the building `proto`.
-function M.surface_fits(surface, proto)
-  local fits = true
-  for _, c in ipairs(proto.surface_conditions or {}) do
-    local ok, value = pcall(surface.get_property, c.property)
-    if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then fits = false end
-  end
-  return fits
-end
+function M.surface_fits(surface, proto) return (core_proto.surface_ok(proto, surface)) end
 
 -- The recipe making lab `proto` for the force, and whether the surface's conditions allow it.
 local function lab_recipe(force, surface, proto)

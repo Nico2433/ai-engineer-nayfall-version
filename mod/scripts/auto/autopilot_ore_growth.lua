@@ -69,7 +69,7 @@ local function plate_rate(ore)
   return prototypes.entity[FURNACE].get_crafting_speed() / prototypes.recipe[plate].energy
 end
 local function coal_rate()
-  return prototypes.entity[FURNACE].get_max_energy_usage() * 60 / prototypes.item.coal.fuel_value
+  return rates.burner_watts(prototypes.entity[FURNACE]) / prototypes.item.coal.fuel_value
 end
 
 -- The drills a field needs for its column (coal: for every furnace, with half again to spare). (A
