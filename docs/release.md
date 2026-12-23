@@ -15,6 +15,16 @@ The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the fi
 5. **Final tests:** every game suite, with and without the owner's mods and Space Age, keep-busy, goals and lines with furnaces whose recipe must be set (`RECIPE_FURNACES=1`), saves of the last two versions (`OLD_REF=v0.2.79 test migration`, and the one before it), the app smoke (also with `SMOKE_FAKE_MODEL=1`, else two of its checks are skipped), the Qwen eval, `check`, the CI build. What fails is explained with evidence, never called flaky without comparing with the last release under the same load.
 6. **A test build for the owner**, in `.local/test-build-<version>/`: `rust/tools/xtask.sh mod package`, `rust/tools/package.sh`, `rust/tools/appimage.sh`. They try it and say when to publish. Each new test build replaces the old one: delete older test builds, build leftovers (`runs/build*`, `rust/dist`) and the Rust `target/` of merged worktrees (owner, 2026-12-21).
 
+## After every test build
+
+The owner's rule (2026-12-23): every engine (search, planning, routes, combat, building, crafting, transfers, production layouts, and the services under them: caches and budgets, claims, messages, permissions) has one owner, so that a change or an optimization is made in one place. Once a test build is handed over, before new features go on:
+
+1. Read-only audits of the code of that build, one per area, each naming the owner of every rule, where it is written again, and the real case in which the two answers differ. The list of areas is the one above; what an audit couldn't check is said.
+2. Each finding checked in the code, then merged into its owner, a failing case first where a player could notice. What is a different question stays, with the reason.
+3. What is left goes to the roadmap, with file and line.
+
+The `documenter` runs once, before the release (steps 3 and 4 above), not after each test build.
+
 ## Publishing (CI)
 
 The release is made from `main`: `development` is merged into it once the owner has tried the build and said OK, through a pull request the owner merges (GitHub rulesets, 2026-12-21: `main` takes changes by pull request only and can't be deleted or force-pushed; `development` can't be deleted or force-pushed; `v*` tags only by the owner).
