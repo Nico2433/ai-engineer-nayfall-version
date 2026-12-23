@@ -37,7 +37,7 @@ local function plan_crafts(e, list)
   local x = handcraft.expand(e, list)
   local crafts = {}
   for _, c in ipairs(x.crafts) do
-    if c[3] == 0 then crafts[#crafts + 1] = c end -- (the game queues the intermediates itself)
+    if c[3] == 0 or c.other then crafts[#crafts + 1] = c end -- (the game queues the other intermediates itself)
   end
   return x.raw, crafts
 end

@@ -1,5 +1,5 @@
 //! Where Nauvis's fixed opening can't be built (a mod's burner drill takes what Nauvis doesn't give) keep-busy takes the general
-//! route; a technology the owner queued is served, not waited for; and a lab without power doesn't head a chain.
+//! route; a hand-craft takes a recipe whose materials can be had, whatever its name; a technology the owner queued is served, not waited for; and a lab without power doesn't head a chain.
 
 use super::util::modl;
 use crate::harness::with_session;
@@ -22,7 +22,12 @@ pub async fn run() -> R<()> {
 fn gold_drill_mod() -> (String, Vec<(String, String)>) {
     let info = json!({"name": "t111", "version": "0.0.1", "title": "t111", "author": "test", "factorio_version": "2.1"});
     let data = "local i = table.deepcopy(data.raw.item['iron-plate']) i.name = 't111-gold' data:extend{i} \
-                data.raw.recipe['burner-mining-drill'].ingredients = {{type = 'item', name = 't111-gold', amount = 1}}";
+                data.raw.recipe['burner-mining-drill'].ingredients = {{type = 'item', name = 't111-gold', amount = 1}} \
+                for name, takes in pairs({['t111-board'] = 't111-gold', ['t111-casing'] = 't111-board'}) do \
+                  local x = table.deepcopy(data.raw.item['iron-plate']) x.name = name data:extend{x, {type = 'recipe', name = name, \
+                    ingredients = {{type = 'item', name = takes, amount = 1}}, results = {{type = 'item', name = name, amount = 1}}}} end \
+                data:extend{{type = 'recipe', name = 't111-board-iron', ingredients = {{type = 'item', name = 'iron-plate', amount = 1}}, \
+                  results = {{type = 'item', name = 't111-board', amount = 1}}}}";
     (
         "t111".into(),
         vec![
@@ -69,6 +74,38 @@ async fn cases(server: &Server) -> R<()> {
     let told = modl(server, "local a = storage.engineers[0].auto local n = 0 for _, l in ipairs(a.log) do if l.text:find('usual starting base', 1, true) then n = n + 1 end end rcon.print(n)").await?;
     check!("opening", told.trim() == "1", "said once: {told}");
     println!("general route taken");
+
+    // The board's own recipe takes the gold nothing gives: the other one is chosen, and made before what takes it.
+    modl(
+        server,
+        "mod('bridge_chat').set_busy(0, false) local rec = storage.engineers[0] if rec.job then mod('jobs').cancel(rec) end rcon.print(1)",
+    )
+    .await?;
+    const PLAN: &str = "local rec = storage.engineers[0] local e = rec.entity \
+        local raw, crafts = mod('autopilot_helpers').H.plan_crafts(e, {{'t111-casing', 2}}) local o = {} \
+        for k, v in pairs(raw) do o[#o+1] = 'raw ' .. k end for _, c in ipairs(crafts) do o[#o+1] = c[1] .. ' x' .. c[2] end ";
+    let plan = modl(server, &format!("local e = storage.engineers[0].entity e.clear_items_inside() e.insert{{name = 'iron-plate', count = 5}} \
+        {PLAN} for _, c in ipairs(crafts) do mod('crafts').order(rec, {{recipe = c[1], count = c[2], by = 'autopilot', quiet = true}}) end \
+        rcon.print(table.concat(o, ', '))")).await?;
+    println!("{}", plan.trim());
+    check!(
+        "opening",
+        plan.trim() == "t111-board-iron x2, t111-casing x2",
+        "the recipe whose materials can be had: {plan}"
+    );
+    wait_for(
+        server,
+        "the casings crafted",
+        "rcon.print(tostring(storage.engineers[0].entity.get_item_count('t111-casing') == 2))",
+    )
+    .await?;
+    let held = modl(server, &format!("local e = storage.engineers[0].entity e.clear_items_inside() e.insert{{name = 't111-gold', count = 2}} \
+        {PLAN} rcon.print(table.concat(o, ', '))")).await?;
+    check!(
+        "opening",
+        held.trim() == "t111-casing x2",
+        "what is held makes it the own way: {held}"
+    );
 
     // 2. and 3. on Nauvis, then on another planet.
     for planet in ["nauvis", "vulcanus"] {

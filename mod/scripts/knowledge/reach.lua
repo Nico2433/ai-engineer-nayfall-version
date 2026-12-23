@@ -415,6 +415,17 @@ fluid_makeable = function(ctx, fluid, depth) return ask(ctx, "fluid:" .. fluid, 
 
 function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
 
+-- What M.recipe_for in core/handcraft.lua asks: what can be had around `e` (looked at from the middle of its 32-tile square, so
+-- walking about asks the same question).
+function handcraft.had_here(e)
+  local ctx
+  return function(item)
+    local function mid(v) return math.floor(v / 32) * 32 + 16 end
+    ctx = ctx or M.context(e.force, e.surface, {x = mid(e.position.x), y = mid(e.position.y)})
+    return M.makeable(ctx, item)
+  end
+end
+
 ---------------------------------------------------------------------------
 -- Salvage: what only comes out of a recycler's hidden recipes (Fulgora's green circuits off processing
 -- units). Kept apart from M.makeable on purpose: only keep-busy's own recycle step (salvage.lua) runs a
