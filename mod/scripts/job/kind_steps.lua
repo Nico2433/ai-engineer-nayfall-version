@@ -65,13 +65,13 @@ local function pass_over(rec, job)
 end
 
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
--- its reason, and so is every later step of the same `group` (a turret's ammo when the turret didn't go up). The job's
+-- its reason, and so is every later step of the same `bundle` (a turret's ammo when the turret didn't go up). The job's
 -- result then comes from `defense_result` (set by defense.lua), so a partly done batch says exactly what was done.
 local function skip_step(job, step, result)
   local message = type(result) == "table" and result.message or tostring(result)
   job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
     x = step.x, y = step.y, why = message}
-  if step.group then job.dead[step.group] = true end
+  if step.bundle then job.dead[step.bundle] = true end
   M.release(job.current) -- (a ride still calling its vehicle by remote lets it go)
   job.current = nil
 end
@@ -110,11 +110,11 @@ local kind_steps = {
     end
     if not job.current then
       local step = job.steps[job.index + 1]
-      -- (A tolerant job passes over the steps of a group that already failed.)
-      while step and job.tolerant and step.group and job.dead[step.group] do
+      -- (A tolerant job passes over the steps of a bundle that already failed.)
+      while step and job.tolerant and step.bundle and job.dead[step.bundle] do
         job.index = job.index + 1
         job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
-          x = step.x, y = step.y, why = "its " .. (job.steps[step.group] and job.steps[step.group].action or "first step") .. " failed"}
+          x = step.x, y = step.y, why = "its " .. (job.steps[step.bundle] and job.steps[step.bundle].action or "first step") .. " failed"}
         step = job.steps[job.index + 1]
       end
       if not step then
