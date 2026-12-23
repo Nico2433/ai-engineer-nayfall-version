@@ -121,6 +121,10 @@ pub const SUITES: &[Suite] = &[
     ),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(
+        "bus-proof",
+        "OWNER_SAVE, OWNER_MODS, PROOF_MINUTES (60), PROOF_OFF",
+    ),
+    s(
         "combat-dump",
         "FACTORIO_MODS with the combat mods; writes docs/research/combat-mods.json",
     ),

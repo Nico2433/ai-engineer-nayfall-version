@@ -23,6 +23,7 @@ local ap_electric = require("scripts.auto.autopilot_electric")
 local ap_ore_lines = require("scripts.auto.autopilot_ore_lines")
 local ap_defend = require("scripts.auto.autopilot_defend")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
+local block_goal = require("scripts.production.block_goal")
 local MAX_FAILS = ap_core.MAX_FAILS
 local REFUEL = ap_core.REFUEL
 local WOOD_RESERVE = ap_core.WOOD_RESERVE
@@ -86,7 +87,12 @@ local function autonomous(rec, w)
   if item then
     local ok, goal
     if item == "mall" then ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
-    else ok, goal = pcall(goals.add, rec, item, AUTO_RATE, "AUTONOMOUS") end
+    else
+      local hung = block_goal.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
+      if hung == "wait" then return goal_work(rec, w, "AUTONOMOUS", true) end
+      ok, goal = true, hung
+      if not hung then ok, goal = pcall(goals.add, rec, item, AUTO_RATE, "AUTONOMOUS") end
+    end
     if ok and goal.status == "ACTIVE" then tell(rec, "Next: automating " .. item .. " (" .. util.rate_text(AUTO_RATE) .. ").")
     elseif ok then tell(rec, "Can't automate " .. item .. " yet: " .. tostring(goal.reason) .. ".") end
   end
@@ -100,6 +106,7 @@ local function choose(rec, w, keep_busy, held)
   -- (Defense, scouting, the build order's repairs and storage chests are Nauvis's, on either route; maintenance
   -- runs everywhere.)
   local nauvis = keep_busy and ap_core.on_nauvis(rec)
+  if keep_busy then block_goal.offer(rec, ap_core.STALL_TICKS) end
   local function essential(a)
     if a then a.essential = true end
     return open(rec, a)

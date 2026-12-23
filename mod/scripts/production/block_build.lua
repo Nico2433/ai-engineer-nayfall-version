@@ -56,6 +56,12 @@ local function blocked(b, why)
   b.phase, b.from, b.why = "blocked", b.phase, why
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
   local goal, rec = goal_of(b), storage.engineers[b.engineer]
+  -- (Keep-busy's own with nothing placed: not kept as a blocked goal.)
+  if b.auto and not b.todo and goal and rec and M.refused then
+    b.phase = "cancelled"
+    M.refused(rec, goal, why)
+    return
+  end
   if goal and rec then
     local code, text = why:match("^([A-Z_]+): (.*)$")
     goals.block(rec, goal, code or "EXECUTOR_ERROR", text or why)
@@ -64,7 +70,7 @@ end
 
 -- `args`: {item, x, y (the mark; nil: the bus near home is looked for first), rate (items a second, or nil), pole, chest, belt (entity names, each with a default),
 -- room ({item = items a second}: what the caller says the lines have, instead of the budget's answer; no tool passes it),
--- goal_id (its goal, block_goal.lua)}.
+-- goal_id (its goal, block_goal.lua), auto (keep-busy's: any bus near home that will do, and no question to anyone)}.
 -- Returns the block's id.
 function M.start(rec, args)
   local all = store()
@@ -72,6 +78,7 @@ function M.start(rec, args)
   all.next = id + 1
   all.list[id] = {id = id, engineer = rec.id, goal = args.item, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
     names = {pole = args.pole or "small-electric-pole", chest = args.chest or "wooden-chest", belt = args.belt},
+    auto = args.auto, asked_belt = args.belt, force = rec.entity.force.name,
     phase = args.x and "read" or "find", started = game.tick, tries = 0}
   return id
 end
@@ -84,6 +91,27 @@ function M.cancel(goal)
   if not b or b.phase == "cancelled" then return end
   b.phase, b.tries, b.tried = "cancel", 0, nil
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
+  local rec = storage.engineers[b.engineer]
+  if rec and b.goal_id and M.released then M.released(rec, b.goal_id) end
+end
+
+-- Keep-busy's block the owner then asked for is the owner's.
+function M.owned(goal)
+  local b = goal.hung and store().list[goal.hung.block]
+  if b then b.auto = nil end
+end
+
+-- A block of `force`'s under way (planned or being built, not yet measured): the tick it last got somewhere, else nil.
+function M.building(force)
+  local latest
+  for _, id in ipairs(sorted.keys(store().list)) do
+    local b = store().list[id]
+    if b.force == force and not over(b) and b.phase ~= "cancel" and b.phase ~= "cancelled" and b.phase ~= "measure" then
+      local moved = b.moved or b.started
+      if not latest or moved > latest then latest = moved end
+    end
+  end
+  return latest
 end
 
 -- A blocked goal asked to go on: from where it stopped when something stands, else from the start.
@@ -142,6 +170,19 @@ local phases = {}
 
 local function spot(p) return "(" .. math.floor(p.x) .. "," .. math.floor(p.y) .. ")" end
 
+-- Keep-busy's next bus to try. False when there is none left.
+function M.next_bus(b)
+  local f = b.others and table.remove(b.others, 1)
+  if not f then return false end
+  b.mark, b.near = {x = f.x, y = f.y}, "the main bus by " .. spot(f)
+  b.bus, b.recipes, b.names.belt = nil, nil, b.asked_belt
+  b.phase = "read"
+  local goal = goal_of(b)
+  if goal then goal.trace[#goal.trace + 1] = "trying " .. b.near end
+  doing(b, "reading " .. b.near)
+  return true
+end
+
 -- No place was named: the only main bus near home, or which of them it is to be.
 function phases.find(b, rec)
   local e = rec.entity
@@ -150,6 +191,11 @@ function phases.find(b, rec)
   if not found then return end
   b.search = nil
   if not found[1] then return M.no_shape(b, rec, "no main bus within " .. bus_find.RADIUS .. " tiles of home") end
+  -- (Keep-busy asks nobody: nearest first, the first that does.)
+  if b.auto then
+    b.others = found
+    return M.next_bus(b)
+  end
   if found[2] then
     local each = {}
     for _, f in ipairs(found) do each[#each + 1] = "one by " .. spot(f) .. " carrying " .. table.concat(f.items, ", ") end
@@ -220,6 +266,10 @@ end
 
 -- No block makes this: the goal's usual column instead (block_goal sets M.column), else it is said.
 function M.no_shape(b, rec, why)
+  if b.auto then
+    if not M.next_bus(b) then blocked(b, why) end
+    return
+  end
   local goal = goal_of(b)
   if not (goal and M.column) then return blocked(b, why) end
   b.phase, b.why = "cancelled", why
@@ -705,6 +755,7 @@ function phases.measure(b, rec)
   for _, t in ipairs(goal.tasks) do t.status = "COMPLETE" end
   b.phase = "done"
   goals.finish(rec, goal, "COMPLETE", text)
+  if not b.short and M.measured then M.measured(rec, goal) end
 end
 
 function phases.cancel(b, rec)
@@ -751,6 +802,13 @@ function M.tick()
       local runs = not b.goal_id or b.phase == "cancel" or (goal and (goal.status == "ACTIVE" or goal.status == "COMPLETE"))
       if runs and rec and rec.entity and rec.entity.valid and rec.entity.surface.name == (goal and goal.surface or rec.entity.surface.name) then
         phases[b.phase](b, rec)
+        -- (Progress: another step, or a ghost fewer.)
+        local left = 0
+        for _, g in ipairs(b.phase == "build" and b.ghosts or {}) do
+          if g.valid then left = left + 1 end
+        end
+        local at = b.phase .. ":" .. left .. ":" .. (b.made or "")
+        if at ~= b.at then b.at, b.moved = at, game.tick end
       end
     end
   end

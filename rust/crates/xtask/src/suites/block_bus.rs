@@ -605,6 +605,171 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
     Ok(())
 }
 
+/// What a keep-busy rule reads: keep-busy's goals in the ledger, and what stands behind the rules.
+const LEDGER: &str = "local out = {} for _, g in ipairs(mod('goals').list(storage.who)) do out[#out + 1] = {id = g.id, item = g.item, status = g.status, origin = g.origin, \
+    hung = g.hung and true or false, superseded = g.superseded, reason = g.reason} end rcon.print(helpers.table_to_json(out))";
+
+/// `block_goal.auto` for `item` with a stall of `stall` ticks: the id of the goal it hung, "wait", or "usual".
+async fn auto(server: &Server, item: &str, stall: i64) -> R<String> {
+    super::util::modl(server, &format!("local got = mod('block_goal').auto(storage.engineers[storage.who], '{item}', 60, {stall}) rcon.print(type(got) == 'table' and got.id or got or 'usual')")).await.map(|s| s.trim().to_string())
+}
+
+fn of<'a>(ledger: &'a Value, id: &str) -> &'a Value {
+    ledger
+        .as_array()
+        .and_then(|l| l.iter().find(|g| g["id"] == json!(id)))
+        .unwrap_or(&Value::Null)
+}
+
+/// Keep-busy's rules for hanging its own goals, on a bus with a second one nearer home that carries iron only.
+async fn keep_busy(server: &Server) -> R<()> {
+    let case = &CASES[0];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, "local s, f = game.surfaces[1], game.forces.player for _, y in ipairs({-15.5, -14.5}) do \
+        local c = s.create_entity{name = 'infinity-chest', position = {-21.5, y}, force = f} c.set_infinity_container_filter(1, {name = 'iron-plate', count = 100, mode = 'at-least', index = 1}) \
+        s.create_entity{name = 'loader-1x1', position = {-20.5, y}, direction = defines.direction.east, type = 'output', force = f} \
+        for x = -20, 19 do s.create_entity{name = 'transport-belt', position = {x + 0.5, y}, direction = defines.direction.east, force = f} end end rcon.print('{}')").await?;
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    // What keep-busy feeds by hand (red and green), and a goal of the owner's.
+    modj(server, "local rec = storage.engineers[storage.who] storage.hand = {} for _, x in ipairs({{'automation-science-pack', 'AUTONOMOUS'}, {'logistic-science-pack', 'AUTONOMOUS'}, {'copper-cable', 'PLAYER'}}) do \
+        local g = mod('goals').add_custom(rec, {kind = 'automate', item = x[1], rate = 60, origin = x[2], surface = 'nauvis', force = 'player', key = 'test:' .. x[1], status = 'ACTIVE', trace = {}, created = game.tick, tasks = {}}) \
+        storage.hand[#storage.hand + 1] = g.id end rcon.print('{}')").await?;
+    let ids = modj(server, "rcon.print(helpers.table_to_json(storage.hand))").await?;
+    let hand = |n: usize| ids[n].as_str().unwrap_or("").to_string();
+
+    check!(
+        T,
+        auto(server, "copper-cable", 18000).await? == "usual",
+        "the owner's goal for it: not hung"
+    );
+    // Not carried by any bus: refused, remembered until the bus or the research changes.
+    modj(
+        server,
+        "game.forces.player.recipes['grenade'].enabled = true rcon.print('{}')",
+    )
+    .await?;
+    let refused = auto(server, "grenade", 18000).await?;
+    check!(
+        T,
+        refused != "usual" && refused != "wait",
+        "tried: {refused}"
+    );
+    server
+        .until("the refusal", 120.0, async || {
+            Ok(
+                (of(&modj(server, LEDGER).await?, &refused)["status"] == json!("CANCELLED"))
+                    .then_some(()),
+            )
+        })
+        .await?;
+    println!(
+        "  refused: {}",
+        of(&modj(server, LEDGER).await?, &refused)["reason"]
+    );
+    check!(
+        T,
+        auto(server, "grenade", 18000).await? == "usual",
+        "not asked again"
+    );
+    modj(server, "game.forces.player.technologies['logistics'].researched = false mod('milestones').research_changed(game.forces.player) rcon.print('{}')").await?;
+    let again = auto(server, "grenade", 18000).await?;
+    check!(
+        T,
+        again != "usual" && again != "wait",
+        "asked again after research: {again}"
+    );
+    server
+        .until("the second refusal", 120.0, async || {
+            Ok(
+                (of(&modj(server, LEDGER).await?, &again)["status"] == json!("CANCELLED"))
+                    .then_some(()),
+            )
+        })
+        .await?;
+    modj(
+        server,
+        "game.forces.player.technologies['logistics'].researched = true rcon.print('{}')",
+    )
+    .await?;
+
+    // Its own hand-fed red: a block is hung beside it, and nothing else while that one is built.
+    let hung = modj(server, "local rec = storage.engineers[storage.who] local g = mod('block_goal').offer(rec, 18000) storage.block = g and g.hung.block rcon.print(helpers.table_to_json({id = g and g.id, item = g and g.item, origin = g and g.origin}))").await?;
+    check!(
+        T,
+        hung["item"] == json!(RED) && hung["origin"] == json!("AUTONOMOUS"),
+        "{hung}"
+    );
+    let hung = hung["id"].as_str().unwrap_or("").to_string();
+    check!(
+        T,
+        auto(server, GREEN, 18000).await? == "wait",
+        "one at a time"
+    );
+    check!(
+        T,
+        auto(server, GREEN, 0).await? == "usual",
+        "a stalled block holds nothing up"
+    );
+    check!(
+        T,
+        of(&modj(server, LEDGER).await?, &hand(0))["status"] == json!("ACTIVE"),
+        "still fed while the block goes up"
+    );
+    modj(server, ITEMS).await?;
+    server
+        .until("the block to be measured", 600.0, async || {
+            let v = modj(server, LEDGER).await?;
+            let got = of(&v, &hung)["status"].clone();
+            check!(
+                T,
+                got != json!("CANCELLED") && got != json!("BLOCKED"),
+                "{}",
+                of(&v, &hung)
+            );
+            Ok((got == json!("COMPLETE")).then_some(()))
+        })
+        .await?;
+    let v = modj(server, LEDGER).await?;
+    println!("  hung: {}", of(&v, &hung)["reason"]);
+    let trace = super::util::modl(server, &format!("for _, g in ipairs(mod('goals').list(storage.who)) do if g.id == '{hung}' then rcon.print(table.concat(g.trace, '; ')) end end")).await?;
+    check!(
+        T,
+        trace.matches("trying the main bus").count() == 2,
+        "the nearest bus has no copper: the next one: {trace}"
+    );
+    check!(
+        T,
+        of(&v, &hand(0))["status"] == json!("PAUSED")
+            && of(&v, &hand(0))["superseded"] == json!(hung),
+        "red is fed by hand no more: {v}"
+    );
+    check!(
+        T,
+        of(&v, &hand(1))["status"] == json!("ACTIVE")
+            && of(&v, &hand(2))["status"] == json!("ACTIVE"),
+        "the others go on: {v}"
+    );
+    modj(server, "for _, g in ipairs(mod('goals').list(storage.who)) do if g.hung and g.status == 'COMPLETE' then mod('block_build').cancel(g) end end rcon.print('{}')").await?;
+    check!(
+        T,
+        of(&modj(server, LEDGER).await?, &hand(0))["status"] == json!("ACTIVE"),
+        "the block cancelled: fed again"
+    );
+    Ok(())
+}
+
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
         let only = std::env::var("BLOCK_BUS_CASE").ok();
@@ -663,6 +828,14 @@ pub async fn run() -> R<()> {
                 )
                 .await?;
             }
+        }
+        if only.as_deref().is_none_or(|o| "keep-busy".contains(o)) {
+            println!("keep-busy");
+            s.server(
+                StartOptions::port(ports::BLOCK_BUS),
+                async |server: &Server| keep_busy(server).await,
+            )
+            .await?;
         }
         println!("Block bus test passed.");
         Ok(())

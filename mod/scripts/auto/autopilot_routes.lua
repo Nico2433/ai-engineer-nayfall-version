@@ -12,6 +12,7 @@ local ap_decide = require("scripts.auto.autopilot_decide")
 local by_type = require("scripts.core.built")
 local reach = require("scripts.knowledge.reach")
 local ap_steps = require("scripts.auto.autopilot_steps")
+local block_goal = require("scripts.production.block_goal")
 local state = ap_core.state
 local tell = ap_core.tell
 local H = ap_helpers.H
@@ -123,6 +124,7 @@ function P.autonomous_total(rec, item, without_scale)
   local total, surface = 0, rec.entity.surface.name
   for _, g in ipairs(goals.list(rec.id)) do
     if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED"
+        and not (g.superseded and g.status == "PAUSED")
         and not (without_scale and M.is_scale(g)) then total = total + g.rate end
   end
   return total
@@ -225,7 +227,10 @@ function P.carry_out(rec, w, intent)
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       s.replanned[intent.pack] = rev
       local rate = M.autonomous_rate(rec, w, tech, intent.pack)
-      local ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS")
+      local hung = block_goal.auto(rec, intent.pack, rate, M.STALL_TICKS)
+      if hung == "wait" then return nil, "waiting to hang " .. intent.pack .. " from the bus, after the block being built" end
+      local ok, added = true, hung
+      if not hung then ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS") end
       if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added) end
       goal = added
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
@@ -433,7 +438,7 @@ end
 
 -- How many intents one decision goes through (planning one is the costly part), how long one may go without giving anything to do
 -- before it's set aside (tried again with the other skips), and the gap after which that time starts over.
-P.PURSUE, P.STALL_TICKS, P.STALL_GAP = 3, 18000, 3600
+P.PURSUE, P.STALL_TICKS, P.STALL_GAP = 3, ap_core.STALL_TICKS, 3600
 
 -- `intent` and the next ones, in order. A technology done by doing (a trigger) that nobody asked for goes behind automating a
 -- pack of the research under way that no goal makes.

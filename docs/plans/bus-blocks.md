@@ -332,18 +332,18 @@ The owner asks that the bus itself can branch, up, down and to the sides, not on
 
 **Nothing in the block passes closes this.** Taps, reader, budget and site take any bus in any direction; a block's tap is a branch of one belt that ends at the block.
 
-## Next: keep-busy hangs its own goals
+## Keep-busy hangs its own goals
 
-Proposed, not built. A goal keep-busy adds for a pack or a part goes the way `goal add` does when a main bus near home carries what it takes. Laying a new bus is the section after this one.
+Built (`production/block_goal.lua`). A goal keep-busy adds for a pack or a part goes the way `goal add` does when a main bus near home carries what it takes. Laying a new bus is the section after this one.
 
-- **Where it hooks:** one function, `block_goal.auto(rec, item, rate)`, in front of the three places keep-busy calls `goals.add` for an item. It returns a goal, or nil for today's way. Mall goals and further scale goals (the ones with a tag) stay as they are: the first goal for an item is the only one hung.
-- **When:** the force's production is on, the item is made by an assembling machine from solids, and there is no goal for it here yet.
-- **Which bus:** `bus_find`, nearest first, and the first that carries everything the item takes. No question to the owner; the goal and one message say which bus. This needs the recipe choice to move to the next bus on a miss, where today several buses end in `WHICH_BUS`.
-- **One at a time:** while a hung block of the force is between planning and measuring, keep-busy adds no goal for another item that would hang; it goes on with its other work and asks again later.
-- **Rate:** the rate keep-busy asks for. The block is sized by what the budget says is left, so it may be smaller; a later scale goal makes up the rest the usual way.
-- **Refusal** (no bus, not carried, `RATE_LIMIT`, `NO_ROOM`, `NO_POWER`): the goal becomes today's column, still keep-busy's own (`block_goal.column` adds it as the player's today; it has to keep the origin). The refusal is kept per force, surface and item with what it was decided on (each bus's place and items, and the researched technology count), and the bus isn't asked again until one of those changes. A line that fills up later, with nothing else changed, therefore isn't noticed.
-- **Keep-busy off:** its hung goal waits, as its other goals do.
-- **Proof:** `block-bus` cases for each rule, and `night.zip` for 60 game minutes against the branch without the hook: technologies, packs, idle time, worst tick.
+- **Where it hooks:** `block_goal.auto` in front of the places keep-busy calls `goals.add` for an item, and `block_goal.offer`, once every ten seconds, for the goals it already has: those are under way or done, so none of the adding places comes by them again.
+- **What counts as there already:** any goal for the item except keep-busy's own that the engineer feeds by hand (no block, belts, line, outpost or farm). A block is hung beside such a goal. Mall goals and further scale goals are left as they are.
+- **Which bus:** nearest first, the first that carries everything the item takes. No question to anyone; the goal says which.
+- **One at a time:** while a hung block of the force is planned or built, keep-busy adds no second one and goes on with everything else. A block that got nowhere for `STALL_TICKS` (the set-aside time of its milestones) holds nothing up: the usual way takes the next goal.
+- **Hand-fed machines:** once the block is measured at its rate, keep-busy's hand-fed goals for the item are paused ("the block on the bus makes it now"). Their machines stay. A cancelled block gives them back. A block measured short pauses nothing. The owner's goals are never touched.
+- **Refusal** before anything is placed (not carried, `RATE_LIMIT`, `NO_ROOM`, `NO_POWER`): the hung goal is dropped and the usual way takes the item. It is asked again when the research or the number of belts near home changes (a stand-in for "the bus changed": a new item on an old line goes unnoticed), and after 15 game minutes for `RATE_LIMIT`. A block blocked after its ghosts stand stays as a blocked goal.
+- **Rate:** the rate keep-busy asks for; the budget may size the block smaller. Scale goals make up the rest the usual way for now. They should become a second block.
+- **Not noticed:** a block that was fine when measured and later runs dry leaves the hand-fed goals paused.
 
 ## Later: keep-busy chooses a bus
 
