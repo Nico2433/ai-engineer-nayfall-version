@@ -111,7 +111,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "a sibling's chest given by role",
-        "local E=mod('engineer') local b=storage.engineers[770] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest{['iron-plate']=10} b.built={[c.unit_number]=c} local S=mod('supply') local before=S.find(rec,'iron-plate','normal',1) give(rec,c) rec.given_view=nil local m=S.find(rec,'iron-plate','normal',1) local d=chest({['iron-plate']=10},{1.5,45.5}) b.built[d.unit_number]=d give(rec,d) local F=mod('jobs_shared').facade local j={} F.stock_stage(rec,j,'iron-plate',10) F.stock_done(rec,j) b.built=nil rcon.print(helpers.table_to_json({not_given=before~=nil,given=m~=nil and m.unit==c.unit_number,fetched=e.get_item_count('iron-plate')}))",
+        "local E=mod('engineer') local b=storage.engineers[770] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest{['iron-plate']=10} b.built={[c.unit_number]=c} local S=mod('supply') local before=S.find(rec,'iron-plate','normal',1) give(rec,c) rec.given_view=nil local m=S.find(rec,'iron-plate','normal',1) local d=chest({['iron-plate']=10},{1.5,45.5}) b.built[d.unit_number]=d give(rec,d) local F=mod('jobs_shared').facade local j={item='iron-plate'} F.stock_stage(rec,j,'iron-plate',10) F.stock_done(rec,j) b.built=nil rcon.print(helpers.table_to_json({not_given=before~=nil,given=m~=nil and m.unit==c.unit_number,fetched=e.get_item_count('iron-plate')}))",
         json!({"not_given": false, "given": true, "fetched": 10}),
     )
     .await?;
