@@ -23,13 +23,13 @@ local tasks = require("scripts.job.tasks")
 local rates = require("scripts.production.block_rates")
 local jobs = require("scripts.job.jobs")
 local build_site = require("scripts.job.build_site")
-local handcraft = require("scripts.core.handcraft")
 
 local M = {}
 
 local GHOSTS_AT_ONCE = 15
 local TRIES = 5 -- jobs started again for what one left unbuilt
 local RETRY = 600 -- ticks between them
+local PARTS_RETRY, PARTS_WAIT = 120, 36000 -- ticks between two looks for the taps' parts, and without one more of them
 local CHEST_SLOTS = 10
 local SETTLE, WINDOW = 3600, 7200 -- ticks before the tapped block is measured, and over which
 local LOOK = 600 -- ticks between two looks at what reaches it
@@ -128,7 +128,7 @@ function M.resume(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b then return false end
   local from = b.from
-  b.tries, b.tried, b.why, b.job_error, b.resited = 0, nil, nil, nil, nil
+  b.tries, b.tried, b.why, b.job_error, b.resited, b.short = 0, nil, nil, nil, nil, nil
   if from == "taps" or from == "measure" then b.phase = from
   elseif b.todo then b.phase, b.made, b.ghosts = "ghosts", 0, {}
   else b.phase = b.mark and "read" or "find" end
@@ -641,6 +641,40 @@ local function tap(b, rec, plan)
   return why
 end
 
+-- What the taps are made of, got as a ghost's part is: held, crafted, from the given chests or the base. True while some is missing.
+local function parts(b, rec, plan)
+  local need, missing, short = {}, {}, 0
+  for _, name in ipairs(sorted.keys(plan.items)) do
+    local item, n = item_of(name), plan.items[name]
+    need[#need + 1] = {item, n}
+    local lack = n - rec.entity.get_item_count(item)
+    if lack > 0 then missing[#missing + 1], short = lack .. " more " .. item, short + lack end
+  end
+  if short == 0 then
+    b.waiting, b.short, b.short_since, b.tried = nil, nil, nil, nil
+    return false
+  end
+  local lack = table.concat(missing, ", ")
+  b.waiting = "the taps need " .. lack
+  if not b.short or short < b.short then b.short, b.short_since = short, game.tick end
+  if b.tried and game.tick - b.tried < PARTS_RETRY then return true end
+  b.tried = game.tick
+  if game.tick - b.short_since > PARTS_WAIT then
+    blocked(b, "NO_MATERIAL: the block stands, its taps into the bus need " .. lack .. " and I can't get them" ..
+      (b.job_error and (" (" .. b.job_error .. ")") or "") .. ". Bring them (to a chest you give me) and resume this goal: it goes on from there")
+    return true
+  end
+  doing(b, "getting the parts to connect it to the bus: " .. lack)
+  local ok, action, why = pcall(jobs.get_items, rec, need, "connecting the block")
+  if not ok then
+    util.unexpected("block " .. b.goal .. ": the taps' parts", action)
+    action, why = nil, type(action) == "table" and action.message or tostring(action)
+  end
+  b.job_error = why
+  if action then start_job(b, rec, action.kind, action.args) end
+  return true
+end
+
 function phases.taps(b, rec)
   if ordered(rec) then return end
   local e = rec.entity
@@ -649,20 +683,7 @@ function phases.taps(b, rec)
   local plan, why = bus_taps.plan(b.bus, {lines = site.lines, at = site.at, side = site.side == 1 and "right" or "left", depth = 1},
     bus_read.world(e.surface, e.force, b.bus))
   if not plan then return blocked(b, "the block stands, the taps don't go in: " .. why) end
-  local missing = {}
-  for _, name in ipairs(sorted.keys(plan.items)) do
-    local short = plan.items[name] - e.get_item_count(item_of(name))
-    if short > 0 then missing[#missing + 1] = {item = item_of(name), count = short} end
-  end
-  if missing[1] then
-    local first = missing[1]
-    if handcraft.count(e, first.item) >= first.count and b.tries <= TRIES then
-      b.tries = b.tries + 1
-      return start_job(b, rec, "craft", {recipe = first.item, count = first.count})
-    end
-    b.waiting = "the taps need " .. first.count .. " more " .. first.item
-    return
-  end
+  if parts(b, rec, plan) then return end
   -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
   local x, y, n = 0, 0, 0
   for _, s in ipairs(b.site.taps.steps) do x, y, n = x + s.position.x, y + s.position.y, n + 1 end
