@@ -186,6 +186,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/outpost_site.lua` | Scanning the patch and ranking places |
 | `production/outpost_run.lua` | Keeping it running |
 | `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
+| `production/salvage_sort.lua` | The sorting cell: scrap in, gears, structures and copper plates out, built and run for a recycle goal |
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
