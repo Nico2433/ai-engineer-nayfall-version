@@ -85,6 +85,7 @@ pub const SUITES: &[Suite] = &[
         "fluid-lines",
         "CASE=a,b, PLANET=nauvis,fulgora, MINUTES, SPEED, WALL, BATCH_LIMIT, FIRST_BUILD, GC_MODE, PLAN_DEBUG, PLAN_REPORT",
     ),
+    s("bus-tap", "Space Age"),
     s("travel", "Space Age"),
     s("travel-flight", "Space Age; a ship that really flies"),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),

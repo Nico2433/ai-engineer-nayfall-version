@@ -166,6 +166,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/lines.lua` | Burner drills dropping straight into furnaces; how many are needed |
 | `production/belt_line.lua` | The same for higher rates, on a belt |
 | `production/bus.lua` | The main bus and its branches |
+| `production/bus_read.lua` | Reads a standing main bus, anyone's: lines, items, groups, gaps, free sides |
+| `production/bus_meter.lua` | What each line of a read bus has to spare, measured over some ticks |
+| `production/bus_tap.lua` | Plans the splitters, undergrounds and turns that take belts off a read bus |
 | `production/fluid_line.lua` | Facade: pumps or wells, pipes, machines, outlets |
 | `production/fluid_line_geometry.lua` | Ports, connections, underground pairs, shores |
 | `production/fluid_line_search.lua` | The start of its search |

@@ -111,6 +111,7 @@ mod tests {
 }
 pub const TRAVEL: u16 = 34482;
 pub const TRAVEL_2: u16 = 34484;
+pub const BUS_TAP: u16 = 34524;
 pub const TRAVEL_FLIGHT: u16 = 34486;
 pub const JOIN: u16 = 34488;
 pub const JOIN_2: u16 = 34490;
