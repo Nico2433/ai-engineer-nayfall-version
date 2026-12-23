@@ -17,6 +17,10 @@ Version: 0.2.81
     - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
     - Fix: with some mods' ammo it stood beside a biter without firing whenever a belt, an inserter or a robot of yours was near the line of fire.
     - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.
+    - Fix: it takes from your chests again for artillery, defenses, turret ammo and its own kit when it may not use the base's production.
+    - Fix: a siege without a shot no longer sets its turrets up over and over. It walks the last tiles or ends and says why.
+    - Fix: loaded magazines were counted twice, so it took fights with half the ammo it wanted.
+    - When a few biters hit the base and it can take them, it hunts them instead of starting with turrets.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
