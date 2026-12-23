@@ -1,4 +1,8 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.81
+  Changes:
+    - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
   Changes:

@@ -210,7 +210,8 @@ pub async fn run() -> R<()> {
             server.lua("game.speed = 1 rcon.print(1)").await?;
             // Green science as the base game has it, from a bus of iron and copper.
             level(server, 0, 0, 0).await?;
-            let (planned, measured) = super::block_check::shaped(server, "logistic-science-pack", &["iron-plate", "copper-plate"]).await?;
+            modj(server, super::block_world::FIRST_MACHINE).await?;
+            let (planned, measured) = super::block_world::shaped(server, "logistic-science-pack", &["iron-plate", "copper-plate"], "function(n) return n ~= 'stack-inserter' and n ~= 'bulk-inserter' end").await?;
             check!(T, planned > 0.6 && measured >= planned * 0.96, "green built gives {measured:.2}/s of {planned:.2} planned");
             check!(T, slow.is_empty(), "{slow:?}");
             println!("Block facts test passed.");

@@ -172,7 +172,10 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/block_facts.lua` | Prototype and research facts for block planning: inserter rates and hands, lane rates, machines, recipes |
 | `production/block_rates.lua` | Pure: machines per step, the default rate, what an inserter moves on each edge |
 | `production/block_check.lua` | Pure: whether a block works, at what rate, and what limits it |
-| `production/block_shape.lua` | Pure: the block for a goal (corridor, head chains, final machines, poles), accepted by the check |
+| `production/block_shape.lua` | Pure: the block for a goal drawn (corridor, head, final machines) and searched, one arrangement a step |
+| `production/block_columns.lua` | Pure: which maker stands in which head column |
+| `production/block_poles.lua` | Pure: poles over a drawn block |
+| `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
 | `production/bus_read.lua` | Reads a standing main bus, anyone's: lines, lanes, groups, gaps, standing taps, clear ground, tiers |
 | `production/bus_meter.lua` | What each line of a read bus has to spare, measured over some ticks |
 | `production/bus_taps.lua` | Plans the splitters, undergrounds and turns that take belts off a read bus |

@@ -89,6 +89,7 @@ pub const SUITES: &[Suite] = &[
     ),
     s("bus-tap", "Space Age"),
     s("block-facts", "Space Age"),
+    s("block-green", ""),
     s("block-check", "the owner's Krastorio 2 mods"),
     s("travel", "Space Age"),
     s("vehicle-seat", ""),

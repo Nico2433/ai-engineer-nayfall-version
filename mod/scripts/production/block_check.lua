@@ -250,6 +250,14 @@ local function loads(c, errors)
       limit("the inserter", i.e, is_belt(i.from) and rates.take(f, math.huge) or f.rate, taken[i] or 0)
     end
   end
+  -- What empties the product's belt into chests, together: each takes what the ones before it left.
+  local into_chests, first = 0, nil
+  for _, i in ipairs(c.ends) do
+    if i.to.kind == "chest" and is_belt(i.from) and c.carries(i, c.block.goal) then
+      into_chests, first = into_chests + rates.take(i.e.fact, math.huge), first or i.e
+    end
+  end
+  if first then limit("the inserters into the chests", first, into_chests, 1) end
   for _, n in ipairs(sorted.keys(lane_load)) do
     local tile = c.tile[n]
     if tile and tile.lane then limit("a belt lane", tile, tile.lane, lane_load[n]) end

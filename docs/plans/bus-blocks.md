@@ -288,10 +288,15 @@ Pure modules take plain tables of facts. The repo has no Lua runner outside the 
 
 - **Built:** `bus_read`, `bus_meter`, `bus_taps` (`bus-tap`), `block_facts`, `block_rates` (`block-facts`), `block_check`, `block_shape` (`block-check`). No site, budget or build module yet.
 - **Red (Krastorio 2):** planned 1.25/s, 13 by 34 tiles, 15 machines, 31 inserters; built and fed it gives 1.21. The card machine runs full; with supply equal to demand the last pack machine stocks up only slowly.
-- **Green (vanilla), from iron and copper:** planned 0.67/s (8 pack machines); built 0.66. The default 1.0/s isn't built: the inserter maker's chain would need a machine with three neighbours.
-- **Green in Krastorio 2 can't be made from the owner's two-line bus:** circuits take wood (made from water), and the packs take three made parts, which one parts belt doesn't carry (S2).
+- **Green (vanilla), from iron and copper:** planned 1.0/s (12 pack machines, 22 in all, 13 by 55 tiles); built 1.0.
+- **Green in the owner's game** is made from iron and copper alone: the planner's choice for the circuit is `electronic-circuit-iron` (2 iron plates, 6 cable), not the item's own recipe, which takes wood. Recipes always come from `goals.resolve` with the bus's lines as supplied (`block_plan`), never from `force.recipes[item]`.
+- **Vanilla Krastorio 2** has no iron-only circuit unless its own recipes or another mod give one; where the planner's only choice takes wood and no line carries it, the block is refused, naming wood.
+- **S2 as built:** the third part's maker puts onto an outer belt, which comes in below the head as the second parts belt, so the head is no wider. The body is one column wider (14) and a final machine takes from both belts, the further one by long-handed.
+- **Green (owner's recipes):** planned 1.0/s (8 pack machines, 17 in all, 14 by 43 tiles); built 0.98. Circuits are the two machines, cable five.
+- **More makers for a part:** 6 cable a second is three cable machines beside one circuit machine, which a column can't hold; two circuit machines at half rate take two each. So green reaches the default 1.0/s: 8 pack machines, 17 in all.
+- **The tail** has as many inserters into chests as the rate takes, and the check counts them (one basic inserter held a 1.0/s block at 0.875).
 - **The head differs from section 3's diagram:** each part is a straight chain of machines handing on by inserter, one chain to a column; belt c runs one tile right of belt a and steps across once a has ended. Two corridor rows, not three.
-- **Planning cost:** 12 ms red, 42 ms green, in one call. The build pass should spread the arrangements over ticks.
+- **Planning** is stepped (`block_shape.start`/`step`, plain data): a step draws one arrangement or checks the one drawn, and gives the same block as `plan`.
 
 ## Left out of the first release
 
