@@ -6,6 +6,7 @@ local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local reach = require("scripts.knowledge.reach")
+local piped = require("scripts.production.piped_column")
 local steam = require("scripts.auto.autopilot_steam")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
@@ -251,7 +252,7 @@ local function parts_of(rec, goal, p, need)
   local function add(item, n)
     if item and prototypes.item[item] and n > 0 then list[#list + 1] = {item, n} end
   end
-  local kit = goal.kit or {}
+  local kit, piped_machines = goal.kit or {}, 0
   for _, entry in ipairs(p.recipes) do
     local machine = entry.machine and prototypes.entity[entry.machine]
     if machine then
@@ -261,8 +262,11 @@ local function parts_of(rec, goal, p, need)
       add(kit.inserter, 2 * n)
       add(kit.chest, n)
       add(kit.pole, n)
+      if piped.fluid(entry.machine) then piped_machines = piped_machines + n end
     end
   end
+  -- (A gap between piped machines each, and the longest run to the line they join.)
+  if piped_machines > 0 then add(piped.pipe_item(e.force), piped_machines + piped.RUN) end
   if kit.pole and #goals.power_sources(e.surface, e.force, e.position) == 0 then
     for _, item in ipairs(steam.PLANT) do add(item, 1) end
   end

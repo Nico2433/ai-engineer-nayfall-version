@@ -28,7 +28,7 @@ function P.init(M, shared)
   local tank_item = shared.tank_item
   local tasks_for = shared.tasks_for
   local unlock_research = shared.unlock_research
-  local space_tech = require("scripts.production.goals_rank").space_tech
+  local space_tech = rank.space_tech
 
   -- What the base supplies by smelting a plant's product by hand (Obsidiax's plates from rock bacteria) whose wild plants near home wouldn't
   -- cover PLANT_HORIZON of the plan's rate, as resolve checks the raws it plans itself: {{item = the product, rate = a minute}}.
