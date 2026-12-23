@@ -350,10 +350,6 @@ local function refusal(rec, chest, res, theirs)
   if not classify(chest) then return "nothing of the base's fills it, or something takes from it" end
 end
 
--- The nearest chest of the force on the surface that may be taken from and holds `need` of `item` past its floor, near enough
--- to be worth the walk: {entity, unit, kind, avail}, `avail` a stock of up to two stacks. Else nil and, when it looked afresh,
--- why the nearest one holding it was refused. `theirs(rec, chest)`: whether it is another engineer's; `skip`: unit numbers
--- left out.
 -- Whether engineer `rec` is due to be told about a refusal of `item` (and if so, that it now is).
 function M.tell_due(rec, item)
   local d = data()
@@ -365,6 +361,10 @@ function M.tell_due(rec, item)
   return true
 end
 
+-- The nearest chest of the force on the surface that may be taken from and holds `need` of `item` past its floor, near enough
+-- to be worth the walk: {entity, unit, kind, avail}, `avail` a stock of up to two stacks. Else nil and, when it looked afresh,
+-- why the nearest one holding it was refused. `theirs(rec, chest)`: whether it is another engineer's; `skip`: unit numbers
+-- left out.
 function M.far(rec, item, need, theirs, skip)
   if not M.on() then return nil end
   local e, now = rec.entity, game.tick
