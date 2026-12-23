@@ -1,7 +1,8 @@
 -- Supply, tier 2: the chests the owner gave the engineer (memory roles, a pinged spot) and the chests inside the places it was
 -- told to remember (memory.place_chests). Lists and ranks only: what may be taken is still decided by jobs_chests.allowed_chests,
 -- whose list is the base of this one; a chest only a place brings meets the same rule (the engineer's force, a chest, never a belt
--- line's fuel chest) plus the ones allowed_chests doesn't need: no sibling's, none a goal reserves, none of the kit.
+-- line's fuel chest) plus what a chest nobody named needs: no sibling's, none a goal reserves. (One the owner named is theirs to
+-- give, another engineer's too.) Neither brings the kit: held for arming, though an order of the owner's may take from it.
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
@@ -30,7 +31,7 @@ function P.list(rec)
     for _, g in ipairs(jobs.chest_group(c)) do kit[g.unit_number] = true end
   end
   for _, c in ipairs(jobs.allowed_chests(rec)) do
-    if not kit[c.unit_number] and not seen[c.unit_number] and not jobs_supply.siblings(rec, c) then
+    if not kit[c.unit_number] and not seen[c.unit_number] then
       seen[c.unit_number] = true
       list[#list + 1] = c
     end

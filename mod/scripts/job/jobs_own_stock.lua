@@ -207,11 +207,11 @@ local function collected(rec, job, target)
     -- reservations read fresh.)
     local on = base_supply.on()
     local pointed = job.allowed and m.valid and m.unit_number and job.allowed[m.unit_number]
-    local fine = m.valid and not siblings(rec, m) and (not on or pointed or (owned(rec, m) and m.force == e.force and m.surface == e.surface))
+    local fine = m.valid and (pointed or not siblings(rec, m)) and (not on or pointed or (owned(rec, m) and m.force == e.force and m.surface == e.surface))
     if fine then
       if not approach(rec, job, m.position, e.reach_distance - 0.5) then return false end
       -- (Right before taking: a building that became a sibling's meanwhile isn't taken from.)
-      fine = not siblings(rec, m) and (not on or pointed or own_ok(rec, m, base_supply.reservations(e.surface, true)))
+      fine = (pointed or not siblings(rec, m)) and (not on or pointed or own_ok(rec, m, base_supply.reservations(e.surface, true)))
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))

@@ -102,6 +102,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         json!({"busy": true, "says": "case: hand crafting is stopped until you ask me for something again"}),
     )
     .await?;
+    // A chest another engineer put up, given to this one by a role: the owner's word, so every way of supplying sees it.
+    case(
+        server,
+        "a sibling's chest given by role",
+        "local E=mod('engineer') local b=storage.engineers[77] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest{['iron-plate']=10} b.built={[c.unit_number]=c} local S=mod('supply') local before=S.find(rec,'iron-plate','normal',1) give(rec,c) rec.given_view=nil local m=S.find(rec,'iron-plate','normal',1) local d=chest({['iron-plate']=10},{1.5,45.5}) b.built[d.unit_number]=d give(rec,d) local F=mod('jobs_shared').facade local j={} F.stock_stage(rec,j,'iron-plate',10) F.stock_done(rec,j) b.built=nil rcon.print(helpers.table_to_json({not_given=before~=nil,given=m~=nil and m.unit==c.unit_number,fetched=e.get_item_count('iron-plate')}))",
+        json!({"not_given": false, "given": true, "fetched": 10}),
+    )
+    .await?;
     // A yard of chests in a remembered place: what one ask costs.
     let ms = server
         .lua(&format!("{PRE}for x=0,19 do for y=0,9 do chest({{['iron-plate']=50}},{{-18.5+x*2,37.5+y*2}}) end end mod('memory').set_place(rec,'yard',{{x=0,y=47}},s.name,nil,30) pack(rec,AM2) rec.given_view=nil local f=helpers.create_profiler() ask(rec) f.stop() local p=helpers.create_profiler() ask(rec) p.stop() rcon.print({{'','chests in a remembered place: ',#mod('supply_given').list(rec),', ask with the list made ',p,', making it too ',f}})"))

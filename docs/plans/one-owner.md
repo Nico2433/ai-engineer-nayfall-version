@@ -6,11 +6,8 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
-| Who is hostile (seen) | `core/enemies.lua` | `defense_attack`, `defense_arm`, `defense_vehicle`, `defense_expect`, `defense_artillery` ask the engine | Nobody is seen under a one-sided cease-fire |
-| What a craft gives (seen) | one function in `core` | `handcraft`, `plan`, `reach`, `goals_graph`, `jobs_making`, `kind_ghosts` | Recipes with a chance (Lignumis, Obsidiax) counted wrong |
-| Roaming enemy types | `enemies.ROAMING_TYPES` | `engineer_reflex`, `clear_walk`, `clear_estimate`, `defense_vehicle` | `clear_estimate` leaves out `segmented-unit` |
+| A chest the owner pointed at that is another engineer's | `jobs_chests.allowed_chests` (theirs to give) | `jobs_chests.direct_ok` | A pinged one is taken from, one marked for a direct pickup is refused. Open: the owner's call |
 | Who aims in a combat job | the job | `engineer_reflex.defend` every 15 ticks | The choice of `clear` written over |
-| Which chest may be taken from | `jobs_chests.allowed_chests` | `supply_given`, `supply.nearest` | A kit chest, a sibling's build chest: two answers |
 | Whether a site is free | `util.can_place_cold`, `util.can_build` | `stash`, `jobs_making`, `defense_artillery` | No room said where trees would be cleared |
 | A machine's recipe, set | `core/smelter.lua` | `kind_insert` | Set on somebody else's machine |
 | A machine's recipe, read (seen) | `core/group.lua` `recipe_of` | `goals_supply`, `bus_budget` | Same today; must stay so |
@@ -47,3 +44,4 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 - Product to recipe for hand smelting, input to recipe for a furnace that stands.
 - The timers of goals (wait, retry, plan again, forget) and keep-busy's set-aside clocks.
 - `outpost_search`'s inserter rate: the owner's number times its own share.
+- A kit chest: supply on its own leaves it for arming, an order of the owner's (`allowed_chests`) may take from it.
