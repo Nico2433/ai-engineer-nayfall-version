@@ -257,6 +257,7 @@ function P.init(M, shared)
           targets[#targets + 1] = c.west[1]
           for _, b in ipairs(bus.corridor(g)) do tiles[#tiles + 1] = b end
           c.line = {}
+          local usable = poles.usable(e)
           -- The target nearest a pole first, so later ones can start from it.
           while fits and #targets > 0 do
             local from, to, at, d
@@ -267,12 +268,14 @@ function P.init(M, shared)
               end
             end
             table.remove(targets, at or 1)
-            local line = from and pole_line(e, from, to, wire, tiles)
+            local line, item
+            if from then line, item = poles.way(e, usable, POLE, from, nil, to, tiles) end
             if not line then
               fits = false
               break
             end
             for _, p in ipairs(line) do
+              if item ~= POLE then p.item = item end
               c.line[#c.line + 1] = p
               known[#known + 1] = p
             end

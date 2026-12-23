@@ -121,7 +121,11 @@ end
 
 -- Material units in one `item`: what its first recipe takes, ingredient by ingredient down to what nothing makes (a
 -- ring of recipes, or one deeper than six, counts as one unit). Only for ranking poles against each other.
+local COSTS = {} -- (by item, from prototypes only)
+
 function M.cost(item, seen, depth)
+  if not seen and COSTS[item] then return COSTS[item] end
+  local outer = not seen
   seen, depth = seen or {}, depth or 0
   local name = made_by(item)[1]
   if not name or seen[item] or depth >= 6 then return 1 end
@@ -131,7 +135,9 @@ function M.cost(item, seen, depth)
     total = total + i.amount * (i.type == "item" and M.cost(i.name, seen, depth + 1) or 0.1)
   end
   seen[item] = nil
-  return total / math.max(handcraft.makes(r, item), 1)
+  local cost = total / math.max(handcraft.makes(r, item), 1)
+  if outer then COSTS[item] = cost end
+  return cost
 end
 
 -- The poles engineer body `e` can use now, by name order: held, or of a recipe its force has enabled. `obtainable(item)`
@@ -280,8 +286,9 @@ end
 
 -- The poles for the way from `from` (an entity that reaches `from_wire`) to the spot of a `default` pole at `to`:
 -- the positions, and the item to place there (`from_wire` nil: a `default` pole's). A better pole from `list` (usable's) only when all it takes is held or
--- can be crafted now, so nothing waits for it; else, and with none better, the `default` pole's line as ever.
-function M.way(e, list, default, from, from_wire, to, avoid)
+-- can be crafted now, so nothing waits for it; else, and with none better, the `default` pole's line as ever
+-- (`slack`: the wire that line keeps short of its reach).
+function M.way(e, list, default, from, from_wire, to, avoid, slack)
   local plain = M.wire_of(default)
   from_wire = from_wire or plain
   if #list > 1 or (list[1] and list[1].name ~= default) then
@@ -292,7 +299,7 @@ function M.way(e, list, default, from, from_wire, to, avoid)
       if line then return line, p.item end
     end
   end
-  return M.line(e, from, to, plain - M.SLACK, avoid, default), default
+  return M.line(e, from, to, plain - (slack or M.SLACK), avoid, default), default
 end
 
 return M

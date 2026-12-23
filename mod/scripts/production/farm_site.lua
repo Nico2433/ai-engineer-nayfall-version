@@ -1,6 +1,7 @@
 -- Finding a farm's site and recognising one that already exists.
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local electric_poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
@@ -155,7 +156,12 @@ function P.init(M, shared)
       local line
       if F.electric then
         local poles = C.network_poles(e, s.tower)
-        line = poles[1] and C.pole_line(e, poles[1].position, s.parts.pole, C.wire_reach(), keep)
+        if poles[1] then
+          local default = prototypes.item[F.pole].place_result.name
+          local item
+          line, item = electric_poles.way(e, electric_poles.usable(e), default, poles[1].position, nil, s.parts.pole, keep, 0)
+          if line and item ~= default then for _, at in ipairs(line) do at.item = item end end
+        end
       end
       if not F.electric or line then
         -- (Wild plants of other kinds and trees in its area: the tower harvests those too, Gleba's funneltrunk and
