@@ -230,7 +230,10 @@ function P.init(M, shared)
             if built and built.built and built.proto.burner_prototype then any = built end
           end
           -- (Also machine_for's unfuelled burner where there's no electricity.)
-          if any and any.proto.burner_prototype and not c.fuel_ok(any.proto) then
+          -- (Unless a fuel it burns has come from elsewhere: then it works like any burner.)
+          if any and any.proto.burner_prototype and not c.fuel_ok(any.proto) and g.brought_fuel and g.brought_fuel(any.proto) then
+            m = any
+          elseif any and any.proto.burner_prototype and not c.fuel_ok(any.proto) then
             local cats = sorted.keys(any.proto.burner_prototype.fuel_categories or {})
             no_fuel = {name = any.proto.name, categories = cats, energy = any.proto.energy_usage or 0}
             -- (The burner itself: with fuel brought it works, and no research toward another machine is planned.)

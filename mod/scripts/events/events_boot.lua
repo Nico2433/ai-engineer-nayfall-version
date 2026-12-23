@@ -8,6 +8,7 @@ local goals = require("scripts.production.goals")
 local memory = require("scripts.crew.memory")
 local world = require("scripts.knowledge.world")
 local milestones = require("scripts.auto.milestones")
+local index = require("scripts.production.index")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -42,8 +43,10 @@ script.on_init(function()
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
+  index.list_ground()
 end)
 script.on_configuration_changed(function()
+  storage.had_here, storage.had_open = nil, nil -- (what can be had, asked again)
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   bridge.migrate_models() -- (the app's active model is its default now)
@@ -55,12 +58,16 @@ script.on_configuration_changed(function()
   world.reset()
   storage.fuel_for = {}
   storage.base_supply = nil -- (its cache layout changed: scanned again)
+  storage.pads = nil
   storage.sources_sets = nil -- (an older version's cache)
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   storage.mined = nil -- (from before goals_supply.lua: nothing reads it)
+  storage.find_index = nil -- (a reading under way had another shape)
+  index.list_ground()
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(rec)
+    if rec.auto then rec.auto.opening = nil end -- (mods changed: whether the fixed opening can be built here is asked again)
   end
 end)

@@ -52,6 +52,7 @@ function P.init(M, shared)
 
   function M.describe(goal, full)
     local d = {id = goal.id, item = goal.item, status = goal.status, origin = goal.origin:lower(), reason = goal.reason,
+      from_outside = goal.outside and goal.outside.text,
       ask_owner = goal.status == "BLOCKED" and goal.ask_owner or nil}
     local nxt
     for _, t in ipairs(goal.tasks) do

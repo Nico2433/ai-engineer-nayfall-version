@@ -4,8 +4,10 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
+mod poles;
+
 use super::util::{flat, modl};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -243,6 +245,7 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    poles::cases(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(

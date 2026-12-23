@@ -29,6 +29,8 @@
 --   force, ap, turret   the weapon, so the value counts the force's research and the shots a second (else per hit)
 --   e, at, ignore       the engineer, where the ammo is fired from, an entity to leave out of the blast guard
 --   loaded     the ammo in the slot now (kept unless another does KEEP more); keep_held: it must also be held (`least`) to be kept
+--   loaded_n, fill      how many are in the slot now, and the most that would go in: another kind counts only when what goes in is worth
+--              KEEP more than what comes out (value times how many), or a few of each would be swapped back and forth for ever
 --   tier       function(name, n) -> number: a higher tier beats a lower one whatever the value (ammo with enough rounds behind it)
 --   filter     function(name) -> bool: only these;   score  function(name) -> number: replaces the value
 --   room       the widest blast (radius + margin) that fits where the turret stands (`blast_room`); with `turret` named and no room given,
@@ -315,6 +317,17 @@ function M.pick(ctx)
   end
   if #cands == 0 then return nil, nil, 0, off end
   local loaded = ctx.loaded
+  if loaded and (ctx.loaded_n or 0) > 0 then
+    local stays, better = nil, {}
+    for _, c in ipairs(cands) do
+      if c.name ~= loaded then
+        stays = stays or M.value(loaded, ctx) * ctx.loaded_n * M.KEEP
+        if M.value(c.name, ctx) * math.min(c.n, ctx.fill or c.n) > stays then better[#better + 1] = c end
+      else better[#better + 1] = c end
+    end
+    cands = better
+    if #cands == 0 then return nil, nil, 0, off end
+  end
   -- (One candidate and nothing to weigh it against: no enemies need reading unless the caller wants its value.)
   if #cands == 1 and (not loaded or loaded == cands[1].name) and type(ctx.enemies) == "function" then
     return cands[1].name, nil, cands[1].n, off

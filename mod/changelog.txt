@@ -113,6 +113,17 @@ Date: 19. 12. 2026
     - Fulgora: it no longer stands waiting for you over a large research while there are small ones it can feed by hand.
     - Fix: with mods that let you adjust inserters (like Smart Inserters), it ignored every chest of the base and dug ore by hand.
     - A pin you put on the engineer (Alt + right click) stays after it travels to another planet or dies.
+    - Keep-busy no longer stands still while one task waits: it carries on with the next ones, and sets aside for a while what gets nowhere.
+    - Keep-busy: joining a base past red and green science, on Nauvis too, it works from what the base can make instead of a fixed list of steps.
+    - Labs get the science packs there are before anything else.
+    - It keeps its turrets loaded on every planet.
+    - Fix: with a few rounds of two kinds of ammo it could walk back and forth swapping them in the same turret.
+    - It no longer looks through the whole base again at every stop while feeding machines.
+    - Hand-crafts use the recipe that suits the planet and what is at hand.
+    - It no longer sets out for coal when there is none left nearby.
+    - Fix: in a late game with many mods, keep-busy froze the game for seconds at a time.
+    - It no longer stands and waits for enemies that leave a poison cloud when they die.
+    - A vehicle whose gun runs low in a fight fires what it has left instead of giving up.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026

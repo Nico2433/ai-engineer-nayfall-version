@@ -19,6 +19,11 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
+| `core/group.lua` | Groups found by chain: a line of machines, a row of touching chests |
+| `production/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
+| `production/index_view.lua` | What `find` says of the base: makers, stores and ghosts by group |
+| `production/group_read.lua` | A standing group (by inserters and belts) as the block check reads one |
+| `production/group_judge.lua` | What limits a standing group and what would lift it: check, watch, say |
 | `core/geometry.lua` | Positions, directions, boxes, and whether something can be built there |
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
@@ -47,6 +52,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
 | `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |
 | `crew/memory_chests.lua` | Keep-fed orders and their shortage notes; designating a ping's whole chest group and finding chests inside saved places |
+| `crew/memory_vehicles.lua` | The vehicles it remembers: given by somebody, or last driven |
 | `crew/memory_text.lua` | The `[Memory]` index: orders by speaker, local entries and those on other planets |
 | `crew/marks.lua` | Pings, map tags and message links; what stands at a charted point; the asker's current and recalled pings |
 | `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |
@@ -65,6 +71,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests it may take from (`allowed_chests`), chest groups, `/ai supply` |
+| `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |
 | `job/jobs_making.lua` | The steps to make something: raw needs, smelting, drills |
@@ -131,6 +138,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `knowledge/plan.lua` | The `plan` tool: what to research and how many machines, from the tech tree |
+| `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
@@ -160,6 +168,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
+| `production/goals_shared.lua` | A part another goal already makes: what is spare of it, and the chests it comes from |
 | `production/supply_goals.lua` | Raising the goal that supplies a shortage, and dropping it with its parents |
 | `production/goals_view.lua` | A goal in words |
 | `production/cells.lua` | Facade: a goal's column of machines |
@@ -202,6 +211,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/farm_layout.lua` | The machines around it |
 | `production/farm_loop.lua` | Making its own seeds |
 | `production/farm_run.lua` | Keeping it supplied; counting harvests |
+| `production/outside.lua` | What is there from outside: stock that may be taken, what keeps coming to a pad; goals waiting for it |
 | `production/outpost.lua` | Facade: `mine_patch`, drills on a patch |
 | `production/outpost_search.lua` | Sizing it and laying it out |
 | `production/outpost_site.lua` | Scanning the patch and ranking places |
@@ -211,6 +221,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
+| `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, wherever they stand |
 | `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, excluding kit groups and siblings' buildings (`rec.given_view`) |
 | `production/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
@@ -299,6 +310,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |
 | `combat/clear_siege.lua` | Siege, and the atomic rocket |
 | `combat/clear_job.lua` | The job and the tool |
+| `combat/clear_fleet.lua` | `clear` with several spidertrons, nobody aboard: the arc, who goes home, targeting settings put back |
 
 ## ui, events, compat
 

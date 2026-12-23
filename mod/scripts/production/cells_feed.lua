@@ -296,7 +296,7 @@ function P.init(M, shared)
           -- (On top of what is carried but set aside: get_items counts that as held.)
           x[2] = math.min(x[2], made_any and 50 or first[x[1]] or 50) + e.get_item_count(x[1]) - crafts_queue.free(rec, x[1])
         end
-        local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines")
+        local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines", {counted = goal.counts_on})
         if busy then return action, waiting end
       end
       return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"

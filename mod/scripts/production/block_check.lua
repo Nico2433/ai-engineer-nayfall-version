@@ -1,6 +1,7 @@
 -- Whether a block works and at what rate (docs/plans/bus-blocks.md, section 7), pure: the block and its facts are plain tables.
 --
--- block = {goal = item, entities = {...}, sources = {{x, y, item, rate}} (belt tiles a line feeds from outside)}. Entities
+-- block = {goal = item, entities = {...}, sources = {{x, y, item, rate, lane}} (belt tiles a line feeds from outside; lane: that one only),
+-- both_lanes (a standing block: an item on both lanes of a belt is taken off both)}. Entities
 -- are on tiles, x,y the top left one, dir 0 north, 1 east, 2 south, 3 west:
 --   {kind = "machine", x, y, w, h, step (block_facts.step), item}    {kind = "inserter", x, y, dir, fact (block_facts.inserter)}
 --   {kind = "belt", x, y, dir, lane (items/s), type = "input"|"output" (underground), reach}
@@ -178,12 +179,15 @@ local function carries(c, i, item)
   return (c.on[x .. "," .. y .. ",1"] or {})[item] or (c.on[x .. "," .. y .. ",2"] or {})[item] or false
 end
 
--- The way `item` comes to what `i` takes from, from where it enters the belts.
-local function upstream(c, i, item)
+-- The way `item` comes to what `i` takes from, from where it enters the belts; on `lane` only, or either.
+local function upstream(c, i, item, lane)
   local goal = i.pick[1] .. "," .. i.pick[2] .. ","
-  local k = goal .. item
+  local k = goal .. item .. (lane or "")
   if not c.ways[k] then
-    c.ways[k] = path(c.next_of, c.starts[item] or {}, function(n) return n == goal .. "1" or n == goal .. "2" end) or {}
+    c.ways[k] = path(c.next_of, c.starts[item] or {}, function(n)
+      if lane then return n == goal .. lane end
+      return n == goal .. "1" or n == goal .. "2"
+    end) or {}
   end
   return c.ways[k]
 end
@@ -235,11 +239,22 @@ local function loads(c, errors)
           taken[i] = (taken[i] or 0) + share
           if is_belt(i.from) then
             demand[need.name] = (demand[need.name] or 0) + share
-            local found = upstream(c, i, need.name)
-            for _, n in ipairs(found) do lane_load[n] = (lane_load[n] or 0) + share end
-            local source = found[1] and c.sources[found[1]]
-            if source then
-              source.load = (source.load or 0) + share
+            -- (A standing belt with the item on both lanes is emptied off both: `both_lanes`. A planned block
+            -- puts one thing on one lane.)
+            local ways = {}
+            if c.block.both_lanes then
+              for lane = 1, 2 do
+                local way = upstream(c, i, need.name, lane)
+                if way[1] then ways[#ways + 1] = way end
+              end
+            end
+            if not ways[1] then ways[1] = upstream(c, i, need.name) end
+            for _, found in ipairs(ways) do
+              for _, n in ipairs(found) do lane_load[n] = (lane_load[n] or 0) + share / #ways end
+              local source = found[1] and c.sources[found[1]]
+              if source then
+                source.load = (source.load or 0) + share / #ways
+              end
             end
           else
             demand[need.name] = (demand[need.name] or 0) + share
@@ -363,7 +378,7 @@ local function carried(c)
     spread(n, item)
   end
   for _, s in ipairs(block.sources) do
-    for lane = 1, 2 do
+    for lane = s.lane or 1, s.lane or 2 do
       local n = s.x .. "," .. s.y .. "," .. lane
       if c.next_of[n] then c.sources[n] = s; begins(n, s.item)
       else errors[#errors + 1] = "no belt takes the " .. s.item .. " line at (" .. s.x .. "," .. s.y .. ")" end
@@ -420,7 +435,10 @@ local function walk(c)
   local left = PATHS
   while left > 0 and c.wanted[c.next_way] do
     local w = c.wanted[c.next_way]
-    upstream(c, w[1], w[2])
+    if c.block.both_lanes then
+      upstream(c, w[1], w[2], 1)
+      upstream(c, w[1], w[2], 2)
+    else upstream(c, w[1], w[2]) end
     c.next_way, left = c.next_way + 1, left - 1
   end
   while left > 0 and c.droppers[c.next_drop] do

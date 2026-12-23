@@ -12,7 +12,6 @@ local supply_goals = require("scripts.production.supply_goals")
 local P = {}
 
 function P.init(M, shared)
-  local POLE = shared.POLE
   local block_places = shared.block_places
   local build = shared.build
   local cell_tasks = shared.cell_tasks
@@ -74,7 +73,7 @@ function P.init(M, shared)
       if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not goal.fluid and not goal.block.belt and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
         local entities = {}
         for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
-          if pl[1] ~= POLE then
+          if prototypes.item[pl[1]].place_result.type ~= "electric-pole" then
             local ent = util.standing(surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
             if ent and (rec.built or {})[ent.unit_number] then entities[#entities + 1] = ent end
           end

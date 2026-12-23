@@ -14,6 +14,7 @@ local shared = {} -- locals shared between the parts (read once at load, never r
 require("scripts.core.util")
 require("scripts.core.geometry")
 require("scripts.core.containers")
+require("scripts.knowledge.poles")
 require("scripts.production.goals")
 require("scripts.knowledge.plan")
 require("scripts.knowledge.power")

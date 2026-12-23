@@ -262,6 +262,16 @@ function M.tick()
   end
 end
 
+-- What `id`'s engineer may go after now besides its choice, best first, those given up on left out.
+function M.open_intents(id)
+  local cache = (storage.milestones or {})[id]
+  local out = {}
+  for _, c in ipairs(cache and cache.list or {}) do
+    if c.kind ~= "idle" and not (cache.skip and cache.skip[c.key]) then out[#out + 1] = c end
+  end
+  return out
+end
+
 -- Gives up on the intent `key` here (the executor can't do it: an unsupported trigger, a blocked goal):
 -- left out until research, goals or the place change (`sticky`: until research or the place does), and
 -- chosen from the cached candidates again on the next call. Returns whether `why` is new for this key

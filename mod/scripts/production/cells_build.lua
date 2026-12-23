@@ -626,7 +626,7 @@ function P.init(M, shared)
     end
     local parts = {}
     for _, pl in ipairs(places) do
-      local part = pl[1] ~= kit(b).pole and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
+      local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
       if part and part.unit_number and rec.built and rec.built[part.unit_number] then parts[#parts + 1] = part end
     end
     local steps = take_down(parts)
@@ -695,7 +695,11 @@ function P.init(M, shared)
     -- steel furnace not built yet becomes the furnace that can be, once.)
     if not b.furnaces_checked then
       b.furnaces_checked = true
-      local best = plan.machine_for(plan.context(e.force, surface), "smelting")
+      -- (A fuel that has come from elsewhere fuels them too, as when the goal was planned.)
+      local ctx = plan.context(e.force, surface)
+      local fuelled = ctx.fuel_ok
+      if fuelled and goals.outside then ctx.fuel_ok = function(p) return fuelled(p) or goals.outside.brought_fuel(rec, p) ~= nil end end
+      local best = plan.machine_for(ctx, "smelting")
       for i, name in ipairs(b.machines or {}) do
         local proto = prototypes.entity[name]
         if best and proto and smelter.is(proto) and name ~= best.proto.name

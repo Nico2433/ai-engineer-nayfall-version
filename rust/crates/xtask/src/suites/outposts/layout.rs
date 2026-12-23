@@ -305,7 +305,18 @@ pub(super) async fn enable_fast_inserter(w: &World<'_>) -> R<()> {
 }
 
 pub(super) async fn electric(w: &World<'_>) -> R<String> {
-    let c = "outposts/electric";
+    electric_run(w, "outposts/electric", false).await
+}
+
+/// The same far from the grid, with medium and big poles unlocked and in the pack: big ones for the way, and medium
+/// at the drills where the field takes fewer of them.
+pub(super) async fn bigpoles(w: &World<'_>) -> R<String> {
+    electric_run(w, "outposts/bigpoles", true).await
+}
+
+async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
+    // (Eight drills with the bigger poles, the most one outlet takes: a row long enough that medium poles take fewer than small ones.)
+    let drills: u32 = if big { 8 } else { 6 };
     println!("  {}", fixture(w, "a 30x24 block", BLOCK).await?);
     // (Copper just outside the block's west and north edges: within an edge drill's 5x5 mining area, outside its 3x3 body.)
     in_mod(
@@ -316,14 +327,29 @@ pub(super) async fn electric(w: &World<'_>) -> R<String> {
         ),
     )
     .await?;
-    println!("  {}", powered(w, 22.0, -22.0).await?);
+    println!(
+        "  {}",
+        powered(w, if big { -40.0 } else { 22.0 }, -22.0).await?
+    );
     enable_fast_inserter(w).await?;
-    give(w, json!({"electric-mining-drill": 10, "transport-belt": 80, "fast-inserter": 6, "inserter": 6, "wooden-chest": 4, "small-electric-pole": 40})).await?;
+    give(w, json!({"electric-mining-drill": 2 * drills, "transport-belt": 160, "fast-inserter": 6, "inserter": 6, "wooden-chest": 4, "small-electric-pole": 40})).await?;
+    if big {
+        in_mod(
+            w,
+            r#"local f = storage.engineers[0].entity.force f.recipes["medium-electric-pole"].enabled = true f.recipes["big-electric-pole"].enabled = true rcon.print(1)"#,
+        )
+        .await?;
+        give(
+            w,
+            json!({"medium-electric-pole": 20, "big-electric-pole": 20}),
+        )
+        .await?;
+    }
     let (x, y) = home_at(w, 44.0, -28.0).await?;
     let (id, _) = mine(
         c,
         w,
-        json!({"resource": "iron-ore", "drills": 6, "x": x, "y": y}),
+        json!({"resource": "iron-ore", "drills": drills, "x": x, "y": y}),
     )
     .await?;
     time_planner(c, w, &id).await?;
@@ -338,11 +364,11 @@ pub(super) async fn electric(w: &World<'_>) -> R<String> {
     let st = state(w, &id).await?;
     println!("  state: {}", stringify(&st));
     check_eq!(c, st["mode"], json!("electric"), "mode");
-    check_eq!(c, num(&st["drills"]), 6.0, "drills");
+    check_eq!(c, num(&st["drills"]), f64::from(drills), "drills");
     check_eq!(
         c,
         num(&st["powered"]),
-        6.0,
+        f64::from(drills),
         "every electric drill on the network"
     );
     check!(
@@ -383,8 +409,27 @@ pub(super) async fn electric(w: &World<'_>) -> R<String> {
         0.0,
         "no drill's mining area reaches the copper just outside the block's edge"
     );
+    if big {
+        let used = in_goal(
+            w,
+            &id,
+            r#"local n = {} for _, pl in ipairs(O.places) do n[pl[1]] = (n[pl[1]] or 0) + 1 end rcon.print((n["medium-electric-pole"] or 0) .. " " .. (n["big-electric-pole"] or 0) .. " " .. (n["small-electric-pole"] or 0))"#,
+            &[],
+        )
+        .await?;
+        let n: Vec<u32> = used
+            .split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        check!(
+            c,
+            n.len() == 3 && n[1] > 0 && n[0] > 0 && f64::from(n[0]) == num(&st["field_poles"]),
+            "medium at the drills and big for the way (medium big small: {used}, {} at the drills)",
+            show(&st["field_poles"])
+        );
+    }
     Ok(format!(
-        "6 electric drills powered by {} poles (+{} to the network), {:.2}/s into one chest",
+        "{drills} electric drills powered by {} poles (+{} to the network), {:.2}/s into one chest",
         show(&st["field_poles"]),
         show(&st["line_poles"]),
         num(&st["measured"])

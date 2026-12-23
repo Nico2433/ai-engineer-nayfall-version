@@ -20,6 +20,8 @@ local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
+local remote = require("scripts.combat.vehicle_remote")
+local fleet = require("scripts.combat.clear_fleet")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
@@ -324,11 +326,15 @@ local function stalled(rec, job)
 end
 jobs.kinds.clear = {
   start = function(_, args) return args end,
-  release = function(job) if job.volley then volley.release(job.volley) end end,
+  release = function(job)
+    if job.volley then volley.release(job.volley) end
+    if job.fleet then fleet.release(job) end
+  end,
   tick = function(rec, job)
     local done, result = stalled(rec, job)
     if done then return result end
-    if game.tick % 20 == 0 and job.stage ~= "hunt" then
+    -- (With spidertrons sent ahead the engineer is not on its way there.)
+    if game.tick % 20 == 0 and job.stage ~= "hunt" and not job.fleet then
       local why = roamer_alarm(rec, job)
       if why then
         rec.fall_back = {tick = game.tick, why = why}
@@ -466,7 +472,7 @@ end
 function M.tool(rec, args)
   local e = rec.entity
   -- A vehicle named that is not there (destroyed, mined: the owner's tank was) is said before anything is fetched or started.
-  if type(args.vehicle) == "string" then
+  if type(args.vehicle) == "string" and not remote.is_group(args) then
     local have, names = false, {}
     for _, v in ipairs(e.surface.find_entities_filtered{force = e.force, type = {"car", "spider-vehicle"}}) do
       names[#names + 1] = route.name(v) .. " at " .. serpent.line(util.pos(v.position))
@@ -501,6 +507,7 @@ function M.tool(rec, args)
       list = targets(e, center, 60)
     end
   end
+  if #list == 0 and remote.is_group(args) then util.fail("No enemy nests or worms there for them to take: nothing was sent") end
   if #list == 0 then
     local units = args.polluted and {} or loose(e, center, math.min(radius, SCAN))
     if #units == 0 then
@@ -541,6 +548,7 @@ function M.tool(rec, args)
     ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil,
     foot_only = args.on_foot == true or nil}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
+  if remote.is_group(args) then return fleet.start(rec, args, job) end
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
   -- (`vehicle`: the one the owner named, so arm rides that one to far chests: defense_status.arm_up.)

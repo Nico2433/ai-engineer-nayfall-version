@@ -1,8 +1,9 @@
--- Its own defence: aiming at the nearest biter, a vehicle's gun reach (hooks set by defense/kit/capsule are read through the facade).
+-- Its own defence: aiming at the biter that matters most (on foot with no gun picked: the nearest), a vehicle's gun reach (hooks set by defense/kit/capsule are read through the facade).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
+local threat = require("scripts.combat.threat")
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
 function M.init(facade) F = facade end
@@ -36,11 +37,9 @@ function M.defend(rec)
     local range, ammo_name = M.vehicle_range(v)
     local target
     if range > 0 then
-      local best_d
-      for _, enemy in ipairs(e.surface.find_entities_filtered{position = v.position, radius = range, type = {"unit", "spider-unit", "segmented-unit"}}) do
-        local d = util.distance(v.position, enemy.position)
-        if enemies.hostile(e.force, enemy) and (not best_d or d < best_d) then target, best_d = enemy, d end
-      end
+      local held = rec.aimed
+      target = threat.priority(enemies.near(e.surface, e.force, v.position, range, enemies.ROAMING_TYPES), v.position, threat.worn(e), held, range)
+      if target and not (held and held.target == target) then rec.aimed = {target = target, tick = game.tick} end
       if target and F.shoot_guard and not F.shoot_guard(rec, ammo_name, target.position) then target = nil end
     end
     if target then

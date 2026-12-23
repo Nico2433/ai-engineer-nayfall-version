@@ -103,12 +103,16 @@ function P.init(M, shared)
     return false
   end
 
+  -- Whether a goal of engineer `id`'s was planned this tick: the costly part of a decision, so keep-busy leaves the rest for its next one.
+  function M.planned_now(id) return ((storage.goals or {})[id] or {}).planned_at == game.tick end
+
   function M.add(rec, item, rate, origin, recipe, tag)
     local e = rec.entity
     rate = rate or DEFAULT_RATE
     -- (`tag`: a stable identity of keep-busy's own extra goals for the same item and rate, so they never collapse into another goal with that rate.)
     local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "") .. (tag and ("#" .. tag) or "")
     local book = ledger(rec.id)
+    book.planned_at = game.tick
     -- (Sources count around home, where the build order's mine jobs search from.)
     local home = locate.home(rec)
     -- A seed an enabled recipe makes here (or a recipe asked for): a goal for the seed itself, never the farm
@@ -161,6 +165,7 @@ function P.init(M, shared)
       end
     end
     g = g or M.game_graph(e.force, e.surface, home, at_hand)
+    if M.outside then M.outside.on_graph(rec, g) end
     if recipe and not (prototypes.recipe[recipe] and not prototypes.recipe[recipe].hidden) then
       local names = g.producers(item)
       util.fail("No recipe " .. recipe .. "; the recipes for it are: " ..
@@ -233,6 +238,10 @@ function P.init(M, shared)
       end
       if any then p = M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed}); supplied = more end
     end
+    local counts, shared_lines
+    p, supplied, counts, shared_lines = M.share_parts(rec, item, p, supplied, function(more)
+      return M.resolve(g, item, rate, {recipe = recipe, supplied = more, farmed = farmed})
+    end)
     local electric_machines = false
     for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
     local kit = M.cell_kit(e.force, electric_machines, g.rctx)
@@ -392,6 +401,16 @@ function P.init(M, shared)
       ask_owner = ask_owner or bring
     end
     goal.ask_owner = ask_owner
+    goal.counts_on = counts
+    for _, line_ in ipairs(shared_lines) do goal.trace[#goal.trace + 1] = line_ end
+    local short = M.outside and M.outside.planned(rec, goal, p)
+    if short then blockers[#blockers + 1] = short end
+    for _, b in ipairs(blockers) do
+      if b.code == "NEEDS_IMPORT" and prototypes.item[b.item] then
+        goal.awaits = goal.awaits or {}
+        goal.awaits[#goal.awaits + 1] = b.item
+      end
+    end
     if #blockers > 0 then
       -- Said first (observe cuts a long reason): what here only a recycler gives.
       local step = recycler_blocker(rec, p, item, home)
@@ -422,6 +441,7 @@ function P.init(M, shared)
       end
     end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
+    if M.outside then M.outside.on_graph(rec, g) end
     local supplied = M.supplied_here(g)
     local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
     local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}

@@ -43,7 +43,10 @@ function P.init(M, shared)
   local function lab_for(w, tech)
     for _, list in ipairs({w.labs, w.burner_labs or {}}) do
       for _, lab in ipairs(list) do
-        if lab_takes(lab.prototype, tech) then return lab end
+        -- (An electric lab with no power network isn't one that researches.)
+        if lab_takes(lab.prototype, tech) and (util.energy_kind(lab.prototype) ~= "electric" or lab.is_connected_to_electric_network()) then
+          return lab
+        end
       end
     end
   end
@@ -152,7 +155,9 @@ function P.init(M, shared)
           and not jobs_supply.siblings(rec, lab) and not base_supply.reserved(lab, reserved) then
         local passed = 0
         for _, ins in ipairs(feeders(lab)) do
-          if ins.pickup_target and ins.pickup_target.type == "lab" then passed = 1 end
+          -- (A lab without power passes nothing on: the next one heads the chain.)
+          local from = ins.pickup_target
+          if from and from.type == "lab" and powered(from) then passed = 1 end
         end
         out[#out + 1] = lab
         key[lab.unit_number] = {passed, geometry.distance(lab.position, home)}
@@ -336,7 +341,9 @@ function P.init(M, shared)
             elseif found.type ~= "electric-pole" and found.type ~= "character" and not PASSABLE[found.type] then blocked = true end
           end
           edges[#edges + 1] = {from = from, to = to, mid = mid, v = v, perp = {v[2] ~= 0 and 1 or 0, v[1] ~= 0 and 1 or 0}, inserter = ins, blocked = blocked}
-          if ins and ins.pickup_target == from and ins.drop_target == to then tails[to.unit_number] = true end
+          -- (An inserter out of fuel passes nothing: the lab past it is filled by hand.)
+          if ins and ins.pickup_target == from and ins.drop_target == to
+              and (util.energy_kind(ins.prototype) ~= "burner" or powered(ins)) then tails[to.unit_number] = true end
         end
       end
       i = i + 1
@@ -446,10 +453,74 @@ function P.init(M, shared)
     return (new_lab(rec, w, tech, h, at, pole))
   end
 
+  -- A lab without power that matters: one that would pass packs to `head`, or (no head) one of its own that takes `tech`.
+  local function dark_lab(w, tech, head)
+    local function dark(lab)
+      return lab and lab.type == "lab" and lab_takes(lab.prototype, tech) and util.energy_kind(lab.prototype) == "electric"
+        and not lab.is_connected_to_electric_network()
+    end
+    for _, ins in ipairs(head and feeders(head) or {}) do
+      if dark(ins.pickup_target) then return ins.pickup_target end
+    end
+    for _, lab in ipairs(not head and w.labs or {}) do
+      if dark(lab) then return lab end
+    end
+  end
+
+  -- Where one small pole gives `lab` power: its supply reaching the lab, within wire reach of a pole on a network that
+  -- already feeds a lab near by. Nil when no one pole will do.
+  local function pole_spot(e, lab, name)
+    local proto = prototypes.entity[name]
+    local supply, wire = proto.get_supply_area_distance(), proto.get_max_wire_distance()
+    local live = {}
+    for _, other in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force, position = lab.position, radius = 24}) do
+      if other.electric_network_id then live[other.electric_network_id] = true end
+    end
+    local poles = {}
+    for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = lab.position, radius = wire + supply + 2}) do
+      if live[pole.electric_network_id] then poles[#poles + 1] = pole end
+    end
+    local best, best_d
+    -- (A pole powers what its supply square overlaps: the lab's own box, some mods' are bigger.)
+    local box = lab.bounding_box
+    local rx, ry = supply + (box.right_bottom.x - box.left_top.x) / 2, supply + (box.right_bottom.y - box.left_top.y) / 2
+    for dx = -math.ceil(rx), math.ceil(rx) do
+      for dy = -math.ceil(ry), math.ceil(ry) do
+        local p = {x = math.floor(lab.position.x) + dx + 0.5, y = math.floor(lab.position.y) + dy + 0.5}
+        local d = geometry.distance(p, lab.position)
+        if (not best_d or d < best_d) and math.abs(p.x - lab.position.x) < rx and math.abs(p.y - lab.position.y) < ry
+            and util.can_build(e.surface, e.force, name, p, defines.direction.north) then
+          for _, pole in ipairs(poles) do
+            if geometry.distance(pole.position, p) <= wire then best, best_d = p, d break end
+          end
+        end
+      end
+    end
+    return best
+  end
+
+  -- Whether packs of `tech` wait (PACK_BATCH of one carried or in the engineer's chests) while a lab that takes them is short of it.
+  function M.labs_starved(rec, w, tech, h)
+    local labs = M.lab_group(w, tech)
+    if #labs == 0 then labs = base_labs(rec, tech, h) end
+    for _, i in ipairs(#labs > 0 and tech.research_unit_ingredients or {}) do
+      for _, lab in ipairs(labs) do
+        if lab.get_inventory(defines.inventory.lab_input).get_item_count(i.name) < LAB_LOW then
+          local n = rec.entity.get_item_count(i.name)
+          for _, chest in ipairs(M.holding(rec, i.name)) do n = n + chest.get_item_count(i.name) end
+          if n >= PACK_BATCH then return true end
+          break
+        end
+      end
+    end
+    return false
+  end
+
   -- Researches `tech` in a lab that takes every pack it needs (one of the engineer's, else a new one), filled
   -- with packs from goals' chests or by hand. Never reorders the force's research: `tech` is added only when
   -- nothing is being researched. Returns a job, or nil and what it waits for (and true when no lab can be had).
-  function M.in_lab(rec, w, tech, h, label)
+  -- `carry`: only what carries what there already is (and the one pole): no lab, inserter or pack is made for it.
+  function M.in_lab(rec, w, tech, h, label, carry)
     local e = rec.entity
     local force = e.force
     -- (Its own lab first, else the base's: `based`, where nothing is built beside them.)
@@ -461,7 +532,17 @@ function P.init(M, shared)
       if view then w, based = view, true return head end
     end
     local lab, belted = choose()
+    -- A lab without power at the chain's head (or its own only lab): connected, when one pole will do.
+    local dark = dark_lab(own, tech, lab)
+    local K = dark and goals.cell_kit(force, true)
+    local spot = K and K.pole and pole_spot(e, dark, K.pole)
+    if spot then
+      local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power")
+      if not steps then return action, waiting end
+      if #steps > 0 then return {kind = "steps", describe = "giving a lab power with a pole", args = {steps = steps}} end
+    end
     if not lab then
+      if carry then return nil end
       -- (A lab that takes these packs: the powered lab, or a burner one like Lignumis's wood lab.)
       local action, why, stuck = new_lab(rec, w, tech, h)
       if stuck then why = why .. " (" .. no_base_lab() .. ")" end
@@ -483,7 +564,7 @@ function P.init(M, shared)
     local chain = {tails = {}}
     if not belted then
       chain = M.lab_chain(w, tech, lab)
-      local linked = not based and M.link_labs(rec, w, tech, h, lab, chain)
+      local linked = not (based or carry) and M.link_labs(rec, w, tech, h, lab, chain)
       if linked then return linked end
     end
     -- Keep-busy's own research grows its lab group when the packs pile up.
@@ -537,6 +618,7 @@ function P.init(M, shared)
       for _, step in ipairs(h.route(rec, todo, "").args.steps) do job.args.steps[#job.args.steps + 1] = step end
       return job
     end
+    if carry then return nil end
     if w.count.science then
       local action, waiting = h.feed_science(rec, w)
       if action then return action, waiting end

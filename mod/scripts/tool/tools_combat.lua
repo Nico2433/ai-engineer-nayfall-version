@@ -36,7 +36,7 @@ jobs.kinds.drive.start = function(rec, args)
     job.stage = rec.entity.vehicle == known.entity and "drive" or "approach"
     job.describe = "driving the " .. known.entity_name .. " to " .. serpent.line({args.x, args.y})
   end
-  memory.drove(rec, job.vehicle)
+  if job.vehicle then memory.drove(rec, job.vehicle) end
   return job
 end
 
@@ -48,6 +48,7 @@ tools.drive = function(rec, args)
     args.x, args.y = p.x + 4, p.y
   end
   local going = args.x ~= nil or args.y ~= nil
+  if args.vehicles or args.selected or args.all then return vehicle.drive(rec, args) end
   -- (Without a name it's vehicle.lua's choice, as before: the seat it's in, else the nearest. A name alone: get in.)
   local known = args.vehicle and (going or true) and memory.vehicle(rec, args.vehicle)
   if not known or (not going and args.leave) then return vehicle.drive(rec, args) end

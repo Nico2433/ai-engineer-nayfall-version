@@ -22,6 +22,8 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Moves from the first red science setup to labs on a belt | Science | `auto/autopilot_science.lua` | `autopilot/science`, `autopilot/bus-science` | tested |
 | Slows production as pollution approaches nests | Keep pollution away from nests | `auto/pollution.lua` | `pollution/pause`: drills paused, not removed | tested |
 | Puts loaded turrets where biters attacked | Build order | `auto/autopilot_defend.lua` | `autopilot/turrets` | tested |
+| Leaves the Nauvis opening for the general route past two-pack science where its ore lines don't stand, or where the opening can't be built | Keep-busy | `auto/autopilot_routes.lua` | `opening`: each case, said once | tested |
+| Moves machines fed by hand onto the main bus once it can be built, on either route | Keep-busy | `production/cells_upkeep.lua` | `bus/gears-off-bus`, then on it | tested |
 | Picks a local milestone elsewhere, rather than the Nauvis opening | Keep-busy | `auto/milestones.lua` | `planets/milestones`: first intent or wait | tested |
 
 ## Goals and production
@@ -122,6 +124,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Sets loaded guards around an artillery gun | `defense artillery` | `combat/defense_artillery.lua` | `defense/artyhold`: at least three nearby | tested |
 | Shells a group and restores the guns' modes | `defense artillery`, `clear` | `combat/defense_volley.lua` | `defense/volley` within `artyhold` | tested |
 | Recovers its belongings after a safe death | Corpse recovery | `crew/corpse.lua` | `corpse/safe`: bricks back in inventory | tested |
+| Keeps the pins players put on it through a trip and a death | Pins | `crew/pins.lua` | No suite (it takes a player): checked on a copy of a two-player save, 2026-12-23, both players' pins back within 6 seconds of a trip to Lignumis and of a new body | by hand |
 
 ## Vehicles
 

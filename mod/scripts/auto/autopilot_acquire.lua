@@ -7,11 +7,14 @@ local sorted = require("scripts.core.sorted")
 local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
+local supply_given = require("scripts.production.supply_given")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
+local poles = require("scripts.knowledge.poles")
+local jobs_supply = require("scripts.job.jobs_supply")
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
@@ -37,9 +40,9 @@ local function plan_crafts(e, list)
   local x = handcraft.expand(e, list)
   local crafts = {}
   for _, c in ipairs(x.crafts) do
-    if c[3] == 0 then crafts[#crafts + 1] = c end -- (the game queues the intermediates itself)
+    if c[3] == 0 or c.other then crafts[#crafts + 1] = c end -- (the game queues the other intermediates itself)
   end
-  return x.raw, crafts
+  return x.raw, crafts, x.unknown
 end
 
 P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
@@ -276,16 +279,15 @@ local function acquire(rec, w, raw)
   if other then return nil, "needs " .. other .. ", which can't be made yet" end
 end
 
--- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
--- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
--- instead of being hand-crafted or mined.
--- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
-local function get_items(rec, w, list, label, opts)
+-- The chests a build takes from, in order, and the goals whose harvest chests are among them.
+local function item_sources(rec, opts, wanted)
   local e = rec.entity
-  local todo, taking, farm_of, listed = {}, {}, {}, {}
-  -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own.
+  local farm_of, listed = {}, {}
+  -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own, then every
+  -- other chest it was given (supply_given: a remembered place's, a ping's). The two roles are named for the order, and
+  -- because supply_given leaves out one that stands in the kit's row.
   local sources = {}
-  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec))}) do
+  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec)), supply_given.list(rec)}) do
     for _, c in ipairs(list) do
       if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
     end
@@ -300,6 +302,63 @@ local function get_items(rec, w, list, label, opts)
     local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
     if chest then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
   end
+  -- (What this goal counts on another goal for: from that goal's chests.)
+  local wait
+  if opts and opts.counted then
+    local chests
+    chests, wait = goals.counted_chests(rec, opts.counted, wanted)
+    for _, c in ipairs(chests) do
+      if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
+    end
+  end
+  return sources, farm_of, wait
+end
+
+-- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
+-- with its setting on, the force's production (0 there until it has been looked through: P.looking).
+function P.to_hand(rec)
+  local sources = item_sources(rec)
+  local skip = {}
+  for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
+  return function(item)
+    local n = 0
+    for _, chest in ipairs(sources) do n = n + chest.get_item_count(item) end
+    if M.base.on() then n = n + M.base.available(rec, item, "normal", skip) end
+    return n
+  end
+end
+poles.stock = P.to_hand
+
+-- Whether a decision should wait for the force's production to be looked through: only an idle engineer's, only where
+-- there's more than one pole to choose between (what's in chests decides it), and not for ever.
+function P.looking(rec)
+  if rec.job or not M.base.on() or not poles.a_choice(rec.entity.force) or M.base.ready(rec) then
+    rec.base_look = nil
+    return false
+  end
+  rec.base_look = rec.base_look or game.tick
+  return game.tick - rec.base_look <= jobs_supply.SUPPLY_SCAN_TICKS
+end
+
+-- How long what a trip takes stays the job's (the trip), and how long after all of it is in the pack (the job's steps
+-- use it): meanwhile it isn't spare for the standing kit (defense_ammo's surplus_ok).
+local FETCH_TRIP, FETCH_USE = 3600, 600
+local function fetching(rec, items)
+  local s = state(rec)
+  local f = s.fetched and game.tick < s.fetched.till and s.fetched or {items = {}}
+  for name in pairs(items) do f.items[name] = true end
+  f.till = game.tick + FETCH_TRIP
+  s.fetched = f
+end
+
+-- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
+-- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
+-- instead of being hand-crafted or mined.
+-- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
+local function get_items(rec, w, list, label, opts)
+  local e = rec.entity
+  local todo, taking = {}, {}
+  local sources, farm_of, wait = item_sources(rec, opts, list)
   for _, chest in ipairs(sources) do
     for _, item in ipairs(list) do
       local n = math.min(chest.get_item_count(item[1]), item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0))
@@ -315,15 +374,22 @@ local function get_items(rec, w, list, label, opts)
   if #todo > 0 then
     local job = route(rec, todo, "taking what's needed from the mall and storage")
     job.describe = label .. ": " .. job.describe
+    fetching(rec, taking)
     return job, nil, true
   end
-  local raw, crafts = plan_crafts(rec.entity, list)
+  if wait then return nil, label .. ": " .. wait, true end
+  local raw, crafts, unknown = plan_crafts(rec.entity, list)
+  -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
+  if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   if M.base.on() then
     local action, why = M.from_base(rec, list, raw)
     if action or why then
-      if action then action.describe = label .. ": " .. action.describe end
+      if action then
+        action.describe = label .. ": " .. action.describe
+        fetching(rec, {[action.args.item] = true})
+      end
       return action, why and (label .. ": " .. why) or nil, true
     end
   end
@@ -336,6 +402,8 @@ local function get_items(rec, w, list, label, opts)
     if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
   end
+  local f = state(rec).fetched
+  if f then f.till = math.min(f.till, game.tick + FETCH_USE) end
   return nil, nil, false
 end
 
@@ -362,11 +430,10 @@ function P.from_base(rec, list, raw)
   local names = sorted.keys(raw)
   for _, name in ipairs(names) do add(name, raw[name]) end
   if #order == 0 then return nil end
-  local around = M.base.around(rec)
-  if not around then return nil, "looking through the base for " .. (order[1] and order[1][1] or "what's needed") end
   for _, want in ipairs(order) do
     if not main or main.get_insertable_count({name = want[1], quality = "normal"}) > 0 then
-      local src = M.base.find(rec, want[1], "normal", want[2], nil, around)
+      local src, scanning = M.base.find(rec, want[1], "normal", want[2])
+      if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
         return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1},
           describe = "taking " .. want[1] .. " from the base"}

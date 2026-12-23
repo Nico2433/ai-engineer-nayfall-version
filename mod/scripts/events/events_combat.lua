@@ -11,6 +11,7 @@ local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
+local base_supply = require("scripts.production.base_supply")
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
@@ -18,7 +19,7 @@ local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-mach
   "radar", "roboport", "solar-panel", "accumulator"}
 local died_filters = {}
 for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
-for _, t in ipairs({"logistic-container", "car", "spider-vehicle"}) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
+for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landing-pad"}) do died_filters[#died_filters + 1] = {filter = "type", type = t} end
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
@@ -30,6 +31,7 @@ script.on_event(defines.events.on_entity_died, function(event)
   end
   if defense.real_attack(entity, event) then autopilot.attacked(entity); defense.note_attack(entity) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
+  base_supply.pads_changed(entity)
   -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.
   if entity.type == "container" or entity.type == "logistic-container" then
     for _, id in ipairs(util.engineer_order()) do

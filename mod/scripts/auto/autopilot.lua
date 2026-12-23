@@ -58,6 +58,7 @@ local P_acquire = require("scripts.auto.autopilot_acquire")
 P_acquire.init(M)
 M.from_base = P_acquire.from_base
 M.get_items = P_acquire.get_items
+M.looking = P_acquire.looking
 M.lines_given_up = P_acquire.lines_given_up
 M.lines_make = P_acquire.lines_make
 M.outlet_productive = P_acquire.outlet_productive
@@ -178,6 +179,8 @@ M.is_scale = P_routes.is_scale
 M.machines_working = P_routes.machines_working
 M.player_goal_for = P_routes.player_goal_for
 M.progress_of = P_routes.progress_of
+M.to_pursue, M.pursue = P_routes.to_pursue, P_routes.pursue
+M.PURSUE, M.STALL_TICKS, M.STALL_GAP = P_routes.PURSUE, P_routes.STALL_TICKS, P_routes.STALL_GAP
 M.reconcile_science = P_routes.reconcile_science
 M.route = P_routes.route
 M.settle = P_routes.settle
@@ -223,10 +226,10 @@ local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
   local vanilla = s.route == "vanilla"
-  -- Pollution is watched while the engineer is busy too (pausing a drill is a switch, not a job). (The
-  -- vanilla route's only: it runs with keep-busy alone, never for the owner's goals.)
+  -- Pollution is watched while the engineer is busy too (pausing a drill is a switch, not a job). (Nauvis's
+  -- only: it runs with keep-busy alone, never for the owner's goals.)
   if keep_busy then
-    if vanilla then
+    if P_core.on_nauvis(rec) then
       pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
       turrets_first(rec)
     end
@@ -272,6 +275,11 @@ local function run(eid, rec, keep_busy)
     local _, first = next(rec.built or {})
     s.home = first and first.valid and first.position or rec.entity.position
   end
+  -- (Asked again now that the base is known: the first answer had nothing to look at.)
+  s.route = M.route(rec)
+  vanilla = s.route == "vanilla"
+  -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
+  if keep_busy and M.upkeep_turn and M.upkeep_turn(rec) then return end
   local w = survey(rec)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
@@ -293,6 +301,7 @@ local function run(eid, rec, keep_busy)
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
     guard_turrets = action.guard_turrets}
   if action.starter_order then info.starter_order = true end
+  info.what, info.essential = action.describe, action.essential
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then M.finished(rec, {auto = info, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err)) end
 end
@@ -304,6 +313,9 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
+  if not (info.goal_id or info.goal) and (ok or not tostring(result):find("still growing", 1, true)) then
+    P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
+  end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then
     local held = rec.held_order
@@ -411,7 +423,8 @@ function M.tick()
     if work and game.tick - work.tick >= M.COAL_STALE then rec.auto.coal_work = nil end
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
-    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then
+    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid
+        and not M.looking(rec) then
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then
         local s = state(rec)
@@ -427,6 +440,7 @@ end
 -- not one for the owner's goals, which run either way). Keep-busy's own goals pause while it's off.
 function M.reset(rec, on)
   local s = state(rec)
+  s.tries, s.aside = nil, nil
   s.fails, s.skip, s.skipped, s.pause_until, s.complete, s.streak, s.status = {}, {}, {}, nil, nil, 0, nil
   s.idle = nil
   goals.keep_busy_changed(rec, on)

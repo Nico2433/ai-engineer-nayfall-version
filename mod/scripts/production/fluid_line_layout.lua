@@ -129,6 +129,7 @@ function P.init(M, shared)
 
   -- The power line from the network to a pole tile: the network's poles near home (`poles`, positions), the nearest
   -- to each pole tile (ties by x, y), joined by cells.pole_line out of `avoid`.
+  -- A line remembers the powered pole it starts from, for M.widen.
   local function power_from(rec, C, poles, S)
     local wire = C.wire_reach()
     return function(p)
@@ -137,9 +138,12 @@ function P.init(M, shared)
         local d = util.distance(pole, p)
         if not bd or d < bd or (d == bd and (pole.x < best.x or (pole.x == best.x and pole.y < best.y))) then best, bd = pole, d end
       end
-      return best and C.pole_line(rec.entity, best, p, wire, S.o.avoid) or nil
+      local line = best and C.pole_line(rec.entity, best, p, wire, S.o.avoid) or nil
+      if line then line.from = {x = best.x, y = best.y} end
+      return line
     end
   end
+
 
   -- The input chests and inserters of a layout as the block keeps them: {item, amount, chest, inserter}.
   local function inputs_of(L, goal, kit, items)

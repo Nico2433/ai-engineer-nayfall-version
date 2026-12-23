@@ -137,6 +137,11 @@ local function imported(ctx, item, depth, best)
     if b.code == "NEEDS_IMPORT" then imports_below = true end
   end
   local planets = depth > 0 and g.import(item)
+  local there = planets and g.outside and g.outside(item)
+  -- (It's here already, or keeps coming: taken as given, and weighed as brought, see goals_rank.)
+  if there and (there.have > 0 or there.rate > 0) then
+    return {supplied = true, outside = there, brought = 1, research = {}, blockers = {}, size = 0, leaves = {[item] = true}, leaf_n = 1}
+  end
   if planets then
     return {source = {kind = "import", planets = planets, text = "brought by your owner (found on " .. table.concat(planets, ", ") .. ")"},
       research = {}, size = 0, import = planets, leaves = {[item] = true}, leaf_n = 1,

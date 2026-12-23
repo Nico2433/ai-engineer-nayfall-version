@@ -204,10 +204,10 @@ local function next_growth(rec, s, plan, have)
         return {kind = "field", ore = ore, k = k, places = places, describe = "making the " .. ore .. " line longer: more drills"}
       end
       -- Else beside its belt further down, where that still runs over the ore.
-      local spot = M.belt_drill_spot(e, line_belts(rec, plan, ore), ore, s.plant and s.plant.room)
+      local spot = M.belt_drill_spot(e, line_belts(rec, plan, ore), ore, s.plant and s.plant.room, nil, nil, rec)
       if spot then
         places = {}
-        for _, p in ipairs(spot.line) do places[#places + 1] = {POLE, {position = p}} end
+        for _, p in ipairs(spot.line) do places[#places + 1] = {spot.line_item or POLE, {position = p}} end
         if spot.pole then places[#places + 1] = {POLE, {position = spot.pole}} end
         places[#places + 1] = {EDRILL, {position = spot.drill, direction = spot.dir}}
         return {kind = "beside", ore = ore, places = places, describe = "adding a drill beside the " .. ore .. " line's belt, where it crosses the " .. ore}

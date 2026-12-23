@@ -435,7 +435,7 @@ pub(super) async fn check_imports(name: &str, w: &World<'_>) -> R<String> {
         check!(
             case,
             goal["status"] == "BLOCKED"
-                && re(r"NEEDS_IMPORT: needs iron-plate, which can't be made on lignumis: ask your owner to bring \d+ \(found on [^)]*nauvis[^)]*\), then ask me again")?.is_match(goal["reason"].as_str().unwrap_or("")),
+                && re(r"NEEDS_IMPORT: needs iron-plate, which can't be made on lignumis: ask your owner to bring \d+ \(found on [^)]*nauvis[^)]*\), and this goes on once it\'s here")?.is_match(goal["reason"].as_str().unwrap_or("")),
             "a gear goal on Lignumis asks for iron plates ({text})"
         );
         check_eq!(

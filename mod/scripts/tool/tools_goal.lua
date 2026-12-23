@@ -8,6 +8,8 @@ local block_goal = require("scripts.production.block_goal")
 local block_build = require("scripts.production.block_build")
 local supply_goals = require("scripts.production.supply_goals")
 local common = require("scripts.tool.tools_common")
+local index_view = require("scripts.production.index_view")
+local group_judge = require("scripts.production.group_judge")
 local tools = common.tools
 local number_arg = common.number_arg
 local advice = require("scripts.tool.tools_advice")
@@ -79,6 +81,8 @@ tools.goal = function(rec, args)
     goals.say_by_hand(d, goal, ore_plan and bus.geometry(ore_plan))
     d.already_planned = existing or nil
     d.not_from_the_bus = not_hung
+    -- (A new goal for what the base makes already: said, so it isn't built twice without anyone knowing.)
+    if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
     for _, lab in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
       for _, pack in pairs(lab.lab_inputs) do
@@ -107,6 +111,9 @@ tools.goal = function(rec, args)
   end
   if not args.id then
     if action ~= "status" then util.fail("Say which goal (id), e.g. g1") end
+    -- (A place and no id: what stands there, goal or not, and what limits it.)
+    local at = site_arg(args)
+    if at then return group_judge.ask(rec, at.x, at.y) end
     return {goals = goals.summary(rec.id) or "none"}
   end
   local goal = goals.get(rec.id, args.id)

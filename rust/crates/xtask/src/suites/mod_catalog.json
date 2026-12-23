@@ -17,7 +17,7 @@
   },
   {
     "name": "find",
-    "description": "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each.",
+    "description": "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each. Also where the base makes (made) and stores (stored) it, and its ghosts.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -276,7 +276,7 @@
   },
   {
     "name": "goal",
-    "description": "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25: leave the rate out unless your owner names one, a higher one takes much longer to build) or per_minute, recipe (of the item or a part, as goal status names). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y on an agricultural tower: that tower is used instead of building one. Otherwise x, y is where to build the goal (a free zone your owner named); x, y (or their ping) within 8 tiles of a standing main bus hangs it from the bus, fed by its lines. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id; resume also retries a goal blocked by NO_PLACEMENT or EXECUTOR_ERROR (with x, y: from that site).",
+    "description": "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25: leave the rate out unless your owner names one, a higher one takes much longer to build) or per_minute, recipe (of the item or a part, as goal status names). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y on an agricultural tower: that tower is used instead of building one. Otherwise x, y is where to build the goal (a free zone your owner named); x, y (or their ping) within 8 tiles of a standing main bus hangs it from the bus, fed by its lines. status: all goals, or one by id with its tasks, or x, y on any standing machines or drills (yours or not): what they make a second and what limits it (it watches them first: call again with the same x, y). pause, resume, cancel: a goal by id; resume also retries a goal blocked by NO_PLACEMENT or EXECUTOR_ERROR (with x, y: from that site).",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -622,7 +622,7 @@
   },
   {
     "name": "take",
-    "description": "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine makes the rest from what is in it (or a drill fills it): call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. Unsure what's there? Check with observe first (contents, ready_to_take). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "description": "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine makes the rest from what is in it (or a drill fills it): call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. A line of machines (a ping there, or x, y on none of them) is one call: item and the total count, taken from the whole line, round and round until it has it (group true or false to say which). Unsure what's there? Check with observe first (contents, ready_to_take). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -647,6 +647,9 @@
           "maximum": 10000
         },
         "all": {
+          "type": "boolean"
+        },
+        "group": {
           "type": "boolean"
         }
       },
@@ -837,6 +840,9 @@
               "all": {
                 "type": "boolean"
               },
+              "group": {
+                "type": "boolean"
+              },
               "player": {
                 "type": "string",
                 "minLength": 1,
@@ -1020,7 +1026,7 @@
   },
   {
     "name": "clear",
-    "description": "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron, car or tank of yours, else on foot (when the estimate of its health, shield, healing, armor and range says it comes out), else an atomic rocket as the last resort (fired from the launcher's reach, only when the run away passes the blast). A siege replaces the turret creep when worms out-range it: a fortified position outside every reach, sniping with the longest-range gun, worms then nests; the result's estimate compares both. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first. Not started while your base is under attack (force true overrides). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "description": "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron, car or tank of yours, else on foot (when the estimate of its health, shield, healing, armor and range says it comes out), else an atomic rocket as the last resort (fired from the launcher's reach, only when the run away passes the blast). A siege replaces the turret creep when worms out-range it: a fortified position outside every reach, sniping with the longest-range gun, worms then nests; the result's estimate compares both. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first. Not started while your base is under attack (force true overrides). Several spidertrons without boarding any: vehicles (names or labels), selected true (the ones whoever asks has selected with a remote) or all true (every one given to you). They go to a line outside worm reach, fire by themselves with the ammo in their slots (none moves to them from afar), one below 40% health or out of ammo comes back, and each one's targeting setting is put back afterwards. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1053,6 +1059,22 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "vehicles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "minItems": 1,
+          "maxItems": 20
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "all": {
+          "type": "boolean"
+        },
         "on_foot": {
           "type": "boolean"
         },
@@ -1066,7 +1088,7 @@
   },
   {
     "name": "drive",
-    "description": "Drive a vehicle of yours (a car, a tank or a spidertron that nobody is driving, anywhere on the surface: the one remembered by that name, else the nearest) to x, y. When its prototype allows remote driving - what a player can drive from the map: the base tank and spidertron, and the vehicles of mods that set it (not the base car) - and nobody is in it, it has fuel and no enemies stand on the way, it goes there by itself and you stay where you are: the job ends when it arrives, or fails saying why (someone got in, no fuel left, stuck at water or a cliff, gone); here true brings it to you; no remote item is needed (a player gets the spidertron's from the shortcut bar once its technology is researched, and says so if that is missing). Otherwise you walk to it, get in, put fuel and ammo you carry into it, drive and get out on arrival (leave false to stay in it); remote false does that for a vehicle that could go by remote. remote true insists on the remote and fails saying why it can't be sent (no remote driving, no fuel, someone in it, enemies on the way). Its guns can't be fired by remote: to attack, use clear. leave true with no x and y: get out of the vehicle now. A car or tank follows a path made for its own size and fails when there is none; a spidertron walks straight over anything. Trains are not driven. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "description": "Drive a vehicle of yours (a car, a tank or a spidertron that nobody is driving, anywhere on the surface: the one remembered by that name, else the nearest) to x, y. When its prototype allows remote driving - what a player can drive from the map: the base tank and spidertron, and the vehicles of mods that set it (not the base car) - and nobody is in it, it has fuel and no enemies stand on the way, it goes there by itself and you stay where you are: the job ends when it arrives, or fails saying why (someone got in, no fuel left, stuck at water or a cliff, gone); here true brings it to you; no remote item is needed (a player gets the spidertron's from the shortcut bar once its technology is researched, and says so if that is missing). Otherwise you walk to it, get in, put fuel and ammo you carry into it, drive and get out on arrival (leave false to stay in it); remote false does that for a vehicle that could go by remote. remote true insists on the remote and fails saying why it can't be sent (no remote driving, no fuel, someone in it, enemies on the way). A car's or tank's guns can't be fired by remote; a spidertron fires by itself while its own automatic targeting is on (the owner's setting, left as it is here): to attack, use clear. Several spidertrons at once (any spider-vehicle), as with a remote and several selected: vehicles (their names or labels), selected true (the ones whoever asks has selected with a remote in hand), or all true (every one given to you; vehicle narrows the kind), with x, y or here; each goes to its own spot round it, and the job lists who didn't arrive or was left out, and why. leave true with no x and y: get out of the vehicle now. A car or tank follows a path made for its own size and fails when there is none; a spidertron walks straight (wide water stops it). Trains are not driven. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1089,6 +1111,22 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "vehicles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "minItems": 1,
+          "maxItems": 20
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "all": {
+          "type": "boolean"
         },
         "leave": {
           "type": "boolean"

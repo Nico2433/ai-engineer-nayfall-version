@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
+local poles = require("scripts.knowledge.poles")
 local goals = require("scripts.production.goals")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
@@ -43,46 +44,16 @@ function P.init(M, shared)
   -- Stacks of each item the mall's chests hold.
   local MALL_STACKS = 2
 
-  local function wire_reach()
-    local p = prototypes.entity[POLE]
-    local ok, v = pcall(function() return p.get_max_wire_distance() end)
-    return (ok and v) or p.max_wire_distance or 7.5
-  end
-
   local box = geometry.box
 
   local overlaps = geometry.overlaps
 
-  -- The order poles are tried in: nearest first, ties by x, y, unit number. a, b: {d, x, y, un}. One rule for network_poles and its
-  -- sliced form (anchors_step).
-  local function pole_before(a, b)
-    if a.d ~= b.d then return a.d < b.d end
-    if a.x ~= b.x then return a.x < b.x end
-    if a.y ~= b.y then return a.y < b.y end
-    return a.un < b.un
-  end
-  shared.pole_before = pole_before
+  local function wire_reach() return poles.wire_of(POLE) end
+  shared.pole_before = poles.before
 
-  -- Poles on a network that has a power source, near `near`.
-  local function network_poles(e, near)
-    local nets = {}
-    for _, source in ipairs(goals.power_sources(e.surface, e.force, near)) do
-      local id = source.electric_network_id
-      if id then nets[id] = true end
-    end
-    local found = {}
-    for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = near, radius = 200}) do
-      local id = pole.electric_network_id
-      if id and nets[id] then
-        local p = pole.position
-        found[#found + 1] = {pole = pole, d = util.distance(p, near), x = p.x, y = p.y, un = pole.unit_number or 0}
-      end
-    end
-    table.sort(found, pole_before)
-    local out = {}
-    for i, f in ipairs(found) do out[i] = f.pole end
-    return out
-  end
+  -- The powered network's poles nearest `near` (knowledge/poles.lua), with what counts as its power here.
+  local function network_poles(e, near) return poles.network(e, near, goals.power_sources(e.surface, e.force, near)) end
+
 
   -- The direction (0-3) whose inserter drops toward (vx, vy): east is (1, 0), south (0, 1).
   local function inserter_toward(vx, vy) return layout.inserter_toward(INSERTER, vx, vy) end

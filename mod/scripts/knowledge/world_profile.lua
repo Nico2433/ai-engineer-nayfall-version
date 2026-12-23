@@ -449,7 +449,7 @@ STEPS[6] = function(job, force, surface, center)
   job.here, job.fluid_near, job.roots, job.checks, job.pack_recipe = nil, nil, nil, nil, nil
 end
 -- 7, 8: progress tiers, TOPS_SLICE technologies (then WALK_SLICE tier-2 ones' walks) a call.
-local TOPS_SLICE, WALK_SLICE = 250, 60
+local TOPS_SLICE, WALK_SLICE, RECYCLE_SLICE = 250, 60, 8
 STEPS[7] = function(job, force, surface, center)
   job.top, job.usable, job.at = job.top or {}, job.usable or {}, job.at or 1
   local done = tiers_top(force, reach.context(force, surface, center, {fluids = true}), job.top, job.usable, job.at, job.at + TOPS_SLICE - 1)
@@ -466,9 +466,13 @@ end
 STEPS[9] = function(job, force, surface, center)
   local rctx = reach.context(force, surface, center, {fluids = true})
   local labs, facts, tier, to_goal, usable = job.labs, job.facts, job.tier, job.to_goal, job.usable
-  for _, l in ipairs(labs) do l.tier, l.to_goal = tier[l.tech] or 0, to_goal[l.tech] end
+  -- (RECYCLE_SLICE technologies a call, the labs' first.)
+  local from = job.at or 1
+  local last = from + RECYCLE_SLICE - 1
   -- What only a recycler gives (no builder for one yet): said as that step, not as an import or nothing.
-  for _, l in ipairs(labs) do
+  for n = from, math.min(last, #labs) do
+    local l = labs[n]
+    l.tier, l.to_goal = tier[l.tech] or 0, to_goal[l.tech]
     local first, all = nil, true
     for _, pack in ipairs(l.packs) do
       if not reach.makeable(rctx, pack) then
@@ -478,7 +482,8 @@ STEPS[9] = function(job, force, surface, center)
     end
     if all and first then l.recycle, l.needs = first, nil end
   end
-  for _, f in ipairs(facts) do
+  for n = math.max(from - #labs, 1), math.min(last - #labs, #facts) do
+    local f = facts[n]
     if not f.ok and f.type == "craft-item" and f.item then
       f.recycle = reach.recycle_for(rctx, f.item)
       if f.recycle then f.needs = nil end
@@ -497,8 +502,12 @@ STEPS[9] = function(job, force, surface, center)
       if soon then f.ready_at = game.tick + soon end
     end
   end
+  if last < #labs + #facts then
+    job.at = last + 1
+    return false
+  end
   job.result = {triggers = facts, labs = labs}
-  job.labs, job.facts, job.tier, job.to_goal, job.usable = nil, nil, nil, nil, nil
+  job.labs, job.facts, job.tier, job.to_goal, job.usable, job.at = nil, nil, nil, nil, nil, nil
 end
 
 -- The technologies' static facts, a slice a call (knowledge/warm.lua).

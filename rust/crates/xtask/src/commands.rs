@@ -36,9 +36,10 @@ pub const SUITES: &[Suite] = &[
     s("stash", ""),
     s("base-labs", ""),
     s("far-stock", ""),
+    s("imports", ""),
     s(
         "audit",
-        "ONLY=goals,sources,pollution,prune,idle,column,edge,moved,half,fed,part,replan,turns,farm,cancel,emptied,stale,built_farm,refuel; TEST_SPACE_AGE=1 for built_farm",
+        "ONLY=goals,sources,pollution,prune,idle,column,poles,way,edge,moved,half,fed,part,replan,turns,farm,cancel,emptied,stale,built_farm,refuel; TEST_SPACE_AGE=1 for built_farm",
     ),
     s("memory", ""),
     s("order", ""),
@@ -56,6 +57,7 @@ pub const SUITES: &[Suite] = &[
         "CASE=arm,fortify,biters,upkeep,artillery,vehicle (later ones need fortify)",
     ),
     s("tasks", ""),
+    s("search", ""),
     s(
         "migration",
         "git (OLD_REF's mod/), MOD=old, KEEP_SAVES, UPDATE_FIXTURES=1 (never a parity step)",
@@ -94,9 +96,29 @@ pub const SUITES: &[Suite] = &[
     s("block-bus", ""),
     s("block-owner", "OWNER_SAVE, OWNER_MODS"),
     s("block-check", "the owner's Krastorio 2 mods"),
+    s("improve", "the owner's Krastorio 2 mods"),
     s("travel", "Space Age"),
     s("vehicle-seat", ""),
+    s("spider-group", ""),
+    s("spider-clear", ""),
+    s(
+        "spider-mods",
+        "FACTORIO_MODS with SpidertronPatrols, Big-Monsters, mferrari_lib",
+    ),
+    s(
+        "route-bench",
+        "ROUTE=base,straight,goal,curve, ROUTE_WHO=aai",
+    ),
+    s("target-score", "BENCH=1"),
     s("travel-flight", "Space Age; a ship that really flies"),
+    s(
+        "turret-ammo",
+        "a test mod whose firearm magazine is not the turret's ammo",
+    ),
+    s(
+        "opening",
+        "a test mod whose burner drill takes what Nauvis lacks",
+    ),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(
         "combat-dump",

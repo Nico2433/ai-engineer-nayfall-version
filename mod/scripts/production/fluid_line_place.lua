@@ -1,6 +1,7 @@
 -- M.step (a goal's stepped planning), placing a layout, and finding its machines and parts.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 
 local P = {}
@@ -247,6 +248,7 @@ function P.init(M, shared)
     goal.fluid_search = nil
     local _, pipe = options(rec, goal, home, {})
     local count = goal.fluid.count or 1
+    M.widen(rec, S.result, S.o)
     if S.row then
       -- One more machine of the row found: its block joins the first one's; the next branch is searched, or the row is whole.
       local block = S.row.block
@@ -277,6 +279,42 @@ function P.init(M, shared)
     return block
   end
 
+  -- The long way of a found layout `L` (to the machine's pole, to a well's pump) again, now the pipes are planned, with a
+  -- better pole where one is to hand for the whole of it and fits clear of every planned part; else the kit's line stays.
+  -- (The poles by the machines stay the kit's: each is the only one at its spot, so none could take fewer.) A better
+  -- pole's spot says its item and half its width.
+  function M.widen(rec, L, o)
+    if not o.pole then return end
+    local e = rec.entity
+    local usable = poles.usable(e, rec)
+    for _, part in ipairs({{"line", "pole"}, {"pump_line", "pump_pole"}}) do
+      local line, to = L[part[1]], L[part[2]]
+      if line and line.from and to and #line > 0 then
+        L[part[1]] = nil
+        local avoid = M.layout_boxes(L, o)
+        for _, a in ipairs(o.avoid or {}) do avoid[#avoid + 1] = a end
+        L[part[1]] = line
+        local better, item = poles.way(e, usable, o.pole, line.from, nil, to, avoid)
+        if better and item ~= o.pole then
+          local name = prototypes.item[item].place_result.name
+          local half = prototypes.entity[name].tile_width / 2
+          for _, p in ipairs(better) do
+            if not M.warm(e.surface, name, p, 0) then better = nil break end
+            p.item, p.half = item, half
+          end
+          if better then
+            L[part[1]] = better
+            for _, p in ipairs(better) do
+              local a = L.area
+              a.left_top.x, a.left_top.y = math.min(a.left_top.x, p.x - half), math.min(a.left_top.y, p.y - half)
+              a.right_bottom.x, a.right_bottom.y = math.max(a.right_bottom.x, p.x + half), math.max(a.right_bottom.y, p.y + half)
+            end
+          end
+        end
+      end
+    end
+  end
+
   -- The block for a goal with `goal.fluid` (goals.lua), found at once: its layout near `home` out of `avoid`, or nil,
   -- the code and why. `C` is cells.lua (power lines for an electric machine). (A goal is planned by M.step.)
   function M.place(rec, goal, home, avoid, C)
@@ -291,6 +329,7 @@ function P.init(M, shared)
       claims = C.fluid_claims and function() return C.fluid_claims(rec.entity.surface.name) end or nil}
     while S.stage ~= "done" and S.stage ~= "fail" do M.advance(S, ctx, math.huge) end
     if S.stage == "fail" then return nil, S.code, S.why end
+    M.widen(rec, S.result, o)
     return block_of(rec, goal, S.result, home, pipe, o)
   end
 
@@ -339,9 +378,9 @@ function P.init(M, shared)
         out[#out + 1] = {sb.kit.chest, spec(entity_of(sb.kit.chest), inp.chest, "part")}
         out[#out + 1] = {inp.inserter.item, spec(entity_of(inp.inserter.item), inp.inserter.position, "part", nil, {direction = inp.inserter.direction})}
       end
-      for _, p in ipairs(F.pump_line or {}) do out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), p, "part")} end
+      for _, p in ipairs(F.pump_line or {}) do out[#out + 1] = {p.item or sb.kit.pole, spec(entity_of(p.item or sb.kit.pole), p, "part")} end
       if F.pump_pole then out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), F.pump_pole, "part")} end
-      for _, p in ipairs(F.line or {}) do out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), p, "part")} end
+      for _, p in ipairs(F.line or {}) do out[#out + 1] = {p.item or sb.kit.pole, spec(entity_of(p.item or sb.kit.pole), p, "part")} end
       if F.pole then out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), F.pole, "part")} end
     end
     for slot, sb in ipairs(M.slot_blocks(b)) do slot_places(sb, slot) end
@@ -425,11 +464,13 @@ function P.init(M, shared)
       if name == entity_of(kit.chest) and same(inp.chest) then return inp.chest end
       if name == entity_of(inp.inserter.item) and same(inp.inserter.position) then return inp.inserter.position end
     end
-    if kit.pole and name == entity_of(kit.pole) then
-      if same(F.pole) then return F.pole end
-      if same(F.pump_pole) then return F.pump_pole end
-      for _, q in ipairs(F.line or {}) do if same(q) then return q end end
-      for _, q in ipairs(F.pump_line or {}) do if same(q) then return q end end
+    if kit.pole then
+      -- (A spot of the line knows its own pole when that isn't the kit's.)
+      local function pole(q) return same(q) and name == entity_of(q.item or kit.pole) end
+      if pole(F.pole) then return F.pole end
+      if pole(F.pump_pole) then return F.pump_pole end
+      for _, q in ipairs(F.line or {}) do if pole(q) then return q end end
+      for _, q in ipairs(F.pump_line or {}) do if pole(q) then return q end end
     end
     if name == prototypes.item[F.pipe].place_result.name then
       for _, q in ipairs(F.pipes) do if same(q) then return q end end

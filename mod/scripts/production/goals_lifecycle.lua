@@ -56,14 +56,14 @@ function P.init(M, shared)
   -- Which goals run
 
   -- Goals the engineer works on now: the owner's first, then keep-busy's own while it's on. Complete goals
-  -- are kept running (their machines fed).
+  -- are kept running (their machines fed), but one that has made what a pile gave (`spent`).
   function M.runnable(rec, keep_busy)
     local out = {}
     for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
       -- (Goals added to feed others, and those making what a farm's finite seeds need, go first: the rest use what they make.)
       for _, first in ipairs({true, false}) do
         for _, goal in ipairs(ledger(rec.id).list) do
-          if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.for_farm == true or M.is_supply(goal)) == first
+          if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and not goal.spent and (goal.for_farm == true or M.is_supply(goal)) == first
             and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
             out[#out + 1] = goal
           end
@@ -181,7 +181,7 @@ function P.init(M, shared)
   local REPLAN_CODES = {"NO_FUEL", "NO_SOURCE", "NEEDS_IMPORT", "NOT_MADE", "NO_MATERIAL", "NO_INGREDIENT"}
 
   local function replannable(goal)
-    if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost or goal.hung then return false end
+    if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost or goal.hung or goal.lost_outside then return false end
     local reason = tostring(goal.reason or "")
     if reason:find("NEEDS_SPACE_TRAVEL", 1, true) then return false end
     for _, code in ipairs(REPLAN_CODES) do
@@ -208,7 +208,8 @@ function P.init(M, shared)
       if new.status == "BLOCKED" then
         new.status = "CANCELLED"
         M.touch(new, rec.id)
-        old.status, old.reason, old.ask_owner = "BLOCKED", new.reason, new.ask_owner
+        old.status, old.reason, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.ask_owner, new.awaits
+        old.outside, old.short_of = new.outside, new.short_of
         M.touch(old, rec.id)
         return
       end
@@ -264,6 +265,7 @@ function P.init(M, shared)
   function M.replan_tick(rec)
     local book = (storage.goals or {})[rec.id]
     if not book or not (rec.entity and rec.entity.valid) then return end
+    if M.outside then M.outside.watch(rec, book) end
     -- (Not during a pass: its cursor counts places in the list.)
     if not book.replan_cursor and game.tick >= (book.prune_at or 0) then
       book.prune_at = game.tick + M.PRUNE_EVERY

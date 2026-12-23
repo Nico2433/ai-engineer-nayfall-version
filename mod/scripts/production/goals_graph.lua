@@ -5,7 +5,6 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local search = require("scripts.production.goals_search")
 local sorted = require("scripts.core.sorted")
-local copies = require("scripts.core.copy")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
@@ -140,7 +139,7 @@ function P.init(M, shared)
     local key = kind == "fluid" and ("fluid:" .. item) or item
     if not o.recipe or stack[key] then
       if not ctx.raw[key] then
-        ctx.raw[key] = {item = item, rate = 0, source = o.source, supplied = o.supplied, fluid = kind == "fluid" or nil}
+        ctx.raw[key] = {item = item, rate = 0, source = o.source, supplied = o.supplied, outside = o.outside, fluid = kind == "fluid" or nil}
         ctx.raw_order[#ctx.raw_order + 1] = key
       end
       ctx.raw[key].rate = ctx.raw[key].rate + rate
@@ -192,6 +191,13 @@ function P.init(M, shared)
   local balance_coproducts = balance.init({append_unique = append_unique, unlock_research = unlock_research,
     made_entry = made_entry, expand = expand})
 
+
+  -- How an import's ask ends: with the owner of what comes from elsewhere at hand (`g.outside`) the goal goes on by itself.
+  local function after(g, item)
+    local there = g.outside and prototypes.item[item] and g.outside(item)
+    if not there then return ", then ask me again" end
+    return there.locked and (": " .. there.locked.text) or ", and this goes on once it's here"
+  end
 
   -- Plans `rate` per minute of `item`: {recipes (upstream first, with machine counts), raw, research
   -- (prerequisites first), blockers, trace}. `opts.recipe` picks the target's recipe, or a part's (one that doesn't make
@@ -344,7 +350,7 @@ function P.init(M, shared)
         end
         local count = b.per_machine * math.max(1, machines)
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count, fuel = b.fuel,
-          text = b.why .. ": " .. imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. ", then ask me again" ..
+          text = b.why .. ": " .. imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item) ..
             (b.hint and ("; or " .. b.hint) or "")}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
@@ -352,8 +358,7 @@ function P.init(M, shared)
         local need = ctx.raw[b.what] and ctx.raw[b.what].rate or rate
         local count = opts.amount or math.max(1, math.ceil(need * IMPORT_MINUTES - 0.001))
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count,
-          -- (Planning doesn't count what the owner brought yet: the goal is asked for again once it's there.)
-          text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. ", then ask me again"}
+          text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item)}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
       end

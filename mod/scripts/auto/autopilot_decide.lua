@@ -29,6 +29,7 @@ local WOOD_RESERVE = ap_core.WOOD_RESERVE
 local state = ap_core.state
 local note = ap_core.note
 local tell = ap_core.tell
+local open = ap_core.open
 local survey = ap_survey.survey
 local mine = ap_actions.mine
 local maintenance = ap_upkeep.maintenance
@@ -46,6 +47,7 @@ local gears = ap_build_order.gears
 local power_load = ap_electric.power_load
 local ore_lines = ap_ore_lines.ore_lines
 local defend = ap_defend.defend
+local turret_ammo = ap_defend.turret_ammo
 local radar = ap_defend.radar
 local scout = ap_defend.scout
 local H = ap_helpers.H
@@ -95,29 +97,33 @@ end
 -- The next thing to do and, with none, what is waited for. `held`: upkeep just made a trip, so the goals go first.
 local function choose(rec, w, keep_busy, held)
   local s, e = state(rec), rec.entity
-  -- (Defense, scouting, the build order's repairs and storage chests are the vanilla route's; maintenance
+  -- (Defense, scouting, the build order's repairs and storage chests are Nauvis's, on either route; maintenance
   -- runs everywhere.)
-  local vanilla = keep_busy and s.route == "vanilla"
-  local action = keep_fed.action(rec) or M.line_fuel_drill(rec, w)
+  local nauvis = keep_busy and ap_core.on_nauvis(rec)
+  local function essential(a)
+    if a then a.essential = true end
+    return open(rec, a)
+  end
+  local action = essential(keep_fed.action(rec)) or essential(M.line_fuel_drill(rec, w))
   if not action and not held then
-    action = maintenance(rec, w)
+    action = open(rec, maintenance(rec, w))
     if action then action.info = action.info or {upkeep = game.tick} end
   end
-  action = action or (vanilla and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
+  action = action or (nauvis and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.
-  if vanilla then
+  if nauvis then
     local avoid = M.planned_all(rec, false)
     if s.plant and s.plant.room then avoid[#avoid + 1] = power.growth_area(s.plant) end
     for _, box in ipairs(goals.areas_on(rec.entity.surface.name, true)) do avoid[#avoid + 1] = box end
-    action = stash.decide(rec, w, H, avoid)
+    action = open(rec, stash.decide(rec, w, H, avoid))
     if action then return action end
   end
-  -- With the bus up, what was built before it (fed by hand) moves onto it, before anything new (the bus is
-  -- the vanilla route's).
-  if s.route == "vanilla" and bus.geometry(s.ore_plan) ~= nil and unlocked(e.force, bus.ITEMS) then
-    action = cells.move_to_bus(rec, w, H, keep_busy)
+  -- With the bus up, what was built before it (fed by hand) moves onto it, before anything new: on either route, as new
+  -- goals go beside it on both (the bus stands on Nauvis, where the opening built it).
+  if ap_core.on_nauvis(rec) and bus.geometry(s.ore_plan) ~= nil and unlocked(e.force, bus.ITEMS) then
+    action = open(rec, cells.move_to_bus(rec, w, H, keep_busy))
     if action then return action end
   end
   -- The owner's goals come first; while they wait for something, the build order carries on.
@@ -128,9 +134,16 @@ local function choose(rec, w, keep_busy, held)
   if rec.starter then
     local why_starter
     action, why_starter = M.starter(rec, w)
+    action = open(rec, action)
     if action or why_starter then return action, why_starter end
   end
   if not keep_busy then return nil, why_player end
+  -- Packs that exist don't wait for anything else, on either route: the labs of the research under way get them first.
+  local current = e.force.current_research
+  if current and cells.labs_starved(rec, w, current, H) then
+    action = open(rec, (cells.in_lab(rec, w, current, H, nil, true)))
+    if action then return action end
+  end
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
   if s.route ~= "vanilla" then return M.general(rec, w) end
   -- While pollution is held back from nests: no new drills, boilers or production (the owner's goals still run).
@@ -139,6 +152,7 @@ local function choose(rec, w, keep_busy, held)
   local why, stuck, done
   if goal then
     action, why, stuck = build(rec, w, goal)
+    action = open(rec, action)
     if stuck then
       s.skipped[id(goal)] = true
       tell(rec, "Skipping the " .. goal.label .. ": " .. why .. ".")
@@ -148,6 +162,7 @@ local function choose(rec, w, keep_busy, held)
   -- it's waiting for.
   if not goal or (not action and w.count.coal_belt) then
     action, why, done = later_steps(rec, w)
+    action = open(rec, action)
     if done then
       -- Said once per keep-busy session (a rebuilt drill makes the base "done" again).
       if not s.done_told then
@@ -159,33 +174,33 @@ local function choose(rec, w, keep_busy, held)
       s.researching_more = true
       -- Fuel for the boilers, then more power: everything after this runs on it.
       local feed_action, feed_why = feed_boilers(rec, w, limited)
-      if feed_action then return feed_action end
+      if open(rec, feed_action) then return feed_action end
       local mine_action = not limited and not feed_why and coal_mine(rec, w)
-      if mine_action then return mine_action end
+      if open(rec, mine_action) then return mine_action end
       local load = power_load(e, s.home or e.position)
       local power_action = load and more_power(rec, w, load, limited)
-      if power_action then return power_action end
+      if open(rec, power_action) then return power_action end
       -- Burner drills out of the ore fields early: ore lines for iron and copper, electric ones pollute less
       -- and need no coal (the swap goes on while pollution holds new buildings back; new lines don't).
       local lines_action, lines_why = ore_lines(rec, w, limited)
-      if lines_action then return lines_action end
+      if open(rec, lines_action) then return lines_action end
       local upgrade_action, upgrade_why = upgrade(rec, w)
-      if upgrade_action then return upgrade_action end
+      if open(rec, upgrade_action) then return upgrade_action end
       -- More plates as they're wanted: the smelting columns longer, the fields with them.
       local grow_action, grow_why = M.grow_smelting(rec, w, limited)
-      if grow_action then return grow_action end
+      if open(rec, grow_action) then return grow_action end
       upgrade_why = upgrade_why or grow_why
       local radar_action = not limited and radar(rec, w)
-      if radar_action then return radar_action end
+      if open(rec, radar_action) then return radar_action end
       local science_action = not limited and more_science(rec, w)
-      if science_action then return science_action end
+      if open(rec, science_action) then return science_action end
       local next_action, next_why
       if limited then next_why = "holding back on new buildings: pollution is near an enemy nest"
       else next_action, next_why = autonomous(rec, w) end
-      if next_action then return next_action end
+      if open(rec, next_action) then return next_action end
       -- Meanwhile the lab works through the tech tree with the science the base makes.
       local research_action, research_why = cells.keep_researching(rec, w, H)
-      if research_action then return research_action end
+      if open(rec, research_action) then return research_action end
       gears(rec)
       s.researching_more = research_why ~= nil
       return nil, lines_why or upgrade_why or next_why or research_why or why_player or "nothing left it can build or research yet; keeping everything fueled"
@@ -195,7 +210,7 @@ local function choose(rec, w, keep_busy, held)
   -- Waiting: craft gears and collect wood for poles meanwhile (once the base is up).
   if not action and s.base_done then
     gears(rec, why)
-    if e.get_item_count("wood") < WOOD_RESERVE then return mine("wood", 10, "collecting wood for poles") end
+    if e.get_item_count("wood") < WOOD_RESERVE then return open(rec, mine("wood", 10, "collecting wood for poles")), why end
   end
   return action, why
 end
@@ -204,7 +219,7 @@ end
 local function decide(rec, w, keep_busy)
   local held = game.tick < (state(rec).upkeep_after or 0)
   local action, why = choose(rec, w, keep_busy, held)
-  if not action and held then action = maintenance(rec, w) end
+  if not action and held then action = open(rec, maintenance(rec, w)) end
   return action, why
 end
 
@@ -234,7 +249,7 @@ function P.cut_for_fuel(rec, s)
   if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end
   util.take(M.SURVEY_UNITS)
   s.order_check = game.tick + 300
-  local action = maintenance(rec, survey(rec), true)
+  local action = open(rec, maintenance(rec, survey(rec), true))
   if action and action.describe == "refueling machines" then
     -- (The trip it starts again gets a while: cut every few seconds, a walk to the fuel never arrived.)
     s.cut_after = game.tick + CUT_GAP
@@ -258,14 +273,15 @@ function P.fuel_order(rec, s)
   if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end
   util.take(M.SURVEY_UNITS)
   s.order_check = game.tick + 300
-  local action = maintenance(rec, survey(rec), true)
+  local action = open(rec, maintenance(rec, survey(rec), true))
   if not action then return end
   rec.job, rec.held_order = nil, job
   if action.kind == "mine" and not action.args.home then action.args.home = util.pos(M.search_center(rec)) end
-  action.describe = action.describe .. " for your " .. job.kind
+  local what = action.describe
+  action.describe = what .. " for your " .. job.kind
   note(rec, action.describe)
   -- (origin: kept when keep-busy is turned off, like the owner's goals' jobs.)
-  local info = {held_order = true, origin = "PLAYER", since = game.tick}
+  local info = {held_order = true, origin = "PLAYER", since = game.tick, what = what}
   local ok = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then jobs.resume(rec, job) end
 end

@@ -1,6 +1,7 @@
 -- The stepped search for a column's place (find_column) and the places a block takes.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
@@ -244,6 +245,7 @@ function P.init(M, shared)
     end
     local wire = wire_reach() - 0.5
     local avoid = keep_out(rec, s, h)
+    local usable, default = poles.usable(e, rec), cells_kit and cells_kit.pole or POLE
     local work, offs = M.COLUMN_WORK, h.offsets()
     -- First right by a pole (any of the anchors), then up to 40 tiles from five of them,
     -- every third tile (each try searches an area, so this is kept to about a thousand).
@@ -272,8 +274,10 @@ function P.init(M, shared)
             local c = column(o, recipes, product, machines)
             settle(c, false, long, belt_ok, belt_ok)
             work = work - 50
-            local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
+            local line, item = poles.way(e, usable, default, anchor, nil, c.poles[1], {c.area, table.unpack(avoid)})
             if line then
+              -- (A spot of the line says what stands there when that isn't the kit's own pole.)
+              if item ~= default then for _, at in ipairs(line) do at.item = item end end
               if S.virtual then table.insert(line, 1, anchor) end
               c.line = line
               goal.column_search = nil
@@ -306,7 +310,7 @@ function P.init(M, shared)
     local places = {}
     local K = kit(b)
     if K.pole then
-      for _, p in ipairs(b.line or {}) do places[#places + 1] = {K.pole, {position = p}} end
+      for _, p in ipairs(b.line or {}) do places[#places + 1] = {p.item or K.pole, {position = p}} end
     end
     for _, pl in ipairs(b.bus and b.bus.places or {}) do places[#places + 1] = pl end
     if K.pole then

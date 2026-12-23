@@ -226,6 +226,61 @@ async fn body(server: &Server) -> R<()> {
         off["trees"].as_u64() < before["trees"].as_u64() && off["chest"] == before["chest"],
         "with the setting off it fells trees and leaves the chest ({before} then {off})"
     );
+    place_chest(server).await?;
     println!("FAR STOCK TEST PASSED");
+    Ok(())
+}
+
+// (A hand-filled chest of a remembered place holds the only machines of the kind the goal wants, and steel: a build takes what it
+// places from there. Steel as an ingredient isn't taken from any chest, so it is only counted.)
+const PLACE: &str = "for _,n in ipairs({'logistic-science-pack','steel-processing','automation-2','circuit-network'}) do local q=game.forces.player.technologies[n] for _,p in pairs(q.prerequisites) do p.researched=true end q.researched=true end local rec=storage.engineers[0] local e=rec.entity for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end e.get_main_inventory().clear() local s=e.surface for _,c in pairs(s.find_entities_filtered{name='iron-chest'}) do c.destroy() end for _,i in ipairs({{'assembling-machine-1',2},{'electronic-circuit',20},{'iron-gear-wheel',20},{'inserter',8},{'small-electric-pole',20},{'wooden-chest',4},{'iron-plate',300}}) do e.insert{name=i[1],count=i[2]} end local c=s.create_entity{name='iron-chest',position={20.5,30.5},force=e.force} c.insert{name='steel-plate',count=20} c.insert{name='assembling-machine-2',count=2} e.teleport({0,10}) rcon.print(1)";
+
+const STEEL: &str = "__ai-engineer-nayfall__ local rec=storage.engineers[0] local s=rec.entity.surface local c=s.find_entity('iron-chest',{20.5,30.5}) local o={} o.chest=c.get_item_count('assembling-machine-2') o.have={mod('outside').have(rec,'steel-plate'),mod('outside').have(rec,'assembling-machine-2')} o.to_hand={mod('poles').stock(rec)('steel-plate'),mod('poles').stock(rec)('assembling-machine-2')} o.machines=s.count_entities_filtered{name='assembling-machine-2'} o.goals={} for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then o.goals[#o.goals+1]={status=g.status,reason=g.reason} end end o.doing=tostring(rec.job and rec.job.describe) o.why=tostring(rec.auto and rec.auto.status) rcon.print(helpers.table_to_json(o))";
+
+async fn place_chest(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    let mut seen = Vec::new();
+    for on in [true, false] {
+        game.tool("stop", json!({})).await?;
+        server
+            .lua(&format!("__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={{value={on}}} {PLACE}"))
+            .await?;
+        game.tool_ok(
+            "memory",
+            json!({"action":"place","name":"depot","x":20,"y":30}),
+        )
+        .await?;
+        // (The lists are kept for half a second.)
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let before = server.lua_json(STEEL).await?;
+        server
+            .lua("__ai-engineer-nayfall__ mod('goals').add(storage.engineers[0],'iron-stick',60,'PLAYER') rcon.print(1)")
+            .await?;
+        let mut after = server.lua_json(STEEL).await?;
+        for _ in 0..90 {
+            if after["machines"].as_u64() > Some(0) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            after = server.lua_json(STEEL).await?;
+        }
+        println!("place chest, production {on}: {before} then {after}");
+        seen.push((on, before, after));
+        server
+            .lua("__ai-engineer-nayfall__ for _,m in pairs(game.surfaces[1].find_entities_filtered{name='assembling-machine-2'}) do m.destroy() end rcon.print(1)")
+            .await?;
+    }
+    for (on, before, after) in seen {
+        check!(
+            "far-stock/place",
+            before["have"] == json!([20, 2]) && before["to_hand"] == json!([20, 2]),
+            "production {on}: what is counted as here is what a build can take ({before})"
+        );
+        check!(
+            "far-stock/place",
+            after["chest"].as_u64() < Some(2) && after["machines"].as_u64() > Some(0),
+            "production {on}: the machine comes out of the place's chest and stands ({after})"
+        );
+    }
     Ok(())
 }
