@@ -33,6 +33,7 @@ Date: 19. 12. 2026
     - It warns you when a chest is lost and leaves your chests in place when fetching items.
     - It uses the asker's pings and checks what's there to tell the gear from the target.
     - Ask it to craft something and it can fetch missing materials and set them aside for the job.
+    - A craft you ask for goes before autopilot's own work, and it says what was short and how many it made.
     - Stop pauses automatic crafts for gear, turrets and autopilot. A new message or turning autopilot on resumes them.
     - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
     - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
