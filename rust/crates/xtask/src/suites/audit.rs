@@ -4,7 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -244,6 +244,45 @@ async fn body(server: &Server) -> R<()> {
     .await?;
 
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
+    // The one choice of an electric pole: fewest to power a rectangle, fewest (their cost counted) for a long way, one
+    // that's ready before one to wait for; with only the small one, the small one.
+    case(
+        server,
+        "poles",
+        r#"local P = mod('poles')
+        local function p(name, supply, wire, cost, w, ready) return {name = name, supply = supply, wire = wire, cost = cost, w = w or 1,
+          h = w or 1, ready = ready or 100, makeable = true} end
+        local small, medium, big, sub = p("small", 2.5, 7.5, 2), p("medium", 3.5, 9, 14), p("big", 2, 32, 35, 2), p("sub", 9, 18, 80, 2)
+        local function names(r) return (r.cover and r.cover.name or "-") .. " " .. (r.line and r.line.name or "-") end
+        local function is(want, r, why) assert(r and names(r) == want, want .. " wanted, got " .. (r and names(r) or tostring(why))) end
+        local far = {w = 24, h = 7, distance = 200, from = 7.5, max_w = 1, max_h = 1}
+        is("small small", P.choose({small}, "outpost", far))
+        is("medium big", P.choose({small, medium, big, sub}, "outpost", far))
+        is("- small", P.choose({small, medium, big}, "line", {distance = 12, from = 7.5, to = 7.5}))
+        is("small -", P.choose({p("wooden", 0, 24, 3), small}, "cover", {w = 20, h = 10}))
+        is("small -", P.choose({small, p("medium", 3.5, 9, 14, 1, 0)}, "cover", {w = 20, h = 10}))
+        is("medium -", P.choose({p("small", 2.5, 7.5, 2, 1, 0), p("medium", 3.5, 9, 14, 1, 0)}, "cover", {w = 20, h = 10}))
+        assert(not P.choose({p("wooden", 0, 24, 3)}, "cover", {w = 4, h = 4}), "a pole that powers nothing covers nothing")
+        local kinds, was = {"medium-electric-pole", "big-electric-pole", "substation"}, {}
+        for _, n in ipairs(kinds) do
+          was[n] = f.recipes[n].enabled
+          f.recipes[n].enabled = false
+          e.remove_item{name = n, count = 10000}
+        end
+        local function usable()
+          local list, out = P.usable(e), {}
+          for _, x in ipairs(list) do out[#out + 1] = x.name end
+          return table.concat(out, " "), list
+        end
+        local only, one = usable()
+        f.recipes["big-electric-pole"].enabled = true
+        local more, two = usable()
+        for _, n in ipairs(kinds) do f.recipes[n].enabled = was[n] end
+        assert(only == "small-electric-pole", "only the small one is unlocked: " .. only)
+        assert(more == "big-electric-pole small-electric-pole", "and then the big one: " .. more)
+        assert(two[1].wire > two[2].wire and two[1].cost > two[2].cost and two[1].w == 2 and one[1].supply > 0, serpent.line(two))"#,
+    )
+    .await?;
     // column is found there; with no room at all the answer says what the owner can do.
     case(
         server,
