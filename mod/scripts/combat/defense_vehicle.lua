@@ -1,6 +1,7 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local route = require("scripts.combat.vehicle_route")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -41,10 +42,10 @@ function M.ride_hit(vehicle, event)
       local aside = rec.job
       jobs.log(rec, "evade-vehicle", aside)
       rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside,
-        describe = "the " .. vehicle.name .. " is under attack: driving off"}
+        describe = "the " .. route.name(vehicle) .. " is under attack: driving off"}
       util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
         health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
-        note = "The " .. vehicle.name .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+        note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
     end
   end
 end
@@ -217,7 +218,7 @@ jobs.kinds.repair = {
       return util.by_script({repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10},
         "health restored and pack durability drained at the pack's repair speed")
     end
-    if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (target.get_driver() or target.speed ~= 0) then
+    if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (route.occupant(target) or target.speed ~= 0) then
       table.remove(job.queue, 1)
       job.current = nil
       return nil
@@ -537,9 +538,9 @@ function M.tune_vehicle_ammo(rec, v, center)
         local mode = (slot.valid_for_read and threat.blast(slot.name) > 0) and "area" or "direct"
         local safe = clear_of(r, mode == "area" and 0 or AREA_BACK)
         local want, why = "area", nil
-        if reserved then want, why = "direct", keep .. " of " .. same .. " " .. v.name .. " guns stay on " .. direct .. (dense < DENSE and " (the group is scattered: " .. dense .. " per blast)" or " for what comes close")
+        if reserved then want, why = "direct", keep .. " of " .. same .. " " .. route.name(v) .. " guns stay on " .. direct .. (dense < DENSE and " (the group is scattered: " .. dense .. " per blast)" or " for what comes close")
         elseif dense < DENSE then want, why = "direct", "the group is not dense (" .. dense .. " per blast of " .. area .. ")"
-        elseif not safe then want, why = "direct", "something is within " .. r .. " + " .. BLAST_MARGIN .. " of the " .. v.name .. " (enemies, my buildings or a player)" end
+        elseif not safe then want, why = "direct", "something is within " .. r .. " + " .. BLAST_MARGIN .. " of the " .. route.name(v) .. " (enemies, my buildings or a player)" end
         local target = want == "area" and area or direct
         if want ~= mode and (want == "direct" or game.tick - (state.at[i] or -1e9) >= TUNE_HOLD) and not (slot.valid_for_read and slot.name == target) then
           if slot.valid_for_read then
@@ -641,7 +642,7 @@ jobs.insert_equipment = function(rec, job)
     local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
     local names = {}
     for _, g in ipairs(ok and guns or {}) do names[#names + 1] = g.name end
-    util.fail(v.name .. "'s guns are built into it (" .. (#names > 0 and table.concat(names, ", ") or "none") .. "): " .. item ..
+    util.fail(route.name(v) .. "'s guns are built into it (" .. (#names > 0 and table.concat(names, ", ") or "none") .. "): " .. item ..
       " can't be inserted or changed. Nothing was put in. Its ammo slots take ammo: insert the ammo, or call defense arm, which loads every gun of a vehicle near me")
   end
   local function held() -- (of every quality)
@@ -668,9 +669,9 @@ jobs.insert_equipment = function(rec, job)
   end
   put = put + forced
   if put <= 0 then
-    util.fail(v.name .. "'s equipment grid took no " .. item .. ": " .. why_unfitted(v.grid, item) .. ". " .. item .. " stays in my pack (not put in the trunk)")
+    util.fail(route.name(v) .. "'s equipment grid took no " .. item .. ": " .. why_unfitted(v.grid, item) .. ". " .. item .. " stays in my pack (not put in the trunk)")
   end
-  return {inserted = put, item = item, into = v.name .. "'s equipment grid", fitted = #fitted > 0 and fitted or nil,
+  return {inserted = put, item = item, into = route.name(v) .. "'s equipment grid", fitted = #fitted > 0 and fitted or nil,
     did_not_fit = #nofit > 0 and nofit or nil, grid = defense_equipment.grid_report(v.grid, defense_equipment.robots_in(main)),
     note = "Put into its grid by the grid plan (what it already had fitted stays)" .. (forced > 0 and (", " .. forced .. " where it physically fits: " ..
       (defense_equipment.power_note(v.grid, defense_equipment.robots_in(main)) or "no power figure for it")) or "") ..

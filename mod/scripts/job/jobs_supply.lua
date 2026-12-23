@@ -46,8 +46,12 @@ local function supply_errand(rec, item, target, opts)
   opts = opts or {}
   local skip = {}
   if opts.exclude then skip[opts.exclude] = true end
+  -- (`from`: {x, y, unit} of a chest already chosen, far past what find looks at; withdraw checks it on arrival.)
+  local from = opts.from
+  local chest = from and rec.entity.surface.find_entities_filtered{type = "container", position = {from.x, from.y}, radius = 0.5}[1]
   return {item = item, quality = "normal", target = target, trips = 0, max = opts.trips or SUPPLY_TRIPS, skip = skip,
-    receipts = {}, taken = 0, ghost = opts.ghost, plates = opts.plates}
+    receipts = {}, taken = 0, ghost = opts.ghost, plates = opts.plates,
+    trip = chest and chest.unit_number == from.unit and {entity = chest, unit = from.unit, kind = "chest"} or nil}
 end
 
 -- Advances the errand `ph` of `job` (which walks); true once it's over: enough held, nothing more to be had
@@ -121,7 +125,7 @@ local kind_supply = {
     if not base_supply.on() then util.fail("Taking from the force's production is off in the map settings") end
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item)) end
     local target = rec.entity.get_item_count(args.item) + args.count
-    return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates}),
+    return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates, from = args.from}),
       describe = "taking " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)

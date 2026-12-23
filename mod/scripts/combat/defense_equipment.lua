@@ -1,5 +1,6 @@
 -- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local route = require("scripts.combat.vehicle_route")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.combat.threat")
@@ -647,13 +648,12 @@ local function power_note(grid, robots)
   return text
 end
 local REACH = 12 -- tiles: arm serves a vehicle (guns, fuel, grid) from where the engineer stands within this, and walks to one farther
--- Vehicles of the force within `radius` (REACH) of the engineer that nobody else sits in (one another character or player drives is theirs).
-local function vehicles_near(e, radius)
-  local out = {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius or REACH, force = e.force,
+-- Vehicles of the force within REACH of the engineer that are its to get into (route.free_for).
+local function vehicles_near(rec)
+  local e, out = rec.entity, {}
+  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = REACH, force = e.force,
     type = {"car", "spider-vehicle"}}) do
-    local driver = v.get_driver()
-    if not driver or driver == e or (driver.object_name == "LuaPlayer" and driver.character == e) then out[#out + 1] = v end
+    if route.free_for(rec, v) then out[#out + 1] = v end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
   return out

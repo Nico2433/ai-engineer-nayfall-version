@@ -1,5 +1,6 @@
 -- Kit fetch: the chests arm may take from and the plan of what it takes (`fetch_plan`), which chests it visits (memory.take_order).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
+local route = require("scripts.combat.vehicle_route")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
@@ -219,7 +220,7 @@ function M.fetch_plan(rec, more, named)
       if short > 0 then need(name, (want[name] or 0) + short) end
     end
     for _, line in ipairs(vsized) do sized[#sized + 1] = line end
-    vehicle_info = {entity = vehicle, x = vehicle.position.x, y = vehicle.position.y, name = vehicle.name,
+    vehicle_info = {entity = vehicle, x = vehicle.position.x, y = vehicle.position.y, name = route.name(vehicle),
       grid = #vnames > 0 and vnames or nil, ammo = vwant}
   end
 

@@ -562,7 +562,7 @@ local function signature(rec, e, d)
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   equipment(parts, armor.valid_for_read and armor.grid)
-  for _, v in ipairs(defense_equipment.vehicles_near(e)) do
+  for _, v in ipairs(defense_equipment.vehicles_near(rec)) do
     parts[#parts + 1] = v.unit_number
     contents(parts, v.get_fuel_inventory())
     contents(parts, v.get_inventory(v.type == "car" and defines.inventory.car_ammo or defines.inventory.spider_ammo))

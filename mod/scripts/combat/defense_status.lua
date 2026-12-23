@@ -6,6 +6,7 @@ local jobs = require("scripts.job.jobs")
 local marks = require("scripts.crew.marks")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
+local route = require("scripts.combat.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
@@ -107,7 +108,7 @@ function M.arm_up(rec, args)
     local v = M.arm_vehicle(rec, args.vehicle)
     if v and v.grid then
       for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
-        if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, entity = v} break end
+        if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = route.name(v), entity = v} break end
       end
     end
   end
@@ -131,7 +132,7 @@ function M.arm_up(rec, args)
   end
   local main = rec.entity.get_main_inventory()
   local steps, before, listed = {}, {}, {}
-  if ride then steps[#steps + 1] = {action = "ride", x = wants[1].x, y = wants[1].y, vehicle = ride.name, tag = "arm"} end
+  if ride then steps[#steps + 1] = {action = "ride", x = wants[1].x, y = wants[1].y, vehicle = route.name(ride), tag = "arm"} end
   -- (The building items go into their chest first, so the pack has room for the kit.)
   if #swap > 0 then
     rec.defense = rec.defense or {}
@@ -155,7 +156,7 @@ function M.arm_up(rec, args)
   started.fetching = listed
   started.guns_considered = wants.guns_considered
   started.area_ammo = vehicle and M.area_gap(rec, vehicle.entity, nil) or nil
-  started.ride = ride and (ride.name .. ": to the chests with it, then armed there") or nil
+  started.ride = ride and (route.name(ride) .. ": to the chests with it, then armed there") or nil
   started.vehicle = vehicle and (vehicle.name .. " at " .. serpent.line(util.pos(vehicle)) .. (trip and ": I walk there to fit its grid, load its guns and fuel it" or "")) or nil
   -- Which chests it draws from (the whole group at a ping or of the kit chest counts), by where it walks.
   local used, seen = {}, {}

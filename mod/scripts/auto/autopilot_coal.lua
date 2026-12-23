@@ -512,7 +512,11 @@ local function coal_belt(rec, w)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
   if not ok then return nil, "coal belt: waiting for " .. unlock_hint(e.force, missing) end
-  if not w.engine then return nil, "there's no steam engine", true end
+  if not w.engine then
+    local engines = e.surface.count_entities_filtered{type = "generator", force = e.force, limit = 1}
+    return nil, engines > 0 and "the coal belt feeds a power plant of mine, and I have none: the engines standing aren't mine"
+      or "there's no steam engine", true
+  end
   local plan = s.coal_line
   local first = plan and plan.drills[1]
   if not (plan and (util.standing(e.surface, e.force, EDRILL, first.position) or can_place(e.surface, e.force, EDRILL, first.position, first.direction))) then

@@ -12,6 +12,7 @@ local marks = require("scripts.crew.marks")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local route = require("scripts.combat.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local gunproto = require("scripts.core.gun_proto")
 local proto = require("scripts.core.proto")
@@ -410,13 +411,14 @@ function M.arm(rec, args)
     end
   end
   local vehicle_guns, others = {}, 0
-  local v
-  if M.arm_vehicle then v, others = M.arm_vehicle(rec, args.vehicle) end
+  local v, busy
+  if M.arm_vehicle then v, others, busy = M.arm_vehicle(rec, args.vehicle) end
+  notes[#notes + 1] = busy
   if v and util.distance(v.position, e.position) <= defense_equipment.REACH then
     local filled = M.fill_vehicle(rec, v, enemies)
     local fuel = M.vehicle_fuel and M.vehicle_fuel(e, v)
     if filled or fuel then
-      vehicle_guns[#vehicle_guns + 1] = {vehicle = v.name .. " at " .. serpent.line(util.pos(v.position)), guns = filled and filled.guns or nil,
+      vehicle_guns[#vehicle_guns + 1] = {vehicle = route.name(v) .. " at " .. serpent.line(util.pos(v.position)), guns = filled and filled.guns or nil,
         note = filled and filled.note or nil, fuel = fuel}
     end
     if v.grid then
@@ -425,7 +427,7 @@ function M.arm(rec, args)
       if read and (#fitted > 0 or args.vehicle) then
         local why = {}
         for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
-        grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
+        grids[#grids + 1] = {of = route.name(v) .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
           did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
           grid = grid_report(v.grid, robots_in(main))}
         notes[#notes + 1] = power_note(v.grid, robots_in(main))

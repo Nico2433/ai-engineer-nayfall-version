@@ -34,6 +34,8 @@ pub const SUITES: &[Suite] = &[
     s("grow", ""),
     s("route", ""),
     s("stash", ""),
+    s("base-labs", ""),
+    s("far-stock", ""),
     s(
         "audit",
         "ONLY=goals,sources,pollution,prune,idle,column,replan,turns,farm,cancel,emptied,stale,built_farm,refuel; TEST_SPACE_AGE=1 for built_farm",
@@ -86,6 +88,7 @@ pub const SUITES: &[Suite] = &[
         "CASE=a,b, PLANET=nauvis,fulgora, MINUTES, SPEED, WALL, BATCH_LIMIT, FIRST_BUILD, GC_MODE, PLAN_DEBUG, PLAN_REPORT",
     ),
     s("travel", "Space Age"),
+    s("vehicle-seat", ""),
     s("travel-flight", "Space Age; a ship that really flies"),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(

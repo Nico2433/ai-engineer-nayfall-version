@@ -241,6 +241,7 @@ local kind_collect = {
       local list = machines_with(rec, args.item, nil, args.exclude)
       return {item = args.item, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
         collect = #list > 0 and list or nil, no_wait = not args.wait, base = true,
+        supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from}) or nil,
         describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
     end
     local list = machines_with(rec, args.item, nil, args.exclude)
