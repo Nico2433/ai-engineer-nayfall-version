@@ -417,6 +417,18 @@ defense.job_sizer = function(rec, at)
   local list = targets(rec.entity, at, 60)
   return #list > 0 and M.sizer(rec, list) or nil
 end
+-- (note_attack's: what to tell of a bite on `entity` - the hunt to call when the engineer comes through the enemies there with its own
+-- gun, else nil. Not offered with a nest inside the hunt's radius: `clear` would go for the nest.)
+local HUNT_CALL_RADIUS = 30
+defense.hunt_note = function(rec, entity)
+  local e, at = rec.entity, entity.position
+  if e.vehicle or enemies.any_near(e.surface, e.force, at, HUNT_CALL_RADIUS, enemies.BASE_TYPES) then return nil end
+  local units = roamers(e, at, HUNT_CALL_RADIUS)
+  if #units == 0 or outmatched(rec, units) then return nil end
+  return string.format("I can take the %d there with my own gun: call clear (x %d, y %d, radius %d) to hunt them now (it replaces the job I'm on, " ..
+    "a queued task goes back to the queue; hand-crafting goes on). Fortify (urgent true, x, y) only if more keep coming.",
+    #units, math.floor(at.x), math.floor(at.y), HUNT_CALL_RADIUS)
+end
 -- Everything of one cluster round `list`: nests and worms within LINK of a member are the cluster's, inside the asked radius or not (a job
 -- narrowed to a radius would else leave a neighbour out, and its own walk would be refused for passing it).
 local function connected(e, list)

@@ -318,6 +318,99 @@ pub(super) async fn scripted_damage(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+/// What a bite on the base tells the model: one biter it can take with its own gun is named with the `clear` call that hunts it there
+/// (run as told: it kills it, hand-crafting going on, a nest farther off left alone); a swarm it can't meet keeps the turrets' wording.
+pub(super) async fn attack_note(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{area={{{{-60,-60}},{{60,60}}}},force='player'}}) do if x.type~='character' then x.destroy() end end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             for _,i in ipairs({{{{'submachine-gun',1}},{{'firearm-magazine',100}},{{'light-armor',1}},{{'iron-plate',400}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             s.create_entity{{name='transport-belt',position={{40.5,0.5}},force='player'}} s.create_entity{{name='biter-spawner',position={{150,0}},force='enemy'}} \
+             e.begin_crafting{{recipe='iron-gear-wheel',count=150}} rcon.print(1)"
+        ))
+        .await?;
+    set_kit(server, false).await?;
+    let bite = async |feed: &mut Feed, names: &str| -> R<Value> {
+        let before = feed.count("base_attacked");
+        server
+            .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.told=nil rcon.print(1)")
+            .await?;
+        server
+            .lua(&format!(
+                "local s=game.surfaces[1] local first for i,n in ipairs({names}) do local u=s.create_entity{{name=n,position={{41.8+(i%4)*0.6,0.5+math.floor(i/4)*0.6}},force='enemy'}} u.disabled_by_script=true first=first or u end \
+                 s.find_entities_filtered{{name='transport-belt',position={{40.5,0.5}},radius=1}}[1].damage(10,game.forces.enemy,'physical',first) rcon.print(1)"
+            ))
+            .await?;
+        feed.until(server, "base_attacked", 30.0, |f| {
+            f.count("base_attacked") > before
+        })
+        .await?;
+        Ok(feed
+            .of("base_attacked")
+            .last()
+            .map(|e| e["data"].clone())
+            .unwrap_or_default())
+    };
+    feed.poll().await?;
+    let told = bite(feed, "{'small-biter'}").await?;
+    let note = told["note"].as_str().unwrap_or("").to_string();
+    check!(
+        "defense/attack-note",
+        note.contains("call clear (x 40, y 0, radius 30)")
+            && note.contains("only if more keep coming"),
+        "one biter: hunt it, no turrets first ({told})"
+    );
+    let queued = "rcon.print(game.surfaces[1].find_entities_filtered{type='character'}[1].crafting_queue_size > 0 and storage.engineers[0].entity.get_item_count('iron-gear-wheel') or -1)";
+    let gears = server.mod_lua(queued).await?;
+    let done = feed.count("job_done");
+    let started = tool(feed, "clear", json!({"x": 40, "y": 0, "radius": 30})).await?;
+    check!(
+        "defense/attack-note",
+        started["units"] == json!(1),
+        "the call hunts the biter there, the nest farther off left alone ({started})"
+    );
+    feed.until(server, "the hunt", 60.0, |f| f.count("job_done") > done)
+        .await?;
+    let after = server.mod_lua(queued).await?;
+    println!(
+        "hunt: {}",
+        feed.of("job_done")
+            .last()
+            .map(|e| e["data"].clone())
+            .unwrap_or_default()
+    );
+    let state = server
+        .mod_lua("local s=game.surfaces[1] rcon.print(s.count_entities_filtered{name='small-biter',position={40,0},radius=30} .. ' ' .. s.count_entities_filtered{name='biter-spawner'})")
+        .await?;
+    check!(
+        "defense/attack-note",
+        state.trim() == "0 1",
+        "the biter is dead, the nest untouched ({state})"
+    );
+    check!(
+        "defense/attack-note",
+        after.trim().parse::<i64>().unwrap_or(-1) > gears.trim().parse::<i64>().unwrap_or(-1),
+        "crafting by hand went on ({gears} then {after})"
+    );
+    server
+        .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy',type='unit'}) do u.destroy() end rcon.print(1)")
+        .await?;
+    let swarm = bite(feed, "{'big-biter','big-biter','big-biter','big-biter','big-biter','big-biter','big-biter','big-biter','big-biter','big-biter'}").await?;
+    check!(
+        "defense/attack-note",
+        swarm["note"]
+            .as_str()
+            .is_some_and(|n| n.starts_with("Call fortify")),
+        "a swarm it can't meet: turrets, as before ({swarm})"
+    );
+    server
+        .lua("local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end for _,c in pairs(s.find_entities_filtered{name='transport-belt',position={40.5,0.5},radius=1}) do c.destroy() end game.surfaces[1].find_entities_filtered{type='character'}[1].clear_items_inside() rcon.print(1)")
+        .await?;
+    Ok(())
+}
+
 /// `on_entity_damaged` leaves at once for a thing of a force no engineer belongs to (a tree a car runs over, a biter under fire): no
 /// `defense.vehicle_hit`, `real_attack` or `note_attack` call for it; hits on our own things still reach them: a vehicle the engineer
 /// drives hitting a wall remembers it for repair, and a biter biting a wall is noted (`CASE=damagescope`).
