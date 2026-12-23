@@ -279,7 +279,7 @@ local function acquire(rec, w, raw)
 end
 
 -- The chests a build takes from, in order, and the goals whose harvest chests are among them.
-local function item_sources(rec, opts)
+local function item_sources(rec, opts, wanted)
   local e = rec.entity
   local farm_of, listed = {}, {}
   -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own.
@@ -299,7 +299,16 @@ local function item_sources(rec, opts)
     local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
     if chest then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
   end
-  return sources, farm_of
+  -- (What this goal counts on another goal for: from that goal's chests.)
+  local wait
+  if opts and opts.counted then
+    local chests
+    chests, wait = goals.counted_chests(rec, opts.counted, wanted)
+    for _, c in ipairs(chests) do
+      if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
+    end
+  end
+  return sources, farm_of, wait
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
@@ -335,7 +344,7 @@ end
 local function get_items(rec, w, list, label, opts)
   local e = rec.entity
   local todo, taking = {}, {}
-  local sources, farm_of = item_sources(rec, opts)
+  local sources, farm_of, wait = item_sources(rec, opts, list)
   for _, chest in ipairs(sources) do
     for _, item in ipairs(list) do
       local n = math.min(chest.get_item_count(item[1]), item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0))
@@ -353,6 +362,7 @@ local function get_items(rec, w, list, label, opts)
     job.describe = label .. ": " .. job.describe
     return job, nil, true
   end
+  if wait then return nil, label .. ": " .. wait, true end
   local raw, crafts, unknown = plan_crafts(rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, label .. ": seeing what can be had here", true end

@@ -214,7 +214,7 @@ function M.find(rec, item, quality, need, skip, view)
   if not view then return nil, "scanning" end
   local key = item_key(item, quality)
   local list = view.keys and view.keys[key]
-  if not list then return nil end
+  if not list then return M.pad_find(rec, item, quality, skip) end
   local id = {name = item, quality = quality or "normal"}
   local FL, es, ds = M.FLOOR, view.e, view.d
   local gone = {}
@@ -248,7 +248,7 @@ function M.find(rec, item, quality, need, skip, view)
       end
     end
     local pick = i1 or i2
-    if not pick then return nil end
+    if not pick then break end
     local entry = es[pick]
     local avail = stock(entry, item, quality, id) - FL[entry.kind]
     if avail > 0 and entry.entity.valid then
@@ -256,19 +256,19 @@ function M.find(rec, item, quality, need, skip, view)
     end
     gone[entry.unit] = true
   end
-  return nil
+  return M.pad_find(rec, item, quality, skip)
 end
 
 -- How many of `item` the base could give (past every floor), from the view's snapshots of its holders: 0
 -- while the view is being made. `skip`: unit numbers left out.
 function M.available(rec, item, quality, skip)
   local view = around(rec)
-  if not view then return 0 end
+  if not view then return M.pad_count(rec, item, quality, skip) end
   local key = item_key(item, quality)
   local list = view.keys and view.keys[key]
-  if not list then return 0 end
   local FL, es = M.FLOOR, view.e
-  local n = 0
+  local n = M.pad_count(rec, item, quality, skip)
+  if not list then return n end
   for _, i in ipairs(list) do
     local entry = es[i]
     local cnt = entry.stock[key]

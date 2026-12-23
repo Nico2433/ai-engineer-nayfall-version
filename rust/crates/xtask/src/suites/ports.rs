@@ -5,6 +5,7 @@
 pub const GOALS: u16 = 34420;
 pub const BASE_LABS: u16 = 34422;
 pub const FAR_STOCK: u16 = 34424;
+pub const IMPORTS: u16 = 34423;
 pub const BUS: u16 = 34430;
 pub const AUDIT: u16 = 34428;
 pub const POLLUTION: u16 = 34430;

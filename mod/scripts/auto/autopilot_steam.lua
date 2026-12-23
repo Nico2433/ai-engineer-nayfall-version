@@ -68,11 +68,13 @@ local pole_swap = ap_footprint.pole_swap
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
+P.PLANT = {"offshore-pump", "boiler", "steam-engine"}
+
 -- An offshore pump at the water nearest home, piped inland to a boiler and steam engine where there's room
 -- to add more later (right by the water when there's no such room), the boiler fueled.
 local function steam(rec, w)
   local s, e = state(rec), rec.entity
-  local items = {"offshore-pump", "boiler", "steam-engine"}
+  local items = P.PLANT
   local ok, missing = unlocked(e.force, items)
   if not ok then return nil, "steam power: waiting for " .. unlock_hint(e.force, missing), nil, true end
   local water = power.nearest_water(e.surface, s.home, 512)

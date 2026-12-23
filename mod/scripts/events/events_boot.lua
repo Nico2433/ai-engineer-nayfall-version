@@ -56,6 +56,7 @@ script.on_configuration_changed(function()
   world.reset()
   storage.fuel_for = {}
   storage.base_supply = nil -- (its cache layout changed: scanned again)
+  storage.pads = nil
   storage.sources_sets = nil -- (an older version's cache)
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   storage.mined = nil -- (from before goals_supply.lua: nothing reads it)

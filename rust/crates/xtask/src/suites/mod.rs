@@ -26,6 +26,7 @@ pub mod game;
 pub mod game_agent;
 pub mod goals;
 pub mod grow;
+pub mod imports;
 pub mod improve;
 pub mod join;
 pub mod layout_dir;
@@ -116,6 +117,7 @@ registry! {
     "autopilot" => autopilot,
     "base-labs" => base_labs,
     "far-stock" => far_stock,
+    "imports" => imports,
     "migration" => migration,
     "models" => models,
     "multi-engineer" => multi_engineer,
