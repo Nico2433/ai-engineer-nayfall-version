@@ -45,3 +45,11 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 - `defense_arm.armor_value`: with damage expected it is `threat.armor_saves`; its own sum is for when there is none to weigh against, which `threat` has no answer for.
 - A kit chest: supply on its own leaves it for arming, an order of the owner's (`allowed_chests`) may take from it.
 - A ping near a chest names it, another engineer's only by a ping on it (or its group): a spot on the ground or the bus says nothing of their chests. A mark for a direct pickup is on the chest, and names it.
+
+## Ground and power (0.2.81 audit, `next-place`)
+
+Settled, one owner each:
+- **Does this pole supply that**: `knowledge/poles.lua` (`supplies`, `supplier`, `fed` for "on a powered network"). `check` refuses the supply arithmetic written elsewhere (an inflated supply distance, a supply square overlapped by hand).
+
+Still to call it, in files other lanes hold: `combat/arms.lua` `M.powered` (a pole in reach plus 0.9, no size of the turret, no live network) and `production/block_poles.lua` `covers`.
+

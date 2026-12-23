@@ -14,6 +14,7 @@
 -- coal belt can't reach the boiler, and for the boilers the belt doesn't feed: two drills per boiler.
 
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
@@ -156,8 +157,8 @@ local function boiler_feed(e, at, a, built)
   if built and not surface.find_entities_filtered{type = "boiler", position = at(a, 0), radius = 0.6, limit = 1}[1] then return {} end
   local origin, out = at(0, 0), at(0, 1)
   local parts = {{INSERTER, ins, inserter_toward({out.x - origin.x, out.y - origin.y})}}
-  local r = prototypes.entity[POLE].get_supply_area_distance() + 0.4
-  if not surface.find_entities_filtered{type = "electric-pole", force = e.force, area = {{ins.x - r, ins.y - r}, {ins.x + r, ins.y + r}}}[1] then
+  local body = geometry.footprint(prototypes.item[INSERTER].place_result, ins, 0, 0)
+  if not poles.supplier(surface, e.force, body, poles.fed(goals.power_sources(surface, e.force, ins))) then
     parts[2] = {POLE, snap(at(a + 2, -1.5))}
   end
   return parts
@@ -369,6 +370,9 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
     return out
   end
   local network = cells.network_poles(e, first.position)
+  local fed = poles.fed(goals.power_sources(surface, force, first.position))
+  -- (A pole that's moved out of the way powers nothing.)
+  local function powers(pole) return fed(pole) and not (removable and removable[pole.unit_number]) end
   local usable = poles.usable(e, rec)
   for _, b in ipairs(tiles) do
     local t = b.position
@@ -383,16 +387,13 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
         and (counts[ore] or 0) >= MIN_COAL and table_size(counts) == 1 and not (room and overlaps(drill_box, room))
         -- (can_place allows a drill where one stands: it would only be turned.)
         and not util.standing(surface, e.force, EDRILL, c) and can_place(surface, force, EDRILL, c, dir, removable) and owner_clear(surface, force, c) then
-        local r = reach + 1.5
-        for _, pole in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, area = {{c.x - r, c.y - r}, {c.x + r, c.y + r}}}) do
-          -- (Not one that's moved out of the way.)
-          if not (removable and removable[pole.unit_number]) then return {drill = c, dir = dir, line = {}, belts = new_belts(b.new)} end
-        end
+        local body = geometry.footprint(proto, c, dir, 0)
+        if poles.supplier(surface, force, body, powers) then return {drill = c, dir = dir, line = {}, belts = new_belts(b.new)} end
         for _, o in ipairs(offsets()) do
           if math.abs(o[1]) <= 3 and math.abs(o[2]) <= 3 then
             local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
             local pbox = box_at(p, 0.5)
-            if not overlaps(pbox, drill_box) and overlaps(box_at(p, reach), drill_box) and not on_belt[math.floor(p.x) .. "," .. math.floor(p.y)]
+            if not overlaps(pbox, drill_box) and poles.supplies(p, reach, body) and not on_belt[math.floor(p.x) .. "," .. math.floor(p.y)]
               and not (room and overlaps(pbox, room)) and can_place(surface, force, POLE, p, NORTH) then
               local nearest = network[1]
               for _, pole in ipairs(network) do

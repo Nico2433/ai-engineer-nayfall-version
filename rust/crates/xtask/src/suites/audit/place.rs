@@ -1,0 +1,77 @@
+//! The audit's cases of "one owner" for the ground and its power: a pole supplies what its square overlaps, what makes
+//! a network powered, whose ground is taken.
+use super::case;
+use crate::R;
+use crate::server::Server;
+
+/// An empty patch round the origin with the engineer in its corner; `coal(x0, y0, x1, y1)` lays coal on those tiles.
+const PATCH: &str = r#"e.teleport({-18, -18}) storage.goals = {}
+    for _, x in pairs(s.find_entities_filtered{area = {{-24, -24}, {24, 24}}}) do if x ~= e then x.destroy() end end
+    local function coal(x0, y0, x1, y1)
+      for x = x0, x1 do for y = y0, y1 do s.create_entity{name = "coal", position = {x + 0.5, y + 0.5}, amount = 5000} end end
+    end
+    "#;
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    // A drill beside the coal belt is powered by a pole only when the pole's square overlaps it, and only when that pole
+    // is on a network a source feeds.
+    case(
+        server,
+        "drill_supply",
+        &[
+            PATCH,
+            r#"coal(-2, 0, 2, 4)
+        local belts = {{position = {x = 0.5, y = 0.5}, direction = 1}}
+        local function spot() return mod('autopilot').belt_drill_spot(e, belts, "coal", nil, nil, nil, rec) end
+        local function powered(got, why)
+          assert(got and got.drill.x == 0.5 and got.drill.y == 2.5, why .. ": " .. serpent.line(got))
+          assert(got.pole and math.abs(got.pole.x - 0.5) <= 3 and math.abs(got.pole.y - 2.5) <= 3, why .. ": " .. serpent.line(got))
+        end
+        local far = put("small-electric-pole", 4.5, 2.5) put("electric-energy-interface", 6, 3)
+        powered(spot(), "a pole 4 tiles off was taken for supplying the drill")
+        far.destroy()
+        for _, x in pairs(s.find_entities_filtered{name = "electric-energy-interface"}) do x.destroy() end
+        local dead = put("small-electric-pole", 3.5, 2.5)
+        put("small-electric-pole", -8.5, 2.5) put("electric-energy-interface", -10, 2)
+        assert(dead.electric_network_id ~= s.find_entities_filtered{name = "electric-energy-interface"}[1].electric_network_id, "the pole is dead")
+        powered(spot(), "a pole no source feeds was taken for powering the drill")"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // The same for the inserter that puts a boiler on the coal belt.
+    case(
+        server,
+        "boiler_supply",
+        &[
+            PATCH,
+            r#"put("boiler", 5.5, 10) put("transport-belt", 5.5, 7.5)
+        put("small-electric-pole", 8.5, 8.5) put("electric-energy-interface", 11, 9)
+        local was = rec.auto
+        rec.auto = {fails = {}, skip = {}, skipped = {}, coal_line = {belts = {}}, plant = {offshore_pump = {direction = 3},
+          boiler = {position = {x = 0.5, y = 10}, direction = 0}, room = {left_top = {x = 0, y = 5}, right_bottom = {x = 12, y = 20}}, rows = {5}}}
+        e.clear_items_inside() e.insert{name = "inserter", count = 2} e.insert{name = "small-electric-pole", count = 2}
+        local ok, a, why = pcall(mod('autopilot_steam').feed_boilers, rec, {count = {coal_belt = 1}, poles = {}, belt_boilers = 1}, true)
+        rec.auto = was e.clear_items_inside()
+        assert(ok, a)
+        assert(a and a.kind == "steps", serpent.line({a, why}))
+        local inserter, pole
+        for _, st in ipairs(a.args.steps) do
+          if st.item == "inserter" then inserter = st end
+          if st.item == "small-electric-pole" then pole = st end
+        end
+        assert(inserter and inserter.x == 5.5 and inserter.y == 8.5, serpent.line(a.args.steps))
+        assert(pole and math.abs(pole.x - 5.5) <= 2 and math.abs(pole.y - 8.5) <= 2,
+          "a pole 3 tiles off was taken for supplying the inserter: " .. serpent.line(a.args.steps))"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // (The ground as the cases after these expect it.)
+    super::super::util::modl(
+        server,
+        &[super::HEAD, PATCH, "e.teleport({0, 0}) rcon.print(1)"].concat(),
+    )
+    .await?;
+    Ok(())
+}

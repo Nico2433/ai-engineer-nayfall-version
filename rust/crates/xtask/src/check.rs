@@ -235,6 +235,23 @@ fn crafting_outside_owner(shown: &str, line: &str) -> bool {
         || crate::js_regex!(r"\brec\.crafting(_quiet)?(\s*,\s*[\w.]+)*\s*=([^=]|$)").is_match(code)
 }
 
+/// Whether a Lua line works out for itself whether a pole supplies something (`knowledge/poles.lua` supplies / supplier).
+fn supply_outside_owner(shown: &str, line: &str) -> bool {
+    // (The last two are other lanes' files: listed in docs/plans/one-owner.md until they call the owner.)
+    if [
+        "mod/scripts/knowledge/poles.lua",
+        "mod/scripts/combat/arms.lua",
+        "mod/scripts/production/block_poles.lua",
+    ]
+    .contains(&shown)
+    {
+        return false;
+    }
+    let code = line.split("--").next().unwrap_or("");
+    crate::js_regex!(r"get_supply_area_distance\([^)]*\)\s*\+|overlaps\(.*box_(at|around)\([^()]*,\s*(reach|supply)\)|math\.abs\(.*<=?\s*\(?[\w.]*supply")
+        .is_match(code)
+}
+
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
 /// as a use, so nothing live is ever named.
 fn unused_local_functions(text: &str) -> Vec<(usize, String)> {
@@ -430,6 +447,12 @@ pub fn mod_rules() -> R<()> {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in text.lines().enumerate() {
+            if supply_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: whether a pole supplies something is knowledge/poles.lua's (supplies / supplier)",
+                    i + 1
+                ));
+            }
             if crafting_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: the hand-crafting queue belongs to job/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",

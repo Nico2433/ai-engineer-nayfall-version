@@ -3,8 +3,10 @@
 
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local geometry = require("scripts.core.geometry")
 local plan = require("scripts.knowledge.plan")
 local site = require("scripts.production.site")
+local poles = require("scripts.knowledge.poles")
 
 local P = {}
 
@@ -717,7 +719,7 @@ function P.init(M, shared)
           local ip = center(m.x + v[1] * (half + 0.5) + (-v[2]) * k, m.y + v[2] * (half + 0.5) + v[1] * k)
           local cp = {x = ip.x + v[1], y = ip.y + v[2]}
           local ik, ck = key(ip.x, ip.y), key(cp.x, cp.y)
-          local powered = not o.pole or (parts.pole and math.abs(ip.x - parts.pole.x) <= (o.supply or 2) and math.abs(ip.y - parts.pole.y) <= (o.supply or 2))
+          local powered = not o.pole or (parts.pole and poles.supplies(parts.pole, o.supply or 2.5, geometry.footprint(prototypes.entity[o.inserter], ip, 0, 0)))
           -- (Its own tiles: the drop is toward the machine, the opposite way to the output's.)
           local idir = inserter_toward(o.inserter, -v[1], -v[2])
           if powered and B.free(ik) and B.free(ck) and not used[ik] and not used[ck] and can_build(S, ctx, o.inserter, ip, idir)

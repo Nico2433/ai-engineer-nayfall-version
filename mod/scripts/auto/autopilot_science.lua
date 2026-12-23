@@ -13,6 +13,7 @@ local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_electric = require("scripts.auto.autopilot_electric")
+local pole_rules = require("scripts.knowledge.poles")
 local CHEST = ap_core.CHEST
 local PACK = ap_core.PACK
 local POLE = ap_core.POLE
@@ -78,12 +79,11 @@ local function lab_spot(e, engine, room, home, growth)
     return can_place(e.surface, e.force, POLE, p, NORTH)
   end
   local function lab_by(pole, poles)
-    local area = box_at(pole, reach)
     for lx = -4, 4 do
       for ly = -4, 4 do
         local lab = {x = pole.x + lx, y = pole.y + ly}
         local box = box_at(lab, lab_half)
-        local clear = overlaps(box, area) and not overlaps(box, keep) and not overlaps(box, engine_box)
+        local clear = pole_rules.supplies(pole, reach, box) and not overlaps(box, keep) and not overlaps(box, engine_box)
         for _, q in ipairs(poles) do
           if overlaps(box, box_at(q, 0.5)) then clear = false end
         end
@@ -99,7 +99,7 @@ local function lab_spot(e, engine, room, home, growth)
       if math.abs(o[1]) <= 6 and math.abs(o[2]) <= 6 then
         local p = {x = cx + o[1] + 0.5, y = cy + o[2] + 0.5}
         local along = (p.x - c.x) * way[1] + (p.y - c.y) * way[2]
-        if (not best or along > best) and overlaps(box_at(p, reach), engine_box) and free(p, {}) then first, best = p, along end
+        if (not best or along > best) and pole_rules.supplies(p, reach, engine_box) and free(p, {}) then first, best = p, along end
       end
     end
     local poles = {first}
@@ -168,12 +168,11 @@ local function grid_lab_spot(rec, taken)
   end
   -- A spot for the lab under the pole at `at` supplying `supply` tiles round it (`new`: the pole about to be placed there).
   local function lab_under(at, supply, new)
-    local area = box_at(at, supply)
     for lx = -4, 4 do
       for ly = -4, 4 do
         local lab = {x = math.floor(at.x) + lx + 0.5, y = math.floor(at.y) + ly + 0.5}
         local box = box_at(lab, half)
-        if overlaps(box, area) and clear(box) and not (new and overlaps(box, box_at(new, 0.5)))
+        if pole_rules.supplies(at, supply, box) and clear(box) and not (new and overlaps(box, box_at(new, 0.5)))
             and can_place(e.surface, e.force, LAB, lab, NORTH) then return lab end
       end
     end

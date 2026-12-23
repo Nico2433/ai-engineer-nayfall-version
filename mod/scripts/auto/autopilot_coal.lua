@@ -13,6 +13,7 @@ local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
+local pole_rules = require("scripts.knowledge.poles")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
@@ -446,7 +447,7 @@ local function coal_line_poles(e, w, plan)
     poles[#poles + 1] = p
     taken[math.floor(p.x) .. "," .. math.floor(p.y)] = true
   end
-  local function covers(p, box) return overlaps(box_at(p, reach), box) end
+  local function covers(p, box) return pole_rules.supplies(p, reach, box) end
   -- To the inserter.
   local ins_box = box_at(plan.inserter, 0.5)
   local last

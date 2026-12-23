@@ -28,6 +28,7 @@ local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
 local by_type = require("scripts.core.built")
+local pole_rules = require("scripts.knowledge.poles")
 local footprint = ap_footprint.footprint
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -232,7 +233,7 @@ local function radar(rec, w)
         if math.abs(o[1]) <= 4 and math.abs(o[2]) <= 4 then
           local p = {x = math.floor(c.x) + o[1] + 0.5, y = math.floor(c.y) + o[2] + 0.5}
           local box = box_at(p, 1.5)
-          local ok = overlaps(box, box_at(c, reach)) and can_place(e.surface, e.force, RADAR, p, NORTH)
+          local ok = pole_rules.supplies(c, reach, box) and can_place(e.surface, e.force, RADAR, p, NORTH)
           for _, k in ipairs(ok and keep or {}) do
             if overlaps(box, k) then ok = false end
           end

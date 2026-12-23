@@ -28,6 +28,45 @@ function M.facts(proto, quality)
     supply = proto.get_supply_area_distance(quality), wire = proto.get_max_wire_distance(quality)}
 end
 
+-- Whether a pole at `at` supplying `supply` tiles each way powers what takes `box`: its square has to overlap it (touching
+-- is not enough). The one test of "does this pole supply that".
+function M.supplies(at, supply, box) return overlaps(geometry.box_around(at, supply), box) end
+
+-- The widest supply any pole has at any quality (from prototypes only): how far round a box to look for its supplier.
+local WIDEST
+local function widest()
+  if not WIDEST then
+    WIDEST = 0
+    for _, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = "electric-pole"}}) do
+      for quality in pairs(prototypes.quality) do WIDEST = math.max(WIDEST, proto.get_supply_area_distance(quality)) end
+    end
+  end
+  return WIDEST
+end
+
+-- A standing pole of `force` that supplies `box`, or nil. `good(pole)`, optional: only one it says yes to (`fed`).
+function M.supplier(surface, force, box, good)
+  local by = widest()
+  local round = geometry.box(box.left_top.x - by, box.left_top.y - by, box.right_bottom.x + by, box.right_bottom.y + by)
+  for _, pole in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, area = round}) do
+    if M.supplies(pole.position, pole.prototype.get_supply_area_distance(pole.quality), box)
+        and (not good or good(pole)) then return pole end
+  end
+end
+
+-- A test of whether one of `sources` (power sources) feeds a pole's network.
+function M.fed(sources)
+  local nets = {}
+  for _, source in ipairs(sources) do
+    local id = source.electric_network_id
+    if id then nets[id] = true end
+  end
+  return function(pole)
+    local id = pole.electric_network_id
+    return id ~= nil and nets[id] == true
+  end
+end
+
 -- How far a pole of `name` reaches by wire.
 function M.wire_of(name)
   local p = prototypes.entity[name]
@@ -208,15 +247,10 @@ end
 
 -- Poles on a network that one of `sources` (power sources) feeds, nearest `near` first, within 200.
 function M.network(e, near, sources)
-  local nets = {}
-  for _, source in ipairs(sources) do
-    local id = source.electric_network_id
-    if id then nets[id] = true end
-  end
+  local fed = M.fed(sources)
   local found = {}
   for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = near, radius = 200}) do
-    local id = pole.electric_network_id
-    if id and nets[id] then
+    if fed(pole) then
       local p = pole.position
       found[#found + 1] = {pole = pole, d = util.distance(p, near), x = p.x, y = p.y, un = pole.unit_number or 0}
     end
