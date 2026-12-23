@@ -31,6 +31,7 @@ function P.init(M, shared)
   local key = shared.key
   local kit_stage = shared.kit_stage
   local link_poles = shared.link_poles
+  local join_poles = shared.join_poles
   local no = shared.no
   local origin = shared.origin
   local overlaps = shared.overlaps
@@ -313,19 +314,34 @@ function P.init(M, shared)
       for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
       local why
       chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid, O.kit.pole)
-      -- A better pole for the drills when this field takes fewer of them and they're all at hand. (`field` only says from
-      -- the area that it may: both are laid out and counted.)
+      -- (A better pole that may take fewer: it's laid out and counted in a call of its own. `field` only says from the
+      -- area that it may.)
       local better = poles.field(poles.usable(e, rec), O.kit.pole, L.core.right_bottom.x - L.core.left_top.x,
         L.core.right_bottom.y - L.core.left_top.y)
       if better then
-        local alt = choose_poles(surface, force, O, L, better.wire - 0.5, avoid, better.name)
-        if alt and #alt <= better.ready and (not chosen or #alt < #chosen) then
-          chosen = alt
-          for _, p in ipairs(alt) do p.item, p.wire = better.item, better.wire end
-        end
+        S.chk = {L = L, chosen = chosen, why = why, better = better}
+        return nil, "more"
       end
       if not chosen then S.line_why = why; return nil, "line" end
       S.chk = {L = L, chosen = chosen}
+      return nil, "more"
+    elseif S.chk and S.chk.better then
+      -- The better pole's layout against the kit's, the poles that join each counted too.
+      local chosen_, why, better = S.chk.chosen, S.chk.why, S.chk.better
+      L, S.chk = S.chk.L, nil
+      local avoid = {L.core}
+      for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
+      local alt = choose_poles(surface, force, O, L, better.wire, avoid, better.name)
+      if alt and #alt <= better.ready then
+        for _, p in ipairs(alt) do p.item, p.wire = better.item, better.wire end
+        local function total(list)
+          local extra = list and join_poles(e, C, L, list, avoid)
+          return extra and #list + #extra or math.huge
+        end
+        if total(alt) < total(chosen_) then chosen_ = alt end
+      end
+      if not chosen_ then S.line_why = why; return nil, "line" end
+      S.chk = {L = L, chosen = chosen_}
       return nil, "more"
     elseif S.chk then
       -- (The third call of an electric candidate: its poles are chosen, the line to the network is next.)

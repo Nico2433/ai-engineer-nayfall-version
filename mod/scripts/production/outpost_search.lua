@@ -605,14 +605,13 @@ function P.init(M, shared)
     return chosen
   end
 
-  -- Joins the chosen poles into one piece and to the powered network: pole lines (cells.pole_line) between pieces and
-  -- from the nearest network pole. The new poles, or nil and why.
-  local function link_poles(rec, C, O, L, chosen, avoid)
-    local e = rec.entity
+  -- The poles that join the chosen ones into one piece (cells.pole_line between pieces, nearest pair first), and the
+  -- boxes a further line keeps out of; or nil and why.
+  local function join_poles(e, C, L, chosen, avoid)
     local plain = C.wire_reach()
     local wire = plain - 0.5
-    -- (A pole that isn't the kit's own says its reach.)
-    local function apart(a, b) return (a.wire or b.wire) and math.min(a.wire or plain, b.wire or plain) - 0.5 or wire end
+    -- (A pole that isn't the kit's own says its reach, and its spot is known: no slack.)
+    local function apart(a, b) return (a.wire or b.wire) and math.min(a.wire or plain, b.wire or plain) or wire end
     local boxes = {L.core}
     for _, a in ipairs(avoid) do boxes[#boxes + 1] = a end
     for _, p in ipairs(chosen) do boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}} end
@@ -656,6 +655,22 @@ function P.init(M, shared)
         extra[#extra + 1] = p
         boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}}
       end
+    end
+    return extra, boxes
+  end
+
+  -- Joins the chosen poles into one piece and to the powered network: pole lines (cells.pole_line) between pieces and
+  -- from the nearest network pole. The new poles, or nil and why.
+  local function link_poles(rec, C, O, L, chosen, avoid)
+    local e = rec.entity
+    local wire = C.wire_reach() - 0.5
+    local extra, boxes = join_poles(e, C, L, chosen, avoid)
+    if not extra then return nil, boxes end
+    local function all()
+      local out = {}
+      for _, p in ipairs(chosen) do out[#out + 1] = p end
+      for _, p in ipairs(extra) do out[#out + 1] = p end
+      return out
     end
     -- To the network: from its poles nearest the field (up to three tried, each from its nearest field pole, the straight and
     -- the bent runs cells.pole_line makes), the first line that can be laid.
@@ -719,6 +734,7 @@ function P.init(M, shared)
   shared.item_for = item_for
   shared.key = key
   shared.kit_stage = kit_stage
+  shared.join_poles = join_poles
   shared.link_poles = link_poles
   shared.no = no
   shared.origin = origin
