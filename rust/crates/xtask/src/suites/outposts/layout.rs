@@ -305,7 +305,15 @@ pub(super) async fn enable_fast_inserter(w: &World<'_>) -> R<()> {
 }
 
 pub(super) async fn electric(w: &World<'_>) -> R<String> {
-    let c = "outposts/electric";
+    electric_run(w, "outposts/electric", false).await
+}
+
+/// The same with medium and big poles unlocked and in the pack: medium at the drills, big ones for the way.
+pub(super) async fn bigpoles(w: &World<'_>) -> R<String> {
+    electric_run(w, "outposts/bigpoles", true).await
+}
+
+async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
     println!("  {}", fixture(w, "a 30x24 block", BLOCK).await?);
     // (Copper just outside the block's west and north edges: within an edge drill's 5x5 mining area, outside its 3x3 body.)
     in_mod(
@@ -319,6 +327,18 @@ pub(super) async fn electric(w: &World<'_>) -> R<String> {
     println!("  {}", powered(w, 22.0, -22.0).await?);
     enable_fast_inserter(w).await?;
     give(w, json!({"electric-mining-drill": 10, "transport-belt": 80, "fast-inserter": 6, "inserter": 6, "wooden-chest": 4, "small-electric-pole": 40})).await?;
+    if big {
+        in_mod(
+            w,
+            r#"local f = storage.engineers[0].entity.force f.recipes["medium-electric-pole"].enabled = true f.recipes["big-electric-pole"].enabled = true rcon.print(1)"#,
+        )
+        .await?;
+        give(
+            w,
+            json!({"medium-electric-pole": 20, "big-electric-pole": 20}),
+        )
+        .await?;
+    }
     let (x, y) = home_at(w, 44.0, -28.0).await?;
     let (id, _) = mine(
         c,
@@ -383,6 +403,24 @@ pub(super) async fn electric(w: &World<'_>) -> R<String> {
         0.0,
         "no drill's mining area reaches the copper just outside the block's edge"
     );
+    if big {
+        let used = in_goal(
+            w,
+            &id,
+            r#"local n = {} for _, pl in ipairs(O.places) do n[pl[1]] = (n[pl[1]] or 0) + 1 end rcon.print((n["medium-electric-pole"] or 0) .. " " .. (n["big-electric-pole"] or 0) .. " " .. (n["small-electric-pole"] or 0))"#,
+            &[],
+        )
+        .await?;
+        let n: Vec<u32> = used
+            .split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        check!(
+            c,
+            n.len() == 3 && n[0] > 0 && n[0] as f64 == num(&st["field_poles"]) && n[1] > 0,
+            "medium at the drills and big for the way (medium big small: {used})"
+        );
+    }
     Ok(format!(
         "6 electric drills powered by {} poles (+{} to the network), {:.2}/s into one chest",
         show(&st["field_poles"]),
