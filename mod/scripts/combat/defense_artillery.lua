@@ -1,6 +1,7 @@
 -- Defense artillery: reach, shells, flares and manual fire.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local inventory = require("scripts.core.inventory")
 local handcraft = require("scripts.core.handcraft")
 local copies = require("scripts.core.copy")
 local sorted = require("scripts.core.sorted")
@@ -98,13 +99,15 @@ end
 -- Fills guns from the pack up to `to` shells each (the engineer must be within reach of them): what went in.
 local function top_up(rec, guns, item, to)
   local e, put = rec.entity, 0
+  local main = e.get_main_inventory()
   for _, g in ipairs(guns) do
-    local room = math.min(to - ammo_count(g), g.get_inventory(defines.inventory.turret_ammo).get_insertable_count(item), e.get_item_count(item))
-    if room > 0 and e.can_reach_entity(g) then
-      local took = e.remove_item{name = item, count = room}
-      local gave = took > 0 and g.insert{name = item, count = took} or 0
-      if gave < took then e.insert{name = item, count = took - gave} end
-      put = put + gave
+    if e.can_reach_entity(g) then
+      local ammo = g.get_inventory(defines.inventory.turret_ammo)
+      -- (Each quality's own stacks: taken and put back by name alone, it isn't kept.)
+      for _, c in ipairs(main.get_contents()) do
+        local room = c.name == item and to - ammo_count(g) or 0
+        if room > 0 then put = put + inventory.move_items(main, ammo, item, c.quality, room) end
+      end
     end
   end
   return put

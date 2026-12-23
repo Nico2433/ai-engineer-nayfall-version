@@ -83,8 +83,7 @@ local function ghost_refusal(rec, job, ghost)
   if ghost.type == "entity-ghost" then
     local proto, dir = ghost.ghost_prototype, util.direction_index(ghost.direction) or 0
     if site.tower_refusal(e.surface, e.force, proto.name, p, dir) then return "in an agricultural tower's planting area" end
-    if site.needs_heat(e.surface, proto) and not site.warm(e.surface, proto.name, p, dir)
-        and not compat.heats(e.surface, proto.name, p) then
+    if not site.stays_warm(e.surface, proto.name, p, dir) then
       return "it would freeze there: no heat source reaches it"
     end
   end

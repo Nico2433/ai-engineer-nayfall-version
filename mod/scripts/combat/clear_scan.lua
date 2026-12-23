@@ -22,10 +22,10 @@ local CHEST_ROUNDS = 200      -- turret ammo fetched from chests, with up to TUR
 local PUDDLE = 1.5              -- on spit damage to someone on the move: its puddles and stickers slow them down (a crude allowance)
 local CALM = 10 * 60          -- no biter near this long after the shells: the survivors aren't coming
 local function hostile(force, entity) return enemies.hostile(force, entity) end
--- Spawners and worms (any mod's: enemy `unit-spawner` and `turret` entities) round `center`.
+-- Spawners and worms (any mod's: enemy `unit-spawner` and `turret` entities) round `center` (`radius` nil: on the whole surface).
 local function targets(e, center, radius, charted, polluted)
   local out = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{position = center, radius = radius, type = enemies.BASE_TYPES}) do
+  for _, t in ipairs(e.surface.find_entities_filtered{position = radius and center, radius = radius, type = enemies.BASE_TYPES}) do
     local p = t.position
     if hostile(e.force, t) and (not charted or util.distance(p, e.position) <= SIGHT
       or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)}))

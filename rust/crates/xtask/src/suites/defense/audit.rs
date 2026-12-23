@@ -34,6 +34,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     triggers_and_kit(server).await?;
     arm_counts_the_pack(server).await?;
     siege_filters_released(server, &feed).await?;
+    shells_keep_quality(server).await?;
     Ok(())
 }
 
@@ -252,5 +253,21 @@ rcon.print(helpers.table_to_json({turrets = out, job = rec.job and rec.job.kind 
         "after another job: {replaced}"
     );
     modl(server, &format!("{PRELUDE} mod('jobs').cancel(rec) for _, t in ipairs(storage.audit_turrets) do t.destroy() end storage.audit_turrets = nil rcon.print(1)")).await?;
+    Ok(())
+}
+
+/// Shells of a quality go into a gun as they are.
+async fn shells_keep_quality(server: &Server) -> R<()> {
+    let got = ask(server, "e.clear_items_inside() e.insert{name = 'artillery-shell', quality = 'rare', count = 3} \
+        local g = s.create_entity{name = 'artillery-turret', position = {e.position.x + 4, e.position.y}, force = e.force} \
+        local put = mod('defense_artillery').top_up_guns(rec, {g}, 'artillery-shell', 3) \
+        local gun = '' for _, st in ipairs(g.get_inventory(defines.inventory.turret_ammo).get_contents()) do gun = gun .. st.quality .. '/' .. st.count end \
+        g.destroy() rcon.print(helpers.table_to_json({put = put, gun = gun, left = e.get_item_count({name = 'artillery-shell', quality = 'rare'})}))").await?;
+    check_eq!(
+        "defense/audit-shells",
+        got,
+        json!({"put": 3, "gun": "rare/3", "left": 0}),
+        "{got}"
+    );
     Ok(())
 }

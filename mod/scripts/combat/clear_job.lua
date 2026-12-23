@@ -495,13 +495,9 @@ function M.tool(rec, args)
   local far
   if #list == 0 and not named and not args.polluted then
     local best, best_d
-    for _, t in ipairs(e.surface.find_entities_filtered{type = enemies.BASE_TYPES}) do
-      local p = t.position
-      if hostile(e.force, t) and (util.distance(p, e.position) <= SIGHT
-          or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)})) then
-        local d = util.distance(p, e.position)
-        if not best_d or d < best_d then best, best_d = t, d end
-      end
+    for _, t in ipairs(targets(e, nil, nil, true)) do
+      local d = util.distance(t.position, e.position)
+      if not best_d or d < best_d then best, best_d = t, d end
     end
     if best then
       center, far = best.position, math.floor(best_d)
