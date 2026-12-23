@@ -221,6 +221,7 @@ function P.init(M, shared)
     -- Checked every 10 minutes (it looks at every part).
     if goal.status == "COMPLETE" and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
       local fill, waiting = build(rec, w, goal, h)
+      if goal.status == "BLOCKED" then return nil, waiting end
       if fill then
         fill.info = fill.info or {label = "feeding"}
         fill.info.goal_id, fill.info.origin = goal.id, goal.origin

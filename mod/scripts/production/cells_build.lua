@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
+local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local plan = require("scripts.knowledge.plan")
 local bus = require("scripts.production.bus")
@@ -583,7 +584,8 @@ function P.init(M, shared)
   goals.bus_release = bus_release
 
   -- What has been put on the planned ground since the site was chosen (a belt of the owner's): the first thing where a part
-  -- is still to be placed, or nil. Trees, rocks, items and characters are cleared or stepped round by the placing job.
+  -- is still to be placed, or nil. Trees, rocks, items and characters are cleared or stepped round by the placing job; a
+  -- part replaced by another of its kind (an upgraded machine) isn't in the way.
   local function in_the_way(e, places)
     for _, pl in ipairs(places) do
       local proto, at = prototypes.item[pl[1]].place_result, pl[2]
@@ -594,43 +596,52 @@ function P.init(M, shared)
         local x1, y1, x2, y2 = c.left_top.x, c.left_top.y, c.right_bottom.x, c.right_bottom.y
         if turned then x1, y1, x2, y2 = y1, x1, y2, x2 end
         for _, x in ipairs(e.surface.find_entities_filtered{area = {{p.x + x1, p.y + y1}, {p.x + x2, p.y + y2}}}) do
-          if not PASSABLE[x.type] and x.type ~= "resource" and x.type ~= "item-entity" then return x end
+          if not PASSABLE[x.type] and x.type ~= "resource" and x.type ~= "item-entity"
+              and not (x.type == proto.type and math.abs(x.position.x - p.x) < 0.1 and math.abs(x.position.y - p.y) < 0.1) then
+            return x
+          end
         end
       end
     end
   end
 
-  -- A column none of whose machines stands, with something on its ground: its poles come up and a new site is searched
-  -- (near the named one, if any). Returns the step that does it (or nil and why), or false to go on building here.
+  -- A column whose ground was taken moves whole: what this engineer put up of it (rec.built) comes into its pack and a new
+  -- site is searched (near the named one, if any). The poles stay: what was built since may draw on them. A finished one is
+  -- never moved by itself: it is blocked (NO_PLACEMENT, which resume with x, y takes). Returns the step that does it (or nil
+  -- and why), or false to go on building here.
   local function move_site(rec, goal, h, b, list)
     local e = rec.entity
     local places = block_places(b, list)
-    local other = in_the_way(e, places)
-    if not other then return false end
-    for i in ipairs(b.cells) do
-      if e.surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = goals.machine_pos(b, i), radius = 0.6,
-          force = e.force, limit = 1}[1] then
-        return false
+    if not goal.moving then
+      local other = in_the_way(e, places)
+      if not other then return false end
+      local why = other.name .. " at " .. geometry.short_text(other.position) .. " is where the " .. goal.item .. " machines go"
+      if goal.status == "COMPLETE" or goal.was_complete then
+        goal.was_complete = true
+        goals.block(rec, goal, "NO_PLACEMENT", why .. "; the finished machines stay: clear it, or goal resume with x, y to move them")
+        return nil, why
       end
+      goal.moving = true
+      goals.touch(goal, rec.id)
+      goal.trace[#goal.trace + 1] = why .. ": they move elsewhere"
+      h.tell(rec, "A " .. why .. ", so they move elsewhere.")
     end
     local steps = {}
     for _, pl in ipairs(places) do
       local at = pl[2].position
-      if pl[1] == kit(b).pole and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, at) then
+      local part = pl[1] ~= kit(b).pole and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, at)
+      if part and part.unit_number and rec.built and rec.built[part.unit_number] then
         steps[#steps + 1] = {action = "pick_up", x = at.x, y = at.y}
       end
     end
     if #steps > 0 then
       while #steps > MAX_STEPS do table.remove(steps) end
-      return {kind = "steps", describe = "taking up the poles of the " .. goal.item .. " site, which is taken", args = {steps = steps},
+      return {kind = "steps", describe = "taking up the " .. goal.item .. " machines, whose site is taken", args = {steps = steps},
         info = {label = "moving the " .. goal.item .. " machines", partial = true}}
     end
-    local why = other.name .. " is where the " .. goal.item .. " machines would go"
-    goal.block, goal.column_search = nil, nil
+    goal.block, goal.column_search, goal.moving = nil, nil, nil
     goals.touch(goal, rec.id)
-    goal.trace[#goal.trace + 1] = why .. ": they go elsewhere"
-    h.tell(rec, "A " .. why .. ", so they go elsewhere.")
-    return nil, why .. ": looking for another site"
+    return nil, "moving the " .. goal.item .. " machines: looking for another site"
   end
 
   local function build(rec, w, goal, h)
@@ -697,7 +708,7 @@ function P.init(M, shared)
         end
       end
     end
-    if not b.placed and not b.bus then
+    if not b.bus then
       local move, why = move_site(rec, goal, h, b, list)
       if move ~= false then return move, why end
     end
