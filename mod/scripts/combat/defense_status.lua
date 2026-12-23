@@ -103,7 +103,7 @@ function M.arm_up(rec, args)
   local vehicle = wants.vehicle
   if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then
     local v = M.arm_vehicle(rec, args.vehicle)
-    if v then
+    if v and v.grid then
       for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
         if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, entity = v} break end
       end
@@ -147,7 +147,7 @@ function M.arm_up(rec, args)
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
   end
-  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before,
+  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y, vehicle = args.vehicle}, wants = wants, before = before,
     vehicle = vehicle and vehicle.entity or nil}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed

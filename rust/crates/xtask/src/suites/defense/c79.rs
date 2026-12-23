@@ -879,6 +879,27 @@ async fn c79_vehicle(server: &Server, feed: &mut Feed) -> R<()> {
             && parked["grids"].to_string().matches("car at").count() == 0,
         "three parked cars are left alone, one line: {cars} {parked}"
     );
+    // Named, on an arm that fetches from a chest first: the equip step serves the one named.
+    server
+        .mod_lua("local r=storage.engineers[0] local c=game.surfaces[1].create_entity{name='steel-chest',position={-6.5,0.5},force='player'} c.insert{name='submachine-gun'} mod('memory').designate(r, c, 'kit') storage.c79_chest=c rcon.print(1)")
+        .await?;
+    let done = feed.count("job_done");
+    let started = tool(feed, "defense", json!({"action": "arm", "vehicle": "car"})).await?;
+    feed.until(server, "the arm for the named car", 120.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let cars = modl(server, loaded).await?;
+    println!("c79 named: {} / {}", cars.trim(), started["started"]);
+    check!(
+        "defense/c79-vehicle",
+        started["started"].is_string()
+            && cars.split_whitespace().filter(|c| *c != "--").count() == 1,
+        "the named car is served after the trip to the chest: {cars} {started}"
+    );
+    server
+        .mod_lua(&format!("local e={E} storage.c79_chest.destroy() e.teleport({{0,0}}) for _,c in ipairs(storage.c79_cars) do c.clear_items_inside() end e.clear_items_inside() e.insert{{name='coal',count=30}} e.insert{{name='firearm-magazine',count=60}} storage.engineers[0].memory=nil rcon.print(1)"))
+        .await?;
     server
         .mod_lua(&format!(
             "local e={E} storage.c79_cars[2].set_driver(e) rcon.print(1)"

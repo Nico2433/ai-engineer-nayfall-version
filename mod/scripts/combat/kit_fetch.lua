@@ -169,7 +169,8 @@ function M.fetch_plan(rec, more, named)
   -- plan; its guns get the ammo they fire. `out.vehicle` says where it stands, so arm walks there.
   local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec, named)
   local vehicle_info
-  if vehicle then
+  -- (Fetched and walked for only with a grid to fit; a car is loaded where it stands within reach.)
+  if vehicle and vehicle.grid then
     local g = vehicle.grid
     local fixed, pool, avail, vused = {}, {}, {}, {}
     for _, q in ipairs(g.equipment) do fixed[#fixed + 1] = q end
