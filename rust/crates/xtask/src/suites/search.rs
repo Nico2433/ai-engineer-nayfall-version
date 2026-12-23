@@ -16,6 +16,7 @@ const LAYOUT: &str = "local _, rec = next(storage.engineers) local e = rec.entit
     for _, p in ipairs{{10.5, 0.5}, {15.5, 0.5}, {20.5, 0.5}, {10.5, 30.5}, {14.5, 30.5}} do put('assembling-machine-1', p[1], p[2]).set_recipe('iron-gear-wheel') end \
     put('wooden-chest', -10.5, 0.5).insert{name = 'iron-gear-wheel', count = 100} put('wooden-chest', -9.5, 0.5).insert{name = 'iron-gear-wheel', count = 50} \
     for _, x in ipairs{-10.5, -6.5} do put('entity-ghost', x, 20.5, {inner_name = 'assembling-machine-1'}) end \
+    f.chart(s, {{-64, -64}, {64, 64}}) \
     s.create_entity{name = 'iron-ore', position = {30.5, -20.5}, amount = 500} put('burner-mining-drill', 31, -20) rcon.print(1)";
 
 /// `count` buildings on their own surface, a fifth furnaces and two fifths each gear assemblers and chests of plates; the
@@ -106,6 +107,14 @@ async fn body(server: &Server) -> R<()> {
                 .is_some_and(|l| l.starts_with("1 burner-mining-drill making iron-ore")),
         "the patch and the drill on it: {}",
         r.result
+    );
+
+    let ping = "rcon.print(mod('marks').annotate(0, 1, '[gps=15.5,0.5]'))";
+    check_eq!(
+        "search/ping",
+        server.mod_lua(ping).await?.trim(),
+        "(15.5,0.5) [3 assembling-machine-1 making iron-gear-wheel]",
+        "the line pointed at"
     );
 
     for count in [1500, 50000] {

@@ -10,6 +10,7 @@
 -- action ping (a chat line `Name: [gps=x,y,surface] text` printed to the force: the game's own ping link, and, as a script print, never an
 -- on_console_chat, so it is neither kept as a player's ping nor wakes anyone; the other engineers of the force list it, from that engineer)
 -- and tag/untag (a lasting chart tag; only the ones it put itself, storage.own_tags[id]). At most PER_MINUTE of either a minute.
+local group = require("scripts.core.group")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local names = require("scripts.core.names")
@@ -107,6 +108,12 @@ local function describe(e, p)
   local pos = {x = p.x, y = p.y}
   local parts = {}
   local function known(ent) return seen(force, surface, ent.position.x, ent.position.y) end
+  -- A machine at the point: the line it is in (core/group.lua's rule).
+  local machine = group.nearest(surface, pos, 2, {force = force, type = group.MACHINE_TYPES}, known)
+  if machine then
+    local line, product = group.machines(machine, known)
+    if product then parts[#parts + 1] = #line .. " " .. machine.name .. " making " .. product end
+  end
   local chests = M.chests_at and M.chests_at(surface, force, pos) or {}
   if #chests > 0 then parts[#parts + 1] = #chests .. " of your chests" end
   local nests, worms = 0, 0
