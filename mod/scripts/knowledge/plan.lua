@@ -80,12 +80,15 @@ local function enabled(ctx, name)
   return v
 end
 
--- The recipe to plan with: one the force has, then the one named after the item, then the main product.
+-- The recipe to plan with: the one a standing goal chose (`ctx.here.chosen`, the plan tool's), else one the force has, then the
+-- one named after the item, then the main product.
 local function recipe_for(ctx, item)
   local best, best_score
+  local chosen = ctx.here and ctx.here.chosen and ctx.here.chosen(item)
   for _, recipe in ipairs(ctx.index[item] or {}) do
     -- (`ctx.here`, the plan tool's: only recipes that work on the engineer's surface.)
     if not (ctx.here and not ctx.here.recipe_ok(recipe)) then
+      if recipe.name == chosen then return recipe end
       -- (A recipe with an ingredient this surface can never give (`here.possible`: Obsidiax's iron ore) loses
       -- to any whose ingredients it can, unlocked or not: Obsidiax's plates from rock bacteria, never ore.
       -- Among the rest, unlocked alike, one whose ingredients can be had now first; unlocked wins a tie.)
@@ -499,6 +502,16 @@ local function expand(ctx, item, rate, depth, stack)
   stack[item] = nil
 end
 
+-- Whether a goal might choose another recipe for `item` than the plan's: none has chosen, and more than one works here.
+local function open_choice(ctx, item)
+  if not (ctx.here and ctx.here.chosen) or ctx.here.chosen(item) then return false end
+  local n = 0
+  for _, recipe in ipairs(ctx.index[item] or {}) do
+    if ctx.here.recipe_ok(recipe) then n = n + 1 end
+  end
+  return n > 1
+end
+
 local function build_lines(ctx)
   local lines = {}
   for _, name in ipairs(ctx.made_order) do
@@ -514,7 +527,8 @@ local function build_lines(ctx)
     end
     text = text .. " making " .. entry.item .. " (" .. util.rate_text(entry.rate) .. (recipe.name ~= entry.item and (", recipe " .. recipe.name) or "") ..
       (ctx.force.recipes[name].enabled and "" or (", recipe not unlocked yet" ..
-        (ctx.unlocks and ctx.unlocks[name] and (": research " .. ctx.unlocks[name]) or ""))) .. ")"
+        (ctx.unlocks and ctx.unlocks[name] and (": research " .. ctx.unlocks[name]) or ""))) .. ")" ..
+      (open_choice(ctx, entry.item) and "; a goal may choose another recipe" or "")
     lines[#lines + 1] = text
   end
   for _, item in ipairs(ctx.raw_order) do

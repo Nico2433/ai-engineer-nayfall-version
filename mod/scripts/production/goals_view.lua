@@ -197,6 +197,28 @@ function P.init(M, shared)
   end
 
   -- Compact lines for observe.
+  -- item -> the recipe a standing goal chose for it (its trace's "item: recipe name" lines), on the engineer's surface: its own
+  -- goals first, then those of its force's other engineers. A blocked or cancelled goal's choice doesn't count.
+  function M.chosen_recipes(rec)
+    local e, out = rec.entity, {}
+    local function read(id)
+      for _, goal in ipairs(M.list(id)) do
+        if goal.status ~= "BLOCKED" and goal.status ~= "CANCELLED" and goal.surface == e.surface.name then
+          for _, line in ipairs(goal.trace or {}) do
+            local item, recipe = line:match("^([^:]+): recipe ([^ ,]+)")
+            if item and not out[item] then out[item] = recipe end
+          end
+        end
+      end
+    end
+    read(rec.id)
+    for _, id in ipairs(util.engineer_order()) do
+      local other = storage.engineers[id]
+      if other ~= rec and other.entity and other.entity.valid and other.entity.force == e.force then read(id) end
+    end
+    return out
+  end
+
   function M.summary(owner)
     local out = {}
     for _, goal in ipairs(ledger(owner).list) do

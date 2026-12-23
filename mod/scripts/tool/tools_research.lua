@@ -4,6 +4,7 @@ local handcraft = require("scripts.core.handcraft")
 local locate = require("scripts.core.where")
 local power = require("scripts.knowledge.power")
 local plan = require("scripts.knowledge.plan")
+local goals = require("scripts.production.goals")
 local imports = require("scripts.knowledge.imports")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
@@ -140,6 +141,12 @@ tools.plan = function(rec, args)
       return "gather from " .. other.name .. " near home"
     end
     return chk.native(item) and "none near home yet" or ("not found on " .. chk.planet)
+  end
+  -- What a standing goal has chosen is what's planned with: read from the goals, never searched for here.
+  local chosen
+  function here.chosen(item)
+    chosen = chosen or goals.chosen_recipes(rec)
+    return chosen[item]
   end
   local out = plan.run(rec, args, here)
   -- (With no goal asked, the plan's own default: a pack whose goal is COMPLETE already has none to add.)

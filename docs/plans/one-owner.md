@@ -11,7 +11,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 | What a machine's status means (seen) | one module | `index`, `group_judge`, `bus_budget` | A mined-out drill is "idle" to one and "mined out" to another |
 | A spidertron's own aim, kept and put back (seen) | `defense_vehicle` | `clear_fleet` | Two engineers, or defense and `clear` at once: the owner's setting could be put back wrong |
 | Science pack order (seen) | one list | `goals_graph`, `plan`, `cells_labs` | `plan` skips military (it is the road to the rocket: said so, not another list) |
-| Which recipe for an item (seen) | `goals_rank` | `plan.recipe_for` | The `plan` tool names a recipe the goal doesn't use |
 | Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
 | Stock here, far chests included | `supply` | `outside.have` leaves tier 4 out | A goal could ask for an import that stands in a far chest. Check first: a finite far stock may be left out on purpose |
 | Caches dropped when mods change (seen) | `events_boot` | `storage.outside`, `storage.readings` aren't in it | A reading under way with prototypes that are gone |
@@ -31,6 +30,12 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 4. **Work in the background.** `index`, `group_judge`, `block_build` and `base_supply` each keep their own limit a tick and may fall on the same one. Measure the sum first, then `core/budget.lua`.
 5. **The fixed opening of Nauvis** goes ([decisions](../decisions.md)); its lists, clocks and coal-only sums go with it. Two gaps first: building on while pollution nears a nest, and the slow stretch between minutes 145 and 215.
 6. The rest of the roadmap's "Central systems, what is left": spare power, another player's things, mining like a player.
+7. **Planning, spread over ticks** (with the roadmap's "Planning a goal late in a big pack"). Which recipe for an item: `plan` scores one step (`plan.recipe_for`), goals search and compare (`goals_rank`). `plan` now reads the standing goals' choice and says when there is none; the rest is `goals.resolve` spread over ticks, which `plan`, `goal add` and keep-busy all wait on. A search inside one tool call is out: it held the game 0.7 s on the owner's world.
+
+## Corrections to what was said here
+
+- Who is hostile: under our own cease-fire only the engine's nearest-enemy search misses attackers. Its count of them (`find_enemy_units`) sees them, tested.
+- A goal's status: no difference a player could see was shown (a paused finished goal asked for again turned `COMPLETE` again by itself). It was a cleanup.
 
 ## Looked alike and stay apart
 
