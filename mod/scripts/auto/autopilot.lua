@@ -145,6 +145,7 @@ M.hand_made_static = P_hand.hand_made_static
 M.hand_smelt = P_hand.hand_smelt
 M.hand_spot = P_hand.hand_spot
 M.is_hand_machine = P_hand.is_hand_machine
+M.keep_out = P_hand.keep_out
 M.machine_fuel = P_hand.machine_fuel
 M.machine_list = P_hand.machine_list
 M.makes = P_hand.makes

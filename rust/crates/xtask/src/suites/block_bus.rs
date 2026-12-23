@@ -318,6 +318,55 @@ async fn walled(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The only free ground beside the bus on the marked side is the room the engineer's own steam plant grows into: no block
+/// goes there, and it says where there is room.
+async fn plant_room(server: &Server) -> R<()> {
+    let case = &CASES[0];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, -24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    // (All of the south side, as far as the search goes.)
+    modj(server, "local s = mod('autopilot_core').state(storage.engineers[storage.who]) \
+        s.plant = {surface = 'nauvis', room = {left_top = {x = -90, y = 4}, right_bottom = {x = 99, y = 60}}} rcon.print('{}')").await?;
+    let (x, y) = mark(case);
+    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
+    let told = sited(server, &added["id"]).await?;
+    println!("  marked on the plant's room: {told}");
+    let why = told["reason"].as_str().unwrap_or("");
+    check!(
+        T,
+        told["status"] == json!("BLOCKED")
+            && why.contains("ground another plan or goal holds")
+            && why.contains("There is room north of the bus"),
+        "the plant's room is kept: {told}"
+    );
+    // The bus taken for one the engineer planned itself (the ground it holds reaches from 4 tiles above its first line
+    // to 37 below): the block hangs beside it all the same.
+    goal(server, json!({"action": "cancel", "id": added["id"]})).await?;
+    modj(server, "local s = mod('autopilot_core').state(storage.engineers[storage.who]) s.plant = nil \
+        s.ore_plan = {surface = 'nauvis', frame = {m = mod('frame').make(1), x0 = -30, y0 = 0, X = 20}} rcon.print('{}')").await?;
+    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
+    let got = sited(server, &added["id"]).await?;
+    println!("  beside its own planned bus: {got}");
+    check!(
+        T,
+        got["side"] == json!(1),
+        "its own bus's ground isn't kept from the block: {got}"
+    );
+    Ok(())
+}
+
 /// What the reader makes of the shapes a belt walk would follow and a straight reading may not: a splitter across two
 /// lines, a line that jogs a tile, a linked-belt pair in a line (a loader as source is every case's).
 async fn shapes(server: &Server) -> R<()> {
@@ -979,6 +1028,14 @@ pub async fn run() -> R<()> {
             s.server(
                 StartOptions::port(ports::BLOCK_BUS),
                 async |server: &Server| walled(server).await,
+            )
+            .await?;
+        }
+        if only.as_deref().is_none_or(|o| "plant room".contains(o)) {
+            println!("the engineer's own plant room");
+            s.server(
+                StartOptions::port(ports::BLOCK_BUS),
+                async |server: &Server| plant_room(server).await,
             )
             .await?;
         }

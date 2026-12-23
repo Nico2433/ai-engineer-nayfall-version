@@ -9,6 +9,8 @@ local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
 local bus_taps = require("scripts.production.bus_taps")
+local bus_planned = require("scripts.production.bus")
+local goals = require("scripts.production.goals")
 local site = require("scripts.production.site")
 local autopilot = require("scripts.auto.autopilot")
 
@@ -92,6 +94,20 @@ local function frame_of(bus, side, x0)
   return {m = frame.make(bus.dir, side == -1), o = frame.at(bus.m, bus.o, x0, side == 1 and edge or edge + 1), x0 = x0, side = side}
 end
 
+-- Whether `bus` is the engineer's own planned one (keep-busy's: a line of it runs through the ground that bus holds). Its
+-- area is where the columns on it go, so it isn't kept from a block hung from it; the plans and goals in there still are.
+-- Another engineer's planned bus stays kept out, this one or not (cells.keep_out).
+local function own_bus(rec, bus)
+  local plan = rec.auto and rec.auto.ore_plan
+  local g = plan and bus_planned.geometry(plan, true)
+  if not g then return false end
+  local area = bus_planned.area(g)
+  for _, line in ipairs(bus.lines) do
+    if site.overlaps(area, frame.box(bus.m, bus.o, line.from, line.y, line.to + 1, line.y + 1)) then return true end
+  end
+  return false
+end
+
 -- What is wrong with the rectangle of the block at `at`, or nil: what stands there and what is planned there.
 local function rectangle(search, rec, at)
   local block = search.block
@@ -104,7 +120,8 @@ local function rectangle(search, rec, at)
   if found then return found.name .. " at " .. geometry.short_text(found.position) end
   -- (Two free tiles to a neighbour: a walking player and a pole line.)
   local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
-  for _, claim in ipairs(autopilot.claims(rec)) do
+  -- (What every goal's search keeps out of, this engineer's own plant room and plans too: only what reaches `apart`.)
+  for _, claim in ipairs(autopilot.keep_out(rec, own_bus(rec, search.bus), apart)) do
     if site.overlaps(apart, claim) then return "ground another plan or goal holds" end
   end
 end
@@ -162,6 +179,8 @@ end
 -- A step. True when over: search.site, or search.refusal.
 function M.step(search, rec)
   if search.done then return true end
+  -- (The index of the goals' ground, on a cold cache a few goals a step: asked whole it would be built in one tick.)
+  if not goals.layout_ready(rec.entity.surface.name) then return false end
   local at = search.trying
   if at and not at.taps then
     local why = taps(search, rec, at)

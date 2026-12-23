@@ -395,7 +395,9 @@ H.burner_lab = M.burner_lab
 -- (salvage.lua's.)
 H.mine_near, H.minable_near = ap_sources.mine_near, ap_sources.minable_near
 H.fuel_item = function(e) return goals.fuel_item(e.surface, e.force) end
-H.keep_out = function(rec) return cells.keep_out(rec, state(rec), H) end
+-- (`without_bus`, `near`: cells.keep_out's.)
+H.keep_out = function(rec, without_bus, near) return cells.keep_out(rec, state(rec), H, without_bus, near) end
+P.keep_out = H.keep_out
 H.search_center = ap_sources.search_center
 H.smelt_recipe = M.smelt_recipe
 H.hand_spot = M.hand_spot
