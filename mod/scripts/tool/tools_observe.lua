@@ -206,7 +206,7 @@ end
 
 tools.observe = function(rec, args)
   local e = rec.entity
-  local radius = math.min(math.max(args.radius or 24, 8), 64)
+  local radius = args.radius or 24
   local result = {
     engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
       weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
@@ -399,7 +399,7 @@ local function natural(rec, args)
   local towers = site.tower_areas(e.surface, e.position, 512)
   for _, names in pairs(kinds) do
     local skip = {}
-    for _ = 1, math.min(args.limit or 3, 10) do
+    for _ = 1, args.limit or 3 do
       local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512, nil, nil, nil, towers)
       if not entity then break end
       skip[entity.position.x .. "," .. entity.position.y] = true
@@ -558,7 +558,7 @@ tools.memory = function(rec, args)
     local keep, text = nil, args.text
     if action == "order" and args.keep then
       local at = spot() or locate.home_or_spawn(rec)
-      keep = {what = args.keep, x = at.x, y = at.y, r = math.min(math.max(tonumber(args.radius) or 60, 5), 100)}
+      keep = {what = args.keep, x = at.x, y = at.y, r = math.max(args.radius or 60, 5)}
       text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. serpent.line(util.pos(at)))
     end
     local e = memory.add(rec, action, text, args.name, args.replace, action == "order" and by or nil, keep)

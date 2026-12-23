@@ -24,7 +24,7 @@ tools.cheat_items = function(rec, args)
   require_cheats(rec)
   local item = prototypes.item[args.item]
   if not item then util.fail("Unknown item " .. args.item) end
-  local added = rec.entity.insert({name = item.name, count = math.max(1, math.floor(tonumber(args.count) or 1))})
+  local added = rec.entity.insert({name = item.name, count = args.count or 1})
   if added == 0 then util.fail("Inventory full") end
   return {added = added, item = item.name}
 end

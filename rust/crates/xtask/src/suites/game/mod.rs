@@ -166,6 +166,8 @@ async fn body(server: &Server) -> R<()> {
     ai_message_without_window(&ctx).await?;
     stop_said(&ctx).await?;
     hit_in_a_vehicle(&ctx).await?;
+    arguments_fit_the_schema(&ctx).await?;
+    accents_stay_whole(&ctx).await?;
     tools::started_is_said(&ctx).await?;
     crafting::run(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
@@ -607,6 +609,100 @@ async fn hit_in_a_vehicle(c: &Ctx<'_>) -> R<()> {
         r["at_car"] == json!(true) && r["attackers"] == json!(1) && r["armed"] == json!(true),
         "{r}"
     );
+    Ok(())
+}
+
+/// A call's arguments are held to the schema before the handler sees them: numbers to their bounds (said), lengths cut,
+/// and what the schema doesn't list dropped, in `steps` and queued tasks too, so no call sets the mod's own flags.
+async fn arguments_fit_the_schema(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local A = mod("tool_args") local out = {notes = {}}
+        out.mine = A.check("mine", {name = "iron-ore", count = 5, targets = 500, home = {x = 9, y = 9}}, nil, out.notes)
+        out.wide = A.check("memory", {action = "place", name = "base", radius = 100000}, nil, out.notes)
+        out.steps = A.check("steps", {describe = "x", steps = {{action = "place", item = "wooden-chest", x = 1, y = 2, farm_chest = true}}}, nil, out.notes)
+        out.queued = A.check("queue", {tool = "give", args = {item = "coal", count = 2.5, made = true}}, nil, out.notes)
+        local function refused(name, args) return not pcall(A.check, name, args) end
+        out.refused = {refused("take", {x = 1, y = 1, item = "coal", count = 2.5}), refused("craft", {recipe = "iron-gear-wheel", count = 0}),
+          refused("blueprint", {pick = 0}), refused("walk_to", {x = 2000000, y = 0})}
+        rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    check_eq!(
+        "game/args",
+        r["mine"],
+        json!({"name": "iron-ore", "count": 5}),
+        "{r}"
+    );
+    check_eq!("game/args", r["wide"]["radius"], json!(100), "{r}");
+    check_eq!(
+        "game/args",
+        r["steps"],
+        json!({"steps": [{"action": "place", "item": "wooden-chest", "x": 1, "y": 2}]}),
+        "{r}"
+    );
+    check_eq!(
+        "game/args",
+        r["queued"]["args"],
+        json!({"item": "coal", "count": 2}),
+        "{r}"
+    );
+    check_eq!(
+        "game/args",
+        r["refused"],
+        json!([true, true, true, true]),
+        "{r}"
+    );
+    let said = r["notes"].to_string();
+    check!(
+        "game/args",
+        said.contains("radius 100000 is taken as 100") && said.contains("count 2.5 is taken as 2"),
+        "{r}"
+    );
+    let answer = c
+        .tool(
+            "remind_me",
+            json!({"seconds": 2000, "note": "later", "surplus": true}),
+        )
+        .await?;
+    check!(
+        "game/args",
+        answer["remind_in_seconds"] == json!(600)
+            && answer["read_as"]
+                .as_str()
+                .is_some_and(|s| s.contains("2000 is taken as 600")),
+        "{answer}"
+    );
+    Ok(())
+}
+
+/// The owner writes Spanish: a reminder and a task title longer than their room are cut between letters, never inside one.
+async fn accents_stay_whole(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local E = mod("engineer") local tools = mod("tools") local s = game.surfaces[1]
+        local rec = E.create(0, s, game.forces.player, {x = -300, y = 300}, {1, 1, 1}, "Accent test", 783)
+        local long = "x" .. string.rep("ñ", 200)
+        tools.run(783, "remind_me", {seconds = 60, note = long})
+        tools.run(783, "queue", {tool = "walk_to", args = {x = -290, y = 300}, title = long})
+        local out = {note = rec.remind.note, title = storage.tasks[783].list[1].title}
+        rec.entity.destroy() storage.engineers[783] = nil storage.tasks[783] = nil
+        rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    for (key, most) in [("note", 200), ("title", 80)] {
+        let text = r[key].as_str().unwrap_or_default();
+        check!(
+            "game/accents",
+            text.starts_with('x')
+                && text.len() <= most
+                && text.len() + 2 > most
+                && text.chars().skip(1).all(|c| c == 'ñ'),
+            "{key}: {r}"
+        );
+    }
     Ok(())
 }
 

@@ -113,10 +113,10 @@ local function dispatch(id, name, args)
       "), then it carries on by itself; you'll get its job_done. Don't help by hand: wait. " ..
       "Only if your owner asks for something else now, call stop first (that drops the order)")
   end
-  args = tool_args.check(name, type(args) == "table" and args or {})
-  -- Natural names ("stone bricks") read as the prototype they mean, and said so in the result or the failure.
-  -- (The caller's tables are copied when changed, never changed.)
+  -- What was changed to fit the schema, and natural names ("stone bricks") read as the prototype they mean: said in the
+  -- result or the failure. (The caller's tables are copied when changed, never changed.)
   local read = {}
+  args = tool_args.check(name, type(args) == "table" and args or {}, nil, read)
   local function natural(t, tool)
     local keys, copy = NAME_ARGS[tool], nil
     if not keys then return t end

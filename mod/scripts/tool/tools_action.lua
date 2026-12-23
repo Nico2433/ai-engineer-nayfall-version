@@ -36,8 +36,8 @@ end
 
 -- One pending reminder per engineer; a new one replaces it. jobs.tick emits the `reminder` event.
 tools.remind_me = function(rec, args)
-  local seconds = math.min(math.max(tonumber(args.seconds) or 60, 10), 600)
-  rec.remind = {tick = game.tick + math.floor(seconds * 60), note = type(args.note) == "string" and args.note:sub(1, 200) or nil}
+  local seconds = args.seconds or 60
+  rec.remind = {tick = game.tick + seconds * 60, note = args.note}
   return {remind_in_seconds = seconds}
 end
 
@@ -184,8 +184,6 @@ local function check_take(args, where)
   elseif not args.item then
     why = "take needs item (and count for a chest); observe shows what's there. all=true takes everything, " ..
       "only when the player explicitly asked for that"
-  elseif args.count ~= nil and not (args.count >= 1 and args.count <= 10000 and args.count % 1 == 0) then
-    why = "count must be a positive whole number no greater than 10000"
   end
   if why then util.fail((where or "") .. why) end
 end
@@ -240,7 +238,7 @@ tools.build_ghosts = function(rec, args)
   -- Robots first (jobs.robots_cover): ghosts all under construction robots are left to them, unless asked by_hand.
   if not args.by_hand and not args.only then
     local e = rec.entity
-    local radius = math.min(math.max(tonumber(args.radius) or 32, 1), 64)
+    local radius = args.radius or 32
     local found = jobs.ghosts_in(rec, args, {x = tonumber(args.x) or e.position.x, y = tonumber(args.y) or e.position.y}, radius)
     if jobs.robots_cover(rec, found) then
       return {started = false, ghosts = #found,
@@ -262,7 +260,6 @@ end
 
 tools.steps = function(rec, args)
   local steps = args.steps
-  if type(steps) ~= "table" or #steps == 0 or #steps > 20 then util.fail("steps must be a list of 1 to 20 steps") end
   local checked = {}
   for i, step in ipairs(steps) do
     if type(step) ~= "table" or not jobs.STEP_ACTIONS[step.action] then

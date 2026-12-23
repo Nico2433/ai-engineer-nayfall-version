@@ -30,7 +30,6 @@ local function area_of(rec, args)
     if not x then x, y, used = e.position.x, e.position.y, "where you stand" end
   end
   local r = args.radius or DEFAULT_RADIUS
-  if r <= 0 then util.fail("radius must be above 0") end
   return {{x - r, y - r}, {x + r, y + r}}, used
 end
 
