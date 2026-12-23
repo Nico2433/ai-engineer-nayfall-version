@@ -97,9 +97,10 @@ local function dispatch(id, name, args)
   if locate.aboard(rec) and not ABOARD_OK[name] then
     local t = rec.travel
     local platform = rec.entity.surface.platform
-    util.fail(t and t.stage == "pod" and "I'm in a cargo pod: nothing works until it lands. Only stop, observe, memory, inventory and remind_me do." or
-      ("I'm aboard " .. tostring(platform and platform.name or (t and t.name) or "a ship") .. " in the hub: no ground to work on. Only travel (to go down), stop, observe, memory, inventory " ..
-        "and remind_me work here"))
+    local works = table.concat(sorted.keys(ABOARD_OK), ", ")
+    util.fail(t and t.stage == "pod" and "I'm in a cargo pod: nothing on the ground works until it lands. Only these do: " .. works or
+      ("I'm aboard " .. tostring(platform and platform.name or (t and t.name) or "a ship") .. " in the hub: no ground to work on. Only these work here " ..
+        "(travel to go down): " .. works))
   end
   local st = rec.starter
   if st and BUSY_WITH_ORDER[name] then

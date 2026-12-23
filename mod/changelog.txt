@@ -37,7 +37,7 @@ Date: 19. 12. 2026
     - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft: they go first, then it carries on.
     - A recycler or furnace still busy with something else (or waiting for power) no longer blocks a goal; stuck ore or plates in the engineer's own furnace are taken back first.
     - A goal of yours stopped by repeated failures is tried again after a few minutes.
-    - It never launches a rocket that doesn't fly to ships (Lignumis's wooden rocket), and leaves chests that automation may not touch alone (that rocket's hold).
+    - It no longer launches a rocket that doesn't fly to ships (Lignumis's wooden rocket) as if it did, and leaves chests that automation may not touch alone (that rocket's hold).
     - It can use a car that AAI Programmable Vehicles' AI drives, and says who is sitting in a vehicle it can't take.
     - It no longer forgets your vehicle when a mod swaps it (as when you get in).
     - Goals use the base's labs and power: it no longer needs a steam engine of its own to research (with the production setting on).
