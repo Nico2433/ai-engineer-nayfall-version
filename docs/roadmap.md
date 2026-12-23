@@ -124,6 +124,15 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, next version, first) **Build on the owner's bus.** The design, its numbers and the rules are in [main-bus.md](main-bus.md): read the standing lines and the space between them, tap them, hang a block for each product, and check every inserter's rate (one basic inserter held red science at two thirds).
 - (open, 0.2.80, found 22:51) **A refused placement doesn't say which tiles are taken.** It names the centre of each thing in the way, so the model guesses sizes. Say what the building would take, what each obstacle takes, and the nearest free spot.
 - (open, found 23:30) **No room for a goal in a crowded base.** Without a named spot, only the 25 poles nearest home are tried, all in the same crowded block, though there is open ground beside the outer poles.
+- (open, next version, from the audit of 2026-12-22) **Central systems, what is left.** Read from the code, no case reproduced yet.
+  - **Spare power.** `autopilot_electric` looks at all engines near home, the lab placement at one network, and goals at nothing: on a grid at 97% the lab is refused and a goal's five machines still go on it. One `power.serves(pole)` in `knowledge/power.lua`, asked by all three. The lab placement moves out of the fixed route with it.
+  - **Another player's things.** `util.may_use` in ghosts and farms, `last_user` against the engineer's owner in shut-in and vehicles. One `access.theirs`.
+  - **Recipes.** `plan.recipe_for` and `goals_rank` rank separately; `plan` should ask `goals_rank`.
+  - **Science pack order.** Three lists of names that differ (`knowledge/plan.lua`, `goals_graph.lua`, `cells_labs.lua`). They go with the fixed opening.
+  - **Names outside `compat`.** `salvage.lua`, `goals_create.lua`, `goals_capabilities.lua`, `crew/roster.lua`, `clear_siege.lua`, `defense_arm.lua`, `jobs_making.lua`, `jobs_place_spot.lua`, `kind_travel.lua`.
+  - **Mining like a player** is written four times, each with its own patience; `tell` three times, each with its own guard.
+  - **Tests.** Helpers copied across `suites/` (`tool`, `game_minutes`, `RemoveOnDrop`, the defense world).
+  - **Prompt.** `nauvis.md` still teaches hand layouts that goals and the build order do now. Trim it with an eval.
 - (open, next version, owner 2026-12-22) **Vehicles: aim, curves, several at once.** Read against AAI Programmable Vehicles 0.9.2 (ideas only, no license file in it). Its automatic routes come from the same game pathfinder as ours, without our margin around the vehicle, but it does three things we don't: it looks ahead and slows before a curve, it first moves a goal that is blocked to the nearest free spot, and it asks for straight paths.
   - **Aim.** On foot the engineer picks its target by danger (`kit_roles.engage`). In a vehicle it doesn't: `engineer_reflex.defend` and `clear_stages.aim` take the nearest one. One owner of the target score, used by both. AAI takes the nearest too, and keeps it until it dies or leaves the range.
   - **Curves and goals.** Take those three, and measure trips with and without them.
