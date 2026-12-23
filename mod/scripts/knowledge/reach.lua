@@ -180,7 +180,7 @@ end
 -- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only.
 function M.context(force, surface, center, opts)
   return {force = force, surface = surface, center = center, plan = plan.context(force), memo = {},
-    fluids = opts and opts.fluids or nil, works = {}}
+    fluids = opts and opts.fluids or nil, works = {}, salvage = {}}
 end
 
 -- Drills placed by an item that mine `category`: {item, entity, fluid_input}, by item name.
@@ -519,9 +519,16 @@ end
 -- (`plan`: as if the research unlocking the recycling recipes were done: what a goal runs prerequisites for.)
 -- The first recycler step `item` waits for when M.makeable says no: {item (what comes out), from (what goes
 -- in, makeable here), yield (of `item` per `from`), machine, cost, power, accumulator, pole, blocker}, or nil.
+-- (Remembered in the context: every technology of a frontier asks it of the same few packs.)
 function M.recycle_for(ctx, item, plan)
   tables()
-  return salvage(ctx, item, 0, {}, plan)
+  local key = (plan and "plan:" or "") .. item
+  local known = ctx.salvage[key]
+  if known == nil then
+    known = salvage(ctx, item, 0, {}, plan) or false
+    ctx.salvage[key] = known
+  end
+  return known or nil
 end
 function M.fluid_makeable(ctx, fluid) return settle(ctx, "fluid:" .. fluid, fluid, answer_fluid) end
 
