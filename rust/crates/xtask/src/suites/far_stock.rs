@@ -77,54 +77,123 @@ async fn body(server: &Server) -> R<()> {
         "it took a stock: not back for wood in five minutes ({first} then {later})"
     );
 
-    // A `craft` request finds the same chest (the one owner of where things come from), not only keep-busy and goals.
+    // A `craft` request finds the same chest (the one owner of where things come from), also while the base round the
+    // engineer isn't looked through yet: walking on autopilot's business, or just arrived somewhere. One ask, one job.
     server
-        .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end for _,n in ipairs({'wood','wooden-chest'}) do rec.entity.remove_item{name=n,count=10000} end rcon.print(1)")
+        .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end rcon.print(1)")
         .await?;
-    game.tool("stop", json!({})).await?;
-    // (The first ask may only start the look through the base round the engineer: the tool says to ask again.)
-    let mut asked = game
-        .tool("craft", json!({"recipe":"wooden-chest","count":5}))
-        .await?;
-    for _ in 0..5 {
-        if asked.ok {
-            break;
-        }
-        println!("craft said: {}", asked.error);
+    let ready = "__ai-engineer-nayfall__ local rec=storage.engineers[0] for _,n in ipairs({'wood','wooden-chest'}) do rec.entity.remove_item{name=n,count=10000} end rec.entity.insert{name='wood',count=8} ";
+    let made = "__ai-engineer-nayfall__ rcon.print(storage.engineers[0].entity.get_item_count('wooden-chest'))";
+    for (label, spot) in [
+        (
+            "walking",
+            "mod('jobs').start(rec,'walk',{x=40,y=30},{label='walking'}) rcon.print(1)",
+        ),
+        (
+            "just arrived",
+            "rec.entity.teleport({-30,25}) rcon.print(1)",
+        ),
+    ] {
+        game.tool("stop", json!({})).await?;
+        server.lua(&format!("{ready}{spot}")).await?;
+        let asked = game
+            .tool("craft", json!({"recipe":"wooden-chest","count":30}))
+            .await?;
+        println!(
+            "craft ({label}): {} {} {}",
+            asked.ok, asked.result, asked.error
+        );
         check!(
             "far-stock/craft",
-            asked.error.contains("ask again"),
-            "while the base is looked through it says so, not to go and mine: {}",
+            asked.ok && asked.result["crafting"].is_null(),
+            "{label}: one job that fetches, not the few it could make ({} {})",
+            asked.result,
             asked.error
         );
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        asked = game
-            .tool("craft", json!({"recipe":"wooden-chest","count":5}))
-            .await?;
-    }
-    check!(
-        "far-stock/craft",
-        asked.ok,
-        "craft fetches the far wood: {}",
-        asked.error
-    );
-    let made = "__ai-engineer-nayfall__ rcon.print(storage.engineers[0].entity.get_item_count('wooden-chest'))";
-    let mut chests = server.lua(made).await?;
-    for _ in 0..60 {
-        if chests.trim() == "5" {
-            break;
+        let mut chests = server.lua(made).await?;
+        for _ in 0..60 {
+            if chests.trim() == "30" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            chests = server.lua(made).await?;
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        chests = server.lua(made).await?;
+        let crafted = look(server).await?;
+        check!(
+            "far-stock/craft",
+            chests.trim() == "30" && crafted["trees"] == json!(20),
+            "{label}: all thirty made with wood from the chest, the trees standing ({chests} chests, {crafted})"
+        );
     }
-    let crafted = look(server).await?;
+    // More than the base has, asked before the look is done: it crafts what it can and says what ran out, or with
+    // nothing to craft from says the whole base was looked through. (The chest is emptied after the first of them.)
+    for (label, wood, spot, said_so) in [
+        ("part", 8, "{35,-30}", "short of wood"),
+        (
+            "some",
+            8,
+            "{-35,-30}",
+            "Crafted 4 of 200, short 392 wood: the whole base was looked through",
+        ),
+        (
+            "none",
+            0,
+            "{-40,-20}",
+            "Can't craft wooden-chest, short 400 wood: the whole base was looked through",
+        ),
+    ] {
+        game.tool("stop", json!({})).await?;
+        let emptied = if label == "part" {
+            ""
+        } else {
+            "game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).clear_items_inside() "
+        };
+        server
+            .lua(&format!("{ready}{emptied}rec.entity.remove_item{{name='wood',count=8-{wood}}} storage.events={{}} rec.entity.teleport({spot}) rcon.print(1)"))
+            .await?;
+        game.tool_ok("craft", json!({"recipe":"wooden-chest","count":200}))
+            .await?;
+        let ended = "__ai-engineer-nayfall__ local r=storage.engineers[0] rcon.print(tostring(r.job==nil)..' '..serpent.line(storage.events))";
+        let mut said = server.lua(ended).await?;
+        for _ in 0..90 {
+            if said.starts_with("true") && said.contains(said_so) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            said = server.lua(ended).await?;
+        }
+        check!(
+            "far-stock/craft",
+            said.starts_with("true") && said.contains(said_so),
+            "short of more than the base has ({label}), expected \"{said_so}\": {said}"
+        );
+    }
+    // A job of somebody's running: it is told so, as when what to fetch is known, and nothing is made.
+    game.tool("stop", json!({})).await?;
+    server.lua(&format!("{ready}game.surfaces[1].find_entity('steel-chest',{{100.5,0.5}}).insert{{name='wood',count=500}} rcon.print(1)")).await?;
+    game.tool_ok("walk_to", json!({"x":40,"y":30})).await?;
+    let busy = game
+        .tool("craft", json!({"recipe":"wooden-chest","count":30}))
+        .await?;
     check!(
         "far-stock/craft",
-        chests.trim() == "5"
-            && crafted["trees"] == json!(20)
-            && crafted["chest"].as_u64() < later["chest"].as_u64(),
-        "crafted with wood from the chest, the trees standing ({chests} chests, {crafted})"
+        !busy.ok && busy.error.contains("A job is running"),
+        "with a job running it says to ask again after it ({} {})",
+        busy.result,
+        busy.error
     );
+    // The pack covers it: at once, as ever.
+    let covered = game
+        .tool("craft", json!({"recipe":"wooden-chest","count":4}))
+        .await?;
+    check!(
+        "far-stock/craft",
+        covered.ok && covered.result["crafting"] == json!(4),
+        "what the pack covers is crafted at once ({} {})",
+        covered.result,
+        covered.error
+    );
+    game.tool("stop", json!({})).await?;
 
     // A chest that isn't fed is nobody's output: left alone, and said so.
     let said = server
