@@ -447,6 +447,105 @@ async fn unnamed(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The copper line's feed cut and its belts emptied, or set going again.
+const CUT: &str = "for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'infinity-chest'}) do local f = c.get_infinity_container_filter(1) \
+    if f and f.name == 'copper-plate' then storage.feed = c c.set_infinity_container_filter(1, nil) c.get_inventory(defines.inventory.chest).clear() end end \
+    for _, b in ipairs(game.surfaces[1].find_entities_filtered{area = {{-41, 1}, {60, 2}}, type = {'transport-belt', 'loader-1x1'}}) do for i = 1, b.get_max_transport_line_index() do b.get_transport_line(i).clear() end end \
+    local u = mod('util') local emit = u.emit storage.seen = {} u.emit = function(id, kind, data) storage.seen[#storage.seen + 1] = kind .. ' ' .. tostring(data and data.goal) return emit(id, kind, data) end rcon.print('{}')";
+
+/// A bus with its copper line empty, so that nobody can tell it is the copper one.
+async fn starved(server: &Server, named: bool) -> R<()> {
+    let case = &CASES[0];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, CUT).await?;
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let events = "rcon.print(helpers.table_to_json({seen = table.concat(storage.seen, ', '), machines = game.surfaces[1].count_entities_filtered{type = 'assembling-machine'}, ghosts = game.surfaces[1].count_entities_filtered{type = 'entity-ghost'}}))";
+    if !named {
+        let added = goal(server, json!({"item": case.goal})).await?;
+        let id = added["id"].clone();
+        let v = server
+            .until("the usual way", 200.0, async || {
+                let v = modj(server, &format!("local g = mod('goals').get(storage.who, {id}) rcon.print(helpers.table_to_json({{hung = g.hung ~= nil, status = g.status, trace = table.concat(g.trace, '; ')}}))")).await?;
+                Ok((v["hung"] != json!(true)).then_some(v))
+            })
+            .await?;
+        let seen = modj(server, events).await?;
+        println!("  no place named: {} {}", v["status"], v["trace"]);
+        check!(
+            T,
+            v["status"] == json!("ACTIVE")
+                && !seen["seen"].as_str().unwrap_or("").contains("goal_blocked"),
+            "built the usual way, not said to be blocked: {v} {seen}"
+        );
+        check!(
+            T,
+            v["trace"]
+                .to_string()
+                .contains("takes copper-plate (for copper-cable)"),
+            "it names the plate, not the ore: {v}"
+        );
+        return Ok(());
+    }
+    let (x, y) = mark(case);
+    let ask = json!({"item": case.goal, "x": x, "y": y});
+    for again in [ask, json!({"item": case.goal})] {
+        let added = goal(server, again).await?;
+        let told = sited(server, &added["id"]).await?;
+        let why = told["reason"].as_str().unwrap_or("").to_string();
+        println!("  pointed: {why}");
+        check!(
+            T,
+            told["status"] == json!("BLOCKED")
+                && why.starts_with("NOT_ON_BUS: ")
+                && why.contains("takes copper-plate (for copper-cable)")
+                && why.contains("The line at y=1.5 has nothing on it"),
+            "blocked, saying what is missing: {told}"
+        );
+        let seen = modj(server, events).await?;
+        check!(
+            T,
+            seen["machines"] == json!(0)
+                && seen["ghosts"] == json!(0)
+                && seen["seen"].as_str().unwrap_or("").contains("goal_blocked"),
+            "nothing built, and reported: {seen}"
+        );
+    }
+    modj(server, "storage.feed.set_infinity_container_filter(1, {name = 'copper-plate', count = 100, mode = 'at-least', index = 1}) rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let id = modj(
+        server,
+        "rcon.print(helpers.table_to_json({id = storage.goal}))",
+    )
+    .await?["id"]
+        .clone();
+    goal(server, json!({"action": "resume", "id": id})).await?;
+    let ended = server
+        .until("the goal to end", 500.0, async || {
+            let v = goal(server, json!({"action": "status", "id": id})).await?;
+            Ok((v["status"] != json!("ACTIVE")).then_some(v))
+        })
+        .await?;
+    println!("  the copper back, resumed: {}", ended["reason"]);
+    check!(
+        T,
+        ended["status"] == json!("COMPLETE"),
+        "resumed and built: {ended}"
+    );
+    Ok(())
+}
+
 /// The same rule in the planner alone: what takes items straight off the bus, with and without a head.
 async fn planned(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
@@ -889,6 +988,19 @@ pub async fn run() -> R<()> {
                 async |server: &Server| unnamed(server).await,
             )
             .await?;
+        }
+        for (name, named) in [
+            ("a starved line, pointed at", true),
+            ("a starved line, no place named", false),
+        ] {
+            if only.as_deref().is_none_or(|o| name.contains(o)) {
+                println!("{name}");
+                s.server(
+                    StartOptions::port(ports::BLOCK_BUS),
+                    async |server: &Server| starved(server, named).await,
+                )
+                .await?;
+            }
         }
         if only.as_deref().is_none_or(|o| "planned".contains(o)) {
             println!("off the bus, in the planner");

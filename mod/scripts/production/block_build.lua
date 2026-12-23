@@ -98,6 +98,12 @@ function M.cancel(goal)
   if rec and b.goal_id and M.released then M.released(rec, b.goal_id) end
 end
 
+-- The place somebody pointed at for a goal's block, or nil (none named: the bus was looked for).
+function M.pointed(goal)
+  local b = goal.hung and store().list[goal.hung.block]
+  return b and not b.near and b.mark or nil
+end
+
 -- Keep-busy's block the owner then asked for is the owner's.
 function M.owned(goal)
   local b = goal.hung and store().list[goal.hung.block]
@@ -254,7 +260,7 @@ function phases.recipes(b, rec)
   local found, why, missing = block_plan.step(b.recipes)
   if found == nil then return end
   b.recipes = nil
-  if not found then return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus) .. "." .. (missing and empty_text(b.bus) or "")) end
+  if not found then return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus) .. "." .. (missing and empty_text(b.bus) or ""), missing) end
   local e = rec.entity
   b.found = found
   b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))
@@ -280,8 +286,12 @@ function phases.plan(b, rec)
   b.phase = "shape"
 end
 
--- No block makes this: the goal's usual column instead (block_goal sets M.column), else it is said.
-function M.no_shape(b, rec, why)
+-- No block makes this: the goal's usual column instead (block_goal sets M.column), else it is said. `missing`: only for
+-- want of items the bus doesn't carry. A bus somebody pointed at isn't traded for machines fed by hand: the goal waits.
+function M.no_shape(b, rec, why, missing)
+  if missing and not b.auto and not b.near then
+    return blocked(b, "NOT_ON_BUS: " .. why .. " Nothing was built: get it onto the bus and resume this goal (or ask again), or point at another bus.")
+  end
   if b.auto then
     if not M.next_bus(b) then blocked(b, why) end
     return

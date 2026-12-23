@@ -191,6 +191,7 @@ end
 function M.try(rec, item, at, rate)
   local e = rec.entity
   local there = same_goal(rec, item)
+  local before
   if there then
     if there.status == "PAUSED" then there.status = there.paused_from or "ACTIVE"; there.paused_from = nil end
     if there.status ~= "BLOCKED" then
@@ -200,6 +201,7 @@ function M.try(rec, item, at, rate)
       return there, true
     end
     there.status, there.owner_cancelled = "CANCELLED", nil
+    before = block_build.pointed(there)
     block_build.cancel(there)
   end
   if not at then
@@ -207,6 +209,8 @@ function M.try(rec, item, at, rate)
       if p.surface == e.surface.name then at = {x = p.x, y = p.y} break end
     end
   end
+  -- (Asked again with no place and no ping left: where it was pointed before.)
+  at = at or before
   if not prototypes.item[item] then return nil end
   if at then
     local bus = bus_read.read(e.surface, e.force, at)
