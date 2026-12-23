@@ -167,6 +167,7 @@ async fn body(server: &Server) -> R<()> {
     stop_said(&ctx).await?;
     hit_in_a_vehicle(&ctx).await?;
     arguments_fit_the_schema(&ctx).await?;
+    an_older_ping(&ctx).await?;
     accents_stay_whole(&ctx).await?;
     tools::started_is_said(&ctx).await?;
     crafting::run(&ctx).await?;
@@ -673,6 +674,50 @@ async fn arguments_fit_the_schema(c: &Ctx<'_>) -> R<()> {
                 .as_str()
                 .is_some_and(|s| s.contains("2000 is taken as 600")),
         "{answer}"
+    );
+    Ok(())
+}
+
+/// A ping from before this request: what takes things down says where it was and does nothing (it used to work round the
+/// engineer instead); a blueprint goes there.
+async fn an_older_ping(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local E = mod("engineer") local marks = mod("marks") local tools = mod("tools") local s = game.surfaces[1] local out = {}
+        local rec = E.create(0, s, game.forces.player, {x = -300, y = -300}, {1, 1, 1}, "Ping test", 782)
+        local chest = s.create_entity{name = "wooden-chest", position = {x = -280, y = -300}, force = game.forces.player}
+        marks.record({index = 0, name = "Owner", force = game.forces.player, surface = s}, "[gps=-280,-300," .. s.name .. "]", 782)
+        local function points() local p, older = marks.pointed(rec) return {n = #p, older = older} end
+        out.now = points()
+        storage.request_since = storage.request_since or {} storage.request_since[782] = game.tick
+        out.later = points()
+        local ok, err = pcall(tools.run, 782, "deconstruct", {})
+        out.ok, out.said, out.marked = ok, not ok and (err.message or tostring(err)) or "", chest.to_be_deconstructed()
+        chest.destroy() rec.entity.destroy() storage.engineers[782] = nil storage.pings[782] = nil
+        rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    check_eq!(
+        "game/older-ping",
+        r["now"],
+        json!({"n": 1, "older": false}),
+        "{r}"
+    );
+    check_eq!(
+        "game/older-ping",
+        r["later"],
+        json!({"n": 1, "older": true}),
+        "{r}"
+    );
+    check!(
+        "game/older-ping",
+        r["ok"] == json!(false)
+            && r["marked"] == json!(false)
+            && r["said"]
+                .as_str()
+                .is_some_and(|s| s.contains("(-280,-300)")),
+        "{r}"
     );
     Ok(())
 }

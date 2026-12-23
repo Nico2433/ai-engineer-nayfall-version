@@ -6,6 +6,7 @@ local common = require("scripts.tool.tools_common")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local marks = require("scripts.crew.marks")
+local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local tools, number_arg = common.tools, common.number_arg
 
@@ -24,9 +25,13 @@ local function area_of(rec, args)
   if args.x ~= nil or args.y ~= nil then
     x, y = number_arg(args, "x"), number_arg(args, "y")
   else
-    for _, p in ipairs(marks.current(rec.id)) do
-      if p.surface == e.surface.name then x, y, used = p.x, p.y, "the ping of who asked" break end
+    local spots, older = marks.pointed(rec)
+    -- (Taking things down isn't undone: an earlier ping is said, not acted on, and not swapped for where it stands.)
+    if older then
+      util.fail("No ping with this request, only " .. marks.older_text(spots[1]) .. ". Pass its x, y if that is meant, or " ..
+        geometry.short_text(e.position) .. " for where I stand. Nothing marked")
     end
+    if spots[1] then x, y, used = spots[1].x, spots[1].y, "the ping of who asked" end
     if not x then x, y, used = e.position.x, e.position.y, "where you stand" end
   end
   local r = args.radius or DEFAULT_RADIUS
