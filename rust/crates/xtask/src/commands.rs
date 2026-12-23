@@ -92,6 +92,10 @@ pub const SUITES: &[Suite] = &[
     s("spider-group", ""),
     s("spider-clear", ""),
     s(
+        "spider-mods",
+        "FACTORIO_MODS with SpidertronPatrols, Big-Monsters, mferrari_lib",
+    ),
+    s(
         "route-bench",
         "ROUTE=base,straight,goal,curve, ROUTE_WHO=aai",
     ),

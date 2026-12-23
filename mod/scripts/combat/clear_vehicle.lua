@@ -69,6 +69,7 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
   local inv = containers.ammo_of(v)
   local guns = gunproto.guns(v.prototype)
   local best, why = nil, "the " .. route.name(v) .. " has no ammo"
+  if not (guns and next(guns)) then return nil, "the " .. route.name(v) .. " has no weapons" end
   for i = 1, inv and guns and #inv or 0 do
     local gun, slot = guns[i], held_in(inv, i, load)
     -- (An area gun only when its blast stays clear of the vehicle at the distance it fights from.)

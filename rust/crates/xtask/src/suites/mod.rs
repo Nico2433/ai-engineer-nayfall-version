@@ -42,6 +42,7 @@ pub mod smelter;
 pub mod soak;
 pub mod spider_clear;
 pub mod spider_group;
+pub mod spider_mods;
 pub mod startup;
 pub mod stash;
 pub mod target_score;
@@ -110,6 +111,7 @@ registry! {
     "travel" => travel,
     "spider-group" => spider_group,
     "spider-clear" => spider_clear,
+    "spider-mods" => spider_mods,
     "route-bench" => route_bench,
     "target-score" => target_score,
     "vehicle-seat" => vehicle_seat,
