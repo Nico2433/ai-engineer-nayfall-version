@@ -88,7 +88,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Pipes steam power inland and powers a lab | Steam plant | `auto/autopilot_steam.lua` | `autopilot/power` | tested |
 | Belts coal to boilers instead of carrying it | Boiler feed | `auto/autopilot_coal.lua` | `autopilot/coal-belt`, `autopilot/boilers` | tested |
 | Expands to at least four connected engines with steam | Power growth | `auto/autopilot_steam.lua` | `autopilot/power-growth` | tested |
-| Uses the base's grid for goal research | Lab placement | `production/cells_labs.lua` | `base-labs/on`: base labs on the base's grid | tested |
+| Uses the base's grid for goal research | Lab placement | `production/cells_labs.lua` | `base-labs/own`: its own lab on the base's power | tested |
 | Runs crafting machines powered by piped steam | Machine choice | `production/goals_capabilities.lua` | [Roadmap](roadmap.md): Lignumis steam science blocked | not there |
 | Checks for warmth before placing a machine on Aquilo | `place` | `production/site.lua` | `cold/aquilo`, `cold/aquilo/place` | tested |
 | Lays a heat network to reach cold sites | Site planning | `production/site.lua` | [Roadmap](roadmap.md#production): needs existing heat | not there |
