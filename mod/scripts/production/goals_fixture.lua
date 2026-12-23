@@ -1,6 +1,7 @@
 -- Graph of the world as it stands (game_graph) and of a test fixture (fixture_graph).
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local techs = require("scripts.knowledge.tech")
 local rates = require("scripts.core.rates")
 local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
@@ -171,7 +172,7 @@ function P.init(M, shared)
     g.unlocks = function(name)
       local out = {}
       for _, t in ipairs(util.unlockers(name)) do
-        if tech_state(t) == 2 then out[#out + 1] = t end
+        if tech_state(t) == 2 and techs.can_open(force.technologies[t]) then out[#out + 1] = t end
       end
       return out
     end

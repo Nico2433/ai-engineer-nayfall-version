@@ -141,6 +141,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | File | What it does |
 |---|---|
 | `knowledge/plan.lua` | The `plan` tool: what to research and how many machines, from the tech tree |
+| `knowledge/tech.lua` | Which technology opens a recipe, the first to research on the way, how a trigger unlocks |
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |

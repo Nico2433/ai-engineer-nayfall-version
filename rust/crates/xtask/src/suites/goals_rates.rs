@@ -159,5 +159,19 @@ async fn body(server: &Server) -> R<()> {
         goal.trim() == "7 assembling-machine-1, 400 crafts, plates 800",
         "a goal's sizing: {goal}"
     );
+
+    // A technology behind a disabled one can't be researched: the plan names none, where it named it.
+    server
+        .mod_lua("game.forces.player.technologies['electronics'].enabled = false rcon.print(1)")
+        .await?;
+    let locked = game
+        .tool("plan", json!({"goal": "assembling-machine-2", "per_minute": 10}))
+        .await?;
+    let said = format!("{} {}", locked.result, locked.error);
+    check!(
+        "goals-rates/tech-disabled",
+        said.contains("No technology left") && !said.contains("automation-2"),
+        "a plan behind a disabled technology: {said}"
+    );
     Ok(())
 }

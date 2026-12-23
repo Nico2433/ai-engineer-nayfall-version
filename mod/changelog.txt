@@ -6,6 +6,7 @@ Version: 0.2.81
     - Fix: find gave a far too high rate for a machine whose product comes by chance (uranium 235).
     - Fix: with mining productivity researched it plans and builds only as many drills as needed, and no longer calls a good well too low.
     - Fix: it counts productivity (research, modules, built-in) when it plans machines and inputs, and in what it says they make. Goals already set keep their machines.
+    - Fix: it no longer tells you to research a disabled or hidden technology, or one behind a disabled one, and the status, the plan and goals name the same one.
     - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80

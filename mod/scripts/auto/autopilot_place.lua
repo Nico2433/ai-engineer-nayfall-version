@@ -1,5 +1,6 @@
 -- Placing a step's parts: what's unlocked (and the hint when it isn't), what's already there, and place_all (every missing part of one placement).
 
+local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
@@ -14,17 +15,10 @@ local function unlocked(force, items)
   return true
 end
 
--- What unlocks an item's recipe, in words ("smelt 50 iron-plate"), for the status.
+-- What unlocks an item's recipe, in words, for the status.
 local function unlock_hint(force, item)
-  for _, name in ipairs(util.unlockers(item)) do
-    local tech = force.technologies[name]
-    if not tech.researched then
-      local t = tech.prototype.research_trigger
-      local what = t and t.item and (t.item.name or t.item)
-      return tech.name .. (what and (", which unlocks by making " .. (t.count or 1) .. " " .. tostring(what)) or "")
-    end
-  end
-  return "research"
+  local tech = techs.opening(force, item)
+  return tech and techs.text(tech) or "research"
 end
 
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a

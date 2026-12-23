@@ -7,6 +7,7 @@
 --
 -- The block it makes is shaped like a cell column's (cells, machines, recipes), so goals.cells_of, the
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
+local techs = require("scripts.knowledge.tech")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -97,15 +98,13 @@ local function pick_belt(force, ctx, need, held)
       "and the fuel isn't built yet; ask for less", need, best), nil, best
   end
   -- (The research unlocking one, by name: the same answer every time.)
-  local tech
-  for recipe in pairs(locked) do -- (the smallest name of all: the order doesn't matter)
-    for _, name in ipairs(util.unlockers(recipe)) do
-      local t = force.technologies[name]
-      if t.enabled and not t.researched and (not tech or name < tech) then tech = name end
-    end
+  local names = {}
+  for recipe in pairs(locked) do -- (the order doesn't matter: techs.best picks by its own)
+    for _, name in ipairs(util.unlockers(recipe)) do names[#names + 1] = name end
   end
+  local tech = techs.best(force, names)
   return nil, "a belt line needs a transport belt, and none can be made here yet" ..
-    (tech and ("; research " .. tech .. ", then ask again") or ""), "NO_BELT"
+    (tech and ("; research " .. techs.text(tech) .. ", then ask again") or ""), "NO_BELT"
 end
 
 M.pick_belt = pick_belt

@@ -1,6 +1,7 @@
 -- The plan tool: works out from the game's own tech tree and recipes what to research next for a
 -- goal, which science packs that takes, and how many machines make them, so the progression comes from
 -- the game itself rather than a hand-written plan.
+local techs = require("scripts.knowledge.tech")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
@@ -19,16 +20,7 @@ local DEFAULT_RATE = 10 -- per minute, of each science pack (and the goal item)
 local RESEARCH_LIMIT = 25
 local MAX_DEPTH = 15
 
--- 2.0 unlocks early technologies by doing things (crafting, mining, building), not in labs.
-function M.trigger_text(trigger)
-  local function name(x) return type(x) == "table" and (x.name or x[1]) or x end
-  -- 2.x lists entities (`entities`, e.g. {"iron-ore"}); older prototypes had one `entity`.
-  local listed = type(trigger.entities) == "table" and trigger.entities[1] or nil
-  local what = name(trigger.item) or name(trigger.entity) or name(listed)
-  local verbs = {["craft-item"] = "craft", ["mine-entity"] = "mine", ["build-entity"] = "build",
-    ["craft-fluid"] = "produce", ["send-item-to-orbit"] = "launch", ["capture-spawner"] = "capture"}
-  return (verbs[trigger.type] or trigger.type) .. " " .. ((trigger.count or 1) > 1 and (trigger.count .. " ") or "") .. tostring(what or "")
-end
+M.trigger_text = techs.trigger_text -- (for the modules that only have plan)
 
 -- Recipes that are real ways to make things: not hidden, not recycling, not blueprint parameters,
 -- and not filling or emptying barrels (water and crude oil come from pumps).
@@ -572,59 +564,19 @@ local function build_lines(ctx)
   return lines
 end
 
--- Unresearched technologies up to and including tech, prerequisites first.
-local function research_path(tech)
-  local order, seen = {}, {}
-  local function visit(t)
-    if t.researched or seen[t.name] then return end
-    seen[t.name] = true
-    local names = sorted.keys(t.prerequisites)
-    for _, name in ipairs(names) do visit(t.prerequisites[name]) end
-    order[#order + 1] = t
-  end
-  visit(tech)
-  return order
-end
-
 local ready = core_proto.prerequisites_done
 
--- What to research for recipe `name` (not unlocked yet): the technology with the fewest steps to it, then by
--- name, and how a trigger technology unlocks ("obsidiax-welcome (mine wood-rock-tree)"); nil when none does.
-local function recipe_unlock(ctx, name)
-  local best, best_len
-  for tname, tech in pairs(ctx.force.technologies) do
-    if tech.enabled and not tech.researched and not tech.prototype.hidden then
-      for _, effect in ipairs(tech.prototype.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == name then
-          local len = #research_path(tech)
-          if not best or len < best_len or (len == best_len and tname < best.name) then best, best_len = tech, len end
-          break
-        end
-      end
-    end
-  end
-  if not best then return nil end
-  local trigger = best.prototype.research_trigger
-  return best.name .. (trigger and (" (" .. M.trigger_text(trigger) .. ")") or "")
-end
-
--- The unresearched technology that unlocks a recipe for item (with the fewest steps to it).
+-- The unresearched technology that unlocks a recipe for item (knowledge/tech's choice).
 local function unlocking_tech(ctx, item)
-  local best, best_len
-  for _, tech in pairs(ctx.force.technologies) do
-    if not tech.researched and tech.enabled then
-      for _, effect in ipairs(tech.prototype.effects or {}) do
-        local recipe = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
-        if recipe and usable(recipe) and makes(recipe, item) > 0 and not uses(recipe, item)
-            and not (ctx.here and not ctx.here.recipe_ok(recipe)) then
-          local len = #research_path(tech)
-          if not best_len or len < best_len then best, best_len = tech, len end
-          break
-        end
+  local names, seen = {}, {}
+  for _, recipe in ipairs(ctx.index[item] or {}) do
+    if usable(recipe) and makes(recipe, item) > 0 and not uses(recipe, item) and not (ctx.here and not ctx.here.recipe_ok(recipe)) then
+      for _, name in ipairs(util.unlockers(recipe.name)) do
+        if not seen[name] then seen[name] = true; names[#names + 1] = name end
       end
     end
   end
-  return best
+  return (techs.best(ctx.force, names))
 end
 
 local function tech_suggestions(force, goal)
@@ -713,7 +665,7 @@ function M.run(rec, args, here)
   local tech, item, goal = resolve(ctx, args.goal)
   -- (Asked in items a second, or per minute: kept per minute inside.)
   local rate = args.per_second and args.per_second * 60 or args.per_minute or DEFAULT_RATE
-  local path = tech and research_path(tech) or {}
+  local path = tech and techs.path(tech) or {}
 
   -- Science packs the path needs, in total.
   local packs, pack_order = {}, {}
@@ -744,7 +696,8 @@ function M.run(rec, args, here)
   for i = #ctx.made_order, 1, -1 do
     local name = ctx.made_order[i]
     if not force.recipes[name].enabled then
-      ctx.unlocks[name] = recipe_unlock(ctx, name)
+      local unlock = techs.opening(ctx.force, name)
+        ctx.unlocks[name] = unlock and techs.text(unlock)
       if ctx.unlocks[name] and not locked then locked = name end
     end
   end

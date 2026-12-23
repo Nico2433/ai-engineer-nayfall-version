@@ -7,6 +7,7 @@
 -- The site is rec.auto.salvage[surface] (the pole's tile); it's found again from the engineer's own recycler.
 --
 -- Module state: `SCRAP`, built once per load from prototypes only, in name order (as reach's tables).
+local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local crafts = require("scripts.job.crafts")
@@ -333,25 +334,6 @@ require("scripts.production.salvage_sort").init(M, shared)
 local sort_step = shared.sort_step
 
 
--- The technology unlocking `recipe` (the first by name that isn't researched yet), or nil.
-local function unlocking_tech(force, recipe)
-  for _, name in ipairs(util.unlockers(recipe)) do
-    local tech = force.technologies[name]
-    if not tech.researched then return tech end
-  end
-end
-
--- `tech`, or the first unresearched technology below it that can be done now (its prerequisites researched).
-local function ready_tech(tech, depth)
-  if depth > 8 then return tech end
-  local names = sorted.keys(tech.prerequisites)
-  for _, name in ipairs(names) do
-    local pre = tech.prerequisites[name]
-    if not pre.researched then return ready_tech(pre, depth + 1) end
-  end
-  return tech
-end
-
 -- A red science goal's prerequisites: while the recipes its cell needs (the recycler, the plain inserter, the pack, the
 -- assembler) aren't unlocked, the goal runs keep-busy's own recycle steps for the technologies that unlock them
 -- (mine the vault for `recycling`, recycle processing units into the circuits that trigger `electronics`, the lab, the
@@ -363,11 +345,11 @@ local function prerequisite(c, goal, goals)
   local list = {}
   for _, name in ipairs({"recycler", R.sort.inserter, R.sci.recipe, R.sci.machine}) do
     local r = e.force.recipes[name]
-    local tech = r and not r.enabled and unlocking_tech(e.force, name)
+    local tech = r and not r.enabled and techs.opening(e.force, name)
     if tech then list[#list + 1] = tech end
   end
   if #list == 0 then return false end
-  local tech = ready_tech(list[1], 0)
+  local tech = techs.first(list[1])
   local label = "(" .. goal.id .. ", needs " .. tech.name .. ") "
   local trigger = tech.prototype.research_trigger
   local a, why
