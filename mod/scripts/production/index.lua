@@ -1,16 +1,18 @@
 -- What a force has on a surface, for searches: machines by what they make, containers and machine outputs by what they
 -- hold. Facts only (no rule about who may take what): a caller re-reads the live entity and applies its own.
 --
--- Built only when asked. A base of NOW entities or fewer is read within the call; a bigger one PER_TICK a tick from
--- M.tick, and the question answers "scanning" meanwhile (or with the last reading, up to MAX_AGE old). A reading is
--- reused for TTL ticks and dropped after MAX_AGE, so nothing is kept or run when nobody asks.
+-- Built only when asked. NOW entities or fewer are read whole within the call; a bigger base chunk by chunk, PER_TICK
+-- units a tick from M.tick (and one tick's worth in the call) while the question answers "scanning" (or with the last reading, up to MAX_AGE old). A unit is an
+-- entity read; a chunk looked at is CHUNK_UNITS. A reading is reused for TTL ticks and dropped after MAX_AGE, so
+-- nothing is kept or run when nobody asks.
 local group = require("scripts.core.group")
 
 local M = {}
 
-M.TYPES = {"furnace", "assembling-machine", "mining-drill", "agricultural-tower", "container", "logistic-container"}
-M.NOW, M.PER_TICK = 2500, 500
-M.GROUP_PER_TICK = 300
+M.TYPES = {"furnace", "assembling-machine", "mining-drill", "agricultural-tower", "container", "logistic-container", "entity-ghost"}
+M.NOW, M.PER_TICK = 2000, 75
+M.GROUP_NOW, M.GROUP_PER_TICK = 1500, 60
+M.CHUNK_UNITS = 0.25
 M.TTL, M.MAX_AGE = 600, 3600
 
 local STATES = {}
@@ -25,6 +27,14 @@ for state, names in pairs({
     local value = defines.entity_status[name]
     if value then STATES[value] = state end
   end
+end
+
+-- A record's place: its position and its bounding box's edges.
+local function record(c, fields)
+  local p, box = c.position, c.bounding_box
+  fields.x, fields.y = p.x, p.y
+  fields.l, fields.t, fields.r, fields.b = box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y
+  return fields
 end
 
 local function add(map, key, value)
@@ -58,14 +68,18 @@ end
 local function read(data, c)
   if not c.valid then return end
   local kind = c.type
+  if kind == "entity-ghost" then
+    add(data.ghosts, c.ghost_name, record(c, {name = c.ghost_name}))
+    return
+  end
   if kind == "furnace" or kind == "assembling-machine" or kind == "mining-drill" then
     local product, rate
     if kind == "mining-drill" then product, rate = mined(c) else product, rate = crafted(c) end
     if product then
       local state = STATES[c.status] or "idle"
       local by = c.last_user
-      add(data.machines, product, {entity = c, unit = c.unit_number, name = c.name, x = c.position.x, y = c.position.y,
-        box = c.bounding_box, state = state, rate = state == "working" and rate or 0, by = by and by.name or nil})
+      add(data.machines, product, record(c, {entity = c, unit = c.unit_number, name = c.name, state = state,
+        rate = state == "working" and rate or 0, by = by and by.name or nil}))
     end
   end
   local inv
@@ -73,36 +87,57 @@ local function read(data, c)
   elseif kind == "agricultural-tower" then inv = c.get_inventory(defines.inventory.agricultural_tower_output)
   elseif kind == "container" or kind == "logistic-container" then inv = c.get_inventory(defines.inventory.chest) end
   if not inv then return end
+  -- (get_contents comes in the inventory's order, the same on every peer; one entry a quality.)
+  local contents = inv.get_contents()
   local counts = {}
-  for _, stack in ipairs(inv.get_contents()) do counts[stack.name] = (counts[stack.name] or 0) + stack.count end
+  for _, stack in ipairs(contents) do counts[stack.name] = (counts[stack.name] or 0) + stack.count end
   local chest = kind == "container" or kind == "logistic-container"
   local by = c.last_user
-  -- (get_contents comes in the inventory's order, the same on every peer.)
-  for _, stack in ipairs(inv.get_contents()) do
+  for _, stack in ipairs(contents) do
     local n = counts[stack.name]
     if n then
       counts[stack.name] = nil
-      add(data.stores, stack.name, {entity = c, unit = c.unit_number, name = c.name, x = c.position.x, y = c.position.y,
-        box = c.bounding_box, count = n, chest = chest, by = by and by.name or nil})
+      local held = record(c, {entity = c, unit = c.unit_number, name = c.name, count = n, chest = chest, by = by and by.name or nil})
+      add(data.stores, stack.name, held)
+      if chest then add(data.chests, stack.name, held) end
     end
   end
 end
 
+-- What of `force` stands in the next chunk (its centre in it, so nothing is read twice).
+local function next_chunk(scan)
+  local surface, force = game.surfaces[scan.surface], game.forces[scan.force]
+  local cx, cy = scan.chunks[scan.chunk], scan.chunks[scan.chunk + 1]
+  scan.chunk = scan.chunk + 2
+  local found, floor = {}, math.floor
+  for _, c in ipairs(surface.find_entities_filtered{area = {{cx * 32, cy * 32}, {cx * 32 + 32, cy * 32 + 32}}, force = force, type = M.TYPES}) do
+    local p = c.position
+    if floor(p.x / 32) == cx and floor(p.y / 32) == cy then found[#found + 1] = c end
+  end
+  scan.list, scan.at = found, 1
+end
+
 local function step(e, budget)
   local scan = e.scan
-  local list, i = scan.list, scan.at
-  local last = math.min(#list, i + budget - 1)
-  for k = i, last do read(scan.data, list[k]) end
-  scan.at = last + 1
-  if scan.at > #list then
-    scan.data.tick = game.tick
-    scan.data.groups = {}
-    e.done, e.scan = scan.data, nil
+  if not (game.surfaces[scan.surface] and game.forces[scan.force]) then e.scan = nil return end
+  while budget > 0 do
+    local c = scan.list[scan.at]
+    if c then
+      read(scan.data, c)
+      scan.at, budget = scan.at + 1, budget - 1
+    elseif scan.chunk <= #scan.chunks then
+      next_chunk(scan)
+      budget = budget - M.CHUNK_UNITS
+    else
+      scan.data.tick, scan.data.groups = game.tick, {}
+      e.done, e.scan = scan.data, nil
+      return
+    end
   end
 end
 
--- The reading of `force`'s things on `surface`: {tick, machines = {[product] = records}, stores = {[item] = records}},
--- or nil and how far the first one is: {done, total}.
+-- The reading of `force`'s things on `surface`: {tick, machines = {[product] = records}, stores = {[item] = records},
+-- chests = the chests among them, ghosts = {[name] = records}}, or nil and how far the first one is: {done, total}.
 function M.get(surface, force)
   storage.find_index = storage.find_index or {}
   local key = surface.index .. "|" .. force.index
@@ -110,12 +145,23 @@ function M.get(surface, force)
   if not e then e = {} storage.find_index[key] = e end
   if e.done and game.tick - e.done.tick > M.MAX_AGE then e.done = nil end
   if not e.scan and not (e.done and game.tick - e.done.tick <= M.TTL) then
-    local list = surface.find_entities_filtered{force = force, type = M.TYPES}
-    e.scan = {list = list, at = 1, data = {machines = {}, stores = {}}}
-    if #list <= M.NOW then step(e, M.NOW + 1) end
+    local scan = {surface = surface.index, force = force.index, chunks = {}, chunk = 1, list = {}, at = 1,
+      data = {machines = {}, stores = {}, chests = {}, ghosts = {}}}
+    e.scan = scan
+    -- (The engine stops counting at the limit: cheap however big the base is.)
+    if surface.count_entities_filtered{force = force, type = M.TYPES, limit = M.NOW + 1} <= M.NOW then
+      scan.list = surface.find_entities_filtered{force = force, type = M.TYPES}
+      step(e, M.NOW + 1)
+    else
+      for chunk in surface.get_chunks() do
+        scan.chunks[#scan.chunks + 1] = chunk.x
+        scan.chunks[#scan.chunks + 1] = chunk.y
+      end
+      step(e, M.PER_TICK)
+    end
   end
   if e.done then return e.done end
-  return nil, {done = e.scan.at - 1, total = #e.scan.list}
+  return nil, {done = (e.scan.chunk - 1) / 2, total = #e.scan.chunks / 2}
 end
 
 -- The groups (core/group.lua's rule) of `list`, a list of the reading `data`'s, kept with it under `tag`; or nil and how
@@ -125,10 +171,10 @@ function M.groups(data, tag, list, gap)
   if not g then
     g = group.cluster_start(list, gap)
     data.groups[tag] = g
-    if #list <= M.NOW then g = {groups = group.cluster_step(g, #list) or {}} data.groups[tag] = g end
+    if #list <= M.GROUP_NOW then g = {groups = group.cluster_step(g, 2 * #list + 1)} data.groups[tag] = g end
   end
   if g.groups then return g.groups end
-  return nil, {done = g.at - 1, total = #g.list}
+  return nil, {done = math.floor((g.at - 1 + g.done) / 2), total = #g.list}
 end
 
 -- One step of the first unfinished grouping of a reading, if any.
@@ -140,7 +186,10 @@ local function group_some(data)
   if #tags == 0 then return false end
   table.sort(tags)
   local found = group.cluster_step(data.groups[tags[1]], M.GROUP_PER_TICK)
-  if found then data.groups[tags[1]] = {groups = found} end
+  if found then
+    data.groups[tags[1]] = {groups = found}
+    data.tick = game.tick -- (fresh again: the question it answers comes after)
+  end
   return true
 end
 

@@ -91,12 +91,13 @@ function M.machines(seed, accept)
   return list, product
 end
 
--- The groups among `list` ({name, box = a bounding box}, all making or holding the same): same-named ones within `gap`
+-- The groups among `list` ({name, l, t, r, b: its bounding box as four numbers, a base having tens of thousands}, all making or holding the same): same-named ones within `gap`
 -- tiles of each other, by chain, as M.chain joins them (without its bounds). Resumable, for a long list: the state is
--- plain data (storage), stepped until it gives the groups, in the order of their first member, members in the list's.
+-- plain data (storage), stepped until it gives the groups, in the order of their first member, members in the list's;
+-- each also has l, t, r, b, count, rate and states (collect).
 local CELL, WIDE = 8, 1048576 -- (cell keys are numbers: cx * WIDE + cy)
 function M.cluster_start(list, gap)
-  return {list = list, pad = gap + MARGIN, at = 1, parent = {}, grid = {}}
+  return {list = list, pad = gap + MARGIN, at = 1, parent = {}, grid = {}, done = 0, out = {}, at_root = {}}
 end
 
 local function root(parent, i)
@@ -107,15 +108,40 @@ local function root(parent, i)
   return i
 end
 
--- Joins up to `budget` more members; the groups once all are in, else nil.
+-- A member into the group it ended up in, with what a search says of a group kept as it goes: the box round it, the sums
+-- of `count` and `rate`, and how many are in each `state`.
+local function collect(s, i)
+  local x = s.list[i]
+  local of = root(s.parent, i)
+  local at = s.at_root[of]
+  local g
+  if not at then
+    g = {l = x.l, t = x.t, r = x.r, b = x.b, count = 0, rate = 0, states = {}}
+    s.out[#s.out + 1] = g
+    s.at_root[of] = #s.out
+  else
+    g = s.out[at]
+    if x.l < g.l then g.l = x.l end
+    if x.t < g.t then g.t = x.t end
+    if x.r > g.r then g.r = x.r end
+    if x.b > g.b then g.b = x.b end
+  end
+  g[#g + 1] = x
+  g.count, g.rate = g.count + (x.count or 0), g.rate + (x.rate or 0)
+  if x.state then g.states[x.state] = (g.states[x.state] or 0) + 1 end
+end
+
+local COLLECT = 4 -- members collected for the cost of one joined
+
+-- Goes on for `budget` members joined (or COLLECT times as many collected); the groups once all are in, else nil.
 function M.cluster_step(s, budget)
   local list, parent, grid, pad, floor = s.list, s.parent, s.grid, s.pad, math.floor
   local last = math.min(#list, s.at + budget - 1)
   for i = s.at, last do
     parent[i] = i
     local x = list[i]
-    local lt, rb, name = x.box.left_top, x.box.right_bottom, x.name
-    local l, t, r, b = lt.x - pad, lt.y - pad, rb.x + pad, rb.y + pad
+    local name = x.name
+    local l, t, r, b = x.l - pad, x.t - pad, x.r + pad, x.b + pad
     local mine = i
     for cx = floor(l / CELL), floor(r / CELL) do
       for cy = floor(t / CELL), floor(b / CELL) do
@@ -125,8 +151,7 @@ function M.cluster_step(s, budget)
           local other = root(parent, j)
           if other ~= mine then
             local y = list[j]
-            local p, q = y.box.left_top, y.box.right_bottom
-            if y.name == name and l < q.x and p.x < r and t < q.y and p.y < b then
+            if y.name == name and l < y.r and y.l < r and t < y.b and y.t < b then
               parent[mine] = other
               mine = other
             end
@@ -134,8 +159,8 @@ function M.cluster_step(s, budget)
         end
       end
     end
-    for cx = floor(lt.x / CELL), floor(rb.x / CELL) do
-      for cy = floor(lt.y / CELL), floor(rb.y / CELL) do
+    for cx = floor(x.l / CELL), floor(x.r / CELL) do
+      for cy = floor(x.t / CELL), floor(x.b / CELL) do
         local key = cx * WIDE + cy
         local of = grid[key]
         if not of then of = {} grid[key] = of end
@@ -143,24 +168,18 @@ function M.cluster_step(s, budget)
       end
     end
   end
-  s.at = last + 1
-  if s.at <= #list then return nil end
-  local out, at = {}, {}
-  for i, x in ipairs(list) do
-    local of = root(parent, i)
-    local members = at[of]
-    if not members then
-      members = {}
-      at[of] = members
-      out[#out + 1] = members
-    end
-    members[#members + 1] = x
-  end
-  return out
+  budget = budget - math.max(0, last - s.at + 1)
+  s.at = math.max(s.at, last + 1)
+  if s.at <= #list or (budget <= 0 and #list > 0 and s.done == 0) then return nil end
+  local to = math.min(#list, s.done + budget * COLLECT)
+  for i = s.done + 1, to do collect(s, i) end
+  s.done = to
+  if s.done < #list then return nil end
+  return s.out
 end
 
 function M.cluster(list, gap)
-  return M.cluster_step(M.cluster_start(list, gap), #list) or {}
+  return M.cluster_step(M.cluster_start(list, gap), 2 * #list + 1)
 end
 
 -- The entity nearest `point` among those `query` (find_entities_filtered's fields) finds within `radius` that `accept` takes.

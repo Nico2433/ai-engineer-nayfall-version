@@ -35,18 +35,16 @@ fn bench(count: u32) -> String {
     )
 }
 
-/// Each step timed on its own; one log line holds them all (a log line starts with the whole command).
-const COST: &str = "local _, rec = next(storage.engineers) local e = rec.entity local I, V = mod('production.index'), mod('production.index_view') \
-    local function timed(f) local p = helpers.create_profiler() f() p.stop() return p end storage.find_index = nil \
-    local first = timed(function() I.get(e.surface, e.force) end) local ticks, groups = 0, {''} \
-    while not I.get(e.surface, e.force) do if ticks % 9 == 0 then groups[#groups + 1] = {''} end local g = groups[#groups] \
-      g[#g + 1] = ';' g[#g + 1] = timed(function() I.tick() end) ticks = ticks + 1 end \
-    local function grouped() local steps, n = {''}, 0 \
-      while V.report(rec, 'iron-gear-wheel').scanning or V.report(rec, 'iron-plate').scanning do \
-        if n % 9 == 0 then steps[#steps + 1] = {''} end local g = steps[#steps] g[#g + 1] = ';' g[#g + 1] = timed(function() I.tick() end) n = n + 1 end \
-      return steps end \
-    log{'', '#COST first-call=', first, ' find-made=', timed(function() V.report(rec, 'iron-gear-wheel') end), \
-      ' find-stored=', timed(function() V.report(rec, 'iron-plate') end), ' ticks=', groups, ' group=', grouped()} rcon.print(ticks)";
+/// The first call of a question and each tick's share of the reading and the grouping, timed one by one until `find`
+/// has its whole answer; then the answering call alone. At most 100 ticks a command (a log line holds no more).
+const COST: &str = "local _, rec = next(storage.engineers) local I, V = mod('production.index'), mod('production.index_view') \
+    local function timed(f) local p = helpers.create_profiler() f() p.stop() return p end local out, n = {''}, 0 \
+    local function put(tag, p) if n % 9 == 0 then out[#out + 1] = {''} end local g = out[#out] g[#g + 1] = tag g[#g + 1] = p n = n + 1 end \
+    local function ask() local r = V.report(rec, WHAT) return r and r.scanning end \
+    if FIRST then storage.find_index = nil put(';first=', timed(ask)) end \
+    while n < 100 and ask() do put(';tick=', timed(function() I.tick() end)) end \
+    local more = ask() if not more then put(';answer=', timed(ask)) end \
+    log{'', '#COST MARK', out} rcon.print(more and 'more' or 'done')";
 
 async fn body(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("search-test"));
@@ -140,21 +138,18 @@ async fn body(server: &Server) -> R<()> {
     for count in [1500, 50000] {
         let built = server.mod_lua(&bench(count)).await?;
         check_eq!("search/bench", built.trim(), count.to_string(), "built");
-        let ticks = server.mod_lua(COST).await?;
-        // (The log is read behind the reply.)
-        let line = server
-            .until("the timing line", 10.0, async || {
-                let log = server.log();
-                Ok(log
-                    .lines()
-                    .rev()
-                    .find_map(|l| Some(l[l.rfind(": #COST first-call=")? + 2..].to_string())))
+        for what in ["iron-gear-wheel", "iron-plate"] {
+            cost(server, count, what).await?;
+        }
+        // (A base this big answers "scanning" first: asked again until it has it, as the model would.)
+        let r = server
+            .until("the whole answer", 120.0, async || {
+                let r = feed
+                    .game
+                    .tool("find", json!({"name": "iron-gear-wheel"}))
+                    .await?;
+                Ok((!r.ok || r.result["scanning"].is_null()).then_some(r))
             })
-            .await?;
-        report(count, ticks.trim(), &line);
-        let r = feed
-            .game
-            .tool("find", json!({"name": "iron-gear-wheel"}))
             .await?;
         let made = r.result["made"].as_array().cloned().unwrap_or_default();
         check!(
@@ -168,26 +163,70 @@ async fn body(server: &Server) -> R<()> {
     Ok(())
 }
 
-fn report(count: u32, ticks: &str, line: &str) {
-    let ms = |text: &str| -> Vec<f64> {
-        text.split("Duration: ")
-            .skip(1)
-            .filter_map(|t| t.split("ms").next()?.parse().ok())
-            .collect()
+async fn cost(server: &Server, count: u32, what: &str) -> R<()> {
+    let (mut first, mut answer, mut ticks) = (0.0, 0.0, Vec::new());
+    for batch in 0.. {
+        let code = COST
+            .replace("WHAT", &format!("'{what}'"))
+            .replace("FIRST", if batch == 0 { "true" } else { "false" })
+            .replace("MARK", &format!("{count} {what} {batch}"));
+        let more = server.mod_lua(&code).await?;
+        // (The log is read behind the reply.)
+        let mark = format!(": #COST {count} {what} {batch};");
+        let line = server
+            .until("the timing line", 10.0, async || {
+                let log = server.log();
+                Ok(log
+                    .lines()
+                    .rev()
+                    .find_map(|l| Some(l[l.rfind(&mark)? + mark.len() - 1..].to_string())))
+            })
+            .await?;
+        for item in line.split(';').skip(1) {
+            let Some((tag, value)) = item.split_once("=Duration: ") else {
+                continue;
+            };
+            let ms: f64 = value
+                .trim()
+                .trim_end_matches("ms")
+                .parse()
+                .unwrap_or(f64::NAN);
+            match tag {
+                "first" => first = ms,
+                "answer" => answer = ms,
+                _ => ticks.push(ms),
+            }
+        }
+        if more.trim() == "done" {
+            break;
+        }
+        check!(
+            "search/cost-ends",
+            batch < 40,
+            "{count} {what}: still not read"
+        );
+    }
+    let slow: Vec<String> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| **t > 4.0)
+        .map(|(i, t)| format!("{i}:{t:.1}"))
+        .collect();
+    println!("COSTMS slow ticks {count} {what}: {}", slow.join(" "));
+    ticks.sort_by(f64::total_cmp);
+    let at = |q: f64| {
+        ticks
+            .get(((ticks.len() as f64 * q) as usize).min(ticks.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or(0.0)
     };
-    let (calls, steps) = line.split_once(" ticks=").unwrap_or((line, ""));
-    let (steps, grouping) = steps.split_once(" group=").unwrap_or((steps, ""));
-    let (steps, grouping) = (ms(steps), ms(grouping));
     println!(
-        "COSTMS {count}: grouping {} ticks, max {:.2} ms",
-        grouping.len(),
-        grouping.iter().fold(0.0_f64, |a, b| a.max(*b))
+        "COSTMS {count} {what}: first call {first:.2}, answer {answer:.2}, {} ticks: median {:.2}, p99 {:.2}, max {:.2}, over 4 ms {}",
+        ticks.len(),
+        at(0.5),
+        at(0.99),
+        at(1.0),
+        ticks.iter().filter(|t| **t > 4.0).count()
     );
-    let max = steps.iter().fold(0.0_f64, |a, b| a.max(*b));
-    let mean = steps.iter().sum::<f64>() / steps.len().max(1) as f64;
-    println!(
-        "COSTMS {count}: first call, find made, find stored = {:?} ms; {ticks} ticks ({} timed), mean {mean:.2} ms, max {max:.2} ms",
-        ms(calls),
-        steps.len()
-    );
+    Ok(())
 }
