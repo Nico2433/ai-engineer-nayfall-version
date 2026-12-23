@@ -36,6 +36,25 @@ function P.init(M, shared)
 
   local stays_warm = site.stays_warm
 
+  -- The poles the search starts beside, `n` at most, nearest first. A crowded base has many more than are tried, and the
+  -- nearest all stand in the same block: one a square then (the nearest home), the squares wider until they're few enough.
+  local function spread(poles, n)
+    local out, size = poles, 5
+    while #out > n do
+      size = size + 5
+      local seen = {}
+      out = {}
+      for _, p in ipairs(poles) do
+        local k = math.floor(p.position.x / size) .. "," .. math.floor(p.position.y / size)
+        if not seen[k] then
+          seen[k] = true
+          out[#out + 1] = p
+        end
+      end
+    end
+    return out
+  end
+
   -- Where a first pole could go beside a generator no pole reaches yet: free tiles just outside its box (within a small pole's supply
   -- area of it, which then joins the generator to the network), outside the keep-out areas, as {position, new = true} in place of the
   -- poles of a network (the nearest to `near` first, a few per generator).
@@ -215,20 +234,27 @@ function P.init(M, shared)
       if #poles == 0 then return nil, "there's no powered pole to connect to" end
       -- (The poles tried, nearest first, kept while the search goes on.)
       S = {recipes = want, pass = 1, a = 1, d = 1, anchors = {}, virtual = virtual}
-      for i = 1, math.min(#poles, 25) do S.anchors[i] = util.pos(poles[i].position) end
+      -- (By a named site the nearest are the ones; else spread, and the second pass's five from near to far too.)
+      local tried = goal.site and poles or spread(poles, 25)
+      for i = 1, math.min(#tried, 25) do S.anchors[i] = util.pos(tried[i].position) end
+      if not goal.site and #poles > 25 and #S.anchors > 5 then
+        S.far = {}
+        for i = 0, 4 do S.far[i + 1] = S.anchors[1 + math.floor(i * (#S.anchors - 1) / 4 + 0.5)] end
+      end
     end
     local wire = wire_reach() - 0.5
     local avoid = keep_out(rec, s, h)
     local work, offs = M.COLUMN_WORK, h.offsets()
-    -- First right by a pole (any of the 25 nearest home), then up to 20 tiles from one of the 5 nearest,
+    -- First right by a pole (any of the anchors), then up to 40 tiles from five of them,
     -- every third tile (each try searches an area, so this is kept to about a thousand).
     local reaches = {wire, 40}
     local belt_ok = belt_makeable(e.force, e.surface, home, cells_kit and not cells_kit.pole)
     local long = can_long_kit(e.force, cells_kit)
     local area_at = areas(recipes, product, machines, long, belt_ok)
     for pass = S.pass, 2 do
-      for i = S.a, math.min(#S.anchors, pass == 1 and 25 or 5) do
-        local anchor = S.anchors[i]
+      local anchors = pass == 2 and S.far or S.anchors
+      for i = S.a, math.min(#anchors, pass == 1 and 25 or 5) do
+        local anchor = anchors[i]
         local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
         for di = S.d, #offs do
           local off = offs[di]
@@ -260,7 +286,8 @@ function P.init(M, shared)
       S.a = 1
     end
     goal.column_search = nil
-    return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near the power network"
+    return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near the power network" ..
+      (goal.site and "" or "; name an open spot: goal resume with x, y")
   end
 
   -- The goal's cells, upstream first, from its BUILD tasks.
