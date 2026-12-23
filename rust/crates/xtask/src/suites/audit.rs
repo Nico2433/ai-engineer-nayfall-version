@@ -263,6 +263,8 @@ async fn body(server: &Server) -> R<()> {
         is("small -", P.choose({small, p("medium", 3.5, 9, 14, 1, 0)}, "cover", {w = 20, h = 10}))
         is("medium -", P.choose({p("small", 2.5, 7.5, 2, 1, 0), p("medium", 3.5, 9, 14, 1, 0)}, "cover", {w = 20, h = 10}))
         assert(not P.choose({p("wooden", 0, 24, 3)}, "cover", {w = 4, h = 4}), "a pole that powers nothing covers nothing")
+        assert(P.field({small}, "small", 20, 9) == nil and P.field({small, medium, big, sub}, "small", 20, 9) == medium, "medium at the drills")
+        assert(P.field({small, p("medium", 3.5, 9, 14, 1, 2)}, "small", 20, 9) == nil, "too few at hand: the small ones")
         local kinds, was = {"medium-electric-pole", "big-electric-pole", "substation"}, {}
         for _, n in ipairs(kinds) do
           was[n] = f.recipes[n].enabled

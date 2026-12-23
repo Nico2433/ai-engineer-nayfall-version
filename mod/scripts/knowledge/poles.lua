@@ -302,4 +302,15 @@ function M.way(e, list, default, from, from_wire, to, avoid, slack)
   return M.line(e, from, to, plain - (slack or M.SLACK), avoid, default), default
 end
 
+-- The pole that powers a `w` x `h` field's machines in fewer than the `default` one does: one tile (the layouts leave
+-- single tiles), reaching at least as far round it, and all of them held or craftable now. Nil when none does.
+function M.field(list, default, w, h)
+  local plain
+  for _, p in ipairs(list) do if p.name == default then plain = p end end
+  if not plain then return nil end
+  local pick = M.choose(list, "cover", {w = w, h = h, max_w = 1, max_h = 1, min_supply = plain.supply})
+  local p = pick and pick.cover
+  if p and p.name ~= default and p.ready >= M.cover_count(p, w, h) and M.cover_count(p, w, h) < M.cover_count(plain, w, h) then return p end
+end
+
 return M

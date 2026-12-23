@@ -1,6 +1,7 @@
 -- Outpost planning: the patch's resource and seed, the stages that size the drills, the kit and the layout of a candidate, and its power poles.
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -500,8 +501,9 @@ function P.init(M, shared)
   -- Poles for electric drills: ranked by the drills still uncovered a pole's supply area reaches, then by being in
   -- wire reach of a pole already chosen, then by the shorter wire; sites on the two rows outside each used side (and
   -- round the outlet for its inserters). nil and why when a drill or an inserter can't be covered.
-  local function choose_poles(surface, force, O, L, wire, avoid)
-    local pp = prototypes.entity[POLE]
+  local function choose_poles(surface, force, O, L, wire, avoid, pole)
+    pole = pole or POLE
+    local pp = prototypes.entity[pole]
     local ok_s, supply = pcall(function() return pp.get_supply_area_distance() end)
     supply = ok_s and supply or 2.5
     local w = O.w
@@ -585,7 +587,7 @@ function P.init(M, shared)
       for _, a in ipairs(avoid) do
         if best.x + 0.5 > a.left_top.x and best.x - 0.5 < a.right_bottom.x and best.y + 0.5 > a.left_top.y and best.y - 0.5 < a.right_bottom.y then blocked = true end
       end
-      if blocked or not util.can_place_cold(surface, force, POLE, best, 0) or not fluid_line.warm(surface, POLE, best, 0) then
+      if blocked or not util.can_place_cold(surface, force, pole, best, 0) or not fluid_line.warm(surface, pole, best, 0) then
         bad[best.k] = true
       else
         chosen[#chosen + 1] = {x = best.x, y = best.y}
@@ -606,7 +608,10 @@ function P.init(M, shared)
   -- Joins the chosen poles into one piece and to the powered network: pole lines (cells.pole_line) between pieces and
   -- from the nearest network pole. The new poles, or nil and why.
   local function link_poles(e, C, O, L, chosen, avoid)
-    local wire = C.wire_reach() - 0.5
+    local plain = C.wire_reach()
+    local wire = plain - 0.5
+    -- (A pole that isn't the kit's own says its reach.)
+    local function apart(a, b) return (a.wire or b.wire) and math.min(a.wire or plain, b.wire or plain) - 0.5 or wire end
     local boxes = {L.core}
     for _, a in ipairs(avoid) do boxes[#boxes + 1] = a end
     for _, p in ipairs(chosen) do boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}} end
@@ -629,7 +634,7 @@ function P.init(M, shared)
           while #stack > 0 do
             local a = table.remove(stack)
             for j = 1, #pts do
-              if not comp[j] and util.distance(pts[a], pts[j]) <= wire then comp[j] = ncomp; stack[#stack + 1] = j end
+              if not comp[j] and util.distance(pts[a], pts[j]) <= apart(pts[a], pts[j]) then comp[j] = ncomp; stack[#stack + 1] = j end
             end
           end
         end
@@ -654,6 +659,7 @@ function P.init(M, shared)
     -- To the network: from its poles nearest the field (up to three tried, each from its nearest field pole, the straight and
     -- the bent runs cells.pole_line makes), the first line that can be laid.
     local pts = all()
+    local usable = poles.usable(e)
     local tried = {}
     for _, from in ipairs(O.anchors or {O.poles_from}) do
       local near, nd
@@ -671,9 +677,12 @@ function P.init(M, shared)
     for i = 1, math.min(#tried, 3) do
       local t = tried[i]
       if t.d <= wire then return extra end
-      local line = C.pole_line(e, t.from, t.near, wire, boxes)
+      local line, item = poles.way(e, usable, O.kit.pole, t.from, nil, t.near, boxes)
       if line then
-        for _, p in ipairs(line) do extra[#extra + 1] = p end
+        for _, p in ipairs(line) do
+          if item ~= O.kit.pole then p.item, p.half = item, prototypes.item[item].place_result.tile_width / 2 end
+          extra[#extra + 1] = p
+        end
         return extra
       end
     end

@@ -1,6 +1,7 @@
 -- The stepped site search (scan, flood, rank), leak checks, finishing the layout, and M.step.
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local fluid_line = require("scripts.production.fluid_line")
@@ -311,7 +312,15 @@ function P.init(M, shared)
       local avoid = {L.core}
       for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
       local why
-      chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid)
+      -- A better pole for the drills when the field takes fewer and they're all at hand; else the kit's.
+      local better = poles.field(poles.usable(e), O.kit.pole, L.core.right_bottom.x - L.core.left_top.x,
+        L.core.right_bottom.y - L.core.left_top.y)
+      if better then
+        chosen = choose_poles(surface, force, O, L, better.wire - 0.5, avoid, better.name)
+        if chosen and #chosen > better.ready then chosen = nil end
+        for _, p in ipairs(chosen or {}) do p.item, p.wire = better.item, better.wire end
+      end
+      if not chosen then chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid, O.kit.pole) end
       if not chosen then S.line_why = why; return nil, "line" end
       S.chk = {L = L, chosen = chosen}
       return nil, "more"
@@ -353,8 +362,8 @@ function P.init(M, shared)
   local function places_of(O, L)
     local out = {}
     local function add(pt) out[#out + 1] = {item_for(pt[1]), {position = pt[2], direction = pt[3]}} end
-    for _, p in ipairs(L.line) do out[#out + 1] = {O.kit.pole, {position = p}} end
-    for _, p in ipairs(L.poles) do out[#out + 1] = {O.kit.pole, {position = p}} end
+    for _, p in ipairs(L.line) do out[#out + 1] = {p.item or O.kit.pole, {position = p}} end
+    for _, p in ipairs(L.poles) do out[#out + 1] = {p.item or O.kit.pole, {position = p}} end
     local rank = {}
     for _, pt in ipairs(L.parts) do
       local t = prototypes.entity[pt[1]].type
@@ -384,7 +393,10 @@ function P.init(M, shared)
     O.area = box_of(L.core.left_top.x, L.core.left_top.y, L.core.right_bottom.x, L.core.right_bottom.y)
     O.boxes = {O.area}
     for _, list in ipairs({L.poles, L.line}) do
-      for _, p in ipairs(list) do O.boxes[#O.boxes + 1] = box_of(p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5) end
+      for _, p in ipairs(list) do
+        local half = p.half or 0.5
+        O.boxes[#O.boxes + 1] = box_of(p.x - half, p.y - half, p.x + half, p.y + half)
+      end
     end
     -- Which of the places are the outlet chest and the fuel chests (their bound units are what keep and evaluate trust).
     local cname = entity_of(O.kit.chest)
@@ -502,7 +514,10 @@ function P.init(M, shared)
         local clash = false
         local mine = {L.core}
         for _, list in ipairs({L.poles, L.line}) do
-          for _, p in ipairs(list) do mine[#mine + 1] = box_of(p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5) end
+          for _, p in ipairs(list) do
+            local half = p.half or 0.5
+            mine[#mine + 1] = box_of(p.x - half, p.y - half, p.x + half, p.y + half)
+          end
         end
         for _, a in ipairs(fresh) do
           for _, b in ipairs(mine) do if overlaps(a, b) then clash = true end end
