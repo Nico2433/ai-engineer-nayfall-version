@@ -120,6 +120,17 @@ local function take_near(rec, job)
   return false
 end
 
+-- Whether another engineer's take from a line is on its way to `m`: one walk there is enough.
+local function claimed(rec, m)
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    local j = other ~= rec and other.job
+    if j then j = j.current or j end
+    if j and j.group and j.target == m then return true end
+  end
+  return false
+end
+
 function M.group_tick(rec, job)
   local e = rec.entity
   for i = #job.group, 1, -1 do
@@ -137,7 +148,7 @@ function M.group_tick(rec, job)
   if job.look_at and game.tick < job.look_at then return nil end
   local ready, made, nearest, nd = 0, 0, nil, nil
   for _, m in ipairs(job.group) do
-    local n = over(job, m)
+    local n = claimed(rec, m) and 0 or over(job, m)
     ready, made = ready + n, made + m.products_finished
     if n > 0 and not (job.round and job.round[m.unit_number]) then
       local d = util.distance(e.position, m.position)
