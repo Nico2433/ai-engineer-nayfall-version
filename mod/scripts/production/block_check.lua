@@ -1,6 +1,6 @@
 -- Whether a block works and at what rate (docs/plans/bus-blocks.md, section 7), pure: the block and its facts are plain tables.
 --
--- block = {goal = item, entities = {...}, sources = {{x, y, item, rate}} (belt tiles a line feeds from outside),
+-- block = {goal = item, entities = {...}, sources = {{x, y, item, rate, lane}} (belt tiles a line feeds from outside; lane: that one only),
 -- both_lanes (a standing block: an item on both lanes of a belt is taken off both)}. Entities
 -- are on tiles, x,y the top left one, dir 0 north, 1 east, 2 south, 3 west:
 --   {kind = "machine", x, y, w, h, step (block_facts.step), item}    {kind = "inserter", x, y, dir, fact (block_facts.inserter)}
@@ -378,7 +378,7 @@ local function carried(c)
     spread(n, item)
   end
   for _, s in ipairs(block.sources) do
-    for lane = 1, 2 do
+    for lane = s.lane or 1, s.lane or 2 do
       local n = s.x .. "," .. s.y .. "," .. lane
       if c.next_of[n] then c.sources[n] = s; begins(n, s.item)
       else errors[#errors + 1] = "no belt takes the " .. s.item .. " line at (" .. s.x .. "," .. s.y .. ")" end
