@@ -79,6 +79,11 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `zipwrite.rs` | The mod's zip, always the same bytes |
 | `updates.rs` | Is there a newer release |
 | `updater.rs` | Signed updates of a bundle folder |
+| `updater/fetch.rs` | Downloading a release and staging it |
+| `updater/helper.rs` | The copy of the program that does the switch once the app has ended |
+| `updater/layout.rs` | Where a self-managed install keeps its bundle, its backup and its work |
+| `updater/manifest.rs` | The release manifest: what is signed and what it may hold |
+| `updater/switch.rs` | Putting a staged bundle in place, rollback and recovery |
 | `updater_appimage.rs` | Signed updates of the AppImage and the Windows file |
 | `updater_fs.rs` | What the updater trusts on disk |
 | `cli/mod.rs` | Coding CLIs as the engineer ([docs/coding-clis.md](../docs/coding-clis.md)) |
