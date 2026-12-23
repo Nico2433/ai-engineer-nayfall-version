@@ -566,14 +566,11 @@ async fn a_local_models_turn_ends_once_a_job_starts_so_the_next_job_doesnt_repla
         vec![
             reply(
                 "tool_use",
-                vec![
-                    text("On it."),
-                    call("t1", "walk_to", json!({"x": 5, "y": 5})),
-                ],
+                vec![call("t1", "walk_to", json!({"x": 5, "y": 5}))],
             ),
             reply(
                 "tool_use",
-                vec![text("On it."), call("t2", "mine", json!({"name": "coal"}))],
+                vec![call("t2", "mine", json!({"name": "coal"}))],
             ),
         ],
         local_config("qwen3:8b", 16384, true),
@@ -762,25 +759,19 @@ async fn a_local_model_that_made_the_items_another_way_is_reminded_to_hand_them_
         vec![
             reply(
                 "tool_use",
-                vec![
-                    text("On it."),
-                    call(
-                        "t1",
-                        "insert",
-                        json!({"x": 1, "y": 1, "item": "stone", "count": 20}),
-                    ),
-                ],
+                vec![call(
+                    "t1",
+                    "insert",
+                    json!({"x": 1, "y": 1, "item": "stone", "count": 20}),
+                )],
             ),
             reply(
                 "tool_use",
-                vec![
-                    text("On it."),
-                    call(
-                        "t2",
-                        "take",
-                        json!({"x": 1, "y": 1, "item": "stone-brick", "count": 10}),
-                    ),
-                ],
+                vec![call(
+                    "t2",
+                    "take",
+                    json!({"x": 1, "y": 1, "item": "stone-brick", "count": 10}),
+                )],
             ),
             reply(
                 "end_turn",
@@ -788,10 +779,11 @@ async fn a_local_model_that_made_the_items_another_way_is_reminded_to_hand_them_
             ),
             reply(
                 "tool_use",
-                vec![
-                    text("On it."),
-                    call("t3", "give", json!({"item": "stone-brick", "count": 10})),
-                ],
+                vec![call(
+                    "t3",
+                    "give",
+                    json!({"item": "stone-brick", "count": 10}),
+                )],
             ),
         ],
         "qwen3:4b-instruct",
@@ -923,10 +915,7 @@ async fn a_local_model_that_goes_silent_mid_request_is_told_to_go_on() {
             ),
             reply(
                 "tool_use",
-                vec![
-                    text("On it."),
-                    call("t2", "mine", json!({"name": "stone", "count": 20})),
-                ],
+                vec![call("t2", "mine", json!({"name": "stone", "count": 20}))],
             ),
         ],
         "qwen3:4b-instruct",
@@ -1249,7 +1238,7 @@ async fn reasoning_a_local_model_returns_as_reply_text_is_left_out_of_the_chat_a
         vec![reply(
             "tool_use",
             vec![
-                text("Okay, let's see. The owner wants coal...\n</think>\n\nOn it."),
+                text("Okay, let's see. The owner wants coal...\n</think>\n\n"),
                 call("t1", "mine", json!({"name": "coal"})),
             ],
         )],
@@ -1259,10 +1248,10 @@ async fn reasoning_a_local_model_returns_as_reply_text_is_left_out_of_the_chat_a
     t.run("[Your owner says] get coal").await;
     assert_eq!(t.api.request(0)["thinking"], json!({"type": "disabled"}));
     assert_eq!(t.api.request(0)["max_tokens"], 2048);
-    assert_eq!(t.hooks.said_texts(), ["On it."]);
+    assert!(t.hooks.said.borrow().is_empty());
     assert_eq!(
         t.agent.history()[1]["content"],
-        json!([text("On it."), call("t1", "mine", json!({"name": "coal"}))])
+        json!([call("t1", "mine", json!({"name": "coal"}))])
     );
     assert_eq!(
         without_reasoning(&[text("thinking...</think>\nOn it.")]),
@@ -1591,16 +1580,10 @@ async fn a_one_time_count_automated_as_a_goal_is_refused_once_even_after_a_job_e
         vec![
             reply(
                 "tool_use",
-                vec![
-                    text("On it."),
-                    call("a", "mine", json!({"name": "stone", "count": 20})),
-                ],
+                vec![call("a", "mine", json!({"name": "stone", "count": 20}))],
             ),
             goal_call("b", goal.clone()),
-            reply(
-                "tool_use",
-                vec![text("On it."), call("c", "give", give.clone())],
-            ),
+            reply("tool_use", vec![call("c", "give", give.clone())]),
         ],
         "qwen",
     );
@@ -1671,19 +1654,10 @@ async fn a_local_model_resending_a_failed_job_in_a_later_turn_is_refused_and_the
     let reordered = json!({"steps": [{"y": 10, "x": 4, "item": "wooden-chest", "action": "take"}]});
     let t = local(
         vec![
-            reply(
-                "tool_use",
-                vec![text("On it."), call("a", "steps", steps.clone())],
-            ),
-            reply(
-                "tool_use",
-                vec![text("On it."), call("b", "steps", reordered)],
-            ),
+            reply("tool_use", vec![call("a", "steps", steps.clone())]),
+            reply("tool_use", vec![call("b", "steps", reordered)]),
             reply("tool_use", vec![call("c", "observe", json!({}))]),
-            reply(
-                "tool_use",
-                vec![text("On it."), call("d", "steps", steps.clone())],
-            ),
+            reply("tool_use", vec![call("d", "steps", steps.clone())]),
             reply("end_turn", vec![text("never asked for")]),
         ],
         "qwen",
@@ -1697,11 +1671,7 @@ async fn a_local_model_resending_a_failed_job_in_a_later_turn_is_refused_and_the
         "You already sent exactly this call and it failed: Step 1 of 1 failed (take): take from a chest needs count. Change the arguments"
     ));
     assert_eq!(
-        t.hooks
-            .said_texts()
-            .into_iter()
-            .filter(|s| *s != "On it.")
-            .collect::<Vec<_>>(),
+        t.hooks.said_texts(),
         vec![
             "I'm stuck, so I stopped trying: Step 1 of 1 failed (take): take from a chest needs count"
         ]
@@ -1714,14 +1684,8 @@ async fn a_job_that_failed_only_because_it_is_not_ready_yet_may_be_sent_again() 
     let take = json!({"item": "stone-brick", "x": 2, "y": 0});
     let t = local(
         vec![
-            reply(
-                "tool_use",
-                vec![text("On it."), call("a", "take", take.clone())],
-            ),
-            reply(
-                "tool_use",
-                vec![text("On it."), call("b", "take", take.clone())],
-            ),
+            reply("tool_use", vec![call("a", "take", take.clone())]),
+            reply("tool_use", vec![call("b", "take", take.clone())]),
         ],
         "qwen",
     );
@@ -1736,12 +1700,7 @@ async fn a_job_that_failed_only_because_it_is_not_ready_yet_may_be_sent_again() 
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_job_may_be_sent_again_after_something_changed_or_by_claude() {
     let steps = json!({"steps": [{"action": "take", "item": "wooden-chest", "x": 4, "y": 10}]});
-    let again = |id: &str| {
-        reply(
-            "tool_use",
-            vec![text("On it."), call(id, "steps", steps.clone())],
-        )
-    };
+    let again = |id: &str| reply("tool_use", vec![call(id, "steps", steps.clone())]);
     for between in [
         "[Your owner says] try again",
         "[Game events]\njob_done: walk -> {}",
@@ -1771,10 +1730,7 @@ async fn a_silent_wake_is_nudged_only_while_the_owners_request_is_open() {
     let mine = |id: &str| {
         reply(
             "tool_use",
-            vec![
-                text("On it."),
-                call(id, "mine", json!({"name": "stone", "count": 20})),
-            ],
+            vec![call(id, "mine", json!({"name": "stone", "count": 20}))],
         )
     };
     let wake = "[Game events]\njob_done: mine -> {}";

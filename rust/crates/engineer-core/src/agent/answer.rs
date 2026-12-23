@@ -17,11 +17,10 @@ struct Heard<'a> {
     hooks: &'a dyn Hooks,
     signal: &'a Signal,
     asked: Cell<bool>,
-    spoke: Cell<bool>,
     /// Words that weren't progress, with no tool run after them.
     answered: Cell<bool>,
-    /// What the job this turn started says of itself.
-    started: RefCell<Option<String>>,
+    /// A job or a goal started: the panel shows it and its event wakes the model, which is answer enough.
+    started: Cell<bool>,
 }
 
 #[async_trait(?Send)]
@@ -31,7 +30,6 @@ impl Hooks for Heard<'_> {
         if self.signal.aborted() {
             return;
         }
-        self.spoke.set(true);
         if !progress {
             self.answered.set(true);
         }
@@ -41,9 +39,10 @@ impl Hooks for Heard<'_> {
         self.answered.set(false);
         let outcome = self.hooks.tool(name, input).await;
         if let Ok(ToolResult::Ok(result)) = &outcome
-            && started_job(result)
+            && (started_job(result)
+                || (name == "goal" && starts_goal(input) && result["status"] == "ACTIVE"))
         {
-            *self.started.borrow_mut() = result["started"].as_str().map(String::from);
+            self.started.set(true);
         }
         outcome
     }
@@ -79,9 +78,8 @@ impl Agent {
             hooks,
             signal,
             asked: Cell::new(!spoken_lines(&start.input).is_empty()),
-            spoke: Cell::new(false),
             answered: Cell::new(false),
-            started: RefCell::new(None),
+            started: Cell::new(false),
         };
         let cli = self.st.borrow().cli.clone();
         let result = match &cli {
@@ -109,12 +107,10 @@ impl Agent {
             hooks.log("turn ended: stopped");
             return Ok(());
         }
-        // (A job announced in words is an answer: its own event reports the rest.)
-        let announced = heard.started.borrow().is_some() && heard.spoke.get();
         let mut how = if heard.answered.get() {
             "words"
-        } else if announced {
-            "job started"
+        } else if heard.started.get() {
+            "started"
         } else {
             "no words"
         }
@@ -124,7 +120,7 @@ impl Agent {
             End::Cut => ", cut",
             End::Limit => ", limit",
         });
-        if heard.asked.get() && !heard.answered.get() && !announced {
+        if heard.asked.get() && !heard.answered.get() && !heard.started.get() {
             let asked = match cli {
                 Some(cli) => {
                     let at = self.history_len();
@@ -143,8 +139,8 @@ impl Agent {
             if heard.answered.get() {
                 how = how.replacen("no words", "words", 1);
             } else {
-                let line = self.own_line(heard.started.borrow().as_deref());
-                hooks.say(&line, false).await;
+                let line = self.own_line();
+                hooks.say(line, false).await;
                 self.append(
                     json!({"role": "assistant", "content": [{"type": "text", "text": line}]}),
                 )
@@ -204,11 +200,11 @@ impl Agent {
     }
 
     /// What the app says when the model won't.
-    fn own_line(&self, started: Option<&str>) -> String {
-        match started {
-            Some(job) => format!("I'm on it: {job}. I'll tell you when it's done."),
-            None if self.job_running.get() => "I looked into it but didn't come up with an answer. The job I was on is still running; ask me again.".into(),
-            None => "I looked into it but didn't come up with an answer. Please ask me again.".into(),
+    fn own_line(&self) -> &'static str {
+        if self.job_running.get() {
+            "I looked into it but didn't come up with an answer. The job I was on is still running; ask me again."
+        } else {
+            "I looked into it but didn't come up with an answer. Please ask me again."
         }
     }
 }

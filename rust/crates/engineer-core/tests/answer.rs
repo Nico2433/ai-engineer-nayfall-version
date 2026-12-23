@@ -167,6 +167,39 @@ impl T {
     }
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn a_started_job_or_goal_is_answer_enough() {
+    for (tool, args, result) in [
+        (
+            "mine",
+            json!({"name": "coal"}),
+            json!({"started": "mining coal"}),
+        ),
+        (
+            "goal",
+            json!({"item": "iron-plate"}),
+            json!({"id": "g1", "status": "ACTIVE"}),
+        ),
+    ] {
+        local(async move {
+            // (A started job ends an API turn itself; a goal leaves it to the model's next reply.)
+            let t = setup(
+                vec![reply("tool_use", vec![call("a", tool, args)]), end(None)],
+                None,
+            );
+            t.game.on_tool(tool, move |_| {
+                let result = result.clone();
+                Box::pin(async move { ToolResult::Ok(result) })
+            });
+            t.ask().await;
+            assert_eq!(t.ended(), ["started"], "{tool}");
+            assert!(t.game.said_texts().is_empty(), "{tool}");
+            assert!(t.api.request_count() <= 2, "{tool}");
+        })
+        .await;
+    }
+}
+
 /// A coding CLI as OpenCode behaves: it calls a tool, its words come after, and each run ends with the next scripted
 /// answer (None: it finishes without any).
 struct Cli {
