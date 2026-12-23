@@ -312,7 +312,7 @@ async fn body(server: &Server) -> R<()> {
         assert(b ~= a and a.status == "CANCELLED" and b.status == "ACTIVE", a.status .. " " .. b.status)
         other(b)
         for _, t in ipairs(b.tasks) do if t.kind == "BUILD" then t.built = 1 end end
-        local ok, err = pcall(G.add, rec, "iron-gear-wheel", 30, "PLAYER", "iron-gear-wheel")
+        local ok, err = pcall(G.add, rec, "iron-gear-wheel", 40, "PLAYER", "iron-gear-wheel")
         assert(not ok and err.message:find("cancel it") and b.status == "ACTIVE", serpent.line(err))
         ok, err = pcall(G.add, rec, "transport-belt", 30, "PLAYER", "copper-cable")
         assert(not ok and err.message:find("makes nothing"), serpent.line(err))
