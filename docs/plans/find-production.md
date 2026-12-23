@@ -40,6 +40,13 @@ and `base_supply`'s rules (floors, hands_off, reservations, other engineers).
 
 A 50,000 reading sits in `storage` for up to a minute, so an autosave in that minute is bigger (not measured).
 
+## Group take
+
+`take` with an item on a line (a ping there, or x, y on no building) takes round the whole line until it has the count. The
+same five minutes without a craft as `insert` ends it. A line is taken as one with the setting on, leaving one in each
+machine and skipping goal-reserved ones, or where the owner pinged (theirs to give: no floor, reservations aside).
+Never a goal's fuel loop or another engineer's machines.
+
 ## Passes
 
 1. Search (`find`). 2. Ping text. 3. `goal add` notice. 4. Taking from a group.
