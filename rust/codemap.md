@@ -153,7 +153,7 @@ Its design rules are in [docs/design.md](../docs/design.md).
 
 - `commands.rs` lists the suites (`tools/xtask.sh list`); `suites/` runs them, including `cold`, `travel` and `travel-flight`. `suites/mod_catalog.json` is the tool snapshot.
 - `check.rs` runs without Factorio. `docs.rs` checks codemap rows, local links and mentions of docs. `lua_fields.rs` is its rule for a read of a module field that nothing defines, in the mod and in the suites' Lua.
-- `server.rs` starts a throwaway headless server. `game.rs` speaks the protocol. `harness.rs`, `cleanup.rs` and `limits.rs` manage runs, processes, the lock and memory caps. `timing.rs` handles timing on a busy PC.
+- `server.rs` starts a throwaway headless server (`server/` has its mods, its process and the launch). `game.rs` speaks the protocol. `harness.rs`, `cleanup.rs` and `limits.rs` manage runs, processes, the lock and memory caps. `timing.rs` handles timing on a busy PC.
 - `planets.rs` sets up planet starts. `diag.rs` looks into a copy of a save. `fixtures/` holds saves and recordings of older versions.
 - `smoke.rs` runs the real app against a test server. `smoke_settings.rs` sets up live settings changes and an older save.
 - `eval/` has a local model play. `REPEAT` sets runs per scenario. `TIER=memory` uses long conversations from `eval/memory.rs` and isn't part of `TIER=all`.
