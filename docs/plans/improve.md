@@ -183,7 +183,8 @@ If the measured gain is under half the planned gain, the event is `goal_blocked`
 - **Quality swaps:** that fast replace and `order_upgrade` accept the same name at another quality, and `order_upgrade`'s exact arguments.
 - **Quality and power:** that a better-quality machine draws no more.
 - **Module numbers** (the 20% consumption floor; the kilowatts and percentages in the examples) and the 4x4 plant's speed and productivity.
-- **API names:** the recipe's allowed effects and module categories, effects by module quality, emissions per pollutant.
+- **API names:** checked in `runtime-api.json` (2026-12-23), all there: the recipe's `allowed_effects`, `allowed_module_categories` and `maximum_productivity`, `get_module_effects(quality)`, `emissions_per_second`, the entity's bonuses, `order_upgrade{target, force, player}`, and per prototype what quality changes (`quality_affects_energy_usage`, `quality_affects_module_slots`, `quality_affects_max_speed`...). `can_fast_replace` takes no quality.
+- **A full inventory:** with `spill = false` and no player, `create_entity` deletes what a fast replace gives back and doesn't fit. Room is checked before each swap.
 - **Belt lanes:** `drop_target` on a belt gives the belt, not the lane. The lane has to come from the drop position, which I did not test.
 - **`status` as evidence:** it is one instant. How many samples make it reliable is for pass 1 to measure.
 - **The insert job:** whether it reaches module inventories today.
