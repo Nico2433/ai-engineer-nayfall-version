@@ -1,10 +1,13 @@
 -- `goal add` hung from a standing bus (docs/plans/bus-blocks.md, section 8): whether it is, and its goal in the ledger.
--- block_build.lua drives it; the goal is where pause, stop, cancel and resume reach it and where it reports. With no bus
--- within NEAR tiles of the mark, or a goal no block's shape can make, the goal is the usual column.
+-- block_build.lua drives it; the goal is where pause, stop, cancel and resume reach it and where it reports. With no place
+-- named it is the only main bus near home (bus_find.lua). With no bus within NEAR tiles of the mark, or a goal no block's
+-- shape can make, the goal is the usual column.
 local util = require("scripts.core.util")
+local where = require("scripts.core.where")
 local marks = require("scripts.crew.marks")
 local goals = require("scripts.production.goals")
 local bus_read = require("scripts.production.bus_read")
+local bus_find = require("scripts.production.bus_find")
 local block_build = require("scripts.production.block_build")
 local base_supply = require("scripts.production.base_supply")
 
@@ -26,13 +29,21 @@ local function pinged(rec, bus)
   return false
 end
 
+-- Whether a goal for `item` stands, hung or not.
+local function has_goal(rec, item)
+  for _, g in ipairs(goals.list(rec.id)) do
+    if g.item == item and g.surface == rec.entity.surface.name and g.status ~= "CANCELLED" then return true end
+  end
+end
+
 local function same_goal(rec, item)
   for _, g in ipairs(goals.list(rec.id)) do
     if g.hung and g.item == item and g.surface == rec.entity.surface.name and g.status ~= "CANCELLED" then return g end
   end
 end
 
--- A goal for `item` hung from the bus at `at` (a position, or nil: the asker's last ping), at `rate` a minute (or nil).
+-- A goal for `item` hung from the bus at `at` (a position, or nil: the asker's last ping, else the bus near home, looked
+-- for over some ticks), at `rate` a minute (or nil).
 -- Returns the goal and whether it was there already; nil for the usual column, with why when a place was named.
 function M.try(rec, item, at, rate)
   local e = rec.entity
@@ -48,22 +59,30 @@ function M.try(rec, item, at, rate)
       if p.surface == e.surface.name then at = {x = p.x, y = p.y} break end
     end
   end
-  if not (at and prototypes.item[item]) then return nil end
-  local bus = bus_read.read(e.surface, e.force, at)
-  if not (bus and by(bus, at)) then
-    return nil, nil, "no bus within " .. NEAR .. " tiles of (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")"
-  end
-  if not base_supply.on() and not pinged(rec, bus) then
-    util.fail("Tapping that bus takes the base's production, which the map setting ai-engineer-use-force-production has off. " ..
-      "Your owner can ping the bus and ask again, or turn the setting on.")
+  if not prototypes.item[item] then return nil end
+  if at then
+    local bus = bus_read.read(e.surface, e.force, at)
+    if not (bus and by(bus, at)) then
+      return nil, nil, "no bus within " .. NEAR .. " tiles of (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")"
+    end
+    if not base_supply.on() and not pinged(rec, bus) then
+      util.fail("Tapping that bus takes the base's production, which the map setting ai-engineer-use-force-production has off. " ..
+        "Your owner can ping the bus and ask again, or turn the setting on.")
+    end
+  else
+    -- (Nobody pointed at a bus: none is tapped with the base's production off, and a standing goal isn't asked twice.)
+    if has_goal(rec, item) or not base_supply.on() then return nil end
+    if not bus_find.possible(e.surface, e.force, where.home(rec)) then
+      return nil, nil, "no main bus within " .. bus_find.RADIUS .. " tiles of home"
+    end
   end
   local goal = goals.add_custom(rec, {kind = "automate", item = item, rate = rate or 0, origin = "PLAYER",
     surface = e.surface.name, force = e.force.name, key = "hung:" .. item .. ":" .. e.surface.name, status = "ACTIVE",
-    trace = {"hung from the bus at (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")"}, created = game.tick,
-    hung = {boxes = {}, doing = "reading the bus"},
+    trace = {at and "hung from the bus at (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")" or "no place named"},
+    created = game.tick, hung = {boxes = {}, doing = at and "reading the bus" or "looking for a main bus near home", looking = not at or nil},
     tasks = {{kind = "BUILD", target = item, item = item, executor = "hung", rate = rate or 0},
       {kind = "VERIFY", target = item, rate = rate or 0}}})
-  goal.hung.block = block_build.start(rec, {item = item, x = at.x, y = at.y, rate = rate and rate / 60, goal_id = goal.id})
+  goal.hung.block = block_build.start(rec, {item = item, x = at and at.x, y = at and at.y, rate = rate and rate / 60, goal_id = goal.id})
   return goal, false
 end
 

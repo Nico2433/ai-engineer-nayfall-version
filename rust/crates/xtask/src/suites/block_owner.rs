@@ -111,10 +111,15 @@ fn ticks(server: &Server, from: usize) {
 async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("\n== {goal}");
     let from = server.script_output("ticks.txt").lines().count();
+    // (OWNER_NOMARK: no place named; the bus near home is looked for.)
+    let at = if std::env::var_os("OWNER_NOMARK").is_some() {
+        "nil".to_string()
+    } else {
+        format!("{{x = {}, y = {}}}", MARK.0, MARK.1)
+    };
     let added = modj(server, &format!(
-        "local rec = storage.engineers[storage.survey] local prof = helpers.create_profiler() local g, _, why = mod('block_goal').try(rec, '{goal}', {{x = {}, y = {}}}) prof.stop() helpers.write_file('ticks.txt', {{'', 'add ', prof, '\\n'}}, true) \
+        "local rec = storage.engineers[storage.survey] local prof = helpers.create_profiler() local g, _, why = mod('block_goal').try(rec, '{goal}', {at}) prof.stop() helpers.write_file('ticks.txt', {{'', 'add ', prof, '\\n'}}, true) \
          if g then storage.goal = g.id storage.block = g.hung.block end rcon.print(helpers.table_to_json({{id = g and g.id, why = why, force_production = mod('base_supply').on()}}))",
-        MARK.0, MARK.1
     ))
     .await?;
     println!("goal add: {added}");

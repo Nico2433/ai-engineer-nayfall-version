@@ -184,6 +184,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/block_build.lua` | The request to the last tap: a phase a tick, in the save; taps all in one tick |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
 | `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
+| `production/bus_find.lua` | The main buses near home, for a request that names no place, stepped |
 | `production/bus_read.lua` | Reads a standing main bus, anyone's: lines, lanes, groups, gaps, standing taps, clear ground, tiers |
 | `production/bus_meter.lua` | What each line of a read bus has to spare, measured over some ticks |
 | `production/bus_taps.lua` | Plans the splitters, undergrounds and turns that take belts off a read bus |

@@ -93,6 +93,7 @@ tools.goal = function(rec, args)
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
     d.note = goal.capped and ("Started, " .. goal.capped .. ". The engineer works on it by itself between your jobs; a goal_done event comes once it is done. Don't build it yourself.")
       or goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
+      or goal.hung and not existing and goal.hung.looking and "Started: no place was named, so it first looks for the main bus near home. One is used (the result says which), with several it asks which, with none it builds the usual way. Don't build it yourself."
       or goal.hung and not existing and "Started, hung from the bus: the engineer watches the lines for a game minute, plans, builds by hand and taps them last; a goal_done event comes once its output is measured, goal_blocked with the reason otherwise. Don't build it yourself."
       or existing and ("Already a goal for " .. args.item .. ": " .. goal.id .. " (" .. goal.status .. "); nothing new was started. It's being worked on: check it with goal status." ..
         (rate and goal.rate and rate > goal.rate and " Its rate stays as it was; a goal's rate can't be changed." or ""))

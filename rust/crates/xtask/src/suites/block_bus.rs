@@ -355,6 +355,82 @@ async fn shapes(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// No place named: the only bus near home is used and said; with two it asks which, naming them; with none, the usual way.
+async fn unnamed(server: &Server) -> R<()> {
+    let case = &CASES[0];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let ask = json!({"item": case.goal});
+    let added = goal(server, ask.clone()).await?;
+    let got = sited(server, &added["id"]).await?;
+    let trace = modj(
+        server,
+        "rcon.print(helpers.table_to_json(mod('goals').get(storage.who, storage.goal).trace))",
+    )
+    .await?;
+    println!("  one bus: {got} {trace}");
+    check!(
+        T,
+        !got["side"].is_null() && trace.to_string().contains("the only main bus near home"),
+        "the one bus is used, and said: {got} {trace}"
+    );
+    goal(server, json!({"action": "cancel", "id": added["id"]})).await?;
+    // A second bus, north of home.
+    modj(server, "local s = game.surfaces[1] local f = game.forces.player for y, item in pairs({[-40] = 'iron-plate', [-39] = 'copper-plate'}) do \
+        local c = s.create_entity{name = 'infinity-chest', position = {-41.5, y + 0.5}, force = f} c.set_infinity_container_filter(1, {name = item, count = 100, mode = 'at-least', index = 1}) \
+        s.create_entity{name = 'loader-1x1', position = {-40.5, y + 0.5}, direction = defines.direction.east, type = 'output', force = f} \
+        for x = -40, 59 do s.create_entity{name = 'transport-belt', position = {x + 0.5, y + 0.5}, direction = defines.direction.east, force = f} end end rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let added = goal(server, ask.clone()).await?;
+    let got = sited(server, &added["id"]).await?;
+    println!("  two buses: {}", got["reason"]);
+    let why = got["reason"].as_str().unwrap_or("");
+    check!(
+        T,
+        got["status"] == json!("BLOCKED")
+            && why.contains("2 main buses")
+            && why.contains(",-40)")
+            && why.contains(",0)"),
+        "with two it asks which: {got}"
+    );
+    goal(server, json!({"action": "cancel", "id": added["id"]})).await?;
+    // No bus: the belts left are one alone.
+    modj(server, "for _, e in ipairs(game.surfaces[1].find_entities_filtered{type = 'transport-belt'}) do local y = math.floor(e.position.y) if y ~= 0 then e.destroy() end end rcon.print('{}')").await?;
+    let added = goal(server, ask).await?;
+    println!(
+        "  no bus: {} {}",
+        added["not_from_the_bus"], added["status"]
+    );
+    let told = added["not_from_the_bus"].as_str().unwrap_or("").to_string()
+        + &modj(server, &format!("local g = mod('goals').get(storage.who, {}) rcon.print(helpers.table_to_json(g.trace))", added["id"])).await?.to_string();
+    let told = if told.contains("no main bus") {
+        told
+    } else {
+        later(server, 600).await?;
+        goal(server, json!({"action": "status", "id": added["id"]}))
+            .await?
+            .to_string()
+    };
+    check!(
+        T,
+        told.contains("no main bus") || told.contains("not hung"),
+        "with none it says so: {told}"
+    );
+    Ok(())
+}
+
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
         let only = std::env::var("BLOCK_BUS_CASE").ok();
@@ -382,6 +458,14 @@ pub async fn run() -> R<()> {
             s.server(
                 StartOptions::port(ports::BLOCK_BUS),
                 async |server: &Server| shapes(server).await,
+            )
+            .await?;
+        }
+        if only.as_deref().is_none_or(|o| "unnamed".contains(o)) {
+            println!("no place named");
+            s.server(
+                StartOptions::port(ports::BLOCK_BUS),
+                async |server: &Server| unnamed(server).await,
             )
             .await?;
         }

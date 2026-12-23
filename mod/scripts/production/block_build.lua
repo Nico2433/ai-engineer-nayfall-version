@@ -6,10 +6,12 @@
 -- The taps go in last and all in one tick: every line the block takes is tapped, or none is. So no death, save or failure can
 -- leave a line half done. What each step undoes to is written to the block first, and run back when one of them fails.
 local util = require("scripts.core.util")
+local where = require("scripts.core.where")
 local sorted = require("scripts.core.sorted")
 local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
+local bus_find = require("scripts.production.bus_find")
 local bus_taps = require("scripts.production.bus_taps")
 local bus_budget = require("scripts.production.bus_budget")
 local block_plan = require("scripts.production.block_plan")
@@ -52,7 +54,7 @@ end
 
 local function blocked(b, why)
   b.phase, b.from, b.why = "blocked", b.phase, why
-  b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil
+  b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
   local goal, rec = goal_of(b), storage.engineers[b.engineer]
   if goal and rec then
     local code, text = why:match("^([A-Z_]+): (.*)$")
@@ -60,7 +62,7 @@ local function blocked(b, why)
   end
 end
 
--- `args`: {item, x, y (the mark), rate (items a second, or nil), pole, chest, belt (entity names, each with a default),
+-- `args`: {item, x, y (the mark; nil: the bus near home is looked for first), rate (items a second, or nil), pole, chest, belt (entity names, each with a default),
 -- room ({item = items a second}: what the caller says the lines have, instead of the budget's answer; no tool passes it),
 -- goal_id (its goal, block_goal.lua)}.
 -- Returns the block's id.
@@ -68,9 +70,9 @@ function M.start(rec, args)
   local all = store()
   local id = all.next
   all.next = id + 1
-  all.list[id] = {id = id, engineer = rec.id, goal = args.item, goal_id = args.goal_id, mark = {x = args.x, y = args.y}, rate = args.rate, room = args.room,
+  all.list[id] = {id = id, engineer = rec.id, goal = args.item, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
     names = {pole = args.pole or "small-electric-pole", chest = args.chest or "wooden-chest", belt = args.belt},
-    phase = "read", started = game.tick, tries = 0}
+    phase = args.x and "read" or "find", started = game.tick, tries = 0}
   return id
 end
 
@@ -81,7 +83,7 @@ function M.cancel(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b or b.phase == "cancelled" then return end
   b.phase, b.tries, b.tried = "cancel", 0, nil
-  b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil
+  b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
 end
 
 -- A blocked goal asked to go on: from where it stopped when something stands, else from the start.
@@ -92,7 +94,7 @@ function M.resume(goal)
   b.tries, b.tried, b.why, b.job_error, b.resited = 0, nil, nil, nil, nil
   if from == "taps" or from == "measure" then b.phase = from
   elseif b.todo then b.phase, b.made, b.ghosts = "ghosts", 0, {}
-  else b.phase = "read" end
+  else b.phase = b.mark and "read" or "find" end
   return true
 end
 
@@ -109,6 +111,29 @@ local function promised(self)
 end
 
 local phases = {}
+
+local function spot(p) return "(" .. math.floor(p.x) .. "," .. math.floor(p.y) .. ")" end
+
+-- No place was named: the only main bus near home, or which of them it is to be.
+function phases.find(b, rec)
+  local e = rec.entity
+  b.search = b.search or bus_find.start(e.surface, e.force, where.home(rec))
+  local found = bus_find.step(b.search)
+  if not found then return end
+  b.search = nil
+  if not found[1] then return M.no_shape(b, rec, "no main bus within " .. bus_find.RADIUS .. " tiles of home") end
+  if found[2] then
+    local each = {}
+    for _, f in ipairs(found) do each[#each + 1] = "one by " .. spot(f) .. " carrying " .. table.concat(f.items, ", ") end
+    return blocked(b, "WHICH_BUS: there are " .. #found .. " main buses near home: " .. table.concat(each, "; ") ..
+      ". Ping the one to use, or give its x, y, and ask again")
+  end
+  b.mark, b.near = {x = found[1].x, y = found[1].y}, "the only main bus near home, by " .. spot(found[1])
+  local goal = goal_of(b)
+  if goal then goal.trace[#goal.trace + 1] = "hung from " .. b.near end
+  b.phase = "read"
+  doing(b, "reading " .. b.near)
+end
 
 function phases.read(b, rec)
   local e = rec.entity
@@ -169,8 +194,9 @@ function M.no_shape(b, rec, why)
   local goal = goal_of(b)
   if not (goal and M.column) then return blocked(b, why) end
   b.phase, b.why = "cancelled", why
-  b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil
-  M.column(rec, goal, why, b.mark)
+  b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
+  -- (A bus found near home doesn't say where the column goes.)
+  M.column(rec, goal, why, not b.near and b.mark or nil)
 end
 
 -- "iron-plate: at least 2.1/s to spare on a line (7.5 made, 5.4 taken)", for what the block takes.
@@ -589,8 +615,8 @@ function phases.measure(b, rec)
   local per_s = (made - s.made) / secs
   b.sample = nil
   goal.tasks[#goal.tasks].measured = per_s * 60
-  local text = string.format("%s: %d machines hung from the bus, measured %.2f/s of %.2f/s planned", b.goal, b.machines, per_s,
-    b.block.rate)
+  local text = string.format("%s: %d machines hung from %s, measured %.2f/s of %.2f/s planned", b.goal, b.machines,
+    b.near or "the bus", per_s, b.block.rate)
   if per_s < GOOD * b.block.rate then
     -- (An item is short when its branch mostly stands unfilled and the block gets less of it than it needs.)
     local worst, gives, least
