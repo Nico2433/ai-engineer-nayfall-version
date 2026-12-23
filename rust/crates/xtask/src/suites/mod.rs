@@ -6,6 +6,8 @@ use std::pin::Pin;
 pub mod audit;
 pub mod autopilot;
 pub mod base_labs;
+pub mod block_check;
+pub mod block_facts;
 pub mod bus;
 pub mod bus_tap;
 pub mod bus_turned;
@@ -70,6 +72,8 @@ registry! {
     "cold" => cold,
     "engineer-ids" => engineer_ids,
     "game" => game,
+    "block-facts" => block_facts,
+    "block-check" => block_check,
     "bus-tap" => bus_tap,
     "game-agent" => game_agent,
     "corpse" => corpse,

@@ -166,6 +166,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/lines.lua` | Burner drills dropping straight into furnaces; how many are needed |
 | `production/belt_line.lua` | The same for higher rates, on a belt |
 | `production/bus.lua` | The main bus and its branches |
+| `production/block_facts.lua` | Prototype and research facts for block planning: inserter rates and hands, lane rates, machines, recipes |
+| `production/block_rates.lua` | Pure: machines per step, the default rate, what an inserter moves on each edge |
+| `production/block_check.lua` | Pure: whether a block works, at what rate, and what limits it |
 | `production/bus_read.lua` | Reads a standing main bus, anyone's: lines, lanes, groups, gaps, standing taps, clear ground, tiers |
 | `production/bus_meter.lua` | What each line of a read bus has to spare, measured over some ticks |
 | `production/bus_taps.lua` | Plans the splitters, undergrounds and turns that take belts off a read bus |

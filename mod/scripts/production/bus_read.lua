@@ -14,6 +14,7 @@
 local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
+local block_facts = require("scripts.production.block_facts")
 
 local M = {}
 
@@ -36,7 +37,7 @@ end
 function M.center(bus, i, j) return frame.at(bus.m, bus.o, i + 0.5, j + 0.5) end
 
 -- Items a second a full belt of `speed` (tiles a tick) carries: four a tile on each of two lanes.
-function M.capacity(speed) return speed * 60 * 4 * 2 end
+function M.capacity(speed) return 2 * block_facts.lane_rate(speed) end
 
 -- The belts facing `dir` in the box of the frame between along i0 and i1, into grid[j][i] = entity, the tiles an underground
 -- pair runs under into under[j][i].

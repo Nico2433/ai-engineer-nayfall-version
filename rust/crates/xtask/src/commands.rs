@@ -88,6 +88,8 @@ pub const SUITES: &[Suite] = &[
         "CASE=a,b, PLANET=nauvis,fulgora, MINUTES, SPEED, WALL, BATCH_LIMIT, FIRST_BUILD, GC_MODE, PLAN_DEBUG, PLAN_REPORT",
     ),
     s("bus-tap", "Space Age"),
+    s("block-facts", "Space Age"),
+    s("block-check", "the owner's Krastorio 2 mods"),
     s("travel", "Space Age"),
     s("vehicle-seat", ""),
     s("travel-flight", "Space Age; a ship that really flies"),

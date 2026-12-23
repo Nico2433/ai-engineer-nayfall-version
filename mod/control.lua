@@ -26,6 +26,9 @@ require("scripts.combat.storm")
 require("scripts.crew.memory")
 require("scripts.auto.replace")
 require("scripts.production.bus_taps")
+require("scripts.production.block_facts")
+require("scripts.production.block_rates")
+require("scripts.production.block_check")
 require("scripts.production.bus_meter")
 
 -- Commands, events and hooks live in scripts/events/ (one registration per event, none shared between files).

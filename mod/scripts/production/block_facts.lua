@@ -1,0 +1,138 @@
+-- What the prototypes and a force's research say, as plain tables for the pure planners (block_rates.lua and the check).
+-- The one owner of an inserter's rate and of what a belt's lane carries. No names: by type and prototype field.
+local sorted = require("scripts.core.sorted")
+
+local M = {}
+
+-- Items a second one lane of a belt of `speed` (tiles a tick) carries, unstacked: four items a tile.
+function M.lane_rate(speed) return speed * 60 * 4 end
+
+-- Items an inserter holds a swing: 1, the prototype's own bonus, and the force's research bonus of its class when the
+-- prototype takes it; cut by `override` (a standing one's inserter_stack_size_override, 0 for none).
+function M.hand(proto, force, override)
+  local hand = 1 + proto.inserter_stack_size_bonus
+  if proto.uses_inserter_stack_size_bonus then
+    hand = hand + (proto.bulk and force.bulk_inserter_capacity_bonus or force.inserter_stack_size_bonus)
+  end
+  if override and override > 0 then hand = math.min(hand, override) end
+  return math.max(1, math.floor(hand))
+end
+
+-- Items an inserter puts on one spot of a belt.
+function M.belt_stack(proto, force)
+  return math.max(1, math.min(proto.inserter_max_belt_stack_size or 1, 1 + force.belt_stack_size_bonus))
+end
+
+-- Items a second between two chests. The game moves an arm in whole ticks: a half turn (rotation_speed is revolutions a tick)
+-- takes ceil(0.5 / rotation_speed) ticks, a round trip twice that. The extension isn't counted. Nil when it doesn't turn.
+function M.inserter_rate(name, force, override)
+  local proto = prototypes.entity[name]
+  -- (The normal quality's: the engineer builds normal parts.)
+  local speed = proto.get_inserter_rotation_speed("normal")
+  if not (speed and speed > 0) then return nil end
+  return M.hand(proto, force, override) * 60 / (2 * math.ceil(0.5 / speed - 1e-9))
+end
+
+local function item_of(proto) return proto.items_to_place_this and proto.items_to_place_this[1] and proto.items_to_place_this[1].name end
+
+-- {name, item, reach (tiles to its pickup), hand, stack (on a belt), rate (chest to chest), bulk}
+function M.inserter(name, force, override)
+  local proto = prototypes.entity[name]
+  local pick = proto.inserter_pickup_position
+  return {name = name, item = item_of(proto), reach = math.floor(math.max(math.abs(pick[1] or pick.x), math.abs(pick[2] or pick.y)) + 0.5),
+    hand = M.hand(proto, force, override), stack = M.belt_stack(proto, force), rate = M.inserter_rate(name, force, override),
+    bulk = proto.bulk}
+end
+
+-- The electric inserters `can(item name)` allows, slowest first, then by name.
+function M.inserters(force, can)
+  local out = {}
+  local found = prototypes.get_entity_filtered{{filter = "type", type = "inserter"}}
+  for _, name in ipairs(sorted.keys(found)) do
+    local proto = found[name]
+    local item = item_of(proto)
+    if item and not proto.hidden and proto.electric_energy_source_prototype and can(item) then
+      local fact = M.inserter(name, force)
+      if fact.rate then out[#out + 1] = fact end
+    end
+  end
+  -- (At one rate the plain one, which costs less, comes first.)
+  table.sort(out, function(a, b)
+    if a.rate ~= b.rate then return a.rate < b.rate end
+    if a.bulk ~= b.bulk then return b.bulk end
+    return a.name < b.name
+  end)
+  return out
+end
+
+-- A crafting machine as planned: normal quality, no modules or beacons.
+function M.machine(name)
+  local proto = prototypes.entity[name]
+  local effect = proto.effect_receiver and proto.effect_receiver.base_effect
+  return {name = name, item = item_of(proto), w = proto.tile_width, h = proto.tile_height,
+    speed = proto.get_crafting_speed("normal"), productivity = effect and effect.productivity or 0,
+    ingredients = proto.ingredient_count}
+end
+
+-- A recipe as `force` has it: {name, energy, ins = {{name, amount, fluid}}, outs = {...}, bonus (researched productivity),
+-- max_bonus}. An amount that varies is its average.
+function M.recipe(name, force)
+  local r = force.recipes[name]
+  local function list(xs)
+    local out = {}
+    for _, x in ipairs(xs) do
+      local amount = x.amount or ((x.amount_min + x.amount_max) / 2)
+      out[#out + 1] = {name = x.name, amount = amount * (x.probability or 1), fluid = x.type == "fluid" or nil}
+    end
+    return out
+  end
+  return {name = name, energy = r.energy, ins = list(r.ingredients), outs = list(r.products), bonus = r.productivity_bonus,
+    max_bonus = r.prototype.maximum_productivity}
+end
+
+-- One step of a block_rates plan: `item` made by recipe `name` in `machine` (a prototype name).
+function M.step(item, name, machine, force)
+  local r, m = M.recipe(name, force), M.machine(machine)
+  local yield = 0
+  for _, p in ipairs(r.outs) do
+    if p.name == item then yield = yield + p.amount end
+  end
+  return {recipe = name, machine = machine, yield = yield * (1 + math.min(r.bonus + m.productivity, r.max_bonus)),
+    per_s = m.speed / r.energy, ins = r.ins}
+end
+
+-- A standing entity as block_check.lua reads one, x and y counted from the tile `o`. Nil: nothing of a block's.
+function M.entity(e, o)
+  local box, proto = e.prototype.tile_width, e.prototype
+  local x = math.floor(e.position.x - proto.tile_width / 2 + 0.5) - o.x
+  local y = math.floor(e.position.y - proto.tile_height / 2 + 0.5) - o.y
+  local out = {x = x, y = y, dir = e.direction / 4}
+  if e.type == "assembling-machine" or e.type == "furnace" then
+    local recipe = e.get_recipe()
+    if not recipe then return nil end
+    local item = recipe.products[1].name
+    out.kind, out.w, out.h, out.item = "machine", box, proto.tile_height, item
+    out.step = M.step(item, recipe.name, e.name, e.force)
+    -- (The entity's own speed and productivity, modules and beacons in.)
+    out.step.per_s = e.crafting_speed / recipe.energy
+  elseif e.type == "inserter" then
+    out.kind, out.fact = "inserter", M.inserter(e.name, e.force, e.inserter_stack_size_override)
+  elseif e.type == "transport-belt" or e.type == "underground-belt" then
+    out.kind, out.lane = "belt", M.lane_rate(proto.belt_speed)
+    if e.type == "underground-belt" then out.type, out.reach = e.belt_to_ground_type, proto.max_underground_distance end
+  elseif e.type == "splitter" then
+    out.kind = "splitter"
+    -- (Two tiles across its flow: x,y the first of them.)
+    local east = e.direction % 8 == 4
+    out.x = math.floor(e.position.x - (east and 0.5 or 1) + 0.5) - o.x
+    out.y = math.floor(e.position.y - (east and 1 or 0.5) + 0.5) - o.y
+  elseif e.type == "container" or e.type == "logistic-container" then
+    out.kind = "chest"
+  elseif e.type == "electric-pole" then
+    out.kind, out.w, out.h = "pole", box, proto.tile_height
+    out.supply, out.wire = proto.get_supply_area_distance("normal"), proto.get_max_wire_distance("normal")
+  else return nil end
+  return out
+end
+
+return M

@@ -42,7 +42,7 @@ All from prototypes through one facts module; no names.
 
 **Rate when none is given:** the rate at which the first maker of a direct input of the product fills one machine. It is lowered to fit 24 machines (`MAX_UNITS` is 12 today) and what the lines have left, and raised to one whole final machine.
 - Krastorio red: the card machine fills at 1.25/s, giving 10 + 5 machines, the owner's block.
-- Vanilla green on `assembling-machine-1`: the inserter maker fills at 1.0/s (30 machines), so it is lowered to 0.67/s: 8 packs, 8 circuits, 1 cable, 1 gear, 1 inserter, 1 belt maker, taking 3.7 iron and 1.0 copper a second.
+- Vanilla green on `assembling-machine-1` (computed from the game by `block-facts`): the inserter maker fills at 1.0/s and that fits: 19 machines (12 packs, 2 cable, 2 gear, 1 circuit, 1 inserter, 1 belt maker), taking 5.5 iron and 1.5 copper a second.
 - A rate that is given is built as asked, final machines rounded up.
 
 **Made in the block or taken from the bus:**
@@ -53,15 +53,30 @@ All from prototypes through one facts module; no names.
 
 ## 2. Inserters
 
-Rate is `hand size × 60 / (2 × ceil(0.5 / rotation_speed))` (`goals_capabilities.lua:39`, which moves to the pure module). That gives basic 0.83, long-handed 1.2, fast 2.31; bulk about 4.6 unresearched (I am not sure of its base hand size).
+Rate between chests (and into or out of a machine) is `hand size × 60 / (2 × ceil(0.5 / rotation_speed))`, owned by `block_facts.inserter_rate`. What moves over belts was measured by the suite `block-facts` (items a second; one lane of a basic belt feeds or takes; the suite fails if a planned figure is over a measured one):
 
-| From, to | Planned at | Basis |
-|---|---|---|
-| Machine or chest to machine | 1.0 | The existing suite measured the game 2 to 8% above the formula |
-| Machine to belt, one inserter on a lane, hand of 1 | 1.0 | Owner's block: 0.83 measured |
-| Machine to belt, two inserters on one lane | 0.72 of their sum | Owner's block: 1.21 measured against 1.67 |
-| Belt to machine, near or far lane | 0.9 | Not measured; pass 1 measures it |
-| Hand above 1 onto a belt | As a hand of 1 until measured | Pass 1 measures it at each research level, with bulk and stack inserters, onto an empty lane and a busy one |
+| Research | Inserter | Hand | Chest | Off a belt, moving / standing | Onto an empty lane | Onto a half busy lane | Two on a lane |
+|---|---|---|---|---|---|---|---|
+| none | basic | 1 | 0.85 | 0.87-0.93 / 0.87-0.91 | 0.87 | 0.87 | 1.72 |
+| none | long-handed | 1 | 1.24 | 1.18-1.20 | 1.24 | 1.24 | 2.49 |
+| none | fast, bulk | 1 | 2.50 | 2.50-2.82 | 2.50 | 2.50 | 5.01 |
+| none | stack | 5 | 12.52 | 7.48 (lane) | 6.25 | 3.75 (lane) | 7.50 |
+| some | basic | 2 | 1.70 | 1.67-1.86 | 1.69 | 1.55 | 3.39 |
+| some | long-handed | 2 | 2.52 | 2.30-2.40 | 2.46 | 1.86 | 4.89 |
+| some | fast | 2 | 4.98 | 4.98-5.46 | 4.81 | 3.75 (lane) | 7.46 |
+| some | bulk | 6 | 14.95 | 7.48 (lane) | 6.42 | 3.75 (lane) | 7.49 |
+| some | stack | 10 | 24.92 | 7.41 (lane) | 12.49 (stacked) | 7.51 | 14.98 |
+| all | basic | 4 | 3.41 | 2.72-3.10 | 2.81 | 2.21 | 5.59 |
+| all | long-handed | 4 | 5.05 | 4.30-4.42 | 3.73 | 2.50 | 7.49 |
+| all | fast | 4 | 9.98 | 7.50 (lane) | 6.00 | 3.76 (lane) | 7.50 |
+| all | bulk | 12 | 29.94 | 7.58 (lane) | 6.93 | 3.76 (lane) | 7.50 |
+| all | stack | 16 | 39.93 | 7.58 (lane) | 24.01 (stacked) | 15.04 | 30.01 |
+
+"some" is inserter +1, bulk +5, belt stack +1; "all" is +3, +11, +3. "Lane" means the belt's lane was full, not the arm.
+
+Planned (`block_rates`): off a belt, 0.95 of the formula with a hand of 1 or 2 and 0.8 above, never more than what comes by; onto an empty lane, the whole formula with a hand of 1 or 2 and 0.65 above, never more than 0.8 of the lane times the stack; onto a lane already carrying something, 1 / 0.75 / 0.4 of the formula (hand 1 / 2 / more), never more than the free positions times the stack.
+
+Two inserters side by side on one lane give twice one at a hand of 1: the 1.21 measured on the owner's block against 1.67 was the card machine's own 1.25/s, not the inserters.
 
 - **Hand size** comes from the prototype and the force, never from the inserter's name: 1 + the prototype's own bonus + the research bonus of its class (bulk or not, and only if the prototype uses it), cut by `inserter_stack_size_override` on a standing one. Space Age's stack inserter also puts up to `inserter_max_belt_stack_size` items on one spot of a belt, as far as `belt_stack_size_bonus` allows: a lane whose makers all stack carries that many times more, and one that doesn't is counted as a plain lane.
 - **When research raises the hand**, the check of section 7 is run again on standing blocks: what was the limit may no longer be, with nothing touched. That is the first of the owner's ways to make more.

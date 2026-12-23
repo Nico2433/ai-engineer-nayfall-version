@@ -11,6 +11,7 @@ local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local lines = require("scripts.production.lines")
 local sources = require("scripts.knowledge.sources")
+local block_facts = require("scripts.production.block_facts")
 local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local imports = require("scripts.knowledge.imports")
@@ -77,15 +78,9 @@ function P.init(M, shared)
 
   local overlaps = geometry.overlaps
 
-  -- Items a second one inserter moves off a belt's end (its swings a second times what it holds a swing).
+  -- Items a second one inserter moves off a belt's end.
   local function inserter_rate(name, force)
-    local p = prototypes.entity[name]
-    local ok, rot_speed = pcall(function() return p.get_inserter_rotation_speed() end)
-    if not (ok and rot_speed) then ok, rot_speed = pcall(function() return p.inserter_rotation_speed end) end
-    rot_speed = ok and rot_speed and rot_speed > 0 and rot_speed or 0.013
-    local ok_s, is_stack = pcall(function() return p.stack end)
-    local stack = (ok_s and is_stack) and (1 + (force.stack_inserter_capacity_bonus or 0)) or (1 + (force.inserter_stack_size_bonus or 0))
-    return rot_speed * 60 * math.max(1, stack) * OUTLET_SHARE
+    return block_facts.inserter_rate(name, force) * OUTLET_SHARE
   end
 
   -- The resource entity prototype for a name given as an item (iron-ore) or a resource.
@@ -360,7 +355,7 @@ function P.init(M, shared)
     local n
     -- (The most drills one outpost takes: the outlet's limit or MAXN, whichever is less. None when one drill alone mines more
     -- than both inserters take: never clamped to one.)
-    local most = math.min(MAXN, math.floor(cap / per + 1e-9))
+    local most = math.min(MAXN, math.floor(cap / per + 1e-9), O.belt_most or MAXN)
     if most < 1 then
       return no("RATE_LIMIT", "one " .. drill.item .. " mines " .. string.format("%.2f", per) .. " " .. O.product .. "/s, more than the two " .. kit.inserter ..
         "s into one chest take off the belt (" .. string.format("%.2f", cap) .. "/s): no outpost of this drill can be built here yet")
@@ -375,8 +370,13 @@ function P.init(M, shared)
     end
     -- (The belt: a call to itself, the first time it asks what can be made it is long.)
     if not O.kit_belt then
-      local belt, bwhy, bcode = lines.pick_belt(force, ctx, n * per, function(item) return e.get_item_count(item) > 0 end)
+      local belt, bwhy, bcode, best = lines.pick_belt(force, ctx, n * per, function(item) return e.get_item_count(item) > 0 end)
       if not belt then
+        -- (A whole outpost is held by what the fastest belt carries too: bulk inserters take more than a slow one brings.)
+        if best and O.whole and not O.drills_asked and not O.belt_most and best >= per then
+          O.belt_most = math.floor(best / per + 1e-9)
+          return "more"
+        end
         -- (No belt at all keeps the code RATE_LIMIT, one of those the tool's description lists.)
         if bcode == "NO_BELT" then bwhy = "no belt available (a lower rate won't help): " .. bwhy .. by_hand(drill.item) end
         return no("RATE_LIMIT", bwhy)

@@ -14,6 +14,8 @@ local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
+local block_facts = require("scripts.production.block_facts")
+
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for room on the resource
@@ -62,7 +64,7 @@ M.DIRECT_MAX = 2
 local BELT_MAX = 16
 
 -- Items a second one lane of belt `proto` carries.
-local function lane_rate(proto) return (proto.belt_speed or 0) * 60 * 4 end
+local function lane_rate(proto) return block_facts.lane_rate(proto.belt_speed or 0) end
 
 -- The belt for a belt line: a transport belt whose recipe works here and that the engineer can make now
 -- (enabled, reach.makeable), the slowest whose lane carries `need` items a second, then by name. Nil and why
@@ -91,7 +93,7 @@ local function pick_belt(force, ctx, need, held)
   end
   if #list > 0 then
     return nil, string.format("%.2f items/s don't fit one lane of the fastest belt here (%.2f/s): a belt of its own for the ore " ..
-      "and the fuel isn't built yet; ask for less", need, best)
+      "and the fuel isn't built yet; ask for less", need, best), nil, best
   end
   -- (The research unlocking one, by name: the same answer every time.)
   local tech
