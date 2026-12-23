@@ -4,7 +4,7 @@ Studied on 2026-12-22 on copies of the owner's game (Krastorio 2, basic belts, `
 
 ## Lines
 
-- Each smelter block is two rows of 12 stone furnaces around a shared output belt: 24 x 0.3125 = 7.5 plates a second, one full basic belt. The two blocks give one iron line and one copper line.
+- Each smelter block is two rows of 12 stone furnaces around a shared output belt: 24 x 0.3125 = 7.5 plates a second, half of what a basic belt carries (15, 7.5 on each lane; checked in their game). The two blocks give one iron line and one copper line.
 - One item on each line, both lanes. The space between lines depends on the size of the bus:
 
 | Bus | Layout | How a line is taken out |
@@ -39,7 +39,7 @@ Target 1.25 packs a second: 10 science machines (20 s for 5, speed 0.5).
 | 1 iron stick | 2 | 0.5 | 25% |
 | 1 copper cable | 2 | 0.5 | 25% |
 
-It takes 1.25 iron and 1 copper a second: a full line of iron feeds six of them.
+It takes 1.25 iron and 1 copper a second: the iron of one smelter block feeds six of them, and the belt could carry twice that.
 
 - The first makers stand at the bus and take from it with long-handed inserters; what they make goes straight into the next machine (sticks and gears into the core, cable into the card), with no belt.
 - One belt runs down the middle with a part on each lane: cards on one, cores on the other. Science machines stand on both sides, each with one inserter for both parts.
@@ -58,3 +58,5 @@ It takes 1.25 iron and 1 copper a second: a full line of iron feeds six of them.
 5. Prefer direct insertion, then a belt with one part on each lane, then a belt for each part.
 6. To make more later, in this order: better machines, inserters and modules in the same places; then another block beside it. Nothing standing is moved.
 7. A new bus: no gap up to two lines, 2 free tiles from three on, and groups of up to four belts when an item needs more than one.
+
+How a production block is worked out and hung from a bus: [plans/bus-blocks.md](plans/bus-blocks.md).

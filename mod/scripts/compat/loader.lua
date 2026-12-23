@@ -9,6 +9,7 @@
 --   built(entity): our engineer just placed `entity` (a script build, which some mods ignore)
 --   removed(unit_number): our engineer just picked up the building with that unit number
 --   tick(): every tick
+--   boarding(vehicle) -> vehicle: our engineer is about to drive it or send it by remote; the entity as it is after
 --   heats(surface, name, position) -> bool: the pack keeps `name` built there warm (Obsidiax: by lava)
 --   heats_on(surface) -> bool: whether `heats` can be true anywhere on that surface (not given: it may)
 --   site_bonus(surface, tower, cells) -> number: how much better a farm site is for this planet, given the
@@ -22,6 +23,7 @@ local M = {}
 local packs = {}
 if script.active_mods["obsidiax"] then packs[#packs + 1] = require("scripts.compat.obsidiax") end
 if script.active_mods["lignumis"] then packs[#packs + 1] = require("scripts.compat.lignumis") end
+if script.active_mods["aai-programmable-vehicles"] then packs[#packs + 1] = require("scripts.compat.aai_vehicles") end
 
 -- The names of the loaded packs, sorted.
 function M.loaded()
@@ -83,6 +85,13 @@ function M.ride(surface)
     local ride = pack.ride and pack.ride(surface)
     if ride then return ride end
   end
+end
+
+function M.boarding(v)
+  for _, pack in ipairs(packs) do
+    if pack.boarding then v = pack.boarding(v) end
+  end
+  return v
 end
 
 function M.tick()

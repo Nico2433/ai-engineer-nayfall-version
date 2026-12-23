@@ -1,6 +1,7 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local route = require("scripts.combat.vehicle_route")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -217,7 +218,7 @@ jobs.kinds.repair = {
       return util.by_script({repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10},
         "health restored and pack durability drained at the pack's repair speed")
     end
-    if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (target.get_driver() or target.speed ~= 0) then
+    if target.valid and (target.type == "car" or target.type == "spider-vehicle") and (route.occupant(target) or target.speed ~= 0) then
       table.remove(job.queue, 1)
       job.current = nil
       return nil

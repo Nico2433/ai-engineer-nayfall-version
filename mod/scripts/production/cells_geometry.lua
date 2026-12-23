@@ -367,6 +367,25 @@ function P.init(M, shared)
   -- room), and the bus's area unless `without_bus` (columns on the bus go there).
   local TOWER_REACH = 256
 
+  -- The steps that take `entities` down: inserters first, so they don't grab anything meanwhile, and a chest emptied before
+  -- it's picked up.
+  local function take_down(entities)
+    local steps = {}
+    for pass = 1, 2 do
+      for _, ent in ipairs(entities) do
+        if (ent.type == "inserter") == (pass == 1) then
+          local p = ent.position
+          if ent.type == "container" and not ent.get_inventory(defines.inventory.chest).is_empty() then
+            steps[#steps + 1] = {action = "take", x = p.x, y = p.y}
+          end
+          steps[#steps + 1] = {action = "pick_up", x = p.x, y = p.y}
+        end
+      end
+    end
+    return steps
+  end
+  shared.take_down = take_down
+
   shared.CELL_STEP = CELL_STEP
   shared.CHEST = CHEST
   shared.FEED_CRAFTS = FEED_CRAFTS

@@ -1,6 +1,7 @@
 -- Defense attack events: note_attack (the base_attacked event) and what counts as a real attack.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local route = require("scripts.combat.vehicle_route")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local M = require("scripts.combat.defense_shared")
@@ -54,7 +55,7 @@ function M.mark_damaged(entity)
     local d = storage.engineers[id].defense
     if d and d.repairs and d.repairs[unit] then return end
   end
-  if (entity.type == "car" or entity.type == "spider-vehicle") and entity.get_driver() then return end
+  if (entity.type == "car" or entity.type == "spider-vehicle") and route.occupant(entity) then return end
   local nearest, nearest_d = nil, HOME_NEAR
   for _, id in ipairs(order) do
     local rec = storage.engineers[id]

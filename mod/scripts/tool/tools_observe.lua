@@ -1,5 +1,6 @@
 -- Tools that look: observe (with its machine and ghost summaries), find, marks, memory, inventory.
 local util = require("scripts.core.util")
+local route = require("scripts.combat.vehicle_route")
 local smelter = require("scripts.core.smelter")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
@@ -208,7 +209,7 @@ tools.observe = function(rec, args)
   local result = {
     engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
       weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
-      driving = e.vehicle and e.vehicle.valid and e.vehicle.name or nil,
+      driving = e.vehicle and e.vehicle.valid and route.name(e.vehicle) or nil,
       start_kit = start_kit_note(rec),
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
       job = jobs.describe(rec),

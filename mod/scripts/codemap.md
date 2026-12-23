@@ -150,6 +150,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
 | `production/goals_create.lua` | Adding a goal |
 | `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
+| `production/goals_rank.lua` | Which of two ways to get an item the planner takes (its own-named recipe, or one that needs less) |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
 | `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
@@ -266,7 +267,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
 | `combat/defense_vehicle.lua` | Vehicle weapons and hits; repairs after collisions and attacks |
 | `combat/vehicle.lua` | The `drive` tool |
-| `combat/vehicle_route.lua` | Steering a car or tank along a path |
+| `combat/vehicle_route.lua` | Steering a car or tank along a path; who sits in a vehicle, a mod's hidden driver put aside and back, entity swaps |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
 | `combat/clear.lua` | Facade: the `clear` tool, nests and worms |
 | `combat/clear_shared.lua` | Its table |
@@ -300,6 +301,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `events/events_gui.lua` | Clicks; players joining and leaving |
 | `events/events_wiring.lua` | Hooks between modules |
 | `compat/loader.lua` | Loads a planet mod's pack when that mod is active |
+| `compat/aai_vehicles.lua` | AAI Programmable Vehicles: its AI is told to stand before the engineer drives or sends a vehicle |
 | `compat/lignumis.lua` | Lignumis: its one-way wooden rocket, for `travel` (launch of our copy, the silo's fire and end) |
 | `compat/lignumis_data.lua` | Lignumis, data stage: the hidden copy of its silo and rocket the engineer launches |
 | `compat/obsidiax.lua` | Obsidiax: tips, and lava heat for what it builds |

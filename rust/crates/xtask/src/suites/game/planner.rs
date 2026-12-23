@@ -133,6 +133,13 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         json!("t-gear"),
         "a chosen recipe brings its research"
     );
+    let part = resolve("gear", json!({"recipe": "plate-a"})).await?;
+    check!(
+        "game/planner",
+        part["recipe"] == "gear-a" && recipe_row(&part, "plate-a") != Value::Null,
+        "a part's recipe can be chosen ({})",
+        part["recipes"]
+    );
     let a = resolve("a", json!({})).await?;
     check_eq!(
         "game/planner",
@@ -200,9 +207,99 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         Some(json!(true)),
         "supplied items aren't expanded"
     );
+    // A recipe by another name that gives only the item, from strictly less in no more steps, beats the item's own. One that
+    // takes something else (casting), gives it by chance or beside other things (recycling) doesn't, however small.
+    let boards = json!({
+        "recipes": [
+            {"name": "board", "ingredients": [["sheet", 2], ["wafer", 1]], "products": [["board", 2]], "enabled": true},
+            {"name": "board-cast", "ingredients": [["melt", 1]], "products": [["board", 1]], "enabled": true},
+            {"name": "board-iron", "ingredients": [["sheet", 2]], "products": [["board", 1]], "enabled": true},
+            {"name": "sheet", "ingredients": [["ore", 1]], "products": [["sheet", 1]], "enabled": true},
+            {"name": "wafer", "ingredients": [["wood", 1]], "products": [["wafer", 1]], "enabled": true},
+            {"name": "cog", "ingredients": [["sheet", 1], ["wafer", 1]], "products": [["cog", 1]], "enabled": true},
+            {"name": "cog-and-slag", "ingredients": [["ore", 1]], "products": [["cog", 1], ["slag", 1]], "enabled": true},
+            {"name": "cog-shared", "ingredients": [["ore", 1]],
+             "products": [{"name": "cog", "amount": 1, "shared_probability": {"min": 0, "max": 0.25}}], "enabled": true},
+            {"name": "cog-scrapped", "ingredients": [["ore", 1]],
+             "products": [{"name": "cog", "amount": 1, "probability": 0.25}], "enabled": true},
+        ],
+        "sources": ["ore", "wood", "melt"],
+    });
+    let board = game.test_plan(boards.clone(), "board", json!({})).await?;
+    check_eq!(
+        "game/planner",
+        board["recipe"],
+        json!("board-iron"),
+        "the recipe that needs no wood ({})",
+        board["recipes"]
+    );
+    check_eq!(
+        "game/planner",
+        board["alternatives"],
+        json!(["board", "board-cast", "board-iron"]),
+        "the others are still listed"
+    );
+    check_eq!(
+        "game/planner",
+        game.test_plan(boards, "cog", json!({})).await?["recipe"],
+        json!("cog"),
+        "recycling and by-products don't take the item's own recipe's place"
+    );
     // Imports: what this surface can't give but another planet does is asked of the owner, the highest such item in the chain (plates,
     // not ore), 10 minutes at the rate it's needed; never the goal's own item, and not below an item this surface gives another way
     // (that stays a missing source).
+    // The same recipes on two worlds: the iron one where there is ore, the gold one where there is none.
+    let world = |sources: Value| {
+        json!({
+            "recipes": [
+                {"name": "card", "ingredients": [["sheet", 2], ["wafer", 1]], "products": [["card", 2]], "enabled": true},
+                {"name": "card-iron", "ingredients": [["sheet", 2]], "products": [["card", 1]], "enabled": true},
+                {"name": "card-gold", "ingredients": [["gold", 1], ["wafer", 1]], "products": [["card", 1]], "enabled": true},
+                {"name": "sheet", "ingredients": [["ore", 1]], "products": [["sheet", 1]], "enabled": true},
+                {"name": "wafer", "ingredients": [["wood", 1]], "products": [["wafer", 1]], "enabled": true},
+            ],
+            "sources": sources,
+        })
+    };
+    for (sources, want) in [
+        (json!(["ore", "wood"]), "card-iron"),
+        (json!(["gold", "wood"]), "card-gold"),
+        // (With no ore both take it from elsewhere, and the own one takes half as much of it: it stays.)
+        (json!(["wood"]), "card"),
+    ] {
+        check_eq!(
+            "game/planner",
+            game.test_plan(world(sources.clone()), "card", json!({}))
+                .await?["recipe"],
+            json!(want),
+            "the recipe whose materials are here ({sources})"
+        );
+    }
+    // Only the recipes usable now are named beside the chosen one, four and then "+n".
+    let mut many = vec![
+        json!({"name": "knob", "ingredients": [["ore", 1]], "products": [["knob", 1]], "enabled": true}),
+    ];
+    for i in 1..=60 {
+        many.push(json!({"name": format!("knob-{i:02}"), "ingredients": [["ore", 2]], "products": [["knob", 1]], "enabled": i <= 6}));
+    }
+    let knob = game
+        .test_plan(
+            json!({"recipes": many, "sources": ["ore"]}),
+            "knob",
+            json!({}),
+        )
+        .await?;
+    let line = list(&knob["trace"])
+        .iter()
+        .filter_map(|l| l.as_str().map(str::to_string))
+        .find(|l| l.starts_with("knob: recipe"))
+        .unwrap_or_default();
+    check!(
+        "game/planner",
+        line.starts_with("knob: recipe knob (or knob-01, knob-02, knob-03, knob-04, +2), ")
+            && line.len() < 120,
+        "a plan line names a few usable recipes only: {line}"
+    );
     let far = json!({
         "planet": "moon",
         "recipes": [

@@ -1,5 +1,6 @@
 -- Defense and vehicle tools: defense, fortify, drive (wraps the drive job's start), clear, recover_corpse.
 local util = require("scripts.core.util")
+local route = require("scripts.combat.vehicle_route")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
 local defense = require("scripts.combat.defense")
@@ -58,9 +59,9 @@ tools.drive = function(rec, args)
   end
   number_arg(args, "x"); number_arg(args, "y")
   local v, e = known.entity, rec.entity
-  local driver = v.get_driver()
   if v.surface ~= e.surface then util.fail("Your " .. known.entity_name .. " is on " .. v.surface.name .. "; you're on " .. e.surface.name) end
-  if driver and driver ~= e and driver ~= v then util.fail("Someone else is driving your " .. known.entity_name) end
+  local busy = route.seated(rec, v)
+  if busy then util.fail(busy) end
   -- A vehicle nobody is in whose prototype allows remote driving goes there by itself (no driver needed: what a player's remote does,
   -- no item needed), as a job that ends when it arrives or fails truthfully; unless the engineer rides it (leave false) or remote is false.
   if vehicle.by_remote(rec, v, args) then

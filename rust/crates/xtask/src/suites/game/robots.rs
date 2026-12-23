@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 
 const CASE: &str = "game/robots";
 
+/// The mod's longest wait for the robots, in ticks.
+const ROBOT_WAIT: i64 = 15 * 60;
+
 /// Where it stands, what the job says, and whether its robots are out (network totals), as JSON.
 const STATE: &str = r###"local e=storage.engineers[0].entity local n=e.logistic_network local j=storage.engineers[0].job
 rcon.print(helpers.table_to_json({x=e.position.x,doing=j and j.describe or "",out=n and n.all_construction_robots>n.available_construction_robots or false,
@@ -56,6 +59,7 @@ rcon.print(ok and "ok" or ("no cell: network "..tostring(n).." cell "..tostring(
         r###"local s=game.surfaces[1] for i=0,3 do s.create_entity{name="entity-ghost",inner_name="wooden-chest",position={247.5+i*2,236.5},force="player"} end"###,
     )
     .await?;
+    let ordered = state(c).await?["tick"].as_i64().unwrap_or(0);
     c.tool("walk_to", json!({"x":340,"y":240})).await?;
     let mut waited = false;
     let mut started = Value::Null;
@@ -80,12 +84,12 @@ rcon.print(ok and "ok" or ("no cell: network "..tostring(n).." cell "..tostring(
         "it stood and said it waits for its robots while they were out"
     );
     check!(CASE, !started.is_null(), "the walk started in the end");
-    // (The walk's first steps are a few ticks after the robots docked: all docked, or the cap passed.)
-    let after = state(c).await?;
+    // All docked when it walked, or the wait's cap had passed (jobs_walking.lua ROBOT_WAIT) and it went without them.
+    let elapsed = started["tick"].as_i64().unwrap_or(0) - ordered;
     check!(
         CASE,
-        !after["out"].as_bool().unwrap_or(true) || after["tick"].as_i64().unwrap_or(0) > 0,
-        "state read: {after}"
+        started["out"] == json!(false) || elapsed >= ROBOT_WAIT,
+        "it walked with its robots docked, or after the cap ({elapsed} ticks: {started})"
     );
     let chests = c
         .modlua(r###"rcon.print(game.surfaces[1].count_entities_filtered{name="wooden-chest",area={{240,230},{260,245}}})"###)

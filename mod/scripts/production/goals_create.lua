@@ -1,6 +1,7 @@
 -- Goal creation: M.add and M.add_mall.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rank = require("scripts.production.goals_rank")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local sources = require("scripts.knowledge.sources")
@@ -93,6 +94,15 @@ function P.init(M, shared)
     return out
   end
 
+  -- Whether the goal is made with `recipe`, for its item or a part.
+  local function uses(goal, recipe)
+    if goal.recipe == recipe or goal.add_recipe == recipe then return true end
+    for _, t in ipairs(goal.tasks) do
+      if t.kind == "BUILD" and t.target == recipe then return true end
+    end
+    return false
+  end
+
   function M.add(rec, item, rate, origin, recipe, tag)
     local e = rec.entity
     rate = rate or DEFAULT_RATE
@@ -130,10 +140,19 @@ function P.init(M, shared)
     end
     -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
     -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
+    -- (Naming a recipe it doesn't use changes it: planned anew, as long as none of its machines stands.)
+    local replaced = {}
     for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
-      if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name and (not recipe or goal.recipe == recipe)
+      if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name
           and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
-        if goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id)
+        if recipe and not uses(goal, recipe) then
+          for _, t in ipairs(goal.tasks) do
+            if t.kind == "BUILD" and ((t.built or 0) > 0 or t.status == "COMPLETE") then
+              util.fail("Goal " .. goal.id .. " already has machines built with other recipes: cancel it, then add again with this recipe")
+            end
+          end
+          replaced[#replaced + 1] = goal
+        elseif goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id)
         else
           if goal.status == "PAUSED" then goal.status, goal.reason = "ACTIVE", nil end
           goal.origin = "PLAYER"
@@ -142,10 +161,10 @@ function P.init(M, shared)
       end
     end
     g = g or M.game_graph(e.force, e.surface, home, at_hand)
-    if recipe then
-      local ok = false
-      for _, name in ipairs(g.producers(item)) do if name == recipe then ok = true end end
-      if not ok then util.fail("No recipe " .. recipe .. " makes " .. item .. "; the recipes for it are: " .. table.concat(g.producers(item), ", ")) end
+    if recipe and not (prototypes.recipe[recipe] and not prototypes.recipe[recipe].hidden) then
+      local names = g.producers(item)
+      util.fail("No recipe " .. recipe .. "; the recipes for it are: " ..
+        table.concat(rank.offer(names, nil, g.enabled) or rank.offer(names, nil, function() return true end) or {}, ", "))
     end
     -- What the base supplies, except the goal's own item: a goal for plates (or bricks) plans them, and
     -- smelting from a mined resource becomes a line that runs by itself. Only what's makeable here.
@@ -153,6 +172,22 @@ function P.init(M, shared)
     -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
     local farmed = M.farmed_items(rec)
     local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
+    if recipe then
+      local used, names = false, {}
+      for _, entry in ipairs(p.recipes) do
+        used = used or entry.recipe == recipe
+        names[#names + 1] = entry.recipe
+      end
+      for _, name in ipairs(g.producers(item)) do used = used or name == recipe end
+      if not used then
+        util.fail("Recipe " .. recipe .. " makes nothing " .. item .. " is made from" ..
+          (names[1] and ("; its plan uses " .. table.concat(names, ", ")) or ""))
+      end
+    end
+    for _, goal in ipairs(replaced) do
+      goal.status, goal.replaced = "CANCELLED", true
+      M.touch(goal, rec.id)
+    end
     -- Wild plants that won't cover the goal's raw input (the horizon check): a farm goal for it, planned first so its tower goes up first, then
     -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
     local made_farm, fed_by = false, {}
