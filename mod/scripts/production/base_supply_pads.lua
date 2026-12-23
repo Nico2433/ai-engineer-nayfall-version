@@ -4,23 +4,29 @@
 local containers = require("scripts.core.containers")
 
 local TYPE = "cargo-landing-pad"
-local REFRESH = 3600 -- ticks a list is kept at most: a script may build one without raising an event
+local REFRESH = 36000 -- ticks a list is kept at most (a script may build one without raising an event): the search is the
+-- whole surface's, milliseconds on a big one
 local BUSY = 300 -- ticks what unloads a pad is kept
 
 return function(M, H)
-  local data, key_of, stock, entry_reserved, classify = H.data, H.key_of, H.stock, H.entry_reserved, H.classify
+  local key_of, stock, entry_reserved, classify = H.key_of, H.stock, H.entry_reserved, H.classify
+
+  -- (A store of their own: base_supply's is dropped, every tick, while the setting is off, and pads are read then too.)
+  local function data()
+    storage.pads = storage.pads or {lists = {}, arms = {}}
+    return storage.pads
+  end
 
   -- The force's pads on the surface, by unit number.
   function M.pads(surface, force)
     local d = data()
-    d.pads = d.pads or {}
     local key = key_of(surface, force)
-    local kept = d.pads[key]
+    local kept = d.lists[key]
     if not kept or game.tick - kept.at >= REFRESH then
       local list = surface.find_entities_filtered{type = TYPE, force = force}
       table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
       kept = {at = game.tick, list = list}
-      d.pads[key] = kept
+      d.lists[key] = kept
     end
     for i = #kept.list, 1, -1 do if not kept.list[i].valid then table.remove(kept.list, i) end end
     return kept.list
@@ -28,14 +34,13 @@ return function(M, H)
 
   -- On build, mine and death: the next reader looks again.
   function M.pads_changed(entity)
-    if entity and entity.valid and entity.type == TYPE and storage.base_supply then storage.base_supply.pads = nil end
+    if entity and entity.valid and entity.type == TYPE then storage.pads = nil end
   end
 
   -- Whether an inserter takes `item` off `pad`, read at most every BUSY ticks.
   local function unloaded(pad, item)
     local d = data()
-    d.pad_arms = d.pad_arms or {}
-    local kept = d.pad_arms[pad.unit_number]
+    local kept = d.arms[pad.unit_number]
     if not kept or game.tick - kept.at >= BUSY then
       local box = pad.bounding_box
       kept = {at = game.tick, all = false, items = {}}
@@ -53,7 +58,7 @@ return function(M, H)
           end
         end
       end
-      d.pad_arms[pad.unit_number] = kept
+      d.arms[pad.unit_number] = kept
     end
     return kept.all or kept.items[item] == true
   end

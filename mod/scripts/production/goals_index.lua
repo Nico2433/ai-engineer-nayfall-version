@@ -91,12 +91,12 @@ function P.init(M, shared)
   function M.fuel_chest(entity)
     if not (entity and entity.valid and (containers.is_chest(entity.type)
         or entity.type == "assembling-machine")) then return false end
-    local p = entity.position
+    local p, surface = entity.position, entity.surface.name -- (read once: asked of every goal of every engineer)
     -- (An assembler is only ever a seed loop's: no belt or outpost chests to look through for one.)
     local assembler = entity.type == "assembling-machine"
     for _, book in pairs(storage.goals or {}) do
       for _, goal in ipairs(book.list) do
-        local loop = goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and goal.farm and goal.farm.loop
+        local loop = goal.status ~= "CANCELLED" and goal.surface == surface and goal.farm and goal.farm.loop
         for _, part in ipairs(loop and loop.parts or {}) do
           if (part.role == "assembler" or (not assembler and part.fuel))
               and math.abs(part.position.x - p.x) < 0.1 and math.abs(part.position.y - p.y) < 0.1 then
@@ -105,10 +105,10 @@ function P.init(M, shared)
         end
         local L = not assembler and goal.status ~= "CANCELLED" and goal.block and goal.block.belt
         local at = L and L.fuel_chest
-        if at and goal.surface == entity.surface.name and math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return true end
+        if at and goal.surface == surface and math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return true end
         -- (A mining outpost's burner lanes' chests.)
         local chests = not assembler and goal.outpost and goal.outpost.fuel_chests
-        if chests and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
+        if chests and goal.status ~= "CANCELLED" and goal.surface == surface then
           for _, c in ipairs(chests) do
             if math.abs(c.x - p.x) < 0.1 and math.abs(c.y - p.y) < 0.1 then return true end
           end

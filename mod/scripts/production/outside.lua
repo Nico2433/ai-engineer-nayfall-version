@@ -85,20 +85,36 @@ function M.rate(rec, item)
   return n * 3600 / (now - list[1].tick)
 end
 
+-- The engineer's own and given chests on its surface (no belt line's fuel chest), listed once a tick: asked per item.
+local listed_tick, listed
+local function stock_chests(rec)
+  if listed_tick ~= game.tick then listed_tick, listed = game.tick, {} end
+  local hit = listed[rec.id]
+  if not hit then
+    local e, list, seen = rec.entity, {}, {}
+    for _, from in ipairs({jobs_own_stock.own_sources(rec), supply_given.list(rec)}) do
+      for _, c in ipairs(from) do
+        if c.valid and not seen[c.unit_number] and c.surface == e.surface then
+          seen[c.unit_number] = true
+          if not goals.fuel_chest(c) then list[#list + 1] = c end
+        end
+      end
+    end
+    hit = {list = list, seen = seen}
+    listed[rec.id] = hit
+  end
+  return hit
+end
+
 -- How many of `item` stand where the engineer may take them, and, with the force's production off, what the pads hold that it
 -- may not: {n, x, y}.
 function M.have(rec, item)
   local e = rec.entity
-  local n, seen = e.get_item_count(item), {}
-  for _, list in ipairs({jobs_own_stock.own_sources(rec), supply_given.list(rec)}) do
-    for _, c in ipairs(list) do
-      if c.valid and not seen[c.unit_number] and c.surface == e.surface and not goals.fuel_chest(c) then
-        seen[c.unit_number] = true
-        n = n + c.get_item_count(item)
-      end
-    end
+  local n, chests = e.get_item_count(item), stock_chests(rec)
+  for _, c in ipairs(chests.list) do
+    if c.valid then n = n + c.get_item_count(item) end
   end
-  if base_supply.on() then return n + base_supply.available(rec, item, nil, seen) end
+  if base_supply.on() then return n + base_supply.available(rec, item, nil, chests.seen) end
   local locked
   for _, pad in ipairs(base_supply.pads(e.surface, e.force)) do
     local k = pad.get_item_count(item)
