@@ -121,6 +121,13 @@ function M.auto(rec, item, rate, stall, seen)
   return nil
 end
 
+-- Whether a bus may stand near home for a goal that is an item's, fed by hand.
+function M.bus_near(rec, goal)
+  local e = rec.entity
+  return goal.kind == "automate" and prototypes.item[goal.item] ~= nil and base_supply.on()
+    and bus_find.possible(e.surface, e.force, where.home(rec))
+end
+
 -- What keep-busy feeds by hand and a bus could give: one hung beside it, at most. Its goals are already under way or done,
 -- so none of the places that add goals comes by them again.
 function M.offer(rec, stall)

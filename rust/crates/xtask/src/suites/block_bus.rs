@@ -496,6 +496,15 @@ async fn starved(server: &Server, named: bool) -> R<()> {
                 .contains("takes copper-plate (for copper-cable)"),
             "it names the plate, not the ore: {v}"
         );
+        let again = goal(server, json!({"item": case.goal})).await?;
+        check!(
+            T,
+            again["already_planned"] == json!(true)
+                && again["from_the_bus"]
+                    .as_str()
+                    .is_some_and(|w| w.contains("ping it")),
+            "asked again with no place: the bus is mentioned: {again}"
+        );
         return Ok(());
     }
     let (x, y) = mark(case);

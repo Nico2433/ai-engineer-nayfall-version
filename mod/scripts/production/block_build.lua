@@ -566,8 +566,12 @@ function phases.build(b, rec)
     if b.left_at and #left < b.left_at then b.tries = 0 end
     if b.tried and game.tick - b.tried < RETRY then return end
     if b.tries >= TRIES then
-      return blocked(b, #left .. " of the block's ghosts aren't built after " .. TRIES .. " tries" ..
-        (b.job_error and (": " .. b.job_error) or ""))
+      local count, parts = {}, {}
+      for _, g in ipairs(left) do count[g.ghost_name] = (count[g.ghost_name] or 0) + 1 end
+      for _, name in ipairs(sorted.keys(count)) do parts[#parts + 1] = count[name] .. " " .. name end
+      return blocked(b, #left .. " of the block's ghosts aren't built after " .. TRIES .. " tries: " .. table.concat(parts, ", ") ..
+        " still to place" .. (b.job_error and (" (" .. b.job_error .. ")") or "") ..
+        ". What stands stays. Bring them (to a chest you give me) and resume this goal: it goes on from there")
     end
     b.tries, b.tried, b.left_at = b.tries + 1, game.tick, #left
     local at = left[1].position
