@@ -248,6 +248,31 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     // Imports: what this surface can't give but another planet does is asked of the owner, the highest such item in the chain (plates,
     // not ore), 10 minutes at the rate it's needed; never the goal's own item, and not below an item this surface gives another way
     // (that stays a missing source).
+    // The same recipes on two worlds: the iron one where there is ore, the gold one where there is none.
+    let world = |sources: Value| {
+        json!({
+            "recipes": [
+                {"name": "card", "ingredients": [["sheet", 2], ["wafer", 1]], "products": [["card", 2]], "enabled": true},
+                {"name": "card-iron", "ingredients": [["sheet", 2]], "products": [["card", 1]], "enabled": true},
+                {"name": "card-gold", "ingredients": [["gold", 1], ["wafer", 1]], "products": [["card", 1]], "enabled": true},
+                {"name": "sheet", "ingredients": [["ore", 1]], "products": [["sheet", 1]], "enabled": true},
+                {"name": "wafer", "ingredients": [["wood", 1]], "products": [["wafer", 1]], "enabled": true},
+            ],
+            "sources": sources,
+        })
+    };
+    for (sources, want) in [
+        (json!(["ore", "wood"]), "card-iron"),
+        (json!(["gold", "wood"]), "card-gold"),
+    ] {
+        check_eq!(
+            "game/planner",
+            game.test_plan(world(sources.clone()), "card", json!({}))
+                .await?["recipe"],
+            json!(want),
+            "the recipe whose materials are here ({sources})"
+        );
+    }
     // Only the recipes usable now are named beside the chosen one, four and then "+n".
     let mut many = vec![
         json!({"name": "knob", "ingredients": [["ore", 1]], "products": [["knob", 1]], "enabled": true}),
