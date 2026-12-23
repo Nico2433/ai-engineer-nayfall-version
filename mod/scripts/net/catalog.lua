@@ -26,7 +26,7 @@ M.list = {
   },
   {
     name = "find",
-    description = "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each.",
+    description = "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each. Also where the base makes (made) and stores (stored) it, and its ghosts.",
     input_schema = object({name = item_name(), limit = int(1, 10)}, {"name"}),
   },
   {

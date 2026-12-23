@@ -15,6 +15,7 @@ local sources = require("scripts.knowledge.sources")
 local site = require("scripts.production.site")
 local marks = require("scripts.crew.marks")
 local base_supply = require("scripts.production.base_supply")
+local index_view = require("scripts.production.index_view")
 local defense = require("scripts.combat.defense")
 require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
@@ -372,19 +373,9 @@ tools.observe = function(rec, args)
   return result
 end
 
-tools.find = function(rec, args)
+-- What the ground gives: entities that drop `args.name`, the nearest of each kind.
+local function natural(rec, args)
   local e = rec.entity
-  -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
-  -- (crude-oil, lithium-brine: resource entities) is searched for as entities below.
-  if args.name == "water" or #power.tiles_of(args.name) > 0 then
-    local water, d = nearest_water(e.surface, e.position, 512, args.name)
-    if not water then util.fail("No " .. args.name .. " tiles found within 512 tiles") end
-    local shore = shore_next_to(e.surface, water, e.position)
-    local result = args.name == "water" and power_spot(e.surface, e.force, water, e.position) or {}
-    result.name, result.position, result.distance = args.name, util.pos(water), math.floor(d)
-    result.shore = shore and util.pos(shore)
-    return {found = {result}}
-  end
   -- Each kind of source is searched separately, so a stone patch isn't hidden behind nearer rocks.
   local kinds = {}
   local resolved, all = pcall(jobs.resolve, args.name)
@@ -432,6 +423,30 @@ tools.find = function(rec, args)
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
   return {found = found, note = note}
+end
+
+tools.find = function(rec, args)
+  local e = rec.entity
+  -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
+  -- (crude-oil, lithium-brine: resource entities) is searched for as entities below.
+  if args.name == "water" or #power.tiles_of(args.name) > 0 then
+    local water, d = nearest_water(e.surface, e.position, 512, args.name)
+    if not water then util.fail("No " .. args.name .. " tiles found within 512 tiles") end
+    local shore = shore_next_to(e.surface, water, e.position)
+    local result = args.name == "water" and power_spot(e.surface, e.force, water, e.position) or {}
+    result.name, result.position, result.distance = args.name, util.pos(water), math.floor(d)
+    result.shore = shore and util.pos(shore)
+    return {found = {result}}
+  end
+  -- The base's own makers, stores and ghosts; an item the ground never gives may still be answered by them.
+  local base = index_view.report(rec, args.name)
+  local ok, result = pcall(natural, rec, args)
+  if not ok then
+    if not (base and type(result) == "table" and result.expected) then error(result, 0) end
+    return base
+  end
+  for k, v in pairs(base or {}) do result[k] = v end
+  return result
 end
 
 -- Pings from players it listens to and the force's map tags near the engineer; action ping, tag, untag place its own (marks.lua).

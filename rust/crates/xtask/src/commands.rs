@@ -54,6 +54,7 @@ pub const SUITES: &[Suite] = &[
         "CASE=arm,fortify,biters,upkeep,artillery,vehicle (later ones need fortify)",
     ),
     s("tasks", ""),
+    s("search", ""),
     s(
         "migration",
         "git (OLD_REF's mod/), MOD=old, KEEP_SAVES, UPDATE_FIXTURES=1 (never a parity step)",

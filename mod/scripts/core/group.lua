@@ -1,6 +1,6 @@
 -- A group found by chain: a seed, everything like it a few tiles from it, everything like it from those, until none is left
 -- (a furnace line, a row of touching chests). Bounded by count and reach, the same on every peer (each look is sorted by unit
--- number), never a search over the whole surface.
+-- number). M.cluster applies the same rule to a list already in hand (a search's).
 local geometry = require("scripts.core.geometry")
 
 local M = {}
@@ -44,7 +44,7 @@ function M.chain(seed, opts)
 end
 
 -- The recipe a furnace or assembler is set to, or (a furnace between crafts) made last; nil for anything else.
-local function recipe_of(m)
+function M.recipe_of(m)
   if not MACHINES[m.type] then return nil end
   local recipe = m.get_recipe()
   if recipe or m.type ~= "furnace" then return recipe end
@@ -56,7 +56,7 @@ end
 
 -- What a machine makes: its recipe's main product, else what its output holds; nil for an idle empty one.
 function M.product(m)
-  local recipe = recipe_of(m)
+  local recipe = M.recipe_of(m)
   if recipe then
     local main = recipe.prototype.main_product or recipe.products[1]
     return main and main.name
@@ -69,7 +69,7 @@ end
 -- Whether machine `m` makes `item` or holds it ready.
 function M.gives(m, item)
   if not MACHINES[m.type] then return false end
-  local recipe = recipe_of(m)
+  local recipe = M.recipe_of(m)
   for _, p in ipairs(recipe and recipe.products or {}) do
     if p.name == item then return true end
   end
@@ -89,6 +89,78 @@ function M.machines(seed, accept)
     return true
   end})
   return list, product
+end
+
+-- The groups among `list` ({name, box = a bounding box}, all making or holding the same): same-named ones within `gap`
+-- tiles of each other, by chain, as M.chain joins them (without its bounds). Resumable, for a long list: the state is
+-- plain data (storage), stepped until it gives the groups, in the order of their first member, members in the list's.
+local CELL, WIDE = 8, 1048576 -- (cell keys are numbers: cx * WIDE + cy)
+function M.cluster_start(list, gap)
+  return {list = list, pad = gap + MARGIN, at = 1, parent = {}, grid = {}}
+end
+
+local function root(parent, i)
+  while parent[i] ~= i do
+    parent[i] = parent[parent[i]]
+    i = parent[i]
+  end
+  return i
+end
+
+-- Joins up to `budget` more members; the groups once all are in, else nil.
+function M.cluster_step(s, budget)
+  local list, parent, grid, pad, floor = s.list, s.parent, s.grid, s.pad, math.floor
+  local last = math.min(#list, s.at + budget - 1)
+  for i = s.at, last do
+    parent[i] = i
+    local x = list[i]
+    local lt, rb, name = x.box.left_top, x.box.right_bottom, x.name
+    local l, t, r, b = lt.x - pad, lt.y - pad, rb.x + pad, rb.y + pad
+    local mine = i
+    for cx = floor(l / CELL), floor(r / CELL) do
+      for cy = floor(t / CELL), floor(b / CELL) do
+        local of = grid[cx * WIDE + cy]
+        for k = 1, of and #of or 0 do
+          local j = of[k]
+          local other = root(parent, j)
+          if other ~= mine then
+            local y = list[j]
+            local p, q = y.box.left_top, y.box.right_bottom
+            if y.name == name and l < q.x and p.x < r and t < q.y and p.y < b then
+              parent[mine] = other
+              mine = other
+            end
+          end
+        end
+      end
+    end
+    for cx = floor(lt.x / CELL), floor(rb.x / CELL) do
+      for cy = floor(lt.y / CELL), floor(rb.y / CELL) do
+        local key = cx * WIDE + cy
+        local of = grid[key]
+        if not of then of = {} grid[key] = of end
+        of[#of + 1] = i
+      end
+    end
+  end
+  s.at = last + 1
+  if s.at <= #list then return nil end
+  local out, at = {}, {}
+  for i, x in ipairs(list) do
+    local of = root(parent, i)
+    local members = at[of]
+    if not members then
+      members = {}
+      at[of] = members
+      out[#out + 1] = members
+    end
+    members[#members + 1] = x
+  end
+  return out
+end
+
+function M.cluster(list, gap)
+  return M.cluster_step(M.cluster_start(list, gap), #list) or {}
 end
 
 -- The entity nearest `point` among those `query` (find_entities_filtered's fields) finds within `radius` that `accept` takes.
