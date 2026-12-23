@@ -15,7 +15,7 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
 local poles = require("scripts.knowledge.poles")
-local jobs_supply = require("scripts.job.jobs_supply")
+local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
@@ -339,7 +339,7 @@ function P.looking(rec)
     return false
   end
   rec.base_look = rec.base_look or game.tick
-  return game.tick - rec.base_look <= jobs_supply.SUPPLY_SCAN_TICKS
+  return not base_ready(rec, rec.base_look)
 end
 
 -- How long what a trip takes stays the job's (the trip), and how long after all of it is in the pack (the job's steps

@@ -179,8 +179,8 @@ local function stocked(rec, exclude)
   end
 end
 
--- (base_supply on) Whether the force's production around the engineer has been looked through lately: an
--- order's decisions wait for it (at most SUPPLY_SCAN_TICKS from `since`).
+-- Whether a wait for the look at the base is over, THE one test: using the base off, the force's production around the
+-- engineer looked through lately, or SUPPLY_SCAN_TICKS gone since the first ask (`since`).
 local function base_ready(rec, since)
   if not base_supply.on() then return true end
   return base_supply.ready(rec) or game.tick - since > SUPPLY_SCAN_TICKS

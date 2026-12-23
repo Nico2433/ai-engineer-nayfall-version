@@ -224,6 +224,7 @@ async fn body(server: &Server) -> R<()> {
     line(server, &mut feed).await?;
     goal_parts(server, &mut feed).await?;
     stopped(server, &mut feed).await?;
+    over_build_order(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -1384,5 +1385,21 @@ async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
         check_match!("tasks/stopped-why", said, why, "{said}");
     }
     feed.game.tool("stop", json!({})).await?;
+    Ok(())
+}
+
+/// The build order's own work gives way to a queued task, as to any order of the owner's: it starts over it.
+async fn over_build_order(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    queue(feed, json!({"action": "resume"})).await?;
+    let own = server
+        .mod_lua("local _, rec = next(storage.engineers) mod('jobs').start(rec, 'walk', {x = 100, y = 0}, {label = 'its own'}) rcon.print(tostring(rec.job.auto ~= nil))")
+        .await?;
+    check_eq!("tasks/over-own-setup", own.trim(), "true", "the build order's job");
+    walk(feed, 0, 10, "over its own").await?;
+    feed.until(server, "the task over the build order's walk", 10.0, started("over its own"))
+        .await?;
+    feed.until(server, "that task", 30.0, done("over its own")).await?;
     Ok(())
 }
