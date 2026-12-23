@@ -544,8 +544,8 @@ async fn engineer_charts_the_map(c: &Ctx<'_>) -> R<()> {
     Ok(())
 }
 
-/// A `/ai <message>` with the chat window closed opens no window (it is the button's and key's job) and is acknowledged in the game chat;
-/// the engineer's reply is printed there too (ops.say), to everyone the settings let talk to it.
+/// A `/ai <message>` with the chat window closed opens no window (it is the button's and key's job) and is printed in the game chat.
+/// (The engineer's reply, ops.say, needs its owner connected: a headless server has no player, so it isn't checked here.)
 async fn ai_message_without_window(c: &Ctx<'_>) -> R<()> {
     let raw = crate::suites::util::modl(
         c.server,
@@ -563,6 +563,20 @@ async fn ai_message_without_window(c: &Ctx<'_>) -> R<()> {
         "game/ai-command",
         r["error"] == json!("none") && r["window"] == json!(false),
         "a /ai message opens no window ({r})"
+    );
+    let said = r["lines"].as_array().is_some_and(|l| {
+        l.iter().any(|x| {
+            x.as_str().is_some_and(|x| {
+                x.contains("ai-engineer-chat.said")
+                    && x.contains("\"Owner\"")
+                    && x.contains("\"hello there\"")
+            })
+        })
+    });
+    check!(
+        "game/ai-command",
+        said,
+        "the message is printed in the game chat ({r})"
     );
     Ok(())
 }
