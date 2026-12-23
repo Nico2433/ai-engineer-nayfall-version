@@ -9,6 +9,7 @@
 --
 -- Which regions hold generated chunks is kept in storage.ground (listing 15,000 chunks took 30 ms, and one
 -- find_entities_filtered over such a surface 9 ms): made at init and on a mod change, then added to as chunks come.
+local status = require("scripts.core.status")
 local group = require("scripts.core.group")
 
 local M = {}
@@ -19,19 +20,8 @@ M.GROUP_NOW, M.GROUP_PER_TICK = 1500, 60
 M.REGION, M.CHUNK_UNITS, M.ITEM_UNITS = 4, 0.25, 0.25
 M.TTL, M.MAX_AGE = 600, 3600
 
-local STATES = {}
-for state, names in pairs({
-  working = {"working"},
-  ["no ingredients"] = {"item_ingredient_shortage", "fluid_ingredient_shortage", "no_ingredients", "no_input_fluid"},
-  ["output full"] = {"full_output", "waiting_for_space_in_destination"},
-  ["no power"] = {"no_power", "low_power", "not_plugged_in_electric_network"},
-  ["no fuel"] = {"no_fuel"},
-}) do
-  for _, name in ipairs(names) do
-    local value = defines.entity_status[name]
-    if value then STATES[value] = state end
-  end
-end
+-- What a searched machine is called by the kind of its status (core/status); any other is "idle".
+local WORDS = {working = "working", short = "no ingredients", full = "output full", power = "no power", fuel = "no fuel", mined_out = "mined out"}
 
 -- A record's place: its position and its bounding box's edges.
 local function record(c, fields)
@@ -85,7 +75,7 @@ local function read(data, c)
     local product, rate
     if kind == "mining-drill" then product, rate = mined(c) else product, rate = crafted(c) end
     if product then
-      local state = STATES[c.status] or "idle"
+      local state = WORDS[status.kind(c.status) or ""] or "idle"
       local by = c.last_user
       add(data.machines, product, record(c, {entity = c, unit = c.unit_number, name = c.name, state = state,
         rate = state == "working" and rate or 0, by = by and by.name or nil}))

@@ -2,6 +2,7 @@
 -- it can do (block_check.lua), watches what it does, and says what holds it back and what would lift that. It changes
 -- nothing. A reading is stepped from M.tick and waits in storage.readings, one an engineer.
 local util = require("scripts.core.util")
+local status = require("scripts.core.status")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -20,13 +21,6 @@ local EVERY = 30 -- ticks between looks at them
 local KEPT = 1800 -- ticks an answer is given again
 local HELD = 0.85 -- of what it could do: at or above, what the check names is what holds it
 local OFTEN = 0.2 -- of the looks: a state seen this much is worth saying
-
-local STATES = {
-  full_output = "full", waiting_for_space_in_destination = "full", full_burnt_result_output = "full",
-  item_ingredient_shortage = "short", no_ingredients = "short", fluid_ingredient_shortage = "short",
-  no_power = "power", low_power = "power", not_plugged_in_electric_network = "power",
-  no_fuel = "fuel", no_minable_resources = "mined_out", working = "working",
-}
 
 local function place(e) return geometry.short_text(e.position) end
 local function num(v) return (string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "")) end
@@ -81,7 +75,7 @@ local function look(r)
   for _, x in ipairs(w.machines) do
     local m = x.e
     if m.valid then
-      local state = STATES[util.status_name(m.status) or ""] or "other"
+      local state = status.kind(m.status) or "other"
       x.seen[state] = (x.seen[state] or 0) + 1
       local recipe = state == "short" and group.recipe_of(m)
       if recipe then
