@@ -1,4 +1,5 @@
 -- The engineer's identity and body: lookups by id and owner, spawn, respawn, labels, halt and leaving a vehicle.
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local crafts = require("scripts.job.crafts")
 local locate = require("scripts.core.where")
@@ -135,7 +136,7 @@ end
 local function new_body(surface, force, near, color)
   local position = surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
   local entity = surface.create_entity{name = "character", position = position, force = force}
-  if not entity then util.fail("Could not create the engineer near " .. serpent.line(util.pos(near))) end
+  if not entity then util.fail("Could not create the engineer near " .. geometry.short_text(near)) end
   entity.color = color
   return entity
 end
@@ -248,7 +249,7 @@ function M.respawn(player, rec)
   local spawn = player.force.get_spawn_position(surface)
   local at, why = M.safe_respawn_spot(surface, player.force, spawn)
   local out = embody(rec, new_body(surface, player.force, at, rec.color or player.color))
-  rec.respawn_note = why and ("Came back " .. why .. " at " .. serpent.line(util.pos(rec.entity.position)) ..
+  rec.respawn_note = why and ("Came back " .. why .. " at " .. geometry.short_text(rec.entity.position) ..
     ", not at the starting area: enemies are near it.") or nil
   return out
 end

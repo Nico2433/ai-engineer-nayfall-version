@@ -66,7 +66,7 @@ local function plates_waiting(e, ore)
     local i, p = recipe.ingredients[1], recipe.prototype.main_product
     if util.crafted_by(recipe, {smelting = true}) and i and i.name == ore and p and waiting[p.name] then
       local w = waiting[p.name]
-      return w.count .. " " .. p.name .. " are already smelted, waiting at " .. serpent.line(w.at[1]) ..
+      return w.count .. " " .. p.name .. " are already smelted, waiting at " .. geometry.short_text(w.at[1]) ..
         ": if you need plates, stop this and take those instead"
     end
   end
@@ -150,7 +150,7 @@ local function loop_part_refusal(rec, args, taking)
   for _, entity in ipairs(rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, radius = 0.5, force = rec.entity.force,
       type = {"assembling-machine", "container"}}) do
     if goals.fuel_chest(entity) and (entity.type == "assembling-machine" or taking) then
-      util.fail("The " .. entity.name .. " at " .. serpent.line({args.x, args.y}) .. " is part of a farm goal's seed loop: it makes the seeds and " ..
+      util.fail("The " .. entity.name .. " at " .. geometry.short_text(args) .. " is part of a farm goal's seed loop: it makes the seeds and " ..
         "returns them to the tower by itself, and " .. (taking and "taking from" or "putting into") .. " it by hand breaks the loop. " ..
         "Leave it alone; goal status says how the farm is doing" .. (taking and "" or ", and its fuel chests may be given fuel"))
     end

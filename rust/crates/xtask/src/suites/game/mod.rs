@@ -168,6 +168,7 @@ async fn body(server: &Server) -> R<()> {
     hit_in_a_vehicle(&ctx).await?;
     arguments_fit_the_schema(&ctx).await?;
     an_older_ping(&ctx).await?;
+    one_form_of_position(&ctx).await?;
     accents_stay_whole(&ctx).await?;
     tools::started_is_said(&ctx).await?;
     crafting::run(&ctx).await?;
@@ -717,6 +718,24 @@ async fn an_older_ping(c: &Ctx<'_>) -> R<()> {
             && r["said"]
                 .as_str()
                 .is_some_and(|s| s.contains("(-280,-300)")),
+        "{r}"
+    );
+    Ok(())
+}
+
+/// A position is said one way, the real one (a tile's corner used to be rounded to another place).
+async fn one_form_of_position(c: &Ctx<'_>) -> R<()> {
+    let r = modj(
+        c.server,
+        &r#"local G = mod("geometry") local p = {x = -3.5, y = 10.5}
+        rcon.print(helpers.table_to_json({G.short_text(p), G.text(p), G.tile_text(p)}))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    check_eq!(
+        "game/position",
+        r,
+        json!(["(-3.5,10.5)", "(-3.5,10.5)", "(-3.5,10.5)"]),
         "{r}"
     );
     Ok(())

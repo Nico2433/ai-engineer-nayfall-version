@@ -2,6 +2,7 @@
 -- is safe (danger.lua) and no hostile unit is near the corpse or the way, before the build order or anything else; one that isn't safe it
 -- leaves for later (and tells the owner once). The list of its own corpses is `crew/deaths.lua`; the owner decides from there
 -- (the recover_corpse tool: all of them one by one, or the one at x, y; `force` accepts risky routes, never deadly ones).
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
@@ -73,7 +74,7 @@ function M.tick()
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
             if not ok then util.unexpected("job recover", err) end
             if ok then
-              tell(rec, "Going back for my corpse at " .. serpent.line(c.position) .. " (" .. c.items .. " items) to get my things back.")
+              tell(rec, "Going back for my corpse at " .. geometry.short_text(c.position) .. " (" .. c.items .. " items) to get my things back.")
             else
               c.next_check = game.tick + RECHECK
               log("corpse recovery didn't start: " .. tostring(err))
@@ -82,7 +83,7 @@ function M.tick()
             c.next_check = game.tick + RECHECK
             if not c.warned then
               c.warned = true
-              tell(rec, "My corpse at " .. serpent.line(c.position) .. " has my things, but getting there is " ..
+              tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things, but getting there is " ..
                 danger.describe(a) .. ". I'll leave it for now; tell me if I should arm myself and try.")
               -- (Told to the app for the best one only, and not at all in the middle of a fight: deaths.tick tells that once.)
               if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a)}) end

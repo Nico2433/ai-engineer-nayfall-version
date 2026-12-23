@@ -1,4 +1,5 @@
 -- Tools that look: observe (with its machine and ghost summaries), find, marks, memory, inventory.
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local route = require("scripts.combat.vehicle_route")
 local smelter = require("scripts.core.smelter")
@@ -56,7 +57,7 @@ local function machine_details(entity)
   if fuel then d.fuel = util.contents(fuel) end
   if entity.type == "mining-drill" and not util.gives_fluid(entity) then
     local target = util.drill_target(entity)
-    d.feeds = target and (target.name .. " at " .. serpent.line(util.pos(target.position))) or "nothing (drops on the ground)"
+    d.feeds = target and (target.name .. " at " .. geometry.short_text(target.position)) or "nothing (drops on the ground)"
     d.outlet = jobs.drill_outlet_state(entity, target)
   end
   if containers.is_chest(entity.type) then
@@ -511,7 +512,7 @@ tools.memory = function(rec, args)
     -- (Every chest the point covers, as the ping's "N of your chests" counts them: a ping is never exactly on one.)
     local done = memory.designate_at(rec, at, args.role, {name = args.name, instead = args.instead == true, by = by})
     local chest, c = done[1].entity, done[1].entry
-    local what = #done > 1 and (#done .. " chests round " .. serpent.line(util.pos(at))) or ("the " .. chest.name .. " at " .. serpent.line(util.pos(chest.position)))
+    local what = #done > 1 and (#done .. " chests round " .. geometry.short_text(at)) or ("the " .. chest.name .. " at " .. geometry.short_text(chest.position))
     memory.told(rec, by, "gave me " .. what .. " as my " .. c.role .. " chest" .. (#done > 1 and "s" or ""))
     local same = memory.count(rec, c.role)
     local out = {remembered = c.role .. " chest", id = c.id, name = c.name, chest = chest.name, position = util.pos(chest.position),
@@ -549,7 +550,7 @@ tools.memory = function(rec, args)
   if action == "place" then
     if type(args.name) ~= "string" then util.fail("place needs name") end
     local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by, tonumber(args.radius))
-    memory.told(rec, by, "named a place \"" .. p.name .. "\" at " .. serpent.line(util.pos(p)))
+    memory.told(rec, by, "named a place \"" .. p.name .. "\" at " .. geometry.short_text(p))
     return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
   end
   if action == "order" or action == "note" then
@@ -559,7 +560,7 @@ tools.memory = function(rec, args)
     if action == "order" and args.keep then
       local at = spot() or locate.home_or_spawn(rec)
       keep = {what = args.keep, x = at.x, y = at.y, r = math.max(args.radius or 60, 5)}
-      text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. serpent.line(util.pos(at)))
+      text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. geometry.short_text(at))
     end
     local e = memory.add(rec, action, text, args.name, args.replace, action == "order" and by or nil, keep)
     if action == "order" then memory.told(rec, by, "gave me a standing order: " .. e.text) end
@@ -569,7 +570,7 @@ tools.memory = function(rec, args)
     local at = spot()
     if args.id == nil and args.name == nil and not at then util.fail("forget needs id (from the list), name, or x, y (a chest)") end
     if not memory.forget(rec, args.id, args.name, at) then util.fail("Nothing remembered with that id, name or position; see memory action list") end
-    memory.told(rec, by, "made me forget " .. (args.name and ("\"" .. args.name .. "\"") or (args.id and ("entry #" .. args.id)) or ("the chest at " .. serpent.line(at))))
+    memory.told(rec, by, "made me forget " .. (args.name and ("\"" .. args.name .. "\"") or (args.id and ("entry #" .. args.id)) or ("the chest at " .. geometry.short_text(at))))
     return {forgotten = args.id or args.name or at}
   end
   util.fail("action must be list, get, chest, vehicle, place, order, note, ship or forget")
