@@ -126,7 +126,7 @@ local function unstick(rec, walk)
       return "arrived"
     end
   end
-  return "Stuck: couldn't walk to " .. serpent.line(util.pos(walk.target))
+  return "Stuck: couldn't walk to " .. serpent.line(util.pos(walk.target)) .. (walk.shut and (": " .. walk.shut) or "")
 end
 
 -- Advances a walk; returns "arrived", a failure reason, or nil while still walking.
@@ -141,7 +141,9 @@ local function step_walk(rec, walk, job)
     e.walking_state = {walking = false}
     return "arrived"
   end
-  if walk.blocked and not walk.escaped then
+  -- walk_to looks at once. A build walk first goes on as it can, straight at it, often near enough: it looks when
+  -- that has failed (below).
+  if walk.blocked and walk.strict and not walk.escaped then
     walk.blocked = nil
     local why = shut_in.start(rec)
     if why == true then
@@ -193,7 +195,16 @@ local function step_walk(rec, walk, job)
     if walk.stuck >= limit then
       walk.ground_only = true
       walk.stuck, walk.repaths, walk.best_d = 0, (walk.repaths or 0) + 1, nil
-      if walk.repaths > REPATHS then return unstick(rec, walk) end
+      if walk.repaths > REPATHS then
+        -- (Stuck, and the pathfinder had said no: closed in by what was built?)
+        local why = walk.blocked and not walk.escaped and shut_in.start(rec)
+        if why == true then
+          walk.escaped, walk.repaths = true, 0
+          return nil
+        end
+        walk.shut = why or nil
+        return unstick(rec, walk)
+      end
       walk.path = nil
     end
   end
