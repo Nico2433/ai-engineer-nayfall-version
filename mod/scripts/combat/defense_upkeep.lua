@@ -33,7 +33,7 @@ local repairs = defense_vehicle.repairs
 -- The context for choosing a turret's ammo: by what it does against the enemies near it (threat.value_vs, their resistances per family),
 -- from what `holder` carries (`need`: how many it must have), the kind already in the turret kept unless another does 15% more
 -- (arms.pick: the one rule every writer of ammo shares). nil when the turret has no attack parameters to weigh.
-local function turret_ctx(holder, t, need)
+local function turret_ctx(holder, t, need, fill)
   local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
   if not (ok and ap) then return nil end
   local inv = t.get_inventory(defines.inventory.turret_ammo)
@@ -41,10 +41,11 @@ local function turret_ctx(holder, t, need)
   -- (`room`: the widest blast that fits where it stands - its dead zone's edge less its neighbours: arms.blast_room.)
   return {cats = arms.categories(ap), holder = holder, least = need, force = t.force, ap = ap, turret = t.name,
     enemies = threat.enemies(t.surface, t.force, t.position, 60), loaded = slot and slot.valid_for_read and slot.name or nil, keep_held = true,
+    loaded_n = slot and slot.valid_for_read and slot.count or nil, fill = fill,
     room = arms.blast_room(t.prototype, t.position, arms.neighbours(t.surface, t.force, t.position, (ap.range or 0) + 4, t))}
 end
-local function reload_ammo(holder, t, need)
-  local ctx = turret_ctx(holder, t, need) or {cats = arms.turret_categories(t), holder = holder, least = need, keep_held = true}
+local function reload_ammo(holder, t, need, fill)
+  local ctx = turret_ctx(holder, t, need, fill) or {cats = arms.turret_categories(t), holder = holder, least = need, keep_held = true}
   local name, _, have = arms.pick(ctx)
   return name, have, ctx.ap and ctx or nil
 end
@@ -63,7 +64,7 @@ local function fight_topup(e, low)
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
     if util.distance(e.position, l.t.position) <= e.reach_distance and any_hostile(l.t, 35) then
-      local name, have = reload_ammo(e, l.t, 1)
+      local name, have = reload_ammo(e, l.t, 1, l.fill)
       if name and have and have > 0 then
         local swap = holds_other(l.t, name)
         if swap then util.move_stack(l.t.get_inventory(defines.inventory.turret_ammo)[1], e.get_main_inventory()) end
@@ -105,7 +106,7 @@ local function upkeep(rec, e)
   if job and not (job.kind == "evade" or job.kind == "clear" or job.defense == "upkeep" or job.defense == "arm" or job.aside_upkeep) then
     for _, l in ipairs(low) do
       if l.n < AMMO_LOW / 2 and any_hostile(l.t, 35) and game.tick >= (d.next_upkeep or 0) then
-        local name, have = reload_ammo(e, l.t, 1)
+        local name, have = reload_ammo(e, l.t, 1, l.fill)
         if name and have > 0 then
           local swap = holds_other(l.t, name)
           local give = math.min(l.fill - (swap and 0 or l.n), have)
@@ -134,7 +135,7 @@ local function upkeep(rec, e)
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind, to_make
   for _, l in ipairs(low) do
-    local ctx = turret_ctx(e, l.t, 1) or {cats = arms.turret_categories(l.t), holder = e, keep_held = true}
+    local ctx = turret_ctx(e, l.t, 1, l.fill) or {cats = arms.turret_categories(l.t), holder = e, keep_held = true}
     local name, _, have = arms.pick(ctx)
     have = name and (have - (reserved[name] or 0)) or 0
     local swap = name and holds_other(l.t, name)

@@ -132,7 +132,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "{}",
         "machines with no recipe and an empty output are skipped"
     );
-    cmd("e.teleport({241.5, 1.5}) rcon.print(1)").await?;
+    cmd("e.teleport({241.5, 1.5}) storage.base_supply.views = {} rcon.print(1)").await?;
     let cold = c.tool("inventory", json!({})).await?["base_surplus"].clone();
     check_match!(
         "game/base",
@@ -158,6 +158,19 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!("game/base", warm(c,&format!(r###"local f, why = B.find(rec, "iron-plate", "normal", {}) rcon.print(why or helpers.table_to_json(f and {{x = f.x, y = f.y, avail = f.avail}} or {{none = true}}))"###,10),50).await? == json!({"x":249.5,"y":-7.5,"avail":35}), "{}", "nearest covering 10, past the nearer partial");
     check!("game/base", warm(c,&format!(r###"local f, why = B.find(rec, "iron-plate", "normal", {}) rcon.print(why or helpers.table_to_json(f and {{x = f.x, y = f.y, avail = f.avail}} or {{none = true}}))"###,2),50).await? == json!({"x":235.5,"y":6.5,"avail":3}), "{}", "the nearer one covers 2");
     check!("game/base", warm(c,&format!(r###"local f, why = B.find(rec, "iron-plate", "normal", {}) rcon.print(why or helpers.table_to_json(f and {{x = f.x, y = f.y, avail = f.avail}} or {{none = true}}))"###,200),50).await? == json!({"x":225.5,"y":2.5,"avail":95}), "{}", "none covers 200: the fullest");
+    // A few steps on it is the same view; farther, the last one says at once what there is, and never that there is none.
+    let near = parse(&cmd(r###"e.teleport({243.5, 0.5}) rcon.print(helpers.table_to_json({ready = B.ready(rec)}))"###).await?)?;
+    check!(
+        "game/base",
+        near == json!({"ready": true}),
+        "three tiles on, the same view: {near}"
+    );
+    let off = parse(&cmd(r###"e.teleport({262.5, 0.5}) local f = B.find(rec, "iron-plate", "normal", 10) local none, why = B.find(rec, "uranium-ore", "normal", 1) local out = {x = f and f.x, none = none == nil, why = why, ready = B.ready(rec)} e.teleport({240.5, 0.5}) rcon.print(helpers.table_to_json(out))"###).await?)?;
+    check!(
+        "game/base",
+        off == json!({"x": 249.5, "none": true, "why": "scanning", "ready": false}),
+        "22 tiles off, what the last view holds: {off}"
+    );
     cmd(r###"storage.goals = storage.goals or {} storage.goals[42] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-plate", block = {area = {left_top = {x = 222, y = -2}, right_bottom = {x = 228, y = 4}}}}}} storage.base_supply.res = nil rcon.print(1)"###).await?;
     check!("game/base", warm(c,&format!(r###"local f, why = B.find(rec, "iron-plate", "normal", {}) rcon.print(why or helpers.table_to_json(f and {{x = f.x, y = f.y, avail = f.avail}} or {{none = true}}))"###,200),50).await? == json!({"x":249.5,"y":-7.5,"avail":35}), "{}", "another engineer's goal area is reserved");
     cmd(r###"J.start(rec, "supply", {item = "iron-plate", count = 10}) rcon.print(1)"###).await?;
