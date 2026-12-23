@@ -274,6 +274,7 @@ async fn body(server: &Server) -> R<()> {
     maker_cancelled(&w).await?;
     one_pile(&w).await?;
     two_players(&w).await?;
+    helper_yields(&w).await?;
     busy_pad(&w).await?;
     Ok(())
 }
@@ -391,7 +392,8 @@ async fn one_pile(w: &World<'_>) -> R<()> {
     );
     check!(
         "imports/one-pile",
-        sticks["status"] == "BLOCKED" && mentions(&sticks, "reason", "for other goals"),
+        sticks["status"] == "BLOCKED"
+            && mentions(&sticks, "reason", "kept for the iron-gear-wheel goal"),
         "the second goal has nothing to spare: {v}"
     );
     let v = until(w, 150, |v| {
@@ -424,6 +426,52 @@ async fn one_pile(w: &World<'_>) -> R<()> {
         "imports/more",
         pick(&all, 0, "iron-stick")["status"] != "BLOCKED",
         "{all}"
+    );
+    Ok(())
+}
+
+// A goal added to feed another takes nothing ahead of it, whichever of the two is planned first.
+async fn helper_yields(w: &World<'_>) -> R<()> {
+    let held = "{'assembling-machine-3',2},{'electronic-circuit',4},{'wooden-chest',4},{'medium-electric-pole',20},{'small-electric-pole',40}";
+    fresh(w, 100, held).await?;
+    let add = |item: &str, tag: &str| {
+        format!("{PRE}mod('goals').add(rec,'{item}',10,'PLAYER',nil,{tag}) rcon.print(1)")
+    };
+    w.lua(&add("iron-stick", "'supply:test'")).await?;
+    w.lua(&add("iron-gear-wheel", "nil")).await?;
+    let mut v = every(w).await?;
+    let served = pick(&v, 0, "iron-gear-wheel");
+    check!(
+        "imports/served",
+        served["status"] == "ACTIVE" && served["finite"].as_u64() > Some(0),
+        "the goal served counts the pile past its helper's claim: {v}"
+    );
+    for _ in 0..30 {
+        if pick(&v, 0, "iron-stick")["status"] == "BLOCKED" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        v = every(w).await?;
+    }
+    let early = pick(&v, 0, "iron-stick");
+    check!(
+        "imports/helper",
+        early["status"] == "BLOCKED"
+            && mentions(&early, "reason", "kept for the iron-gear-wheel goal"),
+        "the helper planned first gives way and says whose it is: {v}"
+    );
+    println!("helper: {}", early["reason"].as_str().unwrap_or(""));
+    w.lua(&add("iron-stick", "'supply:late'")).await?;
+    let v = every(w).await?;
+    check!(
+        "imports/helper-late",
+        v["list"]
+            .as_array()
+            .is_some_and(|a| a.iter().filter(|g| g["item"] == "iron-stick").all(|g| {
+                g["status"] == "BLOCKED"
+                    && mentions(g, "reason", "kept for the iron-gear-wheel goal")
+            })),
+        "one added later is refused at once: {v}"
     );
     Ok(())
 }
@@ -534,6 +582,7 @@ async fn fuel(server: &Server) -> R<()> {
         "{PRE}{SET}true}} rec.adopted=true game.speed=10 rcon.print(1)"
     ))
     .await?;
+    hand_over(&w).await?;
     w.game
         .tool_ok("goal", json!({"item": "stone-brick", "per_minute": 10}))
         .await?;
@@ -574,5 +623,41 @@ async fn fuel(server: &Server) -> R<()> {
                 .is_some_and(|a| a.iter().any(|x| x["done"].as_u64() > Some(0))),
         "it goes on and its furnace burns what came: {now} {v}"
     );
+    Ok(())
+}
+
+// Coal handed over before the goal is asked for, no pad and no delivery: nothing says it came, so the first reply asks
+// for it, and the goal goes on at the next check.
+async fn hand_over(w: &World<'_>) -> R<()> {
+    w.lua(&format!(
+        "{PRE}e.insert{{name='coal',count=50}} rcon.print(1)"
+    ))
+    .await?;
+    w.game
+        .tool_ok("goal", json!({"item": "stone-brick", "per_minute": 10}))
+        .await?;
+    let first = pick(&every(w).await?, 0, "stone-brick");
+    let mut v = every(w).await?;
+    for _ in 0..30 {
+        if pick(&v, 0, "stone-brick")["status"] == "ACTIVE" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        v = every(w).await?;
+    }
+    let after = pick(&v, 0, "stone-brick");
+    println!(
+        "fuel handed over first: {} then {}",
+        first["status"], after["status"]
+    );
+    check!(
+        "imports/handed",
+        after["status"] == "ACTIVE" && mentions(&after, "from", "coal"),
+        "it counts the coal it was handed: first {first} then {v}"
+    );
+    w.lua(&format!(
+        "{PRE}for _,g in ipairs(storage.goals[0].list) do g.status='CANCELLED' end mod('jobs').cancel(rec) rec.auto=nil e.remove_item{{name='coal',count=1000}} rcon.print(1)"
+    ))
+    .await?;
     Ok(())
 }

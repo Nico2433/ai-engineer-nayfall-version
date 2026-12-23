@@ -153,10 +153,12 @@ function M.ask_take(rec, item, locked)
 end
 
 -- Whether there is anything to say `item` is from elsewhere, beyond not being made here now (what is left of a local fuel
--- whose source is gone isn't): a delivery of it on record, some in a landing pad, or a goal waiting for or standing on it.
+-- whose source is gone isn't): a delivery of it on record, some in a landing pad, a goal waiting for or standing on it, or
+-- one that asked for it and then saw it here (kept: the goal is planned again with the old one set aside).
 local function came(rec, item)
   local e = rec.entity
   if (data().arrivals[key_of(e.surface, e.force)] or {})[item] then return true end
+  if ((data().handed or {})[key_of(e.surface, e.force)] or {})[item] then return true end
   for _, pad in ipairs(base_supply.pads(e.surface, e.force)) do
     if pad.get_item_count(item) > 0 then return true end
   end
@@ -222,18 +224,25 @@ local function holds(goal, item)
   return math.ceil(left * from.need[item] / goal.rate - 1e-6) + (not built(goal) and from.parts and from.parts[item] or 0)
 end
 
--- What the other goals on this surface and force, every engineer's, count on of `item`: {pile (units), rate (a minute)}.
+-- A goal added to feed others: it gets of what's from elsewhere only what the rest leave.
+local function helper(g) return goals.is_supply(g) or g.for_farm == true end
+
+-- What the other goals on this surface and force, every engineer's, count on of `item`: the pile (units), the rate (a minute)
+-- and which goals those are. A helper's claim never stands against a goal that isn't one.
 local function claimed(rec, goal, item)
-  local pile, rate = 0, 0
+  local pile, rate, who, first = 0, 0, {}, not helper(goal)
   for _, id in ipairs(util.engineer_order()) do
     for _, g in ipairs((storage.goals[id] or {list = {}}).list) do
-      if g ~= goal and g.outside and g.outside.need[item] and g.surface == goal.surface and g.force == goal.force then
-        pile = pile + holds(g, item)
-        if g.outside.sustained and (g.status == "ACTIVE" or g.status == "COMPLETE") then rate = rate + g.outside.need[item] end
+      if g ~= goal and g.outside and g.outside.need[item] and g.surface == goal.surface and g.force == goal.force
+          and not (first and helper(g)) then
+        local held = holds(g, item)
+        local coming = g.outside.sustained and (g.status == "ACTIVE" or g.status == "COMPLETE") and g.outside.need[item] or 0
+        pile, rate = pile + held, rate + coming
+        if held > 0 or coming > 0 then who[#who + 1] = "the " .. g.item .. " goal (" .. g.id .. ")" end
       end
     end
   end
-  return pile, rate
+  return pile, rate, who
 end
 
 -- What the goal's own machines and power are made of that comes out of the piles in `need`, not held already.
@@ -276,7 +285,7 @@ local function weigh(rec, goal)
   from.sustained, from.finite = nil, nil
   for _, item in ipairs(sorted.keys(from.need)) do
     local need, have = from.need[item], M.have(rec, item)
-    local taken, coming_taken = claimed(rec, goal, item)
+    local taken, coming_taken, who = claimed(rec, goal, item)
     local coming = math.max(0, M.rate(rec, item) - coming_taken)
     if coming >= need * 0.999 then
       said[#said + 1] = item .. " keeps coming (" .. util.rate_text(coming) .. ")"
@@ -292,7 +301,7 @@ local function weigh(rec, goal)
         local less = (parts > 0 and (", " .. parts .. " for its machines") or "") .. (taken > 0 and (", " .. taken .. " for other goals") or "")
         said[#said + 1] = have .. " " .. item .. " here, not coming at a rate" .. less .. ": enough for at most " .. gives .. " " .. goal.item
         if gives == 0 and not short then
-          short = {item = item, have = have, less = less, least = parts + math.ceil(need / goal.rate - 1e-6)}
+          short = {item = item, have = have, less = less, least = parts + math.ceil(need / goal.rate - 1e-6), who = taken > 0 and who}
         end
       end
     end
@@ -301,6 +310,13 @@ local function weigh(rec, goal)
   if finite and not slow and finite > 0 then from.finite = math.floor(goal.made * per_craft(goal)) + finite end
   from.text = "from elsewhere: " .. table.concat(said, "; ")
   return short
+end
+
+-- Why a goal left nothing of a pile is refused: whose it is, when another goal's.
+local function refusal(short)
+  if not short.who then return "not enough " .. short.item .. " to spare (" .. short.have .. " here" .. short.less .. "): bring more" end
+  return "the " .. short.item .. " here is kept for " .. table.concat(short.who, " and ") .. " first (" .. short.have
+    .. " here): bring more for this one"
 end
 
 -- goals.add: the plan `p` of `goal` takes these from elsewhere. A blocker when what's here is all spoken for.
@@ -324,8 +340,7 @@ function M.planned(rec, goal, p)
   goal.trace[#goal.trace + 1] = goal.outside.text
   if not short then return nil end
   goal.short_of = {[short.item] = short.least}
-  return {code = "NEEDS_IMPORT", what = short.item, item = short.item,
-    text = "not enough " .. short.item .. " to spare (" .. short.have .. " here" .. short.less .. "): bring more"}
+  return {code = "NEEDS_IMPORT", what = short.item, item = short.item, text = refusal(short)}
 end
 
 -- Which of what a sustained line stands on has stopped coming, and why, or nil.
@@ -344,13 +359,22 @@ local function waiting(rec, book, goal)
     local rate = M.rate(rec, item)
     if rate == 0 then coming = false end
     if have == 0 and rate == 0 then all = false end
+    if have > 0 then
+      local handed, key = data().handed or {}, key_of(rec.entity.surface, rec.entity.force)
+      data().handed, handed[key] = handed, handed[key] or {}
+      handed[key][item] = true
+      fuel_tick = nil -- (a fuel answered "none" earlier this tick is asked again)
+    end
     local least = goal.short_of and goal.short_of[item]
     if least and (have - claimed(rec, goal, item) >= least or rate - select(2, claimed(rec, goal, item)) > 0) then more = true end
   end
   if goal.lost_outside then
-    -- (A built line: it goes on as it stands, on the rate again, or on what has newly arrived.)
-    if coming or (all and not goal.seen_outside) then
-      goal.status, goal.reason, goal.lost_outside, goal.awaits = "ACTIVE", nil, nil, nil
+    -- (A built line: it goes on as it stands, on the rate again, or on what has newly arrived; one left nothing by
+    -- another goal's claim, only once there is enough beside it.)
+    local back
+    if goal.short_of then back = more else back = coming or (all and not goal.seen_outside) end
+    if back then
+      goal.status, goal.reason, goal.lost_outside, goal.awaits, goal.short_of = "ACTIVE", nil, nil, nil, nil
       weigh(rec, goal)
       goals.touch(goal, rec.id)
       if goals.on_unblocked then goals.on_unblocked(rec, goal) end
@@ -365,7 +389,25 @@ local function waiting(rec, book, goal)
   end
 end
 
+-- A helper planned before the goal it feeds was there took what is that goal's: weighed again, and stopped when nothing
+-- is left to it. True when it was.
+local function yielded(rec, goal)
+  local claims = false
+  for _, item in ipairs(sorted.keys(goal.outside.need)) do
+    local pile, rate = claimed(rec, goal, item)
+    claims = claims or pile > 0 or rate > 0
+  end
+  local short = claims and weigh(rec, goal)
+  if not (short and short.who) then return false end
+  goals.block(rec, goal, "NEEDS_IMPORT", refusal(short))
+  goal.awaits, goal.short_of = {short.item}, {[short.item] = short.least}
+  goal.lost_outside = built(goal) and true or nil
+  goals.touch(goal, rec.id)
+  return true
+end
+
 local function standing(rec, goal)
+  if goal.status == "ACTIVE" and helper(goal) and yielded(rec, goal) then return end
   local item, why
   if goal.outside.sustained then item, why = lost(rec, goal) end
   if item then
