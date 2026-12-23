@@ -106,9 +106,9 @@ function M.toward(from, toward, distance)
 end
 
 -- What a building of `proto` takes at p facing dir (0-3, as util.can_build), shrunk 0.05 so neighbours that touch do not count.
-function M.footprint(proto, p, dir)
+function M.footprint(proto, p, dir, shrink)
   local box = proto.collision_box
-  local hx, hy = box.right_bottom.x - 0.05, box.right_bottom.y - 0.05
+  local hx, hy = box.right_bottom.x - (shrink or 0.05), box.right_bottom.y - (shrink or 0.05)
   if dir == 1 or dir == 3 then hx, hy = hy, hx end
   return M.box(p.x - hx, p.y - hy, p.x + hx, p.y + hy)
 end
@@ -159,6 +159,21 @@ function M.areas(list)
     out[i] = (g.n > 1 and (g.n .. " ") or "") .. g.name .. " (" .. rect_text(g) .. ")"
   end
   return table.concat(out, ", ") .. (#groups > 5 and (" and " .. (#groups - 5) .. " more") or "")
+end
+
+-- What is in the way of a `proto` at p facing dir (0-3, as footprint; a defines.direction goes through direction_index):
+-- the entities under its footprint it can collide with, and items lying there. Ghosts never are.
+function M.in_the_way(surface, proto, p, dir)
+  local foot = M.footprint(proto, p, dir)
+  local layers, out = proto.collision_mask.layers, {}
+  for _, other in ipairs(surface.find_entities_filtered{area = foot}) do
+    if other.type ~= "entity-ghost" and other.type ~= "tile-ghost" and M.overlaps(other.bounding_box, foot) then
+      local collides = other.type == "item-entity"
+      for layer in pairs(other.prototype.collision_mask.layers) do collides = collides or layers[layer] end
+      if collides then out[#out + 1] = other end
+    end
+  end
+  return out
 end
 
 -- How far a prototype's body reaches from its center: half the larger side of its collision box (1 when unreadable).

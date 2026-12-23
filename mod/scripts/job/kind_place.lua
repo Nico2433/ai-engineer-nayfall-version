@@ -23,37 +23,30 @@ local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gather
 
 local P = {}
 
--- What stands where the building would: whatever's collision box overlaps its own (turned with it) and can collide with it.
-local function overlapping(surface, job)
-  local proto = prototypes.entity[job.entity]
-  local box, p = proto.collision_box, job.position
-  local w, h = (box.right_bottom.x - box.left_top.x) / 2, (box.right_bottom.y - box.left_top.y) / 2
-  if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
-  local layers, out = proto.collision_mask.layers, {}
-  for _, other in ipairs(surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}}}) do
-    local b, collides = other.bounding_box, false
-    for layer in pairs(other.prototype.collision_mask.layers) do collides = collides or layers[layer] end
-    -- (Items on the ground are picked up first; one still there is in the way. A box only touching is not.)
-    if (collides or other.type == "item-entity") and other.type ~= "entity-ghost" and other.type ~= "tile-ghost"
-        and b.left_top.x < p.x + w and b.right_bottom.x > p.x - w and b.left_top.y < p.y + h and b.right_bottom.y > p.y - h then
-      out[#out + 1] = other
+-- Tiles round the one asked for, nearest first.
+local NEARBY = {}
+for y = -10, 10 do for x = -10, 10 do NEARBY[#NEARBY + 1] = {x = x, y = y} end end
+table.sort(NEARBY, function(a, b)
+  local da, db = a.x * a.x + a.y * a.y, b.x * b.x + b.y * b.y
+  if da ~= db then return da < db end
+  if a.y ~= b.y then return a.y < b.y end
+  return a.x < b.x
+end)
+
+-- The free spot nearest the one asked for that `place` itself takes (towers' planting areas, warmth), on no goal's
+-- ground, a few tiles off at most; or nil.
+local function free_spot(rec, job)
+  local e, proto = rec.entity, prototypes.entity[job.entity]
+  local dir = util.direction_index(job.direction) or 0
+  for _, o in ipairs(NEARBY) do
+    local at = snapped(proto, {x = job.position.x + o.x, y = job.position.y + o.y}, job.direction)
+    if e.surface.can_place_entity{name = job.entity, position = at, direction = job.direction, force = e.force,
+          build_check_type = defines.build_check_type.manual}
+        and util.can_build(e.surface, e.force, job.entity, at, dir, nil, job.adjacent, job.own_tower)
+        and not goals.reservation(rec, e.surface.name, geometry.footprint(proto, at, dir)) then
+      return at
     end
   end
-  return out
-end
-
--- The free spot nearest the one asked for, a few tiles off at most and on no goal's ground, or nil.
-local function free_spot(rec, job)
-  local e = rec.entity
-  local found = e.surface.find_non_colliding_position(job.entity, job.position, 10, 0.5)
-  if not found then return nil end
-  local at = snapped(prototypes.entity[job.entity], found, job.direction)
-  if not e.surface.can_place_entity{name = job.entity, position = at, direction = job.direction, force = e.force,
-      build_check_type = defines.build_check_type.manual} then return nil end
-  local box = prototypes.entity[job.entity].collision_box
-  if goals.reservation(rec, e.surface.name, {left_top = {x = at.x + box.left_top.x, y = at.y + box.left_top.y},
-      right_bottom = {x = at.x + box.right_bottom.x, y = at.y + box.right_bottom.y}}) then return nil end
-  return at
 end
 
 local kind_place = {
@@ -115,8 +108,8 @@ local kind_place = {
     end
     local at, dir4 = snap_at or snapped(item.place_result, args, direction), util.direction_index(direction) or 0
     local own_tower = goals.loop_tower(rec, item.place_result.name, at)
-    local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4,
-      (args.farm_chest or own_tower) and site.FARM_ADJACENT or nil, own_tower)
+    local adjacent = (args.farm_chest or own_tower) and site.FARM_ADJACENT or nil
+    local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4, adjacent, own_tower)
     if refusal then util.fail(refusal) end
     -- (Logistics may stand in a planting area: said what it costs.)
     if taken > 0 then note = "this takes " .. taken .. " planting cell" .. (taken > 1 and "s" or "") .. " of an agricultural tower" end
@@ -171,7 +164,7 @@ local kind_place = {
     end
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
-    return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, snap_drill = snap_drill and snap_drill.unit_number or nil,
+    return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
       direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
@@ -222,7 +215,8 @@ local kind_place = {
         return nil
       end
       local blockers, goal_note = {}, nil
-      for _, other in ipairs(overlapping(e.surface, job)) do
+      for _, other in ipairs(geometry.in_the_way(e.surface, prototypes.entity[job.entity], job.position,
+          util.direction_index(job.direction) or 0)) do
         -- Ore under it never blocks; naming it would only send the AI looking for another patch.
         if other.type ~= "resource" and (other ~= e or in_the_way(e, job)) then
           local what = other == e and "you (the engineer is standing there)"
@@ -240,11 +234,9 @@ local kind_place = {
         end
       end
       local free = #blockers > 0 and free_spot(rec, job)
-      local box, at = prototypes.entity[job.entity].collision_box, job.position
-      local w, h = box.right_bottom.x, box.right_bottom.y
-      if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
+      local at = job.position
       util.fail("Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
-        geometry.tiles_text(geometry.box(at.x - w, at.y - h, at.x + w, at.y + h)) .. " (edge to edge); " ..
+        geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], at, util.direction_index(job.direction) or 0, 0)) .. " (edge to edge); " ..
         (#blockers > 0 and ("in the way: " .. geometry.areas(blockers)) or "terrain or water is in the way") .. (goal_note or "") ..
         (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
     end
@@ -252,11 +244,8 @@ local kind_place = {
     if not job.unringed then
       job.unringed = true
       local proto = prototypes.entity[job.entity]
-      local box, p = proto.collision_box, job.position
-      local w, h = box.right_bottom.x, box.right_bottom.y
-      if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
-      local solid = proto.collision_mask.layers.player
-      local spot = solid and shut_in.would_shut(e, {left_top = {x = p.x - w, y = p.y - h}, right_bottom = {x = p.x + w, y = p.y + h}})
+      local spot = proto.collision_mask.layers.player
+        and shut_in.would_shut(e, geometry.footprint(proto, job.position, util.direction_index(job.direction) or 0, 0))
       if spot then
         job.step_aside, job.walk = spot, nil
         return nil

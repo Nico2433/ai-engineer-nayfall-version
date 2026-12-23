@@ -10,7 +10,13 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    with_server("tasks", StartOptions::port(ports::TASKS), body).await
+    with_server("tasks", StartOptions::port(ports::TASKS), body).await?;
+    // (An agricultural tower is Space Age's.)
+    let tower = StartOptions {
+        space_age: true,
+        ..StartOptions::port(ports::TASKS)
+    };
+    with_server("tasks-tower", tower, by_a_tower).await
 }
 
 async fn queue(feed: &Feed, args: Value) -> R<Value> {
@@ -816,5 +822,50 @@ async fn obstructed(server: &Server, feed: &mut Feed) -> R<()> {
         .unwrap_or_default();
     let want = "Can't place assembling-machine-1 at (8.5,5.5), which takes the tiles x 7 to 10, y 4 to 7 (edge to edge); in the way: 3 transport-belt (x 7 to 10, y 4 to 5), stone-furnace (x 9 to 11, y 6 to 8). The nearest free spot: ";
     check!("tasks/areas", why.starts_with(want), "{why}");
+    Ok(())
+}
+
+/// Belts across the spot asked, a tower's planting area just east of it: the free spot named is west, not the one east
+/// that `place` would refuse.
+const BY_TOWER: &str = "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.teleport({0, 0}) e.clear_items_inside() \
+    e.insert{name = 'assembling-machine-1', count = 1} for y = -12, 12 do s.create_entity{name = 'transport-belt', position = {7.5, y + 0.5}, force = e.force} end \
+    s.create_entity{name = 'agricultural-tower', position = {20.5, 0.5}, force = e.force} game.speed = 10 rcon.print(1)";
+
+async fn by_a_tower(server: &Server) -> R<()> {
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    let mut feed = Feed::new(server.game("tasks-test"));
+    server.lua(&flat(120, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    check_eq!(
+        "tasks/tower-setup",
+        server.mod_lua(BY_TOWER).await?.trim(),
+        "1",
+        "set up"
+    );
+    let failed = feed.count("job_failed");
+    let r = feed
+        .game
+        .tool(
+            "place",
+            json!({"item": "assembling-machine-1", "x": 8.5, "y": 0.5}),
+        )
+        .await?;
+    check!("tasks/tower-starts", r.ok, "{}", r.error);
+    feed.until(server, "the place to fail", 45.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"]["reason"].as_str().unwrap_or("").to_string())
+        .unwrap_or_default();
+    check!(
+        "tasks/tower-spot",
+        why.contains("The nearest free spot: {x = 5.5, y = 0.5}"),
+        "{why}"
+    );
     Ok(())
 }
