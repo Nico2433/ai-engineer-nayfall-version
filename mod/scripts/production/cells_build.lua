@@ -20,6 +20,7 @@ function P.init(M, shared)
   local INSERTER = shared.INSERTER
   local MALL_STACKS = shared.MALL_STACKS
   local MAX_STEPS = shared.MAX_STEPS
+  local PASSABLE = shared.PASSABLE
   local arrange = shared.arrange
   local belt_makeable = shared.belt_makeable
   local block_places = shared.block_places
@@ -581,6 +582,57 @@ function P.init(M, shared)
 
   goals.bus_release = bus_release
 
+  -- What has been put on the planned ground since the site was chosen (a belt of the owner's): the first thing where a part
+  -- is still to be placed, or nil. Trees, rocks, items and characters are cleared or stepped round by the placing job.
+  local function in_the_way(e, places)
+    for _, pl in ipairs(places) do
+      local proto, at = prototypes.item[pl[1]].place_result, pl[2]
+      if not util.standing(e.surface, e.force, proto.name, at.position) and not e.surface.can_place_entity{name = proto.name,
+          position = at.position, direction = at.direction, force = e.force, build_check_type = defines.build_check_type.manual} then
+        local c, p = proto.collision_box, at.position
+        local turned = at.direction == defines.direction.east or at.direction == defines.direction.west
+        local x1, y1, x2, y2 = c.left_top.x, c.left_top.y, c.right_bottom.x, c.right_bottom.y
+        if turned then x1, y1, x2, y2 = y1, x1, y2, x2 end
+        for _, x in ipairs(e.surface.find_entities_filtered{area = {{p.x + x1, p.y + y1}, {p.x + x2, p.y + y2}}}) do
+          if not PASSABLE[x.type] and x.type ~= "resource" and x.type ~= "item-entity" then return x end
+        end
+      end
+    end
+  end
+
+  -- A column none of whose machines stands, with something on its ground: its poles come up and a new site is searched
+  -- (near the named one, if any). Returns the step that does it (or nil and why), or false to go on building here.
+  local function move_site(rec, goal, h, b, list)
+    local e = rec.entity
+    local places = block_places(b, list)
+    local other = in_the_way(e, places)
+    if not other then return false end
+    for i in ipairs(b.cells) do
+      if e.surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = goals.machine_pos(b, i), radius = 0.6,
+          force = e.force, limit = 1}[1] then
+        return false
+      end
+    end
+    local steps = {}
+    for _, pl in ipairs(places) do
+      local at = pl[2].position
+      if pl[1] == kit(b).pole and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, at) then
+        steps[#steps + 1] = {action = "pick_up", x = at.x, y = at.y}
+      end
+    end
+    if #steps > 0 then
+      while #steps > MAX_STEPS do table.remove(steps) end
+      return {kind = "steps", describe = "taking up the poles of the " .. goal.item .. " site, which is taken", args = {steps = steps},
+        info = {label = "moving the " .. goal.item .. " machines", partial = true}}
+    end
+    local why = other.name .. " is where the " .. goal.item .. " machines would go"
+    goal.block, goal.column_search = nil, nil
+    goals.touch(goal, rec.id)
+    goal.trace[#goal.trace + 1] = why .. ": they go elsewhere"
+    h.tell(rec, "A " .. why .. ", so they go elsewhere.")
+    return nil, why .. ": looking for another site"
+  end
+
   local function build(rec, w, goal, h)
     if goal.line then return build_line(rec, w, goal, h) end
     if goal.fluid then return build_fluid(rec, w, goal, h) end
@@ -644,6 +696,10 @@ function P.init(M, shared)
           b.machines[i] = best.proto.name
         end
       end
+    end
+    if not b.placed and not b.bus then
+      local move, why = move_site(rec, goal, h, b, list)
+      if move ~= false then return move, why end
     end
     local action, waiting, steps = h.place_all(rec, w, block_places(b, list), nil, "machines for " .. goal.item)
     if b.bus then

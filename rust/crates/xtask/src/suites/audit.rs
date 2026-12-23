@@ -4,7 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, moved, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -243,6 +243,51 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A belt laid across a column's site before its machines stand: it moves (near the named site), it isn't placed
+    // into the belt again and again.
+    case(
+        server,
+        "moved",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        put("small-electric-pole", 6.5, 0.5) put("electric-energy-interface", 5, -2)
+        for _, n in ipairs({"assembling-machine-1", "assembling-machine-2", "assembling-machine-3", "inserter", "long-handed-inserter",
+            "small-electric-pole", "wooden-chest", "iron-chest", "steel-chest", "transport-belt"}) do e.insert{name = n, count = 40} end
+        storage.goals = {}
+        local goal = G.add(rec, "iron-gear-wheel", 30, "PLAYER")
+        goal.site = {x = 10, y = 14}
+        local function job()
+          for _ = 1, 400 do
+            local a, why = cells.decide(rec, {}, goal, h)
+            if a then return a end
+            assert(goal.status == "ACTIVE", goal.status .. " " .. tostring(goal.reason or why))
+          end
+          error("no job: " .. goal.status)
+        end
+        local first = job()
+        assert(first.kind == "steps" and goal.block, serpent.line(first))
+        local at = G.machine_pos(goal.block, 1)
+        for dx = -6, 6 do put("transport-belt", at.x + dx, at.y) end
+        local function on_belt(x, y) return math.abs(y - at.y) < 1.5 and math.abs(x - at.x) < 7.5 end
+        for _ = 1, 3 do
+          local a = job()
+          assert(a.kind == "steps", serpent.line(a))
+          local places = 0
+          for _, st in ipairs(a.args.steps) do
+            if st.action == "place" then
+              places = places + 1
+              if st.item:find("assembling") then
+                assert(not on_belt(st.x, st.y), "a machine is put on the belt again at " .. st.x .. "," .. st.y)
+                assert(math.abs(st.x - 10) < 25 and math.abs(st.y - 14) < 25, "far from the named site: " .. st.x .. "," .. st.y)
+              end
+            elseif st.action == "pick_up" then
+              for _, p in pairs(s.find_entities_filtered{type = "electric-pole", position = {st.x, st.y}, radius = 0.4}) do p.destroy() end
+            end
+          end
+          if places > 0 then storage.goals = {} return end
+        end
+        error("never built elsewhere")"#,
+    )
+    .await?;
     // Two engineers with blocked goals after research: one replan a tick, in turn.
     case(
         server,
