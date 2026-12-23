@@ -94,6 +94,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         json!({"first": "steel-plate=2", "second": ""}),
     )
     .await?;
+    // Crafting stopped (the stop tool) isn't silent: what needs a craft waits and says so, instead of starting without it.
+    case(
+        server,
+        "crafting stopped",
+        "pack(rec,{['iron-plate']=10}) mod('crafts').stop(rec) local ap=mod('autopilot') local a,why,busy=ap.H.get_items(rec, ap.survey(rec), {{'iron-gear-wheel',2}}, 'case') mod('crafts').resume(rec) rcon.print(helpers.table_to_json({busy=busy==true,says=why or ''}))",
+        json!({"busy": true, "says": "case: hand crafting is stopped until you ask me for something again"}),
+    )
+    .await?;
     // A yard of chests in a remembered place: what one ask costs.
     let ms = server
         .lua(&format!("{PRE}for x=0,19 do for y=0,9 do chest({{['iron-plate']=50}},{{-18.5+x*2,37.5+y*2}}) end end mod('memory').set_place(rec,'yard',{{x=0,y=47}},s.name,nil,30) pack(rec,AM2) rec.given_view=nil local f=helpers.create_profiler() ask(rec) f.stop() local p=helpers.create_profiler() ask(rec) p.stop() rcon.print({{'','chests in a remembered place: ',#mod('supply_given').list(rec),', ask with the list made ',p,', making it too ',f}})"))

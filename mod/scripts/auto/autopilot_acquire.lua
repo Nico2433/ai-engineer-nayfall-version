@@ -452,6 +452,8 @@ local function get_items(rec, w, list, label, opts)
     return action, why and (label .. ": " .. why) or nil, true
   end
   if #crafts > 0 then
+    -- (Held, the orders would be refused without a word, and what needs them would start without them.)
+    if crafts_queue.held(rec) then return nil, label .. ": hand crafting is stopped until you ask me for something again", true end
     if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
   end

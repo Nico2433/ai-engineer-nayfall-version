@@ -264,6 +264,8 @@ pub(super) async fn check_supply(w: &World<'_>) -> R<String> {
         tool(w, "goal", json!({"action": "cancel", "id": old})).await?;
     }
     w.lua(BARE).await?;
+    // (The `stop` above holds automatic crafting until the owner asks again, as their next message does.)
+    w.lua(r#"__ai-engineer-nayfall__ mod('crafts').resume(storage.engineers[0])"#).await?;
     let goal = tool(
         w,
         "goal",
