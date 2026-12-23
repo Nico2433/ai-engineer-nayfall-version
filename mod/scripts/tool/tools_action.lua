@@ -249,6 +249,9 @@ tools.build_ghosts = function(rec, args)
   end
   return jobs.start(rec, "ghosts", args)
 end
+-- What crafting `list` takes: the raw items not held, and the crafts to queue (autopilot_acquire's plan_crafts).
+jobs.plan_crafts = function(rec, list) return autopilot.H.plan_crafts(rec.entity, list) end
+
 jobs.get_items = function(rec, list, label)
   return autopilot.nested(rec, function()
     return autopilot.H.get_items(rec, autopilot.survey(rec), list, label, {no_harvest = true})
