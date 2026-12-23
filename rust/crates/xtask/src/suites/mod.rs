@@ -35,6 +35,7 @@ pub mod reload;
 pub mod roster;
 pub mod roster_follow;
 pub mod route;
+pub mod route_bench;
 pub mod smelter;
 pub mod soak;
 pub mod startup;
@@ -101,6 +102,7 @@ registry! {
     "tasks" => tasks,
     "travel-flight" => travel_flight,
     "travel" => travel,
+    "route-bench" => route_bench,
     "target-score" => target_score,
     "vehicle-seat" => vehicle_seat,
 }
