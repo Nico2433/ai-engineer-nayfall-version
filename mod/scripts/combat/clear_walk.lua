@@ -1,6 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
@@ -25,10 +26,10 @@ local function settle(rec, job)
   if job.stock then job.ammo_used = job.ammo_used + math.max(job.stock - stock(rec, job), 0) end
   job.stock = nil
 end
--- Loose enemy units (any force that is an enemy's: types unit, spider-unit, segmented-unit) near `center`.
+-- Loose enemy units (of any force that is an enemy's) near `center`.
 local function loose(e, center, radius)
   local out = {}
-  for _, u in ipairs(e.surface.find_entities_filtered{position = center, radius = radius, type = {"unit", "spider-unit", "segmented-unit"}}) do
+  for _, u in ipairs(e.surface.find_entities_filtered{position = center, radius = radius, type = enemies.ROAMING_TYPES}) do
     if hostile(e.force, u) then out[#out + 1] = u end
   end
   return out

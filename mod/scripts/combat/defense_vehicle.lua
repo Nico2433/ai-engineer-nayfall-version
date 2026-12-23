@@ -51,8 +51,8 @@ function M.ride_hit(vehicle, event)
 end
 -- This runs for every hit in a base attack: the types that always count first, then whether the cause's prototype shoots, read once
 -- per name (from prototypes alone, so the same on every peer).
-local ATTACKER_TYPES = {["unit-spawner"] = true, character = true, car = true, ["spider-vehicle"] = true, unit = true,
-  ["spider-unit"] = true, ["segmented-unit"] = true, turret = true}
+local ATTACKER_TYPES = {character = true, car = true, ["spider-vehicle"] = true}
+for _, t in ipairs(enemies.HOSTILE_TYPES) do ATTACKER_TYPES[t] = true end
 local function attack_params_of(cause) return gunproto.attack(cause.prototype) end
 local shoots = {}
 function M.real_attack(entity, event)
@@ -64,7 +64,7 @@ function M.real_attack(entity, event)
     local t = cause.type
     -- A unit, worm or spawner of any force that hits something of ours is hostile from then on (`enemies.note_aggressor`), even
     -- where the rest of the tools had it at cease-fire.
-    if t == "unit" or t == "spider-unit" or t == "segmented-unit" or t == "turret" or t == "unit-spawner" then enemies.note_aggressor(entity.force, force) end
+    if enemies.is_roaming(t) or t == "turret" or t == "unit-spawner" then enemies.note_aggressor(entity.force, force) end
     if not enemies.hostile_force(entity.force, force) then return false end
     if ATTACKER_TYPES[t] then return true end
     local name = cause.name

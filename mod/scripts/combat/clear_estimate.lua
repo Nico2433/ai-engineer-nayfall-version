@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local gunproto = require("scripts.core.gun_proto")
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
@@ -306,12 +307,11 @@ end
 ---------------------------------------------------------------------------
 -- Enemies that roam: units, spider units and segmented units belong to no nest group, so nothing above counts them, and one big one
 -- on the way killed an engineer that had planned 9 turrets for the nest it was going to.
-local ROAMER_TYPES = {"unit", "spider-unit", "segmented-unit"}
 local ROAMER_SEEN = 45   -- tiles from a point of the route that roaming enemies are looked for
 -- The hostile mobile things within `radius` of `at`.
 local function roamers(e, at, radius)
   local out = {}
-  for _, u in ipairs(e.surface.find_entities_filtered{position = at, radius = radius, type = ROAMER_TYPES}) do
+  for _, u in ipairs(e.surface.find_entities_filtered{position = at, radius = radius, type = enemies.ROAMING_TYPES}) do
     if hostile(e.force, u) then out[#out + 1] = u end
   end
   return out
@@ -583,7 +583,7 @@ local function atomic_plan(rec, group)
   local free = e.surface.find_non_colliding_position("character", out, 8, 1)
   if not free or util.distance(free, out) > 6 then return nil, "atomic rocket: no free way to run from the impact" end
   -- A swarm outside the blast that outruns the engineer would catch it on the way.
-  for _, u in ipairs(e.surface.find_entities_filtered{position = best.at, radius = radius + 60, type = {"unit", "spider-unit"}}) do
+  for _, u in ipairs(e.surface.find_entities_filtered{position = best.at, radius = radius + 60, type = enemies.ROAMING_TYPES}) do
     if not hostile(e.force, u) then goto skip end
     local ok, sp = pcall(function() return u.prototype.speed end)
     if util.distance(u.position, best.at) > radius and ok and sp and sp > speed then

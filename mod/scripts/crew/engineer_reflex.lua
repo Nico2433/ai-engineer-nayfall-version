@@ -64,7 +64,7 @@ function M.defend(rec)
     local best_d
     -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
     -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)
-    local types = {"unit", "spider-unit", "segmented-unit"}
+    local types = {table.unpack(enemies.ROAMING_TYPES)}
     if rec.job and rec.job.kind == "evade" then types[#types + 1] = "turret" end
     for _, enemy in ipairs(e.surface.find_entities_filtered{position = e.position, radius = range, type = types}) do
       local d = util.distance(e.position, enemy.position)
