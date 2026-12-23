@@ -412,7 +412,7 @@ function M.arm(rec, args)
   local vehicle_guns, others = {}, 0
   local v
   if M.arm_vehicle then v, others = M.arm_vehicle(rec, args.vehicle) end
-  if v and util.distance(v.position, e.position) <= 12 then
+  if v and util.distance(v.position, e.position) <= defense_equipment.REACH then
     local filled = M.fill_vehicle(rec, v, enemies)
     local fuel = M.vehicle_fuel and M.vehicle_fuel(e, v)
     if filled or fuel then
@@ -470,10 +470,10 @@ function M.arm(rec, args)
       M.kit and M.kit.priority_line(e, enemies, why_there) or nil),
     grids = #grids > 0 and grids or nil,
     vehicles = #vehicle_guns > 0 and vehicle_guns or nil,
-    other_vehicles = others > 0 and (others .. " more vehicle(s) stand about, not armed; to arm one, get in it, ping it or call arm with vehicle=<name>") or nil,
+    other_vehicles = others > 0 and (others .. " more vehicle(s) stand about, not armed; to arm one, get in it, ping it or call defense arm with vehicle=<name>") or nil,
     crafting = #crafting > 0 and crafting or nil,
     missing = #missing > 0 and missing or nil,
-    note = (#crafting > 0 and "Crafting started; call arm again when crafting_done arrives to equip it. " or "") ..
+    note = (#crafting > 0 and "Crafting started; call defense arm again when crafting_done arrives to equip it. " or "") ..
       table.concat(notes, "; "),
   }
 end

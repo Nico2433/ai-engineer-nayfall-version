@@ -622,7 +622,7 @@ local function why_unfitted(grid, item, generator)
   local need = eq.shape.width * eq.shape.height
   if free < need then return "no room: " .. free .. " free cells of " .. grid.width * grid.height .. ", it needs " .. need end
   if defense_equipment.KINDS[eq.type] ~= "power" and defense_equipment.power_of(grid.equipment) <= 0 then
-    return "the grid has no working generator and none held works: " .. (generator and ("craft " .. generator) or "get one") .. ", then arm again"
+    return "the grid has no working generator and none held works: " .. (generator and ("craft " .. generator) or "get one") .. ", then defense arm again"
   end
   if eq.burner_prototype then return "it burns fuel and none of its kind is in the pack" end
   if not defense_equipment.has_room(grid, eq) then

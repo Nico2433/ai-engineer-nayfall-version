@@ -6,6 +6,7 @@ local jobs = require("scripts.job.jobs")
 local marks = require("scripts.crew.marks")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
+local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
@@ -69,7 +70,6 @@ local function equip_all(rec, args)
   result.better = args.tell and M.better(rec, args) or nil
   return result
 end
-local FIT_NEAR = 10 -- tiles: a vehicle this near is fitted from where the engineer stands (defense_equipment's vehicles_near looks 12 far)
 local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
@@ -114,7 +114,7 @@ function M.arm_up(rec, args)
   local ends_at = rec.entity.position
   for _, w in ipairs(wants) do ends_at = {x = w.x, y = w.y} end
   -- (The one it rides stands by the chests by then: no trip back to where it was.)
-  local trip = vehicle and vehicle.entity ~= ride and util.distance(ends_at, vehicle) > FIT_NEAR
+  local trip = vehicle and vehicle.entity ~= ride and util.distance(ends_at, vehicle) > defense_equipment.REACH
   if #wants == 0 and #swap == 0 and not spare and not trip then
     local result = equip_all(rec, args)
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
@@ -176,7 +176,7 @@ end
 local function beside_vehicle(rec, sub)
   local v, e = sub.step.vehicle, rec.entity
   if sub.beside or not (v and v.valid) or v.surface ~= e.surface then return true end
-  if not sub.current and util.distance(e.position, v.position) <= FIT_NEAR then return true end
+  if not sub.current and util.distance(e.position, v.position) <= defense_equipment.REACH then return true end
   local ok, done = pcall(function()
     sub.current = sub.current or jobs.kinds.walk.start(rec, {x = v.position.x, y = v.position.y})
     return jobs.kinds.walk.tick(rec, sub.current)
@@ -193,7 +193,7 @@ jobs.kinds.equip = {
     local report = equip_all(rec, step.args)
     job.arm_report = report
     local ride = step.wants.vehicle
-    if ride and ride.entity and ride.entity.valid and util.distance(rec.entity.position, ride.entity.position) <= FIT_NEAR then
+    if ride and ride.entity and ride.entity.valid and util.distance(rec.entity.position, ride.entity.position) <= defense_equipment.REACH then
       report.into_the_trunk = M.stock_trunk(rec, ride.entity, ride.ammo)
     end
     -- What the plan doesn't keep (fetched and unused, and what the new loadout replaced: old armor, guns, ammo, grid equipment) goes

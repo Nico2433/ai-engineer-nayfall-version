@@ -63,7 +63,7 @@ function M.better(rec, args)
   local function how(name)
     local t = base[name]
     if t then
-      return name .. " x" .. t.n .. " in the " .. place(t.entity) .. ": take it from there, then arm" ..
+      return name .. " x" .. t.n .. " in the " .. place(t.entity) .. ": take it from there, then defense arm" ..
         (by_hand(t.entity) and " (filled by hand: take it if your owner asked for the best you have, else ask)" or "")
     end
     local plan = handcraft.expand(e, {{name, 1}}, {stock = function(item) return base[item] and base[item].total or 0 end})

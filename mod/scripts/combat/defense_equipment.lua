@@ -646,10 +646,11 @@ local function power_note(grid, robots)
   if grid.max_solar_energy * 60 >= 1 and grid.max_solar_energy * 60 >= gen - use then text = text .. "; solar panels give no power at night" end
   return text
 end
--- Vehicles of the force within `radius` (12) of the engineer that nobody else sits in (one another character or player drives is theirs).
+local REACH = 12 -- tiles: arm serves a vehicle (guns, fuel, grid) from where the engineer stands within this, and walks to one farther
+-- Vehicles of the force within `radius` (REACH) of the engineer that nobody else sits in (one another character or player drives is theirs).
 local function vehicles_near(e, radius)
   local out = {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius or 12, force = e.force,
+  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius or REACH, force = e.force,
     type = {"car", "spider-vehicle"}}) do
     local driver = v.get_driver()
     if not driver or driver == e or (driver.object_name == "LuaPlayer" and driver.character == e) then out[#out + 1] = v end
@@ -670,4 +671,4 @@ end
 ---------------------------------------------------------------------------
 -- arm
 
-return {has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}
+return {REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}

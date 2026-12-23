@@ -1076,6 +1076,27 @@ async fn num_mod(server: &Server, code: &str) -> R<f64> {
 /// Items 12 and 13: an empty spidertron is called (remote) from 100+ tiles and over water, an occupied one and a tank are refused; a vehicle
 /// 86+ tiles away is walked to; a tank leaving from right below a row of chests breaks none of them.
 async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
+    // Two tanks and a ping on the farther one: `drive` with no name takes that one, the one `arm` would serve.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] storage.engineers[0].memory=nil e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='coal',count=20}} \
+             storage.c79_a=s.create_entity{{name='tank',position={{6,0}},force='player'}} storage.c79_b=s.create_entity{{name='tank',position={{-24,0}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    ping_at(server, -24.0, 0.0).await?;
+    let both = modl(server, "local r=storage.engineers[0] local a=mod('defense').arm_vehicle(r) rcon.print(tostring(a==storage.c79_b))").await?;
+    tool(feed, "drive", json!({"x": -15.0, "y": -80.0})).await?;
+    let taken = modl(server, "local r=storage.engineers[0] local v=r.job and r.job.vehicle or r.entity.vehicle rcon.print(v==storage.c79_b and 'B' or v==storage.c79_a and 'A' or tostring(v))").await?;
+    println!("c79 drive ping: arm {} drive {}", both.trim(), taken.trim());
+    check!(
+        "defense/c79-drive",
+        both.trim() == "true" && taken.trim() == "B",
+        "drive takes the pinged tank, as arm does: {both} {taken}"
+    );
+    server
+        .mod_lua("local r=storage.engineers[0] if r.job then mod('jobs').cancel(r) end storage.pings={} storage.c79_a.destroy() storage.c79_b.destroy() r.memory=nil rcon.print(1)")
+        .await?;
     // The tank under the kit chests drives north through them without touching one.
     tidy(server).await?;
     server
@@ -1670,7 +1691,7 @@ async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
         better.contains("heavy-armor: take ")
             && better.contains("then craft item=heavy-armor")
             && better.contains(
-                "submachine-gun x1 in the steel-chest at (20.5, 0.5): take it from there, then arm"
+                "submachine-gun x1 in the steel-chest at (20.5, 0.5): take it from there, then defense arm"
             )
             && better.contains("filled by hand"),
         "better armor from the chest's plates and the gun kept by hand are named: {report}"
