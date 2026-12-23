@@ -130,22 +130,25 @@ function M.better(rec, args)
     best(names, arms.rank, held)
   end
 
-  -- A piece for the worn grid's free cells that stands somewhere (the craftable ones are in the note already).
+  -- A piece the worn grid would gain by that stands somewhere (the craftable ones are in the note already).
   local grid = worn.valid_for_read and worn.grid
   if grid then
-    local fitted = {}
-    for _, q in ipairs(grid.equipment) do fitted[q.name] = true end
     local names = {}
     for name in pairs(base) do
       local eq = prototypes.item[name].place_as_equipment_result
-      if eq and defense_equipment.KINDS[eq.type] and not fitted[eq.name] and main.get_item_count(name) == 0 and defense_equipment.has_room(grid, eq) then
-        names[#names + 1] = name
+      if eq and defense_equipment.KINDS[eq.type] and main.get_item_count(name) == 0 then names[#names + 1] = name end
+    end
+    table.sort(names)
+    local offered, list = {}, {}
+    for _, o in ipairs(defense_equipment.offers(grid, main, names)) do offered[o.item], list[#list + 1] = o, o.item end
+    local n = #out
+    best(list, function(name) return offered[name].kind == "power" and 2 or 1 end, 0)
+    if #out > n then
+      -- (With what it brings, after the piece's name.)
+      for name, o in pairs(offered) do
+        if out[#out]:sub(1, #name + 1) == name .. " " or out[#out]:sub(1, #name + 1) == name .. ":" then out[#out] = out[#out] .. " [" .. o.brings .. "]" break end
       end
     end
-    local powered = defense_equipment.power_of(grid.equipment) > 0
-    best(names, function(name)
-      return (not powered and defense_equipment.KINDS[prototypes.item[name].place_as_equipment_result.type] == "power") and 2 or 1
-    end, 0)
   end
   return #out > 0 and out or nil
 end

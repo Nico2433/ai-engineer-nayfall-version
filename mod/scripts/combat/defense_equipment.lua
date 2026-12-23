@@ -539,13 +539,8 @@ local function relayout(grid, inv, plan)
   end
   return failed
 end
--- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
--- add, what is in stays put; a vehicle's grid is the owner's). Returns the names added, the ones left out of the grid though held,
--- and the ones taken out. Items leave the inventory only when they went in.
--- Nothing goes in, so nothing comes out. `carry`: what has just come out of another grid (an armor swap): `robots` that were in its
--- network, `pieces` ({item, quality}) that were worn. `only`: {item = count}: of `inv` only
--- these items, at most that many, are put in (an `insert` of one kind of equipment into a vehicle's grid).
-local function grid_fill(grid, inv, keep, carry, only)
+-- What grid_fill plans with: the equipment staying put, the grid's own that may move, the pool of both and of `inv`'s, and the robots.
+local function grid_inputs(grid, inv, keep, carry, only)
   local fixed, mine, pool = {}, {}, {}
   for _, q in ipairs(grid.equipment) do
     if keep or not KINDS[q.type] then fixed[#fixed + 1] = q
@@ -575,8 +570,74 @@ local function grid_fill(grid, inv, keep, carry, only)
   if robots == 0 then
     for _, p in ipairs(pool) do if p.fitted and prototypes.equipment[p.eq].type == "roboport-equipment" then robots = 1 end end
   end
-  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots, M.fuel_in(inv),
+  return fixed, mine, pool, robots
+end
+-- plan_grid of `pool` in `grid`, with the fuel and remotes `inv` holds.
+local function plan_for(grid, inv, fixed, pool, robots)
+  return plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots, M.fuel_in(inv),
     function(name) local r = remote_for(name) return r ~= nil and inv.get_item_count(r) > 0 end)
+end
+-- What a `plan` (beside `fixed`) gives of what equipment of `kind` is for, and the draw it has to carry.
+local function given(kind, plan, fixed, robots)
+  local total, gen, use, peak, buffer = 0, 0, 0, 0, 0
+  local function add(eq)
+    local f = facts(eq, robots)
+    if not f then return end
+    gen, use, peak, buffer = gen + f.gen, use + f.use, peak + f.peak, buffer + f.buffer
+    if f.kind ~= kind then return end
+    if kind == "shield" then total = total + eq.get_shield()
+    elseif kind == "movement" then total = total + eq.get_movement_bonus() * 100
+    elseif kind == "weapon" then total = total + f.dps
+    elseif kind == "roboport" then total = total + ((read(eq, "logistic_parameters") or {}).robot_limit or 0)
+    elseif kind == "inventory" or kind == "belt" or kind == "vision" then total = total + 1 end
+  end
+  for _, q in ipairs(fixed) do add(q.prototype) end
+  for _, p in ipairs(plan) do add(prototypes.equipment[p.c.eq]) end
+  -- (Power counts for what draws it, batteries for the bursts past the generation.)
+  if kind == "power" then total = math.min(gen, use) / 1000
+  elseif kind == "battery" then total = math.min(buffer, math.max(use + peak - gen, 0) * BURST_SECONDS) / 1000 end
+  return total, gen
+end
+local BRINGS = {power = "+%d kW for what draws it", battery = "+%d kJ for the bursts", shield = "+%d shield HP", movement = "+%d%% speed",
+  weapon = "+%d damage a second", roboport = "+%d robots", inventory = "more inventory", belt = "belt immunity", vision = "night vision"}
+-- Which of `items` (equipment items, one of each to be had) the grid plan would fit beside what `grid` and `inv` hold, and gain by:
+-- {{item, kind, gain, brings}, ...}. The one answer to "is it worth crafting": plan_grid's own, as grid_fill would ask it.
+local function offers(grid, inv, items)
+  local out = {}
+  if #items == 0 then return out end
+  local fixed, _, pool, robots = grid_inputs(grid, inv)
+  local base = plan_for(grid, inv, fixed, pool, robots)
+  local function used(plan, item)
+    local n = 0
+    for _, p in ipairs(plan) do if p.c.item == item then n = n + 1 end end
+    return n
+  end
+  for _, item in ipairs(items) do
+    local with = {}
+    for i, p in ipairs(pool) do with[i] = {item = p.item, quality = p.quality, eq = p.eq, count = p.count, fitted = p.fitted} end
+    pool_add(with, item, "normal", 1)
+    local plan = plan_for(grid, inv, fixed, with, robots)
+    if used(plan, item) > used(base, item) then
+      local kind = KINDS[prototypes.item[item].place_as_equipment_result.type]
+      local before, powered = given(kind, base, fixed, robots)
+      local after, gen = given(kind, plan, fixed, robots)
+      local gain, brings = after - before, nil
+      -- (A grid with no power at all: its first generator is what lets anything else go in.)
+      if kind == "power" and powered <= 0 then gain, brings = gen / 1000, "+%d kW, the grid has no power" end
+      if gain >= 0.5 then out[#out + 1] = {item = item, kind = kind, gain = gain, brings = string.format(brings or BRINGS[kind], math.floor(gain + 0.5))} end
+    end
+  end
+  return out
+end
+-- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
+-- add, what is in stays put; a vehicle's grid is the owner's). Returns the names added, the ones left out of the grid though held,
+-- and the ones taken out. Items leave the inventory only when they went in.
+-- Nothing goes in, so nothing comes out. `carry`: what has just come out of another grid (an armor swap): `robots` that were in its
+-- network, `pieces` ({item, quality}) that were worn. `only`: {item = count}: of `inv` only
+-- these items, at most that many, are put in (an `insert` of one kind of equipment into a vehicle's grid).
+local function grid_fill(grid, inv, keep, carry, only)
+  local fixed, mine, pool, robots = grid_inputs(grid, inv, keep, carry, only)
+  local plan = plan_for(grid, inv, fixed, pool, robots)
   local before, after, names = {}, {}, {}
   for _, q in ipairs(mine) do
     local quality = quality_name(q.quality)
@@ -671,4 +732,4 @@ end
 ---------------------------------------------------------------------------
 -- arm
 
-return {REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}
+return {REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, offers = offers, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}

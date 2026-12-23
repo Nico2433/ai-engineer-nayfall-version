@@ -29,6 +29,7 @@ mod fights;
 mod fortify;
 mod kit;
 mod kitchests;
+mod kitnext;
 mod layout;
 mod natives;
 mod perf;
@@ -54,6 +55,7 @@ use fights::*;
 use fortify::*;
 use kit::*;
 use kitchests::*;
+use kitnext::*;
 use layout::*;
 use natives::*;
 use perf::*;
@@ -107,6 +109,12 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
             session.server(o, loadout).await?;
+        }
+        // (The kit's own worlds, with Space Age for its seeds and equipment.)
+        if wanted("gridoffer") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, grid_offer).await?;
         }
         if wanted("threat") {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);

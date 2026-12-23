@@ -380,28 +380,32 @@ function M.arm(rec, args)
       end
       grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #no_room > 0 and no_room or nil,
         left_out_by_the_plan = #left_out > 0 and left_out or nil, taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
-      -- Grid equipment that can be crafted by hand and has room in the grid (shapes against the free cells, from the prototypes).
-      local by_eq, in_grid = {}, {}
-      for _, q in ipairs(worn.grid.equipment) do in_grid[q.name] = true end
+      -- Grid equipment worth crafting by hand: what the grid plan, given one, would fit and gain by (defense_equipment.offers), the
+      -- best of each kind.
+      local recipe_of, candidates = {}, {}
       -- (Only the recipes that make an equipment item, from the prototypes' index: not every recipe of the force.)
       for _, item in ipairs(equipment_items()) do
         local eq = prototypes.item[item].place_as_equipment_result
-        if defense_equipment.KINDS[eq.type] and not in_grid[eq.name] and main.get_item_count(item) == 0 and defense_equipment.has_room(worn.grid, eq) then
+        if defense_equipment.KINDS[eq.type] and main.get_item_count(item) == 0 then
           for _, name in ipairs(proto.recipes_making(item)) do
             local recipe = e.force.recipes[name]
-            if not recipe.hidden and handcraft.can(e, recipe) and (not by_eq[eq.name] or name < by_eq[eq.name]) then by_eq[eq.name] = name end
+            if not recipe.hidden and handcraft.can(e, recipe) and (not recipe_of[item] or name < recipe_of[item]) then recipe_of[item] = name end
           end
+          if recipe_of[item] then candidates[#candidates + 1] = item end
         end
       end
-      local names = sorted.keys(by_eq)
-      if #names > 0 then
-        local shown = {}
-        for i = 1, math.min(#names, 5) do
-          local r = by_eq[names[i]]
-          shown[i] = r == names[i] and r or (names[i] .. " (craft " .. r .. ")")
-        end
-        notes[#notes + 1] = "equipment that fits the armor's free grid and can be crafted by hand (" .. #names .. "): " .. table.concat(shown, ", ") ..
-          (#names > 5 and ", ..." or "") .. "; craft one to have it fitted"
+      local best = {}
+      for _, o in ipairs(defense_equipment.offers(worn.grid, main, candidates)) do
+        if not best[o.kind] or o.gain > best[o.kind].gain then best[o.kind] = o end
+      end
+      local shown = {}
+      for _, kind in ipairs(sorted.keys(best)) do
+        local o = best[kind]
+        local r = recipe_of[o.item]
+        shown[#shown + 1] = o.item .. " (" .. (r ~= o.item and ("craft " .. r .. ", ") or "") .. o.brings .. ")"
+      end
+      if #shown > 0 then
+        notes[#notes + 1] = "worth crafting for the armor's grid: " .. table.concat(shown, ", ") .. "; craft one to have it fitted"
       end
       local gen = power_of(worn.grid.equipment)
       if gen <= 0 and #nofit > 0 then
