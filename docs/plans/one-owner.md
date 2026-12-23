@@ -6,7 +6,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
-| Who aims in a combat job | the job | `engineer_reflex.defend` every 15 ticks | The choice of `clear` written over |
 | A machine's recipe, read (seen) | `core/group.lua` `recipe_of` | `goals_supply`, `bus_budget` | Same today; must stay so |
 | What a drill digs (seen) | one function beside `group.product` | `group_read`, `index`, `goals_supply` | The first two count one product, no chance |
 | What a machine's status means (seen) | one module | `index`, `group_judge`, `bus_budget` | A mined-out drill is "idle" to one and "mined out" to another |
@@ -41,5 +40,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 - Product to recipe for hand smelting, input to recipe for a furnace that stands.
 - The timers of goals (wait, retry, plan again, forget) and keep-busy's set-aside clocks.
 - `outpost_search`'s inserter rate: the owner's number times its own share.
+- `engineer.defend` and a combat job's aim: `jobs.tick` runs `defend` first, and a fighting stage writes `shooting_state` itself every tick, so the job's choice is the one applied. `defend` fires only while a stage writes none (driving, walking there). Read from the code; `hold_gun` is for the gun in hand too.
 - A kit chest: supply on its own leaves it for arming, an order of the owner's (`allowed_chests`) may take from it.
 - A ping near a chest names it, another engineer's only by a ping on it (or its group): a spot on the ground or the bus says nothing of their chests. A mark for a direct pickup is on the chest, and names it.
