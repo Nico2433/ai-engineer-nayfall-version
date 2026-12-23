@@ -1,0 +1,91 @@
+-- What a source chest has to spare of an item for a build: not what a machine fed from it needs (given chests), nor what another
+-- engineer is on its way to take. Read from the world and the other engineers' jobs each time: nothing is kept.
+local util = require("scripts.core.util")
+
+local M = {}
+
+local REACH = 3 -- how far off an inserter taking from a chest may stand
+
+-- Whether `m`, fed from a chest, needs `item`. What can't be told (a belt, a machine with no recipe yet) keeps it.
+local function needs(m, item)
+  local proto, t = prototypes.item[item], m.type
+  if t == "container" or t == "logistic-container" then return false end
+  local burner = m.burner
+  if burner and proto.fuel_category and burner.fuel_categories[proto.fuel_category] then return true end
+  if t == "assembling-machine" or t == "furnace" or t == "rocket-silo" then
+    local r = m.get_recipe()
+    local last = not r and t == "furnace" and m.previous_recipe
+    if last then r = prototypes.recipe[type(last.name) == "string" and last.name or last.name.name] end
+    if not r then return true end
+    for _, i in ipairs(r.ingredients) do
+      if i.name == item then return true end
+    end
+    return false
+  end
+  if t == "lab" then
+    for _, name in ipairs(m.prototype.lab_inputs) do
+      if name == item then return true end
+    end
+    return false
+  end
+  if t == "ammo-turret" then return proto.type == "ammo" end
+  -- (These take nothing but their fuel.)
+  return not (t == "boiler" or t == "reactor" or t == "burner-generator" or t == "inserter" or t == "mining-drill")
+end
+
+-- What inserters and loaders take out of `chest` into: the machines (and belts) fed; `true` for a loader, which keeps all.
+local function fed_by(chest)
+  local box, out = chest.bounding_box, {}
+  local l, t, r, b = box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y
+  local around = {{l - REACH, t - REACH}, {r + REACH, b + REACH}}
+  for _, x in ipairs(chest.surface.find_entities_filtered{area = around, type = {"inserter", "loader", "loader-1x1"}}) do
+    if x.type ~= "inserter" then
+      if x.loader_type == "output" and x.loader_container == chest then return true end
+    else
+      local from = x.pickup_position
+      if from.x >= math.floor(l) and from.x <= math.ceil(r) and from.y >= math.floor(t) and from.y <= math.ceil(b) then
+        -- (By where it drops: drop_target isn't set until the inserter has run.)
+        for _, to in ipairs(x.drop_target and {x.drop_target} or x.surface.find_entities_filtered{position = x.drop_position, force = x.force}) do
+          if to ~= x and to.type ~= "character" then out[#out + 1] = to end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- How many of `item` other engineers' running steps are still to take from `chest`.
+local function promised(rec, chest, item)
+  local n, at = 0, chest.position
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    local job = other ~= rec and other.job
+    if job and job.kind == "steps" and other.entity and other.entity.valid and other.entity.surface == chest.surface then
+      for i = math.max(job.current and job.index or job.index + 1, 1), #job.steps do
+        local step = job.steps[i]
+        if step.action == "take" and step.item == item and step.x == at.x and step.y == at.y then n = n + (step.count or 0) end
+      end
+    end
+  end
+  return n
+end
+
+-- A counter for one decision: (chest, item, given) -> how many it has to spare. The machines a chest feeds are looked up once.
+function M.counter(rec)
+  local fed = {}
+  return function(chest, item, given)
+    local n = chest.get_item_count(item)
+    if n <= 0 then return 0 end
+    if given then
+      local unit = chest.unit_number
+      fed[unit] = fed[unit] or fed_by(chest)
+      if fed[unit] == true then return 0 end
+      for _, m in ipairs(fed[unit]) do
+        if m.valid and needs(m, item) then return 0 end
+      end
+    end
+    return math.max(0, n - promised(rec, chest, item))
+  end
+end
+
+return M

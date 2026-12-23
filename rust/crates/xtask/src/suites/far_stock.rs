@@ -1,5 +1,7 @@
 //! Before the engineer digs or fells anything by hand it asks the force's stock on the whole surface: a fed chest of wood a
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
+mod ingredients;
+
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -227,6 +229,7 @@ async fn body(server: &Server) -> R<()> {
         "with the setting off it fells trees and leaves the chest ({before} then {off})"
     );
     place_chest(server).await?;
+    ingredients::cases(server).await?;
     println!("FAR STOCK TEST PASSED");
     Ok(())
 }

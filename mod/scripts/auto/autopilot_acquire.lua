@@ -8,6 +8,7 @@ local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply_given = require("scripts.production.supply_given")
+local chest_spare = require("scripts.production.chest_spare")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -279,17 +280,18 @@ local function acquire(rec, w, raw)
   if other then return nil, "needs " .. other .. ", which can't be made yet" end
 end
 
--- The chests a build takes from, in order, and the goals whose harvest chests are among them.
+-- The chests a build takes from, in order, the goals whose harvest chests are among them, what it waits for, and which were
+-- given to the engineer (by unit number): those are taken from for what its parts are made of too, not only for the parts.
 local function item_sources(rec, opts, wanted)
   local e = rec.entity
-  local farm_of, listed = {}, {}
+  local farm_of, listed, given = {}, {}, {}
   -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own, then every
   -- other chest it was given (supply_given: a remembered place's, a ping's). The two roles are named for the order, and
   -- because supply_given leaves out one that stands in the kit's row.
   local sources = {}
   for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec)), supply_given.list(rec)}) do
     for _, c in ipairs(list) do
-      if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
+      if not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
     end
   end
   for _, goal in ipairs(goals.list(rec.id)) do
@@ -311,18 +313,18 @@ local function item_sources(rec, opts, wanted)
       if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
     end
   end
-  return sources, farm_of, wait
+  return sources, farm_of, wait, given
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
 -- with its setting on, the force's production (0 there until it has been looked through: P.looking).
 function P.to_hand(rec)
-  local sources = item_sources(rec)
-  local skip = {}
+  local sources, _, _, given = item_sources(rec)
+  local skip, spare = {}, chest_spare.counter(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
   return function(item)
     local n = 0
-    for _, chest in ipairs(sources) do n = n + chest.get_item_count(item) end
+    for _, chest in ipairs(sources) do n = n + spare(chest, item, given[chest.unit_number]) end
     if M.base.on() then n = n + M.base.available(rec, item, "normal", skip) end
     return n
   end
@@ -351,6 +353,9 @@ local function fetching(rec, items)
   s.fetched = f
 end
 
+-- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
+local PLENTY = 1000
+
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
 -- instead of being hand-crafted or mined.
@@ -358,19 +363,65 @@ end
 local function get_items(rec, w, list, label, opts)
   local e = rec.entity
   local todo, taking = {}, {}
-  local sources, farm_of, wait = item_sources(rec, opts, list)
+  local sources, farm_of, wait, given = item_sources(rec, opts, list)
+  local spare, trips, planned = chest_spare.counter(rec), {}, {}
+  -- What `chest` still has for this trip, and putting `n` of it on the trip.
+  local function left(chest, name)
+    return spare(chest, name, given[chest.unit_number]) - (planned[chest.unit_number .. name] or 0)
+  end
+  local function fetch(chest, name, n)
+    local key = chest.unit_number .. name
+    if not planned[key] then trips[#trips + 1] = {chest = chest, item = name, key = key} end
+    planned[key] = (planned[key] or 0) + n
+    taking[name] = (taking[name] or 0) + n
+  end
   for _, chest in ipairs(sources) do
     for _, item in ipairs(list) do
-      local n = math.min(chest.get_item_count(item[1]), item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0))
+      local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
+      if n > 0 then n = math.min(left(chest, item[1]), n) end
       if n > 0 then
-        todo[#todo + 1] = take(chest, item[1], n)
-        taking[item[1]] = (taking[item[1]] or 0) + n
+        fetch(chest, item[1], n)
         -- (What a farm's chest gave to the machines: counted on its goal.)
         local fg = farm_of[chest.unit_number]
         if fg then fg.farm.carried = (fg.farm.carried or 0) + n end
       end
     end
   end
+  -- What the rest is made of, from the given chests, the highest level first (steel, then the plates it's smelted from, then
+  -- their ore). Only when something is missing: what the pack can make, it makes.
+  local rest = {}
+  for _, item in ipairs(list) do rest[#rest + 1] = {item[1], item[2] - (taking[item[1]] or 0)} end
+  local short = handcraft.expand(e, rest)
+  if next(short.raw) and not short.unknown then
+    local function stock(name, n)
+      local sum = 0
+      for _, chest in ipairs(sources) do
+        if sum >= (n or PLENTY) then break end
+        if given[chest.unit_number] then
+          local have = math.max(0, left(chest, name))
+          if n then
+            have = math.min(have, n - sum)
+            if have > 0 then fetch(chest, name, have) end
+          end
+          sum = sum + have
+        end
+      end
+      return sum
+    end
+    local want, avail = rest, {}
+    for _ = 1, 3 do
+      local raw = handcraft.expand(e, want, {stock = stock, avail = avail}).raw
+      want = {}
+      for _, name in ipairs(sorted.keys(raw)) do
+        local recipe = M.smelt_recipe(rec, name, 0, true)
+        if recipe then
+          want[#want + 1] = {recipe.ingredients[1].name, math.ceil(raw[name] / M.makes(recipe, name)) * recipe.ingredients[1].amount}
+        end
+      end
+      if not next(want) then break end
+    end
+  end
+  for _, t in ipairs(trips) do todo[#todo + 1] = take(t.chest, t.item, planned[t.key]) end
   if #todo > 0 then
     local job = route(rec, todo, "taking what's needed from the mall and storage")
     job.describe = label .. ": " .. job.describe

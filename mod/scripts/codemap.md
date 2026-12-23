@@ -223,6 +223,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, wherever they stand |
 | `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, excluding kit groups and siblings' buildings (`rec.given_view`) |
+| `production/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
 | `production/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
 
 ## auto: what it does by itself
