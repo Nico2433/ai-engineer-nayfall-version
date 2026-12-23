@@ -223,6 +223,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `auto/autopilot_coal.lua` | Coal to it by belt |
 | `auto/autopilot_electric.lua` | Electric drills replacing burner ones; the load on the network |
 | `auto/autopilot_ore_lines.lua` | Electric ore fields to rows of furnaces |
+| `auto/autopilot_ore_growth.lua` | Growing the smelting area with demand: longer columns, more drills |
 | `auto/autopilot_fields.lua` | Their fields and smelting area |
 | `auto/autopilot_belts.lua` | Their belt routes |
 | `auto/autopilot_science.lua` | The lab and red science |
