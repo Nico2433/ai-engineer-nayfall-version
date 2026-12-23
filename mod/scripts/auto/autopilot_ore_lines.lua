@@ -268,8 +268,8 @@ do
     local usable = poles.usable(e, rec)
     local network = cells.network_poles(e, work.center)
     if #network == 0 then work.done, work.why = true, "there's no power network to connect to"; return end
-    local poles = {}
-    for _, pole in ipairs(network) do poles[#poles + 1] = pole.position end
+    local starts = {} -- (where a line can start: the network's poles and those planned here)
+    for _, pole in ipairs(network) do starts[#starts + 1] = pole.position end
     local avoid = {work.inner}
     for _, k in ipairs(keep) do avoid[#avoid + 1] = k end
     for _, k in ipairs(work.taken) do avoid[#avoid + 1] = k end
@@ -281,7 +281,7 @@ do
     local places = {}
     local function connect(to)
       local from, d
-      for _, p in ipairs(poles) do
+      for _, p in ipairs(starts) do
         local pd = util.distance(p, to)
         if not d or pd < d then from, d = p, pd end
       end
@@ -290,7 +290,7 @@ do
       local half = prototypes.item[item].place_result.tile_width / 2
       for _, p in ipairs(line) do
         places[#places + 1] = {item, {position = p}}
-        poles[#poles + 1] = p
+        starts[#starts + 1] = p
         avoid[#avoid + 1] = tile_box(p, half)
       end
       return true
@@ -301,7 +301,7 @@ do
     for _, pl in ipairs(best.places) do
       if pl[1] == POLE then
         local d
-        for _, p in ipairs(poles) do d = math.min(d or math.huge, util.distance(p, pl[2].position)) end
+        for _, p in ipairs(starts) do d = math.min(d or math.huge, util.distance(p, pl[2].position)) end
         targets[#targets + 1] = {p = pl[2].position, d = d}
       end
     end
@@ -312,11 +312,11 @@ do
     end
     if not joined then next_try(work, "no pole line from the power network to the smelting area"); return end
     for _, pl in ipairs(best.places) do
-      if pl[1] == POLE then poles[#poles + 1] = pl[2].position end
+      if pl[1] == POLE then starts[#starts + 1] = pl[2].position end
     end
     for _, l in ipairs(lines) do
       if not connect(l.field.poles[1]) then next_try(work, "no pole line from the power network to the " .. l.ore .. " field"); return end
-      for _, p in ipairs(l.field.poles) do poles[#poles + 1] = p end
+      for _, p in ipairs(l.field.poles) do starts[#starts + 1] = p end
     end
     -- In order: poles to the smelting area, the area, then each field and its belt.
     local parts = {}
