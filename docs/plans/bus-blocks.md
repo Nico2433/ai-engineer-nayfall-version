@@ -133,6 +133,13 @@ An item over one lane takes both lanes of a belt. Over one belt, the block is sp
 
 **Lanes.** An inserter drops on the far lane of a belt. So the left column fills a's right lane (and b's right lane by long-handed), and the right column fills b's left lane (and a's left by long-handed). Bus inputs are side-loaded onto the outer lanes (a's left, b's right), which leaves the inner lanes for what the block makes. On one belt, two bus inputs take both lanes and made parts go by link or onto the next segment.
 
+**What the final machines take off the bus** (built; vanilla red takes its copper plate so). The parts belt has two lanes, so the final machines' inputs ride it when they fit them: one or two items of the bus, two lanes in all with the made parts.
+- With one part, the bus item's branch side-loads onto the belt from the right and the part's makers stand in the right column, whose inserters fill the other lane. The head starts a row lower: the belt needs a tile behind the joining point (fed from the side alone it turns with the branch, on both lanes), and the tap's splitter has the first row.
+- With no part (gears, cable, pipes) there is no head. One item turns onto the belt and has both lanes; two side-load from both sides.
+- Where the makers already take two items from the bus, or take one while the final machines take two lanes, it is refused and the usual way builds it.
+- When one machine's two inserters can't feed and empty a maker, up to two more makers are tried.
+- A recipe not researched yet is never built as a block; the usual way researches first.
+
 **Segments.** A belt ends at its last taker. A new belt starts one tile further with free lanes. A machine at the join takes from the old belts on its first rows and puts onto the new belt on its last.
 
 **Head and join** (single machines at pitch 4, linked, into the body):

@@ -40,6 +40,8 @@ local function chosen(job, g, force)
     if e.kind == "fluid" or e.fluid or e.machine_type ~= "assembling-machine" then
       return nil, e.item .. " (recipe " .. e.recipe .. ") isn't made by an assembling machine from solids: not in a block yet"
     end
+    -- (A block can't wait on research: the usual way researches first.)
+    if not force.recipes[e.recipe].enabled then return nil, "the recipe " .. e.recipe .. " isn't researched yet" end
     steps[e.item] = facts.step(e.item, e.recipe, e.machine, force)
     machines[e.machine] = machines[e.machine] or facts.machine(e.machine)
   end

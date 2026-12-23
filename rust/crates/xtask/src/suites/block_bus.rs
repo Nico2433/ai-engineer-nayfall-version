@@ -4,6 +4,7 @@
 //! furnaces far to one side, one engineer who builds the block by hand. Measured: the science that reaches the chests, the
 //! side it stands on, and every line still carrying to its end.
 use super::block_build::{ITEMS, goal, remember, wait};
+use super::block_world::{drawing, spec_lua};
 use super::util::modj;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
@@ -28,6 +29,7 @@ struct Case {
 
 const PLATES: &[(i64, &str)] = &[(0, "iron-plate"), (1, "copper-plate")];
 const GREEN: &str = "logistic-science-pack";
+const RED: &str = "automation-science-pack";
 
 const fn side_of(name: &'static str, dir: u8, side: i64) -> Case {
     Case {
@@ -39,11 +41,25 @@ const fn side_of(name: &'static str, dir: u8, side: i64) -> Case {
     }
 }
 
-const CASES: [Case; 7] = [
+const CASES: [Case; 9] = [
     side_of("green south of an eastbound bus", 1, 1),
     side_of("green north of an eastbound bus", 1, -1),
     side_of("green east of a northbound bus", 0, 1),
     side_of("green west of a northbound bus", 0, -1),
+    Case {
+        name: "vanilla red, two touching lines",
+        goal: RED,
+        dir: 1,
+        side: 1,
+        lines: PLATES,
+    },
+    Case {
+        name: "vanilla red, two free tiles between lines",
+        goal: RED,
+        dir: 1,
+        side: 1,
+        lines: &[(0, "copper-plate"), (3, "iron-plate")],
+    },
     Case {
         name: "green, two free tiles between lines",
         goal: GREEN,
@@ -118,7 +134,7 @@ fn world(case: &Case) -> String {
         s.request_to_generate_chunks({{0, 0}}, 5) s.force_generate_chunk_requests() \
         for _, e in pairs(s.find_entities_filtered{{area = {{{{-100, -100}}, {{100, 100}}}}}}) do if e.type ~= 'character' then e.destroy() end end \
         local t = {{}} for x = -100, 100 do for y = -100, 100 do t[#t + 1] = {{name = 'grass-1', position = {{x, y}}}} end end s.set_tiles(t) \
-        for _, n in ipairs({{'automation', 'electronics', 'logistics', 'logistic-science-pack'}}) do if f.technologies[n] then f.technologies[n].researched = true end end \
+        for _, n in ipairs({{'steam-power', 'automation', 'electronics', 'logistics', 'automation-science-pack', 'logistic-science-pack'}}) do if f.technologies[n] then f.technologies[n].researched = true end end \
         local function make(name, i, j, extra) local t = {{name = name, position = W(i, j), force = f}} for k, v in pairs(extra or {{}}) do t[k] = v end \
           return assert(s.create_entity(t), 'not placed: ' .. name .. ' at ' .. serpent.line(t.position)) end \
         storage.lines = {{{lines}}} \
@@ -431,6 +447,52 @@ async fn unnamed(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The same rule in the planner alone: what takes items straight off the bus, with and without a head.
+async fn planned(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(&CASES[0])).await?;
+    let can = "function(n) return n == 'inserter' or n == 'long-handed-inserter' or n == 'fast-inserter' end";
+    for (what, bus) in [
+        (RED, &["iron-plate", "copper-plate"][..]),
+        ("iron-gear-wheel", &["iron-plate"][..]),
+        ("copper-cable", &["copper-plate"][..]),
+        ("pipe", &["iron-plate"][..]),
+    ] {
+        let block = modj(
+            server,
+            &format!(
+                "{} local block, why if spec then block, why = Sh.plan(spec) else why = unfit end rcon.print(helpers.table_to_json(block or {{why = why}}))",
+                spec_lua(what, bus, can)
+            ),
+        )
+        .await?;
+        if !block["why"].is_null() {
+            println!(
+                "{}",
+                modj(
+                    server,
+                    "rcon.print(helpers.table_to_json(storage.dbg or {}))"
+                )
+                .await?
+            );
+        }
+        check!(
+            T,
+            block["why"].is_null(),
+            "{what} can't be planned: {}",
+            block["why"]
+        );
+        println!(
+            "  {what}: {} a second, {} by {}\n{}",
+            block["rate"],
+            block["w"],
+            block["h"],
+            drawing(&block)
+        );
+    }
+    Ok(())
+}
+
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
         let only = std::env::var("BLOCK_BUS_CASE").ok();
@@ -466,6 +528,14 @@ pub async fn run() -> R<()> {
             s.server(
                 StartOptions::port(ports::BLOCK_BUS),
                 async |server: &Server| unnamed(server).await,
+            )
+            .await?;
+        }
+        if only.as_deref().is_none_or(|o| "planned".contains(o)) {
+            println!("off the bus, in the planner");
+            s.server(
+                StartOptions::port(ports::BLOCK_BUS),
+                async |server: &Server| planned(server).await,
             )
             .await?;
         }

@@ -1,7 +1,8 @@
 -- Which machine stands where in a block's head (block_shape.lua), pure. A part (a made ingredient of the final machines) has
 -- one or more makers, each with the machines feeding it directly; those stand above and below it, so a column is a straight
 -- chain. Each part leaves the head one way: onto the parts belt from the left or the right column (a lane each), or, for a
--- third part, onto the outer belt of either side.
+-- third part, onto the outer belt of either side. An ingredient the final machines take straight off the bus rides a lane of
+-- the parts belt beside one part, or beside another such item: two lanes are all that belt has.
 local M = {}
 
 local SPARE = 2 -- makers a part may have beyond what its rate needs
@@ -50,16 +51,17 @@ local function stack(root)
   return out
 end
 
--- The parts of `count` final machines: {{item, rate, stacks = {column of one maker}}}, or nil and why.
-function M.parts(plan, count)
+-- The parts of `count` final machines: {{item, rate, stacks = {column of one maker}}} and what they take off the bus:
+-- {{item, rate}}; or nil and why. `extra`: makers a part has beyond the least, when one maker's inserters can't keep up.
+function M.parts(plan, count, extra)
   local top = plan.steps[plan.product]
   local per = top.yield * top.per_s
-  local out = {}
+  local out, bus = {}, {}
   for _, need in ipairs(top.ins) do
     local maker = plan.steps[need.name]
-    if not maker then return nil, "the final machines take " .. need.name .. " from the bus: not in this shape yet" end
     local rate = count * per / top.yield * need.amount
-    local least = math.max(1, math.ceil(rate / (maker.yield * maker.per_s) - 0.001))
+    if not maker then bus[#bus + 1] = {item = need.name, rate = rate} goto continue end
+    local least = math.max(1, math.ceil(rate / (maker.yield * maker.per_s) - 0.001)) + (extra or 0)
     local part
     -- (A maker too busy for its own makers to stand beside it: more of them, each doing less.)
     for n = least, least + SPARE do
@@ -76,10 +78,17 @@ function M.parts(plan, count)
       return nil, "the makers for " .. need.name .. " don't stand in one column: a machine would need three neighbours"
     end
     out[#out + 1] = part
+    ::continue::
   end
-  if not out[1] then return nil, "nothing of " .. plan.product .. " is made here: not a shape of this version" end
+  if bus[1] and #bus + #out > 2 then
+    local names = {}
+    for _, b in ipairs(bus) do names[#names + 1] = b.item end
+    return nil, "the final machines take " .. table.concat(names, " and ") .. " from the bus beside " .. #out ..
+      " made parts: more than the two lanes of one belt"
+  end
+  if not (out[1] or bus[1]) then return nil, "nothing of " .. plan.product .. " is made here: not a shape of this version" end
   if #out > 3 then return nil, plan.product .. " takes " .. #out .. " made parts: more than two parts belts carry" end
-  return out
+  return out, bus
 end
 
 -- The ways out, by how many parts there are: {column (1 left, 2 right), "spine" or "outer"} for each part.
@@ -100,8 +109,10 @@ local function ways(n)
 end
 
 -- Every arrangement of `parts`, the shortest head first: {{cols = {left, right}, third = "outer column" or nil, height}},
--- a column a list of {n (machine), put = "spine"|"outer" on a part's maker}.
-function M.arrangements(parts)
+-- a column a list of {n (machine), put = "spine"|"outer" on a part's maker}. `shared`: the parts belt also carries an item of
+-- the bus, on the lane the left column would fill: the part's makers stand on the right.
+function M.arrangements(parts, shared_belt)
+  if #parts == 0 then return {{cols = {{}, {}}, height = 0, at = 1}} end
   local out = {}
   for _, way in ipairs(ways(#parts)) do
     -- (Which part of a shared column stands on top: both orders.)
@@ -117,7 +128,7 @@ function M.arrangements(parts)
           for _, n in ipairs(s) do table.insert(cols[col], {n = n, put = n == s.root and put or nil}) end
         end
       end
-      if not reversed or shared then
+      if (not reversed or shared) and not (shared_belt and cols[1][1]) then
         out[#out + 1] = {cols = cols, third = third, height = math.max(#cols[1], #cols[2]), at = #out + 1}
       end
     end
