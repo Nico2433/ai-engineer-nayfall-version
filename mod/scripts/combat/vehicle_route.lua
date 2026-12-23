@@ -3,6 +3,7 @@
 -- (the engine moves an empty car by `riding_state` as well: tested, `CASE=remote-engine`). A part of vehicle.lua.
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
+local compat = require("scripts.compat.loader")
 local M = {}
 
 M.ARRIVE = 4             -- a vehicle this close to the target has arrived
@@ -19,22 +20,141 @@ function M.stop(v)
   if v.type == "spider-vehicle" then v.autopilot_destination = nil else M.brake(v) end
 end
 
--- Whether `v` is free for engineer `rec`: nobody but its own character in it, and no other engineer's job (nor one it set aside or
--- has queued behind) calling, sending, walking to or driving it.
+-- Who sits in it. Some mods drive their vehicles with a character of their own: no player behind it, none of our engineers, and
+-- hidden or not selectable by its prototype. That is nobody: the seat is taken over and the character kept aside as passenger.
+-- Anyone else is somebody (an offline player's character too).
+local function autopilot(x)
+  if not x or x.object_name == "LuaPlayer" or x.type ~= "character" or x.player then return false end
+  if not (x.prototype.hidden or not x.prototype.selectable_in_game) then return false end
+  for _, id in ipairs(util.engineer_order()) do
+    if storage.engineers[id].entity == x then return false end
+  end
+  return true
+end
+-- The one in `v` who counts, or nil: the driver, or whoever rides beside an autopilot.
+function M.occupant(v)
+  local driver = v.get_driver()
+  if not autopilot(driver) then return driver end
+  local passenger = v.get_passenger()
+  if passenger and not autopilot(passenger) then return passenger end
+end
+
+-- The vehicle's name as the player knows it: a mod's hidden stand-in for one answers to the plain one.
+function M.name(v)
+  local p = v.prototype
+  local plain = p.hidden and p.factoriopedia_alternative
+  return plain and plain.name or v.name
+end
+function M.is_kind(v, name) return v.name == name or M.name(v) == name end
+
+function M.who(x)
+  if x.object_name == "LuaPlayer" then return x.name end
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.entity == x then return rec.name or "another engineer" end
+  end
+  local player = x.player or x.associated_player
+  return player and player.name or ("a " .. x.name)
+end
+
 local function uses(job, v)
   -- (A clear job's chosen vehicle is in its plan until it gives it up; an upkeep job keeps the one it cut into in aside_upkeep.)
   return job ~= nil and (job.vehicle == v or (type(job.plan) == "table" and job.plan.vehicle == v and not job.abandoned)
     or uses(job.current, v) or uses(job.aside, v) or uses(job.aside_upkeep, v) or uses(job.then_job, v))
 end
-function M.free_for(rec, v)
-  local driver = v.get_driver()
-  if driver and driver ~= rec.entity then return false end
+local function taken_by(v, name)
+  return "the " .. M.name(v) .. " at " .. serpent.line(util.pos(v.position)) .. " is taken: " .. name
+end
+-- Why `v` isn't engineer `rec`'s to get into because somebody sits there, or nil.
+function M.seated(rec, v)
+  local who = M.occupant(v)
+  if who and who ~= rec.entity then return taken_by(v, M.who(who) .. " sits in it") end
+end
+-- The same, or another engineer's job (or one it set aside or has queued behind) calling, sending, walking to or driving it.
+function M.taken(rec, v)
+  local why = M.seated(rec, v)
+  if why then return why end
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
-    if other ~= rec and uses(other.job, v) then return false end
+    if other ~= rec and uses(other.job, v) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
   end
-  return true
 end
+function M.free_for(rec, v) return M.taken(rec, v) == nil end
+
+-- Puts the engineer in the driver's seat; an autopilot there moves to the passenger's (storage.pilots) until M.restore. Returns the
+-- vehicle as it is now (a mod may swap the entity) and whether the engineer sits at the wheel.
+function M.seat(rec, v)
+  v = compat.boarding(v)
+  local e = rec.entity
+  local before = v.get_driver()
+  if before == e then return v, true end
+  if M.occupant(v) then return v, false end
+  local gunner = v.driver_is_gunner
+  v.set_driver(e)
+  if v.get_driver() ~= e then return v, false end
+  if before then
+    v.set_passenger(before)
+    if v.get_passenger() ~= before then -- (no seat to keep it in: it stays where it was)
+      v.set_driver(before)
+      return v, false
+    end
+    storage.pilots = storage.pilots or {}
+    storage.pilots[#storage.pilots + 1] = {vehicle = v, pilot = before, rider = e, gunner = gunner}
+    v.driver_is_gunner = true -- (else whoever sits beside the driver works the guns: the engineer's never fired)
+  end
+  return v, true
+end
+
+-- Every tick: once the engineer is out of the seat (got out, died, thrown out, the vehicle gone), the autopilot kept aside takes it
+-- again. It is never left standing on the ground: one with no vehicle to go back to is removed.
+function M.restore()
+  local list = storage.pilots
+  if not list then return end
+  for i = #list, 1, -1 do
+    local r = list[i]
+    local v, p, e = r.vehicle, r.pilot, r.rider
+    if not (v.valid and e.valid and p.valid and v.get_driver() == e) then
+      table.remove(list, i)
+      if v.valid then v.driver_is_gunner = r.gunner end
+      if p.valid then
+        if v.valid then
+          if p.vehicle == v then
+            if not v.get_driver() then v.set_passenger(nil) v.set_driver(p) end
+          elseif not p.vehicle then
+            if not v.get_driver() then v.set_driver(p) elseif not v.get_passenger() then v.set_passenger(p) end
+            if not p.vehicle then p.destroy() end
+          end
+        elseif not p.vehicle then
+          p.destroy()
+        end
+      end
+    end
+  end
+end
+
+-- A mod swapped a vehicle for another entity (AAI's `on_entity_replaced`, called on every interface that has it): what we remember and
+-- do with the old one goes on with the new one.
+local function swap(t, old, new, seen)
+  seen[t] = true
+  for k, x in pairs(t) do
+    if type(x) == "table" then
+      if not seen[x] then swap(x, old, new, seen) end
+    elseif x == old then
+      t[k] = new
+    end
+  end
+end
+remote.add_interface("ai-engineer-vehicles", {on_entity_replaced = function(data)
+  local old, new = data.old_entity, data.new_entity
+  if not (old and old.valid and new and new.valid) or (new.type ~= "car" and new.type ~= "spider-vehicle") then return end
+  local seen = {}
+  swap(storage.engineers, old, new, seen)
+  if storage.pilots then swap(storage.pilots, old, new, seen) end
+  for _, r in ipairs(storage.pilots or {}) do
+    if r.vehicle == new then new.driver_is_gunner = true end
+  end
+  script.register_on_object_destroyed(new)
+end})
 
 -- A car or tank stopped by braking (an empty one keeps the last `riding_state` it was given, so it must be told).
 function M.brake(v)
@@ -66,7 +186,7 @@ local function request_path(rec, job, v, target)
   if not walk.no_margin and not walk.wide_off then
     local near = 0
     for _, ent in ipairs(v.surface.find_entities_filtered{position = v.position, radius = 14, force = v.force}) do
-      if ent ~= v and ent ~= v.get_driver() and ent.is_entity_with_health and threat.collides(proto, ent.prototype) then near = near + 1 end
+      if ent ~= v and not (ent.type == "character" and ent.vehicle == v) and ent.is_entity_with_health and threat.collides(proto, ent.prototype) then near = near + 1 end
     end
     if near >= 3 then m = MARGIN * 3; walk.wide = true end
   end
@@ -84,7 +204,7 @@ local function steer(v, job, walk, rec, target)
   if game.tick % 10 == 0 then
     local nearest
     for _, ent in ipairs(v.surface.find_entities_filtered{position = pos, radius = 8, force = v.force}) do
-      if ent ~= v and ent ~= v.get_driver() and ent.valid and ent.is_entity_with_health and threat.collides(v.prototype, ent.prototype) then
+      if ent ~= v and ent.valid and not (ent.type == "character" and ent.vehicle == v) and ent.is_entity_with_health and threat.collides(v.prototype, ent.prototype) then
         local d = util.distance(pos, ent.position)
         if not nearest or d < nearest then nearest = d end
       end
@@ -130,7 +250,7 @@ function M.follow(rec, job, v, target)
     request_path(rec, job, v, target)
     return nil
   end
-  if walk.no_path then util.fail("No path for the " .. v.name .. " to " .. serpent.line(util.pos(target)) .. " (water, cliffs or trees in the way)") end
+  if walk.no_path then util.fail("No path for the " .. M.name(v) .. " to " .. serpent.line(util.pos(target)) .. " (water, cliffs or trees in the way)") end
   if not walk.path then
     M.brake(v)
     if not walk.request and game.tick >= (walk.retry_at or 0) then request_path(rec, job, v, target) end
@@ -154,7 +274,7 @@ function M.follow(rec, job, v, target)
     walk.last = {x = v.position.x, y = v.position.y}
     if walk.stuck >= 2 then
       walk.stuck, walk.repaths = 0, (walk.repaths or 0) + 1
-      if walk.repaths > MAX_REPATHS then util.fail("Stuck: the " .. v.name .. " can't get on toward " .. serpent.line(util.pos(target))) end
+      if walk.repaths > MAX_REPATHS then util.fail("Stuck: the " .. M.name(v) .. " can't get on toward " .. serpent.line(util.pos(target))) end
       job.reverse_until = game.tick + REVERSE_TICKS
       walk.path = nil
     end
