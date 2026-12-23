@@ -312,15 +312,18 @@ function P.init(M, shared)
       local avoid = {L.core}
       for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
       local why
-      -- A better pole for the drills when the field takes fewer and they're all at hand; else the kit's.
+      chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid, O.kit.pole)
+      -- A better pole for the drills when this field takes fewer of them and they're all at hand. (`field` only says from
+      -- the area that it may: both are laid out and counted.)
       local better = poles.field(poles.usable(e), O.kit.pole, L.core.right_bottom.x - L.core.left_top.x,
         L.core.right_bottom.y - L.core.left_top.y)
       if better then
-        chosen = choose_poles(surface, force, O, L, better.wire - 0.5, avoid, better.name)
-        if chosen and #chosen > better.ready then chosen = nil end
-        for _, p in ipairs(chosen or {}) do p.item, p.wire = better.item, better.wire end
+        local alt = choose_poles(surface, force, O, L, better.wire - 0.5, avoid, better.name)
+        if alt and #alt <= better.ready and (not chosen or #alt < #chosen) then
+          chosen = alt
+          for _, p in ipairs(alt) do p.item, p.wire = better.item, better.wire end
+        end
       end
-      if not chosen then chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid, O.kit.pole) end
       if not chosen then S.line_why = why; return nil, "line" end
       S.chk = {L = L, chosen = chosen}
       return nil, "more"

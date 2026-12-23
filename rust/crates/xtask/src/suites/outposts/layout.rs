@@ -308,7 +308,8 @@ pub(super) async fn electric(w: &World<'_>) -> R<String> {
     electric_run(w, "outposts/electric", false).await
 }
 
-/// The same with medium and big poles unlocked and in the pack: medium at the drills, big ones for the way.
+/// The same far from the grid, with medium and big poles unlocked and in the pack: big ones for the way, and medium
+/// at the drills where the field takes fewer of them.
 pub(super) async fn bigpoles(w: &World<'_>) -> R<String> {
     electric_run(w, "outposts/bigpoles", true).await
 }
@@ -324,7 +325,10 @@ async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
         ),
     )
     .await?;
-    println!("  {}", powered(w, 22.0, -22.0).await?);
+    println!(
+        "  {}",
+        powered(w, if big { -40.0 } else { 22.0 }, -22.0).await?
+    );
     enable_fast_inserter(w).await?;
     give(w, json!({"electric-mining-drill": 10, "transport-belt": 80, "fast-inserter": 6, "inserter": 6, "wooden-chest": 4, "small-electric-pole": 40})).await?;
     if big {
@@ -417,8 +421,9 @@ async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
             .collect();
         check!(
             c,
-            n.len() == 3 && n[0] > 0 && n[0] as f64 == num(&st["field_poles"]) && n[1] > 0,
-            "medium at the drills and big for the way (medium big small: {used})"
+            n.len() == 3 && n[1] > 0 && (n[0] == 0 || n[0] as f64 == num(&st["field_poles"])),
+            "big for the way (medium big small: {used}, {} at the drills)",
+            show(&st["field_poles"])
         );
     }
     Ok(format!(
