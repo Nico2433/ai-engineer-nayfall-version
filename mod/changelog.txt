@@ -13,6 +13,7 @@ Version: 0.2.81
     - Vehicles sent to a blocked spot go to the nearest free one, and keep firing with whatever ammo is left.
     - Builds also take parts from chests in remembered places and from chests you ping.
     - Fix: when building, it no longer gives up on machines whose parts your base hands out a few at a time.
+    - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
     - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
