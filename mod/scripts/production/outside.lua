@@ -2,6 +2,8 @@
 -- its own and given chests, the force's production and landing pads), and what keeps coming to a pad from a platform, measured from
 -- the pods that landed, never promised. Nothing here starts a shipment.
 local geometry = require("scripts.core.geometry")
+local sorted = require("scripts.core.sorted")
+local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
 local supply_given = require("scripts.production.supply_given")
@@ -64,7 +66,8 @@ function M.rate(rec, item)
   local now = game.tick
   while list[1] and now - list[1].tick > M.WINDOW do table.remove(list, 1) end
   if not base_supply.on() then return 0, "using the force's production was turned off" end
-  if not e.force.platforms[list.platform] then return 0, "the platform that brought it is gone" end
+  local platform = e.force.platforms[list.platform]
+  if not platform or platform.scheduled_for_deletion > 0 then return 0, "the platform that brought it is gone" end
   if not requested(e.surface, e.force, item) then return 0, "no landing pad asks for it any more" end
   if not list[1] then return 0, "nothing has landed for " .. math.floor(M.WINDOW / 3600) .. " minutes" end
   if not list[2] then return 0 end
@@ -119,21 +122,110 @@ function M.ask_take(rec, item, locked)
   ap_core.tell(rec, (M.locked_text(item, locked):gsub("^t", "T")))
 end
 
--- Blocked goals waiting for something from elsewhere are planned again when it's all there (goals.replan_tick).
+local function per_craft(goal)
+  local n = 0
+  for _, x in ipairs(prototypes.recipe[goal.recipe] and prototypes.recipe[goal.recipe].products or {}) do
+    if x.name == goal.item then n = n + (x.amount or 1) end
+  end
+  return n > 0 and n or 1
+end
+
+-- What the goal stands on from elsewhere, said on it: `from.sustained` when everything keeps coming fast enough for its rate,
+-- else `from.finite`, how many of its item the piles give (nil while something comes, if too slowly).
+local function weigh(rec, goal)
+  local from = goal.outside
+  local sustained, slow, finite, said = true, false, nil, {}
+  for _, item in ipairs(sorted.keys(from.need)) do
+    local need, coming, have = from.need[item], M.rate(rec, item), M.have(rec, item)
+    if coming >= need * 0.999 then
+      said[#said + 1] = item .. " keeps coming (" .. util.rate_text(coming) .. ")"
+    else
+      sustained = false
+      if coming > 0 then
+        slow = true
+        said[#said + 1] = item .. " comes at " .. util.rate_text(coming) .. ", less than the " .. util.rate_text(need) .. " needed (" .. have .. " here)"
+      else
+        local gives = math.floor(have * goal.rate / need)
+        finite = math.min(finite or gives, gives)
+        said[#said + 1] = have .. " " .. item .. " here, not coming at a rate: enough for at most " .. gives .. " " .. goal.item
+      end
+    end
+  end
+  from.sustained, from.finite = sustained or nil, nil
+  if finite and not slow and finite > 0 then from.finite = math.floor(goal.made * per_craft(goal)) + finite end
+  from.text = "from elsewhere: " .. table.concat(said, "; ")
+end
+
+-- goals.add: the plan `p` of `goal` takes these from elsewhere.
+function M.planned(rec, goal, p)
+  local need
+  for _, r in ipairs(p.raw) do
+    if r.outside then need = need or {}; need[r.item] = r.rate end
+  end
+  if not need then return end
+  goal.outside = {need = need}
+  weigh(rec, goal)
+  goal.trace[#goal.trace + 1] = goal.outside.text
+end
+
+-- Which of what a sustained line stands on has stopped coming, and why, or nil.
+local function lost(rec, goal)
+  for _, item in ipairs(sorted.keys(goal.outside.need)) do
+    local _, why = M.rate(rec, item)
+    if why then return item, why end
+  end
+end
+
+-- Goals that wait for, or stand on, something from elsewhere (goals.replan_tick).
 M.CHECK_TICKS = 300
 function M.watch(rec, book)
   if game.tick < (book.watch_at or 0) then return end
   book.watch_at = game.tick + M.CHECK_TICKS
   for _, goal in ipairs(book.list) do
-    if goal.status == "BLOCKED" and goal.awaits and goal.surface == rec.entity.surface.name then
-      local all = true
+    local here = goal.surface == rec.entity.surface.name
+    if here and goal.status == "BLOCKED" and goal.awaits then
+      local all, coming = true, true
       for _, item in ipairs(goal.awaits) do
         local have, locked = M.have(rec, item)
         M.ask_take(rec, item, have == 0 and locked or nil)
-        if have == 0 and M.rate(rec, item) == 0 then all = false end
+        local rate = M.rate(rec, item)
+        if rate == 0 then coming = false end
+        if have == 0 and rate == 0 then all = false end
       end
-      if all and not goal.seen_outside then book.replan_at = 0 end
+      if goal.lost_outside then
+        -- (A built line: it goes on as it stands, on the rate again, or on what has newly arrived.)
+        if coming or (all and not goal.seen_outside) then
+          goal.status, goal.reason, goal.lost_outside, goal.awaits = "ACTIVE", nil, nil, nil
+          weigh(rec, goal)
+          goals.touch(goal, rec.id)
+          if goals.on_unblocked then goals.on_unblocked(rec, goal) end
+        end
+      elseif all and not goal.seen_outside then
+        book.replan_at = 0
+      end
       goal.seen_outside = all or nil
+    elseif here and goal.outside and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+      local item, why
+      if goal.outside.sustained then item, why = lost(rec, goal) end
+      if item then
+        local text = item .. " no longer comes: " .. why
+        goals.block(rec, goal, "NEEDS_IMPORT", text)
+        goal.lost_outside, goal.awaits, goal.seen_outside = true, {item}, M.have(rec, item) > 0 or nil
+        goal.outside.sustained = nil
+        goals.touch(goal, rec.id)
+        ap_core.tell(rec, "The " .. goal.item .. " line has stopped: " .. text .. ".")
+      elseif goal.status == "ACTIVE" and not goal.outside.sustained then
+        -- (The count stands as planned: what has been taken since isn't gone. Only a rate that has come changes it.)
+        local coming = true
+        for need_item, need in pairs(goal.outside.need) do -- (one answer for all of them: no order in it)
+          if M.rate(rec, need_item) < need * 0.999 then coming = false end
+        end
+        if coming then weigh(rec, goal) end
+        local finite = goal.outside.finite
+        if finite and goal.made * per_craft(goal) >= finite then
+          goals.finish(rec, goal, "COMPLETE", goal.item .. ": " .. finite .. " made from what was brought (" .. goal.outside.text .. ")")
+        end
+      end
     end
   end
 end

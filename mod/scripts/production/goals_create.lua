@@ -393,6 +393,7 @@ function P.init(M, shared)
       ask_owner = ask_owner or bring
     end
     goal.ask_owner = ask_owner
+    if M.outside then M.outside.planned(rec, goal, p) end
     for _, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and not b.fuel and prototypes.item[b.item] then
         goal.awaits = goal.awaits or {}

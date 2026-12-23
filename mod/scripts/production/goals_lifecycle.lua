@@ -181,7 +181,7 @@ function P.init(M, shared)
   local REPLAN_CODES = {"NO_FUEL", "NO_SOURCE", "NEEDS_IMPORT", "NOT_MADE", "NO_MATERIAL", "NO_INGREDIENT"}
 
   local function replannable(goal)
-    if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost then return false end
+    if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost or goal.lost_outside then return false end
     local reason = tostring(goal.reason or "")
     if reason:find("NEEDS_SPACE_TRAVEL", 1, true) then return false end
     for _, code in ipairs(REPLAN_CODES) do

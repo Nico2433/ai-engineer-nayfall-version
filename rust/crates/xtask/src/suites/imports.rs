@@ -22,7 +22,7 @@ const PAD: &str = "local c={x=math.floor(e.position.x)+14,y=math.floor(e.positio
 
 const PADS: &str = "local pad=s.find_entities_filtered{type='cargo-landing-pad',force=f}[1] ";
 
-const GOALS: &str = "local o={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then o[#o+1]={item=g.item,status=g.status,reason=g.reason,awaits=g.awaits,trace=g.trace} end end rcon.print(helpers.table_to_json({list=o,pad=(function() local p=s.find_entities_filtered{type='cargo-landing-pad',force=f}[1] return p and p.get_item_count('iron-plate') or 0 end)(),held=e.get_item_count('iron-plate')}))";
+const GOALS: &str = "local o={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then o[#o+1]={item=g.item,status=g.status,reason=g.reason,awaits=g.awaits,from=g.outside and g.outside.text,made=g.made,finite=g.outside and g.outside.finite,machines=(function() local m={} for _,x in pairs(s.find_entities_filtered{type={'assembling-machine','furnace','container'},force=f}) do local t={name=x.name,done=x.type~='container' and x.products_finished or nil} for i=1,x.get_max_inventory_index() do local inv=x.get_inventory(i) for _,c in pairs(inv and inv.get_contents() or {}) do t[c.name]=(t[c.name] or 0)+c.count end end m[#m+1]=t end return m end)(),gears=e.get_item_count('iron-gear-wheel'),trace=g.trace} end end rcon.print(helpers.table_to_json({list=o,pad=(function() local p=s.find_entities_filtered{type='cargo-landing-pad',force=f}[1] return p and p.get_item_count('iron-plate') or 0 end)(),held=e.get_item_count('iron-plate')}))";
 
 async fn read(w: &World<'_>) -> R<Value> {
     w.server.lua_json(&format!("{PRE}{GOALS}")).await
@@ -71,6 +71,12 @@ async fn body(server: &Server) -> R<()> {
     let w = start_planet(server, "lignumis", None).await?;
     w.lua(&format!("{PRE}{SET}true}} rec.adopted=true f.research_all_technologies() game.speed=10 rcon.print(1)")).await?;
 
+    // (Power and parts given, so the plates that come are for the gears.)
+    w.lua(&format!(
+        "{PRE}local at={{math.floor(e.position.x)-10,math.floor(e.position.y)}} for _,n in ipairs({{'electric-energy-interface','substation'}}) do local q=s.find_non_colliding_position(n,at,30,1) assert(s.create_entity{{name=n,position=q,force=f}},n) end for _,i in ipairs({{{{'assembling-machine-3',4}},{{'inserter',8}},{{'wooden-chest',8}},{{'small-electric-pole',40}},{{'medium-electric-pole',20}}}}) do if prototypes.item[i[1]] then e.insert{{name=i[1],count=i[2]}} end end rcon.print(1)"
+    ))
+    .await?;
+
     // Nothing from elsewhere: blocked, and waiting for the plates.
     ask_gears(&w).await?;
     let v = read(&w).await?;
@@ -82,7 +88,7 @@ async fn body(server: &Server) -> R<()> {
 
     // With the force's production off, plates in a pad are asked about, once, and left where they are.
     w.lua(&format!(
-        "{PRE}{SET}false}} {PAD}pad.insert{{name='iron-plate',count=300}} rcon.print(1)"
+        "{PRE}{SET}false}} {PAD}pad.insert{{name='iron-plate',count=40}} rcon.print(1)"
     ))
     .await?;
     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -90,23 +96,28 @@ async fn body(server: &Server) -> R<()> {
     let asked = told(&w, "may I take it?").await?;
     check!(
         "imports/off",
-        goal(&v)["status"] == "BLOCKED" && v["pad"] == 300 && asked.len() == 1,
+        goal(&v)["status"] == "BLOCKED" && v["pad"] == 40 && asked.len() == 1,
         "{v} told {asked:?}"
     );
 
     // Allowed: the goal goes on by itself, and the plates come out of the pad.
     w.lua(&format!("{PRE}{SET}true}} rcon.print(1)")).await?;
     let v = until(&w, 30, |v| goal(v)["status"] != "BLOCKED").await?;
-    check!("imports/delivered", goal(&v)["status"] == "ACTIVE", "{v}");
-    w.lua(&format!(
-        "{PRE}for _,i in ipairs({{{{'assembling-machine-1',4}},{{'inserter',8}},{{'burner-inserter',8}},{{'wooden-chest',8}},{{'small-electric-pole',20}},{{'wood',100}},{{'coal',50}},{{'burner-assembling-machine',4}}}}) do if prototypes.item[i[1]] then e.insert{{name=i[1],count=i[2]}} end end rcon.print(1)"
-    ))
-    .await?;
-    let v = until(&w, 120, |v| v["pad"].as_u64() < Some(300)).await?;
+    let said = |v: &Value, what: &str| goal(v)["from"].as_str().is_some_and(|t| t.contains(what));
     check!(
-        "imports/taken",
-        v["pad"].as_u64() < Some(300),
-        "{v} told {:?}",
+        "imports/pile",
+        goal(&v)["status"] == "ACTIVE" && said(&v, "enough for at most 20 iron-gear-wheel"),
+        "a pile says how many it gives: {v}"
+    );
+    let v = until(&w, 150, |v| goal(v)["status"] == "COMPLETE").await?;
+    check!(
+        "imports/finite",
+        goal(&v)["status"] == "COMPLETE"
+            && goal(&v)["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("made from what was brought"))
+            && v["pad"] == 0,
+        "the pile is taken and the goal ends at what it gave: {v} told {:?}",
         told(&w, "").await?
     );
 
@@ -148,6 +159,53 @@ async fn body(server: &Server) -> R<()> {
     w.lua(&format!("{PRE}{PADS}pad.get_inventory(defines.inventory.cargo_landing_pad_main).clear() rcon.print(1)")).await?;
     ask_gears(&w).await?;
     let v = read(&w).await?;
-    check!("imports/fed", goal(&v)["status"] == "ACTIVE", "{v}");
+    check!(
+        "imports/fed",
+        goal(&v)["status"] == "ACTIVE"
+            && goal(&v)["from"]
+                .as_str()
+                .is_some_and(|t| t.contains("keeps coming")),
+        "{v}"
+    );
+
+    // A line that stands on a rate says so when it stops, and goes on when it's back.
+    let request = |on: bool| {
+        let slot = if on {
+            "sec.set_slot(1,{value={type='item',name='iron-plate',quality='normal'},min=100,import_from='nauvis'}) "
+        } else {
+            "sec.clear_slot(1) "
+        };
+        format!(
+            "{PRE}{PADS}local sec=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester).sections[1] {slot}rcon.print(1)"
+        )
+    };
+    w.lua(&request(false)).await?;
+    let v = until(&w, 30, |v| goal(v)["status"] == "BLOCKED").await?;
+    let stopped = told(&w, "line has stopped").await?;
+    check!(
+        "imports/lost",
+        goal(&v)["status"] == "BLOCKED"
+            && goal(&v)["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("no landing pad asks"))
+            && stopped.len() == 1,
+        "{v} told {stopped:?}"
+    );
+    w.lua(&request(true)).await?;
+    let v = until(&w, 30, |v| goal(v)["status"] != "BLOCKED").await?;
+    check!("imports/again", goal(&v)["status"] == "ACTIVE", "{v}");
+    w.lua(&format!(
+        "{PRE}for _,p in pairs(f.platforms) do p.destroy() end rcon.print(1)"
+    ))
+    .await?;
+    let v = until(&w, 30, |v| goal(v)["status"] == "BLOCKED").await?;
+    check!(
+        "imports/gone",
+        goal(&v)["status"] == "BLOCKED"
+            && goal(&v)["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("platform that brought it is gone")),
+        "{v}"
+    );
     Ok(())
 }
