@@ -232,7 +232,7 @@ local function wall_steps(c, size)
         elseif overlaps(p, wall_proto, planned) then
           if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "a turret of this plan stands there"} end
         else
-          steps[#steps + 1] = {action = "place", item = wall_item, x = p.x, y = p.y, tag = "wall", group = #steps + 1}
+          steps[#steps + 1] = {action = "place", item = wall_item, x = p.x, y = p.y, tag = "wall", bundle = #steps + 1}
           wall_count = wall_count + 1
           built[#built + 1] = {x = p.x, y = p.y}
         end
@@ -242,7 +242,7 @@ local function wall_steps(c, size)
         if not overlaps(gate_tile, prototypes.entity[gate_entity], planned) and util.can_build(e.surface, e.force, gate_entity, gate_tile, 0) then
           local ang = math.atan2(gate_tile.y - center.y, gate_tile.x - center.x)
           local horizontal = math.abs(math.sin(ang)) > 0.7 or (shape_name == "square" and math.abs(gate_tile.y - center.y) > math.abs(gate_tile.x - center.x))
-          steps[#steps + 1] = {action = "place", item = gate_item, x = gate_tile.x, y = gate_tile.y, direction = horizontal and "east" or "north", tag = "gate", group = #steps + 1}
+          steps[#steps + 1] = {action = "place", item = gate_item, x = gate_tile.x, y = gate_tile.y, direction = horizontal and "east" or "north", tag = "gate", bundle = #steps + 1}
           gates = gates + 1
           built[#built + 1] = {x = gate_tile.x, y = gate_tile.y}
         end
@@ -312,7 +312,7 @@ function M.fortify(rec, args)
   local function take_for(item, need)
     local want = math.max(need - packed(item) - (taken[item] or 0), 0)
     for _, st in ipairs(jobs_chests.take_from(chests, item, want, "fortify-take")) do
-      st.group = "take-" .. item .. "-" .. #takes
+      st.bundle = "take-" .. item .. "-" .. #takes
       takes[#takes + 1] = st
       taken[item] = (taken[item] or 0) + st.count
     end
@@ -548,7 +548,7 @@ function M.fortify(rec, args)
       -- (The nearest of the 4, 8 or 16 directions its prototype can face: a mod's diagonal turrets.)
       facing = util.direction_name(util.facing(prototypes.entity[kind.entity], dx, dy))
     end
-    steps[#steps + 1] = {action = "place", item = kind.item, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
+    steps[#steps + 1] = {action = "place", item = kind.item, x = p.x, y = p.y, direction = facing, tag = "turret", bundle = #steps + 1}
     need_items[kind.item] = (need_items[kind.item] or 0) + 1
     local kind_ammo, kind_each = ammo, each
     if premium and kind.item == turret and premium_used < premium_n then kind_ammo, kind_each, premium_used = premium, premium_each, premium_used + 1 end
@@ -564,7 +564,7 @@ function M.fortify(rec, args)
       if kind_ammo then kind_each = ammo_for(e, kind_ammo, kind.entity, center, math.max(want, 1), wave) end
     end
     if kind_ammo then
-      steps[#steps + 1] = {action = "insert", item = kind_ammo, count = kind_each, x = p.x, y = p.y, tag = "ammo", group = #steps}
+      steps[#steps + 1] = {action = "insert", item = kind_ammo, count = kind_each, x = p.x, y = p.y, tag = "ammo", bundle = #steps}
       need_items[kind_ammo] = (need_items[kind_ammo] or 0) + kind_each
     end
   end
@@ -578,7 +578,7 @@ function M.fortify(rec, args)
       local ap_ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
       local fits = not arms.too_wide(ammo, arms.blast_room(t.prototype, t.position, arms.neighbours(e.surface, e.force, t.position, (ap_ok and ap and ap.range or 0) + 4, t)))
       if n < each and fits then
-        steps[#steps + 1] = {action = "insert", item = ammo, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", group = #steps + 1}
+        steps[#steps + 1] = {action = "insert", item = ammo, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", bundle = #steps + 1}
         need_items[ammo] = (need_items[ammo] or 0) + (each - n)
       end
     end
@@ -595,8 +595,8 @@ function M.fortify(rec, args)
   if wall_item and wall_count > 0 then take_for(wall_item, wall_count) end
   if gate_item and gates > 0 then take_for(gate_item, gates) end
   if #takes > 0 and #steps > 0 then
-    -- (A step's group is the position of the first step of its group: they all move down by the steps put in front.)
-    for _, st in ipairs(steps) do if type(st.group) == "number" then st.group = st.group + #takes end end
+    -- (A bundle is the position of its first step: they all move down by the steps put in front.)
+    for _, st in ipairs(steps) do if type(st.bundle) == "number" then st.bundle = st.bundle + #takes end end
     for i = #takes, 1, -1 do table.insert(steps, 1, takes[i]) end
   end
   if #steps == 0 then
