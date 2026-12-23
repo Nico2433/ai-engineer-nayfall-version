@@ -5,6 +5,7 @@ local containers = require("scripts.core.containers")
 
 local TYPE = "cargo-landing-pad"
 local REFRESH = 3600 -- ticks a list is kept at most: a script may build one without raising an event
+local BUSY = 300 -- ticks what unloads a pad is kept
 
 return function(M, H)
   local data, key_of, stock, entry_reserved, classify = H.data, H.key_of, H.stock, H.entry_reserved, H.classify
@@ -30,6 +31,45 @@ return function(M, H)
     if entity and entity.valid and entity.type == TYPE and storage.base_supply then storage.base_supply.pads = nil end
   end
 
+  -- Whether an inserter takes `item` off `pad`, read at most every BUSY ticks.
+  local function unloaded(pad, item)
+    local d = data()
+    d.pad_arms = d.pad_arms or {}
+    local kept = d.pad_arms[pad.unit_number]
+    if not kept or game.tick - kept.at >= BUSY then
+      local box = pad.bounding_box
+      kept = {at = game.tick, all = false, items = {}}
+      for _, arm in ipairs(pad.surface.find_entities_filtered{type = "inserter", force = pad.force,
+          area = {{box.left_top.x - 3, box.left_top.y - 3}, {box.right_bottom.x + 3, box.right_bottom.y + 3}}}) do
+        local p = arm.pickup_position
+        if p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
+          if arm.use_filters and arm.inserter_filter_mode == "whitelist" then
+            for i = 1, arm.filter_slot_count do
+              local f = arm.get_filter(i)
+              if f then kept.items[f.name or f] = true end
+            end
+          else
+            kept.all = true
+          end
+        end
+      end
+      d.pad_arms[pad.unit_number] = kept
+    end
+    return kept.all or kept.items[item] == true
+  end
+
+  -- How many of `item` the pad is asked to keep, when inserters take it off: theirs, and only what's above it is anyone
+  -- else's. 0 on a pad nothing unloads.
+  function M.pad_keep(pad, item)
+    if not unloaded(pad, item) then return 0 end
+    local point = pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester)
+    local n = 0
+    for _, f in ipairs(point and point.enabled and point.filters or {}) do
+      if f.name == item then n = n + (f.count or 0) end
+    end
+    return n
+  end
+
   -- The pads that may be taken from (not hands-off, not in `skip`, no goal's reservation), each as an entry.
   local function open(rec, skip)
     local e, out = rec.entity, {}
@@ -50,7 +90,7 @@ return function(M, H)
     local pos = rec.entity.position
     local best, best_d
     for _, entry in ipairs(open(rec, skip)) do
-      local n = stock(entry, item, quality)
+      local n = stock(entry, item, quality) - M.pad_keep(entry.entity, item)
       local dx, dy = entry.x - pos.x, entry.y - pos.y
       local d = dx * dx + dy * dy
       if n > 0 and (not best or d < best_d) then
@@ -63,7 +103,9 @@ return function(M, H)
   -- How many of `item` the pads could give.
   function M.pad_count(rec, item, quality, skip)
     local n = 0
-    for _, entry in ipairs(open(rec, skip)) do n = n + stock(entry, item, quality) end
+    for _, entry in ipairs(open(rec, skip)) do
+      n = n + math.max(0, stock(entry, item, quality) - M.pad_keep(entry.entity, item))
+    end
     return n
   end
 end

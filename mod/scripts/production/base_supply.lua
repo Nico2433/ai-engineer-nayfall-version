@@ -406,6 +406,7 @@ function M.withdraw(rec, src, item, quality, need)
   local cached = src.entry and src.entry.stock
   if cached then M.set_snapshot(cached, item_key(item, quality), have) end
   local floor = M.FLOOR[entry.kind]
+  if entry.kind == "pad" then floor = M.pad_keep(ent, item) end
   local want = math.min(need, have - floor)
   local main = e.get_main_inventory()
   local id = {name = item, quality = quality}
