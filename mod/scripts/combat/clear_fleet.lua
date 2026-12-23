@@ -14,19 +14,24 @@ local containers = require("scripts.core.containers")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_edge = require("scripts.combat.clear_edge")
 local clear_walk = require("scripts.combat.clear_walk")
+local gunproto = require("scripts.core.gun_proto")
 local clear_estimate = require("scripts.combat.clear_estimate")
 local alive = clear_scan.alive
 local worm_range = clear_scan.worm_range
 local foes = clear_scan.foes
 local finish = clear_walk.finish
 local stages = clear_walk.stages
-local fleet_plan = clear_estimate.fleet_plan
+local fleet_guns, TUNE = clear_estimate.fleet_guns, clear_estimate.wreck_limit
 
 local EVERY = 30             -- ticks between decisions: a spidertron walks and fires by itself
 local HURT = 0.4             -- below this part of its health one goes home
 local APART = 6              -- tiles between neighbours on the arc (docs/plans/spidertron-groups.md)
 local LINGER = 20 * 60       -- ticks waited for the biters left once the nests are dead
 local WAY_HOME = 90 * 60     -- ticks given to get back
+-- (What no prototype says, measured with a vanilla one and taken on the slow side; test spider-clear CASE=9 holds the estimate to it.)
+local WALK = 0.2             -- tiles a tick a spidertron walks (0.26 at full speed)
+local FLIGHT = 90            -- ticks the last rocket needs to get there
+local SPIT = 90              -- ticks between a worm's spits (as threat.unit_dps counts them)
 local M = {}
 
 local function switch(m, on)
@@ -67,23 +72,22 @@ local function send_home(m, why)
   end
 end
 
--- Where each of the ones still fighting stands to shoot `target`: on an arc of its standoff, APART from its neighbours, turned
--- from the side they came from by as little as keeps every spot out of the other worms' reach.
-local function spots(job, list, target)
+-- Where each of `n` spidertrons stands to shoot `target` of the nests and worms `standing`, coming `from`: on an arc of its standoff,
+-- APART from its neighbours, turned from the side they came from by as little as keeps every spot out of the other worms' reach.
+local function spots(from, plan, standing, n, target)
   local reach = target.type == "turret" and worm_range(target) or 0
-  local r = clear_edge.standoff(job.plan.range, reach, job.plan.min)
-  local from = job.fleet_from
+  local r = clear_edge.standoff(plan.range, reach, plan.min)
   local base = math.atan2(from.y - target.position.y, from.x - target.position.x)
   local step = APART / r
   local best, best_covered
   for k = 0, 11 do
     local turn = (k % 2 == 1 and (k + 1) / 2 or -k / 2) * math.pi / 6
     local out, covered = {}, 0
-    for i = 1, #list do
-      local a = base + turn + (i - (#list + 1) / 2) * step
+    for i = 1, n do
+      local a = base + turn + (i - (n + 1) / 2) * step
       local p = {x = target.position.x + r * math.cos(a), y = target.position.y + r * math.sin(a)}
       out[i] = p
-      for _, t in ipairs(alive(job.group)) do
+      for _, t in ipairs(standing) do
         if t ~= target and t.type == "turret" and util.distance(p, t.position) <= worm_range(t) + 2 then covered = covered + 1 end
       end
     end
@@ -91,6 +95,145 @@ local function spots(job, list, target)
     if covered == 0 then break end
   end
   return best
+end
+
+-- The one of `standing` they take next: the nearest to where they came from.
+local function next_target(from, standing)
+  local best
+  for _, t in ipairs(standing) do
+    if not best or util.distance(from, t.position) < util.distance(from, best.position) then best = t end
+  end
+  return best
+end
+
+-- Ticks a straight walk from `a` to `b` spends within `reach` of `p`.
+local function walking_in(a, b, p, reach)
+  local length = util.distance(a, b)
+  local steps = math.max(math.ceil(length / 2), 1)
+  local inside = 0
+  for i = 0, steps - 1 do
+    local f = (i + 0.5) / steps
+    if util.distance({x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f}, p) <= reach then inside = inside + 1 end
+  end
+  return inside * length / steps / WALK
+end
+
+-- The worst one of them can come out of it: the fight walked through as stages.fleet runs it (the same spots, the same order), every
+-- enemy worm that reaches a spot or the way there and back - of this nest or another - spitting at that one spidertron all the while,
+-- with one spit more in the air; and everything the nests send biting it too. {damage, seconds}
+local function worst(rec, group, plan, from)
+  local e = rec.entity
+  local n = #plan.members
+  local standing, ours = {}, {}
+  for _, t in ipairs(alive(group)) do standing[#standing + 1] = t end
+  for _, t in ipairs(standing) do ours[t.unit_number] = true end
+  -- (The resistances of the one they stand for: the least protected would be the one worst hit.)
+  local resists = {}
+  for _, m in ipairs(plan.members) do resists[#resists + 1] = threat.resistances(m.vehicle.prototype) end
+  local area = {{from.x, from.y}, {from.x, from.y}}
+  for _, t in ipairs(standing) do
+    area[1] = {math.min(area[1][1], t.position.x), math.min(area[1][2], t.position.y)}
+    area[2] = {math.max(area[2][1], t.position.x), math.max(area[2][2], t.position.y)}
+  end
+  local MARGIN = 80 -- (past the farthest a worm reaches and the spots stand off)
+  area = {{area[1][1] - MARGIN, area[1][2] - MARGIN}, {area[2][1] + MARGIN, area[2][2] + MARGIN}}
+  local worms = {}
+  for _, t in ipairs(e.surface.find_entities_filtered{area = area, type = "turret"}) do
+    if clear_scan.hostile(e.force, t) then
+      worms[#worms + 1] = {entity = t, position = t.position, reach = worm_range(t) + 3, ticks = 0, dead = false}
+    end
+  end
+  -- (Each one's shots at each kind of thing there: a flat resistance bites every shot.)
+  local mults = {}
+  for i, m in ipairs(plan.members) do
+    local guns = gunproto.guns(m.vehicle.prototype)
+    local stats = threat.shot_stats(e.force, gunproto.attack(guns[1]), plan.ammo[i])
+    mults[i] = stats.mult
+  end
+  local function volleys(t)
+    local need = 1
+    for i = 1, n do
+      local hit = threat.per_shot(threat.ammo(plan.ammo[i]), threat.resistances(t.prototype), mults[i])
+      need = math.max(need, math.ceil(t.health / math.max(hit, 1) / n))
+    end
+    return need
+  end
+  local total, here = 0, from
+  local function walk(to, ticks_more)
+    for _, w in ipairs(worms) do
+      if not w.dead then w.ticks = w.ticks + walking_in(here, to, w.position, w.reach) end
+    end
+    total = total + util.distance(here, to) / WALK + ticks_more
+  end
+  while #standing > 0 do
+    local target = next_target(from, standing)
+    local places = spots(from, plan, standing, n, target)
+    local middle = places[math.ceil(n / 2)]
+    local fire = volleys(target) / plan.rate * 60
+    walk(middle, fire)
+    here = middle
+    for _, w in ipairs(worms) do
+      if not w.dead then
+        for _, p in ipairs(places) do
+          if util.distance(p, w.position) <= w.reach then w.ticks = w.ticks + fire break end
+        end
+      end
+    end
+    for i = #standing, 1, -1 do
+      if standing[i] == target then table.remove(standing, i) end
+    end
+    for _, w in ipairs(worms) do
+      if w.entity == target then w.dead = true end
+    end
+  end
+  -- (The last rockets on their way, and the way back past whatever stays.)
+  for _, w in ipairs(worms) do
+    if not ours[w.entity.unit_number] and w.ticks > 0 then w.ticks = w.ticks + FLIGHT end
+  end
+  walk(from, FLIGHT)
+  local damage = 0
+  local function most(dealt)
+    local top = 0
+    for _, resist in ipairs(resists) do top = math.max(top, dealt(resist)) end
+    return top
+  end
+  for _, w in ipairs(worms) do
+    if w.ticks > 0 then
+      local proto = w.entity.prototype
+      local ap = gunproto.attack(proto)
+      local spit = most(function(resist) return threat.per_shot(threat.attack(proto), resist, ap.damage_modifier or 1) end)
+      damage = damage + spit * (1 + math.ceil(w.ticks / math.max(ap.cooldown or SPIT, SPIT)))
+    end
+  end
+  local fighting = 0
+  for _, t in ipairs(alive(group)) do fighting = fighting + volleys(t) / plan.rate end
+  for _, f in ipairs(foes(e, group)) do
+    if f.proto.type == "unit" then
+      damage = damage + f.n * most(function(resist) return threat.unit_dps(f.proto, resist) end) * (fighting + FLIGHT / 60)
+    end
+  end
+  return {damage = damage, seconds = total / 60}
+end
+
+-- Whether these spidertrons take `group` from `from` without wrecking one: fleet_guns' plan with what it costs, or nil and why not.
+local function fleet_plan(rec, group, members, from)
+  local plan, no = fleet_guns(rec, group, members)
+  if not plan then return nil, no end
+  local cost = worst(rec, group, plan, from)
+  plan.damage = cost.damage
+  if plan.damage > plan.health * TUNE.wreck_limit then
+    return nil, string.format("the group would wreck them one by one: about %d damage could land on one with %d health", math.floor(plan.damage), math.floor(plan.health)), plan
+  end
+  return plan
+end
+
+local function middle_of(members, at)
+  local x, y = 0, 0
+  for _, m in ipairs(members) do
+    local p = at(m)
+    x, y = x + p.x, y + p.y
+  end
+  return {x = x / #members, y = y / #members}
 end
 
 local function summary(job)
@@ -160,7 +303,7 @@ function stages.fleet(rec, job)
   if #left == 0 then
     for _, group in ipairs(job.groups) do
       if #alive(group) > 0 then
-        local plan, no = fleet_plan(rec, alive(group), fighting)
+        local plan, no = fleet_plan(rec, alive(group), fighting, middle_of(fighting, function(m) return m.vehicle.position end))
         if not plan then return head_home(job, "the next nest can't be taken with them: " .. no) end
         job.group, job.plan, job.engaged, job.linger, job.since = group, plan, nil, nil, game.tick
         for _, out in ipairs(plan.dropped) do
@@ -181,14 +324,9 @@ function stages.fleet(rec, job)
 
   local engaged = job.engaged
   if not (engaged and engaged.valid) or job.standing ~= #fighting then
-    if not (engaged and engaged.valid) then
-      engaged = nil
-      for _, t in ipairs(left) do
-        if not engaged or util.distance(job.fleet_from, t.position) < util.distance(job.fleet_from, engaged.position) then engaged = t end
-      end
-    end
+    if not (engaged and engaged.valid) then engaged = next_target(job.fleet_from, left) end
     job.engaged, job.standing = engaged, #fighting
-    local places = spots(job, fighting, engaged)
+    local places = spots(job.fleet_from, job.plan, left, #fighting, engaged)
     for i, m in ipairs(fighting) do m.spot = places[i] end
   end
   for _, m in ipairs(fighting) do
@@ -240,7 +378,8 @@ function M.start(rec, args, job)
     members[i] = {vehicle = v, name = names[v.unit_number] or v.entity_label or (route.name(v) .. " " .. i),
       start = util.pos(v.position), health = v.health, rounds = rounds(v)}
   end
-  local plan, no = fleet_plan(rec, job.groups[1], members)
+  local from = middle_of(members, function(m) return m.start end)
+  local plan, no = fleet_plan(rec, job.groups[1], members, from)
   for _, out in ipairs(plan and plan.dropped or {}) do left[#left + 1] = out end
   if not plan then
     local why = {}
@@ -248,9 +387,7 @@ function M.start(rec, args, job)
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(job.groups[1][1].position)) .. ") can't be beaten with them: " ..
       no .. (#why > 0 and (". Left out - " .. table.concat(why, "; ")) or ""))
   end
-  local x, y = 0, 0
-  for _, m in ipairs(plan.members) do x, y = x + m.start.x, y + m.start.y end
-  job.fleet_from = {x = x / #plan.members, y = y / #plan.members}
+  job.fleet_from = middle_of(plan.members, function(m) return m.start end)
   job.fleet, job.group, job.plan, job.stage, job.since = plan.members, job.groups[1], plan, "fleet", game.tick
   job.methods = {spidertrons = true}
   job.left_out = #left > 0 and left or nil

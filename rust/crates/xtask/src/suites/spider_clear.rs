@@ -326,11 +326,126 @@ async fn cases(server: &Server, save: &std::path::Path) -> R<()> {
         }
         restored(&state(server).await?, "behemoths")?;
     }
+    if pick("9") {
+        measure(server, &mut feed).await?;
+    }
     // Saved in mid-clear; the second server loads it (`loaded`).
     modl(server, &stage(3, 200, FIELD)).await?;
     begun(&feed, "saved", json!({"all": true})).await?;
     fighting(server, 3).await?;
     server.keep_save(save).await?;
+    Ok(())
+}
+
+/// Predicted against taken: the estimate's figure and what the worst-hit one lost, with how long the fight took.
+async fn measure(server: &Server, feed: &mut Feed) -> R<()> {
+    const WATCH: &str = "local K = mod('jobs').kinds.clear if not storage.watched then storage.watched = true local f = K.tick \
+        K.tick = function(rec, job) if job.fleet then local w = storage.watch or {} storage.watch = w \
+            for _, m in ipairs(job.fleet) do if m.vehicle.valid and m.vehicle.health < m.health then w.first_hit = w.first_hit or game.tick w.last_hit = game.tick end end \
+            local hurt, left = false, 0 for _, g in ipairs(job.groups) do for _, t in ipairs(g) do if not t.valid then hurt = true else left = left + 1 if t.health < t.max_health then hurt = true end end end end \
+            if hurt then w.first_shot = w.first_shot or game.tick end if left == 0 then w.down = w.down or game.tick end end \
+        return f(rec, job) end end storage.watch = nil rcon.print(1)";
+    // (name, spidertrons, research kept as the world's, what stands there)
+    let worms = |name: &str, list: &str| {
+        format!(
+            "for _, p in ipairs({{{list}}}) do s.create_entity{{name = '{name}', position = p, force = game.forces.enemy}} end"
+        )
+    };
+    let scenes: [(&str, usize, bool, String); 7] = [
+        ("small group", 2, true, String::new()),
+        (
+            "behemoths",
+            3,
+            true,
+            worms("behemoth-worm-turret", "{104, -9}, {104, 0}, {104, 9}"),
+        ),
+        ("small group early", 2, false, String::new()),
+        (
+            "many medium worms",
+            5,
+            true,
+            worms(
+                "medium-worm-turret",
+                "{100, -20}, {100, -14}, {100, -8}, {100, -2}, {100, 4}, {100, 10}, {100, 16}, {106, -17}, {106, -5}, {106, 7}, {106, 13}, {106, 1}",
+            ),
+        ),
+        (
+            "many medium early",
+            5,
+            false,
+            worms(
+                "medium-worm-turret",
+                "{100, -14}, {100, -7}, {100, 0}, {100, 7}, {100, 14}, {106, -10}, {106, 0}, {106, 10}",
+            ),
+        ),
+        (
+            "another nest's worms",
+            3,
+            true,
+            worms("behemoth-worm-turret", "{70, -42}, {70, 42}"),
+        ),
+        // (Late: the nests send behemoth biters.)
+        (
+            "late nests",
+            3,
+            true,
+            "game.forces.enemy.set_evolution_factor(0.95, s)".into(),
+        ),
+    ];
+    for (name, n, researched, more) in scenes {
+        // (Early: nothing researched but the remote; no damage or speed bonus.)
+        let tech = if researched {
+            "game.forces.player.research_all_technologies() "
+        } else {
+            "game.forces.player.reset() game.forces.player.technologies.spidertron.researched = true "
+        };
+        modl(server, &stage(n, 200, &format!("{tech}{more}"))).await?;
+        modl(server, WATCH).await?;
+        let before = jobs(feed);
+        let started = match begun(feed, name, json!({"all": true})).await {
+            Ok(v) => v,
+            Err(e) => {
+                println!("MEASURE {name}: refused: {e}");
+                continue;
+            }
+        };
+        let ev = ended(server, feed, name, before).await?;
+        let lost: Vec<i64> = ev["data"]["result"]["spidertrons"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v["health_lost"].as_i64())
+            .collect();
+        let w = modl(
+            server,
+            "rcon.print(helpers.table_to_json(storage.watch or {}))",
+        )
+        .await?;
+        let worst = lost.iter().copied().max().unwrap_or(-1);
+        let predicted = started["estimate"]["health_lost_if_one_takes_it_all"]
+            .as_i64()
+            .unwrap_or(-1);
+        println!(
+            "MEASURE {name}: predicted {predicted} worst taken {worst} all {lost:?} {w} {}",
+            ev["kind"]
+        );
+        check!(
+            "spider-clear",
+            worst >= 0 && predicted >= worst,
+            "{name}: the estimate ({predicted}) is not under what the worst-hit one took ({worst})"
+        );
+        modl(server, "for _, v in ipairs(storage.g) do if v.valid then v.destroy() end end storage.engineers[0].job = nil rcon.print(1)").await?;
+    }
+    modl(
+        server,
+        "game.forces.player.research_all_technologies() rcon.print(1)",
+    )
+    .await?;
+    modl(
+        server,
+        "game.forces.enemy.set_evolution_factor(0, game.surfaces.nauvis) rcon.print(1)",
+    )
+    .await?;
     Ok(())
 }
 

@@ -45,6 +45,10 @@ and why. Stop halts them all.
 
 - The estimate (`clear_vehicle.fleet_plan`) adds their fire, counts only the ammo in their slots (none moves from afar) and
   refuses if that doesn't cover the group or the damage on one of them would pass 60% of its health.
+- That damage is a worst case (`clear_fleet.worst`): one spidertron takes everything while the targets die one after
+  another, every worm that reaches a spot or the way there and back (of this nest or another) spitting all the while, one
+  spit more in the air. It comes out about 3 times over what was taken where behemoth worms reach, and far more over
+  among medium worms, so a very large field of worms can be refused that they would have taken.
 - Area ammo whose blast would reach something of ours keeps that spidertron home.
 - They stand on an arc at their standoff, turned away from other worms, and fire with their own targeting switched on.
 - Below 40% health or out of ammo one goes back where it came from; all go back when it is over. A stop or the engineer's
