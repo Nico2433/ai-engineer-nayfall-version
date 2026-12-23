@@ -332,6 +332,19 @@ The owner asks that the bus itself can branch, up, down and to the sides, not on
 
 **Nothing in the block passes closes this.** Taps, reader, budget and site take any bus in any direction; a block's tap is a branch of one belt that ends at the block.
 
+## Next: keep-busy hangs its own goals
+
+Proposed, not built. A goal keep-busy adds for a pack or a part goes the way `goal add` does when a main bus near home carries what it takes. Laying a new bus is the section after this one.
+
+- **Where it hooks:** one function, `block_goal.auto(rec, item, rate)`, in front of the three places keep-busy calls `goals.add` for an item. It returns a goal, or nil for today's way. Mall goals and further scale goals (the ones with a tag) stay as they are: the first goal for an item is the only one hung.
+- **When:** the force's production is on, the item is made by an assembling machine from solids, and there is no goal for it here yet.
+- **Which bus:** `bus_find`, nearest first, and the first that carries everything the item takes. No question to the owner; the goal and one message say which bus. This needs the recipe choice to move to the next bus on a miss, where today several buses end in `WHICH_BUS`.
+- **One at a time:** while a hung block of the force is between planning and measuring, keep-busy adds no goal for another item that would hang; it goes on with its other work and asks again later.
+- **Rate:** the rate keep-busy asks for. The block is sized by what the budget says is left, so it may be smaller; a later scale goal makes up the rest the usual way.
+- **Refusal** (no bus, not carried, `RATE_LIMIT`, `NO_ROOM`, `NO_POWER`): the goal becomes today's column, still keep-busy's own (`block_goal.column` adds it as the player's today; it has to keep the origin). The refusal is kept per force, surface and item with what it was decided on (each bus's place and items, and the researched technology count), and the bus isn't asked again until one of those changes. A line that fills up later, with nothing else changed, therefore isn't noticed.
+- **Keep-busy off:** its hung goal waits, as its other goals do.
+- **Proof:** `block-bus` cases for each rule, and `night.zip` for 60 game minutes against the branch without the hook: technologies, packs, idle time, worst tick.
+
 ## Later: keep-busy chooses a bus
 
 The owner's default on most planets is a main bus ([decisions](../decisions.md)). Before laying one, keep-busy would check:
