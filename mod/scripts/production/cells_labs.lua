@@ -481,12 +481,14 @@ function P.init(M, shared)
       if live[pole.electric_network_id] then poles[#poles + 1] = pole end
     end
     local best, best_d
-    local span = math.floor(supply + 1.4)
-    for dx = -span, span do
-      for dy = -span, span do
+    -- (A pole powers what its supply square overlaps: the lab's own box, some mods' are bigger.)
+    local box = lab.bounding_box
+    local rx, ry = supply + (box.right_bottom.x - box.left_top.x) / 2, supply + (box.right_bottom.y - box.left_top.y) / 2
+    for dx = -math.ceil(rx), math.ceil(rx) do
+      for dy = -math.ceil(ry), math.ceil(ry) do
         local p = {x = math.floor(lab.position.x) + dx + 0.5, y = math.floor(lab.position.y) + dy + 0.5}
         local d = geometry.distance(p, lab.position)
-        if (not best_d or d < best_d) and math.abs(p.x - lab.position.x) <= supply + 1.4 and math.abs(p.y - lab.position.y) <= supply + 1.4
+        if (not best_d or d < best_d) and math.abs(p.x - lab.position.x) < rx and math.abs(p.y - lab.position.y) < ry
             and util.can_build(e.surface, e.force, name, p, defines.direction.north) then
           for _, pole in ipairs(poles) do
             if geometry.distance(pole.position, p) <= wire then best, best_d = p, d break end
@@ -497,10 +499,28 @@ function P.init(M, shared)
     return best
   end
 
+  -- Whether packs of `tech` wait (PACK_BATCH of one carried or in the engineer's chests) while a lab that takes them is short of it.
+  function M.labs_starved(rec, w, tech, h)
+    local labs = M.lab_group(w, tech)
+    if #labs == 0 then labs = base_labs(rec, tech, h) end
+    for _, i in ipairs(#labs > 0 and tech.research_unit_ingredients or {}) do
+      for _, lab in ipairs(labs) do
+        if lab.get_inventory(defines.inventory.lab_input).get_item_count(i.name) < LAB_LOW then
+          local n = rec.entity.get_item_count(i.name)
+          for _, chest in ipairs(M.holding(rec, i.name)) do n = n + chest.get_item_count(i.name) end
+          if n >= PACK_BATCH then return true end
+          break
+        end
+      end
+    end
+    return false
+  end
+
   -- Researches `tech` in a lab that takes every pack it needs (one of the engineer's, else a new one), filled
   -- with packs from goals' chests or by hand. Never reorders the force's research: `tech` is added only when
   -- nothing is being researched. Returns a job, or nil and what it waits for (and true when no lab can be had).
-  function M.in_lab(rec, w, tech, h, label)
+  -- `carry`: only what carries what there already is (and the one pole): no lab, inserter or pack is made for it.
+  function M.in_lab(rec, w, tech, h, label, carry)
     local e = rec.entity
     local force = e.force
     -- (Its own lab first, else the base's: `based`, where nothing is built beside them.)
@@ -522,6 +542,7 @@ function P.init(M, shared)
       if #steps > 0 then return {kind = "steps", describe = "giving a lab power with a pole", args = {steps = steps}} end
     end
     if not lab then
+      if carry then return nil end
       -- (A lab that takes these packs: the powered lab, or a burner one like Lignumis's wood lab.)
       local action, why, stuck = new_lab(rec, w, tech, h)
       if stuck then why = why .. " (" .. no_base_lab() .. ")" end
@@ -543,7 +564,7 @@ function P.init(M, shared)
     local chain = {tails = {}}
     if not belted then
       chain = M.lab_chain(w, tech, lab)
-      local linked = not based and M.link_labs(rec, w, tech, h, lab, chain)
+      local linked = not (based or carry) and M.link_labs(rec, w, tech, h, lab, chain)
       if linked then return linked end
     end
     -- Keep-busy's own research grows its lab group when the packs pile up.
@@ -597,6 +618,7 @@ function P.init(M, shared)
       for _, step in ipairs(h.route(rec, todo, "").args.steps) do job.args.steps[#job.args.steps + 1] = step end
       return job
     end
+    if carry then return nil end
     if w.count.science then
       local action, waiting = h.feed_science(rec, w)
       if action then return action, waiting end

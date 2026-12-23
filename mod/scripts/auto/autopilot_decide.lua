@@ -140,6 +140,12 @@ local function choose(rec, w, keep_busy, held)
   if not keep_busy then return nil, why_player end
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
   if s.route ~= "vanilla" then return M.general(rec, w) end
+  -- Packs that exist don't wait for the base to be finished: the labs of the research under way get them first.
+  local current = e.force.current_research
+  if current and cells.labs_starved(rec, w, current, H) then
+    action = open(rec, (cells.in_lab(rec, w, current, H, nil, true)))
+    if action then return action end
+  end
   -- While pollution is held back from nests: no new drills, boilers or production (the owner's goals still run).
   local limited = pollution.limited(rec, s.home or e.position)
   local goal = next_goal(rec, w, limited)
