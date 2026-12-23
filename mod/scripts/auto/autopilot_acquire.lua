@@ -39,8 +39,16 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 local function plan_crafts(e, list)
   local x = handcraft.expand(e, list)
   local crafts = {}
+  -- (The game queues the other intermediates itself, by its own choice of recipe: where an item has several, it may say it
+  -- can't, with all of it at hand. Then every step is queued, ingredients first.)
+  local stepwise = false
+  if not next(x.raw) then
+    for _, c in ipairs(x.crafts) do
+      if c[3] == 0 and e.get_craftable_count(c[1]) < c[2] then stepwise = true end
+    end
+  end
   for _, c in ipairs(x.crafts) do
-    if c[3] == 0 or c.other then crafts[#crafts + 1] = c end -- (the game queues the other intermediates itself)
+    if stepwise or c[3] == 0 or c.other then crafts[#crafts + 1] = c end
   end
   return x.raw, crafts, x.unknown
 end
@@ -401,6 +409,10 @@ local function get_items(rec, w, list, label, opts)
   if #crafts > 0 then
     if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
+    -- (Refused, or the game can't start it: said, not waited for in silence.)
+    if not crafts_queue.busy(rec) then
+      return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true
+    end
   end
   local f = state(rec).fetched
   if f then f.till = math.min(f.till, game.tick + FETCH_USE) end

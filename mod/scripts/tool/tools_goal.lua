@@ -128,6 +128,9 @@ tools.goal = function(rec, args)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, an outpost whose part the owner took away: only an explicit resume puts it back.)
     goal.status, goal.paused_from, goal.reason, goal.evaluated = goal.paused_from or "ACTIVE", nil, nil, nil
+  elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
+    -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
+    if block_build.resume(goal) then goal.status, goal.reason = "ACTIVE", nil end
   elseif action == "resume" and goal.status == "BLOCKED" and goal.reason
       and (goal.reason:find("^NO_PLACEMENT") or goal.reason:find("^EXECUTOR_ERROR")) then
     -- (No room for it, or its jobs kept failing: tried again, from the site x,y name if given. A column that stands moves
@@ -137,8 +140,6 @@ tools.goal = function(rec, args)
     local b = goal.block
     if at and b and not (b.bus or goal.line or goal.fluid) then goal.moving, goal.was_complete, b.placed = true, nil, nil end
     goal.status, goal.reason, goal.evaluated, goal.column_search = "ACTIVE", nil, nil, nil
-  elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
-    if block_build.resume(goal) then goal.status, goal.reason = "ACTIVE", nil end
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.status, goal.owner_cancelled = "CANCELLED", true
