@@ -134,6 +134,7 @@ local function turret_plan(rec, group)
 end
 local clear_vehicle = require("scripts.combat.clear_vehicle")
 local retarget, vehicle_plan, board_load = clear_vehicle.retarget, clear_vehicle.vehicle_plan, clear_vehicle.board_load
+local fleet_plan = clear_vehicle.fleet_plan
 -- On foot (what it wears, carries and can eat against what the group does to it), judged by the estimate and not by a rule on the
 -- worms' size: one target at a time from the group's edge (the nearest to where it stands, then the nearest to that one: along the
 -- edge), each shot from `range - 3` outside it, only the worms whose reach covers that spot hurting it meanwhile, plus the closing
@@ -657,4 +658,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {fleet_plan = fleet_plan, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

@@ -62,8 +62,9 @@ local function usable_rounds(list)
   return rounds
 end
 -- The loaded gun of a vehicle that takes the group soonest without wrecking it: {vehicle, range, ammo, gun}, or nil and why not.
+-- `shared`: one of several (fleet_plan), which judges rounds and damage for all of them together.
 -- `fighting`: already in it (a vehicle with the group half dead is not judged for wrecking again, only for what it can still fire).
-local function vehicle_gun(rec, group, v, fighting, load)
+local function vehicle_gun(rec, group, v, fighting, load, shared)
   local e = rec.entity
   local inv = containers.ammo_of(v)
   local guns = gunproto.guns(v.prototype)
@@ -92,11 +93,12 @@ local function vehicle_gun(rec, group, v, fighting, load)
         end
         local loss = math.floor(incoming * seconds / 2)
         why = string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it", units, worms, worm_name, v.name, loss, math.floor(v.health))
-      elseif seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
+      elseif not shared and seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
         why = "not enough " .. slot.name .. " for the " .. route.name(v) .. " (" .. held_text(held_report(rec, v, gun, slot, group, load)) .. ")"
       elseif not best or seconds < best.seconds then
         best = {vehicle = v, range = ap.range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
-          loss = incoming * seconds / 2 / v.health}
+          loss = incoming * seconds / 2 / v.health, incoming = incoming, rate = rate,
+          rounds = shared and usable_rounds(held_report(rec, v, gun, slot, nil, load)) or nil}
       end
     elseif gun and slot then
       why = slot.name .. "'s blast (" .. blast .. " tiles) is wider than the distance the " .. route.name(v) .. " fights from"
@@ -108,6 +110,64 @@ local function vehicle_gun(rec, group, v, fighting, load)
     if #held > 0 then why = "the " .. route.name(v) .. " has no ammo it can use: " .. held_text(held) end
   end
   return best, why
+end
+-- What a vehicle's slots hold and nothing else: no ammo moves from its trunk or the engineer when nobody is near it.
+local function slots_only(v)
+  local inv, slots = containers.ammo_of(v), {}
+  for i = 1, inv and #inv or 0 do slots[i] = held_in(inv, i) end
+  return {slots = slots, left = function(name)
+    local n = 0
+    for _, s in pairs(slots) do if s.name == name then n = n + s.count end end
+    return n
+  end}
+end
+-- Several spidertrons together against `group`: {members (the ones that can fire), dropped = {{vehicle, why}}, seconds, damage, range,
+-- min}, or nil and why not. Their fire adds up; each does the part of the job its ammo covers; and the worst case - everything the group
+-- does lands on one of them - must not wreck it.
+local function fleet_plan(rec, group, members)
+  local e = rec.entity
+  local usable, dropped, plans = {}, {}, {}
+  local speed, incoming, covered, range, min, health = 0, 0, 0, nil, 0, nil
+  for _, m in ipairs(members) do
+    local v = m.vehicle
+    local load = slots_only(v)
+    local why
+    -- (Every slot fires by itself: area ammo in any of them is judged against what is ours at every nest.)
+    local blast = 0
+    for _, s in pairs(load.slots) do blast = math.max(blast, (threat.blast(s.name))) end
+    if blast > 0 then
+      for _, t in ipairs(group) do
+        local hit = t.valid and arms.own_near(e, t.position, blast + arms.BLAST_MARGIN, v)
+        if hit then why = "its rockets would reach your " .. hit.name break end
+      end
+    end
+    local plan
+    if not why then plan, why = vehicle_gun(rec, group, v, true, load, true) end
+    if plan then
+      m.blast = blast
+      usable[#usable + 1], plans[#plans + 1] = m, plan
+      speed = speed + 1 / plan.seconds
+      incoming = incoming + plan.incoming
+      covered = covered + plan.rounds / (plan.seconds * plan.rate * 1.5)
+      range = math.min(range or plan.range, plan.range)
+      min = math.max(min, plan.min)
+      health = math.min(health or v.health, v.health)
+    else
+      dropped[#dropped + 1] = {vehicle = m.name, why = why}
+    end
+  end
+  if #usable == 0 then
+    local why = {}
+    for _, d in ipairs(dropped) do why[#why + 1] = d.vehicle .. ": " .. d.why end
+    return nil, #why > 0 and table.concat(why, "; ") or "there is no spidertron of yours to send"
+  end
+  local seconds = 1 / speed
+  local damage = incoming / #usable * seconds / 2
+  if covered < 1 then return nil, string.format("the ammo in their slots covers about %d%% of what it takes", math.floor(covered * 100)) end
+  if damage > health * TUNE.wreck_limit then
+    return nil, string.format("the group would wreck them one by one: about %d damage could land on one with %d health", math.floor(damage), math.floor(health))
+  end
+  return {method = "spidertrons", members = usable, dropped = dropped, seconds = seconds, damage = damage, range = range, min = min}
 end
 -- A vehicle mid-fight whose gun ran dry: its guns filled again from the trunk and pack against the enemies there (the best safe kind
 -- of everything held), then the plan moved to the gun that can go on, with that ammo's range, blast and distance. True when one can;
@@ -185,4 +245,4 @@ local function vehicle_plan(rec, group, only)
   return best, why
 end
 
-return {tune = TUNE, held_report = held_report, held_text = held_text, usable_rounds = usable_rounds, vehicle_gun = vehicle_gun, board_load = board_load, retarget = retarget, vehicle_plan = vehicle_plan}
+return {tune = TUNE, held_report = held_report, held_text = held_text, usable_rounds = usable_rounds, vehicle_gun = vehicle_gun, fleet_plan = fleet_plan, board_load = board_load, retarget = retarget, vehicle_plan = vehicle_plan}

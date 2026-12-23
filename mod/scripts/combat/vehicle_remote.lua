@@ -94,6 +94,8 @@ end
 -- Whether a tool call means a group rather than one vehicle.
 function M.is_group(args) return args.vehicles ~= nil or args.selected == true or args.all == true end
 
+M.locked, M.given = remote_locked, memory.given
+
 -- The spots round `target` for `n` of them: a ring with neighbours SPACING apart, the same on every peer.
 function M.spots(target, n)
   local r = n > 1 and SPACING / (2 * math.sin(math.pi / n)) or 0

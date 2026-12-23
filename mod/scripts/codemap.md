@@ -275,6 +275,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |
 | `combat/clear_siege.lua` | Siege, and the atomic rocket |
 | `combat/clear_job.lua` | The job and the tool |
+| `combat/clear_fleet.lua` | `clear` with several spidertrons, nobody aboard: the arc, who goes home, targeting settings put back |
 
 ## ui, events, compat
 

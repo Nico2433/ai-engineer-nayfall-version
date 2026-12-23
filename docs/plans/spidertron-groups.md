@@ -1,4 +1,4 @@
-# Several spidertrons at once (design, not built)
+# Several spidertrons at once (built on `vehicles-next`, not released)
 
 A player selects several spidertrons with the remote and sends them together. The engineer handles one. This is how it would
 handle several, as a player does. By entity type `spider-vehicle`, never by name, so modded ones count. No cars (a player can't
@@ -30,52 +30,27 @@ Each ends about 1 tile off its spot. With 40 tiles of water in the way they stop
 still set**: arrival is judged by distance, and "stopped" by standing still. So each gets its own spot, 6 apart, and
 `follow_target` isn't used to move a group.
 
-## Today, with one
+## How it is named
 
-`drive` sends the one named or nearest, by remote when nobody is in it. `clear` rides one: it chooses by the estimate
-(`clear_vehicle.vehicle_plan`), boards, circles the group, switches the spidertron's own aim off while area ammo could reach
-something of ours, and puts the owner's setting back afterwards. `memory vehicle` remembers one under a name.
+`drive` and `clear` take `vehicles` (names or labels), `selected: true` (the asker's remote selection) or `all: true` (every
+one given to this engineer; with `vehicle`, only of that kind). A single `vehicle` works as before: `clear` boards it.
+The ones left out (occupied, another engineer's, not given by the owner, not found) are listed with why.
 
-## How the model would name several
+## `drive` with several
 
-No new tool.
+Each gets its own spot on a ring round the target, neighbours 6 apart. One job; the result lists who arrived and who didn't
+and why. Stop halts them all.
 
-- `drive` and `clear` take `vehicle` as today. A value naming a kind (`spidertron`, or a modded prototype's name) with a new
-  `all: true` means every free one of ours of that type on the surface.
-- A remembered name, a label (`entity_label`) or a list of either picks particular ones.
-- When the owner asks with spidertrons selected, `spidertron_remote_selection` is "these": the observation of the asker would
-  list them.
+## `clear` with several, nobody aboard (`combat/clear_fleet.lua`)
 
-"Free" is `vehicle_route.taken`: nobody sits in it and no other engineer's job has it. The ones left out are listed with why.
+- The estimate (`clear_vehicle.fleet_plan`) adds their fire, counts only the ammo in their slots (none moves from afar) and
+  refuses if that doesn't cover the group or the damage on one of them would pass 60% of its health.
+- Area ammo whose blast would reach something of ours keeps that spidertron home.
+- They stand on an arc at their standoff, turned away from other worms, and fire with their own targeting switched on.
+- Below 40% health or out of ammo one goes back where it came from; all go back when it is over. A stop or the engineer's
+  death halts them where they stand. However the job ends or is put aside, each targeting setting is its owner's again.
 
-## Whose
+## Limits
 
-Only the engineer's force, and only those the owner gave it: remembered ones, or those named or selected in the request.
-`all: true` is an owner's word, never the engineer's own choice: a base's parked spidertrons have jobs the engineer can't see.
-
-## Moving without piling up
-
-Give each its own destination round the target: a ring with the spots 6 apart, in unit-number order, so it is the same on
-every peer.
-
-One job, one result: it ends when all have arrived or stopped, and lists each one that didn't and why.
-
-## Ammo and health
-
-Read per spidertron (ammo slots, trunk, health, shields in the grid). Load each from its trunk, and from the engineer only
-those within reach, as a player would: no ammo moves at a distance.
-
-## What `clear` would do with a group
-
-Spidertrons fire by themselves, so a group needs no one aboard: the way a player attacks with them.
-
-1. Estimate the group (the sum of their guns and health) with `clear_estimate`; refuse what it can't beat.
-2. Refuse area ammo where its blast reaches anything of ours, and switch that spidertron's own aim off there.
-3. Walk them to spots just inside their range, spread on an arc outside worm reach where the ranges allow.
-4. Watch every few ticks: pull one out below 40% health or out of ammo, as the ride does today.
-5. Bring them back, restore each targeting setting, and report losses per spidertron.
-
-The engineer may ride one of them or stay home. Riding adds nothing to the others' fire.
-
-The `drive` tool's text says guns can't be fired by remote. That is true for cars and tanks, not for a spidertron with its
-own targeting on: it needs saying when this is built.
+- Big and behemoth worms reach farther than rockets: no spot is outside their reach then.
+- No path search: water or cliffs on the way stop them.

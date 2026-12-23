@@ -60,8 +60,8 @@ end
 
 local function uses(job, v)
   -- (A clear job's chosen vehicle is in its plan until it gives it up; an upkeep job keeps the one it cut into in aside_upkeep.)
-  if job and job.members then
-    for _, m in ipairs(job.members) do
+  if job and (job.members or job.fleet) then
+    for _, m in ipairs(job.members or job.fleet) do
       if m.vehicle == v and not m.ended then return true end
     end
   end

@@ -35,6 +35,8 @@ local function loose(e, center, radius)
 end
 local HUNT_RADIUS = 80        -- from the site, how far loose units are looked for
 local HUNT_TICKS = 4 * 60 * 60
+-- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
+local fleets = {}
 local function report(job, stopped)
   local nests, worms = 0, 0
   for _, g in ipairs(job.groups) do
@@ -45,6 +47,7 @@ local function report(job, stopped)
   for _, t in ipairs(job.turrets or {}) do if t.valid then standing[#standing + 1] = util.pos(t.position) end end
   return {nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
     methods = job.methods, estimate = job.estimate, atomic = job.atomic,
+    spidertrons = job.fleet and fleets.report(job) or nil, left_out = job.left_out,
     siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
       support_turrets = job.siege.support and #job.siege.support, position_moves = job.siege.moves, reloads = job.siege.reloads,
       units_that_came_near = job.siege.near},
@@ -63,7 +66,7 @@ end
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
-  if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 then util.fail("Not cleared: " .. stopped) end
+  if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(job, stopped)
 end
 -- The path the engineer is about to walk against nests and worms (the group's own left out when `dashing` in at it: that is what
@@ -298,4 +301,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}
+return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, walk = walk}

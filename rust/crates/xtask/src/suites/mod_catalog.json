@@ -1016,7 +1016,7 @@
   },
   {
     "name": "clear",
-    "description": "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron, car or tank of yours, else on foot (when the estimate of its health, shield, healing, armor and range says it comes out), else an atomic rocket as the last resort (fired from the launcher's reach, only when the run away passes the blast). A siege replaces the turret creep when worms out-range it: a fortified position outside every reach, sniping with the longest-range gun, worms then nests; the result's estimate compares both. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first. Not started while your base is under attack (force true overrides). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "description": "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron, car or tank of yours, else on foot (when the estimate of its health, shield, healing, armor and range says it comes out), else an atomic rocket as the last resort (fired from the launcher's reach, only when the run away passes the blast). A siege replaces the turret creep when worms out-range it: a fortified position outside every reach, sniping with the longest-range gun, worms then nests; the result's estimate compares both. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first. Not started while your base is under attack (force true overrides). Several spidertrons without boarding any: vehicles (names or labels), selected true (the ones whoever asks has selected with a remote) or all true (every one given to you). They go to a line outside worm reach, fire by themselves with the ammo in their slots (none moves to them from afar), one below 40% health or out of ammo comes back, and each one's targeting setting is put back afterwards. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1048,6 +1048,22 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "vehicles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "minItems": 1,
+          "maxItems": 20
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "all": {
+          "type": "boolean"
         },
         "on_foot": {
           "type": "boolean"

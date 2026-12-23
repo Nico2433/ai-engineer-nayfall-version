@@ -18,6 +18,7 @@ require("scripts.combat.clear_estimate")
 require("scripts.combat.clear_walk")
 require("scripts.combat.clear_stages")
 require("scripts.combat.clear_siege")
+require("scripts.combat.clear_fleet")
 require("scripts.combat.clear_job")
 
 return M
