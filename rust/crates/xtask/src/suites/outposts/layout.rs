@@ -315,6 +315,8 @@ pub(super) async fn bigpoles(w: &World<'_>) -> R<String> {
 }
 
 async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
+    // (Twice the drills with the bigger poles: a row long enough that medium poles take fewer than small ones.)
+    let drills: u32 = if big { 12 } else { 6 };
     println!("  {}", fixture(w, "a 30x24 block", BLOCK).await?);
     // (Copper just outside the block's west and north edges: within an edge drill's 5x5 mining area, outside its 3x3 body.)
     in_mod(
@@ -330,7 +332,7 @@ async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
         powered(w, if big { -40.0 } else { 22.0 }, -22.0).await?
     );
     enable_fast_inserter(w).await?;
-    give(w, json!({"electric-mining-drill": 10, "transport-belt": 80, "fast-inserter": 6, "inserter": 6, "wooden-chest": 4, "small-electric-pole": 40})).await?;
+    give(w, json!({"electric-mining-drill": 2 * drills, "transport-belt": 160, "fast-inserter": 6, "inserter": 6, "wooden-chest": 4, "small-electric-pole": 40})).await?;
     if big {
         in_mod(
             w,
@@ -347,7 +349,7 @@ async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
     let (id, _) = mine(
         c,
         w,
-        json!({"resource": "iron-ore", "drills": 6, "x": x, "y": y}),
+        json!({"resource": "iron-ore", "drills": drills, "x": x, "y": y}),
     )
     .await?;
     time_planner(c, w, &id).await?;
@@ -362,11 +364,11 @@ async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
     let st = state(w, &id).await?;
     println!("  state: {}", stringify(&st));
     check_eq!(c, st["mode"], json!("electric"), "mode");
-    check_eq!(c, num(&st["drills"]), 6.0, "drills");
+    check_eq!(c, num(&st["drills"]), f64::from(drills), "drills");
     check_eq!(
         c,
         num(&st["powered"]),
-        6.0,
+        f64::from(drills),
         "every electric drill on the network"
     );
     check!(
@@ -421,13 +423,13 @@ async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
             .collect();
         check!(
             c,
-            n.len() == 3 && n[1] > 0 && (n[0] == 0 || n[0] as f64 == num(&st["field_poles"])),
-            "big for the way (medium big small: {used}, {} at the drills)",
+            n.len() == 3 && n[1] > 0 && n[0] > 0 && f64::from(n[0]) == num(&st["field_poles"]),
+            "medium at the drills and big for the way (medium big small: {used}, {} at the drills)",
             show(&st["field_poles"])
         );
     }
     Ok(format!(
-        "6 electric drills powered by {} poles (+{} to the network), {:.2}/s into one chest",
+        "{drills} electric drills powered by {} poles (+{} to the network), {:.2}/s into one chest",
         show(&st["field_poles"]),
         show(&st["line_poles"]),
         num(&st["measured"])
