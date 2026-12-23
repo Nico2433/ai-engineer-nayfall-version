@@ -66,6 +66,73 @@ function P.init(M, shared)
     return p, supplied, counts, lines
   end
 
+  -- A maker blocked this long won't be back soon.
+  local GONE_TICKS = 18000
+
+  local function outputs(g)
+    local b = g.block
+    local spots = {b.fluid and b.fluid.chest}
+    for _, u in ipairs(b.direct and b.direct.units or {}) do spots[#spots + 1] = u.chest end
+    for _, o in ipairs(b.outputs or {}) do spots[#spots + 1] = o.chest end
+    return spots
+  end
+
+  local function chests_at(e, spots)
+    local out = {}
+    for _, at in pairs(spots) do
+      local chest = e.surface.find_entities_filtered{type = "container", force = e.force, position = at, radius = 0.6}[1]
+      if chest then out[#out + 1] = chest end
+    end
+    return out
+  end
+
+  -- Why goal `id` can't be counted on for `item` any more, or nil.
+  local function gone(rec, id, item)
+    local e = rec.entity
+    for _, g in ipairs(ledger(rec.id).list) do
+      if g.id == id then
+        if g.status == "CANCELLED" or g.item ~= item then break end
+        if g.status == "BLOCKED" then
+          if game.tick - (g.finished or game.tick) < GONE_TICKS then return nil end
+          return "goal " .. id .. " is blocked (" .. tostring(g.reason) .. ")"
+        end
+        if g.block and g.block.placed and next(outputs(g)) and not chests_at(e, outputs(g))[1] then
+          return "goal " .. id .. " has lost its output chest"
+        end
+        return nil
+      end
+    end
+    return "goal " .. id .. " was cancelled"
+  end
+
+  -- A goal counting on a maker that is gone is planned again for that part: on another goal with it to spare, else on one
+  -- of its own, added to feed it (what it has built stands). What to tell the owner, or nil.
+  function M.check_makers(rec, goal)
+    for _, item in ipairs(sorted.keys(goal.counts_on)) do
+      local c = goal.counts_on[item]
+      local why = gone(rec, c.goal, item)
+      if why and util.budget_left() >= M.REPLAN_UNITS then
+        util.take(M.REPLAN_UNITS)
+        goal.counts_on[item] = nil
+        local maker
+        for _, g in ipairs(ledger(rec.id).list) do
+          if not maker and g.id ~= c.goal and makes_it(g, item, goal.surface) and g.rate - claimed(rec, g.id, item) >= c.need * 0.999 then maker = g end
+        end
+        local now
+        if not maker then
+          local ok, new = pcall(M.add, rec, item, c.need, goal.origin, nil, "supply:for:" .. goal.id)
+          if ok and new.status ~= "BLOCKED" then maker, now = new, "it makes its own now (goal " .. new.id .. ")"
+          else now = "it can't make its own (" .. tostring(ok and new.reason or (type(new) == "table" and new.message or new)) .. "), so it is made by hand" end
+        end
+        if maker then goal.counts_on[item] = {goal = maker.id, need = c.need} end
+        local said = item .. ": " .. why .. "; " .. (now or ("it counts on goal " .. maker.id .. " now"))
+        goal.trace[#goal.trace + 1] = "planned again: " .. said
+        M.touch(goal, rec.id)
+        return "The " .. goal.item .. " goal (" .. goal.id .. "): " .. said .. "."
+      end
+    end
+  end
+
   -- The output chests of the goals counted on (`counts`) for the items of `list` ({{item, n}}), and, when none of them holds
   -- an item yet one of its makers is running, what to wait for.
   function M.counted_chests(rec, counts, list)
@@ -75,13 +142,8 @@ function P.init(M, shared)
       for _, g in ipairs(c and ledger(rec.id).list or {}) do
         local b = g.id == c.goal and makes_it(g, want[1], e.surface.name) and g.block
         if b then
-          local spots, held = {b.fluid and b.fluid.chest}, 0
-          for _, u in ipairs(b.direct and b.direct.units or {}) do spots[#spots + 1] = u.chest end
-          for _, o in ipairs(b.outputs or {}) do spots[#spots + 1] = o.chest end
-          for _, at in pairs(spots) do
-            local chest = e.surface.find_entities_filtered{type = "container", force = e.force, position = at, radius = 0.6}[1]
-            if chest then out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end
-          end
+          local held = 0
+          for _, chest in ipairs(chests_at(e, outputs(g))) do out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end
           -- (It runs: what it makes comes. Not built or stopped: made by hand like any other part.)
           if held == 0 and b.placed and not g.waiting then wait = wait or ("waiting for " .. want[1] .. " from goal " .. g.id) end
         end

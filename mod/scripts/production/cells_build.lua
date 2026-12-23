@@ -695,7 +695,11 @@ function P.init(M, shared)
     -- steel furnace not built yet becomes the furnace that can be, once.)
     if not b.furnaces_checked then
       b.furnaces_checked = true
-      local best = plan.machine_for(plan.context(e.force, surface), "smelting")
+      -- (A fuel that has come from elsewhere fuels them too, as when the goal was planned.)
+      local ctx = plan.context(e.force, surface)
+      local fuelled = ctx.fuel_ok
+      if fuelled and goals.outside then ctx.fuel_ok = function(p) return fuelled(p) or goals.outside.brought_fuel(rec, p) ~= nil end end
+      local best = plan.machine_for(ctx, "smelting")
       for i, name in ipairs(b.machines or {}) do
         local proto = prototypes.entity[name]
         if best and proto and smelter.is(proto) and name ~= best.proto.name

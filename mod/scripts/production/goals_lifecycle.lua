@@ -56,14 +56,14 @@ function P.init(M, shared)
   -- Which goals run
 
   -- Goals the engineer works on now: the owner's first, then keep-busy's own while it's on. Complete goals
-  -- are kept running (their machines fed).
+  -- are kept running (their machines fed), but one that has made what a pile gave (`spent`).
   function M.runnable(rec, keep_busy)
     local out = {}
     for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
       -- (Goals added to feed others, and those making what a farm's finite seeds need, go first: the rest use what they make.)
       for _, first in ipairs({true, false}) do
         for _, goal in ipairs(ledger(rec.id).list) do
-          if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.for_farm == true or M.is_supply(goal)) == first
+          if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and not goal.spent and (goal.for_farm == true or M.is_supply(goal)) == first
             and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
             out[#out + 1] = goal
           end
@@ -209,6 +209,7 @@ function P.init(M, shared)
         new.status = "CANCELLED"
         M.touch(new, rec.id)
         old.status, old.reason, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.ask_owner, new.awaits
+        old.outside, old.short_of = new.outside, new.short_of
         M.touch(old, rec.id)
         return
       end

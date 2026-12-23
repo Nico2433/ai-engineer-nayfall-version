@@ -488,6 +488,13 @@ function P.init(M, shared)
     made_entry = made_entry, expand = expand})
 
 
+  -- How an import's ask ends: with the owner of what comes from elsewhere at hand (`g.outside`) the goal goes on by itself.
+  local function after(g, item)
+    local there = g.outside and prototypes.item[item] and g.outside(item)
+    if not there then return ", then ask me again" end
+    return there.locked and (": " .. there.locked.text) or ", and this goes on once it's here"
+  end
+
   -- Plans `rate` per minute of `item`: {recipes (upstream first, with machine counts), raw, research
   -- (prerequisites first), blockers, trace}. `opts.recipe` picks the target's recipe, or a part's (one that doesn't make
   -- `item`: taken for what it makes); `opts.supplied` are
@@ -638,17 +645,15 @@ function P.init(M, shared)
         end
         local count = b.per_machine * math.max(1, machines)
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count, fuel = b.fuel,
-          text = b.why .. ": " .. imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. ", then ask me again" ..
+          text = b.why .. ": " .. imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item) ..
             (b.hint and ("; or " .. b.hint) or "")}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
       elseif b.code == "NEEDS_IMPORT" then
         local need = ctx.raw[b.what] and ctx.raw[b.what].rate or rate
         local count = opts.amount or math.max(1, math.ceil(need * IMPORT_MINUTES - 0.001))
-        local there = g.outside and prototypes.item[b.item] and g.outside(b.item)
-        local after = not there and ", then ask me again" or there.locked and (": " .. there.locked.text) or ", and this goes on once it's here"
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count,
-          text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after}
+          text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item)}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
       end

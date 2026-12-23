@@ -161,7 +161,7 @@ function P.init(M, shared)
       end
     end
     g = g or M.game_graph(e.force, e.surface, home, at_hand)
-    if M.outside then g.outside = function(name) return M.outside.look(rec, name) end end
+    if M.outside then M.outside.on_graph(rec, g) end
     if recipe and not (prototypes.recipe[recipe] and not prototypes.recipe[recipe].hidden) then
       local names = g.producers(item)
       util.fail("No recipe " .. recipe .. "; the recipes for it are: " ..
@@ -399,9 +399,10 @@ function P.init(M, shared)
     goal.ask_owner = ask_owner
     goal.counts_on = counts
     for _, line_ in ipairs(shared_lines) do goal.trace[#goal.trace + 1] = line_ end
-    if M.outside then M.outside.planned(rec, goal, p) end
+    local short = M.outside and M.outside.planned(rec, goal, p)
+    if short then blockers[#blockers + 1] = short end
     for _, b in ipairs(blockers) do
-      if b.code == "NEEDS_IMPORT" and not b.fuel and prototypes.item[b.item] then
+      if b.code == "NEEDS_IMPORT" and prototypes.item[b.item] then
         goal.awaits = goal.awaits or {}
         goal.awaits[#goal.awaits + 1] = b.item
       end
@@ -436,7 +437,7 @@ function P.init(M, shared)
       end
     end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
-    if M.outside then g.outside = function(name) return M.outside.look(rec, name) end end
+    if M.outside then M.outside.on_graph(rec, g) end
     local supplied = M.supplied_here(g)
     local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
     local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}

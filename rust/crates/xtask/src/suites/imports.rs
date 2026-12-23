@@ -10,7 +10,9 @@ use std::time::Duration;
 
 pub async fn run() -> R<()> {
     let o = options("lignumis", ports::IMPORTS)?;
-    with_server("imports", o, body).await
+    with_server("imports", o, body).await?;
+    let o = options("fulgora", ports::IMPORTS)?;
+    with_server("imports-fuel", o, fuel).await
 }
 
 const PRE: &str = "__ai-engineer-nayfall__ local rec=storage.engineers[0] local e=rec.entity local s=e.surface local f=e.force ";
@@ -268,6 +270,289 @@ async fn body(server: &Server) -> R<()> {
             .as_str()
             .is_some_and(|t| t.contains("waiting for electronic-circuit from goal")),
         "{empty}"
+    );
+    maker_cancelled(&w).await?;
+    one_pile(&w).await?;
+    two_players(&w).await?;
+    busy_pad(&w).await?;
+    Ok(())
+}
+
+/// Every goal of every engineer forgotten, the pad holding `plates`, engineer 0 carrying only what's in `held`.
+async fn fresh(w: &World<'_>, plates: u32, held: &str) -> R<()> {
+    w.lua(&format!(
+        "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil end \
+         for _,p in pairs(f.platforms) do p.destroy() end {PADS}local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) if q.sections[1] then q.sections[1].clear_slot(1) end local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() if {plates}>0 then i.insert{{name='iron-plate',count={plates}}} end \
+         for _,c in pairs(s.find_entities_filtered{{type={{'container','assembling-machine','inserter'}},force=f}}) do c.destroy() end \
+         for _,x in pairs(storage.engineers) do x.entity.get_main_inventory().clear() end \
+         for _,i in ipairs({{{held}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)"
+    ))
+    .await?;
+    Ok(())
+}
+
+const EVERY: &str = "local out={} for id,b in pairs(storage.goals) do for _,g in ipairs(b.list) do if g.status~='CANCELLED' then out[#out+1]={who=id,id=g.id,item=g.item,status=g.status,reason=g.reason,counts=g.counts_on,from=g.outside and g.outside.text,finite=g.outside and g.outside.finite,parts=g.outside and g.outside.parts,trace=g.trace,awaits=g.awaits,short=g.short_of,seen=g.seen_outside} end end end rcon.print(helpers.table_to_json({list=out}))";
+
+async fn every(w: &World<'_>) -> R<Value> {
+    w.server.lua_json(&format!("{PRE}{EVERY}")).await
+}
+
+fn pick(v: &Value, who: u64, item: &str) -> Value {
+    v["list"]
+        .as_array()
+        .and_then(|a| {
+            a.iter()
+                .find(|g| g["who"].as_u64() == Some(who) && g["item"] == item)
+        })
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn mentions(g: &Value, key: &str, what: &str) -> bool {
+    match &g[key] {
+        Value::Array(a) => a
+            .iter()
+            .any(|l| l.as_str().is_some_and(|l| l.contains(what))),
+        v => v.as_str().is_some_and(|t| t.contains(what)),
+    }
+}
+
+async fn maker_cancelled(w: &World<'_>) -> R<()> {
+    fresh(w, 600, "").await?;
+    w.lua(&format!(
+        "{PRE}{PADS}pad.insert{{name='copper-cable',count=600}} rcon.print(1)"
+    ))
+    .await?;
+    for (item, per_minute) in [("electronic-circuit", 30), ("inserter", 5)] {
+        w.game
+            .tool_ok("goal", json!({"item": item, "per_minute": per_minute}))
+            .await?;
+    }
+    let before = every(w).await?;
+    let maker = pick(&before, 0, "electronic-circuit")["id"]
+        .as_str()
+        .unwrap_or("?")
+        .to_string();
+    check!(
+        "imports/maker",
+        pick(&before, 0, "inserter")["counts"]["electronic-circuit"]["goal"] == maker.as_str(),
+        "{before}"
+    );
+    w.game
+        .tool_ok("goal", json!({"action": "cancel", "id": maker}))
+        .await?;
+    let mut v = every(w).await?;
+    for _ in 0..30 {
+        if mentions(
+            &pick(&v, 0, "inserter"),
+            "trace",
+            "planned again: electronic-circuit",
+        ) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        v = every(w).await?;
+    }
+    let user = pick(&v, 0, "inserter");
+    let own = pick(&v, 0, "electronic-circuit");
+    let said = told(w, "was cancelled").await?;
+    check!(
+        "imports/maker",
+        mentions(&user, "trace", "planned again: electronic-circuit: goal")
+            && said.len() == 1
+            && (user["counts"]["electronic-circuit"]["goal"] == own["id"]
+                || mentions(&user, "trace", "can't make its own")),
+        "{v} told {said:?}"
+    );
+    println!("maker cancelled: {}", said.join(" | "));
+    Ok(())
+}
+
+// A pile has one count: each engineer's parts first, then what nobody else counts on.
+async fn one_pile(w: &World<'_>) -> R<()> {
+    // Inserters aren't carried: two, six plates' worth, come out of the pile before any gear.
+    let held = "{'assembling-machine-3',2},{'electronic-circuit',4},{'wooden-chest',4},{'medium-electric-pole',10},{'small-electric-pole',20}";
+    fresh(w, 100, held).await?;
+    ask_gears(w).await?;
+    w.game
+        .tool_ok("goal", json!({"item": "iron-stick", "per_minute": 10}))
+        .await?;
+    let v = every(w).await?;
+    let (gears, sticks) = (pick(&v, 0, "iron-gear-wheel"), pick(&v, 0, "iron-stick"));
+    let parts = gears["parts"]["iron-plate"].as_u64().unwrap_or(0);
+    let count = gears["finite"].as_u64().unwrap_or(0);
+    check!(
+        "imports/parts",
+        parts > 0
+            && count > 0
+            && count * 2 + parts <= 100
+            && mentions(&gears, "from", "for its machines"),
+        "the machines' plates come off the count: {v}"
+    );
+    check!(
+        "imports/one-pile",
+        sticks["status"] == "BLOCKED" && mentions(&sticks, "reason", "for other goals"),
+        "the second goal has nothing to spare: {v}"
+    );
+    let v = until(w, 150, |v| {
+        v["list"].as_array().is_some_and(|a| {
+            a.iter()
+                .any(|g| g["item"] == "iron-gear-wheel" && g["status"] == "COMPLETE")
+        })
+    })
+    .await?;
+    let all = every(w).await?;
+    check!(
+        "imports/holds",
+        pick(&all, 0, "iron-gear-wheel")["status"] == "COMPLETE",
+        "the count is reached: {v} {all}"
+    );
+    // More arrives: the second goal is planned again on what's free.
+    w.lua(&format!(
+        "{PRE}{PADS}pad.insert{{name='iron-plate',count=80}} rcon.print(1)"
+    ))
+    .await?;
+    let mut all = every(w).await?;
+    for _ in 0..30 {
+        if pick(&all, 0, "iron-stick")["status"] != "BLOCKED" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        all = every(w).await?;
+    }
+    check!(
+        "imports/more",
+        pick(&all, 0, "iron-stick")["status"] != "BLOCKED",
+        "{all}"
+    );
+    Ok(())
+}
+
+// Two players' engineers on one pad: each asked once, and the pile is counted once between them.
+async fn two_players(w: &World<'_>) -> R<()> {
+    w.server
+        .raw("imports", "test_pair", json!({"owner": 9}))
+        .await?;
+    w.lua(&format!("{PRE}{SET}false}} rcon.print(1)")).await?;
+    let other = w.server.game("imports");
+    other
+        .test_engineer(9, 21, Some("Other"), Some((0.0, 0.0)))
+        .await?;
+    fresh(w, 0, "").await?;
+    w.lua(&format!(
+        "{PRE}local o=storage.engineers[21] o.adopted=true for _,x in ipairs({{rec,o}}) do for _,i in ipairs({{{{'assembling-machine-3',1}},{{'electronic-circuit',2}},{{'wooden-chest',2}},{{'medium-electric-pole',10}},{{'small-electric-pole',20}}}}) do x.entity.insert{{name=i[1],count=i[2]}} end end if o.entity.surface~=s then o.entity.teleport(s.find_non_colliding_position('character',{{e.position.x,e.position.y+3}},20,0.5),s) end \
+         mod('goals').add(rec,'iron-gear-wheel',10,'PLAYER') mod('goals').add(o,'iron-gear-wheel',10,'PLAYER') {PADS}pad.insert{{name='iron-plate',count=60}} rcon.print(1)"
+    ))
+    .await?;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let asked = w
+        .lua(&format!("{PRE}local o={{}} for _,id in ipairs({{0,21}}) do local n=0 for _,l in ipairs(mod('autopilot').log(storage.engineers[id],0)) do if l.text:find('may I take it',1,true) then n=n+1 end end o[#o+1]=n end rcon.print(o[1]..' '..o[2])"))
+        .await?;
+    let v = every(w).await?;
+    check!(
+        "imports/asked",
+        asked == "1 1",
+        "each engineer asks its own player once: {asked} {v}"
+    );
+    w.lua(&format!("{PRE}{SET}true}} rcon.print(1)")).await?;
+    let mut v = every(w).await?;
+    for _ in 0..30 {
+        let done = |g: &Value| mentions(g, "from", "from elsewhere");
+        if done(&pick(&v, 0, "iron-gear-wheel")) && done(&pick(&v, 21, "iron-gear-wheel")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        v = every(w).await?;
+    }
+    let (a, b) = (
+        pick(&v, 0, "iron-gear-wheel"),
+        pick(&v, 21, "iron-gear-wheel"),
+    );
+    // (A goal with nothing to spare takes none, its parts neither.)
+    let counted = |g: &Value| {
+        g["finite"].as_u64().map_or(0, |n| {
+            n * 2 + g["parts"]["iron-plate"].as_u64().unwrap_or(0)
+        })
+    };
+    check!(
+        "imports/two",
+        counted(&a) + counted(&b) <= 60
+            && (mentions(&a, "from", "for other goals") || mentions(&b, "from", "for other goals")),
+        "no plate counted twice: {v}"
+    );
+    Ok(())
+}
+
+// A pad inserters unload gives only what is above what it asks for.
+async fn busy_pad(w: &World<'_>) -> R<()> {
+    fresh(w, 100, "").await?;
+    let look =
+        format!("{PRE}{PADS}local have=mod('outside').have(rec,'iron-plate') rcon.print(have)");
+    w.lua(&format!(
+        "{PRE}{PADS}local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) local sec=q.sections[1] or q.add_section() sec.set_slot(1,{{value={{type='item',name='iron-plate',quality='normal'}},min=70,import_from='nauvis'}}) rcon.print(1)"
+    ))
+    .await?;
+    let free = w.lua(&look).await?;
+    w.lua(&format!(
+        "{PRE}{PADS}local box=pad.bounding_box local at={{math.floor(box.left_top.x)-0.5,math.floor(pad.position.y)+0.5}} local arm=s.create_entity{{name='inserter',position=at,direction=defines.direction.east,force=f}} assert(arm,'arm') local p=arm.pickup_position assert(p.x>=box.left_top.x and p.x<=box.right_bottom.x,'the arm picks off the pad: '..p.x) rcon.print(1)"
+    ))
+    .await?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let busy = w.lua(&look).await?;
+    check!(
+        "imports/busy",
+        free == "100" && busy == "30",
+        "all of it, then what's above the 70 asked for: {free} then {busy}"
+    );
+    Ok(())
+}
+
+// Fulgora's stone furnace has nothing to burn: the goal waits for fuel, goes on once it's in the pad, and feeds from it.
+async fn fuel(server: &Server) -> R<()> {
+    let w = start_planet(server, "fulgora", None).await?;
+    w.lua(&format!(
+        "{PRE}{SET}true}} rec.adopted=true game.speed=10 rcon.print(1)"
+    ))
+    .await?;
+    w.game
+        .tool_ok("goal", json!({"item": "stone-brick", "per_minute": 10}))
+        .await?;
+    let v = every(&w).await?;
+    let goal = pick(&v, 0, "stone-brick");
+    let asked = goal["awaits"][0].as_str().unwrap_or("").to_string();
+    check!(
+        "imports/fuel-blocked",
+        goal["status"] == "BLOCKED" && !asked.is_empty() && mentions(&goal, "reason", "fuel"),
+        "{v}"
+    );
+    w.lua(&format!(
+        "{PRE}{PAD}pad.insert{{name='{asked}',count=100}} for _,i in ipairs({{{{'stone',200}},{{'stone-furnace',4}},{{'burner-inserter',10}},{{'wooden-chest',8}}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)"
+    ))
+    .await?;
+    let state = format!(
+        "{PRE}{PADS}local o={{status=tostring(rec.auto and rec.auto.status),job=tostring(rec.job and rec.job.describe),wait=(function() for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then return g.status..' '..tostring(g.waiting and g.waiting.text)..' '..tostring(g.reason) end end end)(),pad=pad.get_item_count('{asked}'),held=e.get_item_count('{asked}'),furnaces={{}}}} for _,x in pairs(s.find_entities_filtered{{type='furnace',force=f}}) do o.furnaces[#o.furnaces+1]={{fuel=x.get_fuel_inventory().get_item_count('{asked}'),done=x.products_finished}} end rcon.print(helpers.table_to_json(o))"
+    );
+    let mut now = server.lua_json(&state).await?;
+    for _ in 0..150 {
+        if now["furnaces"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| x["done"].as_u64() > Some(0)))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        now = server.lua_json(&state).await?;
+    }
+    let v = every(&w).await?;
+    println!("fuel from the pad ({asked}): {now}");
+    check!(
+        "imports/fuel",
+        pick(&v, 0, "stone-brick")["status"] != "BLOCKED"
+            && now["pad"].as_u64() < Some(100)
+            && now["furnaces"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|x| x["done"].as_u64() > Some(0))),
+        "it goes on and its furnace burns what came: {now} {v}"
     );
     Ok(())
 }

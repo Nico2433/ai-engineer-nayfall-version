@@ -143,6 +143,12 @@ local function maintenance(rec, w, refuel_only)
     local spare = {[fuel_item] = coal}
     local function fuel_of(b)
       local burner = M.reach.burner(b.prototype)
+      -- (Nothing here fuels it, but what has come from elsewhere does.)
+      local brought = goals.outside and goals.outside.brought_fuel(rec, b.prototype)
+      if brought then
+        if spare[brought] == nil then spare[brought] = e.get_item_count(brought) end
+        return brought
+      end
       if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then return fuel_item end
       local f = M.reach.fuel_for(b.prototype, e.surface, e.force, M.search_center(rec))
       if f and spare[f] == nil then spare[f] = e.get_item_count(f) end

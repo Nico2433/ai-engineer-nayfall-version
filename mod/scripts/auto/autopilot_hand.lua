@@ -177,6 +177,7 @@ function P.machine_fuel(rec, proto, recipe)
   for _, f in ipairs(found and {} or M.reach.fuels()) do
     if not found and M.reach.burns(burner, f.name) and M.reclaimable(rec, f.name) then found = f.name end
   end
+  found = found or goals.outside and goals.outside.brought_fuel(rec, proto)
   local cyclic
   for _, f in ipairs(found and {} or M.reach.fuels()) do
     if not found and M.reach.burns(burner, f.name) then
