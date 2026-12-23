@@ -13,6 +13,7 @@ pub mod combat_dump;
 pub mod corpse;
 pub mod defense;
 pub mod engineer_ids;
+pub mod far_stock;
 pub mod fluid_lines;
 pub mod game;
 pub mod game_agent;
@@ -89,6 +90,7 @@ registry! {
     "audit" => audit,
     "autopilot" => autopilot,
     "base-labs" => base_labs,
+    "far-stock" => far_stock,
     "migration" => migration,
     "models" => models,
     "multi-engineer" => multi_engineer,

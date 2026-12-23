@@ -2,10 +2,12 @@
 -- asked of it (find, available, surplus, ready, sources). Installed on base_supply's table by base_supply.lua
 -- (`install(M, H)`; H: its local helpers), so nothing here requires it back.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
+local geometry = require("scripts.core.geometry")
 
 return function(M, H)
 local data, key_of, cell_key, item_key = H.data, H.key_of, H.cell_key, H.item_key
-local entry_reserved, stock = H.entry_reserved, H.stock
+local entry_reserved, stock, classify = H.entry_reserved, H.stock, H.classify
 
 -- Whether anything reserved touches a cell (else its entries need no check of their own).
 local function cell_reserved(cx, cy, res)
@@ -329,5 +331,76 @@ function M.sources(rec)
     end
   end
   return out
+end
+
+---------------------------------------------------------------------------
+-- The whole surface's chests, for what would else be dug or felled by hand (the views above stop at RADIUS).
+
+M.FAR_TICKS = 600 -- an engineer looks for an item this often at most
+M.FAR_TRIES = 40 -- chests holding enough that are looked at, nearest first
+-- A walk is worth it up to this many tiles for each item taken (twenty wood from trees is about a 100-tile walk's time).
+M.FAR_TILES = 5
+
+-- Why `chest` may not be taken from, or nil.
+local function refusal(rec, chest, res, theirs)
+  if containers.hands_off(chest) then return "hands_off" end
+  if theirs(rec, chest) then return "it's another engineer's" end
+  if M.reserved(chest, res) then return "a goal reserves it" end
+  if not classify(chest) then return "nothing of the base's fills it, or something takes from it" end
+end
+
+-- The nearest chest of the force on the surface that may be taken from and holds `need` of `item` past its floor, near enough
+-- to be worth the walk: {entity, unit, kind, count}, `count` a stock of up to two stacks. Else nil, and once a chest, why the
+-- nearest one holding it was refused. `theirs(rec, chest)`: whether it is another engineer's.
+function M.far(rec, item, need, theirs)
+  if not M.on() then return nil end
+  local e, now = rec.entity, game.tick
+  storage.far_look = storage.far_look or {}
+  local key = rec.id .. "|" .. e.surface.index .. "|" .. item
+  local last = storage.far_look[key]
+  local stack = 2 * prototypes.item[item].stack_size
+  local here, floor_kept = e.position, M.FLOOR.chest
+  -- (The source and how far it is, for a chest with `count` of the item in it.)
+  local function source(chest, count)
+    local have = count - floor_kept
+    if have < need then return nil end
+    local n, d = math.min(have, math.max(need, stack)), util.distance(chest.position, here)
+    if d > M.FAR_TILES * n then return nil end
+    return {entity = chest, unit = chest.unit_number, kind = "chest", count = n}, d
+  end
+  local res = M.reservations(e.surface)
+  if last and now - last.tick < M.FAR_TICKS then
+    local chest = last.chest
+    if not (chest and chest.valid) or refusal(rec, chest, res, theirs) then return nil end
+    return (source(chest, chest.get_item_count(item)))
+  end
+  last = {tick = now}
+  storage.far_look[key] = last
+  local found = {}
+  for _, chest in ipairs(e.surface.find_entities_filtered{type = "container", force = e.force}) do
+    local count = chest.get_item_count(item)
+    if count > floor_kept then
+      local src, d = source(chest, count)
+      if src then found[#found + 1] = {src = src, d = d} end
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    return a.src.unit < b.src.unit
+  end)
+  local refused, why
+  for i = 1, math.min(#found, M.FAR_TRIES) do
+    local src = found[i].src
+    local no = refusal(rec, src.entity, res, theirs)
+    if not no then
+      last.chest = src.entity
+      return src
+    end
+    if not refused then refused, why = src.entity, no end
+  end
+  storage.far_told = storage.far_told or {}
+  if not refused or storage.far_told[refused.unit_number] then return nil end
+  storage.far_told[refused.unit_number] = true
+  return nil, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. why .. "."
 end
 end

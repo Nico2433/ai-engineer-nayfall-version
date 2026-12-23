@@ -121,7 +121,11 @@ local kind_supply = {
     if not base_supply.on() then util.fail("Taking from the force's production is off in the map settings") end
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item)) end
     local target = rec.entity.get_item_count(args.item) + args.count
-    return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates}),
+    local errand = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates})
+    -- (`from`: the chest already chosen, far past what find looks at; withdraw checks it on arrival.)
+    local from = args.from
+    if type(from) == "userdata" and from.valid then errand.trip = {entity = from, unit = from.unit_number, kind = "chest"} end
+    return {supply = errand,
       describe = "taking " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)

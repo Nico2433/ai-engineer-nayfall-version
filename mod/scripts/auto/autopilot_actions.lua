@@ -4,6 +4,9 @@ local util = require("scripts.core.util")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local state = ap_core.state
+local tell = ap_core.tell
+local base_supply = require("scripts.production.base_supply")
+local jobs_supply = require("scripts.job.jobs_supply")
 local fuel = ap_survey.fuel
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -37,11 +40,24 @@ local function route(rec, todo, describe)
   return {kind = "steps", args = {steps = out}, describe = describe}
 end
 
+-- A supply job to a chest of the force's anywhere on the surface holding `name` (base_supply.far), or nil.
+local function from_far(rec, name, count)
+  if not (rec and prototypes.item[name]) then return nil end
+  local src, told = base_supply.far(rec, name, count, jobs_supply.siblings)
+  if told then tell(rec, told) end
+  if src then
+    return {kind = "supply", args = {item = name, count = src.count, trips = 1, from = src.entity},
+      describe = "taking " .. name .. " from a chest of the base's"}
+  end
+end
+
 -- `home`: the search center (it also searches around the engineer), the one presence was checked around.
 -- While what mining `name` finds is still growing (M.finished's grow_wait for the engineer being decided
 -- for, M.deciding), nil and why: the decision moves on to other work.
 local function mine(name, count, describe, home)
   local rec = M.deciding
+  local stored = from_far(rec, name, count)
+  if stored then return stored end
   local wait = rec and rec.auto and rec.auto.grow_wait and rec.auto.grow_wait[name]
   if wait and game.tick < wait.till then
     return nil, "waiting for " .. wait.what .. " near home to grow (" .. math.ceil((wait.till - game.tick) / 60) .. " s)"
@@ -107,5 +123,6 @@ P.insert = insert
 P.take = take
 P.route = route
 P.mine = mine
+P.from_far = from_far
 P.get_coal = get_coal
 return P
