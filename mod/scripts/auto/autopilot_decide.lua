@@ -97,9 +97,9 @@ end
 -- The next thing to do and, with none, what is waited for. `held`: upkeep just made a trip, so the goals go first.
 local function choose(rec, w, keep_busy, held)
   local s, e = state(rec), rec.entity
-  -- (Defense, scouting, the build order's repairs and storage chests are the vanilla route's; maintenance
+  -- (Defense, scouting, the build order's repairs and storage chests are Nauvis's, on either route; maintenance
   -- runs everywhere.)
-  local vanilla = keep_busy and s.route == "vanilla"
+  local nauvis = keep_busy and ap_core.on_nauvis(rec)
   local function essential(a)
     if a then a.essential = true end
     return open(rec, a)
@@ -109,11 +109,11 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, maintenance(rec, w))
     if action then action.info = action.info or {upkeep = game.tick} end
   end
-  action = action or (vanilla and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
+  action = action or (nauvis and (open(rec, turret_ammo(rec, w)) or open(rec, defend(rec, w)) or open(rec, scout(rec)) or open(rec, repair(rec, w))) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.
-  if vanilla then
+  if nauvis then
     local avoid = M.planned_all(rec, false)
     if s.plant and s.plant.room then avoid[#avoid + 1] = power.growth_area(s.plant) end
     for _, box in ipairs(goals.areas_on(rec.entity.surface.name, true)) do avoid[#avoid + 1] = box end

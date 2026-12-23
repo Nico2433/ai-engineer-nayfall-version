@@ -62,5 +62,6 @@ script.on_configuration_changed(function()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(rec)
+    if rec.auto then rec.auto.opening = nil end -- (mods changed: whether the fixed opening can be built here is asked again)
   end
 end)

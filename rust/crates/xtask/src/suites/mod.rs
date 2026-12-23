@@ -27,6 +27,7 @@ pub mod memory;
 pub mod migration;
 pub mod models;
 pub mod multi_engineer;
+pub mod opening;
 pub mod order;
 pub mod outposts;
 pub mod planet_goals;
@@ -96,6 +97,7 @@ registry! {
     "migration" => migration,
     "models" => models,
     "multi-engineer" => multi_engineer,
+    "opening" => opening,
     "roster" => roster,
     "route" => route,
     "stash" => stash,

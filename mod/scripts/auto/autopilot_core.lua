@@ -138,6 +138,11 @@ P.GEAR_TARGET = GEAR_TARGET
 P.GEAR_BATCH = GEAR_BATCH
 P.id = id
 P.key = key
+-- What keep-busy looks after on Nauvis whichever route it takes (turrets, pollution, repairs, storage).
+function P.on_nauvis(rec)
+  local planet = rec.entity.surface.planet
+  return planet ~= nil and planet.name == "nauvis"
+end
 P.state = state
 P.note = note
 P.tell = tell

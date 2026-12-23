@@ -223,10 +223,10 @@ local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
   local vanilla = s.route == "vanilla"
-  -- Pollution is watched while the engineer is busy too (pausing a drill is a switch, not a job). (The
-  -- vanilla route's only: it runs with keep-busy alone, never for the owner's goals.)
+  -- Pollution is watched while the engineer is busy too (pausing a drill is a switch, not a job). (Nauvis's
+  -- only: it runs with keep-busy alone, never for the owner's goals.)
   if keep_busy then
-    if vanilla then
+    if P_core.on_nauvis(rec) then
       pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
       turrets_first(rec)
     end
@@ -272,6 +272,9 @@ local function run(eid, rec, keep_busy)
     local _, first = next(rec.built or {})
     s.home = first and first.valid and first.position or rec.entity.position
   end
+  -- (Asked again now that the base is known: the first answer had nothing to look at.)
+  s.route = M.route(rec)
+  vanilla = s.route == "vanilla"
   -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
   if keep_busy and M.upkeep_turn and M.upkeep_turn(rec) then return end
   local w = survey(rec)

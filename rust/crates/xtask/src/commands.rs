@@ -90,6 +90,14 @@ pub const SUITES: &[Suite] = &[
     s("travel", "Space Age"),
     s("vehicle-seat", ""),
     s("travel-flight", "Space Age; a ship that really flies"),
+    s(
+        "turret-ammo",
+        "a test mod whose firearm magazine is not the turret's ammo",
+    ),
+    s(
+        "opening",
+        "a test mod whose burner drill takes what Nauvis lacks",
+    ),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
     s(
         "combat-dump",

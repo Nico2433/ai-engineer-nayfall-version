@@ -10,6 +10,8 @@ local ap_core = require("scripts.auto.autopilot_core")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_decide = require("scripts.auto.autopilot_decide")
 local by_type = require("scripts.core.built")
+local reach = require("scripts.knowledge.reach")
+local ap_steps = require("scripts.auto.autopilot_steps")
 local state = ap_core.state
 local tell = ap_core.tell
 local H = ap_helpers.H
@@ -17,9 +19,64 @@ local goal_work = ap_decide.goal_work
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
+-- The first item of the fixed opening's standing steps (drills, furnaces, chest) that isn't held and can't be made here
+-- (knowledge/reach: recipes and what is near home), or nil.
+local function lacking(rec)
+  local s, e, w = state(rec), rec.entity, M.survey(rec)
+  local need = {}
+  local function add(item, n) need[item] = (need[item] or 0) + n end
+  for _, goal in ipairs(ap_steps.BASE) do
+    local short = goal.target - (w.count[ap_core.key(goal)] or 0)
+    local replaced = (goal.ore == "coal" and w.count.coal_belt) or (goal.kind == "pair" and (s.ore_plan or s.lines_work))
+    if short > 0 and not replaced then
+      add(ap_core.DRILL, short)
+      if goal.kind == "pair" then add(ap_core.FURNACE, short) end
+      if goal.kind == "chest" then add(ap_core.CHEST, short) end
+    end
+  end
+  local ctx
+  for _, item in ipairs(sorted.keys(need)) do
+    if e.get_item_count(item) < need[item] then
+      ctx = ctx or reach.context(e.force, e.surface, M.search_center(rec))
+      if not reach.makeable(ctx, item) then return item end
+    end
+  end
+end
+
+-- The fixed opening ("vanilla") on Nauvis while what it still needs can be had here, else the general route. Asked on every
+-- decision, so kept until research (or mods: events_boot) changes.
 function P.route(rec)
-  local planet = rec.entity.surface.planet
-  return planet and planet.name == "nauvis" and "vanilla" or "general"
+  if not ap_core.on_nauvis(rec) then return "general" end
+  local s, e = state(rec), rec.entity
+  local stamp = e.surface.index .. "|" .. M.milestones.research_rev(e.force)
+  local opening = s.opening
+  if not opening or opening.stamp ~= stamp then
+    if not rec.adopted then return "vanilla" end
+    opening = {stamp = stamp, lacking = lacking(rec)}
+    s.opening = opening
+    if opening.lacking and not s.opening_told then
+      s.opening_told = true
+      tell(rec, "The usual starting base can't be built here (no " .. opening.lacking ..
+        " to be had), so I work from what this base can make.")
+    end
+  end
+  return opening.lacking and "general" or "vanilla"
+end
+
+-- The first pack of `tech` that nothing here makes, holds or has in a lab, or nil.
+local function unmade(rec, w, tech)
+  local e = rec.entity
+  for _, i in ipairs(tech.research_unit_ingredients) do
+    local pack = i.name
+    local goal = M.goal_making(rec, pack)
+    local there = e.get_item_count(pack) > 0 or #cells.holding(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
+      or (pack == "automation-science-pack" and w.count.science)
+    for _, lab in ipairs(not there and e.surface.find_entities_filtered{type = "lab", force = e.force} or {}) do
+      local inv = lab.get_inventory(defines.inventory.lab_input)
+      if inv and inv.get_item_count(pack) > 0 then there = true break end
+    end
+    if not there then return pack end
+  end
 end
 
 -- Keep-busy's own goals off Nauvis start at this rate (per minute).
@@ -172,9 +229,21 @@ function P.carry_out(rec, w, intent)
     return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason)
   elseif intent.kind == "research" then
     if not tech or tech.researched then return nil, intent.tech .. " is researched" end
-    -- The technology first, then a lab that takes all its packs; the force's research is never reordered.
+    -- The technology first, then a lab that takes all its packs; the force's research is never reordered: another under way
+    -- (the owner's) has the labs filled for it (cells.in_lab), unless nothing here makes what it takes.
     local current = force.current_research
-    if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+    if current and current.name ~= tech.name then
+      local pack = unmade(rec, w, current)
+      if pack then
+        local why = current.name .. " is being researched and nothing here makes its " .. pack
+        if s.under_way_told ~= current.name then
+          s.under_way_told = current.name
+          tell(rec, why .. ": I carry on with the rest.")
+        end
+        return nil, nil, why, "UNDER_WAY"
+      end
+      tech = current
+    end
     M.reconcile_science(rec, w, tech)
     local action, why, stuck = cells.in_lab(rec, w, tech, H, "(keep-busy)")
     if action then return action end
@@ -355,7 +424,7 @@ function P.general(rec, w)
       r.check_at = r.check_at or (game.tick + M.milestones.CHECK_TICKS)
     end
     -- (Said once per reason: a skip retried after research says it again only when the reason changed.)
-    if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""] or code == "NEEDS_IMPORT") and not ask then
+    if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""] or code == "NEEDS_IMPORT") and not ask and code ~= "UNDER_WAY" then
       tell(rec, "Leaving " .. intent.text .. " for now: " .. give_up .. ".")
     end
   end
