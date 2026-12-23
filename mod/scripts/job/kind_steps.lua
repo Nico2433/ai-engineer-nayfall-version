@@ -127,7 +127,7 @@ local kind_steps = {
           note = #empty .. " of the takes found nothing ready and were passed over: " .. table.concat(where, ", ", 1, math.min(#where, 4)) ..
             (#where > 4 and ", ..." or "")
         end
-        return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = note}
+        return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = job.note or note}
       end
       -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool; "ride" and "equip" from arm's.
       local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip" or step.action == "ride") and step.action)

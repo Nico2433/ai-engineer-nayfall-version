@@ -13,6 +13,9 @@
     "owns_app": "function",
     "people_text": "function"
   },
+  "arm_better": {
+    "<module>": "boolean"
+  },
   "arms": {
     "BLAST_MARGIN": "number",
     "KEEP": "number",
@@ -493,6 +496,7 @@
     "classify": "function",
     "drop": "function",
     "enqueue": "function",
+    "fed": "function",
     "find": "function",
     "forget": "function",
     "item_key": "function",
@@ -919,6 +923,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "engaged": "function",
@@ -1039,8 +1044,7 @@
     "remote_for": "function",
     "robots_in": "function",
     "take_to": "function",
-    "vehicles_near": "function",
-    "vehicles_with_grid": "function"
+    "vehicles_near": "function"
   },
   "defense_expect": {
     "FRONT": "number",
@@ -1067,6 +1071,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "engaged": "function",
@@ -1156,6 +1161,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "engaged": "function",
@@ -1219,6 +1225,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "engaged": "function",

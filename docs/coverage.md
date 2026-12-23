@@ -1,10 +1,8 @@
 # What the engineer can do in 0.2.80
 
-When a capability changes, update its row with the file and the case that checks the result; remove the branch note once merged and checked.
+When a capability changes, update its row with the file and the case that checks the result; one not merged yet names its branch.
 
 **Tested** means the named case asserts the result, not that it passed on this build or that a model will choose the right call. **Seen in game only** means confirmed on the owner's game without a matching case. **Not proven** means no assertion or play result verified here. **Partial** says where it stops; **not there** means the action isn't available.
-
-**Lands with** rows are work not merged yet, described from its commits only.
 
 Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `src` in the [app map](../rust/codemap.md). Look up `suite/case` in [the game suites](../rust/crates/xtask/src/suites/). Rust tests use the [test file](../rust/crates/engineer-core/tests/) or unit module and a searchable name prefix. Some cases need mods or an explicit selection. [Release tests](release.md) are separate from `check`.
 
@@ -112,10 +110,10 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Equips a better gun, ammunition and armor | `defense arm` | `combat/defense_arm.lua` | `defense/arm`: SMG, piercing rounds, heavy armor | tested |
 | Fits power, shields, legs and a personal roboport | Armor grid | `combat/defense_equipment.lua` | `defense/loadout` on mech armor | tested |
 | Carries repair packs and robots that mend a damaged wall | Standing kit | `combat/kit_stock.lua` | `defense/kit`: wall health recovers | tested |
-| Keeps worn gear even without spare fuel or a remote | Standing kit | `combat/defense_equipment.lua` | `20225990`, lands with fix-103 | not proven |
-| Keeps spare grid parts that fit and reports a missing generator | `defense arm` | `combat/defense_equipment.lua` | `da5fbdd7`, lands with fix-103 | not proven |
-| Compares guns in every slot | `defense arm` | `combat/defense_arm.lua` | `02752757`, lands with fix-103 | not proven |
-| Names better gear and where to find or make it | `defense arm` | `combat/defense_arm.lua` | `fdbab913`, lands with fix-103 | not proven |
+| Keeps worn gear even without spare fuel or a remote | Standing kit | `combat/defense_equipment.lua` | `defense/c79-grid` | tested |
+| Keeps spare grid parts that fit and reports a missing generator | `defense arm` | `combat/defense_equipment.lua` | `defense/c79-grid` | tested |
+| Compares guns in every slot | `defense arm` | `combat/defense_arm.lua` | `defense/c79-guns`: the better gun in slot 2 | tested |
+| Names better gear and where to find or make it | `defense arm` | `combat/defense_arm.lua` | `defense/c79-guns`: also none when nothing beats it | tested |
 | Builds a ring of loaded turrets with walls outside | `fortify` | `combat/defense_fortify.lua` | `defense/ring`: four loaded turrets | tested |
 | Reloads by hand and reports a shortage | Turret upkeep | `combat/defense_upkeep.lua` | `defense/upkeep`, `defense/short` | tested |
 | Fights back and finishes the interrupted walk | Attack response | `combat/defense_reaction.lua` | `defense/attacked`: biters gone, destination reached | tested |
@@ -136,7 +134,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Moves a spidertron across water | `drive` | `combat/vehicle.lua` | `defense/spider`: within five tiles | tested |
 | Fires rockets from a spidertron's trunk during a clear | `clear` | `combat/defense_vehicle.lua` | `defense/vehammo`, opt-in `spider-trunk` | tested |
 | Uses repair packs after hitting friendly walls | Collision repairs | `combat/defense_vehicle.lua` | `defense/hit` | tested |
-| Equips one vehicle and remembers which one across a supply trip | `defense arm` | `combat/defense_arm.lua` | `a270e0ef`, `a4892beb`, lands with fix-103 | not proven |
+| Equips one vehicle and remembers which one across a supply trip | `defense arm` | `combat/defense_arm.lua` | `defense/c79-vehicle`, `defense/armchests` | tested |
 | Restores a hidden driver after using the seat | `drive` | `combat/vehicle.lua` | `vehicle-seat`: the pilot drives it again | tested |
 | Tracks a named vehicle through an AAI swap | `memory vehicle` | `crew/memory.lua` | `vehicle-seat`: still remembered, driven by its name | tested |
 

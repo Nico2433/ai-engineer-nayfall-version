@@ -6,6 +6,7 @@ local locate = require("scripts.core.where")
 local crafts = require("scripts.job.crafts")
 local gather = require("scripts.job.craft_gather")
 local jobs = require("scripts.job.jobs")
+jobs.plan_fetch = gather.plan
 local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 local imports = require("scripts.knowledge.imports")
@@ -261,12 +262,16 @@ tools.craft = function(rec, args)
   -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
   local short, scanning
   if can < wanted then
+    -- (An autopilot job gives way, as to any job asked for: it says nothing when done, so there'd be nothing to wait for.)
+    local busy = rec.job and not rec.job.auto
     local steps
-    steps, short, scanning = gather.plan(rec, recipe, wanted, rec.job ~= nil)
-    if steps and rec.job then
+    steps, short, scanning = gather.plan(rec, recipe, wanted, busy)
+    local looking = scanning and next(scanning) ~= nil
+    if (steps or looking) and busy then
       util.fail("A job is running (" .. (rec.job.describe or rec.job.kind or "job") .. "): call craft again after its job_done, it then fetches what " .. args.recipe .. " needs")
-    elseif steps then
-      local started = jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
+    elseif steps or looking then
+      local started = steps and jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
+        or jobs.start(rec, "fetch_craft", {recipe = args.recipe, count = wanted})
       started.recipe, started.asked = args.recipe, wanted
       local seconds = handcraft.seconds(e, recipe, wanted)
       started.craft_time = seconds > 60 and handcraft.about(seconds) or nil
@@ -286,7 +291,6 @@ tools.craft = function(rec, args)
         local w = waiting[i.name]
         local how = w and (w.count .. " are ready in machines: take them from " .. serpent.line(w.at[1]) ..
           (#w.at > 1 and (" and " .. (#w.at - 1) .. " more") or "") .. " first")
-        if not how and scanning and scanning[i.name] then how = "still looking through the base for it: ask again in a moment" end
         if not how and i.type == "item" then how, chk = import_note(rec, i.name, i.amount * wanted - have, chk) end
         how = how or how_to_get(rec, i.name, ctx)
         missing[#missing + 1] = i.name .. " (have " .. have .. ", need " .. i.amount .. " each; " .. how .. ")"
@@ -295,8 +299,7 @@ tools.craft = function(rec, args)
     -- (Raw materials behind a hand-craftable intermediate: named too, with where they could come from.)
     for _, item in ipairs(short and sorted.keys(short) or {}) do
       if #missing == 0 then
-        missing[1] = item .. (scanning and scanning[item] and " (still looking through the base for it: ask again in a moment)"
-          or " (short " .. short[item] .. "; " .. how_to_get(rec, item, ctx) .. ")")
+        missing[1] = item .. " (short " .. short[item] .. "; " .. how_to_get(rec, item, ctx) .. ")"
       end
     end
     util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items"))
