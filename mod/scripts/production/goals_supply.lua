@@ -5,6 +5,7 @@
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local built = require("scripts.core.built")
+local group = require("scripts.core.group")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -88,7 +89,6 @@ function P.init(M, shared)
   -- with their goal instead.
   local function scan(rec, skip)
     local made, drilled, feeds, filled, machines = {}, {}, {}, {}, {}
-    local bonus = 1 + rec.entity.force.mining_drill_productivity_bonus
     local function add(t, k, n) t[k] = (t[k] or 0) + n end
     for _, x in ipairs(candidates(rec)) do
       if x.type == "inserter" then
@@ -101,10 +101,9 @@ function P.init(M, shared)
         local target = x.mining_target
         if target and target.valid then
           local to = util.drill_target(x)
-          local props = target.prototype.mineable_properties
-          for _, p in ipairs(props.products or {}) do
+          for _, p in ipairs(group.digs(x)) do
             if p.type == "item" then
-              local n = x.prototype.mining_speed / props.mining_time * 60 * bonus * sources.amount(p)
+              local n = p.rate * 60
               if to and crafting(to) then add(drilled, to.unit_number, n)
               elseif to or x.surface.count_entities_filtered{position = x.drop_position, radius = 0.3,
                   type = {"transport-belt", "underground-belt", "splitter"}, limit = 1} > 0 then

@@ -39,11 +39,9 @@ end
 
 -- What a drill digs, and how fast it does.
 local function mined(m)
-  local target = m.mining_target
-  local mineable = target and target.prototype.mineable_properties
-  local first = mineable and mineable.products and mineable.products[1]
+  local first = group.digs(m)[1]
   if not first then return nil end
-  return first.name, m.prototype.mining_speed / mineable.mining_time * (1 + m.productivity_bonus)
+  return first.name, first.rate
 end
 
 M.mined = mined -- (ore, items a second) a drill gives, or nil

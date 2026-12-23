@@ -14,6 +14,7 @@ pub(super) fn renamed_recipes_mod() -> (String, Vec<(String, String)>) {
     end
   end
 end
+data.raw.resource["iron-ore"].minable = {mining_time = 1, results = {{type = "item", name = "iron-ore", amount = 3}}}
 "#;
     (
         "renamed-recipes-fixture".to_string(),
@@ -46,6 +47,27 @@ pub(super) async fn byname(server: &Server) -> R<()> {
         serde_json::from_str::<Value>(got.trim()).map_err(|e| format!("{e}: {got}"))?,
         json!({"turret": true, "chests": true, "started": 1}),
         "{got}"
+    );
+    // A drill on an ore that gives three a time, with the force's mining bonus: all of it counts in what it digs.
+    modl(
+        server,
+        "local e=storage.engineers[0].entity local s=e.surface e.force.mining_drill_productivity_bonus=0.5 \
+         s.create_entity{name='iron-ore',position={10.5,10.5},amount=1000} \
+         storage.drill=s.create_entity{name='burner-mining-drill',position={11,11},force=e.force} storage.drill.insert{name='coal',count=5} rcon.print(1)",
+    )
+    .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let dug = modl(
+        server,
+        "local name,rate=mod('production.index').mined(storage.drill) storage.drill.destroy() storage.drill=nil \
+         rcon.print(tostring(name)..' '..string.format('%.3f',rate or 0))",
+    )
+    .await?;
+    check_eq!(
+        "defense/drill-digs",
+        dug.trim(),
+        "iron-ore 1.125",
+        "a drill's ore and items a second"
     );
     Ok(())
 }

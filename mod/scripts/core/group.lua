@@ -2,6 +2,7 @@
 -- (a furnace line, a row of touching chests). Bounded by count and reach, the same on every peer (each look is sorted by unit
 -- number). M.cluster applies the same rule to a list already in hand (a search's).
 local geometry = require("scripts.core.geometry")
+local core_proto = require("scripts.core.proto")
 
 local M = {}
 
@@ -52,6 +53,19 @@ function M.recipe_of(m)
   local name = last and last.name
   if name and type(name) ~= "string" then name = name.name end
   return name and m.force.recipes[name] or nil
+end
+
+-- What drill `m` digs: {name, type, rate} a product, `rate` its items (or units) a second on average, its bonus counted;
+-- empty with nothing to mine under it.
+function M.digs(m)
+  local target = m.mining_target
+  local props = target and target.valid and target.prototype.mineable_properties
+  local out = {}
+  for _, p in ipairs(props and props.products or {}) do
+    out[#out + 1] = {name = p.name, type = p.type,
+      rate = m.prototype.mining_speed / props.mining_time * (1 + m.productivity_bonus) * core_proto.average(p)}
+  end
+  return out
 end
 
 -- What a machine makes: its recipe's main product, else what its output holds; nil for an idle empty one.

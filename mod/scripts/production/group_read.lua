@@ -28,9 +28,8 @@ local function at(s, p) return s.grid[key(p.x, p.y)] end
 -- What `m` makes: an item name, or nil. A drill: what it mines.
 local function product(m)
   if m.type == "mining-drill" then
-    local target = m.mining_target
-    local mined = target and target.prototype.mineable_properties.products
-    return mined and mined[1] and mined[1].name or nil
+    local first = group.digs(m)[1]
+    return first and first.name
   end
   return group.product(m)
 end

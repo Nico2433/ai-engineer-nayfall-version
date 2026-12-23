@@ -7,7 +7,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
 | A machine's recipe, read (seen) | `core/group.lua` `recipe_of` | `goals_supply`, `bus_budget` | Same today; must stay so |
-| What a drill digs (seen) | one function beside `group.product` | `group_read`, `index`, `goals_supply` | The first two count one product, no chance |
 | A spidertron's own aim, kept and put back (seen) | `defense_vehicle` | `clear_fleet` | Two engineers, or defense and `clear` at once: the owner's setting could be put back wrong |
 | Science pack order (seen) | one list | `goals_graph`, `plan`, `cells_labs` | `plan` skips military (it is the road to the rocket: said so, not another list) |
 | Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
