@@ -43,6 +43,7 @@ require("scripts.job.jobs_own_stock")
 require("scripts.job.jobs_place_spot")
 require("scripts.job.jobs_ghost_rules")
 require("scripts.job.jobs_chests")
+require("scripts.job.jobs_group")
 require("scripts.job.jobs_making")
 
 -- The kinds, registered explicitly in the order they always had.

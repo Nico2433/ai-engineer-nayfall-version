@@ -26,7 +26,7 @@ M.list = {
   },
   {
     name = "find",
-    description = "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each.",
+    description = "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each. Also where the base makes (made) and stores (stored) it, and its ghosts.",
     input_schema = object({name = item_name(), limit = int(1, 10)}, {"name"}),
   },
   {
@@ -158,8 +158,8 @@ M.list = {
   },
   job {
     name = "take",
-    description = "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine makes the rest from what is in it (or a drill fills it): call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. Unsure what's there? Check with observe first (contents, ready_to_take).",
-    input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000), all = {type = "boolean"}}, {"x", "y"}),
+    description = "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine makes the rest from what is in it (or a drill fills it): call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. A line of machines (a ping there, or x, y on none of them) is one call: item and the total count, taken from the whole line, round and round until it has it (group true or false to say which). Unsure what's there? Check with observe first (contents, ready_to_take).",
+    input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000), all = {type = "boolean"}, group = {type = "boolean"}}, {"x", "y"}),
   },
   job {
     name = "give",

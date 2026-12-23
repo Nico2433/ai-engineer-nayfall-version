@@ -1,0 +1,123 @@
+-- What `find` says of the base: who makes an item, where it is stored and its ghosts, a line per group
+-- (core/group.lua), nearest first.
+local geometry = require("scripts.core.geometry")
+local group = require("scripts.core.group")
+local sorted = require("scripts.core.sorted")
+local index = require("scripts.production.index")
+
+local M = {}
+
+M.GROUPS = 5
+
+local SAMPLE = 200 -- members of one group looked at for the nearest one and whose it is (every one, when it has fewer)
+
+local function each_sampled(members, visit)
+  for i = 1, #members, math.max(1, math.floor(#members / SAMPLE)) do visit(members[i]) end
+end
+
+-- Whose most of them are.
+local function whose(rec, members)
+  local counts, best, n = {}, nil, 0
+  each_sampled(members, function(x)
+    local who = rec.built and rec.built[x.unit] and "yours" or (x.by and (x.by .. "'s")) or "your force's"
+    counts[who] = (counts[who] or 0) + 1
+    if counts[who] > n then best, n = who, counts[who] end
+  end)
+  return best
+end
+
+local function most(members)
+  local best, n = nil, 0
+  for _, state in ipairs(sorted.keys(members.states)) do
+    if members.states[state] > n then best, n = state, members.states[state] end
+  end
+  return (#members == 1 and "" or n == #members and "all " or "most ") .. best
+end
+
+-- `groups` (core/group.lua's, with their boxes), nearest first, each written by `text(members, where)`; "and N more"
+-- past GROUPS.
+local function lines(rec, groups, text)
+  local p = rec.entity.position
+  local px, py = p.x, p.y
+  -- (A base has thousands of lone chests: only the boxes are looked at, then the members of the GROUPS nearest.)
+  local best = {}
+  for i = 1, #groups do
+    local g = groups[i]
+    local dx = px < g.l and g.l - px or (px > g.r and px - g.r or 0)
+    local dy = py < g.t and g.t - py or (py > g.b and py - g.b or 0)
+    local d = dx * dx + dy * dy
+    local n = #best
+    if n < M.GROUPS or d < best[n].d then
+      local at = n + 1
+      while at > 1 and best[at - 1].d > d do at = at - 1 end
+      table.insert(best, at, {members = g, d = d})
+      best[M.GROUPS + 1] = nil
+    end
+  end
+  for _, b in ipairs(best) do
+    each_sampled(b.members, function(x)
+      local d = (x.x - px) * (x.x - px) + (x.y - py) * (x.y - py)
+      if not b.nd or d < b.nd then b.near, b.nd = x, d end
+    end)
+  end
+  table.sort(best, function(a, b) return a.nd < b.nd end)
+  local out = {}
+  for i, b in ipairs(best) do
+    local g = b.members
+    out[i] = text(g, geometry.tiles_text(geometry.box(g.l, g.t, g.r, g.b)) .. ", nearest at " .. geometry.short_text(b.near) ..
+      " (" .. math.floor(math.sqrt(b.nd)) .. " tiles)")
+  end
+  if #groups > M.GROUPS then out[#out + 1] = "and " .. (#groups - M.GROUPS) .. " more" end
+  return #out > 0 and out or nil
+end
+
+local function looking(progress, what)
+  return "still " .. what .. " (" .. progress.done .. " of " .. progress.total .. "): call find again in a few seconds"
+end
+
+-- The lines of one list of a reading, grouped under `tag`; or nil and how far the grouping is.
+local function grouped(rec, data, tag, list, gap, text)
+  if not list then return nil end
+  local groups, progress = index.groups(data, tag, list, gap)
+  if not groups then return nil, progress end
+  return lines(rec, groups, text)
+end
+
+local function made_lines(rec, data, name)
+  return grouped(rec, data, "made " .. name, data.machines[name], group.GAP, function(members, where)
+    local verb = prototypes.entity[members[1].name].type == "mining-drill" and " mining " or " making "
+    return #members .. " " .. members[1].name .. verb .. name .. ", " .. where .. ", " .. most(members) ..
+      (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members)
+  end)
+end
+
+-- Who of the base makes `name` already, when that is known within this call, else nil: a note, never a reason to wait.
+function M.made(rec, name)
+  local data = index.get(rec.entity.surface, rec.entity.force)
+  return data and (made_lines(rec, data, name)) or nil
+end
+
+-- {made, stored, ghosts, scanning} for `name` (an item, fluid or building), or nil when the base has nothing to say.
+function M.report(rec, name)
+  if not (prototypes.item[name] or prototypes.fluid[name]) then return nil end
+  local e = rec.entity
+  local data, progress = index.get(e.surface, e.force)
+  if not data then
+    return {scanning = looking(progress, "looking through the base's buildings")}
+  end
+  local out, making, storing, planned = {}, nil, nil, nil
+  out.made, making = made_lines(rec, data, name)
+  out.stored, storing = grouped(rec, data, "stored " .. name, data.chests[name], 0, function(members, where)
+    return members.count .. " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members)
+  end)
+  local item = prototypes.item[name]
+  local built = item and item.place_result and item.place_result.name or name
+  out.ghosts, planned = grouped(rec, data, "ghosts " .. built, data.ghosts[built], group.GAP, function(members, where)
+    return #members .. " " .. built .. " ghosts, " .. where
+  end)
+  local waiting = making or storing or planned
+  if waiting then out.scanning = looking(waiting, "grouping what it found") end
+  return next(out) and out or nil
+end
+
+return M

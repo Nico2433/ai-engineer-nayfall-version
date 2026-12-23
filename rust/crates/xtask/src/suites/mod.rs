@@ -45,6 +45,7 @@ pub mod reload;
 pub mod roster;
 pub mod roster_follow;
 pub mod route;
+pub mod search;
 pub mod smelter;
 pub mod soak;
 pub mod startup;
@@ -115,6 +116,7 @@ registry! {
     "reload" => reload,
     "join" => join,
     "memory" => memory,
+    "search" => search,
     "tasks" => tasks,
     "travel-flight" => travel_flight,
     "travel" => travel,

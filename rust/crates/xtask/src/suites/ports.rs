@@ -122,3 +122,4 @@ pub const BLOCK_BUILD: u16 = 34535;
 pub const TRAVEL_FLIGHT: u16 = 34486;
 pub const JOIN: u16 = 34488;
 pub const JOIN_2: u16 = 34490;
+pub const SEARCH: u16 = 34492;

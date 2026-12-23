@@ -86,6 +86,9 @@ local kind_steps = {
     local e = rec.entity
     if job.watched ~= job.index then
       job.watched, job.watched_since = job.index, game.tick
+    elseif job.current and job.current.own_limit then
+      -- (It ends itself: take round a group of machines.)
+      job.watched_since = game.tick
     elseif crafts.moving(rec) then
       -- (Whatever the step: one that waits on the hand-crafting queue is not stuck while the queue advances.)
       job.watched_since = game.tick
