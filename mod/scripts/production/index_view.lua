@@ -84,6 +84,24 @@ local function looking(progress, what)
   return "still " .. what .. " (" .. progress.done .. " of " .. progress.total .. "): call find again in a few seconds"
 end
 
+-- The base's makers of `name` as lines, from a reading; or nil and how far the grouping is.
+local function made_lines(rec, data, name)
+  local groups, progress = index.groups(data, "made " .. name, data.machines[name] or {}, group.GAP)
+  if not groups then return nil, progress end
+  return lines(rec, groups, function(members, where)
+    local rate = 0
+    for _, x in ipairs(members) do rate = rate + x.rate end
+    return #members .. " " .. members[1].name .. " making " .. name .. ", " .. where .. ", " .. most(members) ..
+      (rate > 0 and (string.format(", %.3g/s", rate)) or "") .. ", " .. whose(rec, members)
+  end)
+end
+
+-- Who of the base makes `name` already, when that is known within this call, else nil: a note, never a reason to wait.
+function M.made(rec, name)
+  local data = index.get(rec.entity.surface, rec.entity.force)
+  return data and (made_lines(rec, data, name)) or nil
+end
+
 -- {made, stored, ghosts, scanning} for `name` (an item, fluid or building), or nil when the base has nothing to say.
 function M.report(rec, name)
   if not (prototypes.item[name] or prototypes.fluid[name]) then return nil end
@@ -94,13 +112,8 @@ function M.report(rec, name)
     out.scanning = looking(progress, "looking through the base's buildings")
     return out
   end
-  local made, making = index.groups(data, "made " .. name, data.machines[name] or {}, group.GAP)
-  out.made = made and lines(rec, made, function(members, where)
-    local rate = 0
-    for _, x in ipairs(members) do rate = rate + x.rate end
-    return #members .. " " .. members[1].name .. " making " .. name .. ", " .. where .. ", " .. most(members) ..
-      (rate > 0 and (string.format(", %.3g/s", rate)) or "") .. ", " .. whose(rec, members)
-  end)
+  local making
+  out.made, making = made_lines(rec, data, name)
   local chests = {}
   for _, x in ipairs(data.stores[name] or {}) do
     if x.chest then chests[#chests + 1] = x end

@@ -117,6 +117,26 @@ async fn body(server: &Server) -> R<()> {
         "the line pointed at"
     );
 
+    let r = feed
+        .game
+        .tool("goal", json!({"action": "add", "item": "iron-gear-wheel"}))
+        .await?;
+    check!("search/goal", r.ok, "{}", r.error);
+    check!(
+        "search/goal-notice",
+        r.result["base_already_makes"][0]
+            .as_str()
+            .is_some_and(|l| l.starts_with("3 assembling-machine-1 making iron-gear-wheel, ")),
+        "the base makes it: {}",
+        r.result
+    );
+    let id = r.result["id"].clone();
+    let r = feed
+        .game
+        .tool("goal", json!({"action": "cancel", "id": id}))
+        .await?;
+    check!("search/goal-cancel", r.ok, "{}", r.error);
+
     for count in [1500, 50000] {
         let built = server.mod_lua(&bench(count)).await?;
         check_eq!("search/bench", built.trim(), count.to_string(), "built");

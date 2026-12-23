@@ -6,6 +6,7 @@ local goals = require("scripts.production.goals")
 local outpost = require("scripts.production.outpost")
 local supply_goals = require("scripts.production.supply_goals")
 local common = require("scripts.tool.tools_common")
+local index_view = require("scripts.production.index_view")
 local tools = common.tools
 local number_arg = common.number_arg
 local advice = require("scripts.tool.tools_advice")
@@ -72,6 +73,8 @@ tools.goal = function(rec, args)
     local ore_plan = rec.auto and rec.auto.ore_plan
     goals.say_by_hand(d, goal, ore_plan and bus.geometry(ore_plan))
     d.already_planned = existing or nil
+    -- (A new goal for what the base makes already: said, so it isn't built twice without anyone knowing.)
+    if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
     for _, lab in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
       for _, pack in pairs(lab.lab_inputs) do
