@@ -2,18 +2,48 @@
 
 The owner's rule (2026-12-23): every engine (search, planning, routes, combat, building, crafting, transfers, and what they stand on) lives in one place, so that a change or an optimization is made once. This is what five read-only audits of 0.2.80 (`306cd792`) and 0.2.81 (`6dbfe097`) found written more than once. "Seen" means read again in the code by the planner; nothing here was reproduced in a game yet, so each step starts with a failing case where a player could notice.
 
-## A. Small, on `next-081`
+## The exhaustive search (2026-12-23)
 
-| Rule | Owner | Also written in | What goes wrong |
-|---|---|---|---|
-| Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
+Nine parts, every function of the mod and of the app's three crates read once (4,000 or so), by the brief the owner gave: anything worked out in two places. The nine reports, each with its groups, sites, differing numbers and what stays apart, and the verdict of every function, are kept outside the repository (`.local/search-2026-12-23/`); this is what is done with them. All of it is read, not run: **a line that a player could notice starts with a case that fails on the old code**, and if it can't be made to fail, the line is a cleanup and says so.
+
+Letters in brackets are the report's groups: `pl` placing, `re` recipes, `st` stock, `pn` planning, `wo` world, `mo` moving, `pe` people, `ap` app, `co` combat.
+
+### Wave 1: the places that give different answers
+
+One lane a row; no two rows own the same file.
+
+| Lane | One owner for | What goes wrong today |
+|---|---|---|
+| Ground and power (`next-place`) | does this pole supply that (pl A2); what makes a network powered, and is any spare (pl A3-4, wo A2-3, pn P13); whose ground is this (pl A1, wo A1); where a pump goes (pl A7) | a drill or inserter counts as powered by a pole that doesn't reach it; solar or fusion alone is "no power"; plans over each other's ground |
+| Rates and recipes (`next-rates`) | what a craft gives (re A2, A4, A11, pn P1, st A12); machines for a rate, with productivity (re A1, A10); a drill's rate, with research (re A3, pn P17); which technology opens a recipe (re A5, pn P2-3, P19); which recipe makes an item (re A8-9, pn P5-6); fuel used and which fuel (re A6, pn P4, P16, st A2-3, A13); packs the labs use (re A7) | goals ask for 3 machines where blocks ask for 2; more drills than needed; the status names one technology and the goal researches another |
+| Doing (`next-doing`) | from an item down to its ore, stock counted (pn P14-15); a machine that stopped (pn clocks a); waiting for the look at the base (pn P21); is it free for work (pn P20); a goal's output chests (pl A17, pn P11); which chests may be named (st A4, A7, A9); pausing and asking again (pn P9-10) | `craft` fails with the ore in a chest where `give` doesn't; one furnace is given up after 20 s, 30 s or 5 min |
+| Words (`next-words`) | what an event carries (pe A1); what an argument may be, unknown ones dropped (pe A2); which ping "there" is and what it names (pe A3, mo A4); a goal's news (pe A4); a position in words (mo A19) | "hit you at undefined, you are unarmed"; a call may set flags of the mod's own; one ping means a chest to one tool and not to the next |
+| Fighting (`fight-next`, `kit-next`) | rounds at hand (st A1); turrets for a fight (st A5); how much is loaded (st A6); leaving a vehicle (mo A1); time in a worm's reach (mo A2); faster than us (mo A3); the combat part's own | a fight taken with half the ammo; `arm` fetches 3 turrets and `clear` asks for 6 |
+| App (`next-app`) | the files over 800 lines, then: one model server, one refusal of `take all`, one list of models, one parser of sign-ins | two engineers on one local model at once; a coding CLI may empty a chest |
+
+### Wave 2: when wave 1 is joined
+
+- **Mechanical, one lane alone, since it touches every file:** the nearest of a list, sorting by distance, middle, snapping, boxes, chunk, tile key, "home" (mo A5-A14, A18, A20), box of a planned part (pl A8), what stands at a spot (wo A13), type lists of chests and vehicles (pe A7), rounding up (re A14), at most 20 steps (pn P24). No change of behaviour, `core/geometry.lua` split if it passes the limit.
+- What feeds a machine or a chest, one finder of arms, loaders and drills, each caller keeping its verdict (wo A4-A6); why a machine stands (wo A8).
+- A part someone mined (pl A16): one binding of a goal's parts, and one behaviour (the owner's answer is awaited).
+- Keeping a chest or burner fuelled (pl A15, pn P26); feeding labs (pn P18).
+- Section C below: the shared search core, one kit, one belt walker, one budget a tick.
+
+### After: the fixed opening of Nauvis
+
+Its rules were compared one by one with the general ones (planning report). Without an equivalent: the first steam plant, power that grows with the base, coal by belt to the boilers, the radar. Those four are written for any planet first (power as a goal: what is spare, what is coming, which source this place allows), then the opening goes and with it about a dozen of the groups above (pn P15, P19, P22-23, P25, st A13-14, pl A5-6, A9).
+
+### Kept clean
+
+- `check` refuses a source file over about 800 lines (those still over stand in a list that only shrinks) and, where a text search can tell, a copy of an owner's rule.
+- Before every test build: the search again over what changed since the last one, from the function lists of this one.
 
 ## B. Blocks on the bus, on `busn-ask`
 
-- The ground of a block: `cells.keep_out`, not "anyone else's plans" (seen; a block could stand on the engineer's own planned ground).
+- The ground of a block: the claims' owner (`next-place`), not "anyone else's plans" (seen; a block could stand on the engineer's own planned ground).
 - Poles of a block: `knowledge/poles.lua`, and `block_poles` only as its cover (seen).
 - The block's kit: chosen like every goal's, not `small-electric-pole` and `wooden-chest` by name (seen).
-- `bus_budget`: status and recipe from their owners, once A is in.
+- `bus_budget`: status and recipe from their owners. `group_read` keeps a machine's own productivity (re A10).
 
 ## C. Pieces of their own, one at a time
 
