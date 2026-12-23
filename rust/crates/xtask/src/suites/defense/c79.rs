@@ -1649,6 +1649,58 @@ async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
             && before["vehicles"].to_string().contains("place"),
         "a vehicle's hidden gun is no hand gun, and the vehicles in the chest are named with how to use them: {before}"
     );
+    // What beats what it wears and holds is told, hand-filled chests too, with the call; with nothing better, nothing.
+    server
+        .mod_lua("storage.c79_chest.destroy() rcon.print(1)")
+        .await?;
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{{name='light-armor'}} \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='pistol'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=40}} \
+             local a=s.create_entity{{name='steel-chest',position={{20.5,0.5}},force='player'}} a.insert{{name='submachine-gun'}} \
+             local b=s.create_entity{{name='steel-chest',position={{20.5,3.5}},force='player'}} b.insert{{name='copper-plate',count=200}} b.insert{{name='steel-plate',count=100}} rcon.print(1)"
+        ))
+        .await?;
+    let report = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let better = report["better"].to_string();
+    println!("c79 better: {better}");
+    check!(
+        "defense/c79-guns",
+        better.contains("heavy-armor: take ")
+            && better.contains("then craft item=heavy-armor")
+            && better.contains(
+                "submachine-gun x1 in the steel-chest at (20.5, 0.5): take it from there, then arm"
+            )
+            && better.contains("filled by hand"),
+        "better armor from the chest's plates and the gun kept by hand are named: {report}"
+    );
+    server
+        .mod_lua(&format!(
+            "local e={E} for _,c in ipairs(game.surfaces[1].find_entities_filtered{{name='steel-chest'}}) do c.destroy() end e.clear_items_inside() \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=40}} rcon.print(1)"
+        ))
+        .await?;
+    let report = tool(feed, "defense", json!({"action": "arm"})).await?;
+    check!(
+        "defense/c79-guns",
+        report["better"].is_null(),
+        "nothing better anywhere: no list: {report}"
+    );
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.clear_items_inside() \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+             local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{{name='pistol'}} g[2].set_stack{{name='pistol'}} g[3].set_stack{{name='tank-cannon'}} \
+             local a=e.get_inventory(defines.inventory.character_ammo) a[1].set_stack{{name='uranium-rounds-magazine',count=100}} a[2].set_stack{{name='firearm-magazine',count=2}} \
+             local c=s.create_entity{{name='steel-chest',position={{-4.5,4.5}},force='player'}} \
+             for _,i in ipairs({{{{'submachine-gun',5}},{{'combat-shotgun',5}},{{'shotgun',5}},{{'flamethrower',5}},{{'rocket-launcher',5}},{{'rocket',100}},{{'piercing-shotgun-shell',100}},{{'spidertron',1}},{{'tank',1}}}}) do c.insert{{name=i[1],count=i[2]}} end \
+             mod('memory').designate(storage.engineers[0], c, 'kit') storage.c79_chest=c rcon.print(1)"
+        ))
+        .await?;
+
     let done = feed.count("job_done");
     let started = tool(feed, "defense", json!({"action": "arm"})).await?;
     println!("c79 guns, arm: {}", started["guns_considered"]);

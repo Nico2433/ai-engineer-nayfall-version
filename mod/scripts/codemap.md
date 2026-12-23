@@ -246,6 +246,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
 | `combat/defense_arm.lua` | Arming itself |
+| `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |
 | `combat/defense_upkeep.lua` | Keeping turrets loaded without repeatedly crafting ammo they don't take |

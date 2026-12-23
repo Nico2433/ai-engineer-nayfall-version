@@ -65,6 +65,8 @@ local function equip_all(rec, args)
   -- A vehicle's gun that could fire area ammo nothing at hand holds: said, with what it would do more.
   local v = M.arm_vehicle and M.arm_vehicle(rec, args.vehicle)
   result.area_ammo = v and M.area_gap(rec, v, nil) or nil
+  -- (`args.tell`: the model's own `arm`; it reads every container, so no other caller asks.)
+  result.better = args.tell and M.better(rec, args) or nil
   return result
 end
 local FIT_NEAR = 10 -- tiles: a vehicle this near is fitted from where the engineer stands (defense_equipment's vehicles_near looks 12 far)
@@ -147,7 +149,7 @@ function M.arm_up(rec, args)
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
   end
-  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y, vehicle = args.vehicle}, wants = wants, before = before,
+  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y, vehicle = args.vehicle, tell = args.tell}, wants = wants, before = before,
     vehicle = vehicle and vehicle.entity or nil}
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
@@ -222,7 +224,11 @@ function M.run(rec, args)
   rec.defense = rec.defense or {}
   if rec.defense.kit_on == nil then rec.defense.kit_on = true end
   if action == "status" then return M.status(rec) end
-  if action == "arm" then return M.arm_up(rec, args) end
+  if action == "arm" then
+    local call = copies.shallow(args)
+    call.tell = true
+    return M.arm_up(rec, call)
+  end
   -- (Only the tool's own call brings a gun or tops guns up: `clear`'s artillery stage and the finish of a loading job fire as they stand.)
   if action == "artillery" then
     local call = copies.shallow(args)

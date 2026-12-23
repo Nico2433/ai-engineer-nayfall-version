@@ -141,6 +141,9 @@ local function chest_ok(chest)
   return false, cost
 end
 
+-- Whether a chest is one the base's production fills (else somebody keeps it by hand).
+function M.fed(chest) return (chest_ok(chest)) end
+
 -- A terminal belt tile unloaded by an inserter into a qualifying chest: that chest (else nil), and the cost.
 local function belt_chest(belt)
   local n = belt.belt_neighbours

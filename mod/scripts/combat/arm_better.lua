@@ -1,0 +1,151 @@
+-- What beats what is worn or held, told in the `arm` result: nothing is taken or made here. Found in the force's containers and
+-- machines on this surface (hand-filled ones too: telling takes nothing), or craftable with what they hold.
+local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
+local handcraft = require("scripts.core.handcraft")
+local proto = require("scripts.core.proto")
+local gunproto = require("scripts.core.gun_proto")
+local threat = require("scripts.combat.threat")
+local arms = require("scripts.combat.arms")
+local jobs = require("scripts.job.jobs")
+local base_supply = require("scripts.production.base_supply")
+local defense_ammo = require("scripts.combat.defense_ammo")
+local defense_arm = require("scripts.combat.defense_arm")
+local defense_equipment = require("scripts.combat.defense_equipment")
+local M = require("scripts.combat.defense_shared")
+
+local STORES = {"container", "logistic-container", "assembling-machine", "furnace"}
+
+-- What the force's containers hold, one read of each: {[item] = {total = in all, n = in the nearest holding it, entity}}.
+local function stored(e)
+  local out, near = {}, {}
+  for _, x in ipairs(e.surface.find_entities_filtered{force = e.force, type = STORES}) do
+    local chest = containers.is_chest(x.type)
+    local inv = not containers.hands_off(x) and (chest and x.get_inventory(defines.inventory.chest) or not chest and x.get_output_inventory())
+    if inv and not inv.is_empty() then
+      local d
+      for _, s in ipairs(inv.get_contents()) do
+        d = d or util.distance(x.position, e.position)
+        local t = out[s.name]
+        if not t then t = {total = 0} out[s.name] = t end
+        t.total = t.total + s.count
+        if t.entity == x then t.n = t.n + s.count
+        elseif not t.entity or d < near[s.name] then t.entity, t.n, near[s.name] = x, s.count, d end
+      end
+    end
+  end
+  return out
+end
+
+local function place(x)
+  local p = util.pos(x.position)
+  return x.name .. " at (" .. p.x .. ", " .. p.y .. ")"
+end
+
+-- The list, best first in each kind (armor, gun, its ammo, a grid piece), one of each at most; nil when nothing beats what it has.
+function M.better(rec, args)
+  local e = rec.entity
+  local main = e.get_main_inventory()
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local worn = e.get_inventory(defines.inventory.character_armor)[1]
+  local base = stored(e)
+  local open
+  -- Whether only the owner's word opens `x`: a chest that is neither a role or pinged chest nor fed by the base's production.
+  local function by_hand(x)
+    if not containers.is_chest(x.type) then return false end
+    if not open then
+      open = {}
+      for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do open[c.unit_number] = true end
+    end
+    return not (open[x.unit_number] or base_supply.fed(x))
+  end
+  -- How to get `name`: from where it stands, else crafted; nil when neither.
+  local function how(name)
+    local t = base[name]
+    if t then
+      return name .. " x" .. t.n .. " in the " .. place(t.entity) .. ": take it from there, then arm" ..
+        (by_hand(t.entity) and " (filled by hand: take it if your owner asked for the best you have, else ask)" or "")
+    end
+    local plan = handcraft.expand(e, {{name, 1}}, {stock = function(item) return base[item] and base[item].total or 0 end})
+    if next(plan.raw) or #plan.crafts == 0 then return nil end
+    local takes, hand = {}, false
+    for item, n in pairs(plan.used) do
+      local from = base[item]
+      takes[#takes + 1] = n .. " " .. item .. " (" .. from.total .. " there, " .. place(from.entity) .. ")"
+      hand = hand or by_hand(from.entity)
+    end
+    table.sort(takes)
+    if #takes == 0 then return name .. ": craft it (craft item=" .. name .. "), you have what it takes" end
+    return name .. ": take " .. table.concat(takes, ", ") .. ", then craft item=" .. name ..
+      (hand and " (filled by hand: take it if your owner asked for the best you have, else ask)" or "")
+  end
+  local out = {}
+  -- The best of `names` above `than` by `score` that stands somewhere, else the best that can be crafted.
+  local function best(names, score, than, also)
+    local list = {}
+    for _, name in ipairs(names) do
+      local v = score(name)
+      if v > than then list[#list + 1] = {name = name, v = v} end
+    end
+    table.sort(list, function(a, b) if a.v ~= b.v then return a.v > b.v end return a.name < b.name end)
+    for _, there in ipairs({true, false}) do
+      for _, c in ipairs(list) do
+        local text = (base[c.name] ~= nil) == there and (not also or also(c.name)) and how(c.name)
+        if text then out[#out + 1] = text return end
+      end
+    end
+  end
+
+  local incoming = threat.incoming(threat.enemies(e.surface, e.force, M.arm_target(rec, args), 150))
+  local function armor_score(name) return defense_arm.armor_value(name, incoming) end
+  local armor = worn.valid_for_read and armor_score(worn.name) or -1
+  local armors = defense_ammo.items_of_type("armor")
+  for _, name in ipairs(armors) do
+    if main.get_item_count(name) > 0 then armor = math.max(armor, armor_score(name)) end
+  end
+  best(armors, armor_score, armor)
+
+  local rank = 0
+  for i = 1, #guns do if guns[i].valid_for_read then rank = math.max(rank, arms.gun_rank(guns[i].name)) end end
+  for _, g in ipairs(arms.hand_guns()) do if main.get_item_count(g) > 0 then rank = math.max(rank, arms.gun_rank(g)) end end
+  -- (A gun is named only with something to feed it, held or to be had.)
+  local function fed(g)
+    local cats = arms.categories(gunproto.attack(prototypes.item[g]))
+    for _, a in ipairs(arms.ammo_list()) do
+      if cats[a.category] and (e.get_item_count(a.name) > 0 or base[a.name] or handcraft.can(e, a.name)) then return true end
+    end
+    return false
+  end
+  best(arms.hand_guns(), arms.gun_rank, rank, fed)
+
+  if guns[1].valid_for_read then
+    local cats = arms.categories(gunproto.attack(guns[1].prototype))
+    local names, held = {}, 0
+    for _, a in ipairs(arms.ammo_list()) do
+      if cats[a.category] and threat.blast(a.name) == 0 then
+        names[#names + 1] = a.name
+        if e.get_item_count(a.name) > 0 then held = math.max(held, arms.rank(a.name)) end
+      end
+    end
+    best(names, arms.rank, held)
+  end
+
+  -- A piece for the worn grid's free cells that stands somewhere (the craftable ones are in the note already).
+  local grid = worn.valid_for_read and worn.grid
+  if grid then
+    local fitted = {}
+    for _, q in ipairs(grid.equipment) do fitted[q.name] = true end
+    local names = {}
+    for name in pairs(base) do
+      local eq = prototypes.item[name].place_as_equipment_result
+      if eq and defense_equipment.KINDS[eq.type] and not fitted[eq.name] and main.get_item_count(name) == 0 and defense_equipment.has_room(grid, eq) then
+        names[#names + 1] = name
+      end
+    end
+    local powered = defense_equipment.power_of(grid.equipment) > 0
+    best(names, function(name)
+      return (not powered and defense_equipment.KINDS[prototypes.item[name].place_as_equipment_result.type] == "power") and 2 or 1
+    end, 0)
+  end
+  return #out > 0 and out or nil
+end
