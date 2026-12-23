@@ -45,7 +45,8 @@ M.reaches_from = reaches_from
 engineer.shoot_guard = function(rec, ammo_name, position)
   local e = rec.entity
   local info = threat.ammo(ammo_name)
-  if info.line and in_line(e, position, info.scatter, info.strikes) then return false end
+  -- (With the force's friendly fire off, a shot never hurts what is ours: tested with a shotgun and a wall.)
+  if info.line and e.force.friendly_fire and in_line(e, position, info.scatter, info.strikes) then return false end
   if info.own <= 0 then return true end
   -- The engineer itself (own_near leaves it out): a target inside the blast is too close for the shot.
   if reaches_from(e.position, info, position) then return false end
