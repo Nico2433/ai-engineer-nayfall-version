@@ -57,6 +57,9 @@ do
     if not tools[def.name] then error("catalog.lua lists " .. def.name .. ", which tools.lua has no handler for") end
     listed[def.name] = true
   end
+  for name in pairs(catalog.TRAITS) do
+    if not listed[name] then error("catalog.TRAITS names " .. name .. ", which catalog.lua doesn't list") end
+  end
   for name in pairs(tools) do
     if not listed[name] then error("tools.lua has a handler for " .. name .. ", which catalog.lua doesn't list") end
   end
@@ -64,51 +67,41 @@ end
 
 -- Tools that move the engineer, use its hands or its inventory: refused while it builds the drills for
 -- an order (rec.starter). Small models went on placing drills and hand-smelting meanwhile, undoing it.
-local BUSY_WITH_ORDER = {craft = true, travel = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
-  pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true, blueprint = true, fortify = true, drive = true, clear = true}
-
--- What works aboard (in a pod, on a platform): looking, remembering, stopping, and the trip itself.
-local ABOARD_OK = {travel = true, stop = true, observe = true, memory = true, inventory = true, remind_me = true, marks = true, recipes = true,
-  items = true, plan = true}
-
--- The arguments each tool (or steps action) documents as an item, entity or recipe name, with the prototype
--- kinds each takes: only these are read as natural names (never goal ids, player names, notes or search text),
--- and only as one of those kinds (craft's "iron gear wheels" a recipe, give's an item).
-local ITEM, RECIPE, SOURCE = {"item"}, {"recipe"}, {"item", "entity", "fluid", "tile"}
-local NAME_ARGS = {find = {name = SOURCE}, recipes = {item = {"item", "fluid"}}, craft = {recipe = RECIPE},
-  goal = {item = {"item", "fluid"}, recipe = RECIPE}, mine = {name = {"item", "entity"}}, place = {item = ITEM, recipe = RECIPE},
-  insert = {item = ITEM}, take = {item = ITEM}, give = {item = ITEM}, build_ghosts = {name = {"entity", "item", "tile"}},
-  cheat_items = {item = ITEM}, mine_patch = {resource = {"item", "entity"}}, plan = {goal = {"item", "fluid", "technology"}}}
+-- (What each tool is, that and more: catalog.TRAITS.)
+local function trait(name) return catalog.TRAITS[name] or {} end
+local aboard_works = {}
+for _, name in ipairs(sorted.keys(catalog.TRAITS)) do
+  if catalog.TRAITS[name].aboard then aboard_works[#aboard_works + 1] = name end
+end
 
 -- With game.tick_paused (the map editor's time pause, a mod's or a command's) tools still run over RCON but no tick ever
 -- advances: a job is accepted and never moves. Every answer says so, and the owner is told once per pause.
 local PAUSED = "The game's time is paused (tick paused, e.g. the map editor): nothing moves or progresses until it is " ..
   "unpaused. Your job waits and goes on then; don't repeat the order, tell your owner to unpause."
 
--- The tools that start a far trip or a clear: not away from an attack on the base (`force` overrides; stop and the defense tools stay possible;
+-- The tools that start a far trip or a clear (`attack`): not away from an attack on the base (`force` overrides; stop and the defense tools stay possible;
 -- a clear at or near the attackers is always allowed).
-local INTO_ATTACK = {clear = true, drive = true}
 local function dispatch(id, name, args)
   local handler = tools[name]
   if not handler then util.fail("Unknown tool " .. tostring(name)) end
   -- (`stop` also holds for an engineer waiting to respawn: what it would carry on with afterwards is dropped.)
   local rec = name == "stop" and engineer.rec(id) or engineer.require(id)
   -- In a cargo pod or on a space platform there is no ground to work: only these (and what asks, not works) run. `travel` brings it down.
-  if locate.aboard(rec) and not ABOARD_OK[name] then
+  if locate.aboard(rec) and not trait(name).aboard then
     local t = rec.travel
     local platform = rec.entity.surface.platform
-    local works = table.concat(sorted.keys(ABOARD_OK), ", ")
+    local works = table.concat(aboard_works, ", ")
     util.fail(t and t.stage == "pod" and "I'm in a cargo pod: nothing on the ground works until it lands. Only these do: " .. works or
       ("I'm aboard " .. tostring(platform and platform.name or (t and t.name) or "a ship") .. " in the hub: no ground to work on. Only these work here " ..
         "(travel to go down): " .. works))
   end
   local st = rec.starter
-  if st and BUSY_WITH_ORDER[name] then
+  if st and trait(name).busy then
     util.fail("You're still building the drills for your " .. st.order.kind .. " of " .. tostring(st.order.args.count) ..
       " " .. tostring(st.order.args.item) .. ", and then you do it; you'll get its job_done. Don't help by hand: wait. " ..
       "Only if your owner asks for something else now, call stop first (that drops the order)")
   end
-  if rec.held_order and BUSY_WITH_ORDER[name] then
+  if rec.held_order and trait(name).busy then
     util.fail("You're refueling the drills and furnaces your order needs (" .. rec.held_order.describe ..
       "), then it carries on by itself; you'll get its job_done. Don't help by hand: wait. " ..
       "Only if your owner asks for something else now, call stop first (that drops the order)")
@@ -118,7 +111,7 @@ local function dispatch(id, name, args)
   local read = {}
   args = tool_args.check(name, type(args) == "table" and args or {}, nil, read)
   local function natural(t, tool)
-    local keys, copy = NAME_ARGS[tool], nil
+    local keys, copy = trait(tool).names, nil
     if not keys then return t end
     -- (Sorted keys: the note reads the same every time.)
     local names = sorted.keys(keys)
@@ -133,8 +126,8 @@ local function dispatch(id, name, args)
     return copy or t
   end
   args = natural(args, name)
-  if common.PLACED[name] then args = common.at_place(rec, args) end
-  if INTO_ATTACK[name] and args.force ~= true and not (name == "drive" and vehicle.goes_alone(rec, args)) then
+  if trait(name).placed then args = common.at_place(rec, args) end
+  if trait(name).attack and args.force ~= true and not (name == "drive" and vehicle.goes_alone(rec, args)) then
     local why = defense.attack_refusal(rec, args, name)
     if why then util.fail("Not started: " .. why .. ". Fortify or fight first; pass force true only if you must go anyway.") end
   end
@@ -184,7 +177,7 @@ function M.run(id, name, args)
     result.game_paused = PAUSED
     -- (Once per pause: the tick stands still while it lasts.)
     local rec = engineer.rec(id)
-    if BUSY_WITH_ORDER[name] and rec.paused_told ~= game.tick then
+    if trait(name).busy and rec.paused_told ~= game.tick then
       rec.paused_told = game.tick
       gui.note(rec.id, "The game's time is paused (map editor?), so I can't move or work until you unpause it.")
     end

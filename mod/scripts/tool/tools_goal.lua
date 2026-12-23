@@ -1,4 +1,5 @@
 -- Goal tools: goal, mine_patch.
+local labs = require("scripts.core.labs")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local bus = require("scripts.production.bus")
@@ -83,11 +84,7 @@ tools.goal = function(rec, args)
     -- (A new goal for what the base makes already: said, so it isn't built twice without anyone knowing.)
     if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
-    for _, lab in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
-      for _, pack in pairs(lab.lab_inputs) do
-        if pack == goal.item then d.lab_input = true end
-      end
-    end
+    d.lab_input = labs.is_pack(goal.item) or nil
     if d.lab_input and done_before and goal.id ~= done_before then
       local next_note = pack_goal_note(rec, first_pack(rec))
       d.already_automated = args.item .. " is already automated (" .. done_before .. " COMPLETE); this is a second goal for more of it" ..

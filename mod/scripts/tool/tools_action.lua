@@ -1,4 +1,6 @@
 -- Instant actions and jobs: stop, remind_me, walk_to, follow_me, come_to_me, mine, place, pick_up, insert, take, give, queue, build_ghosts, steps (and the jobs.get_items / jobs.saving_plates hooks).
+local labs = require("scripts.core.labs")
+local geometry = require("scripts.core.geometry")
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
@@ -130,11 +132,7 @@ local function lab_advisory(rec, args)
   local e = rec.entity
   -- (A pack is whatever the lab at that spot takes as input: the item's own type no longer says, 2.1 has no "tool" type.)
   local lab = e.surface.find_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5}[1]
-  local takes = false
-  for _, input in ipairs(lab and lab.prototype.lab_inputs or {}) do
-    if input == args.item then takes = true end
-  end
-  if not takes then return nil end
+  if not (lab and labs.takes_item(lab.prototype, args.item)) then return nil end
   for _, goal in ipairs(goals.list(rec.id)) do
     if goal.item == args.item and goal.surface == e.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
       return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..

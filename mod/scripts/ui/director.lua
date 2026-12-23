@@ -25,10 +25,7 @@ end
 -- Which engineer a player films: the one they selected while they may still use it, else their own (the first), else the nearest one
 -- they may talk to; nil when none.
 local function film_engineer(player)
-  local sel = (storage.selected or {})[player.index]
-  local rec = sel and storage.engineers[sel]
-  if rec and util.may_use(rec, player) then return sel end
-  return engineer.id_of(player.index) or engineer.talk_target(player)
+  return (engineer.selected(player))
 end
 
 M.film_engineer = film_engineer

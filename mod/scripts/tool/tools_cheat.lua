@@ -1,4 +1,5 @@
 -- Cheat tools: cheat_items, run_lua (both refused unless the map setting and the app allow cheats).
+local names = require("scripts.core.names")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 require("scripts.crew.engineer")
@@ -40,7 +41,7 @@ tools.run_lua = function(rec, args)
     print = function(...)
       local parts = {}
       for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
-      if #printed < 20 then printed[#printed + 1] = table.concat(parts, " "):sub(1, 500) end
+      if #printed < 20 then printed[#printed + 1] = names.cut(table.concat(parts, " "), 500) end
     end,
   }, {__index = _ENV})
   local chunk, err = load(args.code, "run_lua", "t", env)
@@ -48,6 +49,6 @@ tools.run_lua = function(rec, args)
   local ok, result = pcall(chunk)
   if not ok then util.fail("Lua error: " .. (type(result) == "table" and tostring(result.message) or tostring(result))) end
   local text = serpent.line(result, {comment = false, nocode = true, maxlevel = 4})
-  if #text > 2000 then text = text:sub(1, 2000) .. "..." end
+  if #text > 2000 then text = names.cut(text, 2000) .. "..." end
   return {returned = text, printed = #printed > 0 and printed or nil}
 end

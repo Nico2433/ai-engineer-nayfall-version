@@ -334,6 +334,28 @@ do
 end
 
 -- Tools a queued task can run (job/tasks.lua): those that start a job, except follow_me (it never ends).
+-- What else a tool is, one place for each (never sent to the model). `busy`: waits while the engineer builds for its own
+-- order; `aboard`: works in a pod or on a platform; `placed`: takes a remembered place for x, y; `attack`: with a named
+-- player, an order to fight or drive; `defaulted`: required in the schema, but the handler has its own; `names`: the
+-- arguments read as natural names, each with the prototype kinds it takes.
+local ITEM, RECIPE, SOURCE = {"item"}, {"recipe"}, {"item", "entity", "fluid", "tile"}
+M.TRAITS = {
+  observe = {aboard = true}, inventory = {aboard = true}, stop = {aboard = true}, memory = {aboard = true},
+  items = {aboard = true}, remind_me = {aboard = true, defaulted = {seconds = true}},
+  marks = {aboard = true, placed = true}, recipes = {aboard = true, names = {item = {"item", "fluid"}}},
+  plan = {aboard = true, names = {goal = {"item", "fluid", "technology"}}}, travel = {busy = true, aboard = true},
+  walk_to = {busy = true, placed = true}, follow_me = {busy = true}, come_to_me = {busy = true},
+  recover_corpse = {busy = true}, pick_up = {busy = true}, steps = {busy = true},
+  craft = {busy = true, names = {recipe = RECIPE}}, mine = {busy = true, names = {name = {"item", "entity"}}},
+  place = {busy = true, names = {item = ITEM, recipe = RECIPE}}, insert = {busy = true, names = {item = ITEM}},
+  take = {busy = true, names = {item = ITEM}}, give = {busy = true, names = {item = ITEM}},
+  build_ghosts = {busy = true, names = {name = {"entity", "item", "tile"}}}, blueprint = {busy = true, placed = true},
+  fortify = {busy = true, placed = true}, drive = {busy = true, placed = true, attack = true},
+  clear = {busy = true, placed = true, attack = true}, find = {names = {name = SOURCE}},
+  goal = {names = {item = {"item", "fluid"}, recipe = RECIPE}}, mine_patch = {names = {resource = {"item", "entity"}}},
+  cheat_items = {names = {item = ITEM}},
+}
+
 M.QUEUEABLE = {}
 do
   local names = {}

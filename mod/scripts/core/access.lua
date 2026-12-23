@@ -154,6 +154,12 @@ function M.find_engineer(rec, text)
   return nil, #found > 1 and found or nil
 end
 
+-- A player's name; for one who can't be found (or owner 0, the tests'), `fallback`, else "player N".
+function M.name_of(index, fallback)
+  local p = index > 0 and M.find_player(index) or nil
+  return p and p.name or fallback or ("player " .. index)
+end
+
 -- Who `rec` could mean, for a failure to find a name: the connected players and the engineers it can reach, said once each.
 function M.people_text(rec)
   local players, seen = {}, {}
@@ -164,8 +170,7 @@ function M.people_text(rec)
   table.sort(players)
   local engineers = {}
   for _, other in ipairs(mates(rec)) do
-    local owner = other.owner > 0 and M.find_player(other.owner)
-    engineers[#engineers + 1] = (other.name or "Engineer") .. " (engineer " .. other.id .. ", owner " .. (owner and owner.name or other.owner) .. ")"
+    engineers[#engineers + 1] = (other.name or "Engineer") .. " (engineer " .. other.id .. ", owner " .. M.name_of(other.owner, other.owner) .. ")"
   end
   return "Players: " .. (#players > 0 and table.concat(players, ", ") or "none") .. ". Engineers: " ..
     (#engineers > 0 and table.concat(engineers, "; ") or "none") .. "."

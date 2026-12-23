@@ -70,6 +70,20 @@ function M.talk_target(player)
   return best
 end
 
+-- The engineer a viewer addresses, and whether it is theirs: their selection while they may still use it (checked now: a
+-- revoked assignment, the blacklist or the setting changing all end it), else their first, else the nearest one they may
+-- talk to.
+function M.selected(player)
+  local sel = (storage.selected or {})[player.index]
+  local rec = sel and storage.engineers[sel]
+  if rec and util.may_use(rec, player) then return sel, rec.owner == player.index end
+  local own = util.first_engineer(player.index)
+  if own then return own, true end
+  local near = M.talk_target(player)
+  if near then return near, false end
+  return nil, false
+end
+
 -- Every engineer's id, ascending.
 function M.ids()
   local ids = {}

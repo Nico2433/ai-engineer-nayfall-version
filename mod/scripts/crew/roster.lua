@@ -28,10 +28,7 @@ function M.cap()
   return settings.global["ai-engineer-max-per-player"].value
 end
 
-local function name_of(owner)
-  local p = owner > 0 and util.find_player(owner) or nil
-  return p and p.name or ("player " .. owner)
-end
+local name_of = require("scripts.core.access").name_of
 
 -- "owner · #n · name": how a row of the picker, a list and a message call an engineer.
 function M.label(rec)
@@ -55,18 +52,7 @@ function M.accessible(player)
   return own
 end
 
--- The engineer a viewer addresses, and whether it is theirs: their selection while they may still use it (checked now: a revoked
--- assignment, the blacklist or the setting changing all end it), else their first, else the nearest one they may talk to.
-function M.selected(player)
-  local sel = (storage.selected or {})[player.index]
-  local rec = sel and storage.engineers[sel]
-  if rec and util.may_use(rec, player) then return sel, rec.owner == player.index end
-  local own = util.first_engineer(player.index)
-  if own then return own, true end
-  local near = engineer.talk_target(player)
-  if near then return near, false end
-  return nil, false
-end
+M.selected = engineer.selected
 
 -- The window of a player follows what they selected: another's engineer opens it as a guest's, their own as theirs.
 local function follow(player, id)

@@ -13,8 +13,6 @@ for _, def in ipairs(catalog.list) do schemas[def.name] = def.input_schema end
 
 local TAKES = {string = "a text", number = "a number", integer = "a number", boolean = "true or false",
   object = "an object", array = "a list"}
--- Required in the schema, but the handler has its own default.
-local DEFAULTED = {remind_me = {seconds = true}}
 -- A number outside its bounds is brought to the nearest one and said so. These are refused instead: another value would do
 -- another thing (which entry, which way) or take what wasn't asked for. So are places (a bound below 0) and, but for the
 -- ones in NEAREST, nothing or less where something is asked for.
@@ -118,7 +116,8 @@ local function check(tool, schema, args, where, notes, keep)
   local required = {}
   for _, key in ipairs(schema.required or {}) do
     required[key] = true
-    if args[key] == nil and not (DEFAULTED[tool] and DEFAULTED[tool][key]) then
+    local defaulted = (catalog.TRAITS[tool] or {}).defaulted
+    if args[key] == nil and not (defaulted and defaulted[key]) then
       util.fail(where .. tool .. " needs `" .. key .. "`: " .. takes(schema.properties[key]))
     end
   end

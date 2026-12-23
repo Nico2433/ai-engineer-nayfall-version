@@ -1,4 +1,5 @@
 -- Tools that look: observe (with its machine and ghost summaries), find, marks, memory, inventory.
+local access = require("scripts.core.access")
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local route = require("scripts.combat.vehicle_route")
@@ -194,8 +195,7 @@ local function people_near(rec, radius)
     local other = storage.engineers[id]
     local body = other.entity
     if other ~= rec and body and body.valid and body.surface == e.surface and body.force == e.force then
-      local owner = other.owner > 0 and util.find_player(other.owner)
-      add({name = other.name, kind = "engineer", id = id, owner = owner and owner.name or other.owner}, body.position)
+      add({name = other.name, kind = "engineer", id = id, owner = access.name_of(other.owner, other.owner)}, body.position)
     end
   end
   table.sort(out, function(a, b)
