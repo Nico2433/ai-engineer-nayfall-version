@@ -18,7 +18,7 @@ fn options(save: Option<std::path::PathBuf>) -> StartOptions {
 
 pub async fn run() -> R<()> {
     with_session("spider-clear", async |s| {
-        let dir = crate::server::private_dir(&["spider-clear"])?;
+        let dir = crate::server::private_dir(&[".local", "spider-clear"])?;
         let save = dir.join("mid.zip");
         s.server(options(None), async |server: &Server| {
             cases(server, &save).await
