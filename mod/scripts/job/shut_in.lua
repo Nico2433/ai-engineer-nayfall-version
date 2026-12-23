@@ -9,6 +9,7 @@ local inventory = require("scripts.core.inventory")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local build_site = require("scripts.job.build_site")
+local goals = require("scripts.production.goals")
 local compat = require("scripts.compat.loader")
 
 local M = {}
@@ -23,7 +24,9 @@ local CANDIDATES = 10
 local PATIENCE = 20 * 60 -- mining one thing, or walking out
 
 -- What can be put back as it was.
-local RESTORABLE = {furnace = true, ["mining-drill"] = true, ["assembling-machine"] = true, inserter = true, container = true, wall = true}
+-- (A pipe only when empty, as anything with a fluid: what it held can't be put back exactly.)
+local RESTORABLE = {furnace = true, ["mining-drill"] = true, ["assembling-machine"] = true, inserter = true, container = true, wall = true,
+  pipe = true, ["pipe-to-ground"] = true}
 
 local function index(i, j) return (j + N) * SIDE + i + N + 1 end
 
@@ -54,9 +57,12 @@ local function survey(e, extra)
     -- (Its own force's gates open for it.)
     if c ~= e and c.type ~= "character" and not (c.type == "gate" and c.force == e.force) then add(c.bounding_box, c) end
   end
+  local body = geometry.box_around(o, HALF)
   for _, tile in ipairs(surface.find_tiles_filtered{area = area, collision_mask = "player"}) do
     local p = tile.position
-    add({left_top = {x = p.x, y = p.y}, right_bottom = {x = p.x + 1, y = p.y + 1}})
+    local box = {left_top = {x = p.x, y = p.y}, right_bottom = {x = p.x + 1, y = p.y + 1}}
+    -- (At a shore the game lets a character stand inside a water tile's box: what it already stands in doesn't close it in.)
+    if not geometry.overlaps(box, body) then add(box) end
   end
   if extra then add(extra) end
   return {origin = o, things = things, at = at}
@@ -102,12 +108,18 @@ local function flood(grid, gone, goal)
   return out
 end
 
+-- On a goal's reserved ground: its parts are known to it by unit number (lines, columns, outposts, farms), and what is put
+-- back is a new one, so nothing there comes down.
+local function reserved(rec, c)
+  return goals.reservation(rec, c.surface.name, c.bounding_box) ~= nil
+end
+
 -- Whether it may be taken down and put back: of the engineer's force, not another player's unless the engineer built it,
 -- nothing that would be lost with it (wires, a fluid, a role given it). Returns what it costs to take, or nil.
 local function cost(rec, c)
   local e = rec.entity
   if not (c.valid and c.unit_number and c.force == e.force and RESTORABLE[c.type] and c.minable) then return nil end
-  if containers.stays(c) or memory.role_of(rec, c) then return nil end
+  if containers.stays(c) or memory.role_of(rec, c) or reserved(rec, c) then return nil end
   local own = rec.built and rec.built[c.unit_number] ~= nil
   local by = c.last_user
   if not own and by and by.index ~= rec.owner then return nil end
@@ -132,6 +144,7 @@ end
 
 local function whose(rec, c)
   if c.force ~= rec.entity.force then return "not yours" end
+  if reserved(rec, c) then return "a goal's" end
   local by = c.last_user
   if rec.built and rec.built[c.unit_number] then return "yours" end
   return by and (by.name .. "'s") or "your force's"
