@@ -22,7 +22,12 @@ const PRE: &str = concat!(
 );
 
 async fn case(server: &Server, name: &str, body: &str, want: Value) -> R<()> {
-    let got = server.lua_json(&format!("{PRE}{body}")).await?;
+    // (Caught here: a command that ends in one of the mod's own errors, a table, crashes the game instead of answering.)
+    let got = server
+        .lua_json(&format!(
+            "{PRE}local ok,err=pcall(function() {body} end) if not ok then rcon.print(helpers.table_to_json({{error=serpent.line(err)}})) end"
+        ))
+        .await?;
     println!("{name}: {got}");
     check!(
         "far-stock/ingredients",

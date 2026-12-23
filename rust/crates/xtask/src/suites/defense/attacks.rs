@@ -80,7 +80,7 @@ pub(super) async fn one_sided(server: &Server) -> R<()> {
         server,
         "local s=game.surfaces[1] local f=game.forces.player f.set_cease_fire('enemy',true) \
          local e=s.find_entities_filtered{type='character'}[1] local p={e.position.x+12,e.position.y} \
-         local u=s.create_entity{name='small-biter',position=p,force='enemy'} u.active=false \
+         local u=s.create_entity{name='small-biter',position=p,force='enemy'} u.disabled_by_script=true \
          local engine=#s.find_enemy_units(u.position,10,f) \
          local kinds=mod('defense_expect').kinds_near(s,f,u.position,10)['small-biter'] or 0 \
          local hit=mod('defense').real_attack(e,{force=game.forces.enemy}) \
