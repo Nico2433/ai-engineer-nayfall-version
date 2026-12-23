@@ -1,5 +1,6 @@
 -- Raising what a goal is short of: a goal of the engineer's own for that item (a plate line), belonging to the goals that need it. The only place one is added. (What is short: goals_supply.lua.)
 
+local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 
 local M = {}
@@ -89,6 +90,7 @@ local function raise(rec, goal, short)
   end
   rec.supply_tried[key] = {tick = game.tick}
   local ok, g = pcall(goals.add, rec, item, math.ceil(short.need - short.have), goal.origin, nil, "supply" .. (n + 1))
+  if not ok then util.unexpected("goal " .. item, g) end
   if not ok then
     local why = type(g) == "table" and g.expected and g.message
     if not why then log("[ai-engineer] supply goal for " .. item .. ": " .. serpent.line(g)) end

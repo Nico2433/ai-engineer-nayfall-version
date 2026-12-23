@@ -383,6 +383,7 @@ function M.build(rec, entry, at, direction, used, ghosts_mode)
         "Call build_ghosts at the place to build them by hand instead. " .. NOT_COVERED}
   end
   local ok, started = pcall(jobs.start, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = ghosts, by_hand = ghosts_mode == false or nil, blueprint = {name = entry.name, ghosts = #ghosts}})
+  if not ok then util.unexpected("blueprint ghosts", started) end
   if not ok then
     if type(started) ~= "table" or not started.expected then error(started, 0) end
     util.fail(started.message .. " (The blueprint's " .. #ghosts .. " ghosts are placed at " .. geometry.short_text(at) .. ".)")

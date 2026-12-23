@@ -151,6 +151,17 @@ function M.fail(message)
   error({expected = true, message = message}, 0)
 end
 
+-- A caught error that isn't one of ours (util.fail's are expected ends, `pending` an order handing over) is a bug: whoever catches
+-- it and goes on says so here, into the game's log, each one once. Only the log is written: no game state.
+local logged = {}
+function M.unexpected(what, err)
+  if type(err) == "table" and (err.expected or err.pending) then return end
+  local text = what .. " raised an unexpected error: " .. (type(err) == "table" and serpent.line(err) or tostring(err))
+  if logged[text] then return end
+  logged[text] = true
+  log("[ai-engineer] " .. text)
+end
+
 -- The color engineer `rec` talks in, as "r,g,b" for rich text: its own (/ai color), lightened as far as the chat's dark background needs, as the
 -- game does with a player's; else `other` (a color), else nil.
 function M.chat_color(rec, other)

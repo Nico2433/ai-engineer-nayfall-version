@@ -411,6 +411,7 @@ do
     local stage = work.stage
     local prof = helpers.create_profiler()
     local ok, err = pcall(STEPS[stage], rec.entity, work, rec)
+    if not ok then util.unexpected("ore lines, " .. stage, err) end
     prof.stop()
     work.steps = work.steps + 1
     if not ok then work.done, work.why = true, "planning failed: " .. tostring(err) end

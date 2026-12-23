@@ -93,6 +93,7 @@ local function autonomous(rec, w)
       ok, goal = true, hung
       if not hung then ok, goal = pcall(goals.add, rec, item, AUTO_RATE, "AUTONOMOUS") end
     end
+    if not ok then util.unexpected("goal " .. item, goal) end
     if ok and goal.status == "ACTIVE" then tell(rec, "Next: automating " .. item .. " (" .. util.rate_text(AUTO_RATE) .. ").")
     elseif ok then tell(rec, "Can't automate " .. item .. " yet: " .. tostring(goal.reason) .. ".") end
   end
@@ -289,7 +290,8 @@ function P.fuel_order(rec, s)
   note(rec, action.describe)
   -- (origin: kept when keep-busy is turned off, like the owner's goals' jobs.)
   local info = {held_order = true, origin = "PLAYER", since = game.tick, what = what}
-  local ok = pcall(jobs.start, rec, action.kind, action.args, info)
+  local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
+  if not ok then util.unexpected("job " .. action.kind, err) end
   if not ok then jobs.resume(rec, job) end
 end
 

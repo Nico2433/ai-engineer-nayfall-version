@@ -514,6 +514,7 @@ end
 
 local function start_job(b, rec, kind, args)
   local ok, err = pcall(jobs.start, rec, kind, args)
+  if not ok then util.unexpected("job " .. kind, err) end
   if ok then
     rec.job.block = b.id
   elseif type(err) == "table" and err.expected then

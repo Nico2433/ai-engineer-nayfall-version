@@ -2,6 +2,7 @@
 -- turret's or a unit's attack, whether an attack hits an area (and how far), what an enemy resists, and what armor resists.
 -- Nothing is named here: an attack's effects are walked as plain data (`damage` effects, `area` triggers, `nested-result`,
 -- the projectiles and explosions it creates), so a modded weapon or a Lignumis native is read the same way as vanilla's.
+local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local gunproto = require("scripts.core.gun_proto")
@@ -266,6 +267,7 @@ function M.entry(proto, n)
   local attack = M.attack(proto)
   -- (The widest area that one of its attacks, or its dying, hurts: a spitter's splash, a worm's, an explosive biter's death.)
   local okd, death = pcall(M.death, proto)
+  if not okd then util.unexpected("death effect of " .. proto.name, death) end
   local splash = math.max(attack.radius or 0, okd and death and (death.radius or 0) or 0)
   return {name = proto.name, resist = M.resistances(proto), attack = attack, weight = n or 1, health = proto.get_max_health(),
     range = ok and ap and ap.range or 0, splash = splash}

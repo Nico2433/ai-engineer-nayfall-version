@@ -26,6 +26,7 @@ end
 local function gathered(rec, job)
   if not job.gather then return true end
   local ok, mined = pcall(kinds.mine.tick, rec, job.gather)
+  if not ok then util.unexpected("gathering", mined) end
   if not ok then
     if (job.done or 0) == 0 then error(mined, 0) end
     job.gather, job.exhausted, job.walk = nil, true, nil

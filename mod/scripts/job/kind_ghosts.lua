@@ -257,6 +257,7 @@ local kind_ghosts = {
       local g = job.todo[job.index]
       local key = g and (g.item .. "/" .. g.quality)
       local ok, done = pcall(kinds[job.making.kind].tick, rec, job.making)
+      if not ok then util.unexpected("ghosts: " .. job.making.kind, done) end
       -- (A hand-craft that advances isn't a hung job: it takes as long as it takes.)
       local current = job.making.current
       if current and current.kind == "craft" and crafts.moving(rec) then job.making_since, job.since = game.tick, game.tick end
@@ -393,6 +394,7 @@ local kind_ghosts = {
         return nil
       end
       local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts")
+      if not ok then util.unexpected("ghosts: getting items", action) end
       if not ok then
         job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(action) == "table" and action.message or tostring(action))
         return nil
@@ -414,6 +416,7 @@ local kind_ghosts = {
       if action and action.kind == "supply" then action.args.ghost, action.args.plates = g.ghost, plates end
       if action then
         local started, sub = pcall(kinds[action.kind].start, rec, action.args)
+        if not started then util.unexpected("ghosts: " .. action.kind, sub) end
         if not started then
           job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(sub) == "table" and sub.message or tostring(sub))
           return nil

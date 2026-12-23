@@ -188,6 +188,7 @@ function P.reconcile_science(rec, w, tech)
           -- (A built one stays as it is: the difference is a further scale goal with its own index.)
           local tag = "scale" .. (n + 1)
           local ok, added = pcall(goals.add, rec, pack, rate, "AUTONOMOUS", nil, tag)
+          if not ok then util.unexpected("goal " .. pack, added) end
           s.science_sized[key] = {want = needed, tick = game.tick, tries = tries + 1}
           if ok and added then added.tag = tag end
           if ok and added and added.status == "ACTIVE" then
@@ -231,6 +232,7 @@ function P.carry_out(rec, w, intent)
       if hung == "wait" then return nil, "waiting to hang " .. intent.pack .. " from the bus, after the block being built" end
       local ok, added = true, hung
       if not hung then ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS") end
+      if not ok then util.unexpected("goal " .. intent.pack, added) end
       if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added) end
       goal = added
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end

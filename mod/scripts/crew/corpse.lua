@@ -71,6 +71,7 @@ function M.tick()
           local a = unsafe(e, c)
           if not a then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
+            if not ok then util.unexpected("job recover", err) end
             if ok then
               tell(rec, "Going back for my corpse at " .. serpent.line(c.position) .. " (" .. c.items .. " items) to get my things back.")
             else

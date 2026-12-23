@@ -211,6 +211,7 @@ function M.column(rec, goal, why, at)
   goals.touch(goal, rec.id)
   goal.hung = nil
   local ok, new = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER")
+  if not ok then util.unexpected("goal " .. goal.item, new) end
   if not ok then
     if not (type(new) == "table" and new.expected) then error(new, 0) end
     goal.status, goal.reason = "BLOCKED", "NO_SHAPE: " .. why
