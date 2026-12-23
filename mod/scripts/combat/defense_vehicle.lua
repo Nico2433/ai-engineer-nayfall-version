@@ -1,6 +1,7 @@
 -- Defense vehicles: hits on the vehicle it drives, collisions with own buildings and their repair, vehicle weapons.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local spider_aim = require("scripts.core.spider_aim")
 local route = require("scripts.combat.vehicle_route")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -293,20 +294,15 @@ function M.restore_aim(rec)
   local aim = rec.defense and rec.defense.aim
   if not aim then return end
   rec.defense.aim = nil
-  if aim.vehicle.valid then pcall(function() aim.vehicle.vehicle_automatic_targeting_parameters = aim.was end) end
+  pcall(spider_aim.put_back, aim.vehicle, aim.was, aim)
 end
 jobs.restore_aim = M.restore_aim -- (roster.lua, when an engineer is removed: it can't require defense)
 local function set_aim(rec, v, on)
   rec.defense = rec.defense or {}
   if not (rec.defense.aim and rec.defense.aim.vehicle == v) then
     M.restore_aim(rec)
-    local ok, was = pcall(function() return v.vehicle_automatic_targeting_parameters end)
+    local ok, was = pcall(spider_aim.owners, v)
     if not ok then return false end
-    -- (Another engineer using it too has it switched already: what the owner had set is what that one remembers.)
-    for _, id in ipairs(util.engineer_order()) do
-      local other = storage.engineers[id].defense
-      if other and other.aim and other.aim.vehicle == v then was = other.aim.was end
-    end
     rec.defense.aim = {vehicle = v, was = was}
   end
   return (pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = on, auto_target_without_gunner = on} end))

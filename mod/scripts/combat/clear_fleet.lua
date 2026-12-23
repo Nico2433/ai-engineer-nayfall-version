@@ -4,6 +4,7 @@
 -- setting is switched only while the job runs and put back however it ends (M.release).
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local spider_aim = require("scripts.core.spider_aim")
 local jobs = require("scripts.job.jobs")
 local arms = require("scripts.combat.arms")
 local threat = require("scripts.combat.threat")
@@ -36,7 +37,7 @@ local M = {}
 
 local function switch(m, on)
   local v = m.vehicle
-  if m.was == nil then m.was = v.vehicle_automatic_targeting_parameters end
+  if m.was == nil then m.was = spider_aim.owners(v, m) end
   if m.on ~= on then
     v.vehicle_automatic_targeting_parameters = {auto_target_without_gunner = on, auto_target_with_gunner = on}
     m.on = on
@@ -44,7 +45,7 @@ local function switch(m, on)
 end
 
 local function restore(m)
-  if m.was ~= nil and m.vehicle.valid then m.vehicle.vehicle_automatic_targeting_parameters = m.was end
+  if m.was ~= nil then spider_aim.put_back(m.vehicle, m.was, m) end
   m.on, m.was = nil, nil
 end
 

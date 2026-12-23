@@ -35,6 +35,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     arm_counts_the_pack(server).await?;
     siege_filters_released(server, &feed).await?;
     shells_keep_quality(server).await?;
+    spider_aim_shared(server).await?;
     Ok(())
 }
 
@@ -253,6 +254,26 @@ rcon.print(helpers.table_to_json({turrets = out, job = rec.job and rec.job.kind 
         "after another job: {replaced}"
     );
     modl(server, &format!("{PRELUDE} mod('jobs').cancel(rec) for _, t in ipairs(storage.audit_turrets) do t.destroy() end storage.audit_turrets = nil rcon.print(1)")).await?;
+    Ok(())
+}
+
+/// A spidertron held by defense and by a fleet at once: its owner's targeting comes back when the last lets go, not before.
+async fn spider_aim_shared(server: &Server) -> R<()> {
+    let got = ask(server, "local v = s.create_entity{name = 'spidertron', position = {e.position.x + 8, e.position.y}, force = e.force} \
+        local own = {auto_target_without_gunner = true, auto_target_with_gunner = false} \
+        local off = {auto_target_without_gunner = false, auto_target_with_gunner = false} \
+        local function is() local p = v.vehicle_automatic_targeting_parameters return p.auto_target_without_gunner and not p.auto_target_with_gunner end \
+        local job, defense = rec.job, rec.defense local out = {} \
+        local function held() v.vehicle_automatic_targeting_parameters = off rec.defense = {aim = {vehicle = v, was = own}} rec.job = {kind = 'clear', fleet = {{vehicle = v, was = own}}} end \
+        held() mod('jobs').restore_aim(rec) out.defense_first = is() mod('clear_fleet').release(rec.job) out.then_fleet = is() \
+        held() mod('clear_fleet').release(rec.job) out.fleet_first = is() mod('jobs').restore_aim(rec) out.then_defense = is() \
+        rec.job, rec.defense = job, defense v.destroy() rcon.print(helpers.table_to_json(out))").await?;
+    check_eq!(
+        "defense/audit-spider-aim",
+        got,
+        json!({"defense_first": false, "then_fleet": true, "fleet_first": false, "then_defense": true}),
+        "the owner's targeting is back: {got}"
+    );
     Ok(())
 }
 
