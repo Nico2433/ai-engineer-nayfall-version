@@ -493,6 +493,9 @@ async fn body(server: &Server) -> R<()> {
     if wanted("attacknote") {
         attack_note(server, &mut feed).await?;
     }
+    if wanted("loadedonce") {
+        loaded_once(server).await?;
+    }
     if wanted("kit") {
         kit(server, &mut feed).await?;
     }

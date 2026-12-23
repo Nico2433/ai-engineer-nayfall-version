@@ -385,6 +385,34 @@ pub(super) async fn attack_note(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+/// The magazine in the gun is one of the magazines it has, counted once: the same number of them gives the same "do I come through this
+/// on foot", all in the slot or one there and the rest in the pack.
+pub(super) async fn loaded_once(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health e.insert{{name='heavy-armor'}} e.insert{{name='submachine-gun'}} \
+             for i=1,30 do local u=s.create_entity{{name='small-biter',position={{20+i%6,i/6}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"
+        ))
+        .await?;
+    let answers = server
+        .mod_lua(
+            "local rec=storage.engineers[0] local e=rec.entity local out=mod('clear_estimate').outmatched local units=e.surface.find_entities_filtered{name='small-biter'} \
+             local slot=e.get_inventory(defines.inventory.character_ammo)[e.selected_gun_index] local pack=e.get_main_inventory() local seen={} local differ={} \
+             for n=1,40 do pack.remove{name='firearm-magazine',count=1000} slot.set_stack{name='firearm-magazine',count=n} local a=out(rec,units)==nil \
+              slot.set_stack{name='firearm-magazine',count=1} if n>1 then pack.insert{name='firearm-magazine',count=n-1} end local b=out(rec,units)==nil \
+              seen[tostring(b)]=true if a~=b then differ[#differ+1]=n end end \
+             for _,u in pairs(units) do u.destroy() end e.clear_items_inside() rcon.print(tostring(seen['true'])..' '..tostring(seen['false'])..' '..table.concat(differ,','))",
+        )
+        .await?;
+    check!(
+        "defense/loaded-once",
+        answers.trim() == "true true",
+        "it passes with enough and not with few, and the slot counts once (passes, fails, magazine counts answered differently: {answers})"
+    );
+    Ok(())
+}
+
 /// `on_entity_damaged` leaves at once for a thing of a force no engineer belongs to (a tree a car runs over, a biter under fire): no
 /// `defense.vehicle_hit`, `real_attack` or `note_attack` call for it; hits on our own things still reach them: a vehicle the engineer
 /// drives hitting a wall remembers it for repair, and a biter biting a wall is noted (`CASE=damagescope`).
