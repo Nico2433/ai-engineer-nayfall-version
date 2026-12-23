@@ -322,6 +322,36 @@ async fn cases(server: &Server) -> R<()> {
         println!("driven away by another: {got}");
     }
 
+    if pick("6") {
+        // 6. arm: a car with an autopilot in it (here its hidden stand-in) is served like an empty one, by its plain name; with
+        // someone in it, who.
+        server.mod_lua(STAGE).await?;
+        server.mod_lua("local e = storage.engineers[0].entity storage.v.destroy() \
+            local v = e.surface.create_entity{name = 't106-car-solid', position = {5, 0}, force = e.force} v.insert{name = 'coal', count = 5} storage.v = v \
+            storage.pilot.teleport({8, 0}) v.set_driver(storage.pilot) e.clear_items_inside() e.insert{name = 'firearm-magazine', count = 100} rcon.print(1)").await?;
+        let armed = tool(&feed.game, "defense", json!({"action": "arm"})).await?;
+        println!("arm with a pilot: {armed}");
+        let q = server.mod_lua_json(STATE).await?;
+        let said = armed["vehicles"].to_string();
+        check!(
+            "vehicle-seat",
+            said.contains("car at") && !said.contains("t106") && q["pilot_drives"] == json!(true),
+            "its guns are loaded, the pilot stays: {armed} {q}"
+        );
+        server.mod_lua("local c = game.surfaces.nauvis.create_entity{name = 'character', position = {8, 3}, force = 'player'} storage.pilot.destroy() storage.v.set_driver(c) storage.other = c rcon.print(1)").await?;
+        let armed = tool(&feed.game, "defense", json!({"action": "arm"})).await?;
+        println!("arm with someone in it: {armed}");
+        let text = armed.to_string();
+        check!(
+            "vehicle-seat",
+            text.contains("is taken") && text.contains("a character"),
+            "taken, and by whom: {armed}"
+        );
+        server
+            .mod_lua("storage.v.set_driver(nil) storage.other.destroy() rcon.print(1)")
+            .await?;
+    }
+
     if pick("5") {
         // 5. Already at the wheel: thrown out, killed, and the car destroyed. The pilot goes back to its seat or goes with the car.
         for (what, code) in [

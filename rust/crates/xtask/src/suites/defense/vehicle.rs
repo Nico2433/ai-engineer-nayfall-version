@@ -293,7 +293,11 @@ pub(super) async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
         "local c=storage.tank.get_inventory(defines.inventory.car_ammo) rcon.print(storage.shells_before-(c.get_item_count('cannon-shell')+c.get_item_count('explosive-cannon-shell')))",
     )
     .await?;
-    check!("defense/vweapons", used >= 0.0, "shells used {used}");
+    check!(
+        "defense/vweapons",
+        used > 0.0,
+        "the cannon fired: shells used {used}"
+    );
     // The spidertron.
     server
         .lua(&format!(

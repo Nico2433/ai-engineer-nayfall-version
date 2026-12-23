@@ -43,7 +43,7 @@ tools.blueprint = function(rec, args)
   if not at then
     local e = rec.entity
     for _, p in ipairs(marks.current(rec.id)) do
-      if p.surface == e.surface.name then at, used = {x = p.x, y = p.y}, "your owner's ping" break end
+      if p.surface == e.surface.name then at, used = {x = p.x, y = p.y}, "the ping of who asked" break end
     end
     if not at then at, used = {x = e.position.x, y = e.position.y}, "where you stand" end
   end

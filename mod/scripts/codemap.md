@@ -62,6 +62,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/jobs_shared.lua` | The tables the parts share |
 | `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
+| `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests it may take from (`allowed_chests`), chest groups, `/ai supply` |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |
@@ -75,6 +76,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
+| `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, as one steps job, reserved for the request |
 | `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, `crafting_done`, request reservations and the hold on automatic crafts |
 | `job/kind_place.lua` | Placing a building |
@@ -146,6 +148,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
 | `production/goals_create.lua` | Adding a goal |
 | `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
+| `production/goals_rank.lua` | Which of two ways to get an item the planner takes (its own-named recipe, or one that needs less) |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
 | `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
@@ -254,6 +257,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
 | `combat/defense_arm.lua` | Arming itself |
+| `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |
 | `combat/defense_upkeep.lua` | Keeping turrets loaded without repeatedly crafting ammo they don't take |

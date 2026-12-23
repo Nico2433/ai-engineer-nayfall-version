@@ -28,6 +28,7 @@ require("scripts.combat.defense_fortify")
 local defense_upkeep = require("scripts.combat.defense_upkeep")
 require("scripts.combat.defense_artillery")
 require("scripts.combat.defense_status")
+require("scripts.combat.arm_better")
 local AMMO_START = defense_ammo.AMMO_START
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local ammo_count = defense_ammo.ammo_count

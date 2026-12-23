@@ -1,5 +1,6 @@
 -- Kit fetch: the chests arm may take from and the plan of what it takes (`fetch_plan`), which chests it visits (memory.take_order).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
+local route = require("scripts.combat.vehicle_route")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
@@ -39,7 +40,7 @@ end
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).
 -- `more`: {turrets, turret_ammo} a job wants beyond the standing stock (`clear`).
-function M.fetch_plan(rec, more)
+function M.fetch_plan(rec, more, named)
   local e = rec.entity
   local main = e.get_main_inventory()
   local chests = chests_near(rec)
@@ -140,7 +141,7 @@ function M.fetch_plan(rec, more)
         else
           local item = q.prototype.take_result and q.prototype.take_result.name or q.name
           within[item] = (within[item] or 0) + 1
-          H.pool_add(pool, item, H.quality_name(q.quality), 1)
+          H.pool_add(pool, item, H.quality_name(q.quality), 1, true)
         end
       end
     end
@@ -167,9 +168,10 @@ function M.fetch_plan(rec, more)
   -- The vehicle the loadout includes (vehicle.lua's search: the nearest free one of the force with an equipment grid): its grid is planned by
   -- the same planner as the armor's, round what is fitted (never taken out), from what is left of the pack and the chests after the armor's
   -- plan; its guns get the ammo they fire. `out.vehicle` says where it stands, so arm walks there.
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec)
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec, named)
   local vehicle_info
-  if vehicle then
+  -- (Fetched and walked for only with a grid to fit; a car is loaded where it stands within reach.)
+  if vehicle and vehicle.grid then
     local g = vehicle.grid
     local fixed, pool, avail, vused = {}, {}, {}, {}
     for _, q in ipairs(g.equipment) do fixed[#fixed + 1] = q end
@@ -218,7 +220,7 @@ function M.fetch_plan(rec, more)
       if short > 0 then need(name, (want[name] or 0) + short) end
     end
     for _, line in ipairs(vsized) do sized[#sized + 1] = line end
-    vehicle_info = {entity = vehicle, x = vehicle.position.x, y = vehicle.position.y, name = vehicle.name,
+    vehicle_info = {entity = vehicle, x = vehicle.position.x, y = vehicle.position.y, name = route.name(vehicle),
       grid = #vnames > 0 and vnames or nil, ammo = vwant}
   end
 

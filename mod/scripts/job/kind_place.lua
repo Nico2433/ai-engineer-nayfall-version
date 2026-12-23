@@ -4,6 +4,7 @@ local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
@@ -12,6 +13,7 @@ local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
 local sources_of = jobs_find.sources_of
+local shut_in = require("scripts.job.shut_in")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local CONTAINERS, check_drill_spot, chest_item, clear_nature, clear_spot, container_at_drill, drill_output_note, furnace_input_note, in_the_way, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.in_the_way, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
 local jobs_policy = require("scripts.job.jobs_policy")
@@ -20,6 +22,32 @@ local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 
 local P = {}
+
+-- Tiles round the one asked for, nearest first.
+local NEARBY = {}
+for y = -10, 10 do for x = -10, 10 do NEARBY[#NEARBY + 1] = {x = x, y = y} end end
+table.sort(NEARBY, function(a, b)
+  local da, db = a.x * a.x + a.y * a.y, b.x * b.x + b.y * b.y
+  if da ~= db then return da < db end
+  if a.y ~= b.y then return a.y < b.y end
+  return a.x < b.x
+end)
+
+-- The free spot nearest the one asked for that `place` itself takes (towers' planting areas, warmth), on no goal's
+-- ground, a few tiles off at most; or nil.
+local function free_spot(rec, job)
+  local e, proto = rec.entity, prototypes.entity[job.entity]
+  local dir = util.direction_index(job.direction) or 0
+  for _, o in ipairs(NEARBY) do
+    local at = snapped(proto, {x = job.position.x + o.x, y = job.position.y + o.y}, job.direction)
+    if e.surface.can_place_entity{name = job.entity, position = at, direction = job.direction, force = e.force,
+          build_check_type = defines.build_check_type.manual}
+        and util.can_build(e.surface, e.force, job.entity, at, dir, nil, job.adjacent, job.own_tower)
+        and not goals.reservation(rec, e.surface.name, geometry.footprint(proto, at, dir)) then
+      return at
+    end
+  end
+end
 
 local kind_place = {
   start = function(rec, args)
@@ -80,8 +108,8 @@ local kind_place = {
     end
     local at, dir4 = snap_at or snapped(item.place_result, args, direction), util.direction_index(direction) or 0
     local own_tower = goals.loop_tower(rec, item.place_result.name, at)
-    local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4,
-      (args.farm_chest or own_tower) and site.FARM_ADJACENT or nil, own_tower)
+    local adjacent = (args.farm_chest or own_tower) and site.FARM_ADJACENT or nil
+    local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4, adjacent, own_tower)
     if refusal then util.fail(refusal) end
     -- (Logistics may stand in a planting area: said what it costs.)
     if taken > 0 then note = "this takes " .. taken .. " planting cell" .. (taken > 1 and "s" or "") .. " of an agricultural tower" end
@@ -136,7 +164,7 @@ local kind_place = {
     end
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
-    return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, snap_drill = snap_drill and snap_drill.unit_number or nil,
+    return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
       direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
@@ -161,7 +189,10 @@ local kind_place = {
     if not approach(rec, job, job.position, math.max(e.build_distance - 1, 2)) then return nil end
     -- Crafted on the way (see start): wait for it.
     if e.get_item_count(job.item) == 0 then
-      if crafts.pending(rec, job.item) then return nil end
+      if crafts.pending(rec, job.item) then
+        if game.tick % 60 == 0 then job.describe = crafts.wait_text(rec, job.item) end
+        return nil
+      end
       util.fail("No " .. job.item .. " in inventory")
     end
     -- (The drill's chest, when asked for, crafted on the way too.)
@@ -184,22 +215,41 @@ local kind_place = {
         return nil
       end
       local blockers, goal_note = {}, nil
-      for _, other in ipairs(e.surface.find_entities_filtered{position = job.position, radius = 2}) do
+      for _, other in ipairs(geometry.in_the_way(e.surface, prototypes.entity[job.entity], job.position,
+          util.direction_index(job.direction) or 0)) do
         -- Ore under it never blocks; naming it would only send the AI looking for another patch.
         if other.type ~= "resource" and (other ~= e or in_the_way(e, job)) then
           local what = other == e and "you (the engineer is standing there)"
             or (other.type == "character" and other.player and ("player " .. other.player.name .. " standing there"))
             or (other.type == "item-entity" and "items on the ground") or other.name
-          blockers[#blockers + 1] = what .. " at " .. serpent.line(util.pos(other.position))
+          blockers[#blockers + 1] = {name = what, box = other.bounding_box}
           -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
-          local held = not goal_note and not job.auto and other.force == e.force and goals.reservation(rec, e.surface.name, other.bounding_box)
-          if held and held.goal then
-            goal_note = ". That is part of your goal " .. held.goal .. " (" .. tostring(held.item) .. "), which places and feeds all it needs by itself: " ..
-              "don't build there by hand, goal status says how it goes"
+          local held = not goal_note and other.force == e.force and goals.reservation(rec, e.surface.name, other.bounding_box)
+          -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
+          local auto = job.auto or (rec.job and rec.job.auto)
+          if held and held.goal and not (auto and auto.goal_id == held.goal) then
+            goal_note = ". That spot is reserved by your goal " .. held.goal .. " (" .. tostring(held.item) .. "), which places and feeds its own parts: " ..
+              "build elsewhere, goal status says how it goes"
           end
         end
       end
-      util.fail("Can't place " .. job.item .. " there" .. (#blockers > 0 and (": blocked by " .. table.concat(blockers, ", ", 1, math.min(#blockers, 5))) or " (terrain or water)") .. (goal_note or ""))
+      local free = #blockers > 0 and free_spot(rec, job)
+      local at = job.position
+      util.fail("Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
+        geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], at, util.direction_index(job.direction) or 0, 0)) .. " (edge to edge); " ..
+        (#blockers > 0 and ("in the way: " .. geometry.areas(blockers)) or "terrain or water is in the way") .. (goal_note or "") ..
+        (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
+    end
+    -- A piece that would close the engineer in (the last of a ring it is building round itself): it steps outside first.
+    if not job.unringed then
+      job.unringed = true
+      local proto = prototypes.entity[job.entity]
+      local spot = proto.collision_mask.layers.player
+        and shut_in.would_shut(e, geometry.footprint(proto, job.position, util.direction_index(job.direction) or 0, 0))
+      if spot then
+        job.step_aside, job.walk = spot, nil
+        return nil
+      end
     end
     -- A part of a goal's fluid line (`guard`): safe to put there now? (A player may have added a foreign endpoint, or removed
     -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)

@@ -4,7 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -243,6 +243,195 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
+    // column is found there; with no room at all the answer says what the owner can do.
+    case(
+        server,
+        "edge",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        e.teleport({0, 0})
+        local made = {}
+        for x = -50, 50, 5 do for y = -50, 50, 5 do made[#made + 1] = put("small-electric-pole", x + 0.5, y + 0.5) end end
+        made[#made + 1] = put("small-electric-pole", 55.5, 0.5)
+        made[#made + 1] = put("electric-energy-interface", 2, 2)
+        local st = mod('autopilot_core').state(rec)
+        st.home = nil
+        local goal = {id = "g60", item = "iron-gear-wheel"}
+        local part, why, searching
+        for _ = 1, 5000 do
+          part, why, searching = cells.find_column(rec, st, {"iron-gear-wheel"}, "iron-gear-wheel", {"assembling-machine-1"}, h, nil, goal)
+          if part or not searching then break end
+        end
+        for _, m in ipairs(made) do m.destroy() end
+        assert(part, why)
+        assert(math.max(math.abs(part.o.x), math.abs(part.o.y)) > 45, "not at the edge: " .. serpent.line(part.o))"#,
+    )
+    .await?;
+    // A belt laid across a column's site before its machines stand: it moves (near the named site), it isn't placed
+    // into the belt again and again.
+    case(
+        server,
+        "moved",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        put("small-electric-pole", 6.5, 0.5) put("electric-energy-interface", 5, -2)
+        for _, n in ipairs({"assembling-machine-1", "assembling-machine-2", "assembling-machine-3", "inserter", "long-handed-inserter",
+            "small-electric-pole", "wooden-chest", "iron-chest", "steel-chest", "transport-belt"}) do e.insert{name = n, count = 40} end
+        storage.goals = {}
+        local goal = G.add(rec, "iron-gear-wheel", 30, "PLAYER")
+        goal.site = {x = 10, y = 14}
+        local function job()
+          for _ = 1, 400 do
+            local a, why = cells.decide(rec, {}, goal, h)
+            if a then return a end
+            assert(goal.status == "ACTIVE", goal.status .. " " .. tostring(goal.reason or why))
+          end
+          error("no job: " .. goal.status)
+        end
+        local first = job()
+        assert(first.kind == "steps" and goal.block, serpent.line(first))
+        local at = G.machine_pos(goal.block, 1)
+        for dx = -6, 6 do put("transport-belt", at.x + dx, at.y) end
+        local function on_belt(x, y) return math.abs(y - at.y) < 1.5 and math.abs(x - at.x) < 7.5 end
+        for _ = 1, 3 do
+          local a = job()
+          assert(a.kind == "steps", serpent.line(a))
+          local places = 0
+          for _, st in ipairs(a.args.steps) do
+            if st.action == "place" then
+              places = places + 1
+              if st.item:find("assembling") then
+                assert(not on_belt(st.x, st.y), "a machine is put on the belt again at " .. st.x .. "," .. st.y)
+                assert(math.abs(st.x - 10) < 25 and math.abs(st.y - 14) < 25, "far from the named site: " .. st.x .. "," .. st.y)
+              end
+            elseif st.action == "pick_up" then
+              for _, p in pairs(s.find_entities_filtered{type = "electric-pole", position = {st.x, st.y}, radius = 0.4}) do p.destroy() end
+            end
+          end
+          if places > 0 then storage.goals = {} return end
+        end
+        error("never built elsewhere")"#,
+    )
+    .await?;
+    // `add` says how the goal will be fed before anything is built: by hand, not from a belt.
+    case(
+        server,
+        "fed",
+        r#"storage.goals = {}
+        local r = mod('tools').run(0, "goal", {item = "iron-gear-wheel"})
+        assert(r.fed and r.fed:find("^by hand") and r.fed:find("can't take from a belt"), serpent.line(r))
+        storage.goals = {}"#,
+    )
+    .await?;
+    // The same with the column half built (the owner's: a line laid while parts were fetched): what the engineer put up of it
+    // comes down and the whole column moves. A finished one is left where it is until resume names a site.
+    case(
+        server,
+        "half",
+        r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+        put("small-electric-pole", 6.5, 0.5) put("electric-energy-interface", 5, -2)
+        for _, n in ipairs({"assembling-machine-1", "assembling-machine-2", "assembling-machine-3", "inserter", "long-handed-inserter",
+            "small-electric-pole", "wooden-chest", "iron-chest", "steel-chest", "transport-belt"}) do e.insert{name = n, count = 60} end
+        storage.goals = {}
+        local goal = G.add(rec, "logistic-science-pack", 30, "PLAYER")
+        local function job()
+          for _ = 1, 400 do
+            local a, why = cells.decide(rec, {}, goal, h)
+            if a then return a end
+            assert(goal.status == "ACTIVE", goal.status .. " " .. tostring(goal.reason or why))
+          end
+          error("no job: " .. goal.status)
+        end
+        local first = job()
+        assert(first.kind == "steps" and goal.block, serpent.line(first))
+        local mine, machines, planned, fourth = {}, 0, nil, G.machine_pos(goal.block, 4)
+        for _, st in ipairs(first.args.steps) do
+          if st.action == "place" then
+            local proto = prototypes.item[st.item].place_result
+            if proto.type == "assembling-machine" and machines == 3 then break end
+            local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = st.direction, force = f}
+            rec.built = rec.built or {} rec.built[m.unit_number] = m
+            if proto.type ~= "electric-pole" then mine[#mine + 1] = m end
+            if proto.type == "assembling-machine" then machines, planned = machines + 1, planned or proto.name end
+          end
+        end
+        assert(machines == 3, "three machines stand: " .. machines)
+        -- (An output chest with something in it and its inserter, put up too: the inserter goes first, the chest is emptied.)
+        local out
+        for _, o in ipairs(goal.block.outputs) do if o.chest then out = o end end
+        assert(out, "the column has an output chest")
+        local chest, arm = put("wooden-chest", out.chest.x, out.chest.y), put("inserter", out.inserter.x, out.inserter.y)
+        chest.insert{name = "iron-plate", count = 7}
+        for _, m in ipairs({chest, arm}) do rec.built[m.unit_number] = m mine[#mine + 1] = m end
+        local belts = {}
+        for dx = -6, 6 do belts[#belts + 1] = put("transport-belt", fourth.x + dx, fourth.y) end
+        local moved = false
+        for _ = 1, 12 do
+          local a = job()
+          assert(a.kind == "steps", serpent.line(a))
+          local last, other
+          for _, st in ipairs(a.args.steps) do
+            if st.action == "take" then
+              assert(chest and math.abs(st.x - chest.position.x) < 0.1, "takes from a chest it didn't place")
+              chest.get_inventory(defines.inventory.chest).clear()
+            elseif st.action == "pick_up" then
+              if chest and chest.valid and math.abs(st.x - chest.position.x) < 0.1 and math.abs(st.y - chest.position.y) < 0.1 then
+                assert(last == "take", "the chest is emptied first")
+              end
+              local hit
+              for _, x in pairs(s.find_entities_filtered{position = {st.x, st.y}}) do
+                if x.unit_number and rec.built[x.unit_number] and x.type ~= "electric-pole" then hit = x end
+              end
+              assert(hit, "takes up what it didn't place at " .. st.x .. "," .. st.y)
+              assert(hit.type ~= "inserter" or not other, "the inserters come out first")
+              other = other or hit.type ~= "inserter"
+              hit.destroy()
+            elseif st.action == "place" and st.item:find("assembling") then
+              assert(math.abs(st.y - fourth.y) >= 1.5 or math.abs(st.x - fourth.x) >= 7.5, "a machine on the belt at " .. st.x .. "," .. st.y)
+              moved = true
+            end
+            last = st.action
+          end
+          if moved then break end
+        end
+        assert(moved, "never built elsewhere")
+        for _, m in ipairs(mine) do if m.valid then error("left behind: " .. m.name) end end
+        for _, b in ipairs(belts) do assert(b.valid, "the owner's belt was touched") end
+        -- (Finished: a belt on a missing part blocks it where it stands.)
+        goal.status, goal.parts_checked = "COMPLETE", nil
+        local at = G.machine_pos(goal.block, 1)
+        local lone = put(planned, G.machine_pos(goal.block, 2).x, G.machine_pos(goal.block, 2).y)
+        rec.built[lone.unit_number] = lone
+        put("transport-belt", at.x, at.y)
+        cells.decide(rec, {}, goal, h)
+        assert(goal.status == "BLOCKED" and goal.reason:find("^NO_PLACEMENT: transport%-belt at") and lone.valid,
+          goal.status .. " " .. tostring(goal.reason))
+        mod('tools').run(0, "goal", {action = "resume", id = goal.id, x = 30, y = 30})
+        local a = job()
+        assert(a.args.steps[1].action == "pick_up", "resume with x, y moves what stands: " .. serpent.line(a.args.steps[1]))
+        storage.goals = {}"#,
+    )
+    .await?;
+    // Naming a recipe a running goal doesn't use replans it while no machine stands; after that it says to cancel.
+    case(
+        server,
+        "part",
+        r#"storage.goals = {}
+        local function other(goal)
+          goal.recipe, goal.add_recipe = "old", nil
+          for _, t in ipairs(goal.tasks) do if t.kind == "BUILD" then t.target = "old" end end
+        end
+        local a = G.add(rec, "iron-gear-wheel", 30, "PLAYER") other(a)
+        local b = G.add(rec, "iron-gear-wheel", 30, "PLAYER", "iron-gear-wheel")
+        assert(b ~= a and a.status == "CANCELLED" and b.status == "ACTIVE", a.status .. " " .. b.status)
+        other(b)
+        for _, t in ipairs(b.tasks) do if t.kind == "BUILD" then t.built = 1 end end
+        local ok, err = pcall(G.add, rec, "iron-gear-wheel", 40, "PLAYER", "iron-gear-wheel")
+        assert(not ok and err.message:find("cancel it") and b.status == "ACTIVE", serpent.line(err))
+        ok, err = pcall(G.add, rec, "transport-belt", 30, "PLAYER", "copper-cable")
+        assert(not ok and err.message:find("makes nothing"), serpent.line(err))
+        storage.goals = {}"#,
+    )
+    .await?;
     // Two engineers with blocked goals after research: one replan a tick, in turn.
     case(
         server,
@@ -508,7 +697,8 @@ async fn refuel(server: &Server, game: &crate::game::Game) -> R<()> {
             "{HEAD}storage.keep_busy, rec.built = {{}}, {{}} storage.t_low = {{}} \
              for i = 1, 2 do local m = put('stone-furnace', -55, i * 3 + 6) rec.built[m.unit_number] = m storage.t_low[i] = m end \
              put('wooden-chest', 55, 0) e.teleport({{-55, 0}}) e.clear_items_inside() e.insert{{name = 'coal', count = 200}} \
-             e.insert{{name = 'iron-plate', count = 5}} storage.t_asides = 0 rcon.print(1)"
+             e.insert{{name = 'iron-ore', count = 5}} storage.t_asides = 0 \
+             for x = -52, -49 do for y = -6, -3 do put('iron-ore', x, y).amount = 500 end end storage.sources_seen = nil rcon.print(1)"
         ),
     )
     .await?;
@@ -518,7 +708,7 @@ async fn refuel(server: &Server, game: &crate::game::Game) -> R<()> {
             serde_json::json!({"x": 55, "y": 0, "item": "iron-plate", "count": 5}),
         )
         .await?;
-    check!("audit", sent.ok, "refuel: {}", sent.result);
+    check!("audit", sent.ok, "refuel: {}", sent.error);
     // (The furnaces run low again whenever the order itself is the job.)
     let asides = server
         .until_every("the far order done", 150.0, std::time::Duration::from_millis(500), async || {
@@ -543,5 +733,42 @@ async fn refuel(server: &Server, game: &crate::game::Game) -> R<()> {
         "refuel: set aside {asides} times"
     );
     println!("ok refuel (set aside {asides} times)");
+
+    // `insert all` waits on nothing: with the same hungry furnaces and fuel in a chest near, no trip fetches anything.
+    modl(
+        server,
+        &format!(
+            "{HEAD}e.teleport({{-55, 0}}) e.clear_items_inside() e.insert{{name = 'coal', count = 40}} e.insert{{name = 'wood', count = 40}} \
+             storage.t_fuel = put('wooden-chest', -55, -10) storage.t_fuel.insert{{name = 'coal', count = 100}} \
+             for _, m in ipairs(storage.t_low) do local fi = m.get_fuel_inventory() fi.clear() fi.insert{{name = 'coal', count = 1}} end \
+             storage.t_set_aside = false rcon.print(1)"
+        ),
+    )
+    .await?;
+    let sent = game
+        .tool("insert", serde_json::json!({"x": 55, "y": 0, "all": true}))
+        .await?;
+    check!("audit", sent.ok, "refuel all: {}", sent.result);
+    let left = server
+        .until_every("everything put away", 150.0, std::time::Duration::from_millis(500), async || {
+            let out = modl(
+                server,
+                &format!(
+                    "{HEAD}storage.t_set_aside = storage.t_set_aside or rec.held_order ~= nil \
+                     if rec.job or rec.held_order then rcon.print('') else rcon.print(e.get_main_inventory().get_item_count() .. ' ' \
+                     .. storage.t_fuel.get_item_count('coal') .. ' ' .. tostring(storage.t_set_aside)) end"
+                ),
+            )
+            .await?;
+            let out = out.trim().to_string();
+            Ok((!out.is_empty()).then_some(out))
+        })
+        .await?;
+    check!(
+        "audit",
+        left == "0 100 false",
+        "refuel all: pack, fuel chest, set aside: {left}"
+    );
+    println!("ok refuel insert all");
     Ok(())
 }

@@ -66,10 +66,9 @@ local function in_the_way(surface, name, position, dir)
   local proto = prototypes.entity[name]
   local area = proto and geometry.footprint(proto, position, dir or 0)
   if area then
-    local names = {}
-    for _, o in ipairs(surface.find_entities_filtered{area = area, type = IGNORED, invert = true}) do names[o.name] = true end
-    local list = sorted.keys(names)
-    if #list > 0 then return table.concat(list, ", ") end
+    local list = {}
+    for _, o in ipairs(surface.find_entities_filtered{area = area, type = IGNORED, invert = true}) do list[#list + 1] = {name = o.name, box = o.bounding_box} end
+    if #list > 0 then return geometry.areas(list) end
     if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return "water" end
   end
   return "ground it can't stand on (" .. surface.get_tile(position.x, position.y).name .. ")"

@@ -13,6 +13,9 @@
     "owns_app": "function",
     "people_text": "function"
   },
+  "arm_better": {
+    "<module>": "boolean"
+  },
   "arms": {
     "BLAST_MARGIN": "number",
     "KEEP": "number",
@@ -477,6 +480,7 @@
     "CELL": "number",
     "CELLS_PER_TICK": "number",
     "DRILL_REACH": "number",
+    "FAR_REACH": "number",
     "FLOOR": "table",
     "MAX_AGE": "number",
     "MAX_REACH": "number",
@@ -492,12 +496,12 @@
     "classify": "function",
     "drop": "function",
     "enqueue": "function",
+    "fed": "function",
     "find": "function",
     "forget": "function",
     "item_key": "function",
     "on": "function",
     "prune": "function",
-    "reach": "function",
     "ready": "function",
     "reservations": "function",
     "reserved": "function",
@@ -843,6 +847,7 @@
     "CHEST_TYPES": "table",
     "ammo_of": "function",
     "hands_off": "function",
+    "hold_on": "function",
     "is_chest": "function",
     "stays": "function",
     "trunk_of": "function"
@@ -866,6 +871,8 @@
     "free": "function",
     "free_hands": "function",
     "held": "function",
+    "left": "function",
+    "moving": "function",
     "order": "function",
     "pending": "function",
     "queued": "function",
@@ -916,6 +923,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "engaged": "function",
@@ -1036,8 +1044,7 @@
     "remote_for": "function",
     "robots_in": "function",
     "take_to": "function",
-    "vehicles_near": "function",
-    "vehicles_with_grid": "function"
+    "vehicles_near": "function"
   },
   "defense_expect": {
     "FRONT": "number",
@@ -1064,6 +1071,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "engaged": "function",
@@ -1153,6 +1161,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "engaged": "function",
@@ -1216,6 +1225,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
     "engaged": "function",
@@ -1843,12 +1853,15 @@
     "guns": "function"
   },
   "handcraft": {
+    "about": "function",
     "by_hand": "function",
     "can": "function",
     "count": "function",
     "expand": "function",
     "makes": "function",
-    "recipe_for": "function"
+    "recipe_for": "function",
+    "seconds": "function",
+    "speed": "function"
   },
   "imports": {
     "ask_text": "function",
@@ -1918,6 +1931,7 @@
     "log": "function",
     "make_steps": "function",
     "marked_in": "function",
+    "named_hold": "function",
     "nearest": "function",
     "on_auto_finished": "function",
     "on_defense_finished": "function",
@@ -1955,6 +1969,7 @@
   "jobs_chests": {
     "container_at": "function",
     "kind_order_supply": "table",
+    "named_hold": "function",
     "take_from": "function"
   },
   "jobs_find": {
@@ -2263,6 +2278,7 @@
     "chests_at": "function",
     "current": "function",
     "list": "function",
+    "names": "function",
     "other_point": "function",
     "parse": "function",
     "player_removed": "function",
@@ -2393,6 +2409,9 @@
   },
   "outpost_site": {
     "init": "function"
+  },
+  "pins": {
+    "sweep": "function"
   },
   "plan": {
     "bind_boxes": "function",
@@ -2615,6 +2634,7 @@
     "grown_in": "function",
     "hand": "function",
     "hand_near": "function",
+    "keep_order": "function",
     "of": "function",
     "plant_text": "function",
     "present": "function",
@@ -2770,6 +2790,7 @@
   "travel_ride": {
     "init": "function",
     "start": "function",
+    "sweep": "function",
     "tick": "function"
   },
   "triggers": {
@@ -2799,6 +2820,7 @@
     "can_place_cold": "function",
     "categories": "function",
     "category": "function",
+    "chat_color": "function",
     "contents": "function",
     "crafted_by": "function",
     "decision_order": "function",
@@ -2822,7 +2844,6 @@
     "find_engineer": "function",
     "find_player": "function",
     "first_engineer": "function",
-    "gc": "table",
     "gives_fluid": "function",
     "inventories": "function",
     "lab_takes": "function",
