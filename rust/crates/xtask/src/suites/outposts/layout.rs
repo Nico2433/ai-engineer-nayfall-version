@@ -315,8 +315,8 @@ pub(super) async fn bigpoles(w: &World<'_>) -> R<String> {
 }
 
 async fn electric_run(w: &World<'_>, c: &str, big: bool) -> R<String> {
-    // (Nine drills with the bigger poles (the most one outlet takes): a row long enough that medium poles take fewer than small ones.)
-    let drills: u32 = if big { 9 } else { 6 };
+    // (Eight drills with the bigger poles, the most one outlet takes: a row long enough that medium poles take fewer than small ones.)
+    let drills: u32 = if big { 8 } else { 6 };
     println!("  {}", fixture(w, "a 30x24 block", BLOCK).await?);
     // (Copper just outside the block's west and north edges: within an edge drill's 5x5 mining area, outside its 3x3 body.)
     in_mod(
