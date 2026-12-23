@@ -200,6 +200,42 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         Some(json!(true)),
         "supplied items aren't expanded"
     );
+    // A recipe by another name that gives only the item, from strictly less in no more steps, beats the item's own. One that
+    // takes something else (casting), gives it by chance or beside other things (recycling) doesn't, however small.
+    let boards = json!({
+        "recipes": [
+            {"name": "board", "ingredients": [["sheet", 2], ["wafer", 1]], "products": [["board", 2]], "enabled": true},
+            {"name": "board-cast", "ingredients": [["melt", 1]], "products": [["board", 1]], "enabled": true},
+            {"name": "board-iron", "ingredients": [["sheet", 2]], "products": [["board", 1]], "enabled": true},
+            {"name": "sheet", "ingredients": [["ore", 1]], "products": [["sheet", 1]], "enabled": true},
+            {"name": "wafer", "ingredients": [["wood", 1]], "products": [["wafer", 1]], "enabled": true},
+            {"name": "cog", "ingredients": [["sheet", 1], ["wafer", 1]], "products": [["cog", 1]], "enabled": true},
+            {"name": "cog-and-slag", "ingredients": [["ore", 1]], "products": [["cog", 1], ["slag", 1]], "enabled": true},
+            {"name": "cog-scrapped", "ingredients": [["ore", 1]],
+             "products": [{"name": "cog", "amount": 1, "probability": 0.25}], "enabled": true},
+        ],
+        "sources": ["ore", "wood", "melt"],
+    });
+    let board = game.test_plan(boards.clone(), "board", json!({})).await?;
+    check_eq!(
+        "game/planner",
+        board["recipe"],
+        json!("board-iron"),
+        "the recipe that needs no wood ({})",
+        board["recipes"]
+    );
+    check_eq!(
+        "game/planner",
+        board["alternatives"],
+        json!(["board", "board-cast", "board-iron"]),
+        "the others are still listed"
+    );
+    check_eq!(
+        "game/planner",
+        game.test_plan(boards, "cog", json!({})).await?["recipe"],
+        json!("cog"),
+        "recycling and by-products don't take the item's own recipe's place"
+    );
     // Imports: what this surface can't give but another planet does is asked of the owner, the highest such item in the chain (plates,
     // not ore), 10 minutes at the rate it's needed; never the goal's own item, and not below an item this surface gives another way
     // (that stays a missing source).

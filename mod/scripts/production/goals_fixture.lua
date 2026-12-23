@@ -365,7 +365,7 @@ function P.init(M, shared)
     for _, r in ipairs(f.recipes or {}) do
       local function list(xs)
         local out = {}
-        for _, x in ipairs(xs or {}) do out[#out + 1] = {name = x.name or x[1], amount = x.amount or x[2] or 1, type = x.type or x[3] or "item"} end
+        for _, x in ipairs(xs or {}) do out[#out + 1] = {name = x.name or x[1], amount = x.amount or x[2] or 1, type = x.type or x[3] or "item", probability = x.probability} end
         return out
       end
       recipes[r.name] = {name = r.name, ingredients = list(r.ingredients), products = list(r.products), category = r.category or "crafting",

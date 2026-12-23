@@ -8,10 +8,13 @@ local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
+local rank = require("scripts.production.goals_rank")
 
 local P = {}
 
 function P.init(M, shared)
+  -- (Through the module each time: a test compares against another rule.)
+  local function better(a, b) return rank.better(a, b) end
   local DEFAULT_RATE = 15 -- per minute
 
   local MAX_DEPTH = 12
@@ -177,16 +180,6 @@ function P.init(M, shared)
     return cached
   end
 
-  local function score(o) return {#o.blockers, #o.research, o.renamed and 1 or 0, o.size} end
-
-  local function better(a, b)
-    local sa, sb = score(a), score(b)
-    for i = 1, #sa do
-      if sa[i] ~= sb[i] then return sa[i] < sb[i] end
-    end
-    return false
-  end
-
   local function merge(into, from)
     append_unique(into.research, into.research_seen, from.research)
     -- (`blocker_seen` holds the first `blocker_n` blockers; those added to `into.blockers` directly since are caught up here.)
@@ -202,6 +195,7 @@ function P.init(M, shared)
     end
     into.blocker_n = #into.blockers
     into.size = into.size + (from.size or 0)
+    rank.join(into, from)
     -- (The items on the stack it met again: it holds only while they are there, see choose.)
     if from.cycle then
       into.cycle = into.cycle or {}
@@ -226,7 +220,7 @@ function P.init(M, shared)
     local planets = depth > 0 and g.import(item)
     if planets then
       return {source = {kind = "import", planets = planets, text = "brought by your owner (found on " .. table.concat(planets, ", ") .. ")"},
-        research = {}, size = 0, import = planets,
+        research = {}, size = 0, import = planets, leaves = {[item] = true}, leaf_n = 1,
         blockers = {{code = "NEEDS_IMPORT", what = item, item = item, planets = planets, text = "needs " .. item}}}
     end
     if imports_below and g.native(item) then
@@ -251,6 +245,7 @@ function P.init(M, shared)
     for _, c in ipairs(p.candidates) do
       local o = {source = {kind = "pump", fluid = fluid, pump_item = c.pump_item, pump_entity = c.pump_entity,
         text = "pumped by " .. (c.pump_entity:find("^[aeiou]") and "an " or "a ") .. c.pump_entity .. " from " .. fluid .. " tiles"}, research = {}, research_seen = {}, blockers = {}, size = 0}
+      rank.leaf(o, "fluid:" .. fluid)
       if not c.unlocked then merge(o, unlock_item(ctx, c.pump_item)) end
       o.research_seen = nil
       if not best or better(o, best) then best = o end
@@ -275,10 +270,10 @@ function P.init(M, shared)
       for k in pairs(held.cycle) do if not stack[k] then all = false; break end end
       if all then return held end
     end
-    if not fluid and ctx.supplied[item] then return {supplied = true, research = {}, blockers = {}, size = 0} end
+    if not fluid and ctx.supplied[item] then return rank.leaf({supplied = true, research = {}, blockers = {}, size = 0}, item) end
     local source = g.source(item, kind)
     if source then
-      local o = {source = source, research = {}, blockers = {}, size = 0}
+      local o = rank.leaf({source = source, research = {}, blockers = {}, size = 0}, key)
       ctx.memo[key] = o
       return o
     end
@@ -299,16 +294,21 @@ function P.init(M, shared)
         " to weigh them all (the recipes of the mods here loop into each other)"}}, size = 0}
     end
     stack[key] = true
-    local best
+    local best, own
     local candidates = ctx.only and ctx.only[item] and {ctx.only[item]} or g.producers(item, kind)
-    for _, name in ipairs(candidates) do
+    -- (The item's own recipe first: another name has to beat it, not only what is best by then.)
+    local order = {}
+    for _, name in ipairs(candidates) do table.insert(order, name == item and 1 or #order + 1, name) end
+    local function wins(o) return (not best or better(o, best)) and (not own or better(o, own)) end
+    for _, name in ipairs(order) do
       local r = g.recipe(name)
-      local o = {recipe = name, research = {}, research_seen = {}, blockers = {}, size = 1, renamed = name ~= item}
+      local o = {recipe = name, research = {}, research_seen = {}, blockers = {}, size = 1, renamed = name ~= item, plain = rank.plain(item, r.products)}
       local unlock = not g.enabled(name) and unlock_research(g, name)
       -- (What it surely costs, its own research: one already no better than the best is passed over before anything is merged.)
       local least = unlock and {blockers = unlock.blockers, research = unlock.research, renamed = o.renamed, size = 1}
         or {blockers = g.enabled(name) and {} or {false}, research = {}, renamed = o.renamed, size = 1}
-      if best and not better(least, best) then goto next_candidate end
+      least.plain = o.plain
+      if not wins(least) then goto next_candidate end
       if not g.enabled(name) then
         if unlock then
           merge(o, {research = unlock.research, blockers = unlock.blockers})
@@ -350,12 +350,15 @@ function P.init(M, shared)
       end
       -- (A recipe's score only grows as its ingredients are merged in: one already no better than the best is passed over before them.
       -- The same one is chosen, ties too; an item with hundreds of recipes - a big pack's crushing and matter recipes - isn't walked through for each.)
-      local passed = best and not better(o, best)
+      local passed = not wins(o)
       for _, i in ipairs(passed and {} or r.ingredients) do
         merge(o, choose(ctx, i.name, stack, depth + 1, i.type))
-        if best and not better(o, best) then passed = true; break end
+        if not wins(o) then passed = true; break end
       end
-      if not passed then best = o end
+      if not passed then
+        best = o
+        if not o.renamed then own = o end
+      end
       ::next_candidate::
     end
     stack[key] = nil
