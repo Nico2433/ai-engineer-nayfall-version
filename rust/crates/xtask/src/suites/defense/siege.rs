@@ -545,3 +545,88 @@ pub(super) async fn atomic(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+// The siege's stand as reached can be farther than the gun reaches (ground() moves it off an obstacle, the walk stops short): the stand
+// planned is pushed out that far, every time it is planned. `blind`: walls all round it once it is there, so it can't go nearer.
+const SHORT: &str = r#"local K = mod('jobs').kinds.clear SIEGE_TICK = SIEGE_TICK or K.tick K.tick = function(rec, job) local r = SIEGE_TICK(rec, job)
+ if job.stage == 'siege_approach' and job.pushed ~= job.stand then local f = job.siege.first local dx, dy = job.stand.x - f.x, job.stand.y - f.y
+  local k = (job.plan.range + 1.5) / math.sqrt(dx * dx + dy * dy) job.stand = {x = f.x + dx * k, y = f.y + dy * k} job.pushed, job.current = job.stand, nil end
+ if @BLIND@ and job.stage == 'siege_fire' and not job.walled then job.walled = true local e = rec.entity
+  for x = -3, 3 do for y = -3, 3 do if math.max(math.abs(x), math.abs(y)) >= 1 then e.surface.create_entity{name = 'stone-wall', position = {math.floor(e.position.x) + x + 0.5, math.floor(e.position.y) + y + 0.5}, force = e.force} end end end end
+ return r end rcon.print(1)"#;
+
+/// A stand with nothing in the gun's reach: it goes the last tiles itself; when it can't, the siege ends saying why, its turrets put
+/// down once.
+pub(super) async fn siege_short(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-siege"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    for blind in [false, true] {
+        server
+            .lua(&format!(
+                "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+                 for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+                 game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+                 e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+                 for _,i in ipairs({{{{'sniper-rifle',1}},{{'sniper-magazine-1',80}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+                 for _,n in ipairs({{{{'medium-worm-turret',86,0}},{{'biter-spawner',96,2}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+            ))
+            .await?;
+        server
+            .mod_lua(&SHORT.replace("@BLIND@", if blind { "true" } else { "false" }))
+            .await?;
+        feed.poll().await?;
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        server.lua("game.speed=1 rcon.print(1)").await?;
+        let started = tool(&feed, "clear", json!({"x": 90, "y": 0})).await?;
+        check!(
+            "defense/siege-short",
+            started["first"]["method"] == json!("siege"),
+            "a siege: {}",
+            started["first"]
+        );
+        server.lua("game.speed=10 rcon.print(1)").await?;
+        feed.until(
+            server,
+            "the siege to end (not set up over and over)",
+            120.0,
+            |f| f.count("job_done") > done || f.count("job_failed") > failed,
+        )
+        .await?;
+        let result = feed
+            .of("job_done")
+            .last()
+            .map(|e| e["data"]["result"].clone())
+            .unwrap_or_default();
+        println!("siege short (blind {blind}): {result}");
+        check!(
+            "defense/siege-short",
+            feed.count("job_failed") == failed
+                && result["turrets_placed"].as_u64().unwrap_or(99) <= 8
+                && result["siege"]["position_moves"].as_u64().unwrap_or(99) <= 1,
+            "its turrets put down once: {result}"
+        );
+        if blind {
+            check!(
+                "defense/siege-short",
+                result["stopped"]
+                    .as_str()
+                    .is_some_and(|w| w.contains("no shot")),
+                "it ends saying no shot is possible from there: {result}"
+            );
+        } else {
+            check!(
+                "defense/siege-short",
+                result["nests_left"] == json!(0) && result["worms_left"] == json!(0),
+                "it went the last tiles and cleared the nest: {result}"
+            );
+        }
+    }
+    Ok(())
+}

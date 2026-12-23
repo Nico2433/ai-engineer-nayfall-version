@@ -259,6 +259,14 @@ pub async fn run() -> R<()> {
                 skip("siege", "set FACTORIO_MODS");
             }
         }
+        if wanted("siegeshort") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
+                session.server(o, siege_short).await?;
+            } else {
+                skip("siegeshort", "set FACTORIO_MODS");
+            }
+        }
         if wanted("layers") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_LAYERS)?;
