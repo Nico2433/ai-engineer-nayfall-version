@@ -44,6 +44,9 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `http.rs` | The HTTP client: no redirects |
 | `inference.rs` | One fair queue per local server |
 | `catalog.rs` | Model choices, switching, live settings reload and OpenCode's local limits |
+| `catalog/backend.rs` | A profile made into the backend that runs, and made active |
+| `catalog/list.rs` | The models the owner can choose, saved and detected, and picking one by words |
+| `catalog/live.rs` | The catalog of a running app: reload, looks, and switching |
 | `profiles.rs` | Saved model names, labels and key bindings in `config.json` |
 | `detect.rs` | What is installed and running on this computer |
 | `opencode_model.rs` | OpenCode's model names |
