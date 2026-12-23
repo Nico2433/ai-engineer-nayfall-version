@@ -95,7 +95,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "two engineers",
-        "local E=mod('engineer') local b=storage.engineers[77] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) pack(b,AM2) pack(rec,AM2) local c=chest{['steel-plate']=2} give(rec,c) give(b,c) local a=ask(b) mod('jobs').start(b,a.kind,a.args) local mine=takes(ask(rec)) local theirs=takes(a) b.job=nil rcon.print(helpers.table_to_json({first=theirs,second=mine}))",
+        "local E=mod('engineer') local b=storage.engineers[770] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) pack(b,AM2) pack(rec,AM2) local c=chest{['steel-plate']=2} give(rec,c) give(b,c) local a=ask(b) mod('jobs').start(b,a.kind,a.args) local mine=takes(ask(rec)) local theirs=takes(a) b.job=nil rcon.print(helpers.table_to_json({first=theirs,second=mine}))",
         json!({"first": "steel-plate=2", "second": ""}),
     )
     .await?;
@@ -111,7 +111,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "a sibling's chest given by role",
-        "local E=mod('engineer') local b=storage.engineers[77] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest{['iron-plate']=10} b.built={[c.unit_number]=c} local S=mod('supply') local before=S.find(rec,'iron-plate','normal',1) give(rec,c) rec.given_view=nil local m=S.find(rec,'iron-plate','normal',1) local d=chest({['iron-plate']=10},{1.5,45.5}) b.built[d.unit_number]=d give(rec,d) local F=mod('jobs_shared').facade local j={} F.stock_stage(rec,j,'iron-plate',10) F.stock_done(rec,j) b.built=nil rcon.print(helpers.table_to_json({not_given=before~=nil,given=m~=nil and m.unit==c.unit_number,fetched=e.get_item_count('iron-plate')}))",
+        "local E=mod('engineer') local b=storage.engineers[770] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest{['iron-plate']=10} b.built={[c.unit_number]=c} local S=mod('supply') local before=S.find(rec,'iron-plate','normal',1) give(rec,c) rec.given_view=nil local m=S.find(rec,'iron-plate','normal',1) local d=chest({['iron-plate']=10},{1.5,45.5}) b.built[d.unit_number]=d give(rec,d) local F=mod('jobs_shared').facade local j={} F.stock_stage(rec,j,'iron-plate',10) F.stock_done(rec,j) b.built=nil rcon.print(helpers.table_to_json({not_given=before~=nil,given=m~=nil and m.unit==c.unit_number,fetched=e.get_item_count('iron-plate')}))",
         json!({"not_given": false, "given": true, "fetched": 10}),
     )
     .await?;
@@ -119,7 +119,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "a ping near a sibling's chest",
-        "local E=mod('engineer') local b=storage.engineers[77] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) pack(rec,AM2) local c=chest{['steel-plate']=20} b.built={[c.unit_number]=c} s.create_entity{name='transport-belt',position={23.5,40.5},force=e.force} local function ask_at(x) storage.pings=storage.pings or {} storage.pings[0]={{x=x,y=40.5,surface=s.name,tick=game.tick+1,by='owner',force='player',index=rec.owner}} rec.given_view=nil return takes(ask(rec)) end local near=ask_at(23.5) local on=ask_at(20.7) b.built=nil local nobodys=ask_at(23.5) storage.pings[0]=nil rcon.print(helpers.table_to_json({near=near,on=on,nobodys=nobodys}))",
+        "local E=mod('engineer') local b=storage.engineers[770] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) pack(rec,AM2) local c=chest{['steel-plate']=20} b.built={[c.unit_number]=c} s.create_entity{name='transport-belt',position={23.5,40.5},force=e.force} local function ask_at(x) storage.pings=storage.pings or {} storage.pings[0]={{x=x,y=40.5,surface=s.name,tick=game.tick+1,by='owner',force='player',index=rec.owner}} rec.given_view=nil return takes(ask(rec)) end local near=ask_at(23.5) local on=ask_at(20.7) b.built=nil local nobodys=ask_at(23.5) storage.pings[0]=nil rcon.print(helpers.table_to_json({near=near,on=on,nobodys=nobodys}))",
         json!({"near": "", "on": "steel-plate=2", "nobodys": "steel-plate=2"}),
     )
     .await?;
@@ -127,7 +127,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "a mark on a sibling's chest",
-        "local E=mod('engineer') local b=storage.engineers[77] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest({['iron-plate']=10},{1.5,45.5}) b.built={[c.unit_number]=c} local F=mod('jobs_shared').facade local pl={index=rec.owner,name='owner',force=e.force} local function mark(job,at) rec.job=job local r=F.direct_supply(rec,pl,at.x,at.y,s.name) rec.job=nil return r end local function give() return {kind='give',item='iron-plate',count=10} end local sibling=mark(give(),c.position) local dest=mark({kind='insert',item='iron-plate',count=10,target=c},c.position) local x=s.create_entity{name='iron-chest',position={3.5,45.5},force='enemy'} local foe=mark(give(),x.position) local none=mark(give(),{x=5.5,y=45.5}) b.built=nil rcon.print(helpers.table_to_json({sibling=sibling,destination=dest,enemy=foe,none=none}))",
+        "local E=mod('engineer') local b=storage.engineers[770] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest({['iron-plate']=10},{1.5,45.5}) b.built={[c.unit_number]=c} local F=mod('jobs_shared').facade local pl={index=rec.owner,name='owner',force=e.force} local function mark(job,at) rec.job=job local r=F.direct_supply(rec,pl,at.x,at.y,s.name) rec.job=nil return r end local function give() return {kind='give',item='iron-plate',count=10} end local sibling=mark(give(),c.position) local dest=mark({kind='insert',item='iron-plate',count=10,target=c},c.position) local x=s.create_entity{name='iron-chest',position={3.5,45.5},force='enemy'} local foe=mark(give(),x.position) local none=mark(give(),{x=5.5,y=45.5}) b.built=nil rcon.print(helpers.table_to_json({sibling=sibling,destination=dest,enemy=foe,none=none}))",
         json!({"sibling": "One pickup of iron-plate from the marked chest for this order.", "destination": "That chest is where the items go: mark another one.", "enemy": "That chest is another force's.", "none": "There's no chest there: mark one."}),
     )
     .await?;

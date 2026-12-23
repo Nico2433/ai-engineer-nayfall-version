@@ -78,20 +78,22 @@ pub(super) async fn attacked(server: &Server, feed: &mut Feed) -> R<()> {
 pub(super) async fn one_sided(server: &Server) -> R<()> {
     let got = modl(
         server,
-        "local s=game.surfaces[1] local f=game.forces.player f.set_cease_fire('enemy',true) \
+        "local s=game.surfaces[1] local f=game.forces.player \
          local e=s.find_entities_filtered{type='character'}[1] local p={e.position.x+12,e.position.y} \
          local u=s.create_entity{name='small-biter',position=p,force='enemy'} u.disabled_by_script=true \
-         local engine=#s.find_enemy_units(u.position,10,f) \
+         local function nearest() return s.find_nearest_enemy{position=e.position,max_distance=40,force=f}~=nil end \
+         local before=nearest() f.set_cease_fire('enemy',true) \
+         local units=#s.find_enemy_units(u.position,10,f) local engine=nearest() \
          local kinds=mod('defense_expect').kinds_near(s,f,u.position,10)['small-biter'] or 0 \
          local hit=mod('defense').real_attack(e,{force=game.forces.enemy}) \
-         u.destroy() f.set_cease_fire('enemy',false) rcon.print(engine..' '..kinds..' '..tostring(hit))",
+         u.destroy() f.set_cease_fire('enemy',false) rcon.print(table.concat({tostring(before),units,tostring(engine),kinds,tostring(hit)},' '))",
     )
     .await?;
     check_eq!(
         "defense/one-sided",
         got.trim(),
-        "0 1 true",
-        "the engine's own count, the kinds round the biter, a hit with no cause named counted"
+        "true 1 false 1 true",
+        "nearest seen at peace; under our cease-fire: the engine's count, its nearest, the kinds round the biter, a hit with no cause named counted"
     );
     println!("one-sided cease-fire: {got}");
     Ok(())

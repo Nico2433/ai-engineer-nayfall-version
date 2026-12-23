@@ -105,7 +105,8 @@ function M.near(surface, force, position, radius, types)
   return surface.find_entities_filtered{position = position, radius = radius, force = hostile, type = types or M.HOSTILE_TYPES}
 end
 
--- The forces hostile to `force` that the engine's own enemy searches leave out: those it holds fire on, attackers or not.
+-- The forces hostile to `force` that the engine's nearest-enemy search leaves out: those it holds fire on, attackers or not.
+-- (Its count of enemy units does see them, tested: `find_enemy_units` needs nothing here.)
 local function unseen(force)
   local out = {}
   for _, name in ipairs(M.forces(force)) do
@@ -129,18 +130,6 @@ function M.nearest(surface, force, position, max_distance)
     if r >= far then return found end
     radius = radius * 2
   end
-end
-
--- The hostile units within `radius` of `position`: the engine's, and those of the forces it can't see.
-function M.units(surface, force, position, radius)
-  local out = surface.find_enemy_units(position, radius, force)
-  local hidden = unseen(force)
-  if #hidden > 0 then
-    for _, u in ipairs(surface.find_entities_filtered{position = position, radius = radius, force = hidden, type = M.ROAMING_TYPES}) do
-      out[#out + 1] = u
-    end
-  end
-  return out
 end
 
 -- A turret back to targeting as it likes (a siege and the owner's target filter set it): no priorities, nothing ignored.

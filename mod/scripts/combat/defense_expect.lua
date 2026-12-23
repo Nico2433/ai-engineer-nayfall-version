@@ -16,7 +16,7 @@ M.MAX_LAYERS = 3
 -- The kinds of the units within `radius` of `position`: {name = count}, to remember an attack by.
 function M.kinds_near(surface, force, position, radius)
   local out = {}
-  for _, u in ipairs(enemies_of.units(surface, force, position, radius)) do out[u.name] = (out[u.name] or 0) + 1 end
+  for _, u in ipairs(surface.find_enemy_units(position, radius, force)) do out[u.name] = (out[u.name] or 0) + 1 end
   return out
 end
 

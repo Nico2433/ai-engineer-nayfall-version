@@ -439,7 +439,7 @@ jobs.kinds.volley = {
     -- (Looked at once a second.)
     if game.tick % 60 ~= 0 then return nil end
     local e = rec.entity
-    if #enemies_of.units(e.surface, e.force, job.at, 60) > 0 then h.quiet_from, h.seen = game.tick, (h.seen or 0) + 1 end
+    if #e.surface.find_enemy_units(job.at, 60, e.force) > 0 then h.quiet_from, h.seen = game.tick, (h.seen or 0) + 1 end
     local quiet = game.tick >= h.quiet_from + QUIET_TICKS
     if not (quiet or game.tick - h.from >= HOLD_TICKS) then return nil end
     h.report.hold = {held_for_seconds = math.floor((game.tick - h.from) / 60), counterattack = (h.seen or 0) > 0 and "it came and was met" or "none came",
