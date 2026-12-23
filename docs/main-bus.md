@@ -1,23 +1,31 @@
 # Main bus: the owner's design
 
-Studied on 2026-12-22 on a copy of the owner's game (Krastorio 2, basic belts, `assembling-machine-1`). It is the model for the next version's production: lines that carry, modules that hang from them. Rates below were worked out from the prototypes, and those marked *measured* were checked on the copy.
+Studied on 2026-12-22 on copies of the owner's game (Krastorio 2, basic belts, `assembling-machine-1`): the bus that runs, and two examples the owner left as ghosts. It is a **classic main bus**: lines that carry, and a block for each product that hangs from them. It is not a modular design in the owner's sense (a block that grows by repeating itself). Rates were worked out from the prototypes; those marked *measured* were checked on a copy.
 
 ## Lines
 
 - Each smelter block is two rows of 12 stone furnaces around a shared output belt: 24 x 0.3125 = 7.5 plates a second, one full basic belt. The two blocks give one iron line and one copper line.
-- The lines run side by side with **no gap**, one item each, both lanes. Modules hang on one side only, so the bus can grow on the other side and in length.
+- One item on each line, both lanes. The space between lines depends on the size of the bus:
+
+| Bus | Layout | How a line is taken out |
+|---|---|---|
+| Small (this one: 2 lines) | No gap, blocks on one side | The lines in front go underground |
+| Large | One line, then 2 free tiles | The branch goes underground |
+| Massive | 4 belts of the same item, then 2 free tiles | The branch goes underground |
+
 - Nothing is rebalanced after a branch: a branch that is full backs up, and the splitter sends everything on.
 
 ## Taking a line out
 
-A splitter on the line, its second half towards the modules, and a belt that turns down from it.
+A splitter on the line, its second half beside it, and a belt that turns away from there.
 
-- **The line next to the modules**: the second half lies on free ground. Three tiles.
-- **A line behind others**: the second half would lie on its neighbour. Every line between it and the modules goes underground for four tiles (entrance one tile before the splitter, exit one tile after the branch), and the branch runs over them on the surface. The buried stretch is two tiles whatever the number of lines, so it works for any bus with the shortest underground belt and needs no gaps between lines.
+- **With 2 free tiles between lines**: the splitter's second half and the branch's entrances and exits all fit in the gaps. The branch dives in one gap and comes out in the next, line after line, to either side of the bus. No line is ever touched beyond its splitter, so any line can go to either side at any time. A basic underground (reach 5) passes under two single lines at once, or under one group of four belts, which is why the massive bus has groups of four.
+- **With no gap, the line next to the blocks**: the second half lies on free ground. Three tiles.
+- **With no gap, a line behind others**: the second half would lie on its neighbour. Every line between it and the blocks goes underground for four tiles (entrance one tile before the splitter, exit one tile after the branch), and the branch runs over them. It works for any number of lines, but each branch interrupts all the lines in front.
 - **Before joining the bus**: a splitter on the feeder, and the branch dives under the lines. Limited by the underground's reach (four lines with the basic one).
 - **Without a branch**: a long-handed inserter reaches the second line over the first (1.2 items a second). Good for a machine that needs little; only the two nearest lines.
 
-## Red science module
+## Red science block
 
 Target 1.25 packs a second: 10 science machines (20 s for 5, speed 0.5).
 
@@ -35,15 +43,16 @@ It takes 1.25 iron and 1 copper a second: a full line of iron feeds six of them.
 - One belt runs down the middle with a part on each lane: cards on one, cores on the other. Science machines stand on both sides, each with one inserter for both parts.
 - Packs leave by the outer sides on two belts that join below, one side on each lane. The lab belt then carries red on one lane and green on the other.
 - Inserters are paired in the row between two machines, so one small pole serves four machines.
-- It grows downwards, two machines at a time, up to ten for each card machine.
+- It is sized once, by the ratios (the owner works them out with the Rate Calculator mod). It has no room to grow past ten science machines, since the card machine is full. More production comes from better machines, inserters and modules in the same places, or from a second block further along the bus.
 
-**Its limit is one inserter.** All cards leave through a single basic inserter (0.83 a second), so the module gives 0.83 packs instead of 1.25 (*measured*: 0.83 cards a second). A fast inserter there gives 1.25 (*measured*), and so does a second basic one beside it (1.21, *measured*). No other inserter limits it.
+**Its limit is one inserter.** All cards leave through a single basic inserter (0.83 a second), so the block gives 0.83 packs instead of 1.25 (*measured*: 0.83 cards a second). A fast inserter there gives 1.25 (*measured*), and so does a second basic one beside it (1.21, *measured*). No other inserter limits it.
 
 ## Rules for the planner
 
 1. Work out the machine counts, then check every inserter: items a second through it against what it moves. One that falls short gets a faster one, or a second beside it.
 2. Read a standing bus before building one: parallel belts of the same direction, the item of each, the side that is free, what is left on each line.
-3. Tap it as above, chosen by the line's depth. Never cut a line: the belts that go underground are put back in the same step.
-4. Size a module by the machine that is at 100%, and refuse a rate the line can't carry, saying how much is left.
+3. Tap it as above, by the space between its lines and the line's depth. Never cut a line: the belts that go underground are put back in the same step.
+4. Size a block by the machine that is at 100%, and refuse a rate the line can't carry, saying how much is left.
 5. Prefer direct insertion, then a belt with one part on each lane, then a belt for each part.
-6. A module can be made longer later without moving anything.
+6. To make more later, in this order: better machines, inserters and modules in the same places; then another block beside it. Nothing standing is moved.
+7. A new bus: no gap up to two lines, 2 free tiles from three on, and groups of up to four belts when an item needs more than one. (Open: how the four belts of a group are evened out after a branch; the ghosts don't show it.)
