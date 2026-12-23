@@ -364,11 +364,10 @@ function P.from_base(rec, list, raw)
   local names = sorted.keys(raw)
   for _, name in ipairs(names) do add(name, raw[name]) end
   if #order == 0 then return nil end
-  local around = M.base.around(rec)
-  if not around then return nil, "looking through the base for " .. (order[1] and order[1][1] or "what's needed") end
   for _, want in ipairs(order) do
     if not main or main.get_insertable_count({name = want[1], quality = "normal"}) > 0 then
-      local src = M.base.find(rec, want[1], "normal", want[2], nil, around)
+      local src, scanning = M.base.find(rec, want[1], "normal", want[2])
+      if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
         return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1},
           describe = "taking " .. want[1] .. " from the base"}
