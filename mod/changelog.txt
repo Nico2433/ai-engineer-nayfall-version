@@ -111,6 +111,8 @@ Date: 19. 12. 2026
     - Keep-busy: joining a base past red and green science, on Nauvis too, it works from what the base can make instead of a fixed list of steps.
     - Labs get the science packs there are before anything else.
     - It keeps its turrets loaded on every planet.
+    - Fix: with a few rounds of two kinds of ammo it could walk back and forth swapping them in the same turret.
+    - It no longer looks through the whole base again at every stop while feeding machines.
     - Hand-crafts use the recipe that suits the planet and what is at hand.
     - It no longer sets out for coal when there is none left nearby.
     - Fix: in a late game with many mods, keep-busy froze the game for seconds at a time.

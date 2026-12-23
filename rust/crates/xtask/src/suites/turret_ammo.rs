@@ -66,6 +66,24 @@ async fn cases(server: &Server) -> R<()> {
     wait_for(server, "the weaker kind swapped out", "rcon.print(tostring(storage.t[1].get_item_count('t110-rifle-magazine') >= 10 and storage.t[1].get_item_count('t110-weak-magazine') == 0 and storage.engineers[0].entity.get_item_count('t110-weak-magazine') == 4))").await?;
     println!("weaker ammo swapped out");
 
+    // 1c. A few of each kind, in the turret and in the pack: what is worth more stays in (they were swapped back and forth for ever).
+    modl(server, "local rec = storage.engineers[0] local e = rec.entity if rec.job then mod('jobs').cancel(rec) end mod('bridge_chat').set_busy(0, false) e.clear_items_inside() \
+        storage.t[2].insert{name = 't110-rifle-magazine', count = 25} local t = storage.t[1] t.clear_items_inside() t.insert{name = 't110-weak-magazine', count = 4} \
+        e.insert{name = 't110-rifle-magazine', count = 3} storage.swaps = {n = 0, last = 't110-weak-magazine'} rcon.print(1)").await?;
+    let started = std::time::Instant::now();
+    while started.elapsed().as_secs() < 8 {
+        modl(server, "local i = storage.t[1].get_inventory(defines.inventory.turret_ammo)[1] local n = i.valid_for_read and i.name or storage.swaps.last \
+            if n ~= storage.swaps.last then storage.swaps.n, storage.swaps.last = storage.swaps.n + 1, n end rcon.print(1)").await?;
+    }
+    let swaps = modl(server, "rcon.print(storage.swaps.n .. ' ' .. storage.swaps.last .. ' ' .. storage.t[1].get_item_count(storage.swaps.last))").await?;
+    println!("a few of each kind: {}", swaps.trim());
+    check!(
+        "turret-ammo",
+        swaps.trim() == "1 t110-rifle-magazine 3",
+        "one swap, to the better kind: {swaps}"
+    );
+    modl(server, "storage.engineers[0].entity.insert{name = 't110-rifle-magazine', count = 60} mod('bridge_chat').set_busy(0, true) rcon.print(1)").await?;
+
     // 2. Biters destroyed something: the two turrets put up there get the same.
     modl(server, "local rec = storage.engineers[0] rec.entity.insert{name = 'gun-turret', count = 2} rec.entity.insert{name = 't110-rifle-magazine', count = 50} \
         mod('autopilot_core').state(rec).attacks = {{position = {x = 50, y = 20}, tick = game.tick}} rcon.print(1)").await?;
