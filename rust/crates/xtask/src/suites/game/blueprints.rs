@@ -436,7 +436,7 @@ async fn blocked(c: &Ctx<'_>) -> R<()> {
         case,
         "blueprint",
         json!({"x":150,"y":120}),
-        r"doesn't fit there: 1 of its 10 entities can't be placed: transport-belt at \(150\.5,123\.5\) \(stone-wall\)\. Nothing was placed",
+        r"doesn't fit there: 1 of its 10 entities can't be placed: transport-belt at \(150\.5,123\.5\) \(stone-wall \(x 150 to 151, y 123 to 124\)\)\. Nothing was placed",
     )
     .await?;
     let state = lua(
