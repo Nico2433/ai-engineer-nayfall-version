@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local danger = require("scripts.combat.danger")
 local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
+local shut_in = require("scripts.job.shut_in")
 
 local P = {}
 
@@ -93,9 +94,14 @@ function M.path_finished(event)
   walk.request = nil
   if event.path then
     walk.path, walk.index = event.path, 1
+    return
   elseif event.try_again_later then
     walk.retry_at = game.tick + 30
-  elseif walk.strict then
+    return
+  end
+  -- (No way at all: the engineer may be closed in, step_walk looks.)
+  walk.blocked = true
+  if walk.strict then
     -- walk_to: the pathfinder's definite "no path" fails at once (a straight leg only walked into the lava
     -- or water until stuck, then asked again). Never a teleport onto another island: teleport-when-stuck is
     -- for getting stuck on a route that exists. (Reachable routes of 200-900 tiles on Nauvis all got paths
@@ -126,9 +132,26 @@ end
 -- Advances a walk; returns "arrived", a failure reason, or nil while still walking.
 local function step_walk(rec, walk, job)
   local e = rec.entity
+  -- (Getting out first: what was taken down goes back before the walk goes on, or counts as arrived.)
+  if rec.escape then
+    if not shut_in.tick(rec) then walk.path, walk.no_path, walk.blocked, walk.stuck = nil, nil, nil, nil end
+    return nil
+  end
   if util.distance(e.position, walk.target) <= walk.radius then
     e.walking_state = {walking = false}
     return "arrived"
+  end
+  if walk.blocked and not walk.escaped then
+    walk.blocked = nil
+    local why = shut_in.start(rec)
+    if why == true then
+      walk.escaped = true
+      return nil
+    elseif why then
+      e.walking_state = {walking = false}
+      local t = util.pos(walk.target)
+      return "No path to (" .. t.x .. "," .. t.y .. ") from here: " .. why
+    end
   end
   if walk.no_path then
     e.walking_state = {walking = false}

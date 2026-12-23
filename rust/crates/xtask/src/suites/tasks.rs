@@ -210,6 +210,7 @@ async fn body(server: &Server) -> R<()> {
     empty_take(server, &mut feed).await?;
     store_all(server, &mut feed).await?;
     big_blocker(server, &mut feed).await?;
+    shut_in(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -584,5 +585,126 @@ async fn big_blocker(server: &Server, feed: &mut Feed) -> R<()> {
         "the chest beside it is not in the way: {why}"
     );
     check_match!("tasks/big-blocker-free", why, "nearest free spot", "{why}");
+    Ok(())
+}
+
+/// A ring of its own furnaces and drills round the engineer: told to walk out it takes one down, leaves, and puts it back
+/// with what it held. Ringed by water it says water; ringed by another force's walls it names them and takes nothing down.
+const RING: &str = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface e.clear_items_inside() e.teleport({0, 0}) \
+    for x = -2, 2, 2 do for y = -2, 2, 2 do if x ~= 0 or y ~= 0 then \
+      local drill = x == 0 local m = s.create_entity{name = drill and 'burner-mining-drill' or 'stone-furnace', position = {x, y}, force = e.force} \
+      m.get_fuel_inventory().insert{name = 'coal', count = 7} \
+      if not drill then m.get_output_inventory().insert{name = 'iron-plate', count = 3} end end end end rcon.print(1)";
+
+/// Each of the eight as it was: how many there are, their fuel and their plates.
+const WHOLE: &str = "local n, coal, plates = 0, 0, 0 for _, m in ipairs(game.surfaces[1].find_entities_filtered{name = {'stone-furnace', 'burner-mining-drill'}}) do \
+    n = n + 1 coal = coal + m.get_fuel_inventory().get_item_count('coal') + (m.burner.currently_burning and 1 or 0) \
+    if m.type == 'furnace' then plates = plates + m.get_output_inventory().get_item_count('iron-plate') end end \
+    local _, rec = next(storage.engineers) rcon.print(n .. ' ' .. coal .. ' ' .. plates .. ' ' .. rec.entity.get_main_inventory().get_item_count())";
+
+async fn walk_out(server: &Server, feed: &mut Feed, setup: &str) -> R<(bool, String)> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    let set = server.mod_lua(setup).await?;
+    check_eq!("tasks/shut-setup", set.trim(), "1", "set up");
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let r = feed.game.tool("walk_to", json!({"x": 20, "y": 0})).await?;
+    check!("tasks/shut-starts", r.ok, "{}", r.error);
+    feed.until(server, "the walk to end", 120.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let ok = feed.count("job_done") > done;
+    let kind = if ok { "job_done" } else { "job_failed" };
+    Ok((
+        ok,
+        feed.of(kind)
+            .last()
+            .map(|e| e.to_string())
+            .unwrap_or_default(),
+    ))
+}
+
+async fn shut_in(server: &Server, feed: &mut Feed) -> R<()> {
+    let (ok, said) = walk_out(server, feed, RING).await?;
+    check!("tasks/shut-out", ok, "it gets out and arrives: {said}");
+    check_match!(
+        "tasks/shut-said",
+        said,
+        "I was shut in: took down .* put it back",
+        "{said}"
+    );
+    let whole = server.mod_lua(WHOLE).await?;
+    check_eq!(
+        "tasks/shut-whole",
+        whole.trim(),
+        "8 56 18 0",
+        "the ring as it was, nothing left in the pack"
+    );
+
+    let water = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) local t = {} \
+        for x = -4, 3 do for y = -4, 3 do if x < -2 or x > 1 or y < -2 or y > 1 then t[#t + 1] = {name = 'water', position = {x, y}} end end end \
+        e.surface.set_tiles(t) rcon.print(1)";
+    let (ok, said) = walk_out(server, feed, water).await?;
+    check!(
+        "tasks/shut-water",
+        !ok && said.contains("water/lava or cliffs"),
+        "{said}"
+    );
+
+    let walls = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface e.teleport({0, 0}) \
+        local other = game.forces.other or game.create_force('other') \
+        e.force.set_friend(other, true) other.set_friend(e.force, true) \
+        for x = -2, 2 do for y = -2, 2 do if math.abs(x) == 2 or math.abs(y) == 2 then \
+          s.create_entity{name = 'stone-wall', position = {x + 0.5, y + 0.5}, force = other} end end end rcon.print(1)";
+    let (ok, said) = walk_out(server, feed, walls).await?;
+    check!("tasks/shut-walls", !ok, "{said}");
+    check_match!(
+        "tasks/shut-walls-named",
+        said,
+        "shut in by stone-wall \\(not yours\\) at",
+        "{said}"
+    );
+    let left = server
+        .lua("rcon.print(game.surfaces[1].count_entities_filtered{name = 'stone-wall'})")
+        .await?;
+    check_eq!(
+        "tasks/shut-walls-whole",
+        left.trim(),
+        "16",
+        "nothing is touched"
+    );
+
+    // The last wall of a ring round itself: it steps outside before it puts it there.
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    let open = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() e.insert{name = 'stone-wall', count = 1} \
+        for x = -2, 2 do for y = -2, 2 do if (math.abs(x) == 2 or math.abs(y) == 2) and not (x == 2 and y == 0) then \
+          e.surface.create_entity{name = 'stone-wall', position = {x + 0.5, y + 0.5}, force = e.force} end end end rcon.print(1)";
+    check_eq!(
+        "tasks/shut-last-setup",
+        server.mod_lua(open).await?.trim(),
+        "1",
+        "set up"
+    );
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool("place", json!({"item": "stone-wall", "x": 2.5, "y": 0.5}))
+        .await?;
+    check!("tasks/shut-last-starts", r.ok, "{}", r.error);
+    feed.until(server, "the last wall", 60.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let outside = server
+        .mod_lua("local _, rec = next(storage.engineers) local p = rec.entity.position rcon.print(tostring(p.x < -1 or p.x > 2 or p.y < -1 or p.y > 2))")
+        .await?;
+    check_eq!(
+        "tasks/shut-last",
+        outside.trim(),
+        "true",
+        "it stands outside the ring"
+    );
     Ok(())
 }

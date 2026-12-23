@@ -12,6 +12,7 @@ local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
 local sources_of = jobs_find.sources_of
+local shut_in = require("scripts.job.shut_in")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local CONTAINERS, check_drill_spot, chest_item, clear_nature, clear_spot, container_at_drill, drill_output_note, furnace_input_note, in_the_way, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.in_the_way, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
 local jobs_policy = require("scripts.job.jobs_policy")
@@ -225,16 +226,32 @@ local kind_place = {
             or (other.type == "item-entity" and "items on the ground") or other.name
           blockers[#blockers + 1] = what .. " at " .. serpent.line(util.pos(other.position))
           -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
-          local held = not goal_note and not job.auto and other.force == e.force and goals.reservation(rec, e.surface.name, other.bounding_box)
-          if held and held.goal then
-            goal_note = ". That is part of your goal " .. held.goal .. " (" .. tostring(held.item) .. "), which places and feeds all it needs by itself: " ..
-              "don't build there by hand, goal status says how it goes"
+          local held = not goal_note and other.force == e.force and goals.reservation(rec, e.surface.name, other.bounding_box)
+          -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
+          local auto = job.auto or (rec.job and rec.job.auto)
+          if held and held.goal and not (auto and auto.goal_id == held.goal) then
+            goal_note = ". That spot is reserved by your goal " .. held.goal .. " (" .. tostring(held.item) .. "), which places and feeds its own parts: " ..
+              "build elsewhere, goal status says how it goes"
           end
         end
       end
       local free = #blockers > 0 and free_spot(rec, job)
       util.fail("Can't place " .. job.item .. " there" .. (#blockers > 0 and (": blocked by " .. table.concat(blockers, ", ", 1, math.min(#blockers, 5))) or " (terrain or water)") .. (goal_note or "") ..
         (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
+    end
+    -- A piece that would close the engineer in (the last of a ring it is building round itself): it steps outside first.
+    if not job.unringed then
+      job.unringed = true
+      local proto = prototypes.entity[job.entity]
+      local box, p = proto.collision_box, job.position
+      local w, h = box.right_bottom.x, box.right_bottom.y
+      if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
+      local solid = proto.collision_mask.layers.player
+      local spot = solid and shut_in.would_shut(e, {left_top = {x = p.x - w, y = p.y - h}, right_bottom = {x = p.x + w, y = p.y + h}})
+      if spot then
+        job.step_aside, job.walk = spot, nil
+        return nil
+      end
     end
     -- A part of a goal's fluid line (`guard`): safe to put there now? (A player may have added a foreign endpoint, or removed
     -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)
