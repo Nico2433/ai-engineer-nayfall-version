@@ -562,12 +562,14 @@ function phases.build(b, rec)
     if g.valid then left[#left + 1] = g end
   end
   if left[1] then
+    -- (Tries are of a job that built nothing.)
+    if b.left_at and #left < b.left_at then b.tries = 0 end
     if b.tried and game.tick - b.tried < RETRY then return end
     if b.tries >= TRIES then
       return blocked(b, #left .. " of the block's ghosts aren't built after " .. TRIES .. " tries" ..
         (b.job_error and (": " .. b.job_error) or ""))
     end
-    b.tries, b.tried = b.tries + 1, game.tick
+    b.tries, b.tried, b.left_at = b.tries + 1, game.tick, #left
     local at = left[1].position
     return start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = left, blueprint = {name = b.goal, ghosts = #left}})
   end

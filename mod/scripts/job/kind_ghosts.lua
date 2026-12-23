@@ -21,6 +21,7 @@ local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, smelted_from, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.smelted_from, jobs_making.supplied, jobs_making.wait_for_drills
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
+local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
 local GHOST_HANDOVER_TICKS = 120 -- how often a by-hand job asks whether robots can take the rest now
 
@@ -268,7 +269,18 @@ local kind_ghosts = {
         done = true
       end
       if not ok or done then
-        job.making, job.walk = nil, nil
+        -- (An errand that brought something is progress, not a failed try: a base that holds three gears at a time takes
+        -- thirty trips for a row of machines. Bounded, should two errands ever undo each other.)
+        if job.before and key and job.tries[key] then
+          job.trips = job.trips or {}
+          for _, c in ipairs(e.get_main_inventory().get_contents()) do
+            if c.count > (job.before[c.name .. "/" .. c.quality] or 0) and (job.trips[key] or 0) < TRIPS then
+              job.trips[key], job.tries[key] = (job.trips[key] or 0) + 1, job.tries[key] - 1
+              break
+            end
+          end
+        end
+        job.making, job.walk, job.before = nil, nil, nil
         engineer.halt(rec)
       end
       return nil
@@ -424,7 +436,11 @@ local kind_ghosts = {
         sub.kind = action.kind
         -- (A trip to collect from the engineer's own drills' chests is progress, not a failed try: the drills make it slowly, a trip at a time.)
         if action.kind == "steps" and tostring(action.describe or ""):find("collecting ", 1, true) then job.tries[key] = job.tries[key] - 1 end
-        job.making, job.making_since, job.walk, job.waiting_since = sub, game.tick, nil, nil
+        job.making, job.making_since, job.walk, job.waiting_since, job.before = sub, game.tick, nil, nil, nil
+        if action.kind == "supply" then
+          job.before = {}
+          for _, c in ipairs(e.get_main_inventory().get_contents()) do job.before[c.name .. "/" .. c.quality] = c.count end
+        end
         return nil
       end
       -- Crafts queued (looked at next tick), or waiting on something (smelting, drills): looked at again later.
