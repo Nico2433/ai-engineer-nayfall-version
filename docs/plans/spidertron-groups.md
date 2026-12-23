@@ -8,7 +8,7 @@ command several without a mod) and no other mod's fleet interface.
 
 | What | Use |
 |---|---|
-| `autopilot_destination`, `add_autopilot_destination`, `autopilot_destinations` | Send one somewhere, or queue a path. Writing `nil` stops it. A spidertron walks straight, over almost anything; there is no path search. |
+| `autopilot_destination`, `add_autopilot_destination`, `autopilot_destinations` | Send one somewhere, or queue a path. Writing `nil` stops it. A spidertron walks straight; there is no path search, and wide water stops it. |
 | `follow_target`, `follow_offset` | Follow an entity (the engineer, or another spidertron). The offset is randomized when the target is set. |
 | `vehicle_automatic_targeting_parameters` | Two switches: fire by itself without a gunner, and with one. The owner's own settings. |
 | `get_driver`, `speed`, `health`, `grid`, the trunk and ammo inventories | Who is in it, and each one's state. |
@@ -17,8 +17,18 @@ command several without a mod) and no other mod's fleet interface.
 
 A script needs no remote item. As today (`vehicle_remote.remote_locked`), nothing is sent before a player would have the remote.
 
-Not measured yet, and to be measured before building: whether the game spreads out several spidertrons given the same
-destination by script, as it seems to when a player clicks with several selected.
+## Measured (vanilla spidertrons sent by script, 2.1, 1,800 ticks to settle)
+
+| Order | Closest pair, tiles (2 / 5 spidertrons) |
+|---|---|
+| the same destination | 0.08 / 0.12: they stand inside each other |
+| own spots on a ring, 4 apart | 4.02 / 3.45 |
+| own spots on a ring, 6 apart | 6.45 / 5.81 |
+| `follow_target` on one character | 0.85 / 2.14 |
+
+Each ends about 1 tile off its spot. With 40 tiles of water in the way they stop at the shore, speed 0, **the destination
+still set**: arrival is judged by distance, and "stopped" by standing still. So each gets its own spot, 6 apart, and
+`follow_target` isn't used to move a group.
 
 ## Today, with one
 
@@ -45,9 +55,8 @@ Only the engineer's force, and only those the owner gave it: remembered ones, or
 
 ## Moving without piling up
 
-Give each its own destination round the target: a ring or a grid with the spacing from its collision box, in unit-number
-order, so it is the same on every peer. For following, set `follow_target` on each and let the game's offsets spread them;
-check that they don't end up on top of each other.
+Give each its own destination round the target: a ring with the spots 6 apart, in unit-number order, so it is the same on
+every peer.
 
 One job, one result: it ends when all have arrived or stopped, and lists each one that didn't and why.
 
