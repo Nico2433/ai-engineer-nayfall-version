@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
 local M = {}
 local box, overlaps = geometry.box, geometry.overlaps
 
@@ -140,29 +141,40 @@ function M.cost(item, seen, depth)
   return cost
 end
 
+-- The pole prototypes a player could place, by name order, as facts (built once per load from prototypes only).
+local KINDS
+local function kinds()
+  if not KINDS then
+    KINDS = {}
+    local protos = prototypes.get_entity_filtered{{filter = "type", type = "electric-pole"}}
+    for _, name in ipairs(sorted.keys(protos)) do
+      local proto = protos[name]
+      local f = not proto.hidden and M.facts(proto, "normal")
+      if f and f.item and not prototypes.item[f.item].hidden then KINDS[#KINDS + 1] = f end
+    end
+  end
+  return KINDS
+end
+
 -- The poles engineer body `e` can use now, by name order: held, or of a recipe its force has enabled. `obtainable(item)`
 -- (optional) says whether that recipe's materials can be had at all here.
 function M.usable(e, obtainable)
   local out = {}
-  local protos = prototypes.get_entity_filtered{{filter = "type", type = "electric-pole"}}
-  for _, name in ipairs(sorted.keys(protos)) do
-    local proto = protos[name]
-    local f = not proto.hidden and M.facts(proto, "normal")
-    if f and f.item and not prototypes.item[f.item].hidden then
-      local held, craftable, recipe = e.get_item_count(f.item), 0, nil
-      for _, made in ipairs(made_by(f.item)) do
-        local r = e.force.recipes[made]
-        if r and r.enabled then
-          recipe = recipe or r
-          craftable = math.max(craftable, handcraft.count(e, made) * handcraft.makes(r, f.item))
-        end
+  for _, kind in ipairs(kinds()) do
+    local held, craftable, recipe = e.get_item_count(kind.item), 0, nil
+    for _, made in ipairs(made_by(kind.item)) do
+      local r = e.force.recipes[made]
+      if r and r.enabled then
+        recipe = recipe or r
+        craftable = math.max(craftable, handcraft.count(e, made) * handcraft.makes(r, kind.item))
       end
-      if held > 0 or recipe then
-        f.ready = held + craftable
-        f.makeable = recipe ~= nil and (not obtainable or obtainable(f.item))
-        f.cost = M.cost(f.item)
-        out[#out + 1] = f
-      end
+    end
+    if held > 0 or recipe then
+      local f = copies.shallow(kind)
+      f.ready = held + craftable
+      f.makeable = recipe ~= nil and (not obtainable or obtainable(f.item))
+      f.cost = M.cost(f.item)
+      out[#out + 1] = f
     end
   end
   return out
