@@ -47,7 +47,7 @@ end
 
 -- The recipe the engineer hand-crafts `n` of `item` with, THE one choice for every hand-craft: of those it can, the item's
 -- own-named first and then by name, the first it can make now from what it holds, else the first whose ingredients are held or
--- can be had here (M.had_here, set by knowledge/imports, which requires this file), else the first. nil: none.
+-- can be had here (M.had_here, set by knowledge/reach, which requires this file), else the first. nil: none.
 function M.recipe_for(e, item, n)
   local function ok(r) return r and not r.hidden and M.can(e, r) end
   local own = e.force.recipes[item]
