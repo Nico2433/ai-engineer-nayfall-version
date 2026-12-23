@@ -25,6 +25,7 @@ pub mod lines;
 pub mod lines_race;
 pub mod memory;
 pub mod migration;
+pub mod migration_recent;
 pub mod models;
 pub mod multi_engineer;
 pub mod order;
