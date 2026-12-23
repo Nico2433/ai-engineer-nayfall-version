@@ -15,6 +15,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **The mod owns the logic, the app relays** (2026-11-28): Lua has no network, so an outside process is unavoidable, and it stays as dumb as possible. What is still in the app: [minimal-relay.md](minimal-relay.md).
 - **A small local model is the target** (owner, 2026-11-30): every feature must work with a 9B model; a bigger one just does better.
 - **One adaptive system on every planet** (owner, 2026-12-22): what is planned from the game's own recipes, technologies and map prevails over any preset order. The fixed opening keep-busy still follows on Nauvis comes from the original mod and is to be retired, in the version after 0.2.80, once the general route does at least as well there ([roadmap](roadmap.md#next-after-0280)). New work goes into the general route, never into the fixed one.
+- **On most planets the simplest default is a main bus** (owner, 2026-12-23): it is what keep-busy should set up where nothing speaks against it. Where space or something else rules it out, the logistic network. Not built; [how it could choose](plans/bus-blocks.md#later-keep-busy-chooses-a-bus).
 
 ## Who may do what
 

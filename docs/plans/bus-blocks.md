@@ -205,7 +205,9 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 - **A block reserves:** its rectangle (width by 3 corridor rows + head + body + 2 tail rows), one free tile on each long side and past the tail, and its taps' tiles on the bus rows.
 - **Between neighbours** there are two free tiles: a walking player and a pole line. That makes the pitch along the bus 15 (S1) or 16 (S2) for 3x3 machines.
 - **Growth** needs no room inside. The game only upgrades onto the same box, so better machines and inserters fit where they stand; the check is run again with the entities' real values. More after that is another block at the next fit.
-- **Where:** the side the mark is on; if the mark is on a line, the side with more free ground. The first position downstream of the mark where the taps' tiles are free on every line needed and the rectangle is clear, tried up to 64 tiles along, then the other side.
+- **Every side** (owner: not only downwards, also up and to the sides): a block hangs from either side of a bus running any of the four ways.
+- **Where:** a mark more than a tile beyond the outer line asks for that side. A mark on the bus, or a tile off it, leaves it to the free ground: the roomier side first, then the other. The first position downstream of the mark where the taps' tiles are free on every line needed and the rectangle is clear, tried up to 64 tiles along.
+- **A side asked for is kept.** With no room there nothing is built, and the refusal says whether the other side has room.
 - **Clear** means one function: `cells_sites.keep_out` (other engineers' plans, own planned areas, towers), `goals.reservation`, `autopilot_claims.claims`, then `util.can_build` and `site.tower_refusal` for each entity. The audit found five partial rebuilds of this; the block adds none.
 - Nothing standing is moved. Trees and rocks are cleared as `place` does. The rectangle becomes the goal's area in `goals_index` the moment the plan is accepted.
 
@@ -292,6 +294,39 @@ Pure modules take plain tables of facts. The repo has no Lua runner outside the 
 - **The tail** has as many inserters into chests as the rate takes, and the check counts them (one basic inserter held a 1.0/s block at 0.875).
 - **The head differs from section 3's diagram:** each part is a straight chain of machines handing on by inserter, one chain to a column; belt c runs one tile right of belt a and steps across once a has ended. Two corridor rows, not three.
 - **Planning** is stepped (`block_shape.start`/`step`, plain data): a step is a drawing, a few poles or a part of the check, at most 2.3 ms (`block-green` holds 3), and gives the same block as `plan`.
+
+## What the reader follows, and what it doesn't
+
+The reader takes straight runs of belts facing one way; it doesn't walk the belts. Checked against the cases Belt Visualizer walks (`block-bus`, and the owner's bus):
+
+- **Read right:** the owner's two lines (they turn into their feeders upstream, which aren't bus lines), 2-tile gaps, groups of four, a splitter balancing two lines of one item, a loader as source.
+- **Cut short:** a line that jogs a tile aside is read up to the jog, and one through a linked-belt pair (or, not tested, a lane splitter) up to the pair. What lies beyond is never tapped; the refusal, if any, is "no plain belt".
+- **A bus that turns** is read a leg at a time: the leg at the mark.
+
+Following these needs a walk over `belt_neighbours`. `group_read.lua` (`improve-next`) has one for improving what stands: there must end up being one walk, so the reader should use that one, not grow its own.
+
+## Later: a branch of the bus
+
+The owner asks that the bus itself can branch, up, down and to the sides, not only that blocks hang from it. A branch is a tap whose lines turn off and run on as a smaller bus, from which blocks hang the same way. It is the next pass after the block shapes; nothing of it is built.
+
+- **What it takes:** a list of {item, belts}, chosen from what the blocks planned for it need, or named by the owner. Each belt is one tap of the parent (`bus_taps` plans them; several lines of one plan already see each other). Items keep their order across the branch, so it can be read and tapped like any bus.
+- **Spacing:** two free tiles between its lines, or groups of up to four belts of one item, as [main-bus.md](../main-bus.md) says. The branch's width is fixed when it is laid; it never widens in place.
+- **Turning:** the taps' branch belts leave the parent at right angles and run on in that direction. They need their own splitters along the parent (four tiles apart) and then line up: the first taps' columns are the outer lines. It may turn again only where it has no block yet, all its lines turning together.
+- **Budget:** what is left on the parent's line, as for a block. Its tap splitters give the parent priority too, so a branch can't slow anyone. A block on the branch is budgeted by what reaches the branch, measured there.
+- **Branch or feed:** a branch is two or more parallel belts, no more than two free tiles apart, running 12 tiles or more with no machines' inserters along them: the reader already calls that a bus, and `bus_read` picks by the belts' direction at the mark. One belt alone turned off the parent is a feed. A branch of one line is therefore not read as a bus, and a block can't hang from it.
+- **Ground:** the branch reserves its rectangle like a block, and two free tiles beside it for its own taps' dives.
+
+**Nothing in the block passes closes this.** Taps, reader, budget and site take any bus in any direction; a block's tap is a branch of one belt that ends at the block.
+
+## Later: keep-busy chooses a bus
+
+The owner's default on most planets is a main bus ([decisions](../decisions.md)). Before laying one, keep-busy would check:
+
+- **Ground:** a free strip the bus's size near home (its width, the blocks' depth on at least one side, and room to run on), by the same `keep_out` and claims the block site uses. Where there is none (space platforms, Fulgora's islands, Aquilo's ice), no bus.
+- **Robots:** with construction and logistic robots researched and ground scarce or broken up, the logistic network is the better answer.
+- **What the planet's items are:** a bus carries solids made in bulk and used by many products. A planet whose chain is mostly fluids, or items that spoil, doesn't suit one.
+
+Nothing of this is built. Laying a new bus is itself left out (rule 7 of [main-bus.md](../main-bus.md)).
 
 ## Left out of the first release
 
