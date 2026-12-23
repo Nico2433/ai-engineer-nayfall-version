@@ -86,7 +86,7 @@ async fn inside(server: &Server) -> R<serde_json::Value> {
         rcon.print(helpers.table_to_json(out))").await
 }
 
-/// Asks for `goal` hung from the bus, as `goal add` does, the engineer given what it lacks, and measures what it gives.
+/// Asks for `goal` hung from the bus, as `goal add` does, the engineer given what it lacks with OWNER_GIVE, and measures what it gives.
 /// The ticks of the block's work, by phase, since `from` lines of its file: how many, the worst, and how many over 4 ms.
 fn ticks(server: &Server, from: usize) {
     let log = server.script_output("ticks.txt");
@@ -139,7 +139,10 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
                 println!("the bus: {}", modj(server, "local b = mod('block_build').get(storage.block) local ys = {} for _, l in ipairs(b.bus.lines) do ys[#ys + 1] = {y = mod('bus_read').center(b.bus, 0, l.y).y, from = mod('bus_read').center(b.bus, l.from, l.y).x, to = mod('bus_read').center(b.bus, l.to, l.y).x} end rcon.print(helpers.table_to_json({said = mod('bus_read').describe(b.bus), lines = ys, taps = #b.bus.taps}))").await?);
                 println!("needs: {}", s["bill"]);
                 println!("to craft (not in the engineer's inventory): {}", s["to_craft"]);
-                modj(server, "local b = mod('block_build').get(storage.block) local e = storage.engineers[b.engineer].entity for name, n in pairs(b.to_craft) do e.insert{name = name, count = n} end rcon.print('{}')").await?;
+                // (By itself unless OWNER_GIVE: giving it its parts hid a build that gave them up.)
+                if std::env::var_os("OWNER_GIVE").is_some() {
+                    modj(server, "local b = mod('block_build').get(storage.block) local e = storage.engineers[b.engineer].entity for name, n in pairs(b.to_craft) do e.insert{name = name, count = n} end rcon.print('{}')").await?;
+                }
             }
             let line = format!("{} {} {}", s["phase"], s["why"], s["waiting"]);
             if line != last {

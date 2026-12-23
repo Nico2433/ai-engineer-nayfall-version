@@ -81,6 +81,10 @@ tools.goal = function(rec, args)
     goals.say_by_hand(d, goal, ore_plan and bus.geometry(ore_plan))
     d.already_planned = existing or nil
     d.not_from_the_bus = not_hung
+    -- (Asked with no place for what is fed by hand already: nothing new starts, so the bus is mentioned.)
+    if existing and not goal.hung and not site_arg(args) and block_goal.bus_near(rec, goal) then
+      d.from_the_bus = "There are belts near home: if your main bus carries what this takes, ping it (or give x, y) and ask again, and I hang it from there."
+    end
     -- (A new goal for what the base makes already: said, so it isn't built twice without anyone knowing.)
     if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
