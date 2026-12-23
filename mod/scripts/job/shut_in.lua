@@ -8,6 +8,8 @@ local built = require("scripts.core.built")
 local inventory = require("scripts.core.inventory")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
+local build_site = require("scripts.job.build_site")
+local compat = require("scripts.compat.loader")
 
 local M = {}
 
@@ -262,8 +264,9 @@ local function put_back(rec, s)
       build_check_type = defines.build_check_type.manual} then return false end
   spec.recipe, spec.recipe_quality = s.recipe, s.recipe and s.recipe_quality or nil
   spec.player, spec.raise_built, spec.create_build_effect_smoke = s.by and game.get_player(s.by), true, false
-  local c = e.surface.create_entity(spec)
+  local c = build_site.create(e, spec, s.item, {quality = s.quality})
   if not c then return false end
+  compat.built(c) -- (not M.registered: it would list another's building among this engineer's)
   e.remove_item{name = s.item, count = 1, quality = s.quality}
   local main = e.get_main_inventory()
   if s.bar then c.get_inventory(s.bar.inventory).set_bar(s.bar.at) end
@@ -329,6 +332,7 @@ function M.tick(rec)
         e.mining_state = {mining = true, position = c.position}
       end
     else
+      compat.removed(next.saved and next.saved.unit)
       esc.at, esc.since = esc.at + 1, nil
     end
     return true
