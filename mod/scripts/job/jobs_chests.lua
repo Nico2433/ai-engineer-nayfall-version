@@ -221,6 +221,15 @@ local function chests_at(surface, force, pos)
   return out
 end
 
+-- The chests a spot at `pos` is on, with their groups (unit numbers as keys).
+local function chests_under(surface, force, pos)
+  local out = {}
+  for _, c in ipairs(surface.find_entities_filtered{area = {{pos.x - 0.15, pos.y - 0.15}, {pos.x + 0.15, pos.y + 0.15}}, force = force, type = CONTAINER_TYPES}) do
+    for _, g in ipairs(M.chest_group(c)) do out[g.unit_number] = true end
+  end
+  return out
+end
+
 marks.chests_at = chests_at -- (marks.annotate says what stands at a ping; marks can't require this file)
 
 function M.allowed_chests(rec, item, exclude, recall)
@@ -250,7 +259,11 @@ function M.allowed_chests(rec, item, exclude, recall)
   if recall and #spots == 0 then for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end end
   for _, p in ipairs(spots) do
     if p.surface == surface.name then
-      for _, c in ipairs(chests_at(surface, e.force, {x = p.x, y = p.y})) do add(c) end
+      -- (Another engineer's is named only by a ping on it or on its group: one on the ground or the bus near it says nothing of it.)
+      local on = chests_under(surface, e.force, p)
+      for _, c in ipairs(chests_at(surface, e.force, {x = p.x, y = p.y})) do
+        if on[c.unit_number] or not siblings(rec, c) then add(c) end
+      end
     end
   end
   table.sort(out, function(a, b)

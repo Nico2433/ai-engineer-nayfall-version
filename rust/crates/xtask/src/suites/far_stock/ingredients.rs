@@ -110,6 +110,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         json!({"not_given": false, "given": true, "fetched": 10}),
     )
     .await?;
+    // A ping on the ground or the bus some tiles from another engineer's mall chest names nothing of theirs; one on the chest does.
+    case(
+        server,
+        "a ping near a sibling's chest",
+        "local E=mod('engineer') local b=storage.engineers[77] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) pack(rec,AM2) local c=chest{['steel-plate']=20} b.built={[c.unit_number]=c} s.create_entity{name='transport-belt',position={23.5,40.5},force=e.force} local function ask_at(x) storage.pings=storage.pings or {} storage.pings[0]={{x=x,y=40.5,surface=s.name,tick=game.tick+1,by='owner',force='player',index=rec.owner}} rec.given_view=nil return takes(ask(rec)) end local near=ask_at(23.5) local on=ask_at(20.7) b.built=nil local nobodys=ask_at(23.5) storage.pings[0]=nil rcon.print(helpers.table_to_json({near=near,on=on,nobodys=nobodys}))",
+        json!({"near": "", "on": "steel-plate=2", "nobodys": "steel-plate=2"}),
+    )
+    .await?;
     // A yard of chests in a remembered place: what one ask costs.
     let ms = server
         .lua(&format!("{PRE}for x=0,19 do for y=0,9 do chest({{['iron-plate']=50}},{{-18.5+x*2,37.5+y*2}}) end end mod('memory').set_place(rec,'yard',{{x=0,y=47}},s.name,nil,30) pack(rec,AM2) rec.given_view=nil local f=helpers.create_profiler() ask(rec) f.stop() local p=helpers.create_profiler() ask(rec) p.stop() rcon.print({{'','chests in a remembered place: ',#mod('supply_given').list(rec),', ask with the list made ',p,', making it too ',f}})"))
