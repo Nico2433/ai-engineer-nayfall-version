@@ -85,25 +85,30 @@ function M.rate(rec, item)
   return n * 3600 / (now - list[1].tick)
 end
 
--- The engineer's own and given chests on its surface (no belt line's fuel chest), listed once a tick: asked per item.
-local listed_tick, listed
-local function stock_chests(rec)
-  if listed_tick ~= game.tick then listed_tick, listed = game.tick, {} end
-  local hit = listed[rec.id]
-  if not hit then
-    local e, list, seen = rec.entity, {}, {}
-    for _, from in ipairs({jobs_own_stock.own_sources(rec), supply_given.list(rec)}) do
-      for _, c in ipairs(from) do
-        if c.valid and not seen[c.unit_number] and c.surface == e.surface then
-          seen[c.unit_number] = true
-          if not goals.fuel_chest(c) then list[#list + 1] = c end
-        end
+-- The engineer's own and given chests on its surface (no belt line's fuel chest), kept on it: {tick, surface, list, seen}.
+-- Listing them costs a millisecond or two on a real base, so the watch lists them in two calls of its own (M.watch) and
+-- reads that list; who asks otherwise gets this tick's.
+local function list_chests(rec, own, given)
+  local e, list, seen = rec.entity, {}, {}
+  for _, from in ipairs({own, given}) do
+    for _, c in ipairs(from) do
+      if c.valid and not seen[c.unit_number] and c.surface == e.surface then
+        seen[c.unit_number] = true
+        if not goals.fuel_chest(c) then list[#list + 1] = c end
       end
     end
-    hit = {list = list, seen = seen}
-    listed[rec.id] = hit
   end
-  return hit
+  rec.outside_chests = {tick = game.tick, surface = e.surface.index, list = list, seen = seen}
+  return rec.outside_chests
+end
+
+-- How old a list may be: 0 but inside the watch and for a fuel, set and cleared within one call.
+local max_age = 0
+
+local function stock_chests(rec)
+  local kept = rec.outside_chests
+  if kept and kept.surface == rec.entity.surface.index and game.tick - kept.tick <= max_age then return kept end
+  return list_chests(rec, jobs_own_stock.own_sources(rec), supply_given.list(rec))
 end
 
 -- How many of `item` stand where the engineer may take them, and, with the force's production off, what the pads hold that it
@@ -157,9 +162,12 @@ function M.brought_fuel(rec, proto)
   if fuel_seen[key] == nil then
     local e, found = rec.entity, false
     if not goals.burner_fuel(proto, e.surface, e.force, e.position) then
+      local before = max_age
+      max_age = M.CHECK_TICKS
       for _, f in ipairs(reach.fuels()) do
         if not found and reach.burns(burner, f.name) and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then found = f.name end
       end
+      max_age = before
     end
     fuel_seen[key] = found
   end
@@ -366,16 +374,28 @@ end
 
 -- Goals that wait for, or stand on, something from elsewhere or another goal's output (goals.replan_tick): one of them a
 -- call, a round starting at most every CHECK_TICKS.
-M.CHECK_TICKS = 300
+M.CHECK_TICKS, M.STOCK_TICKS = 300, 1800
 function M.watch(rec, book)
   if not book.watch_cursor then
     if game.tick < (book.watch_at or 0) then return end
-    book.watch_at, book.watch_cursor = game.tick + M.CHECK_TICKS, 1
+    book.watch_at = game.tick + M.CHECK_TICKS
+    local any = false
+    for _, goal in ipairs(book.list) do any = any or watched(goal) end
+    if not any then return end
+    book.watch_cursor, book.watch_own = 1, jobs_own_stock.own_sources(rec)
+    return
+  end
+  if book.watch_own then
+    list_chests(rec, book.watch_own, supply_given.list(rec))
+    book.watch_own = nil
+    return
   end
   for i = book.watch_cursor, #book.list do
     local goal = book.list[i]
     if goal.surface == rec.entity.surface.name and watched(goal) then
       book.watch_cursor = i + 1
+      -- (The round's list serves all its goals.)
+      max_age = M.STOCK_TICKS
       if goal.status == "BLOCKED" then
         waiting(rec, book, goal)
       else
@@ -385,6 +405,7 @@ function M.watch(rec, book)
           if said then ap_core.tell(rec, said) end
         end
       end
+      max_age = 0
       return
     end
   end

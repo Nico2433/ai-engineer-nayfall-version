@@ -281,7 +281,7 @@ async fn body(server: &Server) -> R<()> {
 /// Every goal of every engineer forgotten, the pad holding `plates`, engineer 0 carrying only what's in `held`.
 async fn fresh(w: &World<'_>, plates: u32, held: &str) -> R<()> {
     w.lua(&format!(
-        "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil end \
+        "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil b.watch_own=nil end \
          for _,p in pairs(f.platforms) do p.destroy() end {PADS}local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) if q.sections[1] then q.sections[1].clear_slot(1) end local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() if {plates}>0 then i.insert{{name='iron-plate',count={plates}}} end \
          for _,c in pairs(s.find_entities_filtered{{type={{'container','assembling-machine','inserter'}},force=f}}) do c.destroy() end \
          for _,x in pairs(storage.engineers) do x.entity.get_main_inventory().clear() end \
