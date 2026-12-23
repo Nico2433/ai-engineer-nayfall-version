@@ -125,6 +125,10 @@ pub const SUITES: &[Suite] = &[
         "OWNER_SAVE, OWNER_MODS, PROOF_MINUTES (60), PROOF_OFF",
     ),
     s(
+        "bus-ask",
+        "OWNER_SAVE, OWNER_MODS, ASK_ITEM, ASK_AT (\"x,y\" or none), ASK_KEEP, ASK_NOASK, ASK_MINUTES (30)",
+    ),
+    s(
         "combat-dump",
         "FACTORIO_MODS with the combat mods; writes docs/research/combat-mods.json",
     ),

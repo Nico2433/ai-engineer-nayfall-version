@@ -14,6 +14,7 @@ pub mod block_green;
 pub mod block_owner;
 pub mod block_world;
 pub mod bus;
+pub mod bus_ask;
 pub mod bus_proof;
 pub mod bus_tap;
 pub mod bus_turned;
@@ -114,6 +115,7 @@ registry! {
     "bus-turned" => bus_turned,
     "soak" => soak,
     "bus-proof" => bus_proof,
+    "bus-ask" => bus_ask,
     "bus" => bus,
     "combat-dump" => combat_dump,
     "fluid-lines" => fluid_lines,
