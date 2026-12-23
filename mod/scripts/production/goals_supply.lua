@@ -123,7 +123,7 @@ function P.init(M, shared)
         local crafts = m.crafting_speed / recipe.energy * 60
         if drilled[unit] and not fed[unit] then crafts = math.min(crafts, drilled[unit] / recipe.ingredients[1].amount) end
         for _, p in ipairs(recipe.products) do
-          if p.type == "item" then add(made, p.name, crafts * plan.makes(recipe, p.name)) end
+          if p.type == "item" then add(made, p.name, crafts * rates.yield(recipe, p.name, rates.standing_bonus(m, recipe))) end
         end
       end
     end

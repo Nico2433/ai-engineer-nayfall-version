@@ -494,10 +494,13 @@ local function expand(ctx, item, rate, depth, stack)
     ctx.raw[item] = ctx.raw[item] + rate
     return
   end
-  local crafts = rate / math.max(makes(recipe, item), 0.001)
   local entry = ctx.made[recipe.name]
+  -- (Fewer crafts, and ingredients, with the productivity of the recipe and of the machine that would make it.)
+  local machine = not entry and recipe_machine(ctx, recipe)
+  local bonus = entry and entry.bonus or rates.bonus(ctx.force, recipe.name, machine and machine.proto)
+  local crafts = rate / math.max(rates.yield(recipe, item, bonus), 0.001)
   if not entry then
-    entry = {item = item, recipe = recipe, rate = 0, crafts = 0}
+    entry = {item = item, recipe = recipe, rate = 0, crafts = 0, bonus = bonus}
     ctx.made[recipe.name] = entry
     ctx.made_order[#ctx.made_order + 1] = recipe.name
   end

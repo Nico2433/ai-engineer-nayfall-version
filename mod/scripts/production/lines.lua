@@ -294,7 +294,7 @@ function M.plan(force, surface, center, entry, rate, fuel, inserter)
   local props = resource.mineable_properties
   local per_mine = sources.yield(resource.name, ingredient.name)
   if per_mine <= 0 then per_mine = 1 end
-  local made = plan.makes(recipe, entry.item)
+  local made = rates.yield(recipe, entry.item, rates.bonus(force, recipe.name, furnace))
   local spec = {mining_speed = prototypes.entity[drill].mining_speed or 0.25, mining_time = props.mining_time or 1,
     per_mine = per_mine, productivity = force.mining_drill_productivity_bonus or 0, amount = ingredient.amount, made = made,
     energy = recipe.energy, crafting_speed = plan.crafting_speed(furnace)}

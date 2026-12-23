@@ -1,5 +1,6 @@
 -- A force's own pipe net as a source: what its machines make and take of its fluid (from the machines and their prototypes,
 -- never from how full the pipes are), and where one pipe can join it without touching anything else. Reads only.
+local rates = require("scripts.core.rates")
 local core_proto = require("scripts.core.proto")
 local group = require("scripts.core.group")
 local M = {}
@@ -37,13 +38,13 @@ function M.demand(p, fluid, temperature)
   return burned(fluid, temperature, p.get_max_energy_usage(), fe.effectivity)
 end
 
-local function per_second(e, list, fluid)
+local function per_second(e, list, fluid, bonus)
   local recipe = group.recipe_of(e)
   if not recipe then return 0 end
   local amount = 0
   for _, x in ipairs(recipe[list]) do
     if x.type == "fluid" and x.name == fluid then
-      amount = amount + core_proto.average(x)
+      amount = amount + core_proto.average(x, bonus)
     end
   end
   return amount * e.crafting_speed / recipe.energy
@@ -61,7 +62,8 @@ local function share(e, i, fluid, temperature)
   end
   local crafts = e.type == "assembling-machine" or e.type == "furnace" or e.type == "rocket-silo"
   if box.production_type == "output" then
-    if crafts then return per_second(e, "products", fluid) * (1 + e.productivity_bonus) end
+    local recipe = crafts and group.recipe_of(e)
+    if crafts then return recipe and per_second(e, "products", fluid, rates.standing_bonus(e, recipe)) or 0 end
     if e.type == "boiler" then return burned(fluid, p.target_temperature, p.get_max_energy_usage()) end
     return 0
   end

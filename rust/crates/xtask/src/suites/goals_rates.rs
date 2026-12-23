@@ -92,5 +92,72 @@ async fn body(server: &Server) -> R<()> {
         well.trim() == "13.00",
         "a pumpjack's units a second: {well}"
     );
+
+    // A standing machine's `productivity_bonus` leaves the recipe's research out, though its crafts get it: 20 crafts with four
+    // modules (+40%) and +50% researched give 38 gears.
+    server
+        .mod_lua("local f = game.forces.player f.recipes['iron-gear-wheel'].productivity_bonus = 0.5 f.recipes['assembling-machine-1'].enabled = true \
+             local b = game.surfaces[1].create_entity{name = 'assembling-machine-3', position = {0.5, 4.5}, force = f} b.set_recipe('iron-gear-wheel') \
+             for _ = 1, 4 do b.get_module_inventory().insert{name = 'productivity-module-3', count = 1} end \
+             b.insert{name = 'iron-plate', count = 40} storage.rates_b = b game.speed = 10 rcon.print(1)")
+        .await?;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let bonus = server
+        .mod_lua(
+            "game.speed = 1 local b = storage.rates_b \
+             rcon.print(b.products_finished .. ' gears, entity ' .. string.format('%.2f', b.productivity_bonus) .. ', all in ' \
+               .. string.format('%.2f', mod('rates').standing_bonus(b, b.get_recipe())))",
+        )
+        .await?;
+    check!(
+        "goals-rates/standing-bonus",
+        bonus.trim() == "38 gears, entity 0.40, all in 0.90",
+        "modules and research on a standing assembler: {bonus}"
+    );
+    let planned = game
+        .tool("plan", json!({"goal": "iron-ore", "per_minute": 120}))
+        .await?
+        .result
+        .to_string();
+    check!(
+        "goals-rates/drills",
+        planned.contains("7 burner-mining-drill"),
+        "drills planned for 120 iron ore a minute: {planned}"
+    );
+    let well = server
+        .mod_lua(
+            "local _, rec = next(storage.engineers) local s = rec.entity.surface \
+             local r = s.create_entity{name = 'crude-oil', position = {20.5, 20.5}, amount = prototypes.entity['crude-oil'].normal_resource_amount} \
+             rcon.print(string.format('%.2f', mod('fluid_line').well_rate('pumpjack', r, rec.entity.force)))",
+        )
+        .await?;
+    check!(
+        "goals-rates/well",
+        well.trim() == "13.00",
+        "a pumpjack's units a second: {well}"
+    );
+
+    // With the research 600 gears a minute take 400 crafts, not 600: 7 assemblers of speed 0.5 (60 crafts a minute each), not 10.
+    let planned = game
+        .tool("plan", json!({"goal": "iron-gear-wheel", "per_minute": 600}))
+        .await?
+        .result
+        .to_string();
+    check!(
+        "goals-rates/plan-machines",
+        planned.contains("7 assembling-machine-1"),
+        "assemblers planned for 600 gears a minute: {planned}"
+    );
+    let goal = server
+        .mod_lua(
+            "local G = mod('goals') local rec = storage.engineers[0] local p = G.resolve(G.game_graph(rec.entity.force, rec.entity.surface, rec.entity.position), 'iron-gear-wheel', 600, {supplied = {['iron-plate'] = true}}) \
+             local e = p.recipes[#p.recipes] rcon.print(e.count .. ' ' .. e.machine .. ', ' .. string.format('%.0f', e.crafts) .. ' crafts, plates ' .. string.format('%.0f', p.raw[1].rate))",
+        )
+        .await?;
+    check!(
+        "goals-rates/goal-machines",
+        goal.trim() == "7 assembling-machine-1, 400 crafts, plates 800",
+        "a goal's sizing: {goal}"
+    );
     Ok(())
 }
