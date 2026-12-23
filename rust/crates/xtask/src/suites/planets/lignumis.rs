@@ -398,7 +398,7 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         }
         check!(
             case,
-            said.contains(&format!("part of your goal {gid}")),
+            said.contains(&format!("reserved by your goal {gid}")),
             "a hand-placed inserter on the goal's tower is told whose it is ({said})"
         );
     }
