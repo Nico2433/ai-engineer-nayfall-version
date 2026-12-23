@@ -506,6 +506,18 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
                 !put.ok && put.error.contains("seed loop"),
                 "insert into the loop's assembler is refused ({put:?})"
             );
+            let step = w
+                .game
+                .tool(
+                    "steps",
+                    json!({"steps": [{"action": "insert", "x": p["x"], "y": p["y"], "item": "wood", "count": 1}]}),
+                )
+                .await?;
+            check!(
+                case,
+                !step.ok && step.error.contains("seed loop"),
+                "an insert step into the loop's assembler is refused ({step:?})"
+            );
         }
     }
     // Every arm picks up from and drops into what it should, filtered. (A harvest arm already standing keeps its own filter: none.)
