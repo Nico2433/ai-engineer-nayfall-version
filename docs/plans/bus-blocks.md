@@ -334,7 +334,12 @@ The owner asks that the bus itself can branch, up, down and to the sides, not on
 
 ## Keep-busy hangs its own goals
 
-Built (`production/block_goal.lua`). A goal keep-busy adds for a pack or a part goes the way `goal add` does when a main bus near home carries what it takes. Laying a new bus is the section after this one.
+Built (`production/block_goal.lua`), **switched off** (`BY_ITSELF`). Measured on 2026-12-23, 60 game minutes with and without: on
+`night.zip` nothing changed (what is fed by hand there is the owner's), on `green-2126.zip` no block was hung (the bus lacks
+copper ore, which red takes there), keep-busy asked 14 times instead of once, and the labs got 260 red packs against 370 (one
+run each). On again when a refusal is asked once and a base with a fitting bus measures better.
+
+A goal keep-busy adds for a pack or a part goes the way `goal add` does when a main bus near home carries what it takes. Laying a new bus is the section after this one.
 
 - **Where it hooks:** `block_goal.auto` in front of the places keep-busy calls `goals.add` for an item, and `block_goal.offer`, once every ten seconds, for the goals it already has: those are under way or done, so none of the adding places comes by them again.
 - **What counts as there already:** any goal for the item except keep-busy's own that the engineer feeds by hand (no block, belts, line, outpost or farm). A block is hung beside such a goal. Mall goals and further scale goals are left as they are.

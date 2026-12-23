@@ -257,7 +257,9 @@ function M.column(rec, goal, why, at)
 end
 
 -- (Keep-busy reaches this through autopilot_core: requiring it would go round in a circle, by block_site's claims.)
-ap_core.bus_goal = M
+-- Off for now: on a copy of the owner's base it made less with it (docs/plans/bus-blocks.md, "Keep-busy hangs its own goals").
+local BY_ITSELF = false
+ap_core.bus_goal = BY_ITSELF and M or {auto = function() end, offer = function() end}
 
 block_build.column, block_build.refused, block_build.measured, block_build.released, block_build.accepted =
   M.column, M.refused, M.measured, M.released, M.accepted

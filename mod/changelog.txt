@@ -3,7 +3,6 @@ Version: 0.2.81
   Features:
     - Automate an item from your main bus: ping the bus, or just ask when there is only one near home. The engineer builds a block of machines beside it, on whichever side has room, and connects it to the lines at the end. It takes only what the lines have to spare and says what to add when a line has too little. Cancelling takes the connections out.
     - Those blocks mix inserter tiers: the cheapest one that keeps up with each machine.
-    - Keep-busy does the same with what it used to feed by hand, when a main bus near home carries it. If the bus runs short, it feeds its own machines again.
     - "Where is this made?" now answers with the machines and chests of the whole base, and a goal for something you already make says who makes it.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
     - Drive or fight with several spidertrons at once.
