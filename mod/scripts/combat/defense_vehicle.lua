@@ -76,7 +76,7 @@ function M.real_attack(entity, event)
   end
   local attacker = event.force
   if not (attacker and enemies.hostile_force(entity.force, attacker)) then return false end
-  return entity.surface.find_nearest_enemy{position = entity.position, max_distance = ATTACK_NEAR, force = entity.force} ~= nil
+  return enemies.nearest(entity.surface, entity.force, entity.position, ATTACK_NEAR) ~= nil
 end
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
 function M.engineer_hit(character, event)

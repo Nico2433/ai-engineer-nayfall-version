@@ -477,6 +477,7 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("attacked") {
         attacked(server, &mut feed).await?;
+        one_sided(server).await?;
     }
     if wanted("scripted") {
         scripted_damage(server, &mut feed).await?;

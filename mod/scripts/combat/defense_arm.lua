@@ -190,7 +190,7 @@ function M.arm_target(rec, args)
     return {x = d.clear_target.x, y = d.clear_target.y}, "the nest I was sent to"
   end
   if enemies.any_near(e.surface, e.force, e.position, 150, ARM_ENEMY_TYPES) then return e.position, "the enemies near me" end
-  local near = e.surface.find_nearest_enemy{position = e.position, max_distance = 800, force = e.force}
+  local near = enemies.nearest(e.surface, e.force, e.position, 800)
   if near then return {x = near.position.x, y = near.position.y}, "the nearest enemies" end
   if d and d.last and game.tick - d.last.tick < 20 * 3600 then return d.last.position, "where I was last attacked" end
   return e.position, "here"

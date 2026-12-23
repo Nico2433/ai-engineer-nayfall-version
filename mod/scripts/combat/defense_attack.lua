@@ -13,7 +13,7 @@ local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
 
 local function nearest_enemy(e, position, distance)
-  return e.surface.find_nearest_enemy{position = position, max_distance = distance or 400, force = e.force}
+  return enemies.nearest(e.surface, e.force, position, distance or 400)
 end
 -- A clear or a drive is not started away from an attack on something of ours (the base, its guns, a turret: the last hit within ATTACK_RECENT
 -- ticks), in one sentence saying what is attacking and where; nil when nothing is, or when the trip leads to the attack itself (to the nest
@@ -35,7 +35,7 @@ function M.attack_refusal(rec, args, tool)
   end
   if not dest then return nil end
   if util.distance(dest, last.position) <= TRIP_NEAR then return nil end
-  for _, u in ipairs(e.surface.find_enemy_units(last.position, 60, e.force)) do
+  for _, u in ipairs(enemies.units(e.surface, e.force, last.position, 60)) do
     if util.distance(dest, u.position) <= TRIP_NEAR then return nil end
   end
   return string.format("your base is under attack: %d enemies hit a %s at %s %d s ago, and %s leads %d tiles away from it", last.attackers, tostring(last.what),
@@ -87,7 +87,7 @@ local function attackers_at(entity)
     if seen.n >= COUNT_KEPT then seen.n, seen.at = 0, {} end
     seen.n = seen.n + 1
   end
-  c = {tick = game.tick, count = #entity.surface.find_enemy_units(p, 40, entity.force)}
+  c = {tick = game.tick, count = #enemies.units(entity.surface, entity.force, p, 40)}
   seen.at[key] = c
   return c.count
 end

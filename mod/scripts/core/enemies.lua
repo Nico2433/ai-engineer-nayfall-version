@@ -105,6 +105,44 @@ function M.near(surface, force, position, radius, types)
   return surface.find_entities_filtered{position = position, radius = radius, force = hostile, type = types or M.HOSTILE_TYPES}
 end
 
+-- The forces hostile to `force` that the engine's own enemy searches leave out: those it holds fire on, attackers or not.
+local function unseen(force)
+  local out = {}
+  for _, name in ipairs(M.forces(force)) do
+    if not force.is_enemy(game.forces[name]) then out[#out + 1] = name end
+  end
+  return out
+end
+
+-- The nearest hostile to `position` within `max_distance`, or nil. The engine's search is cheap over a wide ring and is asked
+-- first; only the forces it can't see are searched for, ring by ring outwards and no further than what it found.
+function M.nearest(surface, force, position, max_distance)
+  local found = surface.find_nearest_enemy{position = position, max_distance = max_distance, force = force}
+  local hidden = unseen(force)
+  if #hidden == 0 then return found end
+  local far = found and geometry.distance(found.position, position) or max_distance
+  local radius = 32
+  while true do
+    local r = math.min(radius, far)
+    local list = surface.find_entities_filtered{position = position, radius = r, force = hidden, type = M.HOSTILE_TYPES}
+    if list[1] then return surface.get_closest(position, list) end
+    if r >= far then return found end
+    radius = radius * 2
+  end
+end
+
+-- The hostile units within `radius` of `position`: the engine's, and those of the forces it can't see.
+function M.units(surface, force, position, radius)
+  local out = surface.find_enemy_units(position, radius, force)
+  local hidden = unseen(force)
+  if #hidden > 0 then
+    for _, u in ipairs(surface.find_entities_filtered{position = position, radius = radius, force = hidden, type = M.ROAMING_TYPES}) do
+      out[#out + 1] = u
+    end
+  end
+  return out
+end
+
 -- A turret back to targeting as it likes (a siege and the owner's target filter set it): no priorities, nothing ignored.
 function M.clear_priorities(turret)
   for i = #turret.priority_targets, 1, -1 do turret.set_priority_target(i, nil) end

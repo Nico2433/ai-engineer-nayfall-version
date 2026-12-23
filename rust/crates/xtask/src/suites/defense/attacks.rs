@@ -73,6 +73,30 @@ pub(super) async fn attacked(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+/// Under a cease-fire of ours alone the engine's enemy searches see nobody, and the biters still attack: the searches go by
+/// the rule (core/enemies).
+pub(super) async fn one_sided(server: &Server) -> R<()> {
+    let got = modl(
+        server,
+        "local s=game.surfaces[1] local f=game.forces.player f.set_cease_fire('enemy',true) \
+         local e=s.find_entities_filtered{type='character'}[1] local p={e.position.x+12,e.position.y} \
+         local u=s.create_entity{name='small-biter',position=p,force='enemy'} u.active=false \
+         local engine=#s.find_enemy_units(u.position,10,f) \
+         local kinds=mod('defense_expect').kinds_near(s,f,u.position,10)['small-biter'] or 0 \
+         local hit=mod('defense').real_attack(e,{force=game.forces.enemy}) \
+         u.destroy() f.set_cease_fire('enemy',false) rcon.print(engine..' '..kinds..' '..tostring(hit))",
+    )
+    .await?;
+    check_eq!(
+        "defense/one-sided",
+        got.trim(),
+        "0 1 true",
+        "the engine's own count, the kinds round the biter, a hit with no cause named counted"
+    );
+    println!("one-sided cease-fire: {got}");
+    Ok(())
+}
+
 /// What `threat` reads of real weapons: beams (laser and tesla turrets, tesla ammo) do damage, a shotgun's pellets are all
 /// counted, a flat resistance bites every hit, and the laser turret's computed rate is what it does to a target.
 pub(super) async fn damage_reading(server: &Server) -> R<()> {
