@@ -11,7 +11,7 @@
 | [protocol-8.md](protocol-8.md) | How the mod and the app talk. |
 | [coding-clis.md](coding-clis.md) | Playing through Claude Code, Codex or OpenCode, and how they are kept apart from the computer. |
 | [design.md](design.md) | Rules for the desktop window. |
-| [plans/](plans/) | Plans of work not done yet: [tools by request](plans/tool-groups.md), [supply and crafts](plans/supply-and-crafts.md), [production blocks on a bus](plans/bus-blocks.md). |
+| [plans/](plans/) | Plans of work not done yet: [tools by request](plans/tool-groups.md), [supply and crafts](plans/supply-and-crafts.md), [production blocks on a bus](plans/bus-blocks.md), [improving what stands](plans/improve.md). |
 | [research/](research/) | Facts measured in the game: [planet starts](research/planet-starts.md), [space travel](research/space-travel.md), [combat mods](research/combat-mods.md). |
 
 The code is mapped in [../codemap.md](../codemap.md), [../mod/codemap.md](../mod/codemap.md), [../mod/scripts/codemap.md](../mod/scripts/codemap.md) and [../rust/codemap.md](../rust/codemap.md); the rules for changing it are in [../CLAUDE.md](../CLAUDE.md).
