@@ -339,8 +339,11 @@ async fn body(server: &Server) -> R<()> {
           assert(a.kind == "steps", serpent.line(a))
           for _, st in ipairs(a.args.steps) do
             if st.action == "pick_up" then
-              local hit = s.find_entities_filtered{position = {st.x, st.y}, force = f, type = {"character", "electric-pole"}, invert = true}[1]
-              assert(hit and rec.built[hit.unit_number], "takes up what it didn't place at " .. st.x .. "," .. st.y)
+              local hit
+              for _, x in pairs(s.find_entities_filtered{position = {st.x, st.y}}) do
+                if x.unit_number and rec.built[x.unit_number] and x.type ~= "electric-pole" then hit = x end
+              end
+              assert(hit, "takes up what it didn't place at " .. st.x .. "," .. st.y)
               hit.destroy()
             elseif st.action == "place" and st.item:find("assembling") then
               assert(math.abs(st.y - fourth.y) >= 1.5 or math.abs(st.x - fourth.x) >= 7.5, "a machine on the belt at " .. st.x .. "," .. st.y)

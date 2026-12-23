@@ -247,11 +247,19 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     // not ore), 10 minutes at the rate it's needed; never the goal's own item, and not below an item this surface gives another way
     // (that stays a missing source).
     // Only the recipes usable now are named beside the chosen one, four and then "+n".
-    let mut many = vec![json!({"name": "knob", "ingredients": [["ore", 1]], "products": [["knob", 1]], "enabled": true})];
+    let mut many = vec![
+        json!({"name": "knob", "ingredients": [["ore", 1]], "products": [["knob", 1]], "enabled": true}),
+    ];
     for i in 1..=60 {
         many.push(json!({"name": format!("knob-{i:02}"), "ingredients": [["ore", 2]], "products": [["knob", 1]], "enabled": i <= 6}));
     }
-    let knob = game.test_plan(json!({"recipes": many, "sources": ["ore"]}), "knob", json!({})).await?;
+    let knob = game
+        .test_plan(
+            json!({"recipes": many, "sources": ["ore"]}),
+            "knob",
+            json!({}),
+        )
+        .await?;
     let line = list(&knob["trace"])
         .iter()
         .filter_map(|l| l.as_str().map(str::to_string))
