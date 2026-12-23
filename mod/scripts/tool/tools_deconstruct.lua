@@ -25,7 +25,7 @@ local function area_of(rec, args)
     x, y = number_arg(args, "x"), number_arg(args, "y")
   else
     for _, p in ipairs(marks.current(rec.id)) do
-      if p.surface == e.surface.name then x, y, used = p.x, p.y, "your owner's ping" break end
+      if p.surface == e.surface.name then x, y, used = p.x, p.y, "the ping of who asked" break end
     end
     if not x then x, y, used = e.position.x, e.position.y, "where you stand" end
   end

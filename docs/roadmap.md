@@ -54,7 +54,7 @@ Details for players: [changelog](../mod/changelog.txt).
 - Waits for busy or unpowered furnaces and recyclers have an end; the owner's blocked goals are tried again.
 - Research that recycles by hand comes before what the owner is asked for (Fulgora stood still from minute 14 to 180).
 - Searches, surveys, the kit's pass and the memos after a load spread out or cached.
-- A one-way rocket of its own from Lignumis to the next planet (`compat/lignumis.lua`); silos that don't fly to ships are never launched, and chests automation may not touch are left alone.
+- A one-way rocket of its own from Lignumis to the next planet (`compat/lignumis.lua`); silos that don't fly to ships are never launched as if they did, and chests automation may not touch are left alone. Pointing at a rocket is leave to take it, and it says what of its pack didn't fit.
 - Flight armor isn't taken off in the air (it killed the engineer).
 
 ## Found in the owner's game on 2026-12-20 (Lignumis, 226 mods, Codex gpt-6-luna)
@@ -142,8 +142,6 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, next version) **Circuits made twice.** With a circuit goal running, green science planned its own circuit machines instead of counting on it.
 - (open) **A technology told in every reply.** "Basic radar and basic ore crushing are researched" was said in five replies running: "mention it next time you speak" stays in the conversation. Take it out once it has spoken.
 - (open) **A ready one-way rocket is described as a chest.** The owner pinged it ("there you have a rocket") and the engineer read "1 of your chests" (`marks.describe` counts Lignumis's hold), so once it asked for a ship's name. A ping on it, and `observe`, should say it's a rocket ready for that planet and that `travel` takes it.
-- (open) **It asks for leave to take a rocket its owner has just pointed at.** "I'd leave the others without a rocket" (`travel_ride`) is right when nobody pointed at one; the asker's own ping on that rocket is the leave.
-- (open) **What it left behind is guessed.** The ride's result repeats "what doesn't fit is left in chests" even when all of it fitted, and the reply said its gear had stayed on Lignumis; it hadn't. Say what was left and where, or that nothing was.
 - (open) **"I'm heading to Nauvis now" with no trip.** Asked at 18:06:46 with no rocket named, it said so and stayed where it was, with no job and no event a minute later. The log keeps the tool call but not its answer, so the cause isn't known: log a tool's error in one line, and check what `travel` answers there.
 - (open) **Science planned through matter.** On Lignumis, automation science was refused over `kr-wood-to-matter` and `kr-matter-to-planet-crucible-skarn`: with no iron or copper there, the plan falls to matter recipes. It should say what is missing and where it is found. The line in the log was 1,200 characters: the player needs the first reason only.
 - (open) **The log's first line names the default profile's model** (qwen3.5-9b) while the engineer runs on its own (gpt-6-luna). Print each engineer's model when it is met.

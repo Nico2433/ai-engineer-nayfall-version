@@ -64,7 +64,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 **Drive** cars, tanks and spidertrons. It can call an empty vehicle on the same planet if it supports remote driving, has fuel and has a safe route.
 
-**Travel to other planets.** Once space travel is unlocked, tell it which ship is its own. It needs a ready rocket and chest space for its pack and ammo. It takes only worn armor and unloaded guns, rides in the hub and lands by pod at the landing pad or the planet's spawn. It follows the ship's schedule unless you ask it to send the ship. Then it adds a temporary stop and removes it afterwards. It won't unpause a ship.
+**Travel to other planets.** Once space travel is unlocked, tell it which ship is its own. It needs a ready rocket and chest space for its pack and ammo. It takes only worn armor and unloaded guns, rides in the hub and lands by pod at the landing pad or the planet's spawn. It follows the ship's schedule unless you ask it to send the ship. Then it adds a temporary stop and removes it afterwards. It won't unpause a ship. A mod's one-way rocket (Lignumis to Nauvis) also carries its pack, as far as the hold has room.
 
 **Survive.** It respawns and recovers its things when the way is safe, shelters from lightning, and knows what freezes on cold planets.
 
