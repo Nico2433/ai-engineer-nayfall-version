@@ -564,6 +564,7 @@ function P.init(M, shared)
     if not makes then return nil end
     -- (The recipe pinned: asked for a seed no recipe enabled makes yet, the goal would be a farm of what it grows.)
     local ok, goal = pcall(M.add, rec, F.seed, 6, origin, makes)
+    if not ok then util.unexpected("goal " .. F.seed, goal) end
     if not ok then F.seed_err = tostring(goal) end
     if ok and goal and goal.kind == "automate" then goal.for_farm = true return goal, true end
     return nil
@@ -654,6 +655,7 @@ function P.init(M, shared)
     end)
     for _, tower in ipairs(towers) do
       local ok, goal = pcall(M.add_farm_at, rec, item, tower.position, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
+      if not ok then util.unexpected("farm goal " .. item, goal) end
       if ok and goal and goal.farm and goal.status ~= "BLOCKED" then
         rec.farm_why[item] = nil
         M.seed_with_farm(rec, goal, origin)
@@ -667,6 +669,7 @@ function P.init(M, shared)
       return nil, rec.farm_why[item]
     end
     local ok, goal = pcall(M.add, rec, item, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
+    if not ok then util.unexpected("goal " .. item, goal) end
     if ok and goal and goal.farm and goal.status ~= "BLOCKED" then
       rec.farm_why[item] = nil
       M.seed_with_farm(rec, goal, origin)

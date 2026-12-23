@@ -131,7 +131,8 @@ function P.tick(busy)
     if rec.entity and rec.entity.valid and rec.memory and not rec.keep_held and not where.aboard(rec) and not busy(rec) then
       local action = P.action(rec)
       if action then
-        local ok = pcall(jobs.start, rec, action.kind, action.args)
+        local ok, err = pcall(jobs.start, rec, action.kind, action.args)
+        if not ok then util.unexpected("job " .. action.kind, err) end
         if ok and action.describe then rec.job.describe = action.describe end
         return
       end

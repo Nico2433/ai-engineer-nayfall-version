@@ -88,6 +88,7 @@ local function step(rec)
     memory.missing(rec, order, nil)
     order.pending.retry = game.tick + 600
     local ok, err = pcall(jobs.start, rec, action.kind, action.args, {fix = "replace_vehicle", label = item})
+    if not ok then util.unexpected("job " .. action.kind, err) end
     if not ok then
       order.pending.retry = game.tick + 3600
       memory.missing(rec, order, type(err) == "table" and err.message or tostring(err))

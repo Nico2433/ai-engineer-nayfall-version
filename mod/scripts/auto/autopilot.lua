@@ -303,6 +303,7 @@ local function run(eid, rec, keep_busy)
   if action.starter_order then info.starter_order = true end
   info.what, info.essential = action.describe, action.essential
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
+  if not ok then util.unexpected("job " .. action.kind, err) end
   if not ok then M.finished(rec, {auto = info, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err)) end
 end
 
@@ -568,6 +569,7 @@ function M.start_order(rec, st)
   if st.task and jobs.task_running and not jobs.task_running(rec, st.task) then return end
   st.order.args.drills_ready = true -- (so it collects from them instead of asking for more)
   local ok, err = pcall(jobs.start, rec, st.order.kind, st.order.args)
+  if not ok then util.unexpected("job " .. st.order.kind, err) end
   if ok and st.task and rec.job then rec.job.task = st.task end
   if not ok then M.order_failed(rec, st, type(err) == "table" and err.message or tostring(err)) end
 end

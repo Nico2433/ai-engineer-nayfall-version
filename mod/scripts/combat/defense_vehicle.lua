@@ -262,7 +262,8 @@ local function repairs(rec, e)
   if not (d and d.repairs and next(d.repairs)) then return end
   if not crafts.free_hands(rec) then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
-  local ok = pcall(jobs.start, rec, "repair", {})
+  local ok, err = pcall(jobs.start, rec, "repair", {})
+  if not ok then util.unexpected("job repair", err) end
   if not ok then d.next_repair = game.tick + 1800 end
 end
 

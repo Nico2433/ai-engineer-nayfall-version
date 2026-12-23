@@ -108,6 +108,7 @@ function stages.artillery(rec, job)
     local v = job.volley
     local before = v.flares
     local ok, done = pcall(volley.step, rec, v, job)
+    if not ok then util.unexpected("clear volley", done) end
     job.flares = job.flares + v.flares - before
     if not ok and type(done) == "table" and done.pending then error(done, 0) end
     if ok and not done then return end
@@ -226,6 +227,7 @@ function stages.reload(rec, job)
   -- (Close enough to put rounds in, not to the turret's side: a ring of other turrets round it left no path to it. And no path to a
   -- turret to reload is no reason to end the whole job: it is left for a while.)
   local ok, there = pcall(walk, rec, job, target.position, false, false, 4, true)
+  if not ok then util.unexpected("clear reload walk", there) end
   if not ok then
     job.reload_why = tostring(type(there) == "table" and there.message or there):sub(1, 120)
     job.current, job.reload_since, job.reload_at = nil, nil, game.tick + 900
