@@ -152,6 +152,27 @@ function M.ask_take(rec, item, locked)
   ap_core.tell(rec, (M.locked_text(item, locked):gsub("^t", "T")))
 end
 
+-- Whether there is anything to say `item` is from elsewhere, beyond not being made here now (what is left of a local fuel
+-- whose source is gone isn't): a delivery of it on record, some in a landing pad, or a goal waiting for or standing on it.
+local function came(rec, item)
+  local e = rec.entity
+  if (data().arrivals[key_of(e.surface, e.force)] or {})[item] then return true end
+  for _, pad in ipairs(base_supply.pads(e.surface, e.force)) do
+    if pad.get_item_count(item) > 0 then return true end
+  end
+  for _, id in ipairs(util.engineer_order()) do
+    for _, g in ipairs(((storage.goals or {})[id] or {list = {}}).list) do
+      if g.status ~= "CANCELLED" and g.surface == e.surface.name and g.force == e.force.name then
+        if g.outside and g.outside.need[item] then return true end
+        for _, waited in ipairs(g.awaits or {}) do
+          if waited == item then return true end
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- A fuel burner `proto` can't be given from here but that has come, or comes, from elsewhere, or nil. Only one a goal
 -- would ask the owner for (goals' `fuel_import`: not made here, and another planet gives it). Kept for the tick.
 local fuel_tick, fuel_seen
@@ -167,7 +188,7 @@ function M.brought_fuel(rec, proto)
       max_age = M.CHECK_TICKS
       local g = goals.game_graph(e.force, e.surface, e.position)
       for _, f in ipairs(reach.fuels()) do
-        if not found and reach.burns(burner, f.name) and not reach.makeable(g.rctx, f.name) and #g.elsewhere(f.name) > 0
+        if not found and reach.burns(burner, f.name) and not reach.makeable(g.rctx, f.name) and #g.elsewhere(f.name) > 0 and came(rec, f.name)
             and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then found = f.name end
       end
       max_age = before
