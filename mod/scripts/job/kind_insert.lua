@@ -117,7 +117,7 @@ local kind_insert = {
     -- bacteria to the next).
     if args.recipe and target.type == "assembling-machine" then
       local current = target.get_recipe()
-      if (not current or current.name ~= args.recipe) and target.get_output_inventory().is_empty()
+      if (not current or current.name ~= args.recipe) and smelter.may_set(rec, target) and target.get_output_inventory().is_empty()
           and target.get_inventory(defines.inventory.crafter_input).is_empty() and not target.is_crafting() then
         pcall(target.set_recipe, args.recipe)
       end

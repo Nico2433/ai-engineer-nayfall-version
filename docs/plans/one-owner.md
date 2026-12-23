@@ -7,7 +7,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
 | Who aims in a combat job | the job | `engineer_reflex.defend` every 15 ticks | The choice of `clear` written over |
-| A machine's recipe, set | `core/smelter.lua` | `kind_insert` | Set on somebody else's machine |
 | A machine's recipe, read (seen) | `core/group.lua` `recipe_of` | `goals_supply`, `bus_budget` | Same today; must stay so |
 | What a drill digs (seen) | one function beside `group.product` | `group_read`, `index`, `goals_supply` | The first two count one product, no chance |
 | What a machine's status means (seen) | one module | `index`, `group_judge`, `bus_budget` | A mined-out drill is "idle" to one and "mined out" to another |

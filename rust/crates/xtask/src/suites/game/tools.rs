@@ -249,6 +249,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     c.lua(r###"for _,e in pairs(game.surfaces[1].find_entities_filtered{name="copper-ore"}) do e.destroy() end"###).await?;
     mining_and_crafting(c).await?;
     craft_gathers(c).await?;
+    others_recipe(c).await?;
     orders(c).await?;
     ghosts(c).await?;
     reserved_ghosts(c).await?;
@@ -607,6 +608,21 @@ async fn run_plan(c: &Ctx<'_>, mut plan: Vec<Value>) -> R<Value> {
 
 fn last_result(event: &Value) -> Option<&Value> {
     event["data"]["result"]["results"].as_array()?.last()
+}
+
+// A machine somebody else set keeps its recipe when the engineer is asked to put something else in; its own is set anew.
+async fn others_recipe(c: &Ctx<'_>) -> R<()> {
+    let code = format!(
+        r#"{JOBS} local s,e=game.surfaces[1],rec.entity local m=s.create_entity{{name='assembling-machine-1',position={{e.position.x+4,e.position.y+4}},force=e.force}} m.set_recipe('iron-gear-wheel') e.insert{{name='copper-plate',count=2}} local function put() pcall(jobs.start,rec,'insert',{{x=m.position.x,y=m.position.y,item='copper-plate',count=2,recipe='copper-cable'}}) jobs.cancel(rec) return m.get_recipe().name end local theirs=put() rec.built=rec.built or {{}} rec.built[m.unit_number]=m local own=put() rec.built[m.unit_number]=nil m.destroy() e.remove_item{{name='copper-plate',count=2}} rcon.print(theirs..' '..own)"#
+    );
+    let got = c.modlua(&code).await?;
+    check_eq!(
+        "game/others-recipe",
+        got.trim(),
+        "iron-gear-wheel copper-cable",
+        "somebody else's recipe is left, the engineer's own machine is set"
+    );
+    Ok(())
 }
 
 async fn orders(c: &Ctx<'_>) -> R<()> {
