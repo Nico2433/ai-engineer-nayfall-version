@@ -11,6 +11,7 @@ local core_proto = require("scripts.core.proto")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
+local handcraft = require("scripts.core.handcraft")
 local M = {}
 
 local NONE = {}
@@ -402,6 +403,16 @@ end
 -- near home only adds to it). A memo of M.native's (knowledge/warm.lua fills it after a load).
 local function nothing() return false end
 function M.from_map(surface) return M.native(surface, nothing) end
+
+-- What M.recipe_for in core/handcraft.lua asks: whether this surface gives `item`. From the map generation alone (M.from_map):
+-- it is asked many times a second, and a look around (reach.makeable) cost up to 16 ms of a tick every half minute.
+function handcraft.had_here(e)
+  local have
+  return function(item)
+    have = have or M.from_map(e.surface)
+    return have[item] == true
+  end
+end
 
 -- The set of fluids some tile near `center` holds, all looked for together (sources.prime), under the keys world.lua's
 -- profile asks with.
