@@ -1,6 +1,10 @@
 -- Labs the force can make or has, by the packs a technology needs (split from util.lua).
 local M = {}
 
+-- The science packs in tier order, the one list of it.
+M.PACKS = {"automation-science-pack", "logistic-science-pack", "military-science-pack", "chemical-science-pack",
+  "production-science-pack", "utility-science-pack", "space-science-pack"}
+
 -- Whether lab prototype `proto` takes every science pack technology `tech` needs (any lab, without a `tech`).
 function M.lab_takes(proto, tech)
   local inputs = {}

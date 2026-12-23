@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local search = require("scripts.production.goals_search")
 local sorted = require("scripts.core.sorted")
+local labs = require("scripts.core.labs")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
@@ -84,8 +85,12 @@ function P.init(M, shared)
   -- What a cell is built from (besides its machine), so research for them is planned too.
 
   -- Science packs, in order: keep-busy automates the next one it doesn't make yet.
-  local LADDER = {"automation-science-pack", "logistic-science-pack", "mall", "military-science-pack", "chemical-science-pack",
-    "production-science-pack", "utility-science-pack"}
+  -- (The mall comes after green science; space science isn't made on the ground.)
+  local LADDER = {}
+  for _, pack in ipairs(labs.PACKS) do
+    if pack ~= "space-science-pack" then LADDER[#LADDER + 1] = pack end
+    if pack == "logistic-science-pack" then LADDER[#LADDER + 1] = "mall" end
+  end
 
   -- The mall: what the engineer builds with, each made in an assembler filling a chest it takes them from
   -- (the ones whose recipes are unlocked when it's planned), MALL_RATE per minute each.

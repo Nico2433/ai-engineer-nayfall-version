@@ -6,7 +6,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
-| Science pack order (seen) | one list | `goals_graph`, `plan`, `cells_labs` | `plan` skips military (it is the road to the rocket: said so, not another list) |
 | Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
 | Stock here, far chests included | `supply` | `outside.have` leaves tier 4 out | A goal could ask for an import that stands in a far chest. Check first: a finite far stock may be left out on purpose |
 | Caches dropped when mods change (seen) | `events_boot` | `storage.outside`, `storage.readings` aren't in it | A reading under way with prototypes that are gone |

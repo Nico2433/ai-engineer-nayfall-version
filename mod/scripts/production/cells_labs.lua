@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
+local core_labs = require("scripts.core.labs")
 local core_proto = require("scripts.core.proto")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
@@ -635,8 +636,8 @@ function P.init(M, shared)
   -- Keep researching: the tech tree in order, with the science the base makes by itself.
 
   -- Science packs in tier order: research goes tier by tier, cheapest first within one.
-  local TIER = {["automation-science-pack"] = 1, ["logistic-science-pack"] = 2, ["military-science-pack"] = 3,
-    ["chemical-science-pack"] = 4, ["production-science-pack"] = 5, ["utility-science-pack"] = 6, ["space-science-pack"] = 7}
+  local TIER = {}
+  for tier, pack in ipairs(core_labs.PACKS) do TIER[pack] = tier end
 
   -- Recipes the engineer's assemblers make.
   local function made_by_machines(rec)
