@@ -128,7 +128,10 @@ tools.goal = function(rec, args)
   end
   if action ~= "status" then util.stir() end
   if action ~= "status" and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
-  return goals.describe(goal, action == "status")
+  local d = goals.describe(goal, action == "status")
+  -- (What the engineer is at for this goal now, a wait on its crafting included.)
+  if rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then d.engineer_now = jobs.describe(rec).doing end
+  return d
 end
 
 -- A mining outpost (outpost.lua), a goal in the owner's ledger: the engineer plans, builds and measures it between

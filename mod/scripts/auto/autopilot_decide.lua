@@ -242,10 +242,18 @@ function P.cut_for_fuel(rec, s)
   end
 end
 
+-- Whether an order waits on machines or drills: it makes what it lacks in them, or collects it from them. Not one that only
+-- carries what is held (`insert all` above all: a trip would fill the pack it is emptying).
+local function waits(rec, job)
+  if job.all or not (job.making or job.collect) then return false end
+  return job.count ~= nil and rec.entity.get_item_count(job.item) < job.count - (job.done or 0)
+end
+
 function P.fuel_order(rec, s)
   local job = rec.job
   -- (Not while it's taking from the base, jobs' stock stage: short trips, around where it stands.)
-  if not M.ORDER_KINDS[job.kind] or job.stock or job.direct or rec.crafting or game.tick < (s.order_check or 0) then return end
+  if not M.ORDER_KINDS[job.kind] or job.stock or job.direct or rec.crafting or game.tick < (s.order_check or 0)
+      or not waits(rec, job) then return end
   -- (A survey of the whole base: one a tick across all engineers, under the shared budget; one that isn't served asks again.)
   if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end
   util.take(M.SURVEY_UNITS)
