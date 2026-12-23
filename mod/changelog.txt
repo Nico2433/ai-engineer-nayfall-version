@@ -92,6 +92,9 @@ Date: 19. 12. 2026
     - No more holding back for pollution on maps with enemy bases off.
     - It costs the game less: with nothing to do it looks less often, and long searches are split over ticks.
     - An order is no longer put off again and again by refueling.
+    - Closed in by buildings, it takes one of its own down, walks out and puts it back as it was. It no longer closes itself in while building.
+    - When something can't be placed it says what is in the way, which tiles are taken and a free spot it can really use.
+    - Waiting for its hand-crafting no longer cuts a build after 3 minutes, and it says what it is waiting for.
     - What it gathered to build something is kept for it: feeding machines and its own small crafts take only what is spare.
     - Keep-busy no longer hand-feeds its own science machines once enough packs are in stock.
     - It asks you only once for something from another planet.
