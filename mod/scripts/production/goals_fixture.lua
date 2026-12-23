@@ -20,18 +20,26 @@ function P.init(M, shared)
   -- surface has (placed by its map generation, or near `center`, default the spawn), and imports what it
   -- can't give but other planets do: asked of reach and imports.lua afresh (one memo per graph), never of
   -- world.lua's cached facts. `g.rctx` is that reach context, for the caller's own makeable questions.
-  function M.game_graph(force, surface, center, at_hand)
+  -- What a job's graph reads of the world, each kept at its first read (plain data, for storage): presence and counts on the map
+  -- (sources.pinned), recipes enabled, technology states, its reach contexts' answers, fuels and power.
+  function M.new_pins()
+    return {seen = {}, count = {}, recipe = {}, tech = {}, reach = {}, reach_fuel = {}, reach_hand = {}, fuel = {}, one = {}}
+  end
+
+  -- `pins` (a job's, with sources.pinned set to them while the graph is used): the graph answers from them, so one built again from the
+  -- same pins says the same.
+  function M.game_graph(force, surface, center, at_hand, pins)
     center = center or force.get_spawn_position(surface)
-    local rctx = reach.context(force, surface, center)
+    local rctx = reach.context(force, surface, center, pins and {pins = pins, memo = pins.reach})
     local chk = imports.checker(force, surface, center, rctx)
     local mgs = surface.map_gen_settings
     -- (With the surface: a burner machine counts only when something obtainable here fuels it. For a fluid line's
     -- machine also a fuel at hand (`at_hand`, a set of items the engineer holds or a starter chest has: Obsidiax's
     -- obsidian cubes for its ice foundry); never for other recipes, whose machines would burn that up and stop.)
-    local ctx = plan.context(force, surface)
+    local ctx = plan.context(force, surface, center, pins)
     local hctx = ctx
     if at_hand and ctx.fuel_ok then
-      hctx = plan.context(force, surface)
+      hctx = plan.context(force, surface, center, pins, "reach_hand")
       local base = hctx.fuel_ok
       hctx.fuel_ok = function(p)
         if base(p) then return true end
@@ -43,7 +51,7 @@ function P.init(M, shared)
       end
     end
     -- The same without the fuel check, to tell "only unfuelable burners make this" (NO_FUEL) apart.
-    local plain = plan.context(force)
+    local plain = plan.context(force, nil, nil, pins)
     local found, machines, unfit = {}, {}, {}
     local g = {rctx = rctx, planet = chk.planet, import = chk.import, native = chk.native, elsewhere = chk.elsewhere}
     g.kind = function(name) return not prototypes.item[name] and prototypes.fluid[name] and "fluid" or "item" end
@@ -52,7 +60,12 @@ function P.init(M, shared)
     local no_power
     local function unpowered()
       if no_power == nil then
-        no_power = #M.power_sources(surface, force, center) == 0 and not g.pumps("water").present
+        local power = pins and pins.one.power
+        if power == nil then
+          power = M.has_power(surface, force, center)
+          if pins then pins.one.power = power end
+        end
+        no_power = not power and not g.pumps("water").present
       end
       return no_power
     end
@@ -103,11 +116,20 @@ function P.init(M, shared)
     g.enabled = function(name)
       local cached = enabled_of[name]
       if cached == nil then
-        local r = force.recipes[name]
-        cached = r ~= nil and r.enabled
+        cached = plan.enabled(ctx, name)
         enabled_of[name] = cached
       end
       return cached
+    end
+    -- (0 none, 1 researched, 2 open, 3 disabled.)
+    local function tech_state(name)
+      local v = pins and pins.tech[name]
+      if v == nil then
+        local t = force.technologies[name]
+        v = not t and 0 or t.researched and 1 or t.enabled and 2 or 3
+        if pins then pins.tech[name] = v end
+      end
+      return v
     end
     g.surface_ok = function(name)
       local c = surface_of[name]
@@ -121,8 +143,7 @@ function P.init(M, shared)
     g.unlocks = function(name)
       local out = {}
       for _, t in ipairs(util.unlockers(name)) do
-        local tech = force.technologies[t]
-        if tech and tech.enabled and not tech.researched then out[#out + 1] = t end
+        if tech_state(t) == 2 then out[#out + 1] = t end
       end
       return out
     end
@@ -132,7 +153,7 @@ function P.init(M, shared)
       if techs[name] == nil then
         local t = force.technologies[name]
         local trigger = t and t.prototype.research_trigger
-        techs[name] = t and {name = name, prerequisites = sorted.keys(t.prerequisites), researched = t.researched,
+        techs[name] = t and {name = name, prerequisites = sorted.keys(t.prerequisites), researched = tech_state(name) == 1,
           trigger = trigger and plan.trigger_text(trigger)} or false
       end
       return techs[name] or nil
@@ -246,8 +267,8 @@ function P.init(M, shared)
     -- "mine fulgoran-ruin-vault to unlock recycling". Technologies by name; nil when there's none.
     g.doing_hint = function(want)
       local names = {}
-      for name, tech in pairs(force.technologies) do
-        if tech.enabled and not tech.researched then names[#names + 1] = name end
+      for name in pairs(prototypes.technology) do
+        if tech_state(name) == 2 then names[#names + 1] = name end
       end
       table.sort(names)
       for _, name in ipairs(names) do
@@ -255,7 +276,7 @@ function P.init(M, shared)
         local trigger = tech.prototype.research_trigger
         local ready = trigger ~= nil and trigger.type == "mine-entity"
         for _, pre in pairs(ready and tech.prerequisites or {}) do
-          if not pre.researched then ready = false end
+          if tech_state(pre.name) ~= 1 then ready = false end
         end
         -- (2.1 lists `entities`; one `entity` before. The first by name that's here.)
         local entity
@@ -365,8 +386,10 @@ function P.init(M, shared)
     for _, r in ipairs(f.recipes or {}) do
       local function list(xs)
         local out = {}
-        for _, x in ipairs(xs or {}) do out[#out + 1] = {name = x.name or x[1], amount = x.amount or x[2] or 1, type = x.type or x[3] or "item", probability = x.probability,
-          independent_probability = x.independent_probability or 1, shared_probability = x.shared_probability or {min = 0, max = 1}} end
+        for _, x in ipairs(xs or {}) do
+          out[#out + 1] = {name = x.name or x[1], amount = x.amount or x[2] or 1, type = x.type or x[3] or "item", probability = x.probability,
+            extra_count_fraction = x.extra_count_fraction, independent_probability = x.independent_probability, shared_probability = x.shared_probability}
+        end
         return out
       end
       recipes[r.name] = {name = r.name, ingredients = list(r.ingredients), products = list(r.products), category = r.category or "crafting",
@@ -377,8 +400,7 @@ function P.init(M, shared)
         for _, i in ipairs(recipes[r.name].ingredients) do if i.name == p.name then uses = true end end
         local key = (p.type == "fluid" and "fluid:" or "") .. p.name
         if not uses then
-          producers[key] = producers[key] or {}
-          table.insert(producers[key], r.name)
+          sorted.push(producers, key, r.name)
         end
       end
     end
@@ -387,8 +409,7 @@ function P.init(M, shared)
       techs[t.name] = {name = t.name, prerequisites = t.prerequisites or {}, researched = t.researched == true}
       table.sort(techs[t.name].prerequisites)
       for _, r in ipairs(t.unlocks or {}) do
-        unlocks[r] = unlocks[r] or {}
-        table.insert(unlocks[r], t.name)
+        sorted.push(unlocks, r, t.name)
       end
     end
     for _, s in ipairs(f.sources or {}) do sources[s] = {kind = "mine", text = "mined"} end

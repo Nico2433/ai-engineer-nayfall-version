@@ -6,6 +6,7 @@
 -- speed, so made is then "at least". What the takers could ask for at full speed is only told. The block's size comes from
 -- this; its taps can't slow anyone whatever it says (bus_taps.lua). Stepped: a base has thousands of machines.
 local sorted = require("scripts.core.sorted")
+local proto = require("scripts.core.proto")
 local bus_meter = require("scripts.production.bus_meter")
 
 local M = {}
@@ -96,9 +97,9 @@ local function second(search, w)
   end
   for _, p in ipairs(recipe.products) do
     if search.on[p.name] then
-      local n = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
-      search.made[p.name] = (search.made[p.name] or 0) + done * n * (p.probability or 1)
-      search.could[p.name] = (search.could[p.name] or 0) + could * n * (p.probability or 1)
+      local n = proto.average(p)
+      search.made[p.name] = (search.made[p.name] or 0) + done * n
+      search.could[p.name] = (search.could[p.name] or 0) + could * n
     end
   end
 end

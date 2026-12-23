@@ -148,7 +148,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 |---|---|
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
 | `production/goals_create.lua` | Adding a goal |
-| `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
+| `production/goals_graph.lua` | A goal's plan over the recipe graph: recipes, research, supplies, by-products |
+| `production/goals_search.lua` | Chooses recipes and research paths, handles recipe loops |
 | `production/goals_balance.lua` | Co-products of fluid recipes: each gets a consumer and the crafts are solved to balance, or the goal is refused |
 | `production/goals_rank.lua` | Which of two ways to get an item the planner takes (its own-named recipe, or one that needs less) |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |

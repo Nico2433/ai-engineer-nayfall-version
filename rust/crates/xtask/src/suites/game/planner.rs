@@ -1,7 +1,7 @@
 //! The second part of the game suite: the goal planner on made-up recipe graphs (`test_plan`), fluid line layouts on a pond, real
 //! prototypes, goals from the real game data and the plan tool.
 use super::Ctx;
-use crate::suites::util::{list, num, und, undefined};
+use crate::suites::util::{list, modj, num, pins_agree, und, undefined};
 use crate::{R, check, check_eq, check_match};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -188,6 +188,36 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
             "NO_VALID_SURFACE"
         ),
         "and blocks when chosen"
+    );
+    // What a product entry gives on average: an extra count, its own roll, and its range of a roll the products share. 60 nuggets a minute
+    // are 60 crafts of 1.5, 0.25 or 0.5 of one.
+    let chancy = json!({"recipes": [
+        {"name": "extra", "ingredients": [["ore", 1]], "products": [{"name": "extra", "amount": 1, "extra_count_fraction": 0.5}], "enabled": true},
+        {"name": "rare", "ingredients": [["ore", 1]], "products": [{"name": "rare", "amount": 1, "independent_probability": 0.25}], "enabled": true},
+        {"name": "split", "ingredients": [["ore", 1]], "products": [{"name": "split", "amount": 1, "shared_probability": {"min": 0.25, "max": 0.75}}], "enabled": true},
+    ], "sources": ["ore"]});
+    for (item, want) in [("extra", 40.0), ("rare", 240.0), ("split", 120.0)] {
+        let p = game.test_plan(chancy.clone(), item, json!({})).await?;
+        check!(
+            "game/planner",
+            (num(&p["recipes"][0]["crafts"]) - want).abs() < 1e-6,
+            "{item} takes {want} crafts a minute ({})",
+            p["recipes"]
+        );
+    }
+    // Hand-crafting for a count goes by what a craft gives for certain: nothing for a roll, the low end of a range.
+    let hand = modj(
+        c.server,
+        "local h=mod('handcraft') local function p(t) local r={products={t}} return {h.makes(r,'x'),h.sure(r,'x')} end \
+         rcon.print(helpers.table_to_json({p{name='x',amount=1,extra_count_fraction=0.5},p{name='x',amount=2,independent_probability=0.25},p{name='x',amount_min=1,amount_max=3}}))",
+    )
+    .await?;
+    let hand: Vec<f64> = list(&hand).iter().flat_map(list).map(|v| num(&v)).collect();
+    check_eq!(
+        "game/planner",
+        hand,
+        vec![1.5, 1.0, 0.5, 0.0, 2.0, 1.0],
+        "average and sure amounts"
     );
     let rate = resolve("gear", json!({"rate": 120})).await?;
     check_eq!(
@@ -1159,6 +1189,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         Some(json!("mine")),
         "a fluid resource stays a resource"
     );
+
+    pins_agree(c.server, "game.surfaces[1]", usize::MAX).await?;
 
     super::fluid::fluid_lines_and_goals(c).await
 }

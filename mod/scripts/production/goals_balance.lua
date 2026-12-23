@@ -9,7 +9,7 @@ local P = {}
 
 function P.init(shared)
   local append_unique, unlock_research = shared.append_unique, shared.unlock_research
-  local choose, made_entry, expand = shared.choose, shared.made_entry, shared.expand
+  local made_entry, expand = shared.made_entry, shared.expand
 
   -- Co-products of fluid recipes: a recipe that makes fluids beside the one asked for (advanced oil
   -- processing: heavy and light oil beside petroleum gas) makes them in the same crafts, so they have to go somewhere or the machine stops.
@@ -187,7 +187,7 @@ function P.init(shared)
         if not ctx.raw[key] then expand(ctx, f, 0, {}, "fluid") end
         rawsets[key] = u
         -- (What the added recipes need to have: the source of each raw fluid, its research and blockers.)
-        local o = choose(ctx, f, {}, 0, "fluid")
+        local o = ctx.root(ctx, f, "fluid")
         append_unique(research, seen, o.research)
         local listed = {}
         for _, bl in ipairs(blockers) do listed[bl.code .. ":" .. bl.what] = true end

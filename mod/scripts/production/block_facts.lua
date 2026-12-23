@@ -1,6 +1,7 @@
 -- What the prototypes and a force's research say, as plain tables for the pure planners (block_rates.lua and the check).
 -- The one owner of an inserter's rate and of what a belt's lane carries. No names: by type and prototype field.
 local sorted = require("scripts.core.sorted")
+local proto = require("scripts.core.proto")
 
 local M = {}
 
@@ -81,8 +82,7 @@ function M.recipe(name, force)
   local function list(xs)
     local out = {}
     for _, x in ipairs(xs) do
-      local amount = x.amount or ((x.amount_min + x.amount_max) / 2)
-      out[#out + 1] = {name = x.name, amount = amount * (x.probability or 1), fluid = x.type == "fluid" or nil}
+      out[#out + 1] = {name = x.name, amount = proto.average(x), fluid = x.type == "fluid" or nil}
     end
     return out
   end
