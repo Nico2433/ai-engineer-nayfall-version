@@ -352,6 +352,26 @@ async fn cases(server: &Server) -> R<()> {
             .await?;
     }
 
+    if pick("7") {
+        // 7. A goal that can't be stood on (water): it goes to the nearest free spot and says so.
+        server.mod_lua(STAGE).await?;
+        server.mod_lua("storage.pilot.destroy() local t = {} for x = -46, -34 do for y = 14, 26 do t[#t+1] = {name = 'water', position = {x, y}} end end game.surfaces.nauvis.set_tiles(t) rcon.print(1)").await?;
+        let before = jobs_so_far(&feed);
+        tool(
+            &feed.game,
+            "drive",
+            json!({"x": -40, "y": 20, "vehicle": "car", "remote": false}),
+        )
+        .await?;
+        let ev = ended(server, &mut feed, "a goal on water", 300.0, before).await?;
+        println!("goal on water: {}", ev["data"]);
+        check!(
+            "vehicle-seat",
+            ev["kind"] == json!("job_done") && ev["data"]["result"]["goal_moved"].is_string(),
+            "arrived beside it, saying so: {ev}"
+        );
+    }
+
     if pick("5") {
         // 5. Already at the wheel: thrown out, killed, and the car destroyed. The pilot goes back to its seat or goes with the car.
         for (what, code) in [

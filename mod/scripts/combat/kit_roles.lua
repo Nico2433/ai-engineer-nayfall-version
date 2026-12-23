@@ -498,18 +498,12 @@ engineer.select_gun = M.select
 ---------------------------------------------------------------------------
 -- Target priority and the gun per target (what the engineer shoots first, and with which gun).
 --
--- Each hostile mobile thing within reach of a loaded gun is scored by what it is to the engineer: what it deals a second to the armor
--- worn, plus a share of its health (a thing that takes long to kill), over how soon it is on the engineer. The biggest score is the
--- priority target. For a target every non-area gun is worth min(damage of a shot after the target's resistances, the health it has)
--- times the shots a second: a slow heavy shot is wasted on a small unit (the overkill) and is the gun for a big one; few rounds left
--- are kept for the priority target. The area gun is left to M.select's clump rule. The pick is kept unless another is clearly
--- better, so it doesn't flip from tick to tick.
-local KEEP = 1.3        -- a new target or gun must be this much better than the one held
-local KEEP_TICKS = 45   -- held at least this long
-local function armor_resistances(e)
-  local armor = e.get_inventory(defines.inventory.character_armor)[1]
-  return armor.valid_for_read and threat.resistances(armor.prototype) or {}
-end
+-- Each hostile mobile thing within reach of a loaded gun is scored (threat.priority); the biggest score is the priority target.
+-- For a target every non-area gun is worth min(damage of a shot after the target's resistances, the health it has) times the shots
+-- a second: a slow heavy shot is wasted on a small unit (the overkill) and is the gun for a big one; few rounds left are kept for
+-- the priority target. The area gun is left to M.select's clump rule. The pick is kept unless another is clearly better, so it
+-- doesn't flip from tick to tick.
+local KEEP, KEEP_TICKS = threat.KEEP, threat.KEEP_TICKS
 -- {slot, target} for the moment, or nil when nothing is in reach of a loaded gun.
 function M.engage(rec)
   local e = rec.entity
@@ -526,31 +520,9 @@ function M.engage(rec)
     end
   end
   if #guns == 0 then return nil end
-  local resist = armor_resistances(e)
-  local best, best_score
-  local scored = {}
-  for _, en in ipairs(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES)) do
-    do
-      local d = util.distance(e.position, en.position)
-      local proto = en.prototype
-      local ok, ap = pcall(function() return gunproto.attack(proto) end)
-      local reach = ok and ap and ap.range or 1
-      local speed = math.max(proto.speed or 0.2, 0.02)
-      local seconds = math.max(d - reach, 0) / speed / 60
-      local score = (threat.dps_of(proto, resist) + 0.05 * en.health) / (1 + seconds / 4)
-      scored[#scored + 1] = {en = en, score = score, d = d}
-      if not best_score or score > best_score then best, best_score = en, score end
-    end
-  end
-  if not best then return nil end
-  -- (Holding the target it had unless the other is clearly worse for it.)
   local held = rec.engage
-  local target = best
-  if held and held.target and held.target.valid and game.tick - held.tick < KEEP_TICKS then
-    for _, sc in ipairs(scored) do
-      if sc.en == held.target and sc.score * KEEP >= best_score then target = held.target end
-    end
-  end
+  local target, best = threat.priority(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES), e.position, threat.worn(e), held)
+  if not best then return nil end
   local tresist = threat.resistances(target.prototype)
   local hp = target.health
   local d = util.distance(e.position, target.position)

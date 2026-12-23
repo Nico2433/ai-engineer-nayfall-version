@@ -39,10 +39,15 @@ pub mod reload;
 pub mod roster;
 pub mod roster_follow;
 pub mod route;
+pub mod route_bench;
 pub mod smelter;
 pub mod soak;
+pub mod spider_clear;
+pub mod spider_group;
+pub mod spider_mods;
 pub mod startup;
 pub mod stash;
+pub mod target_score;
 pub mod tasks;
 pub mod travel;
 pub mod travel_flight;
@@ -109,5 +114,10 @@ registry! {
     "turret-ammo" => turret_ammo,
     "travel-flight" => travel_flight,
     "travel" => travel,
+    "spider-group" => spider_group,
+    "spider-clear" => spider_clear,
+    "spider-mods" => spider_mods,
+    "route-bench" => route_bench,
+    "target-score" => target_score,
     "vehicle-seat" => vehicle_seat,
 }

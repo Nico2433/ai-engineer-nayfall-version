@@ -47,6 +47,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
 | `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |
 | `crew/memory_chests.lua` | Keep-fed orders and their shortage notes; designating a ping's whole chest group and finding chests inside saved places |
+| `crew/memory_vehicles.lua` | The vehicles it remembers: given by somebody, or last driven |
 | `crew/memory_text.lua` | The `[Memory]` index: orders by speaker, local entries and those on other planets |
 | `crew/marks.lua` | Pings, map tags and message links; what stands at a charted point; the asker's current and recalled pings |
 | `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |
@@ -283,6 +284,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |
 | `combat/clear_siege.lua` | Siege, and the atomic rocket |
 | `combat/clear_job.lua` | The job and the tool |
+| `combat/clear_fleet.lua` | `clear` with several spidertrons, nobody aboard: the arc, who goes home, targeting settings put back |
 
 ## ui, events, compat
 

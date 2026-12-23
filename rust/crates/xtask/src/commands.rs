@@ -89,6 +89,17 @@ pub const SUITES: &[Suite] = &[
     ),
     s("travel", "Space Age"),
     s("vehicle-seat", ""),
+    s("spider-group", ""),
+    s("spider-clear", ""),
+    s(
+        "spider-mods",
+        "FACTORIO_MODS with SpidertronPatrols, Big-Monsters, mferrari_lib",
+    ),
+    s(
+        "route-bench",
+        "ROUTE=base,straight,goal,curve, ROUTE_WHO=aai",
+    ),
+    s("target-score", "BENCH=1"),
     s("travel-flight", "Space Age; a ship that really flies"),
     s(
         "turret-ammo",

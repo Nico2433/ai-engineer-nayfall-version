@@ -579,4 +579,49 @@ function M.collides(a, b)
   return false
 end
 
+---------------------------------------------------------------------------
+-- Which roaming enemy comes first: the one owner of that score (on foot, from a vehicle's seat, while clearing).
+
+local KEEP = 1.3        -- a new target or gun must be this much better than the one held
+local KEEP_TICKS = 45   -- held at least this long
+M.KEEP, M.KEEP_TICKS = KEEP, KEEP_TICKS
+
+-- What `e` is hit through: the vehicle's own resistances from a seat, else those of the armor worn.
+function M.worn(e)
+  local v = e.vehicle
+  if v then return M.resistances(v.prototype) end
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  return armor.valid_for_read and M.resistances(armor.prototype) or {}
+end
+
+-- Of `list` (units), the one that matters most to a body with `resist` at `at`: what it deals it a second plus a share of its health
+-- (a thing that takes long to kill), over how soon it is on it. `held` ({target, tick}: the one chosen, and when) is kept for
+-- KEEP_TICKS unless another is clearly better. `range`: only those that near. Also returns the best one, held or not.
+-- (What a unit deals is worked out once a kind a call: 200 biters are a handful of kinds.)
+function M.priority(list, at, resist, held, range)
+  local kinds = {}
+  local holding = held and held.target and held.target.valid and game.tick - held.tick < KEEP_TICKS and held.target
+  local best, best_score, kept
+  for _, en in ipairs(list) do
+    local p = en.position
+    local dx, dy = p.x - at.x, p.y - at.y
+    local d = math.sqrt(dx * dx + dy * dy)
+    if not range or d <= range then
+      local name = en.name
+      local k = kinds[name]
+      if not k then
+        local proto = en.prototype
+        local ok, ap = pcall(function() return gunproto.attack(proto) end)
+        k = {dps = M.dps_of(proto, resist), reach = ok and ap and ap.range or 1, speed = math.max(proto.speed or 0.2, 0.02)}
+        kinds[name] = k
+      end
+      local score = (k.dps + 0.05 * en.health) / (1 + math.max(d - k.reach, 0) / k.speed / 60 / 4)
+      if not best_score or score > best_score then best, best_score = en, score end
+      if holding and en == holding then kept = score end
+    end
+  end
+  if kept and kept * KEEP >= best_score then return holding, best end
+  return best, best
+end
+
 return M
