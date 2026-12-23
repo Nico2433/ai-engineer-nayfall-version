@@ -253,7 +253,10 @@ function M.column(rec, goal, why, at)
   goal.id, goal.created, goal.status, goal.site = id, created, status, at
   goal.trace[#goal.trace + 1] = "not hung from the bus: " .. why
   goals.touch(goal, rec.id)
-  if goals.on_change then goals.on_change(rec, goal, goal.item .. " isn't hung from the bus (" .. why .. "): built the usual way") end
+  -- (on_change reports to the app too, as goal_blocked for anything not COMPLETE: for one that goes on, only the line.)
+  local said = goal.item .. " isn't hung from the bus (" .. why .. "): built the usual way"
+  if goal.status == "ACTIVE" then ap_core.tell(rec, said:sub(1, 1):upper() .. said:sub(2) .. ".")
+  elseif goals.on_change then goals.on_change(rec, goal, said) end
 end
 
 -- (Keep-busy reaches this through autopilot_core: requiring it would go round in a circle, by block_site's claims.)
