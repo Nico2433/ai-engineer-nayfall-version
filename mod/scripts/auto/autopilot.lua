@@ -272,6 +272,8 @@ local function run(eid, rec, keep_busy)
     local _, first = next(rec.built or {})
     s.home = first and first.valid and first.position or rec.entity.position
   end
+  -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
+  if keep_busy and M.upkeep_turn and M.upkeep_turn(rec) then return end
   local w = survey(rec)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
@@ -293,6 +295,7 @@ local function run(eid, rec, keep_busy)
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
     guard_turrets = action.guard_turrets}
   if action.starter_order then info.starter_order = true end
+  info.what = action.describe
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then M.finished(rec, {auto = info, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err)) end
 end
@@ -304,6 +307,9 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
+  if not (info.goal_id or info.goal) and (ok or not tostring(result):find("still growing", 1, true)) then
+    P_core.tally(rec, info.what or job.describe, ok, result)
+  end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then
     local held = rec.held_order
@@ -427,6 +433,7 @@ end
 -- not one for the owner's goals, which run either way). Keep-busy's own goals pause while it's off.
 function M.reset(rec, on)
   local s = state(rec)
+  s.tries, s.aside = nil, nil
   s.fails, s.skip, s.skipped, s.pause_until, s.complete, s.streak, s.status = {}, {}, {}, nil, nil, 0, nil
   s.idle = nil
   goals.keep_busy_changed(rec, on)

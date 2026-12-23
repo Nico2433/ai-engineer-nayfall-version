@@ -44,6 +44,7 @@ pub mod stash;
 pub mod tasks;
 pub mod travel;
 pub mod travel_flight;
+pub mod turret_ammo;
 pub mod travel_lignumis;
 pub mod util;
 pub mod vehicle_seat;
@@ -102,6 +103,7 @@ registry! {
     "join" => join,
     "memory" => memory,
     "tasks" => tasks,
+    "turret-ammo" => turret_ammo,
     "travel-flight" => travel_flight,
     "travel" => travel,
     "vehicle-seat" => vehicle_seat,

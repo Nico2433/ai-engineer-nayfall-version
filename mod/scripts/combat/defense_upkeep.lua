@@ -122,7 +122,7 @@ local function upkeep(rec, e)
   for _, c in ipairs(M.kit and M.kit.kit_chests and M.kit.kit_chests(rec) or {}) do chests[#chests + 1] = c end
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
-  local missing_kind
+  local missing_kind, to_make
   for _, l in ipairs(low) do
     local ctx = turret_ctx(e, l.t, 1) or {cats = arms.turret_categories(l.t), holder = e, keep_held = true}
     local name, _, have = arms.pick(ctx)
@@ -143,6 +143,7 @@ local function upkeep(rec, e)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
         else
           local named = arms.makeable(e.force, ctx)
+          to_make = to_make or named
           missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
         end
       end
@@ -172,11 +173,11 @@ local function upkeep(rec, e)
   end
   if waiting then return end
   -- Nothing to load and nothing to make.
-  d.short = {turrets_low = #low, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
+  d.short = {turrets_low = #low, make = to_make, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
   if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then
     d.short_told = game.tick
     util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,
-      note = "Bring or make ammo (firearm-magazine) and I load the turrets again by myself."})
+      note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end
 end
 -- Whether a gun of the engineer is empty with ammo for it in the pack - looked at again only after it has moved (where it stood area ammo was kept
@@ -189,8 +190,20 @@ function M.slots_to_fill(rec, e)
   d.slot_probe = {x = p.x, y = p.y, tick = game.tick}
   return arms.slot_unloaded(e)
 end
+-- Keep-busy's jobs and the upkeep's take turns (autopilot asks before it decides): the upkeep goes first when it has
+-- something to do, then keep-busy has one, so neither starves the other.
+autopilot.upkeep_turn = function(rec)
+  local d = rec.defense or {}
+  rec.defense = d
+  if d.had_turn then
+    d.had_turn = nil
+    return false
+  end
+  upkeep(rec, rec.entity)
+  d.had_turn = (rec.job or rec.crafting) and true or nil
+  return d.had_turn == true
+end
 function M.tick()
-  local keep = storage.keep_busy or {}
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
@@ -199,8 +212,7 @@ function M.tick()
     if aim and not (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) and not (e and e.valid and e.vehicle == aim.vehicle) then M.restore_aim(rec) end
     -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
     if e and (locate.aboard(rec) or ship.traveling(rec)) then e = nil end
-    -- (Keep-busy on Nauvis already keeps its turrets loaded: autopilot's defend.)
-    if e and e.valid and not (keep[id] and autopilot.route(rec) == "vanilla") then upkeep(rec, e) end
+    if e and e.valid then upkeep(rec, e) end
     if e and e.valid then repairs(rec, e) end
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)

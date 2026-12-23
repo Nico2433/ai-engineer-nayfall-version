@@ -83,6 +83,32 @@ P.NORTH = NORTH
 P.SOUTH = SOUTH
 P.WEST = WEST
 P.MAX_FAILS = MAX_FAILS
+
+-- Any action that keeps failing for the same reason is set aside for a while, whatever it is (M.finished counts, choose skips it):
+-- one without a goal or a `fix` of its own would be chosen again for ever. Numbers don't make it another action or reason.
+local ASIDE_FOR = 5 * 3600
+local function same(text) return (tostring(text):gsub("%d+", "#")) end
+function P.open(rec, action)
+  local aside = action and rec.auto and rec.auto.aside
+  local till = aside and aside[same(action.describe)]
+  return (not till or game.tick >= till) and action or nil
+end
+function P.tally(rec, what, ok, result)
+  local s, key = P.state(rec), same(what)
+  s.tries = s.tries or {}
+  if ok then s.tries[key] = nil return end
+  local why, was = same(result), s.tries[key]
+  if not (was and was.why == why) then
+    was = {why = why, n = 0}
+    s.tries[key] = was
+  end
+  was.n = was.n + 1
+  if was.n < MAX_FAILS then return end
+  s.tries[key] = nil
+  s.aside = s.aside or {}
+  s.aside[key] = game.tick + ASIDE_FOR
+  P.tell(rec, "Leaving " .. what .. " for 5 minutes after " .. MAX_FAILS .. " failures the same way: " .. tostring(result))
+end
 P.REFUEL = REFUEL
 P.LOW = LOW
 P.FILL = FILL
