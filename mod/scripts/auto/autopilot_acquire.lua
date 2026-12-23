@@ -7,6 +7,7 @@ local sorted = require("scripts.core.sorted")
 local crafts_queue = require("scripts.job.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
+local supply_given = require("scripts.production.supply_given")
 local stash = require("scripts.auto.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -282,9 +283,11 @@ end
 local function item_sources(rec, opts, wanted)
   local e = rec.entity
   local farm_of, listed = {}, {}
-  -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own.
+  -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own, then every
+  -- other chest it was given (supply_given: a remembered place's, a ping's). The two roles are named for the order, and
+  -- because supply_given leaves out one that stands in the kit's row.
   local sources = {}
-  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec))}) do
+  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec)), supply_given.list(rec)}) do
     for _, c in ipairs(list) do
       if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
     end
