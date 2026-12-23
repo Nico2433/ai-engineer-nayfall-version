@@ -7,6 +7,8 @@ local rank = require("scripts.production.goals_rank")
 
 local P = {}
 
+local BY_HAND = "by hand (the engineer carries the inputs)"
+
 function P.init(M, shared)
   local ledger = shared.ledger
   local per_s = shared.per_s
@@ -67,7 +69,7 @@ function P.init(M, shared)
         (fitted and "; fitted to the patch's shape, so its output drops as its edge drills run dry (each was placed with ore for at least 2 game hours)" or "")) or
       L and "by its own drills" or
       (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ((goal.fluid.count or 1) > 1 and (", " .. goal.fluid.count .. " of them in a row on one header") or "") .. M.nets_text(goal.fluid) .. ")")) or
-      (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
+      (b and b.bus and "by the main bus") or ((b or goal.no_line) and BY_HAND) or nil
     d.why_by_hand = not goal.line and goal.no_line or nil
     -- Its raw input from a farm goal's chest: the farm is automated, the carrying to the machines is the engineer's (by hand).
     for item, id in pairs(goal.farm_fed or {}) do
@@ -174,6 +176,15 @@ function P.init(M, shared)
       end)
     end
     return d
+  end
+
+  -- `add`'s answer, made before anything is built: a goal nothing else will feed says so, or a model tells its owner the plates
+  -- come off their belt. `on_bus`: the engineer has a main bus this goal's machines may stand beside.
+  function M.say_by_hand(d, goal, on_bus)
+    if goal.kind == "automate" and goal.status == "ACTIVE" and (not d.fed or d.fed == BY_HAND)
+        and not (goal.line or goal.fluid or goal.farm or goal.outpost or on_bus) then
+      d.fed = "by hand (the engineer carries the inputs from the base's chests; goals can't take from a belt yet)"
+    end
   end
 
   -- Compact lines for observe.

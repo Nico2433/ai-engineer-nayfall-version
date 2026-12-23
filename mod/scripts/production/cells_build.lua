@@ -22,6 +22,7 @@ function P.init(M, shared)
   local MALL_STACKS = shared.MALL_STACKS
   local MAX_STEPS = shared.MAX_STEPS
   local PASSABLE = shared.PASSABLE
+  local take_down = shared.take_down
   local arrange = shared.arrange
   local belt_makeable = shared.belt_makeable
   local block_places = shared.block_places
@@ -626,14 +627,12 @@ function P.init(M, shared)
       goal.trace[#goal.trace + 1] = why .. ": they move elsewhere"
       h.tell(rec, "A " .. why .. ", so they move elsewhere.")
     end
-    local steps = {}
+    local parts = {}
     for _, pl in ipairs(places) do
-      local at = pl[2].position
-      local part = pl[1] ~= kit(b).pole and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, at)
-      if part and part.unit_number and rec.built and rec.built[part.unit_number] then
-        steps[#steps + 1] = {action = "pick_up", x = at.x, y = at.y}
-      end
+      local part = pl[1] ~= kit(b).pole and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
+      if part and part.unit_number and rec.built and rec.built[part.unit_number] then parts[#parts + 1] = part end
     end
+    local steps = take_down(parts)
     if #steps > 0 then
       while #steps > MAX_STEPS do table.remove(steps) end
       return {kind = "steps", describe = "taking up the " .. goal.item .. " machines, whose site is taken", args = {steps = steps},

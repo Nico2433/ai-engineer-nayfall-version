@@ -355,6 +355,14 @@ async fn body(server: &Server) -> R<()> {
           end
         end
         assert(machines == 3, "three machines stand: " .. machines)
+        -- (An output chest with something in it and its inserter, put up too: the inserter goes first, the chest is emptied.)
+        local out
+        for _, o in ipairs(goal.block.outputs) do if o.chest then out = o end end
+        assert(out, "the column has an output chest")
+        local chest, arm = put("wooden-chest", out.chest.x, out.chest.y), put("inserter", out.inserter.x, out.inserter.y)
+        chest.insert{name = "iron-plate", count = 7}
+        for _, m in ipairs({chest, arm}) do rec.built[m.unit_number] = m mine[#mine + 1] = m end
+        local order = {}
         local belts = {}
         for dx = -6, 6 do belts[#belts + 1] = put("transport-belt", fourth.x + dx, fourth.y) end
         local moved = false
@@ -362,7 +370,17 @@ async fn body(server: &Server) -> R<()> {
           local a = job()
           assert(a.kind == "steps", serpent.line(a))
           for _, st in ipairs(a.args.steps) do
-            if st.action == "pick_up" then
+            order[#order + 1] = st.action
+            if st.action == "take" then
+              assert(chest and math.abs(st.x - chest.position.x) < 0.1, "takes from a chest it didn't place")
+              chest.get_inventory(defines.inventory.chest).clear()
+            elseif st.action == "pick_up" then
+              if order[#order] == "pick_up" and arm and arm.valid then
+                assert(math.abs(st.x - arm.position.x) < 0.1 and math.abs(st.y - arm.position.y) < 0.1, "the inserter comes out first")
+              end
+              if chest and chest.valid and math.abs(st.x - chest.position.x) < 0.1 and math.abs(st.y - chest.position.y) < 0.1 then
+                assert(order[#order - 1] == "take", "the chest is emptied first")
+              end
               local hit
               for _, x in pairs(s.find_entities_filtered{position = {st.x, st.y}}) do
                 if x.unit_number and rec.built[x.unit_number] and x.type ~= "electric-pole" then hit = x end

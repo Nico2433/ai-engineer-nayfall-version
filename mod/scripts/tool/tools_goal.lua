@@ -69,12 +69,8 @@ tools.goal = function(rec, args)
     local research = 0
     for _, t in ipairs(goal.tasks or {}) do if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then research = research + 1 end end
     d.research_needed = research > 0 and research or nil
-    -- (Said before anything is built, or a model tells its owner the plates come off their belt.)
     local ore_plan = rec.auto and rec.auto.ore_plan
-    if goal.kind == "automate" and goal.status == "ACTIVE" and (not d.fed or d.fed == "by hand (the engineer carries the inputs)")
-        and not (goal.line or goal.fluid or goal.farm or goal.outpost or (ore_plan and bus.geometry(ore_plan))) then
-      d.fed = "by hand (the engineer carries the inputs from the base's chests; goals can't take from a belt yet)"
-    end
+    goals.say_by_hand(d, goal, ore_plan and bus.geometry(ore_plan))
     d.already_planned = existing or nil
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
     for _, lab in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
