@@ -73,6 +73,15 @@ local function created(name, acc, radius, scatter, safe, depth, seen, times)
     acc.cloud = {radius = widest, duration = cloud and cloud.duration or 1200}
     area()
   else
+    -- (What it can hit of the shooter's own on its way: the layers it collides with, unless it spares its own force.)
+    if proto.type == "projectile" then
+      acc.flies = true
+      local forces = prototypes.mod_data["ai-engineer-projectiles"]
+      if not OWN_SAFE[forces and forces.data[name] or "all"] then
+        acc.strikes = acc.strikes or {}
+        for layer in pairs((get("hit_collision_mask") or {}).layers or {}) do acc.strikes[layer] = true end
+      end
+    end
     -- (A stream, like a worm's spit, keeps its effects in initial_action.)
     for _, field in ipairs({"attack_result", "final_attack_result", "initial_action"}) do
       local results = get(field)
@@ -174,8 +183,9 @@ function M.ammo(name)
     out = analyse(ammo_type.action)
     -- (How far a gun or turret that fires it reaches: its own range times this.)
     out.range_mod = ammo_type.range_modifier or 1
-    -- Fired in a direction (a shotgun's pellets), not at the target: whatever stands in the way is hit.
-    out.line = ammo_type.target_type == "direction"
+    -- Fired in a direction (a shotgun's pellets), not at the target: what stands in the way is hit, if it collides with one of `strikes`
+    -- (nil: anything). Projectiles that spare the shooter's force (a modpack's rifle rounds) fly past what is ours.
+    out.line = ammo_type.target_type == "direction" and (out.strikes ~= nil or not out.flies)
   end
   ammo_cache[name] = out
   return out

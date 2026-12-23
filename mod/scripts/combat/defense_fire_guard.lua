@@ -10,8 +10,14 @@ local own_near = arms.own_near
 
 -- The engineer's own gun holds fire when its ammo's blast would reach something of ours around the target.
 -- Whether something of ours stands in the way of pellets fired from the engineer at `position` (`spread`: how wide they scatter
--- there): within a cone from half a tile wide at the muzzle.
-local function in_line(e, position, spread)
+-- there): within a cone from half a tile wide at the muzzle. Only what they collide with (`strikes`, threat.ammo): robots fly over it.
+local function struck(ent, strikes)
+  local layers = ent.prototype.collision_mask.layers
+  if not strikes then return next(layers) ~= nil end
+  for layer in pairs(layers) do if strikes[layer] then return true end end
+  return false
+end
+local function in_line(e, position, spread, strikes)
   local ax, ay = position.x - e.position.x, position.y - e.position.y
   local len = math.sqrt(ax * ax + ay * ay)
   if len < 0.5 then return false end
@@ -24,7 +30,7 @@ local function in_line(e, position, spread)
       if along > 0.5 and along < len + 4 then
         local off = math.abs(bx * ay - by * ax) / len
         local half = math.max((ent.tile_width or 1), (ent.tile_height or 1)) / 2
-        if off < half + 0.2 + spread * math.min(along / len, 1) * 0.5 then return true end
+        if off < half + 0.2 + spread * math.min(along / len, 1) * 0.5 and struck(ent, strikes) then return true end
       end
     end
   end
@@ -39,7 +45,7 @@ M.reaches_from = reaches_from
 engineer.shoot_guard = function(rec, ammo_name, position)
   local e = rec.entity
   local info = threat.ammo(ammo_name)
-  if info.line and in_line(e, position, info.scatter) then return false end
+  if info.line and in_line(e, position, info.scatter, info.strikes) then return false end
   if info.own <= 0 then return true end
   -- The engineer itself (own_near leaves it out): a target inside the blast is too close for the shot.
   if reaches_from(e.position, info, position) then return false end
