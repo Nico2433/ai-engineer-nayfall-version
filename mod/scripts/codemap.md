@@ -45,6 +45,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
 | `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
+| `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |
 | `crew/memory_chests.lua` | Keep-fed orders and their shortage notes; designating a ping's whole chest group and finding chests inside saved places |
 | `crew/memory_text.lua` | The `[Memory]` index: orders by speaker, local entries and those on other planets |
 | `crew/marks.lua` | Pings, map tags and message links; what stands at a charted point; the asker's current and recalled pings |
