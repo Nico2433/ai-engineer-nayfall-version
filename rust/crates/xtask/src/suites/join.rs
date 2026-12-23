@@ -542,9 +542,13 @@ async fn bus_points(run: &Run<'_>, a: &Server) -> R<()> {
     a.lua("rcon.print(1)").await?;
     // (The first stages are a few ticks long: slow enough that each tick can be caught.)
     a.lua("game.speed = 0.1 rcon.print(1)").await?;
-    let ask = format!(
-        "(function() {PRELUDE} mod('block_goal').try(storage.engineers[storage.who], 'automation-science-pack', nil) return true end)()"
-    );
+    // (JOIN_AUTO: asked as keep-busy asks.)
+    let call = if std::env::var_os("JOIN_AUTO").is_some() {
+        "auto(storage.engineers[storage.who], 'automation-science-pack', 60, 18000)"
+    } else {
+        "try(storage.engineers[storage.who], 'automation-science-pack', nil)"
+    };
+    let ask = format!("(function() {PRELUDE} mod('block_goal').{call} return true end)()");
     let phase = |p: &str| {
         format!(
             "storage.blocks and storage.blocks.list[1] and storage.blocks.list[1].phase == '{p}'"

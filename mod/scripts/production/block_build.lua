@@ -37,6 +37,9 @@ local BACKED_UP = 3 -- items on a lane of a branch's last tile (it holds 4) that
 local GOOD = 0.9 -- of the planned rate, measured, that isn't called short
 local WINDOWS = 3 -- windows measured before a slow block with every bus item arriving is told as it is
 local POWER_FAR = 40 -- tiles to the nearest pole that a run is laid from
+-- A block that stands in for hand-fed machines is looked at every WATCH ticks. Under DRY of its measured rate for
+-- WATCHED_FOR it gives the item back; at GOOD of it again for as long, it takes over again.
+local WATCH, WATCHED_FOR, DRY = 7200, 36000, 0.5
 
 local function store()
   storage.blocks = storage.blocks or {next = 1, list = {}}
@@ -429,6 +432,11 @@ function phases.site(b, rec)
   b.site, b.siting = b.siting.site, nil
   local run, why = power(b, rec)
   if not run then return blocked(b, why) end
+  local accepted = goal_of(b)
+  if b.auto and not b.told and accepted and M.accepted then
+    b.told = true
+    M.accepted(rec, accepted, b.near or "the bus")
+  end
   -- What is to be built, and what it takes.
   local todo, bill = {}, {}
   local function add(name, position, dir, recipe)
@@ -756,7 +764,54 @@ function phases.measure(b, rec)
   for _, t in ipairs(goal.tasks) do t.status = "COMPLETE" end
   b.phase = "done"
   goals.finish(rec, goal, "COMPLETE", text)
-  if not b.short and M.measured then M.measured(rec, goal) end
+  if not b.short and M.measured and M.measured(rec, goal) > 0 then
+    b.watch = {measured = per_s, next = game.tick + WATCH}
+  end
+end
+
+-- Whether the block's product has nowhere to go.
+local function chest_full(b, surface)
+  for _, t in ipairs(b.todo) do
+    local chest = t.name == b.names.chest and surface.find_entity(t.name, t.position)
+    if chest then return not chest.get_inventory(defines.inventory.chest).can_insert{name = b.goal, count = 1} end
+  end
+  return false
+end
+
+-- One look at a done block that stands in for hand-fed machines: what it made since the last one.
+local function watch(b)
+  local w = b.watch
+  w.next = game.tick + WATCH
+  local rec, goal = storage.engineers[b.engineer], goal_of(b)
+  if not (goal and goal.status == "COMPLETE" and rec and rec.entity and rec.entity.valid
+      and rec.entity.surface.index == b.bus.surface) then
+    w.tick, w.low, w.ok = nil, nil, nil
+    return
+  end
+  local made, _, dry = look(b, rec)
+  local last, before = w.tick, w.made
+  w.tick, w.made = game.tick, made
+  if not last then return end
+  local per_s = (made - before) * 60 / (game.tick - last)
+  local full = chest_full(b, rec.entity.surface)
+  -- (Between the two thresholds neither clock runs.)
+  w.low = not full and per_s < DRY * w.measured and (w.low or last) or nil
+  w.ok = (full or per_s >= GOOD * w.measured) and (w.ok or last) or nil
+  if not w.given and w.low and game.tick - w.low >= WATCHED_FOR then
+    w.given = true
+    M.released(rec, goal.id)
+    local short = sorted.keys(dry)
+    local why = short[1] and ("the bus no longer brings it enough " .. table.concat(short, " and ")) or "its machines stand still (power?)"
+    goal.hung.short = why
+    if w.told ~= why then
+      w.told = why
+      gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s. I feed my own machines again.",
+        b.goal, per_s, w.measured, why))
+    end
+  elseif w.given and w.ok and game.tick - w.ok >= WATCHED_FOR then
+    w.given, goal.hung.short = nil, nil
+    M.measured(rec, goal)
+  end
 end
 
 function phases.cancel(b, rec)
@@ -794,6 +849,20 @@ end
 function M.tick()
   local all = storage.blocks
   if not all then return end
+  -- (One watched block a look.)
+  if game.tick % 60 == 0 and M.released and M.measured then
+    for _, id in ipairs(sorted.keys(all.list)) do
+      local b = all.list[id]
+      if b.phase == "done" and b.watch and game.tick >= b.watch.next then
+        local ok, err = pcall(watch, b)
+        if not ok then
+          b.watch = nil
+          util.unexpected("watching the " .. b.goal .. " block", err)
+        end
+        break
+      end
+    end
+  end
   for _, id in ipairs(sorted.keys(all.list)) do
     local b = all.list[id]
     if not over(b) and b.phase ~= "cancelled" then
@@ -802,7 +871,12 @@ function M.tick()
       -- (A goal paused, stopped or gone: nothing of it moves; a cancelled one only takes its taps out.)
       local runs = not b.goal_id or b.phase == "cancel" or (goal and (goal.status == "ACTIVE" or goal.status == "COMPLETE"))
       if runs and rec and rec.entity and rec.entity.valid and rec.entity.surface.name == (goal and goal.surface or rec.entity.surface.name) then
-        phases[b.phase](b, rec)
+        -- (An error here would stop everybody's game: the block is blocked and the log says it.)
+        local ok, err = pcall(phases[b.phase], b, rec)
+        if not ok then
+          util.unexpected("block " .. b.goal .. ", " .. b.phase, err)
+          blocked(b, "EXECUTOR_ERROR: " .. (type(err) == "table" and tostring(err.message) or tostring(err)))
+        end
         -- (Progress: another step, or a ghost fewer.)
         local left = 0
         for _, g in ipairs(b.phase == "build" and b.ghosts or {}) do

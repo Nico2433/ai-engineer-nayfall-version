@@ -83,16 +83,18 @@ end
 
 local function refusal_key(rec, item) return rec.entity.force.name .. "|" .. rec.entity.surface.name .. "|" .. item end
 
--- What a refusal was decided on: the research, and the belts near home (a bus that changed has other ones).
-local function decided_on(rec)
+-- What a refusal was decided on: the research, and the belts near home (a bus that changed has other ones). `seen`: one
+-- look's table, so that the belts are counted once in it.
+local function decided_on(rec, seen)
   local e = rec.entity
-  return milestones.research_rev(e.force) .. "|" .. e.surface.count_entities_filtered{force = e.force,
+  seen.belts = seen.belts or e.surface.count_entities_filtered{force = e.force,
     type = {"transport-belt", "underground-belt", "splitter"}, position = where.home(rec), radius = bus_find.RADIUS}
+  return milestones.research_rev(e.force) .. "|" .. seen.belts
 end
 
 -- Keep-busy wants `item` at `rate` a minute. A goal hung from a bus near home; nil: its usual way; "wait": another block is
 -- being built, and this one could be hung after it. `stall`: ticks without progress after which the usual way goes on.
-function M.auto(rec, item, rate, stall)
+local function auto(rec, item, rate, stall, seen)
   local e = rec.entity
   if not (prototypes.item[item] and base_supply.on()) or standing(rec, item) then return nil end
   local recipe = e.force.recipes[item]
@@ -101,7 +103,7 @@ function M.auto(rec, item, rate, stall)
     if i.type == "fluid" then return nil end
   end
   local refused = (storage.bus_refused or {})[refusal_key(rec, item)]
-  if refused and not (refused.till and game.tick >= refused.till) and refused.on == decided_on(rec) then return nil end
+  if refused and not (refused.till and game.tick >= refused.till) and refused.on == decided_on(rec, seen) then return nil end
   if not bus_find.possible(e.surface, e.force, where.home(rec)) then return nil end
   local busy = block_build.building(e.force.name)
   if busy then
@@ -111,20 +113,26 @@ function M.auto(rec, item, rate, stall)
   return create(rec, item, nil, rate, "AUTONOMOUS")
 end
 
+-- (Keep-busy goes on whatever happens here: an error is logged and the item made the usual way.)
+function M.auto(rec, item, rate, stall, seen)
+  local ok, got = pcall(auto, rec, item, rate, stall, seen or {})
+  if ok then return got end
+  util.unexpected("bus goal " .. item, got)
+  return nil
+end
+
 -- What keep-busy feeds by hand and a bus could give: one hung beside it, at most. Its goals are already under way or done,
 -- so none of the places that add goals comes by them again.
 function M.offer(rec, stall)
   if game.tick - (rec.bus_offered or -OFFER_EVERY) < OFFER_EVERY then return end
   rec.bus_offered = game.tick
   local surface = rec.entity.surface.name
+  local seen = {}
   for _, g in ipairs(goals.list(rec.id)) do
     if hand_fed(g) and not g.tag and g.surface == surface and (g.status == "ACTIVE" or g.status == "COMPLETE") then
-      local got = M.auto(rec, g.item, g.rate, stall)
+      local got = M.auto(rec, g.item, g.rate, stall, seen)
       if got == "wait" then return end
-      if got then
-        ap_core.tell(rec, "Hanging a block for " .. g.item .. " from the bus, beside the machines I feed by hand.")
-        return got
-      end
+      if got then return got end
     end
   end
 end
@@ -132,30 +140,46 @@ end
 -- A block of keep-busy's refused before anything was placed: its goal goes, and the usual way takes the item.
 function M.refused(rec, goal, why)
   storage.bus_refused = storage.bus_refused or {}
-  storage.bus_refused[refusal_key(rec, goal.item)] = {on = decided_on(rec),
+  local key = refusal_key(rec, goal.item)
+  local kind = why:match("^([A-Z_]+):") or why:gsub("%d+", "#")
+  local said = (storage.bus_refused[key] or {}).said
+  storage.bus_refused[key] = {on = decided_on(rec, {}), said = kind,
     till = why:find("^RATE_LIMIT") and game.tick + RATE_AGAIN or nil}
   goal.status, goal.reason = "CANCELLED", "not hung from the bus: " .. why
   goals.touch(goal, rec.id)
-  ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): made the usual way.")
+  -- (Asked again and answered the same: not said again.)
+  if said ~= kind then ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): made the usual way.") end
 end
 
--- A block measured at its rate: keep-busy stops feeding its own hand-fed machines for the item. They stay where they are.
+-- A block of keep-busy's has its place.
+function M.accepted(rec, goal, from)
+  ap_core.tell(rec, "Hanging a block for " .. goal.item .. " from " .. from .. ".")
+end
+
+-- A block at its rate: keep-busy stops feeding its own hand-fed machines for the item. They stay where they are. How many
+-- goals it stands in for now.
 function M.measured(rec, hung)
+  local n = 0
   for _, g in ipairs(goals.list(rec.id)) do
-    if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and (g.status == "ACTIVE" or g.status == "COMPLETE") then
-      g.paused_from, g.status = g.status, "PAUSED"
+    -- (One paused with keep-busy off too: it mustn't start again when it's turned on.)
+    if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and not g.superseded
+        and (g.status == "ACTIVE" or g.status == "COMPLETE" or (g.status == "PAUSED" and g.paused_from)) then
+      if g.status ~= "PAUSED" then g.paused_from, g.status = g.status, "PAUSED" end
       g.superseded, g.reason_before, g.reason = hung.id, g.reason, "the block on the bus makes it now"
       goals.touch(g, rec.id)
+      n = n + 1
     end
   end
+  return n
 end
 
--- The block is cancelled: what it stood in for is fed again.
+-- The block no longer gives it (cancelled, or run dry): what it stood in for is fed again, once keep-busy is on.
 function M.released(rec, goal_id)
+  local busy = (storage.keep_busy or {})[rec.id]
   for _, g in ipairs(goals.list(rec.id)) do
     if g.superseded == goal_id and g.status == "PAUSED" then
-      g.status, g.reason = g.paused_from or "ACTIVE", g.reason_before
-      g.paused_from, g.superseded, g.reason_before = nil, nil, nil
+      if busy then g.status, g.paused_from = g.paused_from or "ACTIVE", nil end
+      g.reason, g.superseded, g.reason_before = g.reason_before, nil, nil
       goals.touch(g, rec.id)
     end
   end
@@ -232,6 +256,10 @@ function M.column(rec, goal, why, at)
   if goals.on_change then goals.on_change(rec, goal, goal.item .. " isn't hung from the bus (" .. why .. "): built the usual way") end
 end
 
-block_build.column, block_build.refused, block_build.measured, block_build.released = M.column, M.refused, M.measured, M.released
+-- (Keep-busy reaches this through autopilot_core: requiring it would go round in a circle, by block_site's claims.)
+ap_core.bus_goal = M
+
+block_build.column, block_build.refused, block_build.measured, block_build.released, block_build.accepted =
+  M.column, M.refused, M.measured, M.released, M.accepted
 
 return M

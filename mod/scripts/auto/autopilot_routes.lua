@@ -12,7 +12,6 @@ local ap_decide = require("scripts.auto.autopilot_decide")
 local by_type = require("scripts.core.built")
 local reach = require("scripts.knowledge.reach")
 local ap_steps = require("scripts.auto.autopilot_steps")
-local block_goal = require("scripts.production.block_goal")
 local state = ap_core.state
 local tell = ap_core.tell
 local H = ap_helpers.H
@@ -228,7 +227,7 @@ function P.carry_out(rec, w, intent)
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       s.replanned[intent.pack] = rev
       local rate = M.autonomous_rate(rec, w, tech, intent.pack)
-      local hung = block_goal.auto(rec, intent.pack, rate, M.STALL_TICKS)
+      local hung = ap_core.bus_goal.auto(rec, intent.pack, rate, M.STALL_TICKS)
       if hung == "wait" then return nil, "waiting to hang " .. intent.pack .. " from the bus, after the block being built" end
       local ok, added = true, hung
       if not hung then ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS") end

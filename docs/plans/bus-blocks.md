@@ -341,9 +341,10 @@ Built (`production/block_goal.lua`). A goal keep-busy adds for a pack or a part 
 - **Which bus:** nearest first, the first that carries everything the item takes. No question to anyone; the goal says which.
 - **One at a time:** while a hung block of the force is planned or built, keep-busy adds no second one and goes on with everything else. A block that got nowhere for `STALL_TICKS` (the set-aside time of its milestones) holds nothing up: the usual way takes the next goal.
 - **Hand-fed machines:** once the block is measured at its rate, keep-busy's hand-fed goals for the item are paused ("the block on the bus makes it now"). Their machines stay. A cancelled block gives them back. A block measured short pauses nothing. The owner's goals are never touched.
-- **Refusal** before anything is placed (not carried, `RATE_LIMIT`, `NO_ROOM`, `NO_POWER`): the hung goal is dropped and the usual way takes the item. It is asked again when the research or the number of belts near home changes (a stand-in for "the bus changed": a new item on an old line goes unnoticed), and after 15 game minutes for `RATE_LIMIT`. A block blocked after its ghosts stand stays as a blocked goal.
+- **Refusal** before anything is placed (not carried, `RATE_LIMIT`, `NO_ROOM`, `NO_POWER`): the hung goal is dropped and the usual way takes the item. The same answer is said once per item. It is asked again when the research or the number of belts near home changes (a stand-in for "the bus changed": a new item on an old line goes unnoticed), and after 15 game minutes for `RATE_LIMIT`. A block blocked after its ghosts stand stays as a blocked goal.
 - **Rate:** the rate keep-busy asks for; the budget may size the block smaller. Scale goals make up the rest the usual way for now. They should become a second block.
-- **Not noticed:** a block that was fine when measured and later runs dry leaves the hand-fed goals paused.
+- **Run dry:** while a block stands in for hand-fed goals it is looked at every two game minutes, one block at a time. Under half its measured rate for 10 minutes with room in its chest, the paused goals run again (said once, with the items the bus no longer brings); at 90% or a full chest for 10 minutes, the block takes over again. The reason is read from its own branches: `group_judge` answers about a standing group of machines and isn't used here.
+- **Errors:** an error in keep-busy's two hooks is logged and the item made the usual way; one in a block's phase blocks that goal instead of leaving `on_tick`.
 
 ## Later: keep-busy chooses a bus
 

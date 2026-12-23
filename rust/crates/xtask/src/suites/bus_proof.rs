@@ -12,17 +12,19 @@ use std::time::Duration;
 const T: &str = "bus-proof";
 
 /// In front of the mod's tick: each tick timed to a file, and every second what each engineer is at.
-const WATCH: &str = "local h = script.get_event_handler(defines.events.on_tick) storage.proof = {jobs = {}, n = 0} \
+const WATCH: &str = "local h = script.get_event_handler(defines.events.on_tick) storage.proof = {jobs = {}, paused = {}} \
     script.on_event(defines.events.on_tick, function(event) local prof = helpers.create_profiler() h(event) prof.stop() \
     helpers.write_file('proof_ticks.txt', {'', prof, '\\n'}, true) \
-    if event.tick % 60 == 0 then local P = storage.proof P.n = P.n + 1 for _, id in ipairs(mod('util').engineer_order()) do local rec = storage.engineers[id] local j = rec.job \
+    if event.tick % 60 == 0 then local P = storage.proof for _, id in ipairs(mod('util').engineer_order()) do local rec = storage.engineers[id] local j = rec.job \
+    for _, g in ipairs(mod('goals').list(id)) do if g.superseded and g.status == 'PAUSED' then local k = g.id .. ' ' .. g.item P.paused[k] = (P.paused[k] or 0) + 1 end end \
     local what = j and (tostring(j.kind) .. ' | ' .. tostring(j.info and j.info.label or '') .. ' | ' .. tostring(j.describe or ''):gsub('%d+', '#'):gsub('%(.*', ''):sub(1, 50)) or 'idle' \
     P.jobs[what] = (P.jobs[what] or 0) + 1 end end end) rcon.print('{}')";
 
-const COUNT: &str = "local f = game.forces.player local out = {tick = game.tick, techs = 0, packs = {}, goals = {}, jobs = storage.proof and storage.proof.jobs} \
+const COUNT: &str = "local f = game.forces.player local out = {tick = game.tick, techs = 0, packs = {}, used = {}, goals = {}, jobs = storage.proof and storage.proof.jobs, paused = storage.proof and storage.proof.paused} \
     for _, t in pairs(f.technologies) do if t.researched then out.techs = out.techs + 1 end end \
     local labs = {} for _, l in pairs(prototypes.get_entity_filtered{{filter = 'type', type = 'lab'}}) do for _, i in ipairs(l.lab_inputs) do labs[i] = true end end \
-    for name in pairs(labs) do local n = 0 for _, s in pairs(game.surfaces) do n = n + f.get_item_production_statistics(s).get_input_count(name) end if n > 0 then out.packs[name] = n end end \
+    for name in pairs(labs) do local n, u = 0, 0 for _, s in pairs(game.surfaces) do local st = f.get_item_production_statistics(s) n = n + st.get_input_count(name) u = u + st.get_output_count(name) end \
+    if n > 0 then out.packs[name] = n end if u > 0 then out.used[name] = u end end \
     for id in pairs(storage.engineers) do for _, g in ipairs(mod('goals').list(id)) do out.goals[#out.goals + 1] = g.id .. ' ' .. tostring(g.item) .. ' ' .. tostring(g.origin) .. (g.hung and ' hung ' or ' ') .. g.status .. (g.superseded and ' (superseded)' or '') .. ': ' .. tostring(g.reason):sub(1, 200) end end \
     rcon.print(helpers.table_to_json(out))";
 
@@ -67,6 +69,31 @@ async fn survey(server: &Server, minutes: f64, off: bool) -> R<()> {
     for (name, n) in after["packs"].as_object().into_iter().flatten() {
         let made = n.as_f64().unwrap_or(0.0) - before["packs"][name].as_f64().unwrap_or(0.0);
         println!("packs made: {name} {made:.0}");
+    }
+    for (name, n) in after["used"].as_object().into_iter().flatten() {
+        let used = n.as_f64().unwrap_or(0.0) - before["used"][name].as_f64().unwrap_or(0.0);
+        println!("packs used (labs): {name} {used:.0}");
+    }
+    for (name, n) in after["paused"].as_object().into_iter().flatten() {
+        println!(
+            "hand-fed goal paused: {name} {:.1} min",
+            n.as_f64().unwrap_or(0.0) / 60.0
+        );
+    }
+    // (The count a refusal is decided on, timed once.)
+    modj(server, "local e = storage.engineers[mod('util').engineer_order()[1]].entity local prof = helpers.create_profiler() \
+        local n = e.surface.count_entities_filtered{force = e.force, type = {'transport-belt', 'underground-belt', 'splitter'}, position = e.force.get_spawn_position(e.surface), radius = 96} prof.stop() \
+        helpers.write_file('proof_count.txt', {'', n, ' belts counted in ', prof}) rcon.print('{}')").await?;
+    println!("{}", server.script_output("proof_count.txt").trim());
+    let unexpected: Vec<String> = server
+        .log()
+        .lines()
+        .filter(|l| l.contains("raised an unexpected error"))
+        .map(str::to_string)
+        .collect();
+    println!("unexpected errors in the log: {}", unexpected.len());
+    for l in unexpected.iter().take(5) {
+        println!("  {l}");
     }
     let mut jobs: Vec<(&String, f64)> = after["jobs"]
         .as_object()
