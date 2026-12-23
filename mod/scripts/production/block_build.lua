@@ -138,7 +138,7 @@ function phases.recipes(b, rec)
   local found, why = block_plan.step(b.recipes)
   if found == nil then return end
   b.recipes = nil
-  if not found then return M.no_shape(b, rec, why) end
+  if not found then return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus)) end
   local e = rec.entity
   b.found = found
   b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))
@@ -499,16 +499,6 @@ end
 function phases.taps(b, rec)
   if ordered(rec) then return end
   local e = rec.entity
-  local x, y, n = 0, 0, 0
-  for _, s in ipairs(b.site.taps.steps) do x, y, n = x + s.position.x, y + s.position.y, n + 1 end
-  local middle = {x = x / n, y = y / n}
-  local far = 0
-  for _, s in ipairs(b.site.taps.steps) do far = math.max(far, util.distance(e.position, s.position)) end
-  if far > e.build_distance then
-    b.tries = b.tries + 1
-    if b.tries > TRIES then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" .. (b.job_error and (": " .. b.job_error) or "")) end
-    return start_job(b, rec, "walk", {x = middle.x, y = middle.y})
-  end
   -- Planned again against the ground as it is now.
   local site = b.site
   local plan, why = bus_taps.plan(b.bus, {lines = site.lines, at = site.at, side = site.side == 1 and "right" or "left", depth = 1},
@@ -527,6 +517,17 @@ function phases.taps(b, rec)
     end
     b.waiting = "the taps need " .. first.count .. " more " .. first.item
     return
+  end
+  -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
+  local x, y, n = 0, 0, 0
+  for _, s in ipairs(b.site.taps.steps) do x, y, n = x + s.position.x, y + s.position.y, n + 1 end
+  local middle = {x = x / n, y = y / n}
+  local far = 0
+  for _, s in ipairs(b.site.taps.steps) do far = math.max(far, util.distance(e.position, s.position)) end
+  if far > e.build_distance then
+    b.tries = b.tries + 1
+    if b.tries > TRIES then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" .. (b.job_error and (": " .. b.job_error) or "")) end
+    return start_job(b, rec, "walk", {x = middle.x, y = middle.y})
   end
   why = tap(b, rec, plan)
   if why then return blocked(b, "the block stands, the taps don't go in: " .. why) end

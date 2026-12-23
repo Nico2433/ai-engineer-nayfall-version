@@ -39,7 +39,7 @@ const WORLD: &str = "local s = game.surfaces[1] local f = game.forces.player s.p
       make{name = 'infinity-chest', position = {t[2] + 0.5, top - 1.5}}.remove_unfiltered_items = true end \
     rcon.print('{}')";
 
-const ITEMS: &str = "local e = storage.engineers[storage.who].entity for name, n in pairs({['transport-belt'] = 400, inserter = 90, ['long-handed-inserter'] = 30, \
+pub(super) const ITEMS: &str = "local e = storage.engineers[storage.who].entity for name, n in pairs({['transport-belt'] = 400, inserter = 90, ['long-handed-inserter'] = 30, \
     ['assembling-machine-1'] = 30, ['small-electric-pole'] = 50, ['wooden-chest'] = 4, splitter = 2, ['underground-belt'] = 2}) do \
     local have = e.get_item_count(name) if have < n then e.insert{name = name, count = n - have} end end rcon.print('{}')";
 
@@ -59,12 +59,12 @@ async fn stoke(server: &Server, idle: usize) -> R<()> {
 }
 
 /// The block of goal `id` of the first engineer, kept as `storage.block`.
-async fn remember(server: &Server, id: &Value) -> R<()> {
+pub(super) async fn remember(server: &Server, id: &Value) -> R<()> {
     modj(server, &format!("storage.goal = {id} storage.block = mod('goals').get(storage.who, storage.goal).hung.block rcon.print('{{}}')")).await?;
     Ok(())
 }
 
-async fn goal(server: &Server, args: Value) -> R<Value> {
+pub(super) async fn goal(server: &Server, args: Value) -> R<Value> {
     let r = server.game(T).tool("goal", args.clone()).await?;
     check!(T, r.ok, "goal {args}: {}", r.error);
     Ok(r.result)
@@ -75,7 +75,7 @@ async fn state(server: &Server) -> R<Value> {
 }
 
 /// Waits until `done` says so of the block's state; a blocked block ends the wait with why.
-async fn wait(server: &Server, what: &str, done: impl Fn(&Value) -> bool) -> R<Value> {
+pub(super) async fn wait(server: &Server, what: &str, done: impl Fn(&Value) -> bool) -> R<Value> {
     let mut last = String::new();
     server
         .until_every(what, 420.0, Duration::from_millis(500), async || {

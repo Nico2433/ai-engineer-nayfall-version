@@ -7,6 +7,7 @@ pub mod audit;
 pub mod autopilot;
 pub mod base_labs;
 pub mod block_build;
+pub mod block_bus;
 pub mod block_check;
 pub mod block_facts;
 pub mod block_green;
@@ -79,6 +80,7 @@ registry! {
     "game" => game,
     "block-facts" => block_facts,
     "block-build" => block_build,
+    "block-bus" => block_bus,
     "block-check" => block_check,
     "block-green" => block_green,
     "block-owner" => block_owner,

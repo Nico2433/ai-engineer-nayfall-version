@@ -131,6 +131,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
                 given = true;
                 let info = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({rate = b.block.rate, w = b.block.w, h = b.block.h, machines = b.machines, side = b.site.side, x = mod('bus_read').center(b.bus, b.site.x0, 0).x, left = b.left, totals = b.totals, takes = b.takes, warning = b.warning}))").await?;
                 println!("planned {:.1} game minutes after the request: {info}", (s["tick"].as_f64().unwrap_or(0.0) - s["started"].as_f64().unwrap_or(0.0)) / 3600.0);
+                println!("the bus: {}", modj(server, "local b = mod('block_build').get(storage.block) local ys = {} for _, l in ipairs(b.bus.lines) do ys[#ys + 1] = {y = mod('bus_read').center(b.bus, 0, l.y).y, from = mod('bus_read').center(b.bus, l.from, l.y).x, to = mod('bus_read').center(b.bus, l.to, l.y).x} end rcon.print(helpers.table_to_json({said = mod('bus_read').describe(b.bus), lines = ys, taps = #b.bus.taps}))").await?);
                 println!("needs: {}", s["bill"]);
                 println!("to craft (not in the engineer's inventory): {}", s["to_craft"]);
                 modj(server, "local b = mod('block_build').get(storage.block) local e = storage.engineers[b.engineer].entity for name, n in pairs(b.to_craft) do e.insert{name = name, count = n} end rcon.print('{}')").await?;
