@@ -20,6 +20,7 @@ mod artygun;
 mod artyhold;
 mod attacks;
 mod audit;
+mod bites;
 mod byname;
 mod c79;
 mod capsules;
@@ -45,6 +46,7 @@ use artygun::*;
 use artyhold::*;
 use attacks::*;
 use audit::*;
+use bites::*;
 use byname::{byname, renamed_recipes_mod};
 use c79::*;
 use capsules::*;
@@ -112,6 +114,11 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;
             session.server(o, damage_reading).await?;
+        }
+        if wanted("bites") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_THREAT), bites)
+                .await?;
         }
         // (The owner's combat mods, read-only from FACTORIO_MODS; skipped without it.)
         if wanted("combat") {
