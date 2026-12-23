@@ -28,7 +28,10 @@ local kind_fetch_craft = {
       local missing = {}
       for _, item in ipairs(sorted.keys(short)) do missing[#missing + 1] = short[item] .. " " .. item end
       local why = "short " .. table.concat(missing, ", ") .. ": " ..
-        (next(scanning) and "the base was still being looked through" or "the whole base was looked through")
+        (next(scanning) and "the base was still being looked through"
+          -- (A far chest counts only when it alone holds enough: base_supply.far.)
+          or base_supply.on() and "nothing near has more, and no single chest farther off has that much"
+          or "neither the pack nor the chests I may use have more")
       count = math.min(count, handcraft.count(rec.entity, job.recipe))
       if count == 0 then util.fail("Can't craft " .. job.recipe .. ", " .. why) end
       note = "Crafted " .. count .. " of " .. job.wanted .. ", " .. why
