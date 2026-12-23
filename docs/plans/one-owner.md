@@ -7,7 +7,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
 | Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
-| Stock here, far chests included | `supply` | `outside.have` leaves tier 4 out | A goal could ask for an import that stands in a far chest (read from the code). Intent checked, not settled: far chests were added for gathering (`e28dd57c`), `outside.have` for "it's here, the goal goes on" (`463374ee`), and counting them lets one distant stock stop the goal asking. The owner's call |
 
 ## B. Blocks on the bus, on `busn-ask`
 
@@ -35,6 +34,7 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 
 ## Looked alike and stay apart
 
+- Stock here: planning (`outside.have`) leaves far chests out on purpose, a finite stock isn't a source (owner). The ask names what one holds (`supply.stocked` finds it, `outside.far_note` words it).
 - `storage.outside` isn't dropped when mods change: it is what pods really brought (a measured rate needs two deliveries in 30 minutes), asked for only by the names of items that exist. `storage.readings` is dropped (not proven by a case: it takes a mod change).
 - Walking and driving routes; the reach of an enemy, a safe distance and a danger radius.
 - Free ground to stand on and to build on (`find_non_colliding_position`).

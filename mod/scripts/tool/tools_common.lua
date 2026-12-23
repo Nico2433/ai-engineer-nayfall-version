@@ -5,6 +5,7 @@ local locate = require("scripts.core.where")
 local imports = require("scripts.knowledge.imports")
 require("scripts.combat.clear")
 local memory = require("scripts.crew.memory")
+local goals = require("scripts.production.goals")
 local M = {}
 M.tools = {}
 
@@ -55,7 +56,9 @@ local FURTHER_TYPES = {"mining-drill", "furnace", "assembling-machine", "lab", "
 -- it (found on ...)", else nil (imports.away_text around home). Only on failure paths: the checker isn't cheap.
 local function off_world(rec, item, chk, count)
   local e = rec.entity
-  return imports.away_text(e.force, e.surface, locate.home(rec), item, chk, count)
+  local text
+  text, chk = imports.away_text(e.force, e.surface, locate.home(rec), item, chk, count)
+  return text and text .. goals.outside.far_note(rec, item), chk
 end
 
 -- A remembered place's name (memory.lua) where x, y are taken: read as them, unless given too.

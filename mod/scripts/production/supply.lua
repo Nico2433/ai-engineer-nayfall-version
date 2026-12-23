@@ -89,6 +89,29 @@ function P.find(rec, item, quality, need, opts)
   return far, refused
 end
 
+-- The force's chest on the surface holding the most of `item` out of what planning counts (not own or given, and with the
+-- force's production on not within its radius; a sibling's and a kit chest left out): {n, x, y, more}, or nil.
+function P.stocked(rec, item)
+  local e, counted = rec.entity, {}
+  for _, list in ipairs({jobs_own_stock.own_sources(rec), supply_given.list(rec)}) do
+    for _, c in ipairs(list) do
+      if c.valid then counted[c.unit_number] = true end
+    end
+  end
+  local radius = base_supply.on() and base_supply.RADIUS
+  local best, holders = nil, 0
+  for _, c in ipairs(e.surface.find_entities_filtered{type = {"container", "logistic-container"}, force = e.force}) do
+    local n = c.get_item_count(item)
+    if n > 0 and not counted[c.unit_number] and not (radius and util.distance(c.position, e.position) <= radius) and
+        memory.role_of(rec, c) ~= "kit" and not jobs_supply.siblings(rec, c) then
+      holders = holders + 1
+      if not best or n > best.n then best = {n = n, x = c.position.x, y = c.position.y} end
+    end
+  end
+  if best then best.more = holders > 1 end
+  return best
+end
+
 local SOURCES = 12 -- most sources one item is taken from
 
 -- Appends to `steps` the takes that bring `left` more of `item`. Returns what no source has, how many the steps bring, and

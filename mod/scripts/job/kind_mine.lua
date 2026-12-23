@@ -181,7 +181,7 @@ local kind_mine = {
         end
         -- An item this planet never gives (Lignumis's iron ore): who can bring it.
         local away = job.item and imports.away_text(e.force, e.surface, job.home, job.item, nil, job.count)
-        if away then util.fail(away) end
+        if away then util.fail(away .. (M.far_note and M.far_note(rec, job.item) or "")) end
         util.fail("None found within " .. sources.REACH .. " tiles" ..
           (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or ""))
       end

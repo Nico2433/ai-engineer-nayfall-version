@@ -276,6 +276,7 @@ function P.carry_out(rec, w, intent)
       else items[#items + 1] = n; said[#said + 1] = n end
     end
     local why = intent.tech .. " needs " .. table.concat(said, ", ") .. " from another planet"
+    for _, n in ipairs(items) do why = why .. goals.outside.far_note(rec, n) end
     if tech and tech.prototype.research_trigger then
       -- (Once what it needs is held, the trigger is tried: hand-crafting takes from the inventory.)
       local held = true

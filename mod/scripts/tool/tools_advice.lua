@@ -112,7 +112,7 @@ local function import_note(rec, item, count, chk)
   local e = rec.entity
   chk = chk or imports.checker(e.force, e.surface, locate.home(rec))
   local planets = chk.import(item)
-  return planets and imports.ask_text(item, chk.planet, math.max(1, count), planets) or nil, chk
+  return planets and imports.ask_text(item, chk.planet, math.max(1, count), planets) .. goals.outside.far_note(rec, item) or nil, chk
 end
 
 local trigger_text = plan.trigger_text
@@ -169,7 +169,7 @@ local function lab_note(rec)
   if no_fuel then
     local fuel = goals.burner_fuel(no_fuel.prototype, e.surface, e.force, home)
     if fuel then return "Your " .. no_fuel.name .. " has no fuel: insert " .. fuel .. " into it, with science packs" end
-    local ask = goals.fuel_ask(no_fuel.prototype, e.surface, e.force, home)
+    local ask = goals.fuel_ask(no_fuel.prototype, e.surface, e.force, home, rec)
     return "Your " .. no_fuel.name .. " has no fuel, and nothing here burns in it yet" .. (ask and ("; it " .. ask) or "")
   end
   if no_power then
@@ -278,6 +278,7 @@ end
 -- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses
 -- this hook, so the wording lives in one place.
 jobs.import_note = function(rec, item, count) return (import_note(rec, item, count)) end
+jobs.far_note = function(rec, item) return goals.outside.far_note(rec, item) end
 
 M.plant_note = plant_note
 M.how_to_get = how_to_get

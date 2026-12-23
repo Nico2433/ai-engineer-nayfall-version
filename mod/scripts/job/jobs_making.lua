@@ -228,7 +228,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
       if burner then
         local fuel = goals.burner_fuel(f.proto, e.surface, e.force, home_of(rec))
         if not fuel then
-          local ask = goals.fuel_ask(f.proto, e.surface, e.force, home_of(rec))
+          local ask = goals.fuel_ask(f.proto, e.surface, e.force, home_of(rec), rec)
           return nil, "nothing here burns in a " .. f.proto.name .. (ask and (": it " .. ask) or "")
         end
         local energy = 0
