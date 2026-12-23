@@ -9,6 +9,7 @@ local block_build = require("scripts.production.block_build")
 local supply_goals = require("scripts.production.supply_goals")
 local common = require("scripts.tool.tools_common")
 local index_view = require("scripts.production.index_view")
+local group_judge = require("scripts.production.group_judge")
 local tools = common.tools
 local number_arg = common.number_arg
 local advice = require("scripts.tool.tools_advice")
@@ -109,6 +110,9 @@ tools.goal = function(rec, args)
   end
   if not args.id then
     if action ~= "status" then util.fail("Say which goal (id), e.g. g1") end
+    -- (A place and no id: what stands there, goal or not, and what limits it.)
+    local at = site_arg(args)
+    if at then return group_judge.ask(rec, at.x, at.y) end
     return {goals = goals.summary(rec.id) or "none"}
   end
   local goal = goals.get(rec.id, args.id)

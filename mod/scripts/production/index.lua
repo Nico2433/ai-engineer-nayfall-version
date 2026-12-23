@@ -52,6 +52,8 @@ local function mined(m)
   return first.name, m.prototype.mining_speed / mineable.mining_time * (1 + m.productivity_bonus)
 end
 
+M.mined = mined -- (ore, items a second) a drill gives, or nil
+
 local function crafted(m)
   local recipe = group.recipe_of(m)
   if not recipe then return group.product(m) end

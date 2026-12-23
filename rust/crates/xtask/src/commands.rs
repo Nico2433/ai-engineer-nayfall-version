@@ -94,6 +94,7 @@ pub const SUITES: &[Suite] = &[
     s("block-build", ""),
     s("block-owner", "OWNER_SAVE, OWNER_MODS"),
     s("block-check", "the owner's Krastorio 2 mods"),
+    s("improve", "the owner's Krastorio 2 mods"),
     s("travel", "Space Age"),
     s("vehicle-seat", ""),
     s("travel-flight", "Space Age; a ship that really flies"),

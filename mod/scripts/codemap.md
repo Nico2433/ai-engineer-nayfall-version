@@ -22,6 +22,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/group.lua` | Groups found by chain: a line of machines, a row of touching chests |
 | `production/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
 | `production/index_view.lua` | What `find` says of the base: makers, stores and ghosts by group |
+| `production/group_read.lua` | A standing group (by inserters and belts) as the block check reads one |
+| `production/group_judge.lua` | What limits a standing group and what would lift it: check, watch, say |
 | `core/geometry.lua` | Positions, directions, boxes, and whether something can be built there |
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |

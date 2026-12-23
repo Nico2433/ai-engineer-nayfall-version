@@ -26,6 +26,7 @@ pub mod game;
 pub mod game_agent;
 pub mod goals;
 pub mod grow;
+pub mod improve;
 pub mod join;
 pub mod layout_dir;
 pub mod lines;
@@ -82,6 +83,7 @@ registry! {
     "block-build" => block_build,
     "block-check" => block_check,
     "block-green" => block_green,
+    "improve" => improve,
     "block-owner" => block_owner,
     "bus-tap" => bus_tap,
     "game-agent" => game_agent,
