@@ -61,10 +61,26 @@ local AUTO_RATE = 10
 local function goal_work(rec, w, origin, keep_busy)
   local why
   cells.watch_piped(rec, keep_busy, H)
-  for _, goal in ipairs(goals.runnable(rec, keep_busy)) do
+  local list = goals.runnable(rec, keep_busy)
+  for i, goal in ipairs(list) do
     if goal.origin == origin then
       local action, waiting = cells.decide(rec, w, goal, H)
-      if action then return action end
+      -- (A job that keeps failing is set aside, see tally: the goals behind this one get their turn, and it says why.)
+      if action and not open(rec, action) then
+        waiting = "'" .. action.describe .. "' keeps failing (" .. ap_core.why_aside(rec, action) .. "): left a while"
+        goals.note_waiting(rec, goal, nil, waiting)
+        action = nil
+      end
+      if action then
+        -- (Those behind aren't asked this time: one with nothing built yet, and nothing to say, says what it waits behind.)
+        for j = i + 1, #list do
+          local other = list[j]
+          if other.origin == origin and other.status == "ACTIVE" and not other.block and not other.waiting then
+            goals.note_waiting(rec, other, nil, "its turn: the " .. goal.item .. " goal (" .. goal.id .. ") comes first")
+          end
+        end
+        return action
+      end
       why = why or waiting
     end
   end

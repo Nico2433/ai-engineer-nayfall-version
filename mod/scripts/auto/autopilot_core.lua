@@ -95,6 +95,11 @@ function P.open(rec, action)
   local entry = aside and aside[same(action.describe)]
   return (not entry or game.tick >= entry.till) and action or nil
 end
+-- Why the job `action` is set aside: its last failure.
+function P.why_aside(rec, action)
+  local entry = rec.auto.aside[same(action.describe)]
+  return tostring(entry.why)
+end
 function P.tally(rec, what, ok, result, essential)
   local s, key, now = P.state(rec), same(what), game.tick
   s.tries, s.aside = s.tries or {}, s.aside or {}
@@ -114,7 +119,7 @@ function P.tally(rec, what, ok, result, essential)
   s.tries[key] = nil
   local entry = s.aside[key] or {rounds = 0, told = {}}
   s.aside[key] = entry
-  entry.rounds = entry.rounds + 1
+  entry.rounds, entry.why = entry.rounds + 1, tostring(result)
   entry.till = now + (essential and ASIDE_FOR or math.min(ASIDE_FOR * 2 ^ (entry.rounds - 1), ASIDE_MOST))
   if entry.told[why] then return end
   entry.told[why] = true
