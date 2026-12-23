@@ -89,6 +89,8 @@ Two inserters side by side on one lane give twice one at a hand of 1: the 1.21 m
 **Which kind** (built; the owner asks that cheaper inserters be mixed in where a higher tier isn't needed). A kind's price is the raw materials one takes with the force's recipes (`block_facts.price`). For each edge, among one of a kind or two of a kind (where the second tile is free) that cover the need with the margin, the cheapest wins; a tie goes to fewer, then to less idle power. The hand-over between machines and the chests at the tail follow the same rule. When the cheapest choices leave a block short of a count of final machines, that count is tried once more with the fewest inserters before it makes less.
 - Left out: a kind already lying in the base's chests doesn't count as free. That wants the at-hand rule that the pole work has, once it is one rule for both.
 
+**From a full belt, standing or flowing** (`block-facts`, "full" cases): basic, long-handed and fast inserters pick up about as much either way, on a basic and on a fast belt, and at or above what `block_rates.take` says, at no, some and all research. Machines that take from the bus upstream of a tap aren't slowed by the line standing. Not so for bulk and stack inserters with much research: from two full lanes they move less than `take` says (bulk 13.5 of 15 a second on a basic belt, 15 of 22 on a fast one; stack 15 of 29). The planner rarely picks them (they cost more); their pickup isn't asserted.
+
 ## 3. Block shape
 
 Frame: x along the bus's flow, y away from it; the nearest line is y = 0, the block starts at y = 1. Turned and mirrored by `frame.lua` for the other side and other directions.
