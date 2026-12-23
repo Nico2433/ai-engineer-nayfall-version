@@ -110,7 +110,7 @@ function P.init(M, shared)
       if F.pump_pole and not pump.is_connected_to_electric_network() then
         return "NO_POWER", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " has no power", true
       end
-      local rate = M.well_rate(F.pump.entity, target)
+      local rate = M.well_rate(F.pump.entity, target, e.force)
       F.field.rate = rate
       -- (Low for LOW_SAMPLES verdicts in a row: a well that declines is said so whether or not the machine has run dry yet.)
       if F.field.need and rate < F.field.need * 0.97 then F.field.low_n = (F.field.low_n or 0) + 1 else F.field.low_n = nil end

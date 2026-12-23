@@ -1,6 +1,7 @@
 -- The plan tool: works out from the game's own tech tree and recipes what to research next for a
 -- goal, which science packs that takes, and how many machines make them, so the progression comes from
 -- the game itself rather than a hand-written plan.
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local sorted = require("scripts.core.sorted")
@@ -556,7 +557,7 @@ local function build_lines(ctx)
       elseif resource.infinite_resource then
         text = text .. miner.name .. "s on " .. resource.name .. " (output depends on the field)"
       else
-        local per_drill = (miner.mining_speed or 0) / math.max(props.mining_time or 1, 0.001) * 60 * math.max(makes(props, item), 0.001)
+        local per_drill = rates.drill(miner, resource, item, ctx.force.mining_drill_productivity_bonus) * 60
         local count = per_drill > 0 and math.max(1, math.ceil(rate / per_drill - 0.001)) or 1
         text = text .. count .. " " .. miner.name .. (built and "" or " (not unlocked yet)") .. " on " .. resource.name
       end

@@ -4,6 +4,7 @@ Version: 0.2.81
     - Automate an item from a standing main bus: ask for it at (or ping) the bus and the engineer builds a block of machines beside it, fed by the lines, and taps them last. The block only gets what the lines have over, so nothing further down the bus gets less. It says what to add when a line has too little. Items a block can't make yet (and vanilla red science) are built as before. Cancelling takes the taps out.
   Changes:
     - Fix: find gave a far too high rate for a machine whose product comes by chance (uranium 235).
+    - Fix: with mining productivity researched it plans and builds only as many drills as needed, and no longer calls a good well too low.
     - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80

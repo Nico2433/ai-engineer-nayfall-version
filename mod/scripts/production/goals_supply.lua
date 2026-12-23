@@ -2,6 +2,7 @@
 -- running goals. Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 -- (Acting on a shortage is supply_goals.lua's.)
 
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local built = require("scripts.core.built")
@@ -50,14 +51,15 @@ function P.init(M, shared)
   M.mined_from = mined_from
 
   -- Under half of what one basic drill gives (its slowest, a minute) a player wouldn't build for it: fetched by hand.
-  local function by_hand_below(res, per_item)
+  local function by_hand_below(force, res, per_item)
     local slowest
     for _, d in ipairs(reach.drills(res.resource_category)) do
-      local speed = prototypes.entity[d.entity].mining_speed
-      if speed and speed > 0 and (not slowest or speed < slowest) then slowest = speed end
+      local drill = prototypes.entity[d.entity]
+      local rate = drill.mining_speed and drill.mining_speed > 0 and rates.drill(drill, res, nil, force.mining_drill_productivity_bonus)
+      if rate and (not slowest or rate < slowest) then slowest = rate end
     end
     if not slowest then return math.huge end
-    return 0.5 * slowest / res.mineable_properties.mining_time * 60 / per_item
+    return 0.5 * slowest * 60 / per_item
   end
 
   local function candidates(rec)
@@ -207,7 +209,7 @@ function P.init(M, shared)
     for _, p in ipairs(plates) do
       local t = p.t
       local have = math.max(0, (made[t.target] or 0) - (claimed[t.target] or 0))
-      if have < t.rate * VERIFY_SHARE and t.rate - have >= by_hand_below(p.ore, p.per_item) then
+      if have < t.rate * VERIFY_SHARE and t.rate - have >= by_hand_below(rec.entity.force, p.ore, p.per_item) then
         out[#out + 1] = {item = t.target, need = t.rate, have = have, ore = p.ore, per_item = p.per_item}
       end
     end
@@ -225,12 +227,12 @@ function P.init(M, shared)
         demand = demand + lines.burn(g.line, fuel)
       end
     end
-    if demand < by_hand_below(res, 1) then return 0 end
+    if demand < by_hand_below(rec.entity.force, res, 1) then return 0 end
     local net
     for _, d in ipairs(reach.drills(res.resource_category)) do
       local proto = prototypes.entity[d.entity]
       if proto.burner_prototype and proto.mining_speed > 0 then
-        local n = proto.mining_speed / res.mineable_properties.mining_time * 60 * sources.yield(res.name, fuel) - lines.burn_rate(proto, fuel)
+        local n = rates.drill(proto, res, fuel, rec.entity.force.mining_drill_productivity_bonus) * 60 - lines.burn_rate(proto, fuel)
         if n > 0 and (not net or n < net) then net = n end
       end
     end

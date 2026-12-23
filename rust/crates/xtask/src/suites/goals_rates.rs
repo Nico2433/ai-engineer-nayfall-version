@@ -64,5 +64,33 @@ async fn body(server: &Server) -> R<()> {
         made.contains(", 0.000583/s"),
         "find's rate of a chance product: {found}"
     );
+
+    // With +30% mining productivity: a burner drill digs 0.325 ore a second, so 120 a minute takes 7 of them, not 8, and a
+    // pumpjack on a well at its normal amount gives 13 a second, not 10.
+    server
+        .lua("game.forces.player.mining_drill_productivity_bonus = 0.3 rcon.print(1)")
+        .await?;
+    let planned = game
+        .tool("plan", json!({"goal": "iron-ore", "per_minute": 120}))
+        .await?
+        .result
+        .to_string();
+    check!(
+        "goals-rates/drills",
+        planned.contains("7 burner-mining-drill"),
+        "drills planned for 120 iron ore a minute: {planned}"
+    );
+    let well = server
+        .mod_lua(
+            "local _, rec = next(storage.engineers) local s = rec.entity.surface \
+             local r = s.create_entity{name = 'crude-oil', position = {20.5, 20.5}, amount = prototypes.entity['crude-oil'].normal_resource_amount} \
+             rcon.print(string.format('%.2f', mod('fluid_line').well_rate('pumpjack', r, rec.entity.force)))",
+        )
+        .await?;
+    check!(
+        "goals-rates/well",
+        well.trim() == "13.00",
+        "a pumpjack's units a second: {well}"
+    );
     Ok(())
 }

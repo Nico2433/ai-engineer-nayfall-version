@@ -7,6 +7,7 @@
 --
 -- The block it makes is shaped like a cell column's (cells, machines, recipes), so goals.cells_of, the
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
@@ -187,9 +188,8 @@ local function fuel_drills(force, ctx, fuel, fuel_min)
   if not res or res.mineable_properties.required_fluid or not reach.present(ctx, res.name) or not sources.feeds_drills(res.name, fuel) then return nil end
   local name = burner_drill(ctx, force, res.resource_category)
   if not name then return nil end
-  local props, per_mine = res.mineable_properties, sources.yield(res.name, fuel)
   local proto = prototypes.entity[name]
-  local gross = (proto.mining_speed or 0.25) / (props.mining_time or 1) * per_mine * (1 + (force.mining_drill_productivity_bonus or 0)) * 60
+  local gross = rates.drill(proto, res, fuel, force.mining_drill_productivity_bonus) * 60
   local f = prototypes.item[fuel]
   local own = max_use(proto) * 60 / f.fuel_value
   if gross <= own then return nil end

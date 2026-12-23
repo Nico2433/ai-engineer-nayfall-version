@@ -1,7 +1,7 @@
 -- The wells field scan, the sites step, M.advance and M.search.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
-local core_proto = require("scripts.core.proto")
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 
@@ -69,14 +69,10 @@ function P.init(M, shared)
 
   -- Units a second a drill `drill` (an entity name) takes from a fluid well `res` (an entity) now: the recipe's amount a cycle, the well's
   -- yield (its amount against the resource's normal amount), the drill's speed over the mining time.
-  function M.well_rate(drill, res)
+  function M.well_rate(drill, res, force)
     local rp = res.prototype
-    local props = rp.mineable_properties
-    local product = props and props.products and props.products[1]
-    local dp = prototypes.entity[drill]
     local normal = rp.normal_resource_amount or 300000
-    local per_cycle = product and core_proto.average(product) or 10
-    return per_cycle * (res.amount / normal) * (dp.mining_speed or 1) / math.max(props and props.mining_time or 1, 0.01)
+    return rates.drill(prototypes.entity[drill], rp, nil, force.mining_drill_productivity_bonus) * (res.amount / normal)
   end
 
   -- The areas of ring `i`, nearest the home's first (ties by x, y): the 32-tile areas whose own distance (in areas) from the home's is more
@@ -194,7 +190,7 @@ function P.init(M, shared)
     -- (A well's yield: its amount now; the drill's rate on the entity itself.)
     local res = ctx.surface.find_entities_filtered{name = F.resource, position = at, radius = 0.6, limit = 1}[1]
     if not res then S.taken = (S.taken or 0) + 1 return W end
-    local rate = M.well_rate(o.pump, res)
+    local rate = M.well_rate(o.pump, res, ctx.force)
     if rate < F.need * (F.margin or 1) then
       if rate > (S.best or 0) then S.best = rate end
       return W

@@ -57,10 +57,14 @@ function M.chance(product)
   return (product.probability or product.independent_probability or 1) * (shared and shared.max - shared.min or 1)
 end
 
--- What a product entry gives on average: its amount (or the mean of the range) and extra count, times its chance.
-function M.average(product)
+-- What a product entry gives on average: its amount (or the mean of the range) and extra count, times its chance. With a
+-- productivity `bonus`, the bonus crafts too: each gives the amount less what the product leaves out of productivity (a
+-- catalyst that only comes back), its extra count rolled again.
+function M.average(product, bonus)
   local n = product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2
-  return (n + (product.extra_count_fraction or 0)) * M.chance(product)
+  local extra = product.extra_count_fraction or 0
+  local more = bonus and bonus > 0 and bonus * (math.max(n - (product.ignored_by_productivity or 0), 0) + extra) or 0
+  return (n + extra + more) * M.chance(product)
 end
 
 -- What an entity prototype's energy comes from, read from the prototype: "burner" (fuel), "electric", "heat" (a heat source
