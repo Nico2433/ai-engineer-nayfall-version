@@ -82,3 +82,53 @@ pub(super) async fn grid_offer(server: &Server) -> R<()> {
     check_eq!(case, worn.trim(), "1", "the named shield is fitted");
     Ok(())
 }
+
+/// The kit fetches the fuel with the most energy, and a seed only when nothing else burns.
+pub(super) async fn kit_fuel(server: &Server) -> R<()> {
+    let case = "defense/kitfuel";
+    let _feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() \
+             local c=s.create_entity{{name='steel-chest',position={{4.5,0.5}},force='player'}} \
+             for _,i in ipairs({{{{'yumako-seed',50}},{{'wood',50}},{{'coal',50}},{{'solid-fuel',50}}}}) do c.insert{{name=i[1],count=i[2]}} end \
+             mod('memory').designate(r,c,'kit',{{name='fuel'}}) storage.fuel_chest=c \
+             s.create_entity{{name='tank',position={{-5,0}},force='player'}} rcon.print(1)"
+        ),
+    )
+    .await?;
+    let fuels = "local r=storage.engineers[0] local o={} for _,w in ipairs(mod('kit').fetch_plan(r)) do local p=prototypes.item[w.item] if p.fuel_value>0 then o[#o+1]=w.item end end table.sort(o) rcon.print(table.concat(o,','))";
+    let best = modl(server, fuels).await?;
+    check_eq!(
+        case,
+        best.trim(),
+        "solid-fuel",
+        "the fuel with the most energy"
+    );
+    modl(
+        server,
+        "storage.fuel_chest.remove_item{name='solid-fuel',count=50} storage.fuel_chest.remove_item{name='coal',count=50} rcon.print(1)",
+    )
+    .await?;
+    let unplanted = modl(server, fuels).await?;
+    check_eq!(
+        case,
+        unplanted.trim(),
+        "wood",
+        "not the seed, though it holds more energy"
+    );
+    modl(
+        server,
+        "storage.fuel_chest.remove_item{name='wood',count=50} rcon.print(1)",
+    )
+    .await?;
+    let last = modl(server, fuels).await?;
+    check_eq!(
+        case,
+        last.trim(),
+        "yumako-seed",
+        "the seed when nothing else burns"
+    );
+    Ok(())
+}

@@ -116,6 +116,11 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, grid_offer).await?;
         }
+        if wanted("kitfuel") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, kit_fuel).await?;
+        }
         if wanted("threat") {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;

@@ -431,15 +431,27 @@ local function grid_report(grid, robots)
     solar_kw = solar > 0 and (math.floor(solar * 10 + 0.5) / 10) or nil,
     generation_kw = math.floor(gen / 1000), sustained_kw = math.floor(use / 1000), burst_kw = math.floor((use + peak) / 1000)}
 end
--- What burns in `categories` (a set of fuel category names) and is held in `inv`: the best of it (most energy), or nil.
-local function fuel_for(inv, categories)
-  local best, value
-  for _, s in ipairs(inv.get_contents()) do
-    local it = prototypes.item[s.name]
+-- Which of `names` (item names) to burn for `categories` (a set of fuel category names), or nil: nothing that is planted while anything
+-- else burns, then the most energy, then the name. The one choice of fuel for a grid, a vehicle and the kit's fetch.
+local function best_fuel(names, categories)
+  local best, value, planted
+  for _, name in ipairs(names) do
+    local it = prototypes.item[name]
     local power = read(it, "fuel_value") or 0
-    if proto.burns(it, categories) and power > 0 and (not value or power > value) then best, value = s.name, power end
+    if power > 0 and proto.burns(it, categories) then
+      local seed = read(it, "plant_result") ~= nil
+      if not best or (planted and not seed) or (planted == seed and (power > value or (power == value and name < best))) then
+        best, value, planted = name, power, seed
+      end
+    end
   end
   return best
+end
+-- The best of what `inv` holds that burns in `categories`, or nil.
+local function fuel_for(inv, categories)
+  local names = {}
+  for _, s in ipairs(inv.get_contents()) do names[#names + 1] = s.name end
+  return best_fuel(names, categories)
 end
 function M.fuel_in(inv) return function(categories) return fuel_for(inv, categories) ~= nil end end
 M.fuel_for = fuel_for
@@ -732,4 +744,4 @@ end
 ---------------------------------------------------------------------------
 -- arm
 
-return {REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, offers = offers, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}
+return {REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, offers = offers, best_fuel = best_fuel, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}
