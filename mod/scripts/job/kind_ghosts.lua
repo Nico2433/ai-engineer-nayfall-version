@@ -4,6 +4,7 @@ local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
 local base_supply = require("scripts.production.base_supply")
@@ -19,7 +20,8 @@ local build_site = require("scripts.job.build_site")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local stocked = jobs_own_stock.stocked
 local jobs_making = require("scripts.job.jobs_making")
-local drill_fed, raw_for, smelted_from, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.smelted_from, jobs_making.supplied, jobs_making.wait_for_drills
+local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
+local chest_stock, in_store = jobs_making.chest_stock, jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
 
@@ -30,19 +32,28 @@ local P = {}
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
 -- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil}}.
 -- `stock`: jobs' `stocked` (base_supply on): what's stocked of the items and their intermediates is used
--- first.
+-- first, else what the chests it may take from hold; the ore in those (and in the pack) isn't counted as to be mined.
 local function patch_raw(rec, need, stock)
   local e = rec.entity
   local out = {}
-  for item, count in pairs(need) do
-    local raw = raw_for(e, item, count, stock)
-    for name, n in pairs(raw) do
-      local recipe = smelted_from(rec, name)
-      local ore, ore_n = name, n
-      if recipe then ore, ore_n = recipe.ingredients[1].name, math.ceil(n / math.max(handcraft.sure(recipe.prototype, name), 1)) * recipe.ingredients[1].amount end
+  local left = {} -- what of each ore is in store and no item has used yet
+  local chests = chest_stock(rec)
+  local have = stock or chests
+  for _, item in ipairs(sorted.keys(need)) do
+    local raw, _, used = raw_for(e, item, need[item], have)
+    for name, n in pairs(used) do have(name, n) end
+    for _, name in ipairs(sorted.keys(raw)) do
+      local from = raw_source(rec, name, raw[name], stock, chests)
+      local ore = from.ore
       if from_patch(ore, rec) then
-        local o = out[ore] or {count = 0, plate = recipe and name or nil}
-        o.count = o.count + ore_n
+        local o = out[ore] or {count = 0, plate = from.recipe and name or nil}
+        local dig = from.ore_n
+        if from.recipe then
+          left[ore] = left[ore] or in_store(rec, ore, stock, chests)
+          dig = math.max(from.ore_n - left[ore], 0)
+          left[ore] = math.max(left[ore] - from.ore_n, 0)
+        end
+        o.count = o.count + dig
         out[ore] = o
       end
     end

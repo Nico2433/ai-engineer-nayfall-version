@@ -111,7 +111,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
       local x, y = f.position.x, f.position.y
       return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = {
         {action = "insert", item = fuel_item, count = 5, x = x, y = y},
-        {action = "insert", item = goal.ore, count = math.min(math.max(wanted, 10), 50), x = x, y = y},
+        {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
       }}}
     end
   end
@@ -121,7 +121,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, spot = p, args = {steps = {
     {action = "place", item = FURNACE, x = x, y = y},
     {action = "insert", item = fuel_item, count = 5, x = x, y = y},
-    {action = "insert", item = goal.ore, count = math.min(math.max(wanted, 10), 50), x = x, y = y},
+    {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
   }}}
 end
 
@@ -417,7 +417,7 @@ local function get_items(rec, w, list, label, opts)
       for _, name in ipairs(sorted.keys(raw)) do
         local recipe = M.smelt_recipe(rec, name, 0, true)
         if recipe then
-          want[#want + 1] = {recipe.ingredients[1].name, math.ceil(raw[name] / M.makes(recipe, name)) * recipe.ingredients[1].amount}
+          want[#want + 1] = {handcraft.ore_for(recipe, name, raw[name])}
         end
       end
       if not next(want) then break end
