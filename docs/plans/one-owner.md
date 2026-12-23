@@ -8,7 +8,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 |---|---|---|---|
 | Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
 | Stock here, far chests included | `supply` | `outside.have` leaves tier 4 out | A goal could ask for an import that stands in a far chest. Check first: a finite far stock may be left out on purpose |
-| Caches dropped when mods change (seen) | `events_boot` | `storage.outside`, `storage.readings` aren't in it | A reading under way with prototypes that are gone |
 
 ## B. Blocks on the bus, on `busn-ask`
 
@@ -36,6 +35,7 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 
 ## Looked alike and stay apart
 
+- `storage.outside` isn't dropped when mods change: it is what pods really brought (a measured rate needs two deliveries in 30 minutes), asked for only by the names of items that exist. `storage.readings` is dropped (not proven by a case: it takes a mod change).
 - Walking and driving routes; the reach of an enemy, a safe distance and a danger radius.
 - Free ground to stand on and to build on (`find_non_colliding_position`).
 - Product to recipe for hand smelting, input to recipe for a furnace that stands.

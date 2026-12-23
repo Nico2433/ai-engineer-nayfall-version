@@ -63,6 +63,7 @@ script.on_configuration_changed(function()
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   storage.mined = nil -- (from before goals_supply.lua: nothing reads it)
   storage.find_index = nil -- (a reading under way had another shape)
+  storage.readings = nil -- (one under way holds the recipes and machines of before: asked again, it starts over)
   index.list_ground()
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
