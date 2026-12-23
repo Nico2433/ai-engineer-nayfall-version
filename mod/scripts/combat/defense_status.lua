@@ -120,8 +120,8 @@ function M.arm_up(rec, args)
     local spots = marks.current(rec.id)
     if #spots == 0 then for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end end
     local chests = jobs.allowed_chests(rec, nil, nil, true)
-    for _, c in ipairs(chests) do looked[#looked + 1] = c.name .. " at " .. serpent.line(util.pos(c.position)) .. ": nothing the loadout needs" end
-    if #chests == 0 then
+    if #chests > 0 then looked[1] = #chests .. " of your chests: nothing the loadout needs in them"
+    else
       for _, p in ipairs(spots) do looked[#looked + 1] = "(" .. util.pos(p).x .. ", " .. util.pos(p).y .. "): no chest of yours within 8 tiles" end
     end
     if #looked > 0 then result.chests_looked_at = looked end

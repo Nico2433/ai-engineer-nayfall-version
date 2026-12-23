@@ -214,11 +214,24 @@ function M.arm(rec, args)
   local incoming = threat.incoming(enemies)
   if M.kit then M.kit.note_priority(e, enemies) end
 
-  -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded).
+  -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded), whatever slot or the pack it is in.
   local held_gun, best_value
   local current = guns[1].valid_for_read and guns[1].name or nil
+  local slot_of = {}
+  for i = #guns, 1, -1 do if guns[i].valid_for_read then slot_of[guns[i].name] = i end end
+  -- (A gun in slot 2 or 3 keeps its place only for what the general gun can't do: the kit's area gun, its reach gun, or one with ammo
+  -- loaded that the general one doesn't take. Its being a backup or spare by the same ammo is no reason.)
+  local role = M.kit and M.kit.roles(e) or {}
+  local function keeps_place(g)
+    local i = slot_of[g] or 1
+    if i == 1 then return false end
+    if (role.area and role.area.name == g) or (role.priority and role.priority.name == g) then return true end
+    local loaded = ammo[i]
+    if not (role.general and role.general.name ~= g and loaded.valid_for_read) then return false end
+    return not categories_of(gunproto.attack(prototypes.item[role.general.name]))[loaded.prototype.ammo_category.name]
+  end
   for _, g in ipairs(arms.hand_guns()) do
-    if g == current or main.get_item_count(g) > 0 then
+    if slot_of[g] or main.get_item_count(g) > 0 then
       local ap = gunproto.attack(prototypes.item[g])
       local name, v, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
       local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
@@ -229,12 +242,18 @@ function M.arm(rec, args)
         value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
       end
       value = value + gun_rank(g) * 1e-6
-      if not best_value or value > best_value then held_gun, best_value = g, value end
+      if not keeps_place(g) and (not best_value or value > best_value) then held_gun, best_value = g, value end
     end
   end
   if held_gun and held_gun ~= current then
-    local stack = main.find_item_stack(held_gun)
-    if stack then
+    local from = slot_of[held_gun]
+    local stack = not from and main.find_item_stack(held_gun)
+    if from then
+      -- (The two change places, their ammo to the pack first: the general slot is loaded again below. No other slot is touched.)
+      util.move_stack(ammo[1], main)
+      util.move_stack(ammo[from], main)
+      guns[1].swap_stack(guns[from])
+    elseif stack then
       if guns[1].valid_for_read then guns[1].swap_stack(stack) else guns[1].transfer_stack(stack) end
     end
   end

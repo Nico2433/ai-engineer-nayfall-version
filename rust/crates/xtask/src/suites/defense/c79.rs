@@ -23,6 +23,12 @@ port.robot_limit, port.construction_radius = 60, 25
 local port_item = table.deepcopy(data.raw.item["personal-roboport-equipment"])
 port_item.name, port_item.place_as_equipment_result = "c79-big-roboport-equipment", "c79-big-roboport-equipment"
 data:extend{port, port_item}
+-- Two hand guns of one ammo, the second reaching farther (as a modpack's pistol and submachine gun: 20 and 30).
+for _, spec in ipairs{{"c79-short-gun", "pistol", 20}, {"c79-long-gun", "submachine-gun", 30}} do
+  local g = table.deepcopy(data.raw.gun[spec[2]])
+  g.name, g.attack_parameters.range = spec[1], spec[3]
+  data:extend{g}
+end
 -- A grid generator that burns something (vanilla has none).
 local gen = table.deepcopy(data.raw["solar-panel-equipment"]["solar-panel-equipment"])
 gen.type, gen.name, gen.take_result, gen.power = "generator-equipment", "c79-burner-generator-equipment", "c79-burner-generator-equipment", "600kW"
@@ -1498,6 +1504,37 @@ async fn c79_audit(server: &Server, _feed: &mut Feed) -> R<()> {
 /// general gun, the vehicle's hidden cannon is no gun of the character's, two pistols are not two roles, every gun weighed is said, and the
 /// vehicles that are only items are named with how to use them.
 async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
+    tidy(server).await?;
+    // The better gun in slot 2 and the bullets on the pistol (or in the pack): it becomes the general gun, loaded; the launcher in
+    // slot 3 stays. Twice by `arm`, once by the standing kit's own pass, it stays so.
+    for (short, long, on_pistol, packed) in [
+        ("pistol", "submachine-gun", 20, 0),
+        ("pistol", "submachine-gun", 0, 20),
+        ("c79-short-gun", "c79-long-gun", 20, 0),
+    ] {
+        let roles = "local R=mod('kit').roles(e) local t={} for _,k in ipairs({'general','area','priority','backup','spare'}) do t[#t+1]=k..'='..(R[k] and R[k].name or '-') end";
+        let out = modl(
+            server,
+            &format!(
+                "local e={E} local r=storage.engineers[0] local D=mod('defense') e.clear_items_inside() \
+                 local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) \
+                 g[1].set_stack{{name='{short}'}} g[2].set_stack{{name='{long}'}} g[3].set_stack{{name='rocket-launcher'}} a[3].set_stack{{name='rocket',count=10}} \
+                 if {on_pistol}>0 then a[1].set_stack{{name='firearm-magazine',count={on_pistol}}} end if {packed}>0 then e.insert{{name='firearm-magazine',count={packed}}} end \
+                 {roles} local o={{table.concat(t,' ')}} for i,args in ipairs{{{{}},{{}},{{surplus=true,quiet=true,unread=true}}}} do D.arm(r,args) \
+                 o[i+1]=g[1].name..' '..(a[1].valid_for_read and a[1].name or 'empty')..' '..e.selected_gun_index..' '..(g[3].valid_for_read and g[3].name or 'none')..' '..(a[3].valid_for_read and a[3].count or 0) end \
+                 rcon.print(table.concat(o,';'))"
+            ),
+        )
+        .await?;
+        println!("c79 guns, slot 2: {out}");
+        let want = format!("{long} firearm-magazine 1 rocket-launcher 10");
+        check_eq!(
+            "defense/c79-guns",
+            out.trim().split_once(';').map_or("", |(_, v)| v),
+            [want.as_str(); 3].join(";"),
+            "the better gun of another slot is the general one, loaded, and stays"
+        );
+    }
     tidy(server).await?;
     server
         .mod_lua(&format!(
