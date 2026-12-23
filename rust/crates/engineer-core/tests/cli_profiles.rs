@@ -260,11 +260,14 @@ impl CliHandle for Instant {
         self.turns.borrow_mut().push(run.prompt.clone());
         match &self.fail {
             Some(e) => Err(e.clone()),
-            None => Ok(CliOutcome {
-                session: Some("s1".into()),
-                texts: vec!["ok".into()],
-                calls: 0,
-            }),
+            None => {
+                run.game.say("ok", false).await;
+                Ok(CliOutcome {
+                    session: Some("s1".into()),
+                    texts: vec!["ok".into()],
+                    calls: 0,
+                })
+            }
         }
     }
     fn forget(&self, _: &str) {}

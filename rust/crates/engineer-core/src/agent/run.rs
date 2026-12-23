@@ -2,23 +2,17 @@
 use super::*;
 
 impl Agent {
-    pub async fn run_turn(
+    pub(super) async fn api_turn(
         &self,
         start: TurnStart,
         hooks: &dyn Hooks,
         signal: &Signal,
-    ) -> Result<(), AgentError> {
+    ) -> Result<End, AgentError> {
         let other = |e: String| AgentError::Other(e);
         let TurnStart {
-            input,
-            shown,
-            turn_start,
+            input, turn_start, ..
         } = start;
         let input = input.as_str();
-        let cli = self.st.borrow().cli.clone();
-        if let Some(cli) = cli {
-            return self.cli_turn(cli, &shown, turn_start, hooks, signal).await;
-        }
         let mut json_retries = 0;
         let mut nudged = false;
         let mut cut_retried = false;
@@ -117,7 +111,7 @@ impl Agent {
         }
         loop {
             if signal.aborted() {
-                return Ok(());
+                return Ok(End::Done);
             }
             let started = std::time::Instant::now();
             let request = self.request();
@@ -133,7 +127,7 @@ impl Agent {
                 Ok(m) => m,
                 Err(error) => {
                     if signal.aborted() {
-                        return Ok(());
+                        return Ok(End::Done);
                     }
                     // A tool input that isn't valid JSON rejects the stream before anything was appended.
                     let retry = !error.is_api() && {
@@ -170,7 +164,7 @@ impl Agent {
             }
             if message["stop_reason"] == "refusal" {
                 hooks.say("Sorry, I can't help with that one.", false).await;
-                return Ok(());
+                return Ok(End::Done);
             }
             let content: Vec<Value> = message["content"].as_array().cloned().unwrap_or_default();
             // Qwen3.5-9B sent ~290 identical calls in one reply: keep each distinct call once, and a few at most.
@@ -335,7 +329,11 @@ impl Agent {
                 if !said.trim().is_empty() && !waking && !self.job_running.get() {
                     self.st.borrow_mut().open_request = None;
                 }
-                return Ok(());
+                return Ok(if message["stop_reason"] == "max_tokens" {
+                    End::Cut
+                } else {
+                    End::Done
+                });
             }
             unanswered = false;
             nudged = false;
@@ -734,7 +732,7 @@ impl Agent {
                 .map_err(other)?;
             // A started job ends the turn: the job's event wakes the AI.
             if job_started && news.is_empty() {
-                return Ok(());
+                return Ok(End::Done);
             }
             if let Some(reason) = stuck
                 && !job_started
@@ -745,11 +743,11 @@ impl Agent {
                 hooks
                     .say(&format!("I'm stuck, so I stopped trying: {reason}"), false)
                     .await;
-                return Ok(());
+                return Ok(End::Limit);
             }
             // Still repeating after being told twice: end the turn rather than loop on.
             if repeats >= 3 && news.is_empty() {
-                return Ok(());
+                return Ok(End::Limit);
             }
             // A local model's turn is sent whole, except for the looks a newer one replaced: one that has filled most of its
             // context has those shortened in one batch (what is sent is what is counted), and ends only if that isn't enough.
@@ -780,7 +778,7 @@ impl Agent {
                         )
                     };
                     hooks.say(&text, false).await;
-                    return Ok(());
+                    return Ok(End::Limit);
                 }
             }
         }

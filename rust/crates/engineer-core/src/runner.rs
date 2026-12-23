@@ -571,7 +571,7 @@ impl Runner {
                     i.owner_asked_last = from.is_none();
                     i.auto_turns = AUTO_TURNS;
                 }
-                "stop" => self.stop(),
+                "stop" => self.stop(&item.data),
                 // Where it stands in the batch: everything queued before it (this batch's earlier items too) goes, what follows stays.
                 "reset" => {
                     (self.log)("chat cleared in game");
@@ -825,7 +825,13 @@ impl Runner {
         }
     }
 
-    fn stop(&self) {
+    fn stop(&self, data: &Value) {
+        // (What the mod says of who and how; its event has been empty, and the button and the word arrive alike.)
+        let how = match data.as_object().filter(|d| !d.is_empty()) {
+            Some(_) => wire::stringify(data),
+            None => "the Stop button or \"stop\" in chat".into(),
+        };
+        (self.log)(&format!("stopped from the game: {how}"));
         if let Some(a) = self.inner.borrow().abort.clone() {
             a.abort();
         }
@@ -840,8 +846,15 @@ impl Runner {
         }
         self.agent.stopped();
         let _ = self.save_state();
-        let game = self.game.clone();
-        fire(async move { game.say("Stopped.", false).await });
+        let (game, log) = (self.game.clone(), self.log.clone());
+        log("engineer: Stopped.");
+        fire(async move {
+            let sent = game.say("Stopped.", false).await;
+            if let Err(e) = &sent {
+                log(&format!("couldn't say \"Stopped.\" in the game: {e}"));
+            }
+            sent
+        });
     }
 }
 

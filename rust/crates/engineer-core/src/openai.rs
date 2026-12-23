@@ -90,6 +90,9 @@ pub fn to_chat(request: &Value, effort: Option<&str>) -> Value {
             "tools".into(),
             Value::Array(tools.iter().map(|t| json!({"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}})).collect()),
         );
+        if request["tool_choice"]["type"] == "none" {
+            out.insert("tool_choice".into(), json!("none"));
+        }
     }
     Value::Object(out)
 }
