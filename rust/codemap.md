@@ -132,6 +132,10 @@ Its design rules are in [docs/design.md](../docs/design.md).
 | `console_mode.rs` | `cli <args>`: the console inside the same file |
 | `model.rs` | What the window shows and asks for, as data |
 | `ui.rs` | The pages |
+| `ui/logs.rs` | The Logs page |
+| `ui/model.rs` | The Model & keys page |
+| `ui/settings.rs` | The Settings page |
+| `ui/status.rs` | The Status page, and the model pickers it shares with Model & keys |
 | `wizard.rs` | The first run |
 | `openai.rs` | The form for an OpenAI-compatible API |
 | `widgets.rs` | Cards, switches, buttons |
