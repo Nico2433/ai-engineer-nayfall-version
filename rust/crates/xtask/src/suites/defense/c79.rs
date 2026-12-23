@@ -23,6 +23,13 @@ port.robot_limit, port.construction_radius = 60, 25
 local port_item = table.deepcopy(data.raw.item["personal-roboport-equipment"])
 port_item.name, port_item.place_as_equipment_result = "c79-big-roboport-equipment", "c79-big-roboport-equipment"
 data:extend{port, port_item}
+-- A grid generator that burns something (vanilla has none).
+local gen = table.deepcopy(data.raw["solar-panel-equipment"]["solar-panel-equipment"])
+gen.type, gen.name, gen.take_result, gen.power = "generator-equipment", "c79-burner-generator-equipment", "c79-burner-generator-equipment", "600kW"
+gen.burner = {type = "burner", fuel_categories = {"chemical"}, effectivity = 1, fuel_inventory_size = 1}
+local gen_item = table.deepcopy(data.raw.item["solar-panel-equipment"])
+gen_item.name, gen_item.place_as_equipment_result = gen.name, gen.name
+data:extend{gen, gen_item}
 -- Rocket ammo: a small blast (radius 4) and one with a blast of radius 20 that does five times the damage.
 local function rocket(name, radius, factor)
   local proj = table.deepcopy(data.raw.projectile["explosive-rocket"])
@@ -679,6 +686,94 @@ async fn c79_grid(server: &Server, feed: &mut Feed) -> R<()> {
         kept.trim(),
         "1",
         "a fitted roboport is never taken out because the pack holds no robots: {kept}"
+    );
+
+    // The pack goes into a chest, fuel and all (`insert all`): what is worn stays through the standing pass, the burner generator
+    // and the roboport it powers too.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] e.get_inventory(defines.inventory.character_armor).clear() e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+             local g=e.get_inventory(defines.inventory.character_armor)[1].grid g.put{{name='c79-burner-generator-equipment'}} g.put{{name='personal-roboport-equipment'}} g.put{{name='battery-equipment'}} \
+             e.insert{{name='coal',count=30}} e.insert{{name='iron-plate',count=10}} s.create_entity{{name='steel-chest',position={{2.5,0.5}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    let done = feed.count("job_done");
+    tool(feed, "insert", json!({"x": 2.5, "y": 0.5, "all": true})).await?;
+    feed.until(server, "the pack put away", 60.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let held = format!(
+        "local e={E} local o={{}} for _,q in ipairs(e.get_inventory(defines.inventory.character_armor)[1].grid.equipment) do o[#o+1]=q.name..(q.burner and (q.burner.inventory.is_empty() and ' dry' or ' fuelled') or '') end table.sort(o) rcon.print(table.concat(o,','))"
+    );
+    let pass = async || -> R<String> {
+        server
+            .mod_lua("local d=storage.engineers[0].defense d.kit_idle=nil d.kit_run=nil d.kit_next=0 rcon.print(1)")
+            .await?;
+        set_kit(server, true).await?;
+        server
+            .until("a pass of the standing kit", 60.0, async || {
+                Ok((modl(
+                    server,
+                    "rcon.print(tostring(storage.engineers[0].defense.kit_idle ~= nil))",
+                )
+                .await?
+                .trim()
+                    == "true")
+                    .then_some(()))
+            })
+            .await?;
+        set_kit(server, false).await?;
+        Ok(modl(server, &held).await?.trim().to_string())
+    };
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let kept = pass().await?;
+    println!("c79 grid: after insert all and a pass: {kept}");
+    check_eq!(
+        "defense/c79-grid",
+        kept,
+        "battery-equipment,c79-burner-generator-equipment fuelled,personal-roboport-equipment",
+        "nothing worn comes off, the pack having no fuel"
+    );
+    // Burnt out, too: it is still worn.
+    server.lua(&format!("local e={E} for _,q in ipairs(e.get_inventory(defines.inventory.character_armor)[1].grid.equipment) do if q.burner then q.burner.inventory.clear() end end rcon.print(1)")).await?;
+    let dry = pass().await?;
+    println!("c79 grid: burnt out: {dry}");
+    check_eq!(
+        "defense/c79-grid",
+        dry,
+        "battery-equipment,c79-burner-generator-equipment dry,personal-roboport-equipment",
+        "nothing worn comes off for want of fuel"
+    );
+    server
+        .lua(&format!(
+            "local e={E} e.insert{{name='coal',count=30}} rcon.print(1)"
+        ))
+        .await?;
+    let fuelled = pass().await?;
+    println!("c79 grid: with fuel in the pack: {fuelled}");
+    check!(
+        "defense/c79-grid",
+        fuelled.contains("c79-burner-generator-equipment fuelled")
+            && fuelled.contains("personal-roboport-equipment"),
+        "it is refuelled: {fuelled}"
+    );
+    // A better piece held still replaces a worse one, with no room for both.
+    server
+        .mod_lua(&format!(
+            "local e={E} e.get_main_inventory().clear() local g=e.get_inventory(defines.inventory.character_armor)[1].grid g.clear() \
+             for i=1,24 do g.put{{name='solar-panel-equipment'}} end g.put{{name='battery-equipment'}} \
+             e.insert{{name='battery-mk2-equipment'}} mod('defense').h.grid_fill(g, e.get_main_inventory()) rcon.print(1)"
+        ))
+        .await?;
+    let better = modl(server, &held).await?;
+    println!("c79 grid: a better battery held: {better}");
+    check!(
+        "defense/c79-grid",
+        better.contains("battery-mk2-equipment")
+            && !better.split(',').any(|n| n == "battery-equipment"),
+        "the better piece replaces the worse one: {better}"
     );
 
     // Old magazines go back to the kit chest.

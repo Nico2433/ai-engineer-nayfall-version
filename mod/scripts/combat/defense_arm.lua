@@ -56,10 +56,16 @@ local function armor_value(name, incoming)
   end
   return threat.armor_saves(name, incoming) + (prototypes.item[name].equipment_grid and 0.001 or 0)
 end
--- The equipment of the armor coming off, into `main` (all of it, or nothing when there may not be room).
+-- The equipment of the armor coming off, into `main` (all of it, or nothing when there may not be room). Returns what came out
+-- ({item, quality}), for grid_fill to know it was worn.
 local function strip_grid(worn, main)
   if not (worn.valid_for_read and worn.grid and main.count_empty_stacks() > #worn.grid.equipment) then return end
-  for _, q in ipairs(worn.grid.equipment) do defense_equipment.take_to(worn.grid, q, main) end
+  local pieces = {}
+  for _, q in ipairs(worn.grid.equipment) do
+    local got = defense_equipment.take_to(worn.grid, q, main)
+    if got then pieces[#pieces + 1] = {item = got.name, quality = defense_equipment.quality_name(got.quality)} end
+  end
+  return pieces
 end
 local function grid_cells(name)
   local grid = prototypes.item[name].equipment_grid
@@ -105,8 +111,8 @@ function M.wear_best(rec)
   local equipped = worn.valid_for_read and worn.grid and #worn.grid.equipment > 0
   if equipped and (grid_cells(best.name) == 0 or main.count_empty_stacks() <= #worn.grid.equipment) then return nil end
   local name = best.name
-  local carried = equipped and fleet(worn.grid, main) or 0
-  strip_grid(worn, main)
+  local carried = {robots = equipped and fleet(worn.grid, main) or 0}
+  carried.pieces = strip_grid(worn, main)
   if worn.valid_for_read then worn.swap_stack(best) else worn.transfer_stack(best) end
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
   local player = locate.owner_player(rec)
@@ -294,7 +300,7 @@ function M.arm(rec, args)
 
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]
-  local carried = 0
+  local carried
   local best_armor, best = nil, worn.valid_for_read and armor_value(worn.name, incoming) or -1
   for _, a in ipairs(items_of_type("armor")) do
     local s = armor_value(a, incoming)
@@ -304,8 +310,8 @@ function M.arm(rec, args)
     local stack = main.find_item_stack(best_armor)
     if stack then
       -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
-      carried = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0
-      strip_grid(worn, main)
+      carried = {robots = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0}
+      carried.pieces = strip_grid(worn, main)
       if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
     end
   end

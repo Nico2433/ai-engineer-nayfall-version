@@ -140,7 +140,7 @@ function M.fetch_plan(rec, more)
         else
           local item = q.prototype.take_result and q.prototype.take_result.name or q.name
           within[item] = (within[item] or 0) + 1
-          H.pool_add(pool, item, H.quality_name(q.quality), 1)
+          H.pool_add(pool, item, H.quality_name(q.quality), 1, true)
         end
       end
     end
