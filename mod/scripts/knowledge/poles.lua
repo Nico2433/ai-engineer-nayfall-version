@@ -2,9 +2,12 @@
 -- A pole's facts are {name, item, w, h, supply (half the side of the square it powers, 0 for none), wire}, the shape
 -- the bus blocks' placer takes too. `choose` and the counts are pure; `facts`, `cost` and `usable` read prototypes and
 -- the force.
+local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local M = {}
+local box, overlaps = geometry.box, geometry.overlaps
 
 -- What one more pole to carry, place and wire is worth, in units of material: what makes a few dear poles beat a long
 -- row of cheap ones on a long way, and not on a short one. (To be measured.)
@@ -19,6 +22,13 @@ function M.facts(proto, quality)
   local placer = proto.items_to_place_this and proto.items_to_place_this[1]
   return {name = proto.name, item = placer and placer.name, w = proto.tile_width, h = proto.tile_height,
     supply = proto.get_supply_area_distance(quality), wire = proto.get_max_wire_distance(quality)}
+end
+
+-- How far a pole of `name` reaches by wire.
+function M.wire_of(name)
+  local p = prototypes.entity[name]
+  local ok, v = pcall(function() return p.get_max_wire_distance() end)
+  return (ok and v) or p.max_wire_distance or 7.5
 end
 
 -- How far apart two poles may stand and still be wired: the shorter wire of the two.
@@ -150,6 +160,91 @@ function M.usable(e, obtainable)
     end
   end
   return out
+end
+
+-- The order poles are tried in: nearest first, ties by x, y, unit number. a, b: {d, x, y, un}. One rule for network and its
+-- sliced form (cells_sites' anchors_step).
+function M.before(a, b)
+  if a.d ~= b.d then return a.d < b.d end
+  if a.x ~= b.x then return a.x < b.x end
+  if a.y ~= b.y then return a.y < b.y end
+  return a.un < b.un
+end
+
+-- Poles on a network that one of `sources` (power sources) feeds, nearest `near` first, within 200.
+function M.network(e, near, sources)
+  local nets = {}
+  for _, source in ipairs(sources) do
+    local id = source.electric_network_id
+    if id then nets[id] = true end
+  end
+  local found = {}
+  for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = near, radius = 200}) do
+    local id = pole.electric_network_id
+    if id and nets[id] then
+      local p = pole.position
+      found[#found + 1] = {pole = pole, d = util.distance(p, near), x = p.x, y = p.y, un = pole.unit_number or 0}
+    end
+  end
+  table.sort(found, M.before)
+  local out = {}
+  for i, f in ipairs(found) do out[i] = f.pole end
+  return out
+end
+
+-- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
+-- keep-out areas; nil if there's no such line.
+local function segment(e, from, to, wire, avoid, pole)
+  local d = util.distance(from, to)
+  if d <= wire then return {} end
+  local n = math.ceil(d / (wire - 0.5)) - 1
+  local line, last = {}, from
+  for i = 1, n do
+    local tx, ty = from.x + (to.x - from.x) * i / (n + 1), from.y + (to.y - from.y) * i / (n + 1)
+    local best
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        local p = {x = math.floor(tx) + dx + 0.5, y = math.floor(ty) + dy + 0.5}
+        -- (The tile against each keep-out box, by numbers: no box made per test, a long list is looked through for every tile tried.)
+        local inside = false
+        local x0, y0, x1, y1 = p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5
+        for _, k in ipairs(avoid) do
+          if x0 < k.right_bottom.x and k.left_top.x < x1 and y0 < k.right_bottom.y and k.left_top.y < y1 then inside = true break end
+        end
+        if not inside and util.distance(p, last) <= wire and util.can_build(e.surface, e.force, pole, p, 0) then
+          if not best or util.distance(p, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty}) then best = p end
+        end
+      end
+    end
+    if not best then return nil end
+    line[#line + 1] = best
+    last = best
+  end
+  if util.distance(last, to) > wire then return nil end
+  return line
+end
+
+-- The same, run straight along the map's axes: one straight line, or two meeting at a corner pole (an
+-- L), and only a slanted line when neither fits.
+function M.line(e, from, to, wire, avoid, pole)
+  if math.abs(from.x - to.x) < 1 or math.abs(from.y - to.y) < 1 or util.distance(from, to) <= wire then
+    return segment(e, from, to, wire, avoid, pole)
+  end
+  for _, corner in ipairs({{x = to.x, y = from.y}, {x = from.x, y = to.y}}) do
+    local c = {x = math.floor(corner.x) + 0.5, y = math.floor(corner.y) + 0.5}
+    local inside = false
+    for _, k in ipairs(avoid) do if overlaps(box(c.x - 0.5, c.y - 0.5, c.x + 0.5, c.y + 0.5), k) then inside = true end end
+    if not inside and util.can_build(e.surface, e.force, pole, c, 0) then
+      local a = segment(e, from, c, wire, avoid, pole)
+      local b = a and segment(e, c, to, wire, avoid, pole)
+      if b then
+        a[#a + 1] = c
+        for _, p in ipairs(b) do a[#a + 1] = p end
+        return a
+      end
+    end
+  end
+  return segment(e, from, to, wire, avoid, pole)
 end
 
 return M

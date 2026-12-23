@@ -8,6 +8,7 @@ local cells = require("scripts.production.cells")
 local bus = require("scripts.production.bus")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
+local poles = require("scripts.knowledge.poles")
 local POLE = ap_core.POLE
 local LAB = ap_core.LAB
 local EAST = ap_core.EAST
@@ -26,12 +27,7 @@ local function rotate(v, dir)
   return x, y
 end
 
-local function wire_reach()
-  local p = prototypes.entity[POLE]
-  local ok, v = pcall(function() return p.get_max_wire_distance() end)
-  if ok and v then return v end
-  return p.max_wire_distance or 7.5
-end
+local function wire_reach() return poles.wire_of(POLE) end
 
 local SIDES = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
 local function grow(box, by)
