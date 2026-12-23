@@ -44,6 +44,11 @@ const REWORDINGS: &[(&str, &str)] = &[
     // No Factorio version in the prompt.
     ("owner's Factorio 2.0 game", "owner's Factorio game"),
     ("- Factorio 2.0 unlocks early", "- Factorio unlocks early"),
+    // Each tool says whether it is a job: the list here had fallen behind.
+    (
+        "(walk_to, mine, place, pick_up, insert, take, give, come_to_me, follow_me, steps)",
+        "(walk_to, place, insert, steps and every tool that says it runs over time)",
+    ),
     // It can clear nests (it was told it couldn't).
     (
         "You can't directly attack a nest; if asked, say so plainly.",
