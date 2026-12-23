@@ -251,7 +251,7 @@ local function foot_plan(rec, group, explicit)
         local cost = (absorbed + resisted * (raw > 0 and (raw - absorbed) / raw or 0)) * TUNE.foot_fudge
         local healed = healing(e, seconds)
         local budget = e.health + shield + healed
-        local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
+        local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
         local numbers = string.format("about %d damage over %.0f s (%d worm reaches over the spot, units %.0f a second) against %d health, %d shield and %d healing",
           math.floor(cost), seconds, covered, uincoming or 0, math.floor(e.health), math.floor(shield), math.floor(healed))
         if stopped then numbers = numbers .. string.format(" (counted only %d of %d targets: already over)", #list - #left, #list) end
@@ -343,7 +343,7 @@ local function outmatched(rec, units)
       if seconds then
         local cost = incoming * seconds / 2 + blasts / 2
         local budget = e.health + shield + healing(e, seconds)
-        local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
+        local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
         if cost * MARGIN <= budget * 0.6 and rounds >= seconds * rate * 1.5 then return nil end
         why = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
       else why = incoming .. " resists " .. slot.name end
@@ -461,8 +461,7 @@ local function siege_plan(rec, group)
   if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
   seconds = seconds * 1.3
   local rounds = seconds * gun.rate * 1.5
-  local have = (e.get_inventory(defines.inventory.character_ammo)[gun.gun].valid_for_read and e.get_inventory(defines.inventory.character_ammo)[gun.gun].count or 0)
-    + e.get_item_count(gun.ammo)
+  local have = e.get_item_count(gun.ammo) -- (the loaded magazines are in this count)
   if have * math.max(prototypes.item[gun.ammo].magazine_size or 1, 1) < rounds then
     return nil, "siege: " .. gun.ammo .. " for about " .. math.floor(rounds) .. " shots (have " .. have .. " magazines)"
   end
