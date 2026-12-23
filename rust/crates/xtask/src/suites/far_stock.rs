@@ -77,14 +77,63 @@ async fn body(server: &Server) -> R<()> {
         "it took a stock: not back for wood in five minutes ({first} then {later})"
     );
 
+    // A `craft` request finds the same chest (the one owner of where things come from), not only keep-busy and goals.
+    server
+        .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end for _,n in ipairs({'wood','wooden-chest'}) do rec.entity.remove_item{name=n,count=10000} end rcon.print(1)")
+        .await?;
+    game.tool("stop", json!({})).await?;
+    // (The first ask may only start the look through the base round the engineer: the tool says to ask again.)
+    let mut asked = game
+        .tool("craft", json!({"recipe":"wooden-chest","count":5}))
+        .await?;
+    for _ in 0..5 {
+        if asked.ok {
+            break;
+        }
+        println!("craft said: {}", asked.error);
+        check!(
+            "far-stock/craft",
+            asked.error.contains("ask again"),
+            "while the base is looked through it says so, not to go and mine: {}",
+            asked.error
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        asked = game
+            .tool("craft", json!({"recipe":"wooden-chest","count":5}))
+            .await?;
+    }
+    check!(
+        "far-stock/craft",
+        asked.ok,
+        "craft fetches the far wood: {}",
+        asked.error
+    );
+    let made = "__ai-engineer-nayfall__ rcon.print(storage.engineers[0].entity.get_item_count('wooden-chest'))";
+    let mut chests = server.lua(made).await?;
+    for _ in 0..60 {
+        if chests.trim() == "5" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        chests = server.lua(made).await?;
+    }
+    let crafted = look(server).await?;
+    check!(
+        "far-stock/craft",
+        chests.trim() == "5"
+            && crafted["trees"] == json!(20)
+            && crafted["chest"].as_u64() < later["chest"].as_u64(),
+        "crafted with wood from the chest, the trees standing ({chests} chests, {crafted})"
+    );
+
     // A chest that isn't fed is nobody's output: left alone, and said so.
     let said = server
-        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-100.5,0.5},force='player'} c.insert{name='coal',count=300} local rec=storage.engineers[0] local r=mod('base_supply').far(rec,'coal',20,function() return false end) local told={} for k in pairs(storage.far_told or {}) do told[#told+1]=k end rcon.print(tostring(r==nil)..' '..#told)")
+        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-100.5,0.5},force='player'} c.insert{name='coal',count=300} local rec=storage.engineers[0] local B=mod('base_supply') local r,why=B.far(rec,'coal',20,function() return false end) rcon.print(tostring(r==nil)..' '..tostring(why~=nil)..' '..tostring(B.tell_due(rec,'coal'))..' '..tostring(B.tell_due(rec,'coal')))")
         .await?;
     check!(
         "far-stock/refused",
-        said.trim() == "true 1",
-        "an unfed chest is refused and reported ({said})"
+        said.trim() == "true true true false",
+        "an unfed chest is refused and reported, once in a while ({said})"
     );
 
     // How long one look takes with thousands of chests standing: a hit and a miss.

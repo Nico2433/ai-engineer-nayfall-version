@@ -22,7 +22,7 @@ local ore_under = ap_survey.ore_under
 local take = ap_actions.take
 local route = ap_actions.route
 local mine = ap_actions.mine
-local from_far = ap_actions.from_far
+local from_stock = ap_actions.from_stock
 local get_coal = ap_actions.get_coal
 local find_spot = ap_layout.find_spot
 local P = {}
@@ -84,9 +84,9 @@ P.producing = producing -- (for test:lines-race)
 -- furnace goes, so a drill joins it once there are plates for one. Anything else smelted (`recipe`: gold
 -- plates from ore off Lignumis's stromatolites) goes into a furnace fed by hand near home (M.hand_smelt).
 local function bootstrap(rec, w, plate, wanted, recipe)
-  -- (Plates standing in a chest anywhere beat digging their ore.)
-  local stored = from_far(rec, plate, wanted)
-  if stored then return stored end
+  -- (Plates the base has anywhere beat digging their ore.)
+  local stored, looking = from_stock(rec, plate, wanted)
+  if stored or looking then return stored, looking end
   if recipe then return M.hand_smelt(rec, w, plate, wanted, recipe) end
   local e = rec.entity
   local goal = {kind = "pair", ore = ORE_OF[plate]}

@@ -217,7 +217,11 @@ local function powered_lab(rec, w)
       poles, lab = lab_spot(e, w.engine, keep_clear(s, w.engine), s.home, power.growth_dir(s.plant))
       if not poles then return nil, "there's no room for a lab outside the power plant's area", true end
     else
-      poles, lab = grid_lab_spot(rec, goals.areas_on(e.surface.name, true))
+      local taken = goals.areas_on(e.surface.name, true)
+      for _, list in ipairs({ap_claims.claims(rec), ap_claims.planned_all(rec)}) do
+        for _, box in ipairs(list) do taken[#taken + 1] = box end
+      end
+      poles, lab = grid_lab_spot(rec, taken)
       if not poles then return nil, lab, true end
     end
     spot = {poles = poles, lab = lab}

@@ -6,7 +6,7 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local state = ap_core.state
 local tell = ap_core.tell
 local base_supply = require("scripts.production.base_supply")
-local jobs_supply = require("scripts.job.jobs_supply")
+local supply = require("scripts.production.supply")
 local fuel = ap_survey.fuel
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -40,15 +40,17 @@ local function route(rec, todo, describe)
   return {kind = "steps", args = {steps = out}, describe = describe}
 end
 
--- A supply job to a chest of the force's anywhere on the surface holding `name` (base_supply.far), or nil.
-local function from_far(rec, name, count)
+-- What to do instead of gathering `count` of `name` by hand when the force's stock has it (supply.find past the engineer's
+-- own and given chests, which the callers took from first): a supply job; nil and why while the base is being looked
+-- through; nil when nothing has it. A far chest that is refused is said once in a while.
+local function from_stock(rec, name, count)
   if not (rec and prototypes.item[name]) then return nil end
-  local src, told = base_supply.far(rec, name, count, jobs_supply.siblings)
-  if told then tell(rec, told) end
-  if src then
-    return {kind = "supply", args = {item = name, count = src.count, trips = 1, from = src.entity},
-      describe = "taking " .. name .. " from a chest of the base's"}
-  end
+  local src, told = supply.find(rec, name, "normal", count, {min_tier = 3})
+  if src == "scanning" then return nil, "looking through the base for " .. name end
+  if told and base_supply.tell_due(rec, name) then tell(rec, told) end
+  if not src then return nil end
+  return {kind = "supply", args = {item = name, count = math.min(src.avail, src.tier == 4 and src.avail or count), trips = 1,
+    from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}, describe = "taking " .. name .. " from the base"}
 end
 
 -- `home`: the search center (it also searches around the engineer), the one presence was checked around.
@@ -56,8 +58,8 @@ end
 -- for, M.deciding), nil and why: the decision moves on to other work.
 local function mine(name, count, describe, home)
   local rec = M.deciding
-  local stored = from_far(rec, name, count)
-  if stored then return stored end
+  local stored, looking = from_stock(rec, name, count)
+  if stored or looking then return stored, looking end
   local wait = rec and rec.auto and rec.auto.grow_wait and rec.auto.grow_wait[name]
   if wait and game.tick < wait.till then
     return nil, "waiting for " .. wait.what .. " near home to grow (" .. math.ceil((wait.till - game.tick) / 60) .. " s)"
@@ -123,6 +125,6 @@ P.insert = insert
 P.take = take
 P.route = route
 P.mine = mine
-P.from_far = from_far
+P.from_stock = from_stock
 P.get_coal = get_coal
 return P

@@ -340,6 +340,7 @@ M.FAR_TICKS = 600 -- an engineer looks for an item this often at most
 M.FAR_TRIES = 40 -- chests holding enough that are looked at, nearest first
 -- A walk is worth it up to this many tiles for each item taken (twenty wood from trees is about a 100-tile walk's time).
 M.FAR_TILES = 5
+M.FAR_TOLD = 36000 -- a refused item is said again after this long (ten minutes)
 
 -- Why `chest` may not be taken from, or nil.
 local function refusal(rec, chest, res, theirs)
@@ -350,14 +351,29 @@ local function refusal(rec, chest, res, theirs)
 end
 
 -- The nearest chest of the force on the surface that may be taken from and holds `need` of `item` past its floor, near enough
--- to be worth the walk: {entity, unit, kind, count}, `count` a stock of up to two stacks. Else nil, and once a chest, why the
--- nearest one holding it was refused. `theirs(rec, chest)`: whether it is another engineer's.
-function M.far(rec, item, need, theirs)
+-- to be worth the walk: {entity, unit, kind, avail}, `avail` a stock of up to two stacks. Else nil and, when it looked afresh,
+-- why the nearest one holding it was refused. `theirs(rec, chest)`: whether it is another engineer's; `skip`: unit numbers
+-- left out.
+-- Whether engineer `rec` is due to be told about a refusal of `item` (and if so, that it now is).
+function M.tell_due(rec, item)
+  local d = data()
+  d.far_told = d.far_told or {}
+  local told = d.far_told[rec.id] or {}
+  d.far_told[rec.id] = told
+  if told[item] and game.tick - told[item] < M.FAR_TOLD then return false end
+  told[item] = game.tick
+  return true
+end
+
+function M.far(rec, item, need, theirs, skip)
   if not M.on() then return nil end
   local e, now = rec.entity, game.tick
-  storage.far_look = storage.far_look or {}
-  local key = rec.id .. "|" .. e.surface.index .. "|" .. item
-  local last = storage.far_look[key]
+  local d_ = data()
+  d_.far_look = d_.far_look or {}
+  local looks = d_.far_look[rec.id] or {}
+  d_.far_look[rec.id] = looks
+  local key = e.surface.index .. "|" .. item
+  local last = looks[key]
   local stack = 2 * prototypes.item[item].stack_size
   local here, floor_kept = e.position, M.FLOOR.chest
   -- (The source and how far it is, for a chest with `count` of the item in it.)
@@ -366,20 +382,20 @@ function M.far(rec, item, need, theirs)
     if have < need then return nil end
     local n, d = math.min(have, math.max(need, stack)), util.distance(chest.position, here)
     if d > M.FAR_TILES * n then return nil end
-    return {entity = chest, unit = chest.unit_number, kind = "chest", count = n}, d
+    return {entity = chest, unit = chest.unit_number, kind = "chest", avail = n}, d
   end
   local res = M.reservations(e.surface)
   if last and now - last.tick < M.FAR_TICKS then
     local chest = last.chest
-    if not (chest and chest.valid) or refusal(rec, chest, res, theirs) then return nil end
+    if not (chest and chest.valid) or (skip and skip[chest.unit_number]) or refusal(rec, chest, res, theirs) then return nil end
     return (source(chest, chest.get_item_count(item)))
   end
   last = {tick = now}
-  storage.far_look[key] = last
+  looks[key] = last
   local found = {}
   for _, chest in ipairs(e.surface.find_entities_filtered{type = "container", force = e.force}) do
     local count = chest.get_item_count(item)
-    if count > floor_kept then
+    if count > floor_kept and not (skip and skip[chest.unit_number]) then
       local src, d = source(chest, count)
       if src then found[#found + 1] = {src = src, d = d} end
     end
@@ -398,9 +414,7 @@ function M.far(rec, item, need, theirs)
     end
     if not refused then refused, why = src.entity, no end
   end
-  storage.far_told = storage.far_told or {}
-  if not refused or storage.far_told[refused.unit_number] then return nil end
-  storage.far_told[refused.unit_number] = true
+  if not refused then return nil end
   return nil, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. why .. "."
 end
 end
