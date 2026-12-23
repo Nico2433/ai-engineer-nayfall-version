@@ -134,6 +134,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, next version, found 2026-12-23) **Recipes looked up by the item's own name.** `kind_place.lua`, `lines.lua`, `outpost_search.lua` (twice), `goals_capabilities.lua`, `fluid_line_layout.lua` (twice), `kit_stock.lua` (twice): an item made by a recipe of another name is missed there. Ask `handcraft.recipe_for`. A `give` order takes the first recipe when the answer isn't known yet.
 - (open, next version, found 2026-12-23) **`had_here`'s first look** still costs up to 10.6 ms in one tick in a big pack (5 of 2,545 questions in an hour over 3 ms).
 - (open, next version, from the audit of 2026-12-22) **Central systems, what is left.** Read from the code, no case reproduced yet.
+  - The list of 2026-12-23, with who does what and in which order: [plans/one-owner.md](plans/one-owner.md).
   - **Spare power.** `autopilot_electric` looks at all engines near home, the lab placement at one network, and goals at nothing: on a grid at 97% the lab is refused and a goal's five machines still go on it. One `power.serves(pole)` in `knowledge/power.lua`, asked by all three. The lab placement moves out of the fixed route with it.
   - **Another player's things.** `util.may_use` in ghosts and farms, `last_user` against the engineer's owner in shut-in and vehicles. One `access.theirs`.
   - **Recipes.** `plan.recipe_for` and `goals_rank` rank separately; `plan` should ask `goals_rank`.
