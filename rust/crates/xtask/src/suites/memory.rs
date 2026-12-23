@@ -393,6 +393,25 @@ async fn first(server: &Server) -> R<String> {
         json!({"action": "vehicle", "x": -20, "y": 20, "name": "spider"}),
     )
     .await?;
+    // A player has no remote before its technology, so neither has the engineer.
+    let early = app
+        .tool("drive", json!({"vehicle": "spider", "place": "main base"}))
+        .await?;
+    check!(
+        "memory/drive",
+        !early.ok
+            && early
+                .error
+                .contains("remote free once spidertron is researched"),
+        "no remote before its research: {} {}",
+        early.result,
+        early.error
+    );
+    lua(
+        server,
+        "rec.entity.force.technologies.spidertron.researched = true rcon.print('ok')",
+    )
+    .await?;
     let sent = app
         .tool("drive", json!({"vehicle": "spider", "place": "main base"}))
         .await?;

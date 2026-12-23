@@ -15,8 +15,8 @@ local M = {}
 local BLOCKERS_SHOWN = 5
 
 -- What doesn't stand in a paste's way: nature that is chopped, the engineer, items, and ghosts.
-local IGNORED = {"entity-ghost", "tile-ghost"}
-for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1] = t end
+local IGNORED, PASSABLE = {"entity-ghost", "tile-ghost"}, {}
+for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1], PASSABLE[t] = t, true end
 
 -- What a blueprint costs against what the engineer holds and the chests it may use hold: `short` = [{item, quality, short}] (still to
 -- get: crafted, mined, taken from chests or the base by the job), `cannot` = those among them nothing here can make (with why: no
@@ -60,14 +60,16 @@ end
 
 local function key(name, x, y) return string.format("%s@%.2f,%.2f", name, x, y) end
 
--- What stands where a blueprint entity should go, said briefly: an entity of its force that isn't passable nature or a ghost, else the
--- tile, else nothing.
+-- What stands where a blueprint entity should go (facing `dir`, 0-3), said briefly: what it collides with that a build doesn't clear,
+-- else water, else the tile.
 local function in_the_way(surface, name, position, dir)
   local proto = prototypes.entity[name]
   local area = proto and geometry.footprint(proto, position, dir or 0)
   if area then
     local list = {}
-    for _, o in ipairs(surface.find_entities_filtered{area = area, type = IGNORED, invert = true}) do list[#list + 1] = {name = o.name, box = o.bounding_box} end
+    for _, o in ipairs(geometry.in_the_way(surface, proto, position, dir or 0)) do
+      if not PASSABLE[o.type] then list[#list + 1] = {name = o.name, box = o.bounding_box} end
+    end
     if #list > 0 then return geometry.areas(list) end
     if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return "water" end
   end
@@ -397,7 +399,7 @@ function M.ghost(rec, name, position, direction)
   if not proto or #(proto.items_to_place_this or {}) == 0 then return nil, "'" .. tostring(name) .. "' is not a building that can be placed" end
   local dir = geometry.direction_arg(direction or 0)
   if not util.can_build(e.surface, e.force, name, position, direction or 0) then
-    return nil, "can't be placed at " .. geometry.short_text(position) .. ": " .. in_the_way(e.surface, name, position, direction or 0)
+    return nil, "can't be placed at " .. geometry.short_text(position) .. ": " .. in_the_way(e.surface, name, position, geometry.direction_index(dir))
   end
   local ghost = e.surface.create_entity{name = "entity-ghost", inner_name = name, force = e.force, position = position, direction = dir,
     raise_built = true}

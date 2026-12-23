@@ -45,6 +45,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
 | `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
+| `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |
 | `crew/memory_chests.lua` | Keep-fed orders and their shortage notes; designating a ping's whole chest group and finding chests inside saved places |
 | `crew/memory_text.lua` | The `[Memory]` index: orders by speaker, local entries and those on other planets |
 | `crew/marks.lua` | Pings, map tags and message links; what stands at a charted point; the asker's current and recalled pings |
@@ -148,9 +149,11 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
 | `production/goals_create.lua` | Adding a goal |
 | `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
+| `production/goals_balance.lua` | Co-products of fluid recipes: each gets a consumer and the crafts are solved to balance, or the goal is refused |
 | `production/goals_rank.lua` | Which of two ways to get an item the planner takes (its own-named recipe, or one that needs less) |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
-| `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
+| `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
+| `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
@@ -202,6 +205,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/outpost_site.lua` | Scanning the patch and ranking places |
 | `production/outpost_run.lua` | Keeping it running |
 | `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
+| `production/salvage_sort.lua` | The sorting cell: scrap in, gears, structures and copper plates out, built and run for a recycle goal |
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
@@ -236,6 +240,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `auto/autopilot_coal.lua` | Coal to it by belt |
 | `auto/autopilot_electric.lua` | Electric drills replacing burner ones; the load on the network |
 | `auto/autopilot_ore_lines.lua` | Electric ore fields to rows of furnaces |
+| `auto/autopilot_ore_growth.lua` | Growing the smelting area with demand: longer columns, more drills |
 | `auto/autopilot_fields.lua` | Their fields and smelting area |
 | `auto/autopilot_belts.lua` | Their belt routes |
 | `auto/autopilot_science.lua` | The lab and red science |

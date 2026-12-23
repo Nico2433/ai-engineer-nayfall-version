@@ -592,11 +592,8 @@ function P.init(M, shared)
       local proto, at = prototypes.item[pl[1]].place_result, pl[2]
       if not util.standing(e.surface, e.force, proto.name, at.position) and not e.surface.can_place_entity{name = proto.name,
           position = at.position, direction = at.direction, force = e.force, build_check_type = defines.build_check_type.manual} then
-        local c, p = proto.collision_box, at.position
-        local turned = at.direction == defines.direction.east or at.direction == defines.direction.west
-        local x1, y1, x2, y2 = c.left_top.x, c.left_top.y, c.right_bottom.x, c.right_bottom.y
-        if turned then x1, y1, x2, y2 = y1, x1, y2, x2 end
-        for _, x in ipairs(e.surface.find_entities_filtered{area = {{p.x + x1, p.y + y1}, {p.x + x2, p.y + y2}}}) do
+        local p = at.position
+        for _, x in ipairs(geometry.in_the_way(e.surface, proto, p, geometry.direction_index(at.direction))) do
           if not PASSABLE[x.type] and x.type ~= "resource" and x.type ~= "item-entity"
               and not (x.type == proto.type and math.abs(x.position.x - p.x) < 0.1 and math.abs(x.position.y - p.y) < 0.1) then
             return x

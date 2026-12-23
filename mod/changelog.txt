@@ -73,6 +73,7 @@ Date: 19. 12. 2026
     - It sizes defenses for the expected attack, builds around obstacles and reports gaps in the walls.
     - It repairs damage near home and avoids driving or clearing nests far away during an attack.
     - It can call any empty vehicle that supports remote driving, not just spidertrons.
+    - Fix: it called spidertrons by remote before the spidertron was researched. Now it needs the research, as you do.
     - Vehicles switch between plain and explosive ammo. Spidertrons get their targeting settings back.
     - On cold planets it checks what would freeze and where heat reaches.
     - You can suggest a site for a production line or retry a goal that ran out of room.
