@@ -1,6 +1,7 @@
 -- Goal creation: M.add and M.add_mall.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rank = require("scripts.production.goals_rank")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local sources = require("scripts.knowledge.sources")
@@ -161,7 +162,9 @@ function P.init(M, shared)
     end
     g = g or M.game_graph(e.force, e.surface, home, at_hand)
     if recipe and not (prototypes.recipe[recipe] and not prototypes.recipe[recipe].hidden) then
-      util.fail("No recipe " .. recipe .. "; goal status names the ones usable for a goal and its parts")
+      local names = g.producers(item)
+      util.fail("No recipe " .. recipe .. "; the recipes for it are: " ..
+        table.concat(rank.offer(names, nil, g.enabled) or rank.offer(names, nil, function() return true end) or {}, ", "))
     end
     -- What the base supplies, except the goal's own item: a goal for plates (or bricks) plans them, and
     -- smelting from a mined resource becomes a line that runs by itself. Only what's makeable here.
