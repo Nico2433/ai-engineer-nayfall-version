@@ -269,7 +269,7 @@ local function more_power(rec, w, load, limited)
       local network = cells.network_poles(e, part[2])
       local line, item
       if network[1] then
-        line, item = poles.way(e, poles.usable(e), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], {})
+        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], {})
       end
       for _, p in ipairs(line or {}) do places[#places + 1] = {item, {position = p}} end
       break
@@ -340,7 +340,7 @@ local BELT_DRILLS_PER_BOILER = 1
 -- many tiles longer, straight back from its start (it often starts at the ore's edge, with the field behind
 -- it). {drill, dir, pole, line, belts (the new ones, furthest first)}, or nil. `removable`: the engineer's
 -- things that count as clear (clear_way moves them first). (On M: this file is at Lua's limit of local names.)
-function P.belt_drill_spot(e, belts, ore, room, extend, removable)
+function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   local surface, force = e.surface, e.force
   local proto = prototypes.entity[EDRILL]
   local v = proto.vector_to_place_result or {0, -2.3}
@@ -366,7 +366,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable)
     return out
   end
   local network = cells.network_poles(e, first.position)
-  local usable = poles.usable(e)
+  local usable = poles.usable(e, rec)
   for _, b in ipairs(tiles) do
     local t = b.position
     for _, turn in ipairs({1, 3}) do
@@ -436,7 +436,7 @@ local function feed_boilers(rec, w, limited)
   end
   if #places == 0 and not limited and (w.belt_drills or 0) < wanted and game.tick >= (s.belt_drills_retry_at or 0) then
     if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable))) then
-      plan = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable)
+      plan = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
       if not plan then
         s.belt_drills_retry_at = game.tick + 5 * 60 * 60
         if not s.belt_drills_told then
@@ -516,7 +516,7 @@ local function coal_mine(rec, w)
       anchor = coal.position
     end
     local network = cells.network_poles(e, anchor)
-    local usable = poles.usable(e)
+    local usable = poles.usable(e, rec)
     local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
     for _, o in ipairs(offsets()) do
       local p = {x = ax + o[1] + 0.5, y = ay + o[2] + 0.5}

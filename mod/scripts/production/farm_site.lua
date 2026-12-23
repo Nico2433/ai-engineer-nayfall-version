@@ -159,7 +159,7 @@ function P.init(M, shared)
         if poles[1] then
           local default = prototypes.item[F.pole].place_result.name
           local item
-          line, item = electric_poles.way(e, electric_poles.usable(e), default, poles[1].position, nil, s.parts.pole, keep, 0)
+          line, item = electric_poles.way(e, electric_poles.usable(e, rec), default, poles[1].position, nil, s.parts.pole, keep, 0)
           if line and item ~= default then for _, at in ipairs(line) do at.item = item end end
         end
       end

@@ -263,9 +263,9 @@ do
 
   -- Pole lines: to the smelting area and each field, from the nearest pole on the network or planned here
   -- (with no way, the next site or order is tried). Then the plan.
-  local function poles_step(e, work)
+  local function poles_step(e, work, rec)
     local lines, best, routes, keep = work.lines, work.best, work.routes, work.keep
-    local usable = poles.usable(e)
+    local usable = poles.usable(e, rec)
     local network = cells.network_poles(e, work.center)
     if #network == 0 then work.done, work.why = true, "there's no power network to connect to"; return end
     local poles = {}
@@ -410,7 +410,7 @@ do
     if not work or work.done then return end
     local stage = work.stage
     local prof = helpers.create_profiler()
-    local ok, err = pcall(STEPS[stage], rec.entity, work)
+    local ok, err = pcall(STEPS[stage], rec.entity, work, rec)
     prof.stop()
     work.steps = work.steps + 1
     if not ok then work.done, work.why = true, "planning failed: " .. tostring(err) end

@@ -56,7 +56,7 @@ end
 -- A spot for the electric pair replacing `pair`, near it, and the poles that connect it to the network.
 local function epair_spot(rec, w, pair)
   local s, e = state(rec), rec.entity
-  local usable = poles.usable(e)
+  local usable = poles.usable(e, rec)
   local network = cells.network_poles(e, pair.drill.position)
   if #network == 0 then return nil end
   local avoid = M.planned_all(rec, false)

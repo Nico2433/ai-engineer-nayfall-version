@@ -245,7 +245,7 @@ function P.init(M, shared)
     end
     local wire = wire_reach() - 0.5
     local avoid = keep_out(rec, s, h)
-    local usable, default = poles.usable(e), cells_kit and cells_kit.pole or POLE
+    local usable, default = poles.usable(e, rec), cells_kit and cells_kit.pole or POLE
     local work, offs = M.COLUMN_WORK, h.offsets()
     -- First right by a pole (any of the anchors), then up to 40 tiles from five of them,
     -- every third tile (each try searches an area, so this is kept to about a thousand).

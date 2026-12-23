@@ -607,7 +607,8 @@ function P.init(M, shared)
 
   -- Joins the chosen poles into one piece and to the powered network: pole lines (cells.pole_line) between pieces and
   -- from the nearest network pole. The new poles, or nil and why.
-  local function link_poles(e, C, O, L, chosen, avoid)
+  local function link_poles(rec, C, O, L, chosen, avoid)
+    local e = rec.entity
     local plain = C.wire_reach()
     local wire = plain - 0.5
     -- (A pole that isn't the kit's own says its reach.)
@@ -659,7 +660,11 @@ function P.init(M, shared)
     -- To the network: from its poles nearest the field (up to three tried, each from its nearest field pole, the straight and
     -- the bent runs cells.pole_line makes), the first line that can be laid.
     local pts = all()
-    local usable = poles.usable(e)
+    local usable = poles.usable(e, rec)
+    -- (What the drills' poles take isn't there for the way.)
+    for _, p in ipairs(chosen) do
+      for _, u in ipairs(usable) do if p.item == u.item then u.ready = u.ready - 1 end end
+    end
     local tried = {}
     for _, from in ipairs(O.anchors or {O.poles_from}) do
       local near, nd

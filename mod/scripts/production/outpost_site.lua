@@ -315,7 +315,7 @@ function P.init(M, shared)
       chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid, O.kit.pole)
       -- A better pole for the drills when this field takes fewer of them and they're all at hand. (`field` only says from
       -- the area that it may: both are laid out and counted.)
-      local better = poles.field(poles.usable(e), O.kit.pole, L.core.right_bottom.x - L.core.left_top.x,
+      local better = poles.field(poles.usable(e, rec), O.kit.pole, L.core.right_bottom.x - L.core.left_top.x,
         L.core.right_bottom.y - L.core.left_top.y)
       if better then
         local alt = choose_poles(surface, force, O, L, better.wire - 0.5, avoid, better.name)
@@ -352,7 +352,7 @@ function P.init(M, shared)
       end
     end
     if O.mode == "electric" then
-      local extra, lwhy = link_poles(e, C, O, L, chosen, S.avoid)
+      local extra, lwhy = link_poles(rec, C, O, L, chosen, S.avoid)
       if not extra then S.line_why = lwhy; return nil, "line" end
       for _, p in ipairs(chosen) do L.poles[#L.poles + 1] = p end
       for _, p in ipairs(extra) do L.line[#L.line + 1] = p end

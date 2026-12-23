@@ -257,7 +257,7 @@ function P.init(M, shared)
           targets[#targets + 1] = c.west[1]
           for _, b in ipairs(bus.corridor(g)) do tiles[#tiles + 1] = b end
           c.line = {}
-          local usable = poles.usable(e)
+          local usable = poles.usable(e, rec)
           -- The target nearest a pole first, so later ones can start from it.
           while fits and #targets > 0 do
             local from, to, at, d

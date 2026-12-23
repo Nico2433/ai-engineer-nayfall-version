@@ -156,10 +156,23 @@ local function kinds()
   return KINDS
 end
 
--- The poles engineer body `e` can use now, by name order: held, or of a recipe its force has enabled. `obtainable(item)`
--- (optional) says whether that recipe's materials can be had at all here.
-function M.usable(e, obtainable)
+-- Whether force `force` can make more than one kind of pole.
+function M.a_choice(force)
+  local n = 0
+  for _, kind in ipairs(kinds()) do
+    for _, made in ipairs(made_by(kind.item)) do
+      local r = force.recipes[made]
+      if r and r.enabled then n = n + 1 break end
+    end
+  end
+  return n > 1
+end
+
+-- The poles engineer body `e` can use now, by name order: held, to be fetched, or of a recipe its force has enabled.
+-- `rec` (its engineer's record, optional) counts those a build would fetch from chests (M.stock, set by the autopilot).
+function M.usable(e, rec)
   local out = {}
+  local stock = rec and M.stock and M.stock(rec)
   for _, kind in ipairs(kinds()) do
     local held, craftable, recipe = e.get_item_count(kind.item), 0, nil
     for _, made in ipairs(made_by(kind.item)) do
@@ -169,10 +182,11 @@ function M.usable(e, obtainable)
         craftable = math.max(craftable, handcraft.count(e, made) * handcraft.makes(r, kind.item))
       end
     end
-    if held > 0 or recipe then
+    local fetched = stock and stock(kind.item) or 0
+    if held > 0 or fetched > 0 or recipe then
       local f = copies.shallow(kind)
-      f.ready = held + craftable
-      f.makeable = recipe ~= nil and (not obtainable or obtainable(f.item))
+      f.ready = held + fetched + craftable
+      f.makeable = recipe ~= nil
       f.cost = M.cost(f.item)
       out[#out + 1] = f
     end
@@ -308,7 +322,10 @@ function M.way(e, list, default, from, from_wire, to, avoid, slack)
     local p = pick and pick.line
     if p and p.name ~= default and p.ready >= M.line_count(p, util.distance(from, to), from_wire, plain) then
       local line = stretch(e, from, to, p, from_wire, plain, avoid)
-      if line then return line, p.item end
+      if line then
+        p.ready = p.ready - #line -- (spoken for: the next line chosen from this list counts what's left)
+        return line, p.item
+      end
     end
   end
   return M.line(e, from, to, plain - (slack or M.SLACK), avoid, default), default

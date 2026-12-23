@@ -313,7 +313,16 @@ async fn body(server: &Server) -> R<()> {
         e.insert{name = big, count = 1}
         local few, short = way()
         e.remove_item{name = big, count = 10000}
+        -- (Held by no one, but in a chest a build takes from: to hand. What one line takes isn't there for the next.)
+        local chest = put("wooden-chest", e.position.x + 2, e.position.y)
+        chest.insert{name = big, count = #long}
+        mod('memory').designate(rec, chest, "build")
+        local list = P.usable(e, rec)
+        local _, first = P.way(e, list, small, from, nil, to, {})
+        local _, second = P.way(e, list, small, from, nil, to, {})
+        chest.destroy()
         f.recipes[big].enabled = was
+        assert(first == big and second == small, "from the chest, once: " .. first .. " then " .. second)
         assert(joined, "the line isn't wired end to end: " .. serpent.line(long))
         assert(short == small and #few == #plain, "one big pole isn't enough: " .. short)"#,
     )
