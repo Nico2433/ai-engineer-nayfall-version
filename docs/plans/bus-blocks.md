@@ -61,8 +61,11 @@ Rate is `hand size × 60 / (2 × ceil(0.5 / rotation_speed))` (`goals_capabiliti
 | Machine to belt, one inserter on a lane, hand of 1 | 1.0 | Owner's block: 0.83 measured |
 | Machine to belt, two inserters on one lane | 0.72 of their sum | Owner's block: 1.21 measured against 1.67 |
 | Belt to machine, near or far lane | 0.9 | Not measured; pass 1 measures it |
-| Hand above 1 onto a belt | As a hand of 1 | Not measured |
+| Hand above 1 onto a belt | As a hand of 1 until measured | Pass 1 measures it at each research level, with bulk and stack inserters, onto an empty lane and a busy one |
 
+- **Hand size** comes from the prototype and the force, never from the inserter's name: 1 + the prototype's own bonus + the research bonus of its class (bulk or not, and only if the prototype uses it), cut by `inserter_stack_size_override` on a standing one. Space Age's stack inserter also puts up to `inserter_max_belt_stack_size` items on one spot of a belt, as far as `belt_stack_size_bonus` allows: a lane whose makers all stack carries that many times more, and one that doesn't is counted as a plain lane.
+- **When research raises the hand**, the check of section 7 is run again on standing blocks: what was the limit may no longer be, with nothing touched. That is the first of the owner's ways to make more.
+- **A bigger hand isn't always better.** Onto a lane shared by two makers, or into a machine that needs few of each, it only moves a lump and waits. The cheapest inserter that covers the need is taken, and one with a hand above 1 is preferred only where the need asks for it.
 - **Per machine and item:** need a second against the edge's rate with a 10% margin. Take the slowest kind the force can build that covers it. A faster kind comes before a second inserter (the 0.72 above). One inserter may carry several items from one belt if their sum fits, as the owner's does.
 - **Tiles:** a machine of w by h has h tiles on its spine side, h on its outer side and w in each link gap. That is 2, 3, 4 or 5 a side for 2x2 to 5x5. An edge that needs more tiles than the side has is refused, naming the edge.
 - **Poles:** placed from `supply_area_distance` after the inserters, on free tiles. With small poles this is three per four machines on one belt, as the owner has.
