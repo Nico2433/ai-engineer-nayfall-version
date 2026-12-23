@@ -12,6 +12,7 @@ local STUCK_EVERY = 60   -- ticks between progress checks
 local REVERSE_TICKS = 90
 local MAX_REPATHS = 4
 local TURN = 3             -- tiles: the turning circle a vehicle must be slow enough for when it isn't pointing where it goes
+local GOAL_NEAR = 10 -- tiles round a blocked goal searched for a free spot
 local MARGIN = 0.8       -- tiles kept clear round the vehicle's box on the route (dropped when no route has it)
 
 -- A vehicle left going is stopped: a spidertron forgets where it was walking to, a car or tank brakes.
@@ -249,6 +250,19 @@ function M.follow(rec, job, v, target)
     job.margin_dropped = true
     request_path(rec, job, v, target)
     return nil
+  end
+  -- (Something stands on the goal, or it is water: the nearest spot the vehicle fits, within GOAL_NEAR, becomes the goal. Over 8
+  -- trips each by car and tank, the three with a blocked goal failed without it and arrived with it; the other ticks didn't change.
+  -- Straight-path preference and slowing before curves, measured the same way, were no better and slower: left out.)
+  if walk.no_path and not job.goal_moved then
+    local spot = v.surface.find_non_colliding_position(v.name, target, GOAL_NEAR, 0.5)
+    if spot then
+      job.goal_moved = "the target can't be stood on: went to the nearest free spot, " .. serpent.line(util.pos(spot))
+      target.x, target.y = spot.x, spot.y
+      walk.no_path, walk.no_margin, walk.wide_off = nil, nil, nil
+      request_path(rec, job, v, target)
+      return nil
+    end
   end
   if walk.no_path then util.fail("No path for the " .. M.name(v) .. " to " .. serpent.line(util.pos(target)) .. " (water, cliffs or trees in the way)") end
   if not walk.path then

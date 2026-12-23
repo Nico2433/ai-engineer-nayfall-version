@@ -117,7 +117,7 @@ function M.tick(rec, job, v, target)
     elseif not route.stopped(v) then
       return nil
     end
-    return {arrived = true, vehicle = route.name(v), position = util.pos(v.position), by = "remote (nobody in it" .. (v.type == "spider-vehicle" and ", no remote item needed" or "") .. ")"}
+    return {arrived = true, goal_moved = job.goal_moved, vehicle = route.name(v), position = util.pos(v.position), by = "remote (nobody in it" .. (v.type == "spider-vehicle" and ", no remote item needed" or "") .. ")"}
   end
   local fuel = v.get_fuel_inventory()
   if fuel and fuel.is_empty() and not burning(v) then
