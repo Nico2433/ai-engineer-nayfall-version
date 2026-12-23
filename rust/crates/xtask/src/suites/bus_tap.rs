@@ -1,4 +1,4 @@
-//! Reading a standing main bus and taking belts off it (production/bus_read.lua, bus_meter.lua, bus_tap.lua): buses built by
+//! Reading a standing main bus and taking belts off it (production/bus_read.lua, bus_meter.lua, bus_taps.lua): buses built by
 //! script (touching lines, two free tiles, groups of four), facing each of the four ways, fed by loaders from infinity chests
 //! and emptied by loaders into steel chests. Each tap is planned, applied, measured in items a second out of the branch and
 //! through the main lines, and undone to what stood there. Also: what isn't a bus, the meter, the engineer's own bus, the
@@ -168,9 +168,9 @@ async fn tap(server: &Server, c: &Case, dir: u8) -> R<()> {
         server,
         &format!(
             "local b = assert(mod('bus_read').read(s, f, W({dir}, 0, 0))) \
-             local plan, why = mod('bus_tap').plan(b, {{offsets = {{{take}}}, side = '{side}', at = -4}}, mod('bus_tap').world(s, f, b)) \
+             local plan, why = mod('bus_taps').plan(b, {{lines = {{{take}}}, side = '{side}', at = -4}}, mod('bus_read').world(s, f, b)) \
              storage.bus_test = plan \
-             local lines = {{}} for _, l in ipairs(b.lines) do lines[#lines + 1] = {{l.offset, l.left_item, l.right_item}} end \
+             local lines = {{}} for _, l in ipairs(b.lines) do lines[#lines + 1] = {{l.y, l.lanes.left, l.lanes.right}} end \
              rcon.print(helpers.table_to_json({{dir = b.dir, lines = lines, groups = #b.groups, why = why, plan = plan and {{steps = #plan.steps, branches = plan.branches, items = plan.items}}}}))",
             take = taken.join(", "),
             side = c.side,
@@ -194,7 +194,7 @@ async fn tap(server: &Server, c: &Case, dir: u8) -> R<()> {
     // A step that fails leaves a part done: whatever part, its inverses newest first put back what stood.
     let count = made["plan"]["steps"].as_i64().unwrap_or(0);
     for done in [1, count / 2, count - 1] {
-        lua(server, &format!("local t = mod('bus_tap') local x = storage.bus_test.steps for i = 1, {done} do apply(x[i]) end for i = {done}, 1, -1 do apply(t.inverse(x[i])) end rcon.print(1)")).await?;
+        lua(server, &format!("local t = mod('bus_taps') local x = storage.bus_test.steps for i = 1, {done} do apply(x[i]) end for i = {done}, 1, -1 do apply(t.inverse(x[i])) end rcon.print(1)")).await?;
         check_eq!(
             T,
             lua(server, standing).await?,
@@ -213,6 +213,25 @@ async fn tap(server: &Server, c: &Case, dir: u8) -> R<()> {
         rows = rows(c.offsets)
     ));
     let at = lua(server, &code).await?;
+    // The tapped bus reads as the same lines, with the plan's splitters and dives standing on them.
+    let again = lua(
+        server,
+        &format!(
+            "local b = assert(mod('bus_read').read(s, f, W({dir}, 0, 0))) local lines = {{}} for _, l in ipairs(b.lines) do lines[#lines + 1] = {{l.y, l.lanes.left, l.lanes.right}} end \
+             local got = {{splitter = 0, dive = 0}} for _, t in ipairs(b.taps) do got[t.kind] = got[t.kind] + 1 end \
+             local made = {{splitter = 0, dive = 0}} for _, x in ipairs(storage.bus_test.steps) do if x.op == 'replace' then if x.type == 'input' then made.dive = made.dive + 1 elseif not x.type then made.splitter = made.splitter + 1 end end end \
+             rcon.print(helpers.table_to_json({{dir = b.dir, lines = lines, got = got, made = made}}))"
+        ),
+    )
+    .await?;
+    check_eq!(T, again["dir"], json!(dir), "{what}: read again: {again}");
+    check_eq!(T, again["lines"], made["lines"], "{what}: the tapped bus");
+    check_eq!(
+        T,
+        again["got"],
+        again["made"],
+        "{what}: standing taps: {again}"
+    );
     wait_ticks(server, 2400).await?;
     let got = rates(server, 900).await?;
     let near = |v: &Value, to: f64| (v.as_f64().unwrap_or(-1.0) - to).abs() <= 0.5;
@@ -252,7 +271,7 @@ async fn tap(server: &Server, c: &Case, dir: u8) -> R<()> {
         );
     }
     // Undone, newest first, what stood before stands again (but the two shut ends and the branch's own sinks).
-    lua(server, "local t = mod('bus_tap') for i = #storage.bus_test.steps, 1, -1 do apply(t.inverse(storage.bus_test.steps[i])) end game.speed = 1 rcon.print(1)").await?;
+    lua(server, "local t = mod('bus_taps') for i = #storage.bus_test.steps, 1, -1 do apply(t.inverse(storage.bus_test.steps[i])) end game.speed = 1 rcon.print(1)").await?;
     check_eq!(T, lua(server, standing).await?, before, "{what}: undone");
     println!(
         "{what}: {} steps, {} -> branch {}/s, 15/s alone; main lines 15/s, tapped 7.5/s",
@@ -272,10 +291,11 @@ async fn reading(server: &Server) -> R<()> {
          clear() run(1, 0, -20, 20) run(1, 1, -20, 20) for i = -18, 18, 3 do make('inserter', W(1, i, -1), 2) make('inserter', W(1, i, 2), 0) end out.fed = select(2, r.read(s, f, W(1, 0, 0))) \
          clear() run(1, 0, -20, 20) run(1, 1, -20, 20) for l = 1, 1 do local e = s.find_entities_filtered{name = 'transport-belt', position = W(1, 3, 0)}[1] e.get_transport_line(1).insert_at_back{name = 'iron-plate'} e = s.find_entities_filtered{name = 'transport-belt', position = W(1, 9, 0)}[1] e.get_transport_line(1).insert_at_back{name = 'copper-plate'} end out.sushi = select(2, r.read(s, f, W(1, 0, 0))) \
          clear() run(1, 0, -20, 20) run(1, 6, -20, 20) out.apart = select(2, r.read(s, f, W(1, 0, 0))) \
-         clear() run(1, 0, -20, 20) run(1, 1, -20, 20) make('small-electric-pole', W(1, -3, 2), 0) local b = assert(r.read(s, f, W(1, 0, 0))) local t = mod('bus_tap') \
-         out.blocked = select(2, t.plan(b, {offsets = {1}, side = 'right', at = -4}, t.world(s, f, b))) \
-         out.group = select(2, t.plan(b, {group = 1, count = 3, side = 'right', at = -4}, t.world(s, f, b))) \
-         out.free = b.free rcon.print(helpers.table_to_json(out))",
+         clear() run(1, 0, -20, 20) run(1, 1, -20, 20) make('small-electric-pole', W(1, -3, 2), 0) local b = assert(r.read(s, f, W(1, 0, 0))) local t = mod('bus_taps') \
+         out.blocked = select(2, t.plan(b, {lines = {1}, side = 'right', at = -4}, r.world(s, f, b))) \
+         out.close = select(2, t.plan(b, {lines = {1, 0}, side = 'right', at = {-6, -5}}, r.world(s, f, b))) \
+         out.group = select(2, t.plan(b, {group = 1, count = 3, side = 'right', at = -4}, r.world(s, f, b))) \
+         out.clear = b.clear.right rcon.print(helpers.table_to_json(out))",
     )
     .await?;
     println!("not a bus, and refusals: {not}");
@@ -298,6 +318,20 @@ async fn reading(server: &Server) -> R<()> {
         said("group", "has 2 belts, not 3"),
         "too many belts: {not}"
     );
+    check!(
+        T,
+        said("close", "plain belt"),
+        "two taps too close together: {not}"
+    );
+    check!(
+        T,
+        super::util::list(&not["clear"])
+            .iter()
+            .any(|c| c["depth"] == json!(0)
+                && c["x0"].as_i64().unwrap_or(1) <= -3
+                && c["x1"].as_i64().unwrap_or(-9) >= -3),
+        "the pole leaves no free row beside the bus at x -3: {not}"
+    );
 
     // The engineer's own bus, as bus.lua lays it: three lines touching.
     let own = lua(
@@ -309,8 +343,8 @@ async fn reading(server: &Server) -> R<()> {
              s.create_entity{name = name, position = spec.position, direction = (spec.direction or 0) * 4, type = spec.type, force = f} end end end end \
          put((bus.base(g))) put(bus.slot(g, 0, {}, 25)) \
          for i = g.X + 14, g.X + 40 do for row = 5, 7 do s.create_entity{name = 'transport-belt', position = bus.tile(g, i, row), direction = bus.dir(g, 1) * 4, force = f} end end \
-         local b, why = mod('bus_read').read(s, f, bus.tile(g, g.X + 25, 6)) local lines = {} for _, l in ipairs(b and b.lines or {}) do lines[#lines + 1] = l.offset end \
-         rcon.print(helpers.table_to_json({why = why, lines = lines, dir = b and b.dir, groups = b and #b.groups, free = b and b.free}))",
+         local b, why = mod('bus_read').read(s, f, bus.tile(g, g.X + 25, 6)) local lines = {} for _, l in ipairs(b and b.lines or {}) do lines[#lines + 1] = l.y end \
+         rcon.print(helpers.table_to_json({why = why, lines = lines, dir = b and b.dir, groups = b and #b.groups, taps = b and #b.taps, clear = b and b.clear}))",
     )
     .await?;
     println!("the engineer's own bus: {own}");
@@ -334,8 +368,8 @@ async fn reading(server: &Server) -> R<()> {
              local r, best, b, why = mod('bus_read'), nil, nil, nil \
              local east = s.find_entities_filtered{{type = 'transport-belt', force = f}} \
              for n = 1, #east, 5 do local e = east[n] if e.direction == 4 then local got = r.read(s, f, e.position) if got and got.dir == 1 and (not b or #got.lines > #b.lines) then b, best = got, e.position end end end \
-             local prof = helpers.create_profiler() if best then b, why = r.read(s, f, best) end prof.stop() local lines = {{}} for _, l in ipairs(b and b.lines or {{}}) do lines[#lines + 1] = {{offset = l.offset, length = l.to - l.from + 1, belt = l.belt}} end \
-             storage.bus_prof = prof rcon.print(helpers.table_to_json({{at = best, why = why, lines = lines, dir = b and b.dir, groups = b and b.groups, free = b and b.free, excluded = b and b.excluded}}))",
+             local prof = helpers.create_profiler() if best then b, why = r.read(s, f, best) end prof.stop() local lines = {{}} for _, l in ipairs(b and b.lines or {{}}) do lines[#lines + 1] = {{y = l.y, length = l.to - l.from + 1, belt = l.belt}} end \
+             storage.bus_prof = prof rcon.print(helpers.table_to_json({{at = best, why = why, lines = lines, dir = b and b.dir, groups = b and b.groups, taps = b and b.taps, excluded = b and b.excluded}}))",
             text.trim()
         ),
     )
@@ -403,7 +437,7 @@ async fn cost(server: &Server) -> R<()> {
         &format!(
             "{LIB}bus(1, {rows}, -150, 150) local r = mod('bus_read') local b local t = {{}} \
              for k = 1, 3 do local prof = helpers.create_profiler() b = r.read(s, f, W(1, 0, 0)) prof.stop() t[#t + 1] = prof end \
-             local tap = mod('bus_tap') local world = tap.world(s, f, b) local prof = helpers.create_profiler() local plan = tap.plan(b, {{group = 1, count = 4, side = 'right', at = 0}}, world) prof.stop() \
+             local tap = mod('bus_taps') local world = r.world(s, f, b) local prof = helpers.create_profiler() local plan = tap.plan(b, {{group = 1, count = 4, side = 'right', at = 0}}, world) prof.stop() \
              rcon.print({{'', 'lines ', tostring(#b.lines), ', length ', tostring(b.extent.to - b.extent.from + 1), '; read ', t[1], ' / ', t[2], ' / ', t[3], '; a plan of four belts past a group (', tostring(plan and #plan.steps), ' steps): ', prof}})",
             rows = rows(&[0, 1, 2, 3, 6, 7, 8, 9])
         ),

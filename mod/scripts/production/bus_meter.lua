@@ -13,7 +13,7 @@ local FULL = 0.95 -- of capacity: a lane that carries it has nothing to spare
 local function probe(surface, bus, l)
   local row = {}
   local function belt(i)
-    local p = bus_read.center(bus, i, l.offset)
+    local p = bus_read.center(bus, i, l.y)
     local e = surface.find_entities_filtered{type = "transport-belt", position = p, limit = 1}[1]
     if e and e.direction == bus.dir * 4 then return e end
   end
