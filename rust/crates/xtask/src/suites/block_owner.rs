@@ -87,10 +87,32 @@ async fn inside(server: &Server) -> R<serde_json::Value> {
 }
 
 /// Asks for `goal` hung from the bus, as `goal add` does, the engineer given what it lacks, and measures what it gives.
+/// The ticks of the block's work, by phase, since `from` lines of its file: how many, the worst, and how many over 4 ms.
+fn ticks(server: &Server, from: usize) {
+    let log = server.script_output("ticks.txt");
+    let mut phases: std::collections::BTreeMap<String, (usize, f64, usize)> = Default::default();
+    for x in log.lines().skip(from) {
+        let Some((phase, time)) = x.split_once(" Duration: ") else {
+            continue;
+        };
+        let Ok(ms) = time.trim().trim_end_matches("ms").parse::<f64>() else {
+            continue;
+        };
+        let p = phases.entry(phase.to_string()).or_default();
+        p.0 += 1;
+        p.1 = p.1.max(ms);
+        p.2 += usize::from(ms > 4.0);
+    }
+    for (phase, (n, worst, over)) in phases {
+        println!("  ticks in {phase}: {n}, worst {worst:.2} ms, {over} over 4 ms");
+    }
+}
+
 async fn hang(server: &Server, goal: &str) -> R<()> {
     println!("\n== {goal}");
+    let from = server.script_output("ticks.txt").lines().count();
     let added = modj(server, &format!(
-        "local rec = storage.engineers[storage.survey] local g, _, why = mod('block_goal').try(rec, '{goal}', {{x = {}, y = {}}}) \
+        "local rec = storage.engineers[storage.survey] local prof = helpers.create_profiler() local g, _, why = mod('block_goal').try(rec, '{goal}', {{x = {}, y = {}}}) prof.stop() helpers.write_file('ticks.txt', {{'', 'add ', prof, '\\n'}}, true) \
          if g then storage.goal = g.id storage.block = g.hung.block end rcon.print(helpers.table_to_json({{id = g and g.id, why = why, force_production = mod('base_supply').on()}}))",
         MARK.0, MARK.1
     ))
@@ -131,6 +153,17 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     let chest = "local b = mod('block_build').get(storage.block) local n = 0 for _, t in ipairs(b.todo) do if t.name == 'wooden-chest' then \
         for _, x in ipairs(game.surfaces.nauvis.find_entity(t.name, t.position).get_inventory(defines.inventory.chest).get_contents()) do n = n + x.count end end end \
         rcon.print(helpers.table_to_json({n = n, tick = game.tick}))";
+    if std::env::var_os("OWNER_QUICK").is_some() {
+        server
+            .until_every("the block to be measured", 500.0, Duration::from_secs(2), async || {
+                let s = modj(server, "rcon.print(helpers.table_to_json({phase = mod('block_build').get(storage.block).phase}))").await?;
+                Ok((s["phase"] != serde_json::json!("measure")).then_some(()))
+            })
+            .await?;
+        ticks(server, from);
+        println!("goal: {}", modj(server, "local g = mod('goals').get(storage.survey, storage.goal) rcon.print(helpers.table_to_json({status = g.status, reason = g.reason}))").await?);
+        return Ok(());
+    }
     takers(server, 10800).await?;
     let a = modj(server, chest).await?;
     let during = takers(server, 14400).await?;
@@ -174,7 +207,10 @@ pub async fn run() -> R<()> {
             modj(server, &format!("storage.survey = {id} rcon.print('{{}}')")).await?;
             modj(server, "local rec = storage.engineers[storage.survey] mod('bridge_chat').set_busy(storage.survey, false) mod('jobs').cancel(rec) \
                 storage.old = game.surfaces.nauvis.find_entities_filtered{type = {'assembling-machine', 'furnace'}, force = rec.entity.force} game.speed = 20 rcon.print('{}')").await?;
-            for again in [1, 2] {
+            modj(server, "local B = mod('block_build') local run = B.tick B.tick = function() local b = storage.block and B.get(storage.block) local phase = b and b.phase \
+                local prof = helpers.create_profiler() run() prof.stop() if phase and phase ~= 'done' then helpers.write_file('ticks.txt', {'', phase, ' ', prof, '\\n'}, true) end end rcon.print('{}')").await?;
+            let befores: &[i32] = if std::env::var_os("OWNER_QUICK").is_some() { &[] } else { &[1, 2] };
+            for again in befores {
                 println!("\nthe machines that stand, crafts a minute, before ({again}): {}", takers(server, 14400).await?);
             }
             // (The control: the same stretch of game with nothing built, to tell a drop from the save's own drift.)

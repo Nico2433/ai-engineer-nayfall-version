@@ -5,7 +5,6 @@ local util = require("scripts.core.util")
 local marks = require("scripts.crew.marks")
 local goals = require("scripts.production.goals")
 local bus_read = require("scripts.production.bus_read")
-local block_plan = require("scripts.production.block_plan")
 local block_build = require("scripts.production.block_build")
 local base_supply = require("scripts.production.base_supply")
 
@@ -58,13 +57,6 @@ function M.try(rec, item, at, rate)
     util.fail("Tapping that bus takes the base's production, which the map setting ai-engineer-use-force-production has off. " ..
       "Your owner can ping the bus and ask again, or turn the setting on.")
   end
-  local carried = {}
-  for _, l in ipairs(bus.lines) do
-    for _, name in pairs(l.lanes) do carried[name] = true end
-  end
-  -- (The recipes and whether a block can make them at all, before anything is measured.)
-  local spec, why = block_plan.check(rec, item, carried, at)
-  if not spec then return nil, nil, "not hung from the bus: " .. why end
   local goal = goals.add_custom(rec, {kind = "automate", item = item, rate = rate or 0, origin = "PLAYER",
     surface = e.surface.name, force = e.force.name, key = "hung:" .. item .. ":" .. e.surface.name, status = "ACTIVE",
     trace = {"hung from the bus at (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")"}, created = game.tick,

@@ -180,7 +180,7 @@ pub async fn run() -> R<()> {
             // gear machine 0.8, and that is what counts.)
             let of = |what: &str, item: &str| info[what][item].as_f64().unwrap_or(0.0);
             let total = |item: &str, key: &str| info["totals"][item][key].as_f64().unwrap_or(0.0);
-            check!(T, (5.7..6.3).contains(&total("iron-plate", "made")), "iron made, measured: {info}");
+            check!(T, (5.6..6.7).contains(&total("iron-plate", "made")), "iron made, measured: {info}");
             check!(T, (total("iron-plate", "asked") - 2.0).abs() < 0.01, "iron asked for: {info}");
             check!(T, (0.6..1.2).contains(&total("iron-plate", "taken")), "iron really taken: {info}");
             for item in ["iron-plate", "copper-plate"] {

@@ -4,6 +4,7 @@
 
 local copies = require("scripts.core.copy")
 local rank = require("scripts.production.goals_rank")
+local sources = require("scripts.knowledge.sources")
 
 local M = {}
 
@@ -29,9 +30,15 @@ local function tech_path(g, name, stack)
   if stack[name] then return {list = {}, blockers = {{code = "CYCLE", what = name, text = name .. " needs itself"}}, cut = true} end
   stack[name] = true
   local list, seen, blockers, listed, cut = {}, {}, {}, {}, false
-  for _, pre in ipairs(t.prerequisites) do
-    local p = tech_path(g, pre, stack)
+  local before = {}
+  for i, pre in ipairs(t.prerequisites) do before[i] = tech_path(g, pre, stack) end
+  -- (A search taken over ticks gives each an allowance, `g.work`: a big pack's tree takes tens of milliseconds to walk. A list is
+  -- merged only once all below it are kept in g.paths, so a tick that goes on from them repeats none of it, and one merge a tick
+  -- is always done.)
+  if g.work and g.work.left <= 0 and g.work.done then error(sources.YIELD, 0) end
+  for _, p in ipairs(before) do
     append_unique(list, seen, p.list)
+    if g.work then g.work.left = g.work.left - #p.list - 1 end
     for _, b in ipairs(p.blockers) do
       local k = b.code .. ":" .. b.what
       if not listed[k] then listed[k] = true; blockers[#blockers + 1] = b end
@@ -39,6 +46,7 @@ local function tech_path(g, name, stack)
     cut = cut or p.cut
   end
   stack[name] = nil
+  if g.work then g.work.left, g.work.done = g.work.left - 30, true end -- (looking it up costs too)
   append_unique(list, seen, {name})
   local path = {list = list, blockers = blockers, cut = cut or nil}
   if not cut then g.paths[name] = path end
@@ -348,6 +356,19 @@ local function step(m)
     local parent = m.frames[#m.frames]
     if parent then take(parent, result) else m.result = result end
   end
+end
+
+-- One step of a search its caller takes over several ticks: `m` = {ctx, frames = {}, stack = {}, item, kind}, plain data but
+-- for ctx.g, which the caller sets for the call. True once m.result is there. Raises sources.YIELD with `m` as it was.
+function M.advance(m)
+  if m.result then return true end
+  if not m.started then
+    m.result = enter(m, m.item, 0, m.kind)
+    m.started = true
+  else
+    step(m)
+  end
+  return m.result ~= nil
 end
 
 -- The best way to get `item`, asked with nothing above it.

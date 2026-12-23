@@ -15,7 +15,7 @@ local autopilot = require("scripts.auto.autopilot")
 local M = {}
 
 local ALONG = 64 -- tiles past the mark tried on each side
-local CHECKS = 15 -- entities checked against the ground a step
+local CHECKS = 7 -- entities checked against the ground a step
 
 -- The entity a block element becomes.
 function M.entity_name(e, names)

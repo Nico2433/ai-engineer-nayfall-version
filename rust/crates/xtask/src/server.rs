@@ -901,6 +901,11 @@ impl Server {
         self.log.get()
     }
 
+    /// What the game wrote with `helpers.write_file` to `name`, empty when it wrote nothing.
+    pub fn script_output(&self, name: &str) -> String {
+        std::fs::read_to_string(self.root.join("script-output").join(name)).unwrap_or_default()
+    }
+
     pub fn log_tail(&self, n: usize) -> String {
         self.log.tail(n)
     }

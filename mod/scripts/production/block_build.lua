@@ -25,7 +25,7 @@ local handcraft = require("scripts.core.handcraft")
 
 local M = {}
 
-local GHOSTS_AT_ONCE = 20
+local GHOSTS_AT_ONCE = 15
 local TRIES = 5 -- jobs started again for what one left unbuilt
 local RETRY = 600 -- ticks between them
 local CHEST_SLOTS = 10
@@ -52,7 +52,7 @@ end
 
 local function blocked(b, why)
   b.phase, b.from, b.why = "blocked", b.phase, why
-  b.search, b.budget, b.shape, b.siting = nil, nil, nil, nil
+  b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil
   local goal, rec = goal_of(b), storage.engineers[b.engineer]
   if goal and rec then
     local code, text = why:match("^([A-Z_]+): (.*)$")
@@ -81,7 +81,7 @@ function M.cancel(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b or b.phase == "cancelled" then return end
   b.phase, b.tries, b.tried = "cancel", 0, nil
-  b.search, b.budget, b.shape, b.siting = nil, nil, nil, nil
+  b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil
 end
 
 -- A blocked goal asked to go on: from where it stopped when something stands, else from the start.
@@ -123,7 +123,25 @@ function phases.read(b, rec)
     end
     b.names.belt = slowest.belt
   end
-  b.budget = bus_budget.start(e.surface, e.force, bus, promised(b))
+  local carried = {}
+  for _, l in ipairs(bus.lines) do
+    for _, name in pairs(l.lanes) do carried[name] = true end
+  end
+  if carried[b.goal] then return M.no_shape(b, rec, b.goal .. " is already a line of the bus") end
+  b.recipes = block_plan.search(b.goal, carried, e.force, e.surface, b.mark)
+  b.phase = "recipes"
+  doing(b, "choosing the recipes")
+end
+
+-- Before anything is measured: whether a block can make it at all.
+function phases.recipes(b, rec)
+  local found, why = block_plan.step(b.recipes)
+  if found == nil then return end
+  b.recipes = nil
+  if not found then return M.no_shape(b, rec, why) end
+  local e = rec.entity
+  b.found = found
+  b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))
   b.phase = "budget"
   doing(b, "watching what the lines carry and what takes from them, for a game minute")
 end
@@ -138,7 +156,7 @@ function phases.plan(b, rec)
   local e = rec.entity
   local pole = prototypes.entity[b.names.pole]
   local spec, why = block_plan.spec{item = b.goal, bus = b.left, force = e.force, surface = e.surface, center = b.mark,
-    belt = b.names.belt, rate = b.rate,
+    belt = b.names.belt, rate = b.rate, found = b.found,
     pole = {name = pole.name, w = pole.tile_width, h = pole.tile_height, supply = pole.get_supply_area_distance("normal"),
       wire = pole.get_max_wire_distance("normal")}}
   if not spec then return M.no_shape(b, rec, why) end
@@ -151,7 +169,7 @@ function M.no_shape(b, rec, why)
   local goal = goal_of(b)
   if not (goal and M.column) then return blocked(b, why) end
   b.phase, b.why = "cancelled", why
-  b.search, b.budget, b.shape, b.siting = nil, nil, nil, nil
+  b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil
   M.column(rec, goal, why, b.mark)
 end
 
@@ -297,7 +315,11 @@ local function power(b, rec)
 end
 
 function phases.site(b, rec)
-  if not block_site.step(b.siting, rec) then return end
+  -- (What follows a found site, the look for power above all, gets a tick of its own.)
+  if not b.siting.done then
+    block_site.step(b.siting, rec)
+    return
+  end
   if not b.siting.site then return blocked(b, b.siting.refusal) end
   b.site, b.siting = b.siting.site, nil
   local run, why = power(b, rec)
