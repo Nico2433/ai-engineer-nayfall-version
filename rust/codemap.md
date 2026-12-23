@@ -89,6 +89,9 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `cli/mod.rs` | Coding CLIs as the engineer ([docs/coding-clis.md](../docs/coding-clis.md)) |
 | `cli/backends.rs` | Each CLI's flags and output |
 | `cli/driver.rs` | One turn through a CLI, silence warnings and timeouts, Codex's private model catalog with direct tools |
+| `cli/driver/activity.rs` | What a run is doing: the game's tools wrapped so silence can be told from work |
+| `cli/driver/homes.rs` | The private homes of the coding CLIs, their logins and Codex's model catalog |
+| `cli/driver/watch.rs` | Reading a CLI's output as it comes |
 | `cli/mcp.rs` | The game's tools, served to it |
 | `cli/proc.rs` | Its processes, ended with the app |
 | `cli/job_windows.rs` | The same on Windows |
