@@ -120,9 +120,9 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, stash.decide(rec, w, H, avoid))
     if action then return action end
   end
-  -- With the bus up, what was built before it (fed by hand) moves onto it, before anything new (the bus is
-  -- the vanilla route's).
-  if s.route == "vanilla" and bus.geometry(s.ore_plan) ~= nil and unlocked(e.force, bus.ITEMS) then
+  -- With the bus up, what was built before it (fed by hand) moves onto it, before anything new: on either route, as new
+  -- goals go beside it on both (the bus stands on Nauvis, where the opening built it).
+  if ap_core.on_nauvis(rec) and bus.geometry(s.ore_plan) ~= nil and unlocked(e.force, bus.ITEMS) then
     action = open(rec, cells.move_to_bus(rec, w, H, keep_busy))
     if action then return action end
   end
