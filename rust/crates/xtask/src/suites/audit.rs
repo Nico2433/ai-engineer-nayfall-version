@@ -4,7 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, moved, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, moved, fed, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -286,6 +286,16 @@ async fn body(server: &Server) -> R<()> {
           if places > 0 then storage.goals = {} return end
         end
         error("never built elsewhere")"#,
+    )
+    .await?;
+    // `add` says how the goal will be fed before anything is built: by hand, not from a belt.
+    case(
+        server,
+        "fed",
+        r#"storage.goals = {}
+        local r = mod('tools').run(0, "goal", {item = "iron-gear-wheel"})
+        assert(r.fed and r.fed:find("^by hand") and r.fed:find("can't take from a belt"), serpent.line(r))
+        storage.goals = {}"#,
     )
     .await?;
     // Two engineers with blocked goals after research: one replan a tick, in turn.
