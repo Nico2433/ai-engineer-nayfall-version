@@ -8,10 +8,16 @@
 //! points by name (the world's state builds up in their order, so one left out changes what the later ones see). `TICKS` (900) is how
 //! long both run. `TEST_SPACE_AGE=1` adds Space Age and a third engineer on Gleba, whose keep-busy reads the research frontier.
 //!
+//! `JOIN_BUS=1` instead: a standing bus and one engineer, asked for red science with no place named, and a save point inside
+//! each stage of the block that goes up (finding the bus, choosing recipes, watching the lines, shape, site, ghosts, the
+//! build, the taps, measuring).
+//!
 //! A real save, run by hand and not part of any suite list: `JOIN_SAVE=<save.zip> JOIN_MODS=<a private copy of its mods folder>
 //! cargo xtask test join`. Both servers get a copy of that folder with this tree's mod in it, keep-busy is switched on for every
 //! engineer, and the save points are taken after the load and twice later. Never point it at the game's own folders.
-use super::util::{LUA_OBJ, errors_in, space_age};
+use super::block_build::ITEMS;
+use super::block_bus;
+use super::util::{LUA_OBJ, PRELUDE, errors_in, modj, space_age};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, private_dir};
 use crate::suites::ports;
@@ -216,6 +222,8 @@ struct Run<'a> {
     dir: PathBuf,
     only: Option<Vec<String>>,
     failed: RefCell<Vec<String>>,
+    /// How long both run from the next save point.
+    ticks: std::cell::Cell<i64>,
 }
 
 impl Run<'_> {
@@ -228,7 +236,7 @@ impl Run<'_> {
         {
             return Ok(());
         }
-        let n = ticks();
+        let n = self.ticks.get();
         let file = format!("join-{name}");
         std::fs::create_dir_all(a.folder().join("saves")).map_err(|e| e.to_string())?;
         let command = format!(
@@ -505,6 +513,58 @@ async fn made(run: &Run<'_>, a: &Server) -> R<()> {
     run.point(a, "fight", "units() > 0 and shells() > 0").await
 }
 
+/// A bus, an engineer beside it with what the block takes, and the plates on the lines.
+async fn bus_build(a: &Server, save: &Path) -> R<()> {
+    a.lua("rcon.print(1)").await?;
+    modj(a, &block_bus::world(&block_bus::CASES[0])).await?;
+    a.game("join-app")
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        a,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(a, ITEMS).await?;
+    modj(a, "game.speed = 30 rcon.print('{}')").await?;
+    let to = tick_of(a).await? + 3600;
+    a.until("the plates on the lines", 300.0, async || {
+        Ok((tick_of(a).await? >= to).then_some(()))
+    })
+    .await?;
+    modj(a, "game.speed = 1 rcon.print('{}')").await?;
+    a.keep_save(save).await
+}
+
+/// A save inside each stage of a hung block, in the order they come.
+async fn bus_points(run: &Run<'_>, a: &Server) -> R<()> {
+    a.lua("rcon.print(1)").await?;
+    let ask = format!(
+        "(function() {PRELUDE} mod('block_goal').try(storage.engineers[storage.who], 'automation-science-pack', nil) return true end)()"
+    );
+    let phase = |p: &str| {
+        format!(
+            "storage.blocks and storage.blocks.list[1] and storage.blocks.list[1].phase == '{p}'"
+        )
+    };
+    // (A stage a few ticks long is run a few ticks, so that the next one is still to come.)
+    for (name, when, n) in [
+        ("bus-find", ask, 1),
+        ("bus-recipes", phase("recipes"), 60),
+        ("bus-budget", phase("budget"), 900),
+        ("bus-shape", phase("shape"), 8),
+        ("bus-site", phase("site"), 8),
+        ("bus-ghosts", phase("ghosts"), 3),
+        ("bus-building", phase("build"), 600),
+        ("bus-taps", phase("taps"), 30),
+        ("bus-measure", phase("measure"), 900),
+    ] {
+        run.ticks.set(n);
+        run.point(a, name, &when).await?;
+    }
+    Ok(())
+}
+
 /// The points of a real save: keep-busy on for everyone.
 async fn real(run: &Run<'_>, a: &Server) -> R<()> {
     a.lua("rcon.print(1)").await?;
@@ -528,6 +588,7 @@ pub async fn run() -> R<()> {
         real_save.is_some() == real_mods.is_some(),
         "JOIN_SAVE and JOIN_MODS go together"
     );
+    let bus = std::env::var_os("JOIN_BUS").is_some();
     with_session("join", async |s: &Session| {
         let dir = private_dir(&[".local", "join"])?;
         let mut options = StartOptions::port(ports::JOIN);
@@ -536,7 +597,7 @@ pub async fn run() -> R<()> {
         if let Some(mods) = &real_mods {
             options.mods_from = Some(mods.clone());
         } else {
-            options.space_age = space_age();
+            options.space_age = space_age() && !bus;
             options.fixture_mods = vec![fixture()];
         }
         let mut cold = options.clone();
@@ -545,8 +606,14 @@ pub async fn run() -> R<()> {
             Some(save) => save.clone(),
             None => {
                 let save = dir.join("start.zip");
-                s.server(options.clone(), async |a: &Server| build(a, &save).await)
-                    .await?;
+                s.server(options.clone(), async |a: &Server| {
+                    if bus {
+                        bus_build(a, &save).await
+                    } else {
+                        build(a, &save).await
+                    }
+                })
+                .await?;
                 save
             }
         };
@@ -559,11 +626,14 @@ pub async fn run() -> R<()> {
                 .filter(|v| !v.is_empty())
                 .map(|v| v.split(',').map(|x| x.trim().to_string()).collect()),
             failed: RefCell::new(vec![]),
+            ticks: std::cell::Cell::new(ticks()),
         };
         options.save = Some(start);
         s.server(options, async |a: &Server| {
             if real_save.is_some() {
                 real(&run, a).await
+            } else if bus {
+                bus_points(&run, a).await
             } else {
                 made(&run, a).await
             }

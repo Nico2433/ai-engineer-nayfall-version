@@ -48,7 +48,7 @@ pub const SUITES: &[Suite] = &[
     ),
     s(
         "join",
-        "POINTS, TICKS; TEST_SPACE_AGE=1; a real save by hand: JOIN_SAVE + JOIN_MODS",
+        "POINTS, TICKS; TEST_SPACE_AGE=1; JOIN_BUS=1; a real save by hand: JOIN_SAVE + JOIN_MODS",
     ),
     s("corpse", ""),
     s(
