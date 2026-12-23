@@ -23,6 +23,7 @@ fn pistol_magazine_mod() -> (String, Vec<(String, String)>) {
     let info = json!({"name": "t110", "version": "0.0.1", "title": "t110", "author": "test", "factorio_version": "2.1"});
     let data = "local f = data.raw.ammo['firearm-magazine'] local r = table.deepcopy(f) r.name = 't110-rifle-magazine' \
                 data:extend{{type = 'ammo-category', name = 't110-pistol'}, r} f.ammo_category = 't110-pistol' \
+                local w = table.deepcopy(r) w.name = 't110-weak-magazine' w.ammo_type = {action = {type = 'direct', action_delivery = {type = 'instant', target_effects = {type = 'damage', damage = {amount = 1, type = 'physical'}}}}} data:extend{w} \
                 local c = table.deepcopy(data.raw.recipe['firearm-magazine']) c.name = 't110-rifle-magazine' c.enabled = true \
                 c.results = {{type = 'item', name = 't110-rifle-magazine', amount = 1}} data:extend{c}";
     (
@@ -60,8 +61,13 @@ async fn cases(server: &Server) -> R<()> {
     wait_for(server, "the turrets loaded", "rcon.print(tostring(storage.t[1].get_item_count('t110-rifle-magazine') >= 10 and storage.t[2].get_item_count('t110-rifle-magazine') >= 10))").await?;
     println!("turrets loaded with their own ammo");
 
+    // 1b. A turret low on a weaker kind (its one slot): the old comes out into the pack and the better one goes in.
+    modl(server, "local t = storage.t[1] t.clear_items_inside() t.insert{name = 't110-weak-magazine', count = 4} rcon.print(1)").await?;
+    wait_for(server, "the weaker kind swapped out", "rcon.print(tostring(storage.t[1].get_item_count('t110-rifle-magazine') >= 10 and storage.t[1].get_item_count('t110-weak-magazine') == 0 and storage.engineers[0].entity.get_item_count('t110-weak-magazine') == 4))").await?;
+    println!("weaker ammo swapped out");
+
     // 2. Biters destroyed something: the two turrets put up there get the same.
-    modl(server, "local rec = storage.engineers[0] rec.entity.insert{name = 'gun-turret', count = 2} \
+    modl(server, "local rec = storage.engineers[0] rec.entity.insert{name = 'gun-turret', count = 2} rec.entity.insert{name = 't110-rifle-magazine', count = 50} \
         mod('autopilot_core').state(rec).attacks = {{position = {x = 50, y = 20}, tick = game.tick}} rcon.print(1)").await?;
     wait_for(server, "turrets where attacked", "local n = 0 for _, t in pairs(game.surfaces.nauvis.find_entities_filtered{name = 'gun-turret', position = {50, 20}, radius = 15}) do \
         if t.get_item_count('t110-rifle-magazine') > 0 then n = n + 1 end end rcon.print(tostring(n == 2))").await?;

@@ -48,6 +48,11 @@ local function reload_ammo(holder, t, need)
   local name, _, have = arms.pick(ctx)
   return name, have, ctx.ap and ctx or nil
 end
+-- Whether the turret holds a kind other than `name`: it then has to come out for `name` to go in (its slot takes one).
+local function holds_other(t, name)
+  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  return inv and inv[1] and inv[1].valid_for_read and inv[1].name ~= name or false
+end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
 -- low get what they need from the pack at once, no walking - at most three a pass, the emptiest first. Returns how many were loaded.
 local function fight_topup(e, low)
@@ -59,7 +64,11 @@ local function fight_topup(e, low)
     if given >= 3 then break end
     if util.distance(e.position, l.t.position) <= e.reach_distance and any_hostile(l.t, 35) then
       local name, have = reload_ammo(e, l.t, 1)
-      if name and have and have > 0 and util.move_from(e, l.t, name, nil, math.min(l.fill - l.n, have)) > 0 then given = given + 1 end
+      if name and have and have > 0 then
+        local swap = holds_other(l.t, name)
+        if swap then util.move_stack(l.t.get_inventory(defines.inventory.turret_ammo)[1], e.get_main_inventory()) end
+        if util.move_from(e, l.t, name, nil, math.min(l.fill - (swap and 0 or l.n), have)) > 0 then given = given + 1 end
+      end
     end
   end
   return given
@@ -98,8 +107,9 @@ local function upkeep(rec, e)
       if l.n < AMMO_LOW / 2 and any_hostile(l.t, 35) and game.tick >= (d.next_upkeep or 0) then
         local name, have = reload_ammo(e, l.t, 1)
         if name and have > 0 then
-          local give = math.min(l.fill - l.n, have)
-          local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo"}},
+          local swap = holds_other(l.t, name)
+          local give = math.min(l.fill - (swap and 0 or l.n), have)
+          local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"}},
             tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
           started.kind, started.aside_upkeep = "steps", job
           jobs.set_aside(rec, "aside-for-reload")
@@ -127,17 +137,19 @@ local function upkeep(rec, e)
     local ctx = turret_ctx(e, l.t, 1) or {cats = arms.turret_categories(l.t), holder = e, keep_held = true}
     local name, _, have = arms.pick(ctx)
     have = name and (have - (reserved[name] or 0)) or 0
-    local give = math.min(l.fill - l.n, have)
+    local swap = name and holds_other(l.t, name)
+    local give = math.min(l.fill - (swap and 0 or l.n), have)
     if give > 0 then
       reserve(name, give)
-      steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps + 1}
+      steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo", group = #steps + 1}
     else
       -- A chest of ours with some (the same choice: by what it does against the enemies near the turret, what is loaded kept).
       local found, chest, n = arms.in_chests(chests, ctx)
       if found then
-        local take = math.min(l.fill - l.n, n)
+        local other = holds_other(l.t, found)
+        local take = math.min(l.fill - (other and 0 or l.n), n)
         steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", group = #steps + 1}
-        steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps}
+        steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo", group = #steps}
       else
         local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
