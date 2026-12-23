@@ -4,6 +4,7 @@ local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
 local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -38,7 +39,7 @@ local function patch_raw(rec, need, stock)
     for name, n in pairs(raw) do
       local recipe = smelted_from(rec, name)
       local ore, ore_n = name, n
-      if recipe then ore, ore_n = recipe.ingredients[1].name, math.ceil(n / (recipe.prototype.main_product.amount or 1)) * recipe.ingredients[1].amount end
+      if recipe then ore, ore_n = recipe.ingredients[1].name, math.ceil(n / math.max(handcraft.sure(recipe.prototype, name), 1)) * recipe.ingredients[1].amount end
       if from_patch(ore, rec) then
         local o = out[ore] or {count = 0, plate = recipe and name or nil}
         o.count = o.count + ore_n

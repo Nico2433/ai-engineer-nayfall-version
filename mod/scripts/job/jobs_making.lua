@@ -136,7 +136,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
     -- Something mined near home is mined, not smelted from something else (Lignumis's peat lies about; smelting
     -- it from stromatolite remnants took ten remnants a peat).
     local recipe = not minable and smelted_from(rec, name) or nil
-    local runs = recipe and math.ceil(n / (recipe.prototype.main_product.amount or 1))
+    local runs = recipe and math.ceil(n / math.max(handcraft.sure(recipe.prototype, name), 1))
     -- What would be mined by hand for it: the ore for plates, else the item itself.
     local ore, ore_n = name, n
     if recipe then ore, ore_n = recipe.ingredients[1].name, runs * recipe.ingredients[1].amount end
@@ -243,7 +243,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
     -- each furnace's plates taken out as they come.
     for _, s in ipairs(smelts) do
       local ore = s.recipe.ingredients[1]
-      local each = s.recipe.prototype.main_product.amount or 1
+      local each = math.max(handcraft.sure(s.recipe.prototype, s.plate), 1)
       local share = {}
       local left, i = s.runs, 0
       while left > 0 do
