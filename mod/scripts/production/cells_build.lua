@@ -701,7 +701,8 @@ function P.init(M, shared)
     local refused = piped.refused(e, goal, b)
     if refused then return nil, refused, true, "NO_FLUID" end
     -- (Columns planned before plan.machine_for passed over furnaces that need furnaces' products to build: a
-    -- steel furnace not built yet becomes the furnace that can be, once.)
+    -- steel furnace not built yet becomes the furnace that can be, once. Only one that runs the same recipe: a supply's furnace
+    -- isn't a smelting one.)
     if not b.furnaces_checked then
       b.furnaces_checked = true
       -- (A fuel that has come from elsewhere fuels them too, as when the goal was planned.)
@@ -712,6 +713,7 @@ function P.init(M, shared)
       for i, name in ipairs(b.machines or {}) do
         local proto = prototypes.entity[name]
         if best and proto and smelter.is(proto) and name ~= best.proto.name
+            and util.crafted_by(prototypes.recipe[b.recipes[i]], best.proto.crafting_categories)
             and not surface.find_entities_filtered{name = name, position = goals.machine_pos(b, i), radius = 0.6, limit = 1}[1] then
           b.machines[i] = best.proto.name
         end
