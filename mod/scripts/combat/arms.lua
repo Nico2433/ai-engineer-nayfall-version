@@ -371,7 +371,7 @@ end
 -- The best ammo of `ctx.cats` that has an enabled recipe, whatever is held.
 function M.makeable(force, ctx)
   local function recipe(n)
-    local r = force.recipes[n]
+    local r = handcraft.enabled_for(force, n)
     return (r and r.enabled) and 1 or 0
   end
   return (M.pick(with(ctx, {count = recipe, holder = false, least = 1})))
@@ -458,7 +458,7 @@ function M.warm_placing(entity_type) placing_items(entity_type) end
 -- Whether item_for, asked without a place, would name anything: one held or researched. Only a yes or no, so nothing is valued.
 function M.available(force, entity_type, held_of)
   for _, it in ipairs(placing_items(entity_type)) do
-    local recipe = not it.power and force.recipes[it.name]
+    local recipe = not it.power and handcraft.enabled_for(force, it.name)
     if not it.power and (held_of(it.name) > 0 or (recipe and recipe.enabled)) then return true end
   end
   return false
@@ -492,7 +492,7 @@ local function turret_value(force, e, proto, held_of, expect)
       return (held_of(n) > 0 or (e and handcraft.count(e, n) > 0)) and 1 or 0
     end
     local function researched(n)
-      local r = force.recipes[n]
+      local r = handcraft.enabled_for(force, n)
       return (r and r.enabled) and 1 or 0
     end
     -- (Ammo in hand or that can be made now first; only without any, what is researched.)
@@ -528,7 +528,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
   for _, it in ipairs(placing_items(entity_type)) do
     local n = it.name
     if not it.power or (at and e and M.powered(e, at)) then
-      local recipe = force.recipes[n]
+      local recipe = handcraft.enabled_for(force, n)
       local held = held_of(n) > 0
       if held or (recipe and recipe.enabled) then
         local proto = it.proto

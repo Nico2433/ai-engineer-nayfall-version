@@ -1,6 +1,7 @@
 -- Clear plans: the estimates and the turret, vehicle, foot, siege and atomic plans, and the route's threat.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local gunproto = require("scripts.core.gun_proto")
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
@@ -55,7 +56,7 @@ local function electric_note(rec, reach)
   local out = {}
   for _, n in ipairs(names) do
     local ok, ap = pcall(function() return gunproto.attack(prototypes.item[n].place_result) end)
-    local recipe = e.force.recipes[n]
+    local recipe = handcraft.enabled_for(e.force, n)
     if ok and ap and (ap.range or 0) > reach and (e.get_item_count(n) > 0 or have[n] or (recipe and recipe.enabled)) then
       out[#out + 1] = n .. " (reach " .. math.floor(ap.range) .. ")"
     end

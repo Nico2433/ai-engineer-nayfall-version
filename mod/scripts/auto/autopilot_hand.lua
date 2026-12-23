@@ -1,6 +1,7 @@
 -- Getting anything else, by hand: hand machines and furnaces, hand smelting from sources and the obtain step (acquire's last resort).
 
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local crafts_queue = require("scripts.job.crafts")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
@@ -54,7 +55,7 @@ function P.hand_machine(rec, recipe)
   for _, name in ipairs(plain and M.machine_list() or {}) do
     local p = prototypes.entity[name]
     local item = p.items_to_place_this and p.items_to_place_this[1]
-    local r = item and e.force.recipes[item.name]
+    local r = item and handcraft.enabled_for(e.force, item.name)
     if not found and not p.hidden and M.reach.burner(p) and util.crafted_by(recipe, p.crafting_categories)
         and M.reach.surface_ok(p, e.surface) and r and r.enabled and M.reach.fuel_for(p, e.surface, e.force, M.search_center(rec)) then
       found = name

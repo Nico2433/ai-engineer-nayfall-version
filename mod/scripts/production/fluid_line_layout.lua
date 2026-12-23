@@ -2,6 +2,7 @@
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 
 local P = {}
 
@@ -38,7 +39,7 @@ function P.init(M, shared)
   local function pipe_item(force)
     if prototypes.item.pipe and prototypes.item.pipe.place_result then return "pipe" end
     for _, name in ipairs(items_placing("pipe")) do
-      local r = force.recipes[name]
+      local r = handcraft.enabled_for(force, name)
       if not prototypes.item[name].hidden and r and r.enabled then return name end
     end
     return "pipe"
@@ -76,10 +77,10 @@ function P.init(M, shared)
   -- The pipe-to-ground item to build with: vanilla's, else the first by item name the force has a recipe for; nil
   -- when it can make none (then a route stays on the surface).
   local function ground_item(force)
-    local v, r = prototypes.item["pipe-to-ground"], force.recipes["pipe-to-ground"]
+    local v, r = prototypes.item["pipe-to-ground"], handcraft.enabled_for(force, "pipe-to-ground")
     if v and v.place_result and v.place_result.type == "pipe-to-ground" and r and r.enabled then return "pipe-to-ground" end
     for _, name in ipairs(items_placing("pipe-to-ground")) do
-      local rec = force.recipes[name]
+      local rec = handcraft.enabled_for(force, name)
       if not prototypes.item[name].hidden and rec and rec.enabled then return name end
     end
     return nil

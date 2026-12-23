@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local poles = require("scripts.knowledge.poles")
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local power = require("scripts.knowledge.power")
@@ -151,7 +152,7 @@ function P.init(M, shared)
   -- runs down its west side with an inserter from it into each assembler, so plates come by belt. Nil when
   -- there's no bus yet (no ore lines, or no splitters researched) or no slot fits.
   local function can_long(force)
-    local r = force.recipes[LONG]
+    local r = handcraft.enabled_for(force, LONG)
     return r ~= nil and r.enabled
   end
 
@@ -159,7 +160,7 @@ function P.init(M, shared)
   -- scored and laid out only with what its kit can really put up.
   local function can_long_kit(force, goal_kit)
     local name = (goal_kit or goals.VANILLA_KIT).long
-    local r = name and force.recipes[name]
+    local r = name and handcraft.enabled_for(force, name)
     return r ~= nil and r.enabled == true
   end
 
@@ -171,7 +172,7 @@ function P.init(M, shared)
   local function science_lane(s, product, k, force)
     local r = type(product) == "string" and prototypes.recipe[product]
     local pack = r and r.main_product and r.main_product.name
-    local lab = force.recipes["lab"]
+    local lab = handcraft.enabled_for(force, "lab")
     if not (pack and LAB_PACKS[pack] and can_long(force) and lab and lab.enabled) then return nil end
     local used = {}
     for p, lane in pairs(s.science_lanes or {}) do
@@ -188,8 +189,7 @@ function P.init(M, shared)
     local g = bus.geometry(s.ore_plan)
     if not g then return nil end
     for _, item in ipairs(bus.ITEMS) do
-      local r = force.recipes[item]
-      if not (r and r.enabled) then return nil end
+      if not handcraft.enabled_for(force, item) then return nil end
     end
     local avoid = keep_out(rec, s, h, true)
     local base, old = bus.base(g)

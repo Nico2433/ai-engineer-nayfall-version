@@ -13,6 +13,7 @@
 -- nothing there, or the nest that is gets watched.
 
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
@@ -207,7 +208,7 @@ end
 local RADAR = "radar"
 local function radar(rec, w)
   local s, e = state(rec), rec.entity
-  local recipe = e.force.recipes[RADAR]
+  local recipe = handcraft.enabled_for(e.force, RADAR)
   if not (recipe and recipe.enabled) or s.skipped.radar or (s.fails.radar or 0) >= MAX_FAILS then return nil end
   for _, entity in pairs(by_type.of(rec, "radar")) do
     if entity.valid then return nil end

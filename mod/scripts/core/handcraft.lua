@@ -17,14 +17,14 @@ end
 
 -- Whether `e` can hand-craft `recipe` (a name or a LuaRecipe) once it has the ingredients.
 function M.can(e, recipe)
-  if type(recipe) == "string" then recipe = e.force.recipes[recipe] end
+  if type(recipe) == "string" then recipe = M.named(e, recipe) end
   return recipe ~= nil and recipe.enabled and M.by_hand(recipe, e.prototype.crafting_categories)
 end
 
 -- How many crafts of `recipe` (a name or a LuaRecipe) can be made now from what `e` holds.
 function M.count(e, recipe)
   if not M.can(e, recipe) then return 0 end
-  return e.get_craftable_count(type(recipe) == "string" and recipe or recipe.name)
+  return e.get_craftable_count(type(recipe) == "string" and M.named(e, recipe).name or recipe.name)
 end
 
 -- How many of `item` one craft of `recipe` (a prototype or LuaRecipe) makes, on average.
@@ -52,6 +52,23 @@ local function another(r, item)
     if i.name == item then return false end
   end
   return true
+end
+
+-- The enabled recipe `force` makes `item` by (by hand or not): the one of its name, else the first by name that makes it out
+-- of something else. nil: none. (An item's recipe need not carry its name.)
+function M.enabled_for(force, item)
+  local own = force.recipes[item]
+  if own and own.enabled then return own end
+  for _, name in ipairs(proto.recipes_making(item)) do
+    local r = force.recipes[name]
+    if r and r.enabled and another(r, item) then return r end
+  end
+end
+
+-- What `name` means where a recipe is asked for: the recipe of that name, else (an item made only under other names) the one
+-- M.recipe_for picks. nil: neither.
+function M.named(e, name)
+  return e.force.recipes[name] or (prototypes.item[name] and M.recipe_for(e, name)) or nil
 end
 
 -- The recipe the engineer hand-crafts `n` of `item` with, THE one choice for every hand-craft: of those it can, the item's

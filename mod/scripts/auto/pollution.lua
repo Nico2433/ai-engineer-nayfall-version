@@ -8,6 +8,7 @@
 -- themselves: a forest map runs more drills before it's held back. Sparse land (desert) spreads it
 -- fastest, so there the buffer is a chunk wider.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local by_type = require("scripts.core.built")
@@ -46,7 +47,7 @@ local function chunk_center(cx, cy) return {x = cx * CHUNK + CHUNK / 2, y = cy *
 
 -- How many chunks the cloud is kept from nests now: wider on sparse land and before turrets are researched.
 local function buffer(p, force)
-  local recipe = force.recipes[TURRET]
+  local recipe = handcraft.enabled_for(force, TURRET)
   return BUFFER + (p.sparse and 1 or 0) + ((recipe and recipe.enabled) and 0 or 1)
 end
 

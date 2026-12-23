@@ -67,7 +67,7 @@ local kind_place = {
     local e = rec.entity
     local craft_first, to_gather = false, nil
     if e.get_item_count(args.item) == 0 then
-      local recipe = e.force.recipes[args.item]
+      local recipe = handcraft.named(e, args.item)
       if not handcraft.can(e, recipe) then
         local labs = item.place_result.type == "lab" and util.makeable_labs(e.force, e.surface) or {}
         util.fail("No " .. args.item .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or "") ..

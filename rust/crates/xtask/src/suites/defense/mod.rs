@@ -20,6 +20,7 @@ mod artygun;
 mod artyhold;
 mod attacks;
 mod audit;
+mod byname;
 mod c79;
 mod capsules;
 mod clear;
@@ -44,6 +45,7 @@ use artygun::*;
 use artyhold::*;
 use attacks::*;
 use audit::*;
+use byname::{byname, renamed_recipes_mod};
 use c79::*;
 use capsules::*;
 use clear::*;
@@ -296,6 +298,11 @@ pub async fn run() -> R<()> {
             session
                 .server(StartOptions::port(ports::DEFENSE_ROAMERS), roamers)
                 .await?;
+        }
+        if wanted("byname") {
+            let mut o = StartOptions::port(ports::DEFENSE_BYNAME);
+            o.fixture_mods = vec![renamed_recipes_mod()];
+            session.server(o, byname).await?;
         }
         if wanted("combatfix") {
             let mut o = StartOptions::port(ports::DEFENSE_COMBATFIX);

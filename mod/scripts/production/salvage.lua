@@ -63,7 +63,7 @@ local function walk(c, item, n, depth)
     if c.h.minable_near(c.rec, name) then todo.mine = todo.mine or {name, short}; return true end
     local route = reach.recycle_for(c.ctx, name)
     if route and route.item == name then todo.leaf = todo.leaf or {item = name, n = short, route = route}; return true end
-    local recipe = e.force.recipes[name]
+    local recipe = handcraft.named(e, name)
     if handcraft.can(e, recipe) and handcraft.sure(recipe, name) > 0 then return false end
     local smelt = c.h.smelt_recipe(c.rec, name, 0, true)
     if smelt then
@@ -452,7 +452,7 @@ function M.advance(rec, w, intent, h, unlock)
     -- (The item itself only a recycler gives: its production there is what the game counts.)
     local route = reach.recycle_for(c.ctx, item)
     if route and route.item == item then return recycle(c, {item = item, n = count, route = route}) end
-    local recipe = e.force.recipes[item]
+    local recipe = handcraft.enabled_for(e.force, item)
     if not (recipe and recipe.enabled) then return nil end
     local list = {}
     for _, i in ipairs(recipe.ingredients) do list[#list + 1] = {i.name, i.amount * count} end

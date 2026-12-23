@@ -347,6 +347,7 @@ end
 function M.available(rec, recipe, by, want)
   local e = rec.entity
   if not handcraft.can(e, recipe) then return 0 end
+  recipe = handcraft.named(e, recipe).name
   local n = handcraft.count(e, recipe)
   want = want or 1
   if n >= want or not preempts(rec, by) then return n end
@@ -413,7 +414,9 @@ end
 -- waiting is one order, topped up.
 function M.order(rec, args)
   local e, recipe, count, by = rec.entity, args.recipe, args.count or 1, args.by
-  if count <= 0 or not handcraft.can(e, recipe) or refused(rec, recipe, count, by) then return nil, 0 end
+  if count <= 0 or not handcraft.can(e, recipe) then return nil, 0 end
+  recipe = handcraft.named(e, recipe).name
+  if refused(rec, recipe, count, by) then return nil, 0 end
   advance(rec)
   if preempts(rec, by) and M.available(rec, recipe, by, 1) > 0 then interrupt(rec) end
   rec.crafts = rec.crafts or {}

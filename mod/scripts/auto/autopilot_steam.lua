@@ -14,6 +14,7 @@
 -- coal belt can't reach the boiler, and for the boilers the belt doesn't feed: two drills per boiler.
 
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
@@ -291,7 +292,7 @@ end
 
 local function upgrade(rec, w)
   local s, e = state(rec), rec.entity
-  local recipe = e.force.recipes[EDRILL]
+  local recipe = handcraft.enabled_for(e.force, EDRILL)
   if not (recipe and recipe.enabled) or s.skipped.upgrade or #w.burner_pairs == 0 then return nil end
   local load = power_load(e, s.home or e.position)
   if not load then return nil end
@@ -495,7 +496,7 @@ end
 
 local function coal_mine(rec, w)
   local s, e = state(rec), rec.entity
-  local recipe = e.force.recipes[EDRILL]
+  local recipe = handcraft.enabled_for(e.force, EDRILL)
   if not (recipe and recipe.enabled) or s.skipped.coal_mine or (s.fails.coal_mine or 0) >= MAX_FAILS or not w.engine then return nil end
   local boilers = e.surface.count_entities_filtered{type = "boiler", force = e.force, position = s.home or e.position, radius = 256}
   -- Boilers the belt feeds and has drills enough for.

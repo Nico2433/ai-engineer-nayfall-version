@@ -2,6 +2,7 @@
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local core_proto = require("scripts.core.proto")
@@ -68,7 +69,7 @@ function P.init(M, shared)
       local proto = prototypes.entity[name]
       if lab_takes(proto, tech) then
         local item = proto.items_to_place_this and proto.items_to_place_this[1]
-        local r = item and force.recipes[item.name]
+        local r = item and handcraft.enabled_for(force, item.name)
         local kind = util.energy_kind(proto)
         if not (r ~= nil and r.enabled) then why[#why + 1] = name .. "'s recipe is locked"
         elseif not reach.surface_ok(proto, surface) then why[#why + 1] = name .. " doesn't work here"
@@ -89,7 +90,7 @@ function P.init(M, shared)
     local e = rec.entity
     local vanilla = prototypes.entity["lab"]
     local item = vanilla and vanilla.items_to_place_this and vanilla.items_to_place_this[1]
-    local recipe = item and e.force.recipes[item.name]
+    local recipe = item and handcraft.enabled_for(e.force, item.name)
     if vanilla and lab_takes(vanilla, tech) and recipe ~= nil and recipe.enabled then
       -- (`at`: the spot a chain asks for, one gap from its last lab, with the pole that powers the link between them.)
       if at then h.state(rec).lab_spot = {poles = pole and {pole} or {}, lab = at} end

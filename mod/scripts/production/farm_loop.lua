@@ -2,6 +2,7 @@
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
@@ -49,7 +50,7 @@ function P.init(M, shared)
       local item = p.items_to_place_this and p.items_to_place_this[1]
       if item and burner and burner.fuel_categories and reach.burns(burner, fuel) and p.tile_width == 3 and p.tile_height == 3
           and util.crafted_by(recipe, p.crafting_categories) and reach.surface_ok(p, e.surface) then
-        local r = e.force.recipes[item.name]
+        local r = handcraft.enabled_for(e.force, item.name)
         if held(item.name) or (r and r.enabled and reach.makeable(rctx, item.name)) then return item.name, name end
       end
     end

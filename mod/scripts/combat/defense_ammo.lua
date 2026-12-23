@@ -73,7 +73,7 @@ local function owned(rec, types)
 end
 -- Why `name` can't be made now: not researched (and what unlocks it) or the ingredients short.
 local function why_not(e, name)
-  local recipe = e.force.recipes[name]
+  local recipe = handcraft.named(e, name)
   if not recipe then return name .. " doesn't exist in this game" end
   if not recipe.enabled then
     local techs = {}

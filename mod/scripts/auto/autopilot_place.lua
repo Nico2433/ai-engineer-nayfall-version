@@ -1,13 +1,14 @@
 -- Placing a step's parts: what's unlocked (and the hint when it isn't), what's already there, and place_all (every missing part of one placement).
 
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local get_items = ap_acquire.get_items
 local P = {}
 
 local function unlocked(force, items)
   for _, name in ipairs(items) do
-    local recipe = force.recipes[name]
+    local recipe = handcraft.enabled_for(force, name)
     if not (recipe and recipe.enabled) then return false, name end
   end
   return true

@@ -8,6 +8,7 @@
 -- The block it makes is shaped like a cell column's (cells, machines, recipes), so goals.cells_of, the
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
@@ -21,8 +22,7 @@ local M = {}
 local SEARCH = 200 -- tiles from home searched for room on the resource
 
 local function obtainable(force, item)
-  local r = force.recipes[item]
-  return r ~= nil and r.enabled
+  return handcraft.enabled_for(force, item) ~= nil
 end
 
 -- The direction (0-3) an inserter `name` faces to drop toward (vx, vy) (east is (1, 0), south (0, 1)).
@@ -73,7 +73,7 @@ local function pick_belt(force, ctx, need, held)
   local list, locked = {}, {}
   for name, e in pairs(prototypes.get_entity_filtered({{filter = "type", type = "transport-belt"}})) do
     local item = e.items_to_place_this and e.items_to_place_this[1]
-    local r = item and force.recipes[item.name]
+    local r = item and (handcraft.enabled_for(force, item.name) or force.recipes[item.name])
     if r and not r.hidden and not e.hidden and reach.surface_ok(e, ctx.surface) then
       if r.enabled and (reach.makeable(ctx, item.name) or (held and held(item.name))) then
         list[#list + 1] = {entity = name, item = item.name, lane = lane_rate(e)}

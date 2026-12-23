@@ -17,13 +17,13 @@ local kind_craft = {
     local note
     if count < args.count then
       local out = {}
-      for _, i in ipairs(e.force.recipes[args.recipe].ingredients) do
+      for _, i in ipairs(handcraft.named(e, args.recipe).ingredients) do
         if i.type == "item" and e.get_item_count(i.name) < i.amount * args.count then out[#out + 1] = i.name end
       end
       note = "only had ingredients for " .. count .. " of " .. args.count .. (#out > 0 and (": short of " .. table.concat(out, ", ")) or "")
     end
     local order = crafts.order(rec, {recipe = args.recipe, count = count, by = "request", quiet = true})
-    local seconds = handcraft.seconds(e, e.force.recipes[args.recipe], count)
+    local seconds = handcraft.seconds(e, handcraft.named(e, args.recipe), count)
     return {order = order, item = args.recipe, count = count, note = note,
       describe = "crafting " .. count .. " " .. args.recipe .. (seconds > 60 and (", " .. handcraft.about(seconds)) or "")}
   end,

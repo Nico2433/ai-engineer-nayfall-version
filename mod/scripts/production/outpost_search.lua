@@ -2,6 +2,7 @@
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local poles = require("scripts.knowledge.poles")
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -243,7 +244,7 @@ function P.init(M, shared)
     local cands = candidates(surface, res)
     local ctx
     local function can_have(d)
-      local r = force.recipes[d.item]
+      local r = handcraft.enabled_for(force, d.item)
       if e.get_item_count(d.item) > 0 then return true end
       if not (r and r.enabled) then return false end
       ctx = ctx or reach.context(force, surface, O.home)
@@ -321,7 +322,7 @@ function P.init(M, shared)
         local item = ip.items_to_place_this and ip.items_to_place_this[1]
         local pick = ip.inserter_pickup_position
         local far = pick and math.max(math.abs(pick.x or pick[1] or 0), math.abs(pick.y or pick[2] or 0)) > 1.5
-        local rr = item and force.recipes[item.name]
+        local rr = item and handcraft.enabled_for(force, item.name)
         if item and not far and not ip.burner_prototype and ip.electric_energy_source_prototype and not ip.hidden
             and (e.get_item_count(item.name) > 0 or (rr and rr.enabled and reach.makeable(ctx, item.name))) then
           local v = inserter_rate(name, force)

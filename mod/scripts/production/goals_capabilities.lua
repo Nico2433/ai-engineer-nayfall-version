@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local sorted = require("scripts.core.sorted")
+local handcraft = require("scripts.core.handcraft")
 local copies = require("scripts.core.copy")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
@@ -65,9 +66,7 @@ function P.init(M, shared)
 
   -- Whether an item's recipe is enabled now, or one that the force has yet to research makes it.
   local function obtainable(force, item)
-    local r = force.recipes[item]
-    if r and r.enabled then return true end
-    return false
+    return handcraft.enabled_for(force, item) ~= nil
   end
 
   -- The parts each cell of a goal is built from. Goals with an electric machine use the vanilla ones (an

@@ -102,7 +102,7 @@ function P.init(M, shared)
   local function drill_now(e)
     local d = scrap_drill()
     if not d then return nil end
-    local r = e.force.recipes[d.item]
+    local r = handcraft.enabled_for(e.force, d.item)
     return (e.get_item_count(d.item) > 0 or (r and r.enabled)) and d or nil
   end
   M.drill_now = drill_now

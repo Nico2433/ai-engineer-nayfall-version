@@ -328,7 +328,7 @@ local function inventory(rec, e)
   do
     local best, best_score
     for _, n in ipairs(robot_items()) do
-      local recipe = e.force.recipes[n]
+      local recipe = handcraft.enabled_for(e.force, n)
       if e.get_item_count(n) > 0 or (recipe and recipe.enabled) then
         local sc = robot_score(n)
         if not best_score or sc > best_score then best, best_score = n, sc end
@@ -622,7 +622,7 @@ local STAGES = {
     if restock_from_chests(rec, e, k) then return true end
     for _, def in ipairs(deficits(k)) do
       local name = def.item
-      local recipe = e.force.recipes[name]
+      local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
       if recipe and recipe.enabled and H.can_craft(e, name) and H.surplus_ok(rec, name) then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)

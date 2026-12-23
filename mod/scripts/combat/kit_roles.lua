@@ -17,7 +17,7 @@ local gunproto = require("scripts.core.gun_proto")
 local function pick(e, names, score)
   local best, best_key
   for _, n in ipairs(names) do
-    local recipe = e.force.recipes[n]
+    local recipe = handcraft.enabled_for(e.force, n)
     local held = e.get_item_count(n) > 0
     if held or (recipe and recipe.enabled) then
       local key = (held and 1e6 or 0) + (score and score(n) or 0)

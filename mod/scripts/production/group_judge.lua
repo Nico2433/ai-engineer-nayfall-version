@@ -2,6 +2,7 @@
 -- it can do (block_check.lua), watches what it does, and says what holds it back and what would lift that. It changes
 -- nothing. A reading is stepped from M.tick and waits in storage.readings, one an engineer.
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local proto = require("scripts.core.proto")
@@ -37,7 +38,7 @@ local function faster_belt(force, speed)
   for _, name in ipairs(sorted.keys(found)) do
     local p = found[name]
     local item = p.items_to_place_this and p.items_to_place_this[1]
-    local recipe = item and force.recipes[item.name]
+    local recipe = item and handcraft.enabled_for(force, item.name)
     if recipe and recipe.enabled and not p.hidden and p.belt_speed > speed + 1e-9 and (not best or p.belt_speed < best.belt_speed) then best = p end
   end
   return best
@@ -50,7 +51,7 @@ local function bigger(force, m, speed_of, fits)
   for _, name in ipairs(sorted.keys(found)) do
     local p = found[name]
     local item = p.items_to_place_this and p.items_to_place_this[1]
-    local recipe = item and force.recipes[item.name]
+    local recipe = item and handcraft.enabled_for(force, item.name)
     if recipe and recipe.enabled and not p.hidden and p.tile_width == m.prototype.tile_width and p.tile_height == m.prototype.tile_height
         and speed_of(p) > speed_of(m.prototype) + 1e-9 and fits(p) then
       out[#out + 1] = p
@@ -191,7 +192,7 @@ local function candidates(r)
     return copy
   end
   if e and e.kind == "inserter" and l.what == "the inserter" then
-    for _, f in ipairs(F.inserters(force, function(item) local x = force.recipes[item] return x and x.enabled end)) do
+    for _, f in ipairs(F.inserters(force, function(item) return handcraft.enabled_for(force, item) ~= nil end)) do
       if f.reach == e.fact.reach and f.rate > e.fact.rate then
         out[#out + 1] = {name = "a " .. f.name .. " there", changes = {[n] = changed(e, "fact", f)}}
       end

@@ -15,7 +15,7 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 | A spidertron's own aim, kept and put back (seen) | `defense_vehicle` | `clear_fleet` | Two engineers, or defense and `clear` at once: the owner's setting could be put back wrong |
 | Science pack order (seen) | one list | `goals_graph`, `plan`, `cells_labs` | `plan` skips military (it is the road to the rocket: said so, not another list) |
 | Which recipe for an item (seen) | `goals_rank` | `plan.recipe_for` | The `plan` tool names a recipe the goal doesn't use |
-| Recipe by the item's own name | `handcraft.recipe_for`, `reach` | about 25 places | An item made by another recipe "can't be made" |
+| Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
 | A goal's status (seen) | `goals_lifecycle` | `outside`, `outpost_search`, `goals_create`, `goals_farms`, `cells_upkeep`, `farm_loop` | Taken up again or cancelled to be planned anew, each its own way: a pause, a notice or a claim forgotten |
 | Stock here, far chests included | `supply` | `outside.have` leaves tier 4 out | A goal could ask for an import that stands in a far chest. Check first: a finite far stock may be left out on purpose |
 | Caches dropped when mods change (seen) | `events_boot` | `storage.outside`, `storage.readings` aren't in it | A reading under way with prototypes that are gone |

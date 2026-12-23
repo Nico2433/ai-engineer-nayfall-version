@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local rank = require("scripts.production.goals_rank")
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local sources = require("scripts.knowledge.sources")
@@ -442,8 +443,7 @@ function P.init(M, shared)
     local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
     local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}
     for _, item in ipairs(M.MALL) do
-      local r = e.force.recipes[item]
-      if prototypes.item[item] and r and r.enabled then
+      if prototypes.item[item] and handcraft.enabled_for(e.force, item) then
         local p = M.resolve(g, item, MALL_RATE, {supplied = supplied})
         if #p.blockers == 0 and p.recipe then
           products[#products + 1] = p.recipe
