@@ -53,10 +53,17 @@ end
 
 -- One explicit pickup for this order only. A refuelling mine measures progress from
 -- its starting inventory, so a partial pickup naturally leaves only the rest to mine.
-local function direct_ok(rec, chest, destination)
+-- Why a marked chest can't be picked from, or nil. (Another engineer's can: marking it names it, and only somebody who may give
+-- this one orders can mark.)
+local function direct_refusal(rec, chest, destination)
   local e = rec.entity
-  return chest and chest.valid and chest.type == "container" and chest ~= destination
-    and chest.force == e.force and chest.surface == e.surface and not siblings(rec, chest) and not goals.fuel_chest(chest)
+  if not (chest and chest.valid) then return "There's no chest there: mark one." end
+  if chest.force ~= e.force then return "That chest is another force's." end
+  if chest == destination then return "That chest is where the items go: mark another one." end
+  if chest.surface ~= e.surface then return "That chest is on another surface." end
+  if chest.type ~= "container" then return "Mark a plain chest, not a logistic one." end
+  if goals.fuel_chest(chest) then return "That chest holds a belt line's fuel: it stays the line's." end
+  if containers.hands_off(chest) and not memory.role_of(rec, chest) then return "That is a rocket's hold, for loading or riding: nothing is taken out of it." end
 end
 
 -- What a marked chest can give: take_out moves normal quality only.
@@ -96,8 +103,11 @@ function M.direct_supply(rec, player, x, y, surface)
     if not ok then return "The insert destination is gone." end
     destination = target
   end
-  local chest = e.surface.find_entities_filtered{position = {x, y}, type = "container", force = e.force, limit = 1}[1]
-  if not direct_ok(rec, chest, destination) then return "Mark a plain chest, not the destination or a protected chest." end
+  local found = e.surface.find_entities_filtered{position = {x, y}, type = containers.CHEST_TYPES}
+  local chest = found[1]
+  for _, c in ipairs(found) do if c.force == e.force then chest = c break end end
+  local refusal = direct_refusal(rec, chest, destination)
+  if refusal then return refusal end
   if mine and markable(chest, mine.item) > 0 and mine.start_count + mine.wanted > e.get_item_count(mine.item) then
     holder.direct = nil
     holder, args = mine, mine
@@ -145,7 +155,7 @@ function M.direct_tick(rec, job, holder, target)
       destination = found and target_entity or chest -- No destination: no withdrawal.
     end
     if ok and arrived and e.can_reach_entity(chest)
-        and (not destination or destination.valid) and direct_ok(rec, chest, destination)
+        and (not destination or destination.valid) and not direct_refusal(rec, chest, destination)
         and (not job.making or markable(chest, d.item) >= need) then
       local taken = take_out(e, chest, d.item, math.min(need, markable(chest, d.item)), "normal")
       local mine = job.kind == "mine" and job or job.gather

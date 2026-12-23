@@ -6,7 +6,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
-| A chest the owner pointed at that is another engineer's | `jobs_chests.allowed_chests` (theirs to give) | `jobs_chests.direct_ok` | A pinged one is taken from, one marked for a direct pickup is refused. Open: the owner's call |
 | Who aims in a combat job | the job | `engineer_reflex.defend` every 15 ticks | The choice of `clear` written over |
 | A machine's recipe, set | `core/smelter.lua` | `kind_insert` | Set on somebody else's machine |
 | A machine's recipe, read (seen) | `core/group.lua` `recipe_of` | `goals_supply`, `bus_budget` | Same today; must stay so |
@@ -44,3 +43,4 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 - The timers of goals (wait, retry, plan again, forget) and keep-busy's set-aside clocks.
 - `outpost_search`'s inserter rate: the owner's number times its own share.
 - A kit chest: supply on its own leaves it for arming, an order of the owner's (`allowed_chests`) may take from it.
+- A ping near a chest names it, another engineer's only by a ping on it (or its group): a spot on the ground or the bus says nothing of their chests. A mark for a direct pickup is on the chest, and names it.

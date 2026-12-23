@@ -118,6 +118,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         json!({"near": "", "on": "steel-plate=2", "nobodys": "steel-plate=2"}),
     )
     .await?;
+    // A chest marked for a direct pickup is named, another engineer's too; what else stays refused is said for what it is.
+    case(
+        server,
+        "a mark on a sibling's chest",
+        "local E=mod('engineer') local b=storage.engineers[77] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest({['iron-plate']=10},{1.5,45.5}) b.built={[c.unit_number]=c} local F=mod('jobs_shared').facade local pl={index=rec.owner,name='owner',force=e.force} local function mark(job,at) rec.job=job local r=F.direct_supply(rec,pl,at.x,at.y,s.name) rec.job=nil return r end local function give() return {kind='give',item='iron-plate',count=10} end local sibling=mark(give(),c.position) local dest=mark({kind='insert',item='iron-plate',count=10,target=c},c.position) local x=s.create_entity{name='iron-chest',position={3.5,45.5},force='enemy'} local foe=mark(give(),x.position) local none=mark(give(),{x=5.5,y=45.5}) b.built=nil rcon.print(helpers.table_to_json({sibling=sibling,destination=dest,enemy=foe,none=none}))",
+        json!({"sibling": "One pickup of iron-plate from the marked chest for this order.", "destination": "That chest is where the items go: mark another one.", "enemy": "That chest is another force's.", "none": "There's no chest there: mark one."}),
+    )
+    .await?;
     // A yard of chests in a remembered place: what one ask costs.
     let ms = server
         .lua(&format!("{PRE}for x=0,19 do for y=0,9 do chest({{['iron-plate']=50}},{{-18.5+x*2,37.5+y*2}}) end end mod('memory').set_place(rec,'yard',{{x=0,y=47}},s.name,nil,30) pack(rec,AM2) rec.given_view=nil local f=helpers.create_profiler() ask(rec) f.stop() local p=helpers.create_profiler() ask(rec) p.stop() rcon.print({{'','chests in a remembered place: ',#mod('supply_given').list(rec),', ask with the list made ',p,', making it too ',f}})"))
