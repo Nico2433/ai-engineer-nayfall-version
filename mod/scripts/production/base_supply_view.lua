@@ -387,10 +387,14 @@ function M.far(rec, item, need, theirs, skip)
   local res = M.reservations(e.surface)
   if last and now - last.tick < M.FAR_TICKS then
     local chest = last.chest
-    if not (chest and chest.valid) or (skip and skip[chest.unit_number]) or refusal(rec, chest, res, theirs) then return nil end
-    return (source(chest, chest.get_item_count(item)))
+    if chest and chest.valid and not (skip and skip[chest.unit_number]) and not refusal(rec, chest, res, theirs) then
+      local src = source(chest, chest.get_item_count(item))
+      if src then return src end
+    end
+    -- (A miss answers for as much or more: a smaller ask may be met by a chest the bigger one passed over.)
+    if not chest and need >= last.need then return nil end
   end
-  last = {tick = now}
+  last = {tick = now, need = need}
   looks[key] = last
   local found = {}
   for _, chest in ipairs(e.surface.find_entities_filtered{type = "container", force = e.force}) do
