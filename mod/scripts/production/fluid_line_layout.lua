@@ -129,6 +129,7 @@ function P.init(M, shared)
 
   -- The power line from the network to a pole tile: the network's poles near home (`poles`, positions), the nearest
   -- to each pole tile (ties by x, y), joined by cells.pole_line out of `avoid`.
+  -- (The kit's pole only, not knowledge/poles.way: the routes keep pipes clear of one tile a pole, and parts are matched by the kit's name.)
   local function power_from(rec, C, poles, S)
     local wire = C.wire_reach()
     return function(p)
