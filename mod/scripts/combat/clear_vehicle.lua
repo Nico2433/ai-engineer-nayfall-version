@@ -35,7 +35,7 @@ local function held_report(rec, v, gun, slot, group, load)
         local hit, blast, why = arms.blast_hit(e, a.name, v.position, v), threat.blast(a.name), nil
         if hit then why = "its blast (" .. blast .. " tiles) reaches your " .. hit.name
         elseif blast > 0 and standoff(ap.range, 0, ap.min_range) < blast + 2 then
-          why = "its blast (" .. blast .. " tiles) is wider than the distance the " .. v.name .. " fights from"
+          why = "its blast (" .. blast .. " tiles) is wider than the distance the " .. route.name(v) .. " fights from"
         elseif group then
           local stats = threat.shot_stats(e.force, ap, a.name)
           local seconds, incoming = fight(foes(e, group), a.name, stats.rate, stats.mult, threat.resistances(v.prototype))
@@ -67,7 +67,7 @@ local function vehicle_gun(rec, group, v, fighting, load)
   local e = rec.entity
   local inv = containers.ammo_of(v)
   local guns = gunproto.guns(v.prototype)
-  local best, why = nil, "the " .. v.name .. " has no ammo"
+  local best, why = nil, "the " .. route.name(v) .. " has no ammo"
   for i = 1, inv and guns and #inv or 0 do
     local gun, slot = guns[i], held_in(inv, i, load)
     -- (An area gun only when its blast stays clear of the vehicle at the distance it fights from.)
@@ -91,21 +91,21 @@ local function vehicle_gun(rec, group, v, fighting, load)
           elseif f.proto.type ~= "unit-spawner" then units = units + f.n end
         end
         local loss = math.floor(incoming * seconds / 2)
-        why = string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it", units, worms, worm_name, v.name, loss, math.floor(v.health))
+        why = string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it", units, worms, worm_name, route.name(v), loss, math.floor(v.health))
       elseif seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
-        why = "not enough " .. slot.name .. " for the " .. v.name .. " (" .. held_text(held_report(rec, v, gun, slot, group, load)) .. ")"
+        why = "not enough " .. slot.name .. " for the " .. route.name(v) .. " (" .. held_text(held_report(rec, v, gun, slot, group, load)) .. ")"
       elseif not best or seconds < best.seconds then
         best = {vehicle = v, range = ap.range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
           loss = incoming * seconds / 2 / v.health}
       end
     elseif gun and slot then
-      why = slot.name .. "'s blast (" .. blast .. " tiles) is wider than the distance the " .. v.name .. " fights from"
+      why = slot.name .. "'s blast (" .. blast .. " tiles) is wider than the distance the " .. route.name(v) .. " fights from"
     end
   end
   -- (Nothing loaded to judge: what it does hold, and why that can't go in.)
-  if not best and why == "the " .. v.name .. " has no ammo" and guns and guns[1] then
+  if not best and why == "the " .. route.name(v) .. " has no ammo" and guns and guns[1] then
     local held = held_report(rec, v, guns[1], held_in(inv, 1, load), group, load)
-    if #held > 0 then why = "the " .. v.name .. " has no ammo it can use: " .. held_text(held) end
+    if #held > 0 then why = "the " .. route.name(v) .. " has no ammo it can use: " .. held_text(held) end
   end
   return best, why
 end
@@ -151,31 +151,35 @@ local function vehicle_plan(rec, group, only)
     list = keep
   end
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
+  local free, busy = {}, {}
+  for _, v in ipairs(list) do
+    local taken = route.taken(rec, v)
+    if taken then busy[#busy + 1] = taken else free[#free + 1] = v end
+  end
   local why, best, others = "no car, tank or spidertron of yours is near", nil, {}
+  if #free == 0 and #busy > 0 then why = table.concat(busy, "; ", 1, math.min(#busy, 3)) end
   -- (One that is only an item - in the pack or a chest I may take from - is named, with how to put it down.)
   local items = defense.kit and defense.kit.vehicle_items_at_hand and defense.kit.vehicle_items_at_hand(rec) or {}
   if #items > 0 then why = why .. "; but " .. table.concat(items, "; ") end
   local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
-  for _, v in ipairs(list) do
-    if route.free_for(rec, v) then
-      local fuel = v.get_fuel_inventory()
-      local fuelled = not fuel or not fuel.is_empty()
-      for _, stack in ipairs(e.get_main_inventory().get_contents()) do
-        fuelled = fuelled or (fuel ~= nil and prototypes.item[stack.name].fuel_value > 0 and fuel.can_insert{name = stack.name})
-      end
-      if not fuelled then why = "the " .. v.name .. " has no fuel"
+  for _, v in ipairs(free) do
+    local fuel = v.get_fuel_inventory()
+    local fuelled = not fuel or not fuel.is_empty()
+    for _, stack in ipairs(e.get_main_inventory().get_contents()) do
+      fuelled = fuelled or (fuel ~= nil and prototypes.item[stack.name].fuel_value > 0 and fuel.can_insert{name = stack.name})
+    end
+    if not fuelled then why = "the " .. route.name(v) .. " has no fuel"
+    else
+      -- (Judged by what it would be loaded with: nothing moves until the engineer gets into the one chosen.)
+      local plan, no = vehicle_gun(rec, group, v, false, defense.plan_load(rec, v, enemies))
+      if not plan then why = no
       else
-        -- (Judged by what it would be loaded with: nothing moves until the engineer gets into the one chosen.)
-        local plan, no = vehicle_gun(rec, group, v, false, defense.plan_load(rec, v, enemies))
-        if not plan then why = no
-        else
-          others[#others + 1] = v.name .. " " .. string.format("%.1f s, %.1f%% of its health lost", plan.seconds, plan.loss * 100)
-          if not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds) then best = plan end
-        end
+        others[#others + 1] = route.name(v) .. " " .. string.format("%.1f s, %.1f%% of its health lost", plan.seconds, plan.loss * 100)
+        if not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds) then best = plan end
       end
     end
   end
-  if best and #others > 1 then best.why = best.vehicle.name .. " chosen (" .. table.concat(others, "; ") .. ")" end
+  if best and #others > 1 then best.why = route.name(best.vehicle) .. " chosen (" .. table.concat(others, "; ") .. ")" end
   return best, why
 end
 

@@ -254,6 +254,10 @@ function M.remove_engineer(id, forced)
   for _, key in ipairs({"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status", "grants", "event_lost", "request_points", "request_since", "msg_tick", "hands_off"}) do
     if storage[key] then storage[key][id] = nil end
   end
+  for _, key in ipairs({"far_look", "far_told"}) do
+    local kept = storage.base_supply and storage.base_supply[key]
+    if kept then kept[id] = nil end
+  end
   local events = storage.events or {}
   for i = #events, 1, -1 do
     if events[i].engineer == id then table.remove(events, i) end

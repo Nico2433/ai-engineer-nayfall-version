@@ -3,6 +3,8 @@
 local util = require("scripts.core.util")
 local crafts_queue = require("scripts.job.crafts")
 local power = require("scripts.knowledge.power")
+local geometry = require("scripts.core.geometry")
+local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_actions = require("scripts.auto.autopilot_actions")
@@ -10,6 +12,7 @@ local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
+local ap_electric = require("scripts.auto.autopilot_electric")
 local CHEST = ap_core.CHEST
 local PACK = ap_core.PACK
 local POLE = ap_core.POLE
@@ -41,6 +44,7 @@ local SIDES = ap_claims.SIDES
 local grow = ap_claims.grow
 local keep_clear = ap_claims.keep_clear
 local plan_changed = ap_claims.plan_changed
+local power_load, FULL_LOAD = ap_electric.power_load, ap_electric.FULL_LOAD
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -122,6 +126,85 @@ local function lab_spot(e, engine, room, home, growth)
   end
 end
 
+-- How far from home a power network is looked for, and how many of its poles are tried for a spot.
+local GRID_REACH, GRID_POLES = 128, 40
+-- A network that delivers less of what is drawn than this is short of power.
+local SATISFIED = 0.99
+
+-- Whether the network of `pole` can take a lab: what draws from it got its power last tick and its engines, if any, aren't at
+-- full load. With nothing drawing, something has to be producing; nil for a bare line of poles. (Not by the machines' status:
+-- an idle lab on a dead network says it has no research, not that it has no power.)
+local function serves(e, home, pole)
+  local net = pole.electric_network
+  if not net then return nil end
+  local flow = net.parent_network.flow_last_tick
+  if flow.maximum_consumption <= 0 then
+    if flow.maximum_production <= 0 then return nil end
+  elseif flow.consumption_satisfaction < SATISFIED then
+    return false
+  end
+  local load = power_load(e, home, pole.electric_network_id)
+  return not (load and load >= FULL_LOAD)
+end
+
+-- A lab on the force's power where the engineer has no engine of its own: under a standing pole, else beside one new pole
+-- within wire reach, on a network that can take it (serves). Returns the new poles and the lab's spot, or nil and why.
+local function grid_lab_spot(rec, taken)
+  local e, s = rec.entity, state(rec)
+  local home = s.home or e.position
+  local poles = e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = home, radius = GRID_REACH}
+  table.sort(poles, function(a, b)
+    local x, y = util.distance(a.position, home), util.distance(b.position, home)
+    if x ~= y then return x < y end
+    return a.unit_number < b.unit_number
+  end)
+  local half = prototypes.entity[LAB].collision_box.right_bottom.x
+  local reach, wire = prototypes.entity[POLE].get_supply_area_distance(), wire_reach()
+  local function clear(box)
+    for _, t in ipairs(taken) do
+      if overlaps(box, t) then return false end
+    end
+    return true
+  end
+  -- A spot for the lab under the pole at `at` supplying `supply` tiles round it (`new`: the pole about to be placed there).
+  local function lab_under(at, supply, new)
+    local area = box_at(at, supply)
+    for lx = -4, 4 do
+      for ly = -4, 4 do
+        local lab = {x = math.floor(at.x) + lx + 0.5, y = math.floor(at.y) + ly + 0.5}
+        local box = box_at(lab, half)
+        if overlaps(box, area) and clear(box) and not (new and overlaps(box, box_at(new, 0.5)))
+            and can_place(e.surface, e.force, LAB, lab, NORTH) then return lab end
+      end
+    end
+  end
+  local short, tried, verdicts = nil, 0, {}
+  for _, pole in ipairs(poles) do
+    local id = pole.electric_network_id
+    if verdicts[id] == nil then verdicts[id] = {serves(e, home, pole)} end
+    local ok = verdicts[id][1]
+    if ok then
+      tried = tried + 1
+      local lab = lab_under(pole.position, pole.prototype.get_supply_area_distance(pole.quality))
+      if lab then return {}, lab end
+      for _, o in ipairs(offsets()) do
+        local q = {x = math.floor(pole.position.x) + o[1] + 0.5, y = math.floor(pole.position.y) + o[2] + 0.5}
+        if math.abs(o[1]) <= 7 and math.abs(o[2]) <= 7 and util.distance(q, pole.position) <= wire and clear(box_at(q, 0.5))
+            and can_place(e.surface, e.force, POLE, q, NORTH) then
+          local at = lab_under(q, reach, q)
+          if at then return {q}, at end
+        end
+      end
+      if tried >= GRID_POLES then break end
+    elseif ok == false then
+      short = short or pole.position
+    end
+  end
+  if tried > 0 then return nil, "there's no room for a lab by the power poles near home" end
+  if short then return nil, "the power network at " .. geometry.short_text(short) .. " has no spare power: more engines or fuel would give it" end
+  return nil, "there's no electric network of ours within " .. GRID_REACH .. " tiles of home: a power plant there would give one"
+end
+
 local function powered_lab(rec, w)
   local s, e = state(rec), rec.entity
   local ok, missing = unlocked(e.force, {LAB, POLE})
@@ -129,9 +212,18 @@ local function powered_lab(rec, w)
   -- Planned once (kept while half built), like the power plant.
   local spot = s.lab_spot
   if not (spot and (util.standing(e.surface, e.force, LAB, spot.lab) or can_place(e.surface, e.force, LAB, spot.lab, NORTH))) then
-    if not w.engine then return nil, "there's no steam engine", true end
-    local poles, lab = lab_spot(e, w.engine, keep_clear(s, w.engine), s.home, power.growth_dir(s.plant))
-    if not poles then return nil, "there's no room for a lab outside the power plant's area", true end
+    local poles, lab
+    if w.engine then
+      poles, lab = lab_spot(e, w.engine, keep_clear(s, w.engine), s.home, power.growth_dir(s.plant))
+      if not poles then return nil, "there's no room for a lab outside the power plant's area", true end
+    else
+      local taken = goals.areas_on(e.surface.name, true)
+      for _, list in ipairs({ap_claims.claims(rec), ap_claims.planned_all(rec)}) do
+        for _, box in ipairs(list) do taken[#taken + 1] = box end
+      end
+      poles, lab = grid_lab_spot(rec, taken)
+      if not poles then return nil, lab, true end
+    end
     spot = {poles = poles, lab = lab}
     s.lab_spot = spot
   end
