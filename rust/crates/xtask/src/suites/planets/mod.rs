@@ -24,6 +24,7 @@ mod late;
 mod lignumis;
 mod peat;
 mod site;
+mod steam;
 mod world;
 
 pub(crate) fn re(p: &str) -> R<Regex> {
@@ -890,6 +891,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     let w = start_planet(server, name, None).await?;
     if name == "lignumis" {
         println!("  {}", lignumis::check_fresh_walk(&w).await?);
+        println!("  {}", steam::check_pipe_net(&w).await?);
     }
     let raw = w
         .lua(&tpl(
@@ -1000,6 +1002,10 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     }
     println!("  {}", late::check_brief_stable(&w, &brief).await?);
     println!("  {}", late::check_no_second_kit(&w).await?);
+    if name == "lignumis" {
+        println!("  {}", steam::check_pipe_join(&w).await?);
+        println!("  {}", steam::check_supply(&w).await?);
+    }
     if name == "obsidiax" {
         println!("  {}", site::check_seed_goal(&w).await?);
         println!("  {}", site::check_replan(&w).await?);

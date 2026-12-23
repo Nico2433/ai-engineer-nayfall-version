@@ -7,6 +7,9 @@ local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 
+local piped = require("scripts.production.piped_column")
+local pipe_net = require("scripts.production.pipe_net")
+
 local P = {}
 
 function P.init(M, shared)
@@ -26,6 +29,32 @@ function P.init(M, shared)
   end
 
   local executor = shared.executor
+
+  -- Adds to plan `p` the supply cell for each fluid its piped machines take and no line can be joined for (g.supply): its
+  -- recipe entry (first: the rest stand on it) and what it takes among the raws.
+  function M.add_supply(g, p)
+    if not g.supply then return end
+    local wanted = {}
+    for _, e in ipairs(p.recipes) do
+      local fluid = e.machine and piped.fluid(e.machine)
+      if fluid and not g.joinable(e.machine) then
+        local s = g.supply(fluid)
+        local d = s and pipe_net.demand(prototypes.entity[e.machine], fluid, s.temperature)
+        wanted[fluid] = (wanted[fluid] or 0) + (d or 0) * (e.count or 1)
+      end
+    end
+    for _, fluid in ipairs(sorted.keys(wanted)) do
+      local s = g.supply(fluid)
+      -- (One supply machine a column: more than it gives is left to a line of the owner's.)
+      if s and wanted[fluid] <= s.yield * s.speed / s.energy then
+        local crafts = wanted[fluid] / s.yield * 60 -- (a minute)
+        table.insert(p.recipes, 1, {recipe = s.recipe, item = fluid, supply = true, category = s.category, machine = s.machine,
+          machine_type = "furnace", count = 1, rate = wanted[fluid] * 60, crafts = crafts, energy = s.energy, ingredients = 1,
+          items_in = 1, items_list = {{name = s.ingredient, amount = s.amount}}, outs = {}, ins = {}})
+        p.raw[#p.raw + 1] = {item = s.ingredient, rate = crafts * s.amount, source = g.source(s.ingredient)}
+      end
+    end
+  end
 
   -- Whether a machine runs on electricity (a made-up machine in a test graph counts as electric).
   local function electric(machine)
@@ -221,7 +250,8 @@ function P.init(M, shared)
     local blockers = {}
     for _, e in ipairs(p.recipes) do
       local how, why, code = executor(e, p, goal)
-      if not how then blockers[#blockers + 1] = {code = code or "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. why} end
+      -- (No machine: the plan's own blocker says why.)
+      if not how and (e.machine or not p.blockers[1]) then blockers[#blockers + 1] = {code = code or "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. why} end
       -- (A fluid line: what fluid_line.lua builds, kept on the goal.)
       if how == "fluid_line" then goal.fluid = why end
       add({kind = "BUILD", target = e.recipe, item = e.item, rate = round(e.rate), count = e.count, machine = e.machine, executor = how,

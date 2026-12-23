@@ -532,6 +532,7 @@ function P.init(M, shared)
   end
 
   local function executor(entry, p, goal)
+    if entry.supply then return "cell" end
     if entry.fluid then return fluid_shape(entry, p, goal) end
     if entry.machine_type == "furnace" and entry.ingredients ~= 1 then
       return nil, "can't feed a " .. entry.machine .. " the " .. entry.ingredients .. " ingredients of " .. entry.recipe

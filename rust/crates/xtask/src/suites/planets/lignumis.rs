@@ -325,6 +325,10 @@ pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
 // put into the machines by the test, except for the restock check: the engineer's peat taken away, the fuel drill stopped with 100
 // peat in its chest and the loop's chests emptied, which must then fill from that chest. `late`: the farm is sited while the seed recipe is disabled (a plain farm), then the recipe is
 // enabled and the loop is added around the standing harvest arm and chest; ends once it's built.
+// Ticks the hurried trees take to grow. A seed takes 480 and the farm has 17 cells: under 8160 the harvest empties cells faster than
+// seeds fill them, which held the export back for the whole wait.
+const GROWN_IN: u32 = 9000;
+
 pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
     let case = if late {
         "planets/seed-loop-late"
@@ -410,8 +414,11 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         let mut st = Value::Null;
         for _ in 0..240 {
             if hurry {
+                // (From two seeds the farm takes several growths to fill: fast until a farm's worth of seeds is back.)
+                let filled = st["seed_loop"]["seed_returned"].as_u64().unwrap_or(0) >= 16;
+                let grown_in = if filled { GROWN_IN } else { 60 };
                 w.lua(&format!(
-                    r##"{ai}for _, p in pairs(s.find_entities_filtered{{name = "tree-plant", position = {{{tx}, {ty}}}, radius = 11}}) do if p.tick_grown > game.tick + 60 then p.tick_grown = game.tick + 60 end end rcon.print(1)"##
+                    r##"{ai}for _, p in pairs(s.find_entities_filtered{{name = "tree-plant", position = {{{tx}, {ty}}}, radius = 11}}) do if p.tick_grown > game.tick + {grown_in} then p.tick_grown = game.tick + {grown_in} end end rcon.print(1)"##
                 ))
                 .await?;
             }
@@ -601,6 +608,36 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
                 && positive("wood_exported"),
             "staged evidence ({st})"
         );
+        // Cells beyond what the seeds cover, as where cells x 480 ticks passes the growth time (every tree taken out, no seed
+        // on the way), with more than a stack in the tower: the export works all the same.
+        w.lua(&format!(
+            r##"{ai}{g}local T = s.find_entities_filtered{{name = "{t}", position = F.site.tower, radius = 0.5}}[1] for _, p in pairs(s.find_entities_filtered{{name = F.plant, area = F.area}}) do p.destroy() end T.get_inventory(defines.inventory.agricultural_tower_input).remove{{name = F.seed, count = 1000}} for _, p in ipairs(F.loop.parts) do if p.role == "assembler" then local a = s.find_entities_filtered{{name = prototypes.item[p.item].place_result.name, position = p.position, radius = 0.5}}[1] a.get_inventory(defines.inventory.crafter_input).clear() a.get_output_inventory().clear() end end T.get_inventory(defines.inventory.agricultural_tower_output).insert{{name = F.loop.input, count = 150}} s.find_entities_filtered{{name = "wooden-chest", position = F.site.chest, radius = 0.5}}[1].get_inventory(defines.inventory.chest).clear() rcon.print(1)"##
+        ))
+        .await?;
+        let tick = async || -> R<u64> {
+            w.lua("rcon.print(game.tick)")
+                .await?
+                .parse()
+                .map_err(|_| format!("[{case}] no tick"))
+        };
+        // (Two game minutes: before seeds could cover 16 cells.)
+        let end = tick().await? + 7200;
+        loop {
+            let moved = w
+                .lua(&format!(
+                    r##"{ai}{g}rcon.print(s.find_entities_filtered{{name = "wooden-chest", position = F.site.chest, radius = 0.5}}[1].get_item_count(F.loop.input))"##
+                ))
+                .await?;
+            if moved.parse::<u32>().is_ok_and(|n| n >= 20) {
+                break;
+            }
+            check!(
+                case,
+                tick().await? < end,
+                "a stack in the tower is exported with cells uncovered ({moved} in the chest)"
+            );
+            sleep(Duration::from_millis(250)).await;
+        }
     }
     tool(w, "goal", json!({"action": "cancel", "id": gid})).await?;
     tool(w, "stop", json!({})).await?;

@@ -7,6 +7,8 @@ local sorted = require("scripts.core.sorted")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
+local pipe_net = require("scripts.production.pipe_net")
+local piped = require("scripts.production.piped_column")
 
 local P = {}
 
@@ -50,6 +52,30 @@ function P.init(M, shared)
         return false
       end
     end
+    -- A piped machine counts where a net of the force near here has one's worth of its fluid to spare.
+    local nets, short = {}, {}
+    local supply_of -- (below, once the graph is there)
+    local function joinable(p)
+      local fluid = plan.power_fluid(p)
+      if not fluid then return false end
+      nets[fluid] = nets[fluid] or pipe_net.nets(surface, force, fluid, center, piped.REACH)
+      for _, net in ipairs(nets[fluid]) do
+        local d = pipe_net.demand(p, fluid, net.temperature)
+        if d and pipe_net.spares(net, d) then return true end
+        if d and not short[fluid] then
+          short[fluid] = "; your " .. fluid .. " line spares " .. util.per_s(math.max(0, net.made - net.taken) * 60) .. " a second and " ..
+            util.per_s(d * pipe_net.MARGIN * 60) .. " is wanted"
+        end
+      end
+      return false
+    end
+    -- A piped machine is one to build where a line can be joined, or a supply of its own fed.
+    local function powered(p)
+      if joinable(p) then return true end
+      local fluid = plan.power_fluid(p)
+      return fluid ~= nil and supply_of(fluid) ~= nil
+    end
+    ctx.piped, hctx.piped = powered, powered
     -- The same without the fuel check, to tell "only unfuelable burners make this" (NO_FUEL) apart.
     local plain = plan.context(force, nil, nil, pins)
     local found, machines, unfit = {}, {}, {}
@@ -211,8 +237,63 @@ function P.init(M, shared)
       end
       return {present = present, candidates = p.candidates, other = p.other}
     end
+    -- Whether a line of the force can be joined for machine `name` (an entity name).
+    g.joinable = function(name) return joinable(prototypes.entity[name]) end
+    -- A supply of `fluid` the engineer can build into a column: an enabled recipe of one item (with a source here) giving it, in
+    -- a burner furnace it can have. {recipe, category, ingredient, amount, yield, machine}; the first by name, or nil.
+    local supplies = {}
+    supply_of = function(fluid)
+      if supplies[fluid] == nil then
+        supplies[fluid] = false
+        for _, name in ipairs(g.producers(fluid, "fluid")) do
+          local r = g.enabled(name) and g.surface_ok(name) and g.recipe(name)
+          local one = r and #r.ingredients == 1 and r.ingredients[1].type == "item" and r.ingredients[1]
+          local m = one and plan.machine_for(plain, r.category, prototypes.recipe[name])
+          if m and m.built and m.proto.type == "furnace" and m.proto.burner_prototype and g.source(one.name) then
+            local yield, temperature = 0, prototypes.fluid[fluid].default_temperature
+            for _, x in ipairs(prototypes.recipe[name].products) do
+              if x.name == fluid then
+                yield = x.amount or (x.amount_min + x.amount_max) / 2
+                temperature = x.temperature or temperature
+              end
+            end
+            supplies[fluid] = {recipe = name, category = r.category, ingredient = one.name, amount = one.amount, yield = yield,
+              machine = m.proto.name, temperature = temperature, energy = r.energy, speed = plan.crafting_speed(m.proto)}
+            break
+          end
+        end
+      end
+      return supplies[fluid] or nil
+    end
+    g.supply = supply_of
     -- The machine for `category`; with `recipe` (a name), one with a fluid box for each of its fluids. Nil and
     -- {name, why, text} when machines make the category but none can be used here (see below).
+    -- What gives `fluid` here, recipes then boilers: those the force has now, and those still to research.
+    g.gives = function(fluid)
+      local have, later = {}, {}
+      -- (The list `recipe` belongs in: nil when it can't be had here.)
+      local function listed(recipe)
+        if not g.surface_ok(recipe) then return nil end
+        return g.enabled(recipe) and have or g.unlocks(recipe)[1] and later or nil
+      end
+      for _, name in ipairs(g.producers(fluid, "fluid")) do
+        local out = listed(name)
+        if out then out[#out + 1] = "the recipe " .. name end
+      end
+      for _, name in ipairs(sorted.keys(prototypes.get_entity_filtered({{filter = "type", type = "boiler"}}))) do
+        local p = prototypes.entity[name]
+        local makes = false
+        for _, b in ipairs(p.fluidbox_prototypes) do
+          if b.production_type == "output" and b.filter and b.filter.name == fluid then makes = true end
+        end
+        local item = p.items_to_place_this and p.items_to_place_this[1]
+        for _, r in ipairs(makes and item and g.producers(item.name) or {}) do
+          local out = listed(r)
+          if out then out[#out + 1] = "a " .. name; break end
+        end
+      end
+      return have, later
+    end
     g.machine = function(category, recipe)
       local proto_r = recipe and prototypes.recipe[recipe]
       local key = proto_r and plan.recipe_fluids(proto_r) and (category .. "|" .. recipe) or category
@@ -255,7 +336,10 @@ function P.init(M, shared)
           -- (Only machines that run on piped steam make it: Lignumis's steam assembler.)
           if not unfit[key] then
             local piped = plan.piped_for(category)
-            unfit[key] = piped and {name = piped, why = "steam"} or nil
+            local fluid = piped and plan.power_fluid(prototypes.entity[piped])
+            local from, later = {}, {}
+            if fluid then from, later = g.gives(fluid) end
+            unfit[key] = piped and {name = piped, why = "piped", fluid = fluid, from = from, later = later, short = short[fluid]} or nil
           end
         end
         local item = m and m.proto.items_to_place_this and m.proto.items_to_place_this[1]

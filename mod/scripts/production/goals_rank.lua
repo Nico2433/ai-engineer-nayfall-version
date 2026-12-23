@@ -1,5 +1,5 @@
--- Which of two ways to get an item the planner takes (goals_graph.choose). An option: {blockers, research, size, renamed
--- (a recipe not named after the item), plain (that recipe gives the item and nothing else, for certain), leaves and leaf_n
+-- Which of two ways to get an item the planner takes (goals_search), and what needs space travel. An option: {blockers
+-- (`ours`: only the engineer's limit), research, size, renamed (a recipe not named after the item), plain (that recipe gives the item and nothing else, for certain), leaves and leaf_n
 -- (the set of what it takes from the ground or the base)}.
 local M = {}
 
@@ -48,18 +48,54 @@ function M.offer(names, chosen, enabled)
   return out[1] and out or nil
 end
 
--- Fewer blockers; then what brings nothing in from another planet; then less research; then the item's own recipe, unless nothing has to be brought in and the other
--- gives only the item from strictly fewer (of the same) things in no more steps (it may take more of them, so where
--- they're imports the own recipe stays: on Lignumis it takes half the iron, the rest from its own gold); then fewer steps.
--- Taking more or growing only makes an option worse, so one that isn't better half-way never will be.
+-- The first technology in `list` that opens a planet (and that planet): research behind space travel isn't a clear way.
+local travel = {}
+function M.space_tech(list)
+  for _, tech in ipairs(list) do
+    if travel[tech] == nil then
+      local place = false
+      local proto = prototypes.technology[tech]
+      for _, effect in ipairs(proto and proto.effects or {}) do
+        if effect.type == "unlock-space-location" then place = effect.space_location; break end
+      end
+      travel[tech] = place
+    end
+    if travel[tech] then return tech, travel[tech] end
+  end
+end
+
+-- How much stands in a way: how many blockers (space travel alone counts as one), then what kind they are. An item's own
+-- recipe stopped only by the engineer's limit (`ours`, no space travel) is the one to say, not a renamed variant behind
+-- space travel. (A blocker given as `false` is one not written out yet, see goals_search's lower bound.)
+local function stops(o)
+  local far = M.space_tech(o.research)
+  if not o.blockers[1] then
+    if far then return 1, 1 end
+    return 0, 0
+  end
+  local kind = (far or o.renamed) and 2 or 0
+  for _, b in ipairs(o.blockers) do
+    if not (b and b.ours) then kind = 2 end
+  end
+  return #o.blockers, kind
+end
+
+-- Less stands in the way; then what brings nothing in from another planet; then less research; then the item's own recipe,
+-- unless nothing stands in the way and the other gives only the item from strictly fewer (of the same) things in no more
+-- steps (it may take more of them, so where they're imports the own recipe stays: on Lignumis it takes half the iron, the
+-- rest from its own gold); then fewer steps. Taking more or growing only makes an option worse, so one that isn't better
+-- half-way never will be.
 function M.better(a, b)
-  if #a.blockers ~= #b.blockers then return #a.blockers < #b.blockers end
+  local an, ak = stops(a)
+  local bn, bk = stops(b)
+  if an ~= bn then return an < bn end
+  if ak ~= bk then return ak < bk end
   if not a.brought ~= not b.brought then return not a.brought end
   if #a.research ~= #b.research then return #a.research < #b.research end
   if not a.renamed ~= not b.renamed then
     local renamed, own = a, b
     if b.renamed then renamed, own = b, a end
-    local leaner = #a.blockers == 0 and renamed.plain and renamed.size <= own.size and fewer(renamed, own)
+    local leaner = an == 0 and renamed.plain and renamed.size <= own.size and fewer(renamed, own)
     if leaner then return renamed == a end
     return own == a
   end

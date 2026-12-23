@@ -324,6 +324,12 @@ function M.steam_piped(p)
   return cached
 end
 
+-- The fluid piped into machine prototype `p` to power it (its energy port's filter), or nil when it takes none or any.
+function M.power_fluid(p)
+  local ok, name = pcall(function() return p.fluid_energy_source_prototype.fluid_box.filter.name end)
+  return ok and name or nil
+end
+
 -- The first (by name) machine of `category` that runs on piped steam, or nil.
 function M.piped_for(category)
   local best
@@ -363,7 +369,7 @@ local function machine_for(ctx, category, recipe)
     for _, p in ipairs(crafters(category)) do
       -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
       -- with it would stand idle with "no input fluid" for good.)
-      if not M.steam_piped(p)
+      if (not M.steam_piped(p) or ctx.piped and ctx.piped(p))
           and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not works_on(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end

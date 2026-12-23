@@ -258,9 +258,13 @@ local function weigh(ctx, name, f)
   elseif not machine and unfit and unfit.why == "fuel" then
     o.blockers[#o.blockers + 1] = {code = "NO_FUEL", what = unfit.name, text = "no machine for " .. r.category ..
       " recipes can run here: nothing obtainable here fuels the " .. unfit.name}
-  elseif not machine and unfit and unfit.why == "steam" then
-    o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", what = unfit.name, text = "no machine for " .. r.category ..
-      " recipes can be built into a goal yet: the " .. unfit.name .. " runs on steam piped to it (a boiler, water and pipes), which goals don't build"}
+  elseif not machine and unfit and unfit.why == "piped" then
+    local fluid = unfit.fluid or "a fluid"
+    o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", ours = true, what = unfit.name, text = "the " .. unfit.name .. " that makes " .. name ..
+      " runs on " .. fluid .. " piped to it, which goals don't build yet (" ..
+      (unfit.from[1] and (fluid .. " comes from " .. table.concat(unfit.from, " or "))
+        or unfit.later[1] and (fluid .. " would come from " .. table.concat(unfit.later, " or ") .. ", not researched yet")
+        or ("nothing here gives " .. fluid)) .. ")" .. (unfit.short or "")}
   elseif not machine and unfit then
     -- (Machines make the category, but none has a fluid box for each of the recipe's fluids.)
     o.blockers[#o.blockers + 1] = {code = "NO_FLUID_INPUT", what = name, text = "no machine for " .. r.category ..
