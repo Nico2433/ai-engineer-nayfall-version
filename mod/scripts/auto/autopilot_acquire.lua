@@ -337,6 +337,17 @@ function P.looking(rec)
   return game.tick - rec.base_look <= jobs_supply.SUPPLY_SCAN_TICKS
 end
 
+-- How long what a trip takes stays the job's (the trip), and how long after all of it is in the pack (the job's steps
+-- use it): meanwhile it isn't spare for the standing kit (defense_ammo's surplus_ok).
+local FETCH_TRIP, FETCH_USE = 3600, 600
+local function fetching(rec, items)
+  local s = state(rec)
+  local f = s.fetched and game.tick < s.fetched.till and s.fetched or {items = {}}
+  for name in pairs(items) do f.items[name] = true end
+  f.till = game.tick + FETCH_TRIP
+  s.fetched = f
+end
+
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
 -- instead of being hand-crafted or mined.
@@ -360,6 +371,7 @@ local function get_items(rec, w, list, label, opts)
   if #todo > 0 then
     local job = route(rec, todo, "taking what's needed from the mall and storage")
     job.describe = label .. ": " .. job.describe
+    fetching(rec, taking)
     return job, nil, true
   end
   if wait then return nil, label .. ": " .. wait, true end
@@ -371,7 +383,10 @@ local function get_items(rec, w, list, label, opts)
   if M.base.on() then
     local action, why = M.from_base(rec, list, raw)
     if action or why then
-      if action then action.describe = label .. ": " .. action.describe end
+      if action then
+        action.describe = label .. ": " .. action.describe
+        fetching(rec, {[action.args.item] = true})
+      end
       return action, why and (label .. ": " .. why) or nil, true
     end
   end
@@ -384,6 +399,8 @@ local function get_items(rec, w, list, label, opts)
     if crafts_queue.busy(rec) then return nil, label .. ": waiting for crafting", true end
     queue(rec, crafts)
   end
+  local f = state(rec).fetched
+  if f then f.till = math.min(f.till, game.tick + FETCH_USE) end
   return nil, nil, false
 end
 
