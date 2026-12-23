@@ -48,11 +48,12 @@ function M.line_at(rec, args)
   local e = rec.entity
   if args.group == false or not (args.item and args.x and args.y) then return nil end
   local shown = pinged(rec, args.x, args.y)
-  if not args.group and not (args.external and (shown or not exact(e, args.x, args.y))) then return nil end
+  local asked = args.group == true
+  if not asked and not (args.external and (shown or not exact(e, args.x, args.y))) then return nil end
   -- (A line is the base's production: taken as one with the map setting on, under base_supply's rules, or where the owner
   -- pointed, theirs to give.)
   if not (shown or base_supply.on()) then
-    if args.group then util.fail("Taking from a whole line needs the map setting that lets me use the base's production, or a ping on it") end
+    if asked then util.fail("Taking from a whole line needs the map setting that lets me use the base's production, or a ping on it") end
     return nil
   end
   local res = not shown and base_supply.reservations(e.surface)
@@ -64,7 +65,7 @@ function M.line_at(rec, args)
     function(c) return accept(c) and group.gives(c, args.item) end)
   if not seed then return nil end
   local list = group.machines(seed, accept)
-  if #list < 2 and not args.group then return nil end
+  if #list < 2 and not asked then return nil end
   return list, shown and 0 or base_supply.FLOOR.machine
 end
 

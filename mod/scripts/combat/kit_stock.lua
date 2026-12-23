@@ -190,7 +190,7 @@ local function put_away(rec, items, tiers, tag)
   local steps = {}
   for _, p in ipairs(placed) do
     if #steps < 20 then
-      steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = tag, group = #steps + 1}
+      steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = tag, bundle = #steps + 1}
     end
   end
   return steps, left
@@ -423,7 +423,7 @@ local function restock_from_chests(rec, e, k)
   for _, l in ipairs(k.leaves) do
     if l.want - l.have > 0 then
       for _, st in ipairs(jobs_chests.take_from(chests, l.item, l.want - l.have, "kit")) do
-        st.group = #steps + 1
+        st.bundle = #steps + 1
         steps[#steps + 1] = st
       end
     end

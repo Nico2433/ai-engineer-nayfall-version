@@ -64,7 +64,7 @@ end
 -- Steps that take `need` of `item` into the pack: what the pack lacks, from the chests in turn.
 local function take_steps(chests, item, have, need, steps)
   for _, st in ipairs(jobs_chests.take_from(chests, item, need - math.min(have, need), "shells")) do
-    st.group = #steps + 1
+    st.bundle = #steps + 1
     steps[#steps + 1] = st
   end
 end
@@ -145,7 +145,7 @@ local function load_artillery(rec, guns, needed, fire)
   for k, g in ipairs(want) do
     local n = math.min(fill[k], left)
     if n > 0 then
-      steps[#steps + 1] = {action = "insert", item = item, count = n, x = g.position.x, y = g.position.y, tag = "shells", group = #steps + 1}
+      steps[#steps + 1] = {action = "insert", item = item, count = n, x = g.position.x, y = g.position.y, tag = "shells", bundle = #steps + 1}
       given, left = given + n, left - n
     end
   end
@@ -346,7 +346,7 @@ function M.fortified_gun(rec, args)
   end
   if not there then steps[#steps + 1] = {action = "place", item = turret_item, x = at.x, y = at.y, tag = "artillery"} end
   local fill = math.min(carry, SHELLS_EACH - (there and ammo_count(there) or 0))
-  if fill > 0 then steps[#steps + 1] = {action = "insert", item = shell, count = fill, x = at.x, y = at.y, tag = "shells", group = #steps + 1} end
+  if fill > 0 then steps[#steps + 1] = {action = "insert", item = shell, count = fill, x = at.x, y = at.y, tag = "shells", bundle = #steps + 1} end
   local round = copies.shallow(args)
   round.artillery, round.x, round.y = nil, at.x, at.y
   -- (Sized by what the nearest base in its range can send: the gun fires at that one by itself.)
@@ -401,7 +401,7 @@ local function plan_emplacement(rec, target, args)
   take_steps(chests, turret_item, e.get_item_count(turret_item), 1, steps)
   take_steps(chests, shell, e.get_item_count(shell), carry, steps)
   steps[#steps + 1] = {action = "place", item = turret_item, x = at.x, y = at.y, tag = "artillery"}
-  if blind then steps[#steps + 1] = {action = "insert", item = shell, count = math.min(carry, SHELLS_EACH), x = at.x, y = at.y, tag = "shells", group = #steps + 1} end
+  if blind then steps[#steps + 1] = {action = "insert", item = shell, count = math.min(carry, SHELLS_EACH), x = at.x, y = at.y, tag = "shells", bundle = #steps + 1} end
   local distance = util.distance(at, target)
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty",
     describe = "setting up artillery at " .. serpent.line(util.pos(at)) .. " to fire at " .. serpent.line(util.pos(target))})
