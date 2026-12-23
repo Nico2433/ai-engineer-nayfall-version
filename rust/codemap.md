@@ -111,6 +111,11 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `commands.rs` | What the window asks for |
 | `session.rs` | Connecting, pairing and polling |
 | `supervisor.rs` | One agent, conversation and model per engineer, over one connection |
+| `supervisor/host.rs` | One hosted engineer: its parts, its model file and its session key |
+| `supervisor/legacy.rs` | The one-engineer app's conversation, given to the engineer it belongs to |
+| `supervisor/models.rs` | Which model each engineer runs: requests, saved settings and switches |
+| `supervisor/publish.rs` | The model list the game shows and what a choice from it means |
+| `supervisor/roster.rs` | The engineers hosted as the mod's roster says: new, gone and shut down |
 | `events.rs` | What the running app says, to the console or the window |
 | `host.rs` | The terminal side of setup |
 | `opencode.rs` | OpenCode's private home |
