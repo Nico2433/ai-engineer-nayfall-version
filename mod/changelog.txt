@@ -108,7 +108,7 @@ Date: 19. 12. 2026
     - Fix: with mods that let you adjust inserters (like Smart Inserters), it ignored every chest of the base and dug ore by hand.
     - A pin you put on the engineer (Alt + right click) stays after it travels to another planet or dies.
     - Keep-busy no longer stands still while one task waits: it carries on with the next ones, and sets aside for a while what gets nowhere.
-    - Keep-busy: past red and green science, on Nauvis too, it works from what your base can make instead of a fixed list of steps.
+    - Keep-busy: joining a base past red and green science, on Nauvis too, it works from what the base can make instead of a fixed list of steps.
     - Labs get the science packs there are before anything else.
     - It keeps its turrets loaded on every planet.
     - Hand-crafts use the recipe that suits the planet and what is at hand.

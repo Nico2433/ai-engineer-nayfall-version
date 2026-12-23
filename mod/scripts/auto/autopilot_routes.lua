@@ -51,8 +51,9 @@ local function past_start(force)
   return false
 end
 
--- The fixed opening ("vanilla") is for a start on Nauvis: until the start is behind (for good), and only while what it still
--- needs can be had here. Else the general route. Asked on every decision, so kept until research (or mods: events_boot) changes.
+-- The fixed opening ("vanilla") is for a start on Nauvis: where its own ore lines stand (or are being built) it goes on, as it
+-- grows them; elsewhere until the start is behind (for good), and only while what it still needs can be had here. Else the
+-- general route. Asked on every decision, so kept until research (or mods: events_boot) changes.
 function P.route(rec)
   if not ap_core.on_nauvis(rec) then return "general" end
   local s, e = state(rec), rec.entity
@@ -60,7 +61,7 @@ function P.route(rec)
   local stamp = e.surface.index .. "|" .. M.milestones.research_rev(e.force)
   local opening = s.opening
   if not opening or opening.stamp ~= stamp then
-    if past_start(e.force) then
+    if not (s.ore_plan or s.lines_work) and past_start(e.force) then
       s.past_opening = true
       tell(rec, "This base is past its start, so I work from what it can make.")
       return "general"

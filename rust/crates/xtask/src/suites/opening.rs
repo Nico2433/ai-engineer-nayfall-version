@@ -125,6 +125,14 @@ async fn cases(server: &Server) -> R<()> {
     .await?;
     wait_for(server, "the general route past the start", "local a = storage.engineers[0].auto rcon.print(tostring(a.route == 'general' and a.past_opening == true))").await?;
     println!("past the start: the general route");
+    // Where the opening's own ore lines stand it isn't left behind (asked in one tick, the lines a stub).
+    let kept = modl(server, "local rec = storage.engineers[0] local a = rec.auto local o, p = a.opening, a.ore_plan a.opening, a.past_opening, a.ore_plan = nil, nil, {} \
+        mod('autopilot').route(rec) local left = a.past_opening a.opening, a.past_opening, a.ore_plan = o, true, p rcon.print(tostring(left))").await?;
+    check!(
+        "opening",
+        kept.trim() == "nil",
+        "with its ore lines up, the opening goes on past the start: {kept}"
+    );
     modl(server, "mod('bridge_chat').set_busy(0, false) local a = storage.engineers[0].auto a.opening, a.past_opening = nil, nil rcon.print(1)").await?;
 
     // 2. and 3. on Nauvis, then on another planet.
