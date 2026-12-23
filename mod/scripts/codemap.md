@@ -149,7 +149,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_balance.lua` | Co-products of fluid recipes: each gets a consumer and the crafts are solved to balance, or the goal is refused |
 | `production/goals_rank.lua` | Which of two ways to get an item the planner takes (its own-named recipe, or one that needs less) |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
-| `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
+| `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
+| `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
