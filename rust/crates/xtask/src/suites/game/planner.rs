@@ -264,6 +264,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     for (sources, want) in [
         (json!(["ore", "wood"]), "card-iron"),
         (json!(["gold", "wood"]), "card-gold"),
+        // (With no ore both take it from elsewhere, and the own one takes half as much of it: it stays.)
+        (json!(["wood"]), "card"),
     ] {
         check_eq!(
             "game/planner",
