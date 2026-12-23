@@ -16,6 +16,7 @@ local defense = require("scripts.combat.defense")
 local memory = require("scripts.crew.memory")
 local route = require("scripts.combat.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
+local marks = require("scripts.crew.marks")
 local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
 local containers = require("scripts.core.containers")
 local proto = require("scripts.core.proto")
@@ -191,10 +192,42 @@ end
 
 -- What arm uses of this file (looked up at call time through defense, which this file extends): the vehicle it equips - the nearest free one of
 -- the force with an equipment grid, by the same search the drive tool makes - and the fuel it puts in.
-defense.arm_vehicle = function(rec)
-  for _, v in ipairs(candidates(rec)) do
-    if v.grid then return v end
+local PINGED = 8 -- tiles: a ping this near a vehicle means it
+local LOAD_NEAR = 12 -- tiles: arm loads a vehicle's guns from where it stands
+
+-- The one vehicle arm sees to (guns, fuel, grid, what it fetches and walks for), and how many other combat vehicles stand about:
+-- the one driven; else the one the request names (that one or none) or pings; else the one remembered; else the only one with guns or
+-- a grid (within arm's reach first, else within SEARCH) unless another player's. Several and none of these: none.
+defense.arm_vehicle = function(rec, name)
+  local e = rec.entity
+  local all, combat = candidates(rec), {}
+  for _, v in ipairs(all) do
+    if v.grid or next(v.prototype.guns or {}) then combat[#combat + 1] = v end
   end
+  local function chosen(v)
+    local others = #combat
+    for _, c in ipairs(combat) do if c == v then others = others - 1 end end
+    return v, others
+  end
+  local function first(fits)
+    for _, v in ipairs(all) do if fits(v) then return v end end
+  end
+  if e.vehicle and first(function(v) return v == e.vehicle end) then return chosen(e.vehicle) end
+  if name then return chosen(first(function(v) return M.is_named(rec, v, name) end)) end
+  for _, p in ipairs(marks.current(rec.id)) do
+    local v = p.surface == e.surface.name and first(function(c) return util.distance(c.position, p) <= PINGED end)
+    if v then return chosen(v) end
+  end
+  local known = memory.vehicle(rec)
+  if known and first(function(v) return v == known.entity end) then return chosen(known.entity) end
+  local near = {}
+  for _, v in ipairs(combat) do
+    if util.distance(v.position, e.position) <= LOAD_NEAR then near[#near + 1] = v end
+  end
+  local pool = #near > 0 and near or combat
+  local only = #pool == 1 and pool[1]
+  if only and not (only.last_user and only.last_user.index ~= rec.owner) then return chosen(only) end
+  return chosen(nil)
 end
 defense.vehicle_fuel = fuel_up
 

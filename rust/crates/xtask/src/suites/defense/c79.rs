@@ -831,6 +831,49 @@ async fn c79_grid(server: &Server, feed: &mut Feed) -> R<()> {
 /// fitted; an `insert` of equipment into it goes into the grid, not the trunk, and says why when it doesn't fit; a spidertron that is
 /// only an item in the pack is no vehicle to equip.
 async fn c79_vehicle(server: &Server, feed: &mut Feed) -> R<()> {
+    // Three cars parked beside it, none of them its own: `arm` leaves them their empty slots and keeps the pack's ammo and fuel for
+    // them, in one line; the one it drives gets served.
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] r.memory=nil e.clear_items_inside() e.teleport({{0,0}}) storage.c79_cars={{}} \
+             for i=1,3 do storage.c79_cars[i]=s.create_entity{{name='car',position={{i*3-6,4}},force='player'}} end \
+             e.insert{{name='coal',count=30}} e.insert{{name='firearm-magazine',count=60}} rcon.print(1)"
+        ))
+        .await?;
+    let loaded = "local o={} for i,c in ipairs(storage.c79_cars) do o[i]=(c.get_fuel_inventory().get_item_count()>0 and 'f' or '-')..(c.get_inventory(defines.inventory.car_ammo).get_item_count()>0 and 'a' or '-') end rcon.print(table.concat(o,' '))";
+    let parked = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let cars = modl(server, loaded).await?;
+    println!("c79 parked: {cars} / {}", parked["other_vehicles"]);
+    check!(
+        "defense/c79-vehicle",
+        cars.trim() == "-- -- --"
+            && parked["other_vehicles"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("3 more"))
+            && parked["vehicles"].is_null()
+            && parked["grids"].to_string().matches("car at").count() == 0,
+        "three parked cars are left alone, one line: {cars} {parked}"
+    );
+    server
+        .mod_lua(&format!(
+            "local e={E} storage.c79_cars[2].set_driver(e) rcon.print(1)"
+        ))
+        .await?;
+    let seated = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let cars = modl(server, loaded).await?;
+    println!("c79 seated: {cars} / {}", seated["other_vehicles"]);
+    check!(
+        "defense/c79-vehicle",
+        cars.trim() == "-- fa --"
+            && seated["other_vehicles"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("2 more")),
+        "the one it drives gets served: {cars} {seated}"
+    );
+    server
+        .mod_lua(&format!("local e={E} storage.c79_cars[2].set_driver(nil) storage.engineers[0].memory=nil rcon.print(1)"))
+        .await?;
     // 1 and 2: the spidertron near the chest and 30 tiles from it.
     for (label, at) in [
         ("beside the chests", 6.0),

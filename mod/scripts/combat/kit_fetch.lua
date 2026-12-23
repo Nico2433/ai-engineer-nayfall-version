@@ -39,7 +39,7 @@ end
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).
 -- `more`: {turrets, turret_ammo} a job wants beyond the standing stock (`clear`).
-function M.fetch_plan(rec, more)
+function M.fetch_plan(rec, more, named)
   local e = rec.entity
   local main = e.get_main_inventory()
   local chests = chests_near(rec)
@@ -167,7 +167,7 @@ function M.fetch_plan(rec, more)
   -- The vehicle the loadout includes (vehicle.lua's search: the nearest free one of the force with an equipment grid): its grid is planned by
   -- the same planner as the armor's, round what is fitted (never taken out), from what is left of the pack and the chests after the armor's
   -- plan; its guns get the ammo they fire. `out.vehicle` says where it stands, so arm walks there.
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec)
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec, named)
   local vehicle_info
   if vehicle then
     local g = vehicle.grid

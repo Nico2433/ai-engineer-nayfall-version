@@ -843,6 +843,7 @@
     "CHEST_TYPES": "table",
     "ammo_of": "function",
     "hands_off": "function",
+    "hold_on": "function",
     "is_chest": "function",
     "stays": "function",
     "trunk_of": "function"
@@ -866,6 +867,8 @@
     "free": "function",
     "free_hands": "function",
     "held": "function",
+    "left": "function",
+    "moving": "function",
     "order": "function",
     "pending": "function",
     "queued": "function",
@@ -1036,8 +1039,7 @@
     "remote_for": "function",
     "robots_in": "function",
     "take_to": "function",
-    "vehicles_near": "function",
-    "vehicles_with_grid": "function"
+    "vehicles_near": "function"
   },
   "defense_expect": {
     "FRONT": "number",
@@ -1843,12 +1845,15 @@
     "guns": "function"
   },
   "handcraft": {
+    "about": "function",
     "by_hand": "function",
     "can": "function",
     "count": "function",
     "expand": "function",
     "makes": "function",
-    "recipe_for": "function"
+    "recipe_for": "function",
+    "seconds": "function",
+    "speed": "function"
   },
   "imports": {
     "ask_text": "function",
@@ -1918,6 +1923,7 @@
     "log": "function",
     "make_steps": "function",
     "marked_in": "function",
+    "named_hold": "function",
     "nearest": "function",
     "on_auto_finished": "function",
     "on_defense_finished": "function",
@@ -1955,6 +1961,7 @@
   "jobs_chests": {
     "container_at": "function",
     "kind_order_supply": "table",
+    "named_hold": "function",
     "take_from": "function"
   },
   "jobs_find": {
@@ -2263,6 +2270,7 @@
     "chests_at": "function",
     "current": "function",
     "list": "function",
+    "names": "function",
     "other_point": "function",
     "parse": "function",
     "player_removed": "function",
@@ -2615,6 +2623,7 @@
     "grown_in": "function",
     "hand": "function",
     "hand_near": "function",
+    "keep_order": "function",
     "of": "function",
     "plant_text": "function",
     "present": "function",
@@ -2770,6 +2779,7 @@
   "travel_ride": {
     "init": "function",
     "start": "function",
+    "sweep": "function",
     "tick": "function"
   },
   "triggers": {
@@ -2799,6 +2809,7 @@
     "can_place_cold": "function",
     "categories": "function",
     "category": "function",
+    "chat_color": "function",
     "contents": "function",
     "crafted_by": "function",
     "decision_order": "function",
@@ -2822,7 +2833,6 @@
     "find_engineer": "function",
     "find_player": "function",
     "first_engineer": "function",
-    "gc": "table",
     "gives_fluid": "function",
     "inventories": "function",
     "lab_takes": "function",

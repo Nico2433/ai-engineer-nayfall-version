@@ -549,7 +549,7 @@ function M.tool(rec, args)
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.
   local may_fetch = not (rec.starter or rec.held_order)
-  local wants = may_fetch and defense.kit.fetch_plan(rec, arm_args.more) or {}
+  local wants = may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}
   local fetch = may_fetch and (#wants > 0 or #defense.kit.swap_steps(rec) > 0)
   if fetch then
     local ok, plan = pcall(choose, rec, job, found[1])
@@ -579,7 +579,7 @@ function M.tool(rec, args)
   local plan, why = choose(rec, job, found[1])
   if not plan then
     rec.defense = rec.defense or {}
-    rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
+    rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
     if same_refusal then why = why .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
       " nests and worms) can't be beaten with what I have: " .. why)

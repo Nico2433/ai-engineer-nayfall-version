@@ -30,8 +30,6 @@ local power_note = defense_equipment.power_note
 local power_of = defense_equipment.power_of
 local robots_in = defense_equipment.robots_in
 local fleet = defense_equipment.fleet
-local vehicles_near = defense_equipment.vehicles_near
-local vehicles_with_grid = defense_equipment.vehicles_with_grid
 
 -- (The blast guard and the ammo choice are combat/arms.lua's.)
 local BLAST_MARGIN = arms.BLAST_MARGIN
@@ -399,24 +397,27 @@ function M.arm(rec, args)
       notes[#notes + 1] = power_note(worn.grid, robots_in(main))
     end
   end
-  local vehicle_guns = {}
-  for _, v in ipairs(vehicles_near(e)) do
+  local vehicle_guns, others = {}, 0
+  local v
+  if M.arm_vehicle then v, others = M.arm_vehicle(rec, args.vehicle) end
+  if v and util.distance(v.position, e.position) <= 12 then
     local filled = M.fill_vehicle(rec, v, enemies)
     local fuel = M.vehicle_fuel and M.vehicle_fuel(e, v)
     if filled or fuel then
       vehicle_guns[#vehicle_guns + 1] = {vehicle = v.name .. " at " .. serpent.line(util.pos(v.position)), guns = filled and filled.guns or nil,
         note = filled and filled.note or nil, fuel = fuel}
     end
-  end
-  for _, v in ipairs(vehicles_with_grid(e)) do
-    local fitted, nofit = grid_fill(v.grid, main, true)
-    if read then
-      local why = {}
-      for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
-      grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
-        did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
-        grid = grid_report(v.grid, robots_in(main))}
-      notes[#notes + 1] = power_note(v.grid, robots_in(main))
+    if v.grid then
+      local fitted, nofit = grid_fill(v.grid, main, true)
+      -- (Its grid is reported only when something went in or the vehicle was asked for.)
+      if read and (#fitted > 0 or args.vehicle) then
+        local why = {}
+        for _, name in ipairs(nofit) do if M.why_unfitted then why[#why + 1] = name .. ": " .. M.why_unfitted(v.grid, name) end end
+        grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
+          did_not_fit = #nofit > 0 and nofit or nil, why_not_fitted = #why > 0 and why or nil,
+          grid = grid_report(v.grid, robots_in(main))}
+        notes[#notes + 1] = power_note(v.grid, robots_in(main))
+      end
     end
   end
   if not read then return {} end
@@ -457,6 +458,7 @@ function M.arm(rec, args)
       M.kit and M.kit.priority_line(e, enemies, why_there) or nil),
     grids = #grids > 0 and grids or nil,
     vehicles = #vehicle_guns > 0 and vehicle_guns or nil,
+    other_vehicles = others > 0 and (others .. " more vehicle(s) stand about, not armed; to arm one, get in it, ping it or call arm with vehicle=<name>") or nil,
     crafting = #crafting > 0 and crafting or nil,
     missing = #missing > 0 and missing or nil,
     note = (#crafting > 0 and "Crafting started; call arm again when crafting_done arrives to equip it. " or "") ..

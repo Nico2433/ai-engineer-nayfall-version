@@ -63,7 +63,7 @@ local function equip_all(rec, args)
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
   -- A vehicle's gun that could fire area ammo nothing at hand holds: said, with what it would do more.
-  local v = M.arm_vehicle and M.arm_vehicle(rec)
+  local v = M.arm_vehicle and M.arm_vehicle(rec, args.vehicle)
   result.area_ammo = v and M.area_gap(rec, v, nil) or nil
   return result
 end
@@ -80,7 +80,7 @@ function M.arm_up(rec, args)
     if chased and not args.held_only then result.not_fetched = "enemies within 40 tiles: no trip to the chests with them behind" end
     return result
   end
-  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
+  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more, args.vehicle) or {}
   local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
   -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
   -- it to: still a job, the equip step puts it back.)
@@ -102,7 +102,7 @@ function M.arm_up(rec, args)
   end
   local vehicle = wants.vehicle
   if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then
-    local v = M.arm_vehicle(rec)
+    local v = M.arm_vehicle(rec, args.vehicle)
     if v then
       for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
         if prototypes.item[st.name].place_as_equipment_result then vehicle = {x = v.position.x, y = v.position.y, name = v.name, entity = v} break end
