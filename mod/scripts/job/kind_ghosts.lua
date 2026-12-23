@@ -21,6 +21,7 @@ local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, smelted_from, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.smelted_from, jobs_making.supplied, jobs_making.wait_for_drills
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
+local SOURCES = 6 -- sources one errand for a part goes round
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
 local GHOST_HANDOVER_TICKS = 120 -- how often a by-hand job asks whether robots can take the rest now
@@ -425,7 +426,11 @@ local kind_ghosts = {
       end
       -- An errand to the force's production stops once the ghost is gone, and takes no plates while a goal
       -- saves them (checked again on arrival).
-      if action and action.kind == "supply" then action.args.ghost, action.args.plates = g.ghost, plates end
+      if action and action.kind == "supply" then
+        action.args.ghost, action.args.plates = g.ghost, plates
+        -- (One errand round the sources, not a walk there and back for what one of them holds.)
+        if action.args.all then action.args.count, action.args.trips = action.args.all, SOURCES end
+      end
       if action then
         local started, sub = pcall(kinds[action.kind].start, rec, action.args)
         if not started then util.unexpected("ghosts: " .. action.kind, sub) end

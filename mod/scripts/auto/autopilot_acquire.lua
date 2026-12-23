@@ -447,7 +447,8 @@ function P.from_base(rec, list, raw)
       local src, scanning = M.base.find(rec, want[1], "normal", want[2])
       if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
-        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1},
+        -- (`all`: the whole of it, for one that goes round several sources in one errand.)
+        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1, all = want[2]},
           describe = "taking " .. want[1] .. " from the base"}
       end
     end
