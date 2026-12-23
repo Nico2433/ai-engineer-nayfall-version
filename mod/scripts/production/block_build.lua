@@ -236,12 +236,25 @@ function phases.read(b, rec)
   doing(b, "choosing the recipes")
 end
 
+-- " The line at y=69.5 has nothing on it now: ..." for each of the bus's lines that stood empty when it was read.
+local function empty_text(bus)
+  local out = ""
+  for _, l in ipairs(bus.lines) do
+    if l.state == "empty" then
+      local p = bus_read.center(bus, l.from, l.y)
+      out = out .. " The line at " .. (bus.dir % 2 == 1 and "y=" .. p.y or "x=" .. p.x) ..
+        " has nothing on it now: if that is where it should come, it isn't arriving."
+    end
+  end
+  return out
+end
+
 -- Before anything is measured: whether a block can make it at all.
 function phases.recipes(b, rec)
-  local found, why = block_plan.step(b.recipes)
+  local found, why, missing = block_plan.step(b.recipes)
   if found == nil then return end
   b.recipes = nil
-  if not found then return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus)) end
+  if not found then return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus) .. "." .. (missing and empty_text(b.bus) or "")) end
   local e = rec.entity
   b.found = found
   b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))

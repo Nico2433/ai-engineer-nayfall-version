@@ -26,12 +26,43 @@ function M.search(item, carried, force, surface, center)
       kind = not prototypes.item[item] and prototypes.fluid[item] and "fluid" or "item"}}
 end
 
--- The plan from the finished search: {steps, machines} (block_shape's), or nil and why no block makes the item.
+-- The solid items a bus would have to bring and doesn't, nearest the block's own recipes first: walking from the product
+-- down the chosen recipes, the first ingredient of each branch that no assembling machine here would make (a plate, an ore).
+-- "a (for b) and c", or nil: nothing missing, a fluid among them, or the product isn't an assembling machine's.
+local function not_carried(job, p, force)
+  local by = {}
+  for _, e in ipairs(p.recipes) do by[e.item] = e end
+  local function made(e) return e and e.kind ~= "fluid" and not e.fluid and e.machine_type == "assembling-machine" end
+  local missing, seen, fluid = {}, {}, false
+  local function walk(item)
+    if seen[item] then return end
+    seen[item] = true
+    for _, i in ipairs(force.recipes[by[item].recipe].ingredients) do
+      if job.supplied[i.name] then -- on the bus
+      elseif i.type == "fluid" then fluid = true
+      elseif made(by[i.name]) then walk(i.name)
+      else missing[i.name] = item end
+    end
+  end
+  if not made(by[job.item]) then return nil end
+  walk(job.item)
+  if fluid or not next(missing) then return nil end
+  local out = {}
+  for _, name in ipairs(sorted.keys(missing)) do
+    out[#out + 1] = missing[name] == job.item and name or name .. " (for " .. missing[name] .. ")"
+  end
+  return table.concat(out, " and ")
+end
+
+-- The plan from the finished search: {steps, machines} (block_shape's), or nil, why no block makes the item, and true when
+-- it is only for want of items the bus doesn't carry.
 local function chosen(job, g, force)
   local item, m = job.item, job.machine
   g.choices = {[item .. "||" .. table.concat(sorted.keys(job.supplied), ",")] = {memo = m.ctx.memo, cyclic = m.ctx.cyclic}}
   local p = goals.resolve(g, item, RATE, {supplied = job.supplied})
   if p.blockers[1] then return nil, p.blockers[1].text end
+  local lacks = not_carried(job, p, force)
+  if lacks then return nil, item .. " takes " .. lacks .. ", which no line of the bus carries", true end
   for _, r in ipairs(p.raw) do
     if not job.supplied[r.item] then return nil, item .. " takes " .. r.item .. ", which no line of the bus carries" end
   end
@@ -60,7 +91,7 @@ function M.step(job)
   local force, surface = game.forces[job.force], game.surfaces[job.surface]
   local m = job.machine
   sources.pinned = job.pins
-  local ok, a, b = pcall(function()
+  local ok, a, b, c = pcall(function()
     local g = graphs[job]
     if not g then
       g = goals.game_graph(force, surface, job.center, nil, job.pins)
@@ -74,8 +105,8 @@ function M.step(job)
       if not m.result then return nil end
     end
     if m.result then
-      local plan, why = chosen(job, g, force)
-      return plan or false, why
+      local plan, why, missing = chosen(job, g, force)
+      return plan or false, why, missing
     end
     m.ctx.g, sources.cold_budget, g.work = g, {left = 1}, {left = WORK}
     while g.work.left > 0 do
@@ -90,7 +121,7 @@ function M.step(job)
   end)
   m.ctx.g, sources.cold_budget, sources.pinned = nil, nil, nil
   if not ok then error(a, 0) end
-  return a, b
+  return a, b, c
 end
 
 -- `opts`: {item, bus = {[item on a line] = items a second left, or true}, force, surface, center, pole (block_shape's), belt
