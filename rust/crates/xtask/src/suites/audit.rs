@@ -362,40 +362,39 @@ async fn body(server: &Server) -> R<()> {
         local chest, arm = put("wooden-chest", out.chest.x, out.chest.y), put("inserter", out.inserter.x, out.inserter.y)
         chest.insert{name = "iron-plate", count = 7}
         for _, m in ipairs({chest, arm}) do rec.built[m.unit_number] = m mine[#mine + 1] = m end
-        local order = {}
         local belts = {}
         for dx = -6, 6 do belts[#belts + 1] = put("transport-belt", fourth.x + dx, fourth.y) end
         local moved = false
         for _ = 1, 12 do
           local a = job()
           assert(a.kind == "steps", serpent.line(a))
+          local last, other
           for _, st in ipairs(a.args.steps) do
-            order[#order + 1] = st.action
             if st.action == "take" then
               assert(chest and math.abs(st.x - chest.position.x) < 0.1, "takes from a chest it didn't place")
               chest.get_inventory(defines.inventory.chest).clear()
             elseif st.action == "pick_up" then
-              if order[#order] == "pick_up" and arm and arm.valid then
-                assert(math.abs(st.x - arm.position.x) < 0.1 and math.abs(st.y - arm.position.y) < 0.1, "the inserter comes out first")
-              end
               if chest and chest.valid and math.abs(st.x - chest.position.x) < 0.1 and math.abs(st.y - chest.position.y) < 0.1 then
-                assert(order[#order - 1] == "take", "the chest is emptied first")
+                assert(last == "take", "the chest is emptied first")
               end
               local hit
               for _, x in pairs(s.find_entities_filtered{position = {st.x, st.y}}) do
                 if x.unit_number and rec.built[x.unit_number] and x.type ~= "electric-pole" then hit = x end
               end
               assert(hit, "takes up what it didn't place at " .. st.x .. "," .. st.y)
+              assert(hit.type ~= "inserter" or not other, "the inserters come out first")
+              other = other or hit.type ~= "inserter"
               hit.destroy()
             elseif st.action == "place" and st.item:find("assembling") then
               assert(math.abs(st.y - fourth.y) >= 1.5 or math.abs(st.x - fourth.x) >= 7.5, "a machine on the belt at " .. st.x .. "," .. st.y)
               moved = true
             end
+            last = st.action
           end
           if moved then break end
         end
         assert(moved, "never built elsewhere")
-        for _, m in ipairs(mine) do assert(not m.valid, "left behind: " .. m.name) end
+        for _, m in ipairs(mine) do if m.valid then error("left behind: " .. m.name) end end
         for _, b in ipairs(belts) do assert(b.valid, "the owner's belt was touched") end
         -- (Finished: a belt on a missing part blocks it where it stands.)
         goal.status, goal.parts_checked = "COMPLETE", nil
