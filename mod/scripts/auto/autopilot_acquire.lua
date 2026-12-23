@@ -39,7 +39,7 @@ local function plan_crafts(e, list)
   for _, c in ipairs(x.crafts) do
     if c[3] == 0 or c.other then crafts[#crafts + 1] = c end -- (the game queues the other intermediates itself)
   end
-  return x.raw, crafts
+  return x.raw, crafts, x.unknown
 end
 
 P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
@@ -317,7 +317,9 @@ local function get_items(rec, w, list, label, opts)
     job.describe = label .. ": " .. job.describe
     return job, nil, true
   end
-  local raw, crafts = plan_crafts(rec.entity, list)
+  local raw, crafts, unknown = plan_crafts(rec.entity, list)
+  -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
+  if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   if M.base.on() then

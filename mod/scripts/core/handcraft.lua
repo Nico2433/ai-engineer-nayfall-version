@@ -48,6 +48,7 @@ end
 -- The recipe the engineer hand-crafts `n` of `item` with, THE one choice for every hand-craft: of those it can, the item's
 -- own-named first and then by name, the first it can make now from what it holds, else the first whose ingredients are held or
 -- can be had here (M.had_here, set by knowledge/reach, which requires this file), else the first. nil: none.
+-- Second result: true while what can be had isn't known yet, so the choice may change.
 function M.recipe_for(e, item, n)
   local function ok(r) return r and not r.hidden and M.can(e, r) end
   local own = e.force.recipes[item]
@@ -62,15 +63,19 @@ function M.recipe_for(e, item, n)
   for _, r in ipairs(list) do
     if e.get_craftable_count(r.name) >= times(r) then return r end
   end
-  local had = M.had_here and M.had_here(e)
+  local had, unknown = M.had_here and M.had_here(e), nil
   for _, r in ipairs(had and list or {}) do
     local all = true
     for _, i in ipairs(r.ingredients) do
-      if e.get_item_count(i.name) < i.amount * times(r) and not had(i.name) then all = false break end
+      if e.get_item_count(i.name) < i.amount * times(r) then
+        local can = had(i.name)
+        if can == nil then unknown = true end
+        if not can then all = false break end
+      end
     end
-    if all then return r end
+    if all then return r, unknown end
   end
-  return list[1]
+  return list[1], unknown
 end
 
 -- Crafting time a second: the character's and the force's bonuses.
@@ -115,7 +120,8 @@ function M.expand(e, list, opts)
     local recipe = e.force.recipes[name]
     -- (An item whose own recipe is a hand's: which recipe is M.recipe_for's. One smelted or made only otherwise stays raw.)
     if depth < limit and not path[name] and recipe and M.by_hand(recipe, e.prototype.crafting_categories) then
-      recipe = M.recipe_for(e, name, n) or recipe
+      local chosen, unknown = M.recipe_for(e, name, n)
+      recipe, out.unknown = chosen or recipe, out.unknown or unknown
     end
     local makes = depth < limit and not path[name] and M.can(e, recipe) and M.makes(recipe, name) or 0
     if makes <= 0 then

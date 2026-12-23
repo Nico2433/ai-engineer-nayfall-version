@@ -415,12 +415,11 @@ fluid_makeable = function(ctx, fluid, depth) return ask(ctx, "fluid:" .. fluid, 
 
 function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
 
--- What M.recipe_for in core/handcraft.lua asks: what can be had around `e` (looked at from the middle of its 32-tile square, so
--- walking about asks the same question). An answer is kept HAD_TICKS, until research: hand-crafts are planned many times a
--- second, and a first look costs some 10 ms. In storage, so every peer has the same answers.
-local HAD_TICKS = 600
+-- What M.recipe_for in core/handcraft.lua asks: what can be had around `e` (looked at from the middle of its 32-tile square).
+-- Hand-crafts are planned many times a second and a look at the map costs milliseconds, so an answer is kept until research
+-- or the square changes (mods: events_boot), one wide search is made a tick for all of them, and the old answer is served
+-- meanwhile. Nil: not known yet. In storage, so every peer has the same answers.
 function handcraft.had_here(e)
-  local ctx
   return function(item)
     local function mid(v) return math.floor(v / 32) * 32 + 16 end
     local at = {x = mid(e.position.x), y = mid(e.position.y)}
@@ -428,12 +427,23 @@ function handcraft.had_here(e)
     local stamp = at.x .. "," .. at.y .. "|" .. ((storage.research_rev or {})[e.force.index] or 0)
     storage.had_here = storage.had_here or {}
     local hit = storage.had_here[key]
-    if not (hit and hit.stamp == stamp and game.tick < hit.till) then
-      ctx = ctx or M.context(e.force, e.surface, at)
-      hit = {stamp = stamp, had = M.makeable(ctx, item), till = game.tick + HAD_TICKS}
-      storage.had_here[key] = hit
+    if hit and hit.stamp == stamp then return hit.had end
+    local budget = storage.had_budget
+    if not budget or budget.tick ~= game.tick then
+      budget = {tick = game.tick, left = 1}
+      storage.had_budget = budget
     end
-    return hit.had
+    local before = sources.cold_budget
+    sources.cold_budget = budget
+    local ok, had = pcall(M.makeable, M.context(e.force, e.surface, at), item)
+    sources.cold_budget = before
+    if ok then
+      storage.had_here[key] = {stamp = stamp, had = had}
+      return had
+    end
+    if had ~= sources.YIELD then error(had, 0) end
+    if hit then return hit.had end
+    return nil
   end
 end
 

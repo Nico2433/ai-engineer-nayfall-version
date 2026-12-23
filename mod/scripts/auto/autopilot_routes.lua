@@ -386,49 +386,125 @@ function P.general(rec, w)
       return M.settle(rec, r, "nothing_left", "nothing left it can research or automate here by itself" ..
         (#skipped > 0 and (" (left: " .. table.concat(skipped, "; ") .. ")") or ""))
     end
-    r.tech, r.input = intent.tech, intent.pack or intent.target or (intent.needs and table.concat(intent.needs, ", "))
-    r.ordinal = M.milestones.ordinal(goals.list(rec.id), e.surface.name)
-    r.next_check = intent.ready_at
-    local act, why, give_up, code, ask = M.carry_out(rec, w, intent)
-    r.progress = M.progress_of(rec, intent)
-    -- (What the owner brought got it going: said once, and the milestone moved on.)
-    local done = M.milestones.after(r, intent.key, ask, function(item) return M.held(rec, item) end)
-    if done == "got" then tell(rec, "Got what I asked for (" .. intent.text .. "): carrying on.") end
-    if done then r.woken = nil end
-    -- (A new target the engineer works on or waits for: needing the owner later is news again.)
-    if (act or not give_up) and r.target_key ~= intent.key then r.target_key, r.woken = intent.key, nil end
-    if act then return M.settle(rec, r, "working", nil, act) end
-    -- (A recycler step it can't do here: said to the owner once and waited for.)
-    if intent.kind == "recycle" and not give_up and not why then
-      local step = M.milestones.recycle_step(intent.recycle, M.salvage.standing(rec, intent.recycle.machine))
-      if r.told[intent.key] ~= step then
-        r.told[intent.key] = step
-        tell(rec, "I can't do the next step by myself yet: " .. step .. " (for " .. intent.tech .. ").")
-        r.woken = nil
+    -- One that only waits doesn't stop the next ones; what's said, with none of them working, is the first's.
+    local first
+    for _, each in ipairs(M.to_pursue(rec, intent)) do
+      local act, waits = M.pursue(rec, w, r, each, goal_why)
+      if act then
+        r.target_key, r.woken = r.target_key == each.key and r.target_key or each.key, r.target_key == each.key and r.woken or nil
+        return M.settle(rec, r, "working", nil, act)
       end
-      return M.settle(rec, r, "needs_owner", step)
-    end
-    if not give_up then
-      local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
-      -- (The base is at work when a goal of keep-busy's is being built, crafting is queued, the lab runs or
-      -- a machine of the engineer's works.)
-      local busy = crafts.busy(rec) or goals.has_work(rec, true)
-        or (intent.kind == "research" and e.force.current_research ~= nil) or M.machines_working(rec)
-      return M.settle(rec, r, busy and "working" or "waiting", say)
-    end
-    if ask then
-      if M.milestones.request(r, intent.key, ask) == "new" then
-        tell(rec, "I need something from another planet: " .. M.milestones.request_text(ask) .. ". I'll carry on once it's here.")
-        r.woken = nil
+      if waits and not first then
+        first = waits
+        first.tech, first.input, first.progress, first.next_check, first.key = r.tech, r.input, r.progress, r.next_check, each.key
       end
-      r.check_at = r.check_at or (game.tick + M.milestones.CHECK_TICKS)
     end
-    -- (Said once per reason: a skip retried after research says it again only when the reason changed.)
-    if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""] or code == "NEEDS_IMPORT") and not ask and code ~= "UNDER_WAY" then
-      tell(rec, "Leaving " .. intent.text .. " for now: " .. give_up .. ".")
+    if first then
+      r.tech, r.input, r.progress, r.next_check = first.tech, first.input, first.progress, first.next_check
+      -- (A new target waited for: needing the owner later is news again.)
+      if r.target_key ~= first.key then r.target_key, r.woken = first.key, nil end
+      return M.settle(rec, r, first.state, first.say)
     end
   end
   return M.settle(rec, r, "waiting", "choosing what's next")
+end
+
+-- How many intents one decision goes through (planning one is the costly part), how long one may go without giving anything to do
+-- before it's set aside (tried again with the other skips), and the gap after which that time starts over.
+P.PURSUE, P.STALL_TICKS, P.STALL_GAP = 3, 18000, 3600
+
+-- `intent` and the next ones, in order. A technology done by doing (a trigger) that nobody asked for goes behind automating a
+-- pack of the research under way that no goal makes.
+function P.to_pursue(rec, intent)
+  local open = M.milestones.open_intents(rec.id)
+  local out, listed = {}, {}
+  local function add(each)
+    if #out < M.PURSUE and not listed[each.key] then listed[each.key] = true; out[#out + 1] = each end
+  end
+  local current = rec.entity.force.current_research
+  if intent.kind == "trigger" and current then
+    for _, i in ipairs(current.research_unit_ingredients) do
+      local key = "automate:" .. i.name
+      local given_up = ((storage.milestones[rec.id] or {}).skip or {})[key]
+      if not given_up and not M.goal_making(rec, i.name) then
+        add({kind = "automate", key = key, pack = i.name, tech = current.name, text = "automate " .. i.name .. " -> " .. current.name})
+        break
+      end
+    end
+  end
+  add(intent)
+  for _, each in ipairs(open) do add(each) end
+  return out
+end
+
+-- Whether `intent`, waiting again, has given nothing to do for STALL_TICKS (crafting for it, or its research moving, counts).
+local function stalled(rec, intent)
+  local s = state(rec)
+  s.stall = s.stall or {}
+  local t = s.stall[intent.key]
+  if not t or game.tick - t.seen > M.STALL_GAP then
+    t = {since = game.tick}
+    s.stall[intent.key] = t
+  end
+  t.seen = game.tick
+  local progress = intent.kind == "research" and rec.entity.force.research_progress or nil
+  if crafts.busy(rec) or progress ~= t.progress then t.since, t.progress = game.tick, progress end
+  if (intent.ready_at or 0) > game.tick or #M.milestones.open_intents(rec.id) < 2 then t.since = game.tick end
+  return game.tick - t.since >= M.STALL_TICKS
+end
+
+-- One go at `intent`: its action, else nil and {state, say} when it waits (nil, nil: given up on, for now).
+function P.pursue(rec, w, r, intent, goal_why)
+  local e = rec.entity
+  r.tech, r.input = intent.tech, intent.pack or intent.target or (intent.needs and table.concat(intent.needs, ", "))
+  r.ordinal = M.milestones.ordinal(goals.list(rec.id), e.surface.name)
+  r.next_check = intent.ready_at
+  local act, why, give_up, code, ask = M.carry_out(rec, w, intent)
+  r.progress = M.progress_of(rec, intent)
+  -- (What the owner brought got it going: said once, and the milestone moved on.)
+  local done = M.milestones.after(r, intent.key, ask, function(item) return M.held(rec, item) end)
+  if done == "got" then tell(rec, "Got what I asked for (" .. intent.text .. "): carrying on.") end
+  if done then r.woken = nil end
+  if act then
+    if state(rec).stall then state(rec).stall[intent.key] = nil end
+    return act
+  end
+  -- (A recycler step it can't do here: said to the owner once and waited for.)
+  if intent.kind == "recycle" and not give_up and not why then
+    local step = M.milestones.recycle_step(intent.recycle, M.salvage.standing(rec, intent.recycle.machine))
+    if r.told[intent.key] ~= step then
+      r.told[intent.key] = step
+      tell(rec, "I can't do the next step by myself yet: " .. step .. " (for " .. intent.tech .. ").")
+      r.woken = nil
+    end
+    return nil, {state = "needs_owner", say = step}
+  end
+  if not give_up then
+    local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
+    if stalled(rec, intent) then
+      state(rec).stall[intent.key] = nil
+      if M.milestones.skip_for(rec, intent.key, "nothing to do for it for a while: " .. (why or goal_why or "waiting")) then
+        tell(rec, "Setting " .. intent.text .. " aside for now: " .. (why or goal_why or "waiting") .. ".")
+      end
+      return nil
+    end
+    -- (The base is at work when a goal of keep-busy's is being built, crafting is queued, the lab runs or
+    -- a machine of the engineer's works.)
+    local busy = crafts.busy(rec) or goals.has_work(rec, true)
+      or (intent.kind == "research" and e.force.current_research ~= nil) or M.machines_working(rec)
+    return nil, {state = busy and "working" or "waiting", say = say}
+  end
+  if ask then
+    if M.milestones.request(r, intent.key, ask) == "new" then
+      tell(rec, "I need something from another planet: " .. M.milestones.request_text(ask) .. ". I'll carry on once it's here.")
+      r.woken = nil
+    end
+    r.check_at = r.check_at or (game.tick + M.milestones.CHECK_TICKS)
+  end
+  -- (Said once per reason: a skip retried after research says it again only when the reason changed.)
+  if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""] or code == "NEEDS_IMPORT") and not ask and code ~= "UNDER_WAY" then
+    tell(rec, "Leaving " .. intent.text .. " for now: " .. give_up .. ".")
+  end
 end
 
 -- Sets the record's state and the status line; needing the owner or having nothing left wakes the AI once

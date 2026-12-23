@@ -84,6 +84,8 @@ async fn cases(server: &Server) -> R<()> {
     const PLAN: &str = "local rec = storage.engineers[0] local e = rec.entity \
         local raw, crafts = mod('autopilot_helpers').H.plan_crafts(e, {{'t111-casing', 2}}) local o = {} \
         for k, v in pairs(raw) do o[#o+1] = 'raw ' .. k end for _, c in ipairs(crafts) do o[#o+1] = c[1] .. ' x' .. c[2] end ";
+    modl(server, "local e = storage.engineers[0].entity e.clear_items_inside() e.insert{name = 'iron-plate', count = 5} rcon.print(1)").await?;
+    wait_for(server, "what can be had", "local e = storage.engineers[0].entity local _, _, unknown = mod('autopilot_helpers').H.plan_crafts(e, {{'t111-casing', 2}}) rcon.print(tostring(not unknown))").await?;
     let plan = modl(server, &format!("local e = storage.engineers[0].entity e.clear_items_inside() e.insert{{name = 'iron-plate', count = 5}} \
         {PLAN} for _, c in ipairs(crafts) do mod('crafts').order(rec, {{recipe = c[1], count = c[2], by = 'autopilot', quiet = true}}) end \
         rcon.print(table.concat(o, ', '))")).await?;
