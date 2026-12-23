@@ -24,8 +24,6 @@ local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHO
 local SOURCES = 6 -- sources one errand for a part goes round
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
-local CHECKS_AHEAD = 100 -- ghosts looked at for the crafts queued ahead
-local LOOK_AGAIN = 20 -- ticks before the later ghosts are looked through again for a part in the pack
 local GHOST_HANDOVER_TICKS = 120 -- how often a by-hand job asks whether robots can take the rest now
 
 local P = {}
@@ -58,80 +56,6 @@ local function stands(e, g)
   if not g.pos then return false end
   if g.tile or not prototypes.entity[g.name] then return e.surface.get_tile(g.pos.x, g.pos.y).name == g.name end
   return e.surface.find_entities_filtered{name = g.name, position = g.pos, radius = 0.5, force = e.force, limit = 1}[1] ~= nil
-end
-
--- Every part still to place by hand, `first`'s ahead: {{item, how many (a stack at most)}}. Only ghosts the job may build
--- (a reserved one takes nothing), CHECKS_AHEAD of them looked at at most.
-local function all_parts(rec, job, first)
-  local count, order, checks = {[first] = 0}, {first}, 0
-  for i = job.index, #job.todo do
-    local o = job.todo[i]
-    if o.quality == "normal" and not o.robots and not job.cant[o.item .. "/normal"] and o.ghost.valid then
-      if (count[o.item] or 0) < prototypes.item[o.item].stack_size then
-        checks = checks + 1
-        if checks > CHECKS_AHEAD then break end
-        if not ghost_refusal(rec, job, o.ghost) then
-          if not count[o.item] then count[o.item], order[#order + 1] = 0, o.item end
-          count[o.item] = count[o.item] + o.per
-        end
-      end
-    end
-  end
-  local list = {}
-  for _, item in ipairs(order) do list[#list + 1] = {item, math.min(count[item], prototypes.item[item].stack_size)} end
-  return list
-end
-
--- Queues the crafts of every kind whose materials are all held, counted together, `first`'s ahead, each kind once a job: they
--- are made while the engineer walks and places. As the autopilot's, so that a request and ammo still go first.
-local function craft_ahead(rec, job, first)
-  job.ahead = job.ahead or {}
-  local fit = {}
-  for _, x in ipairs(all_parts(rec, job, first)) do
-    if not job.ahead[x[1]] and rec.entity.get_item_count(x[1]) < x[2] then
-      fit[#fit + 1] = x
-      if next((M.plan_crafts(rec, fit))) then fit[#fit] = nil end
-    end
-  end
-  if not fit[1] then return end
-  local _, orders = M.plan_crafts(rec, fit)
-  for _, c in ipairs(orders) do crafts.order(rec, {recipe = c[1], count = c[2], by = "autopilot", quiet = true}) end
-  for _, x in ipairs(fit) do job.ahead[x[1]] = true end
-end
-
--- Moves the first later ghost `wanted` takes ahead of the current one, which comes right after it. Not past a tile still to be
--- laid (landfill goes down before what stands on it), and robots' ghosts stay theirs.
-local function forward(job, wanted)
-  local current = job.todo[job.index]
-  if current.tile then return false end
-  for i = job.index + 1, #job.todo do
-    local o = job.todo[i]
-    if o.tile then return false end
-    if (current.robots or not o.robots) and not job.cant[o.item .. "/" .. o.quality] and wanted(o) and o.ghost.valid then
-      table.insert(job.todo, job.index, table.remove(job.todo, i))
-      job.walk, job.stepped, job.step_aside, job.cleared, job.mining = nil, nil, nil, nil, nil
-      return true
-    end
-  end
-  return false
-end
-
--- A ghost whose part is in the pack, moved ahead: true when there is one.
-local function forward_held(rec, job)
-  local held = {}
-  return forward(job, function(o)
-    local key = o.item .. "/" .. o.quality
-    held[key] = held[key] or rec.entity.get_item_count({name = o.item, quality = o.quality})
-    return held[key] >= o.per
-  end)
-end
-
--- A ghost of another kind that isn't waiting for anything, moved ahead to be fetched for: true when there is one.
-local function forward_other(job)
-  local current = job.todo[job.index]
-  return forward(job, function(o)
-    return o.item ~= current.item and o.quality == "normal" and game.tick >= (job.waits[o.item .. "/normal"] or 0)
-  end)
 end
 
 -- The ghost job's result: what was built and what was skipped, by name (and why), plus anything left.
@@ -417,22 +341,8 @@ local kind_ghosts = {
     end
     local ghost, per = g.ghost, g.per
     local stack = {name = g.item, quality = g.quality}
-    job.waits, job.stuck = job.waits or {}, job.stuck or {}
-    if not crafts.busy(rec) and game.tick >= (job.ahead_at or 0) then
-      job.ahead_at = game.tick + GHOST_RETRY
-      craft_ahead(rec, job, g.item)
-    end
     if e.get_item_count(stack) < per then
-      -- (Never standing while there is something to place or to fetch: its turn comes again once that is done.)
-      if game.tick >= (job.look_at or 0) then
-        if forward_held(rec, job) then return nil end
-        job.look_at = game.tick + LOOK_AGAIN
-      end
-      if crafts.busy(rec) or game.tick < (job.waits[key] or 0) then -- (crafting it, or something it needs)
-        job.waits[key] = math.max(job.waits[key] or 0, game.tick + 1)
-        forward_other(job)
-        return nil
-      end
+      if crafts.busy(rec) then return nil end -- (crafting it, or something it needs)
       if g.quality ~= "normal" then
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil
@@ -441,8 +351,8 @@ local kind_ghosts = {
       -- Resume at the next entry, even through long runs of unrelated items. This count is an estimate,
       -- never permission to build: each future ghost gets its own live check when its turn comes.
       local scan, stack_size = job.want_scan, prototypes.item[g.item].stack_size
-      if not scan or scan.index ~= job.index or scan.item ~= g.item then
-        scan = {index = job.index, item = g.item, cursor = job.index + 1, want = per}
+      if not scan or scan.index ~= job.index then
+        scan = {index = job.index, cursor = job.index + 1, want = per}
         job.want_scan = scan
       end
       while scan.cursor <= #job.todo and scan.want < stack_size do
@@ -541,16 +451,14 @@ local kind_ghosts = {
       -- Crafts queued (looked at next tick), or waiting on something (smelting, drills): looked at again later.
       job.tries[key] = job.tries[key] - 1
       if crafts.busy(rec) or e.get_item_count(stack) >= per then return nil end
-      job.waits[key] = game.tick + GHOST_RETRY
-      job.stuck[key] = job.stuck[key] or game.tick
-      if game.tick - job.stuck[key] > GHOST_WAIT then
+      job.retry_at = game.tick + GHOST_RETRY
+      job.waiting_since = job.waiting_since or game.tick
+      if game.tick - job.waiting_since > GHOST_WAIT then
         job.cant[key] = waiting or ("couldn't get " .. g.item)
-      elseif not forward_other(job) then
-        job.retry_at = game.tick + GHOST_RETRY
       end
       return nil
     end
-    job.waiting_since, job.stuck = nil, {}
+    job.waiting_since = nil
     local p = ghost.position
     if job.step_aside then
       local moved, aside = pcall(approach, rec, job, job.step_aside, 0.5)
