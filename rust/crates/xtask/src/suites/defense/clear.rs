@@ -585,7 +585,8 @@ pub(super) async fn clear(server: &Server) -> R<()> {
     server.lua("game.speed=1 rcon.print(1)").await?;
     server
         .lua(
-            &stage("{'submachine-gun',1},{'piercing-rounds-magazine',400},{'coal',20}")
+            // (A passing ride drinks 15 of 20 coal; a longer one ran it dry on the way out and stood there.)
+            &stage("{'submachine-gun',1},{'piercing-rounds-magazine',400},{'coal',40}")
                 .replace("small-worm-turret", "medium-worm-turret"),
         )
         .await?;
