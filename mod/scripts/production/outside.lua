@@ -86,7 +86,7 @@ function M.rate(rec, item)
 end
 
 -- The engineer's own and given chests on its surface (no belt line's fuel chest), kept on it: {tick, surface, list, seen}.
--- Listing them costs a millisecond or two on a real base, so the watch lists them in two calls of its own (M.watch) and
+-- Listing them costs a millisecond or two on a real base, so the watch lists them in three calls of its own (M.watch) and
 -- reads that list; who asks otherwise gets this tick's.
 local function list_chests(rec, own, given)
   local e, list, seen = rec.entity, {}, {}
@@ -386,8 +386,13 @@ function M.watch(rec, book)
     return
   end
   if book.watch_own then
-    list_chests(rec, book.watch_own, supply_given.list(rec))
-    book.watch_own = nil
+    -- (The given ones in one call, the two merged in the next.)
+    if book.watch_given then
+      list_chests(rec, book.watch_own, book.watch_given)
+      book.watch_own, book.watch_given = nil, nil
+    else
+      book.watch_given = supply_given.list(rec)
+    end
     return
   end
   for i = book.watch_cursor, #book.list do
