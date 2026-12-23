@@ -64,6 +64,14 @@ for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
 end
 data:extend({{type = "mod-data", name = "ai-engineer-chains", data_type = "ai-engineer.chains", data = chains}})
 
+-- Which forces a flying projectile can hit (`force_condition`) has no runtime field either: scripts/combat/threat.lua reads it from here, so
+-- that a bullet that flies past our own things isn't held back for them. Only the projectiles that set one are listed.
+local flights = {}
+for name, projectile in pairs(data.raw["projectile"] or {}) do
+  if projectile.force_condition then flights[name] = projectile.force_condition end
+end
+data:extend({{type = "mod-data", name = "ai-engineer-projectiles", data_type = "ai-engineer.projectiles", data = flights}})
+
 -- Whether a vehicle can be driven from the map (`allow_remote_driving`: the base tank and spidertron, a mod's tanks and buggies) has no
 -- runtime field either: scripts/core/proto.lua's `remote_driving` reads it from here. Only the vehicles that set it are listed.
 local remote = {}
