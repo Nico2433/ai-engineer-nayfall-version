@@ -58,8 +58,9 @@ local function lines_for(bus, block, side)
   return out
 end
 
--- The search for a site by `mark` (a map position).
-function M.start(bus, block, names, mark)
+-- The search for a site by `mark` (a map position). `before`: the splitter of ours furthest up these lines, if any. A tap
+-- gets what passes the taps further down, so a block above ours takes nothing from them: it is looked for there first.
+function M.start(bus, block, names, mark, before)
   local i, j = bus_read.tile_of(bus, mark)
   local first, last = bus.lines[1].y, bus.lines[#bus.lines].y
   -- A mark clearly beside the bus asks for that side; one on it (or a tile off) leaves the side to the room there is.
@@ -76,7 +77,14 @@ function M.start(bus, block, names, mark)
     end
     side = room(bus.clear.right) >= room(bus.clear.left) and 1 or -1
   end
-  return {bus = bus, block = block, names = names, mark = i, sides = {side, -side}, asked = asked, s = 1, k = 0}
+  -- The places along the bus, in the order they are tried.
+  local places = {}
+  if before then
+    local from = math.min(i, before - block.w - 1)
+    for k = 0, ALONG do places[#places + 1] = from - k end
+  end
+  for k = 0, ALONG do places[#places + 1] = i + k end
+  return {bus = bus, block = block, names = names, places = places, sides = {side, -side}, asked = asked, s = 1, k = 1}
 end
 
 local function frame_of(bus, side, x0)
@@ -142,8 +150,8 @@ local function next_place(search, why)
   search.why = search.why or {}
   search.why[search.s] = search.why[search.s] or why
   search.k = search.k + 1
-  if search.k <= ALONG then return false end
-  search.k, search.s = 0, search.s + 1
+  if search.k <= #search.places then return false end
+  search.k, search.s = 1, search.s + 1
   if search.s <= #search.sides then return false end
   search.done = true
   local first = side_text(search, 1) .. (search.asked and " (the side you marked): " or ": ") .. tostring(search.why[1])
@@ -178,7 +186,7 @@ function M.step(search, rec)
     search.site = at
     return true
   end
-  at = frame_of(search.bus, search.sides[search.s], search.mark + search.k)
+  at = frame_of(search.bus, search.sides[search.s], search.places[search.k])
   local why = rectangle(search, rec, at)
   if why then return next_place(search, why) end
   search.trying = at

@@ -110,6 +110,34 @@ local function promised(self)
   return out
 end
 
+-- The taps of our other blocks on the lines of `b`'s bus: {{block, x (its splitter, in b's bus), y}}, furthest up first.
+local function our_taps(b)
+  local out = {}
+  for _, id in ipairs(sorted.keys(store().list)) do
+    local o = store().list[id]
+    if o ~= b and o.site and o.site.taps and o.phase ~= "cancel" and o.phase ~= "cancelled"
+        and o.bus.surface == b.bus.surface and o.bus.dir == b.bus.dir then
+      for _, branch in ipairs(o.site.taps.branches) do
+        local i, j = bus_read.tile_of(b.bus, bus_read.center(o.bus, branch.splitter, branch.y))
+        for _, l in ipairs(b.bus.lines) do
+          if l.y == j then out[#out + 1] = {block = o, x = i, y = j} end
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, c)
+    if a.x ~= c.x then return a.x < c.x end
+    if a.y ~= c.y then return a.y < c.y end
+    return a.block.id < c.block.id
+  end)
+  return out
+end
+
+local function site_search(b)
+  local first = our_taps(b)[1]
+  return block_site.start(b.bus, b.block, b.names, b.mark, first and first.x)
+end
+
 local phases = {}
 
 local function spot(p) return "(" .. math.floor(p.x) .. "," .. math.floor(p.y) .. ")" end
@@ -140,6 +168,7 @@ function phases.read(b, rec)
   local bus, why = bus_read.read(e.surface, e.force, b.mark)
   if not bus then return blocked(b, "NO_BUS: " .. tostring(why)) end
   b.bus = bus
+  bus.surface = e.surface.index
   if not b.names.belt then
     -- (The slowest of the lines' belts: what the owner builds with.)
     local slowest
@@ -267,7 +296,7 @@ function phases.shape(b, rec)
     if b.warning then goal.trace[#goal.trace + 1] = b.warning end
   end
   doing(b, "looking for room beside the bus")
-  b.siting = block_site.start(b.bus, b.block, b.names, b.mark)
+  b.siting = site_search(b)
   b.phase = "site"
 end
 
@@ -400,7 +429,7 @@ function phases.ghosts(b, rec)
       b.resited, b.todo, b.ghosts = true, nil, nil
       local goal = goal_of(b)
       if goal and goal.hung then goal.hung.boxes = {}; goals.touch(goal, rec.id) end
-      b.siting = block_site.start(b.bus, b.block, b.names, b.mark)
+      b.siting = site_search(b)
       b.phase = "site"
       return
     end
@@ -592,6 +621,41 @@ local function look(b, rec)
   return made, used, dry
 end
 
+-- Our earlier blocks further up lines this one taps (it takes from them first) that ran full: {{block, x, y, made}}.
+local function above(b)
+  local out, mine, seen = {}, {}, {}
+  for _, branch in ipairs(b.site.taps.branches) do mine[branch.y] = branch.splitter end
+  for _, tap in ipairs(our_taps(b)) do
+    local o = tap.block
+    local rec = storage.engineers[o.engineer]
+    local goal = goal_of(o)
+    if o.phase == "done" and not seen[o.id] and mine[tap.y] and tap.x < mine[tap.y] and goal and goal.hung and not goal.hung.short
+        and rec and rec.entity and rec.entity.valid and rec.entity.surface.index == o.bus.surface then
+      seen[o.id] = true
+      out[#out + 1] = {block = o.id, x = tap.x, y = tap.y, made = (look(o, rec))}
+    end
+  end
+  return out
+end
+
+-- What this block's taking did to them over `secs`: a sentence for each that now runs short, or "".
+local function starved_above(b, sample, secs)
+  local text = ""
+  for _, o in ipairs(sample) do
+    local other = store().list[o.block]
+    local rec = other and storage.engineers[other.engineer]
+    if rec and rec.entity and rec.entity.valid and other.phase == "done" then
+      local per_s = (look(other, rec) - o.made) / secs
+      if per_s < GOOD * other.block.rate then
+        local p = bus_read.center(b.bus, o.x, o.y)
+        text = text .. string.format(". The %s block tapped further up the line at (%d,%d) now makes %.2f/s of %.2f/s: this one takes from the line first",
+          other.goal, math.floor(p.x), math.floor(p.y), per_s, other.block.rate)
+      end
+    end
+  end
+  return text
+end
+
 -- Two game minutes of the tapped block (more while it is still filling): the goal is done either way, with what it gives and, short, what to add. It takes
 -- what the lines leave, so it picks up by itself when they carry more.
 function phases.measure(b, rec)
@@ -601,7 +665,7 @@ function phases.measure(b, rec)
   local s = b.sample
   if not s then
     local made, used = look(b, rec)
-    b.sample = {tick = game.tick, made = made, used = used, dry = {}, looks = 0, next = game.tick + LOOK}
+    b.sample = {tick = game.tick, made = made, used = used, dry = {}, looks = 0, next = game.tick + LOOK, above = above(b)}
     return
   end
   local over_window = game.tick - s.tick >= WINDOW
@@ -636,6 +700,7 @@ function phases.measure(b, rec)
   elseif b.warning then
     text = text .. ". " .. b.warning
   end
+  text = text .. starved_above(b, s.above, secs)
   if goal.hung then goal.hung.short = b.short end
   for _, t in ipairs(goal.tasks) do t.status = "COMPLETE" end
   b.phase = "done"

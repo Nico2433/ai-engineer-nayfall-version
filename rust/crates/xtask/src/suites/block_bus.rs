@@ -16,7 +16,7 @@ const T: &str = "block-bus";
 /// The app name block_build.rs's `goal` calls as: the engineer must be paired with it.
 const APP: &str = "block-build";
 
-struct Case {
+pub(super) struct Case {
     name: &'static str,
     goal: &'static str,
     /// Where the bus runs: 0 north, 1 east.
@@ -27,9 +27,9 @@ struct Case {
     lines: &'static [(i64, &'static str)],
 }
 
-const PLATES: &[(i64, &str)] = &[(0, "iron-plate"), (1, "copper-plate")];
+pub(super) const PLATES: &[(i64, &str)] = &[(0, "iron-plate"), (1, "copper-plate")];
 const GREEN: &str = "logistic-science-pack";
-const RED: &str = "automation-science-pack";
+pub(super) const RED: &str = "automation-science-pack";
 
 const fn side_of(name: &'static str, dir: u8, side: i64) -> Case {
     Case {
@@ -41,7 +41,7 @@ const fn side_of(name: &'static str, dir: u8, side: i64) -> Case {
     }
 }
 
-const CASES: [Case; 9] = [
+pub(super) const CASES: [Case; 9] = [
     side_of("green south of an eastbound bus", 1, 1),
     side_of("green north of an eastbound bus", 1, -1),
     side_of("green east of a northbound bus", 0, 1),
@@ -123,7 +123,7 @@ fn spot(case: &Case, i: f64, j: f64) -> (f64, f64) {
     if case.dir == 1 { (i, j) } else { (j, -i) }
 }
 
-fn world(case: &Case) -> String {
+pub(super) fn world(case: &Case) -> String {
     let lines: Vec<String> = case
         .lines
         .iter()
@@ -502,6 +502,109 @@ async fn planned(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The chests' count of one science, and the tick.
+async fn count(server: &Server, item: &str) -> R<Value> {
+    modj(server, &format!("local n = 0 for _, c in ipairs(game.surfaces[1].find_entities_filtered{{name = 'wooden-chest'}}) do n = n + c.get_item_count('{item}') end rcon.print(helpers.table_to_json({{n = n, tick = game.tick}}))")).await
+}
+
+/// Its rate over two game minutes.
+async fn per_second(server: &Server, item: &str) -> R<f64> {
+    let a = count(server, item).await?;
+    later(server, 7200).await?;
+    let b = count(server, item).await?;
+    let of = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
+    Ok((of(&b, "n") - of(&a, "n")) * 60.0 / (of(&b, "tick") - of(&a, "tick")))
+}
+
+async fn ended(server: &Server, id: &Value) -> R<Value> {
+    server
+        .until("the goal to end", 400.0, async || {
+            let v = goal(server, json!({"action": "status", "id": id})).await?;
+            Ok((v["status"] != json!("ACTIVE")).then_some(v))
+        })
+        .await
+}
+
+/// Two blocks on one bus, asked for at one mark: the second is tapped upstream of the first and takes nothing from it. With
+/// no room upstream it goes downstream, and when the lines then carry too little for both, its goal says the first starves.
+async fn pair(server: &Server, near_start: bool) -> R<()> {
+    let case = &CASES[0];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    // (A second source further along, for a block past the first.)
+    modj(server, "local s = game.surfaces[1] s.create_entity{name = 'electric-energy-interface', position = {8, 16}, force = game.forces.player} s.create_entity{name = 'small-electric-pole', position = {6.5, 16.5}, force = game.forces.player} rcon.print('{}')").await?;
+    // (By the bus's start there is no room for a block above the first.)
+    let x = if near_start { -38.5 } else { 20.5 };
+    let tapped = "local b = mod('block_build').get(storage.block) local t = {} for _, v in ipairs(b.site.taps.branches) do t[#t + 1] = mod('bus_read').center(b.bus, v.splitter, v.y).x end rcon.print(helpers.table_to_json(t))";
+    let mut xs = vec![];
+    let mut ids = vec![];
+    for item in [RED, GREEN] {
+        // (Ore lasts under three minutes: the furnaces are what the budget counts.)
+        modj(server, "for _, m in ipairs(game.surfaces[1].find_entities_filtered{name = 'stone-furnace'}) do m.get_output_inventory().clear() local inv = m.get_inventory(defines.inventory.crafter_input) inv.clear() m.get_fuel_inventory().insert{name = 'coal', count = 20} inv.insert{name = m.position.y < -73 and 'iron-ore' or 'copper-ore', count = 50} end rcon.print('{}')").await?;
+        let added = goal(server, json!({"item": item, "x": x, "y": 4.5})).await?;
+        remember(server, &added["id"]).await?;
+        modj(server, ITEMS).await?;
+        wait(server, "the block measured", |s| {
+            s["phase"] == json!("measure")
+        })
+        .await?;
+        xs.push(modj(server, tapped).await?);
+        if near_start && item == GREEN {
+            // The iron line now brings what one basic inserter does.
+            modj(server, "local s = game.surfaces[1] for _, e in ipairs(s.find_entities_filtered{name = 'loader-1x1', position = {-40.5, 0.5}}) do e.destroy() end \
+                local i = s.create_entity{name = 'inserter', position = {-40.5, 0.5}, direction = defines.direction.west, force = game.forces.player} assert(i) \
+                s.create_entity{name = 'electric-energy-interface', position = {-42, 3}, force = game.forces.player} s.create_entity{name = 'small-electric-pole', position = {-40.5, 1.5 + 1}, force = game.forces.player} rcon.print('{}')").await?;
+        }
+        ids.push(added["id"].clone());
+        let told = ended(server, &added["id"]).await?;
+        println!("  {item}: {}", told["reason"]);
+        check!(T, told["status"] == json!("COMPLETE"), "{item}: {told}");
+        ids.push(told["reason"].clone());
+    }
+    println!("  taps at x {} then {}", xs[0], xs[1]);
+    let first = |v: &Value| v[0].as_f64().unwrap_or(0.0);
+    let said = ids[3].as_str().unwrap_or("");
+    if near_start {
+        check!(
+            T,
+            first(&xs[1]) > first(&xs[0]),
+            "no room upstream: downstream: {xs:?}"
+        );
+        check!(
+            T,
+            said.contains("automation-science-pack block tapped further up the line"),
+            "it says the first starves: {said}"
+        );
+    } else {
+        check!(
+            T,
+            first(&xs[1]) < first(&xs[0]),
+            "upstream of the first: {xs:?}"
+        );
+        check!(
+            T,
+            !said.contains("further up the line"),
+            "nothing starves: {said}"
+        );
+        let red = per_second(server, RED).await?;
+        println!("  red with both running: {red:.3}/s");
+        check!(T, red >= 0.95, "the first block keeps its rate: {red}");
+    }
+    Ok(())
+}
+
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
         let only = std::env::var("BLOCK_BUS_CASE").ok();
@@ -547,6 +650,19 @@ pub async fn run() -> R<()> {
                 async |server: &Server| planned(server).await,
             )
             .await?;
+        }
+        for (name, near_start) in [
+            ("two blocks, room above", false),
+            ("two blocks, no room above", true),
+        ] {
+            if only.as_deref().is_none_or(|o| name.contains(o)) {
+                println!("{name}");
+                s.server(
+                    StartOptions::port(ports::BLOCK_BUS),
+                    async |server: &Server| pair(server, near_start).await,
+                )
+                .await?;
+            }
         }
         println!("Block bus test passed.");
         Ok(())
