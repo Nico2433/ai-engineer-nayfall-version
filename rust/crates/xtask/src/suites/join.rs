@@ -532,13 +532,16 @@ async fn bus_build(a: &Server, save: &Path) -> R<()> {
         Ok((tick_of(a).await? >= to).then_some(()))
     })
     .await?;
-    modj(a, "game.speed = 1 rcon.print('{}')").await?;
+    // (Pairs of empty belts, no bus: enough that sorting the belts near home takes several steps, and reading the places too.)
+    modj(a, "local s = game.surfaces[1] for k = 0, 21 do local y = 40 + 5 * math.floor(k / 2) + k % 2 for x = -90, 90 do assert(s.create_entity{name = 'transport-belt', position = {x + 0.5, y + 0.5}, force = game.forces.player}) end end rcon.print('{}')").await?;
     a.keep_save(save).await
 }
 
 /// A save inside each stage of a hung block, in the order they come.
 async fn bus_points(run: &Run<'_>, a: &Server) -> R<()> {
     a.lua("rcon.print(1)").await?;
+    // (The first stages are a few ticks long: slow enough that each tick can be caught.)
+    a.lua("game.speed = 0.1 rcon.print(1)").await?;
     let ask = format!(
         "(function() {PRELUDE} mod('block_goal').try(storage.engineers[storage.who], 'automation-science-pack', nil) return true end)()"
     );
@@ -550,6 +553,17 @@ async fn bus_points(run: &Run<'_>, a: &Server) -> R<()> {
     // (A stage a few ticks long is run a few ticks, so that the next one is still to come.)
     for (name, when, n) in [
         ("bus-find", ask, 1),
+        (
+            "bus-sorting",
+            "storage.blocks.list[1].search and storage.blocks.list[1].search.belts".into(),
+            1,
+        ),
+        (
+            "bus-reading",
+            "storage.blocks.list[1].search and storage.blocks.list[1].search.places".into(),
+            1,
+        ),
+        // (Saved after the search's first tick, so that the warm server holds its graph and the cold one must build it.)
         ("bus-recipes", phase("recipes"), 60),
         ("bus-budget", phase("budget"), 900),
         ("bus-shape", phase("shape"), 8),
@@ -560,6 +574,9 @@ async fn bus_points(run: &Run<'_>, a: &Server) -> R<()> {
         ("bus-measure", phase("measure"), 900),
     ] {
         run.ticks.set(n);
+        if name == "bus-budget" {
+            a.lua("game.speed = 1 rcon.print(1)").await?;
+        }
         run.point(a, name, &when).await?;
     }
     Ok(())

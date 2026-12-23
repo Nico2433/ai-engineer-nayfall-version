@@ -66,7 +66,11 @@ function M.step(job)
       g = goals.game_graph(force, surface, job.center, nil, job.pins)
       g.paths, g.unlocked, g.item_unlocks = job.paths, job.unlocked, job.item_unlocks
       graphs[job] = g
-      -- (Building it is this tick's work.)
+    end
+    -- (The first building is that tick's work. Told by the job, never by the cache: a peer that joined later builds its own
+    -- and goes on in the same tick, as the others do.)
+    if not job.built then
+      job.built = true
       if not m.result then return nil end
     end
     if m.result then
