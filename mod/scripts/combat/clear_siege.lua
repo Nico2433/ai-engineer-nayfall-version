@@ -175,7 +175,7 @@ function stages.siege_fire(rec, job)
     local pos = siege_positions(e, left)
     if pos.depth + 1 > plan.range then siege_end(rec, job) return finish(job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name, rec) end
     -- A position taken on the same nest or worm as one before is the same position: never set up twice.
-    if job.siege.anchors[pos.first.unit_number] then
+    if (job.siege.anchors or {})[pos.first.unit_number] then -- (none yet: a siege saved by a version before)
       siege_end(rec, job)
       job.siege.why = "no shot from the siege's position: " .. plan.gun_name .. " reaches " .. math.floor(plan.range) ..
         " tiles and I couldn't get that near what is left of the nest"
