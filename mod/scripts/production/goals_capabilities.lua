@@ -2,6 +2,7 @@
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
@@ -51,7 +52,8 @@ function P.init(M, shared)
   -- `step` (a table the caller keeps in storage): the kit is made over several calls, nil until done (the prototypes' part first,
   -- then one chest's makeable check a call: cold, each reads recipes), the same answer as without it.
   function M.cell_kit(force, electric_machines, rctx, step)
-    if electric_machines then return VANILLA_KIT end
+    -- (A copy: goals keep it in storage, where one table shared by them all is told apart from a loaded save's.)
+    if electric_machines then return copies.shallow(VANILLA_KIT) end
     local inserter, long, chest
     local chests = {}
     if step and step.chests then inserter, long, chests = step.inserter, step.long, step.chests end
@@ -106,7 +108,7 @@ function P.init(M, shared)
     for _, name in ipairs(chests) do
       if not chest or rank(name) < rank(chest) then chest = name end
     end
-    if not (inserter and chest) then return VANILLA_KIT end
+    if not (inserter and chest) then return copies.shallow(VANILLA_KIT) end
     return {inserter = inserter, chest = chest, long = long}
     end
   end
