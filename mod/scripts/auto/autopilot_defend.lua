@@ -18,6 +18,7 @@ local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
 local arms = require("scripts.combat.arms")
+local threat = require("scripts.combat.threat")
 local gunproto = require("scripts.core.gun_proto")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -45,6 +46,8 @@ local TURRET_TECH = "gun-turret"
 local TURRET_COVER, ATTACK_MEMORY = 15, 60 * 60 * 60
 -- New turrets go up as soon as they can, with this many magazines each; the upkeep fills them up afterwards.
 local AMMO_START, AMMO_BATCH = 2, 10
+-- Rounds carried for the engineer's own gun while pollution nears a nest.
+local AMMO_RESERVE = 30
 -- Turret spots for pollution that failed: left alone this long.
 local GUARD_RETRY = 10 * 3600
 
@@ -178,13 +181,27 @@ local function defend(rec, w)
   end
 end
 
--- What the upkeep can neither load nor craft from the pack for the turrets (defense_upkeep's `short.make`): gathered
--- and crafted as for a build, a batch at a time. The upkeep loads it.
+-- What to make for the guns: what the upkeep can neither load nor craft from the pack for the turrets (defense_upkeep's
+-- `short.make`), a batch at a time (the upkeep loads it); and, while pollution nears a nest, ammo for the engineer's own gun (the
+-- standing kit only crafts from what is spare, and is off until turrets can be had or it was hit). Gathered as for a build.
 local function turret_ammo(rec, w)
+  local s, e = state(rec), rec.entity
+  local function fetch(name, n, label)
+    local action, _, busy = get_items(rec, w, {{name, n}}, label)
+    return busy and action or nil
+  end
   local short = rec.defense and rec.defense.low and rec.defense.short
-  if not (short and short.make) or rec.entity.get_item_count(short.make) >= AMMO_BATCH then return nil end
-  local action, _, busy = get_items(rec, w, {{short.make, AMMO_BATCH}}, "turret ammo")
-  return busy and action or nil
+  if short and short.make and e.get_item_count(short.make) < AMMO_BATCH then
+    local action = fetch(short.make, AMMO_BATCH, "turret ammo")
+    if action then return action end
+  end
+  local gun = e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1]
+  if not (gun and gun.valid_for_read and pollution.threatened(rec, s.home or e.position)) then return nil end
+  local ap = gunproto.attack(gun.prototype)
+  local name = arms.supply{e = e, holder = e, cats = arms.categories(ap), force = e.force, ap = ap, enemies = {}, recipe = true,
+    filter = function(n) return threat.blast(n) == 0 end}
+  if not name or e.get_item_count(name) >= AMMO_RESERVE then return nil end
+  return fetch(name, AMMO_RESERVE, "ammo for my gun")
 end
 
 local RADAR = "radar"

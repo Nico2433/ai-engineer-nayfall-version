@@ -100,7 +100,11 @@ local function choose(rec, w, keep_busy, held)
   -- (Defense, scouting, the build order's repairs and storage chests are the vanilla route's; maintenance
   -- runs everywhere.)
   local vanilla = keep_busy and s.route == "vanilla"
-  local action = open(rec, keep_fed.action(rec)) or open(rec, M.line_fuel_drill(rec, w))
+  local function essential(a)
+    if a then a.essential = true end
+    return open(rec, a)
+  end
+  local action = essential(keep_fed.action(rec)) or essential(M.line_fuel_drill(rec, w))
   if not action and not held then
     action = open(rec, maintenance(rec, w))
     if action then action.info = action.info or {upkeep = game.tick} end

@@ -85,29 +85,41 @@ P.WEST = WEST
 P.MAX_FAILS = MAX_FAILS
 
 -- Any action that keeps failing for the same reason is set aside for a while, whatever it is (M.finished counts, choose skips it):
--- one without a goal or a `fix` of its own would be chosen again for ever. Numbers don't make it another action or reason.
-local ASIDE_FOR = 5 * 3600
+-- one without a goal or a `fix` of its own would be chosen again for ever. Numbers don't make it another action or reason. Each
+-- round doubles the wait, up to an hour; it is told once a reason, again only after it has worked in between. `essential` (fuel and
+-- the machines' upkeep, the owner's standing orders, an order's own trip) is looked at again every 5 minutes for as long as it takes.
+local ASIDE_FOR, ASIDE_MOST, FORGET = 5 * 3600, 60 * 3600, 60 * 3600
 local function same(text) return (tostring(text):gsub("%d+", "#")) end
 function P.open(rec, action)
   local aside = action and rec.auto and rec.auto.aside
-  local till = aside and aside[same(action.describe)]
-  return (not till or game.tick >= till) and action or nil
+  local entry = aside and aside[same(action.describe)]
+  return (not entry or game.tick >= entry.till) and action or nil
 end
-function P.tally(rec, what, ok, result)
-  local s, key = P.state(rec), same(what)
-  s.tries = s.tries or {}
-  if ok then s.tries[key] = nil return end
+function P.tally(rec, what, ok, result, essential)
+  local s, key, now = P.state(rec), same(what), game.tick
+  s.tries, s.aside = s.tries or {}, s.aside or {}
+  for k, x in pairs(s.tries) do if now - x.tick > FORGET then s.tries[k] = nil end end
+  for k, x in pairs(s.aside) do if now - x.till > FORGET then s.aside[k] = nil end end
+  if ok then
+    s.tries[key], s.aside[key] = nil, nil
+    return
+  end
   local why, was = same(result), s.tries[key]
   if not (was and was.why == why) then
     was = {why = why, n = 0}
     s.tries[key] = was
   end
-  was.n = was.n + 1
+  was.n, was.tick = was.n + 1, now
   if was.n < MAX_FAILS then return end
   s.tries[key] = nil
-  s.aside = s.aside or {}
-  s.aside[key] = game.tick + ASIDE_FOR
-  P.tell(rec, "Leaving " .. what .. " for 5 minutes after " .. MAX_FAILS .. " failures the same way: " .. tostring(result))
+  local entry = s.aside[key] or {rounds = 0, told = {}}
+  s.aside[key] = entry
+  entry.rounds = entry.rounds + 1
+  entry.till = now + (essential and ASIDE_FOR or math.min(ASIDE_FOR * 2 ^ (entry.rounds - 1), ASIDE_MOST))
+  if entry.told[why] then return end
+  entry.told[why] = true
+  P.tell(rec, what .. " failed " .. MAX_FAILS .. " times the same way, so I leave it a while and try again" ..
+    (essential and " every 5 minutes (it keeps the base running: have a look)" or " less and less often") .. ": " .. tostring(result))
 end
 P.REFUEL = REFUEL
 P.LOW = LOW

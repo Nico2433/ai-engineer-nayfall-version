@@ -67,15 +67,34 @@ async fn cases(server: &Server) -> R<()> {
         if t.get_item_count('t110-rifle-magazine') > 0 then n = n + 1 end end rcon.print(tostring(n == 2))").await?;
     println!("turrets put up where attacked, loaded");
 
-    // 3. Any action failing the same way three times (numbers aside) isn't chosen again.
+    // 3. Any action failing the same way three times (numbers aside) isn't chosen again: each round longer, an essential one
+    // never longer than 5 minutes, and forgotten once it works.
     let aside = modl(server, "local rec = storage.engineers[0] mod('bridge_chat').set_busy(0, false) local A, C = mod('autopilot'), mod('autopilot_core') \
-        local open = {} for i = 1, 3 do A.finished(rec, {auto = {}, describe = 'loading 2 things'}, false, 'Step ' .. i .. ' of 3 failed: will not take it') \
-        open[i] = C.open(rec, {describe = 'loading 5 things'}) ~= nil end rcon.print(tostring(open[1]) .. ' ' .. tostring(open[2]) .. ' ' .. tostring(open[3]))").await?;
+        local function fail3(what, info) local open = {} for i = 1, 3 do A.finished(rec, {auto = info, describe = what}, false, 'Step ' .. i .. ' of 3 failed: will not take it') \
+          open[#open + 1] = tostring(C.open(rec, {describe = what}) ~= nil) end return table.concat(open, ' ') end \
+        local function wait(what) local x = rec.auto.aside[what] return x and math.floor((x.till - game.tick) / 3600) end \
+        local out = {fail3('loading 2 things', {})} out[#out + 1] = wait('loading # things') \
+        rec.auto.aside['loading # things'].till = game.tick fail3('loading 5 things', {}) out[#out + 1] = wait('loading # things') \
+        fail3('refueling machines', {upkeep = game.tick}) rec.auto.aside['refueling machines'].till = game.tick fail3('refueling machines', {upkeep = game.tick}) out[#out + 1] = wait('refueling machines') \
+        A.finished(rec, {auto = {}, describe = 'loading 9 things'}, true) out[#out + 1] = tostring(rec.auto.aside['loading # things']) \
+        rcon.print(table.concat(out, ' / '))").await?;
     println!("set aside: {}", aside.trim());
     check!(
         "turret-ammo",
-        aside.trim() == "true true false",
-        "set aside at the third failure: {aside}"
+        aside.trim() == "true true false / 5 / 10 / 5 / nil",
+        "set aside at the third failure, longer each round, essential ones 5 minutes, forgotten once it works: {aside}"
+    );
+
+    // 4. Pollution nearing a nest (stood in for): rounds for its own gun are gathered or crafted up to a reserve.
+    let gun = modl(server, "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() \
+        e.insert{name = 'pistol', count = 1} e.insert{name = 'iron-plate', count = 200} local P = mod('pollution') local keep = P.threatened \
+        P.threatened = function() return true, {guards = {}} end local a = mod('autopilot_defend').turret_ammo(rec, mod('autopilot').survey(rec)) \
+        P.threatened = keep rcon.print(tostring(a and a.describe) .. ' | ' .. tostring(rec.entity.crafting_queue_size > 0 or rec.crafting ~= nil))").await?;
+    println!("own gun: {}", gun.trim());
+    check!(
+        "turret-ammo",
+        gun.contains("ammo for my gun") || gun.trim().ends_with("true"),
+        "ammo for its own gun while a nest is threatened: {gun}"
     );
     Ok(())
 }
