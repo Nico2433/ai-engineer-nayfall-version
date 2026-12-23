@@ -291,8 +291,7 @@ function P.init(M, shared)
         -- cancelled, as a blocked goal asked for again is.)
         local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
         if stale and o == rec.id then
-          goal.status = "CANCELLED" M.touch(goal, o)
-          if M.farm_release then M.farm_release(goal) end
+          M.cancel(o, goal)
         end
         if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
             and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
@@ -302,7 +301,7 @@ function P.init(M, shared)
           if F.seed ~= seed then
             util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
           end
-          if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
+          if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
           return goal, true
         end
       end

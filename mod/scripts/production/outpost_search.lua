@@ -143,11 +143,11 @@ function P.init(M, shared)
     local key_ = "mine:" .. res.name .. ":" .. surface.name .. ":" .. (args.x and (math.floor(args.x) .. "," .. math.floor(args.y)) or "-") .. ":" .. mode
     for _, goal in ipairs(goals.list(rec.id)) do
       if goal.key == key_ and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
-        if goal.status == "PAUSED" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
+        if goal.status == "PAUSED" then goals.take_up(rec.id, goal) end
         return goal, true
       end
       -- (A blocked one is planned again: the world may have changed.)
-      if goal.key == key_ and goal.status == "BLOCKED" then goal.status = "CANCELLED" goals.touch(goal, rec.id) end
+      if goal.key == key_ and goal.status == "BLOCKED" then goals.cancel(rec.id, goal) end
     end
     local props = res.mineable_properties
     local product = props and props.products and props.products[1]

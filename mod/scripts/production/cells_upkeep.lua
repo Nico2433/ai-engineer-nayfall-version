@@ -84,8 +84,9 @@ function P.init(M, shared)
         end
         -- All picked up: the goal is built again from scratch, where the bus finds it room.
         s.moved[goal.id] = true
-        goal.block, goal.parts_checked, goal.evaluated = nil, nil, nil
-        goal.status, goal.reason, goal.samples = "ACTIVE", nil, {}
+        goal.block, goal.parts_checked = nil, nil
+        goals.take_up(rec.id, goal)
+        goal.samples = {}
         for _, t in ipairs(goal.tasks) do
           if t.kind == "VERIFY" then t.status, t.measured = "BLOCKED", nil end
         end

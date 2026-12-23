@@ -39,9 +39,10 @@ function M.try(rec, item, at, rate)
   local e = rec.entity
   local there = same_goal(rec, item)
   if there then
-    if there.status == "PAUSED" then there.status = there.paused_from or "ACTIVE"; there.paused_from = nil end
+    if there.status == "PAUSED" then goals.take_up(rec.id, there) end
     if there.status ~= "BLOCKED" then return there, true end
-    there.status, there.owner_cancelled = "CANCELLED", nil
+    goals.cancel(rec.id, there)
+    there.owner_cancelled = nil
     block_build.cancel(there)
   end
   if not at then
@@ -79,8 +80,7 @@ end
 function M.column(rec, goal, why, at)
   local list = goals.list(rec.id)
   local id, created = goal.id, goal.created
-  goal.status = "CANCELLED"
-  goals.touch(goal, rec.id)
+  goals.cancel(rec.id, goal)
   goal.hung = nil
   local ok, new = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER")
   if not ok then util.unexpected("goal " .. goal.item, new) end
@@ -94,8 +94,7 @@ function M.column(rec, goal, why, at)
   end
   if new == goal then return end
   local status = new.status
-  new.status = "CANCELLED"
-  goals.touch(new, rec.id)
+  goals.cancel(rec.id, new)
   for k in pairs(goal) do goal[k] = nil end
   for k, v in pairs(new) do goal[k] = v end
   goal.id, goal.created, goal.status, goal.site = id, created, status, at

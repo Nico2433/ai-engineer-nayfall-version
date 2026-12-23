@@ -378,7 +378,8 @@ local function waiting(rec, book, goal)
     local back
     if goal.short_of then back = more else back = coming or (all and not goal.seen_outside) end
     if back then
-      goal.status, goal.reason, goal.lost_outside, goal.awaits, goal.short_of = "ACTIVE", nil, nil, nil, nil
+      goals.take_up(rec.id, goal)
+      goal.lost_outside, goal.awaits, goal.short_of = nil, nil, nil
       weigh(rec, goal)
       goals.touch(goal, rec.id)
       if goals.on_unblocked then goals.on_unblocked(rec, goal) end

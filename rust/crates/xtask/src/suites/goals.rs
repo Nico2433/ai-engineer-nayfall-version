@@ -613,6 +613,26 @@ async fn body(server: &Server) -> R<()> {
         json!("COMPLETE"),
         "resumed, still complete"
     );
+    // Asked for again while paused, it is taken up where it was paused, as a resume does.
+    tool(&game, "goal", json!({"action": "pause", "id": goal["id"]})).await?;
+    tool(
+        &game,
+        "goal",
+        json!({"action": "add", "item": goal["item"]}),
+    )
+    .await?;
+    let again = server
+        .lua(&format!(
+            "__ai-engineer-nayfall__ rcon.print(mod('goals').get(0,{}).status)",
+            goal["id"]
+        ))
+        .await?;
+    check_eq!(
+        "goals/pause",
+        again.trim(),
+        "COMPLETE",
+        "asked for again, still complete"
+    );
 
     // Smelting beyond plates: military science needs steel and bricks, made in furnaces the engineer fuels and feeds, with the bricks
     // passed straight to the wall assembler. Its research is done here, and the circuits goal paused so the engineer isn't busy

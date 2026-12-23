@@ -180,8 +180,7 @@ function P.reconcile_science(rec, w, tech)
           if pending then
             -- A scale goal with nothing built is replaced at the rate that makes up the difference (its own counted when it was active).
             rate = needed + (pending.status == "ACTIVE" and pending.rate or 0)
-            pending.status, pending.replaced = "CANCELLED", true
-            goals.touch(pending, rec.id)
+            goals.cancel(rec.id, pending, true)
           end
           -- (A built one stays as it is: the difference is a further scale goal with its own index.)
           local tag = "scale" .. (n + 1)

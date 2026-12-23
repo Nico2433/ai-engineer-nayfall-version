@@ -31,11 +31,6 @@ local function standing(rec, item, surface)
   return pending, last, n
 end
 
-local function cancel(rec, g)
-  g.status, g.replaced = "CANCELLED", true
-  goals.touch(g, rec.id)
-end
-
 local function words(name) return (name:gsub("-", " ")) end
 
 -- A reason as a player reads it: no goal numbers, no codes, no advice meant for the model.
@@ -64,7 +59,7 @@ local function raise(rec, goal, short)
   -- (A waiting supply goal too small for it, with nothing of it built yet, is planned again at the whole shortfall.)
   if pending and goals.is_supply(pending) and pending.status == "ACTIVE" and not pending.block
       and pending.rate < math.floor(short.need - short.have) then
-    cancel(rec, pending)
+    goals.cancel(rec.id, pending, true)
     rec.supply_tried = nil
     pending = nil
   end
@@ -100,8 +95,8 @@ local function raise(rec, goal, short)
   if not g then return head, "building" end
   -- (Furnaces the engineer fills by hand supply nothing: not kept.)
   if g.add_tag == "supply" .. (n + 1) and g.status == "ACTIVE" and not g.line then
-    g.add_tag, g.status = nil, "CANCELLED"
-    goals.touch(g, rec.id)
+    g.add_tag = nil
+    goals.cancel(rec.id, g)
     rec.supply_tried[key].by_hand = true
     return head, "hand"
   end
@@ -148,7 +143,7 @@ function M.release(rec)
   end
   for _, g in ipairs(goals.list(rec.id)) do
     if goals.is_supply(g) and g.status ~= "CANCELLED" and not built(g) and not needed[g.surface .. "|" .. g.item] then
-      cancel(rec, g)
+      goals.cancel(rec.id, g, true)
     end
   end
 end

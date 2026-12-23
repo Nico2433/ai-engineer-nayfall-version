@@ -130,16 +130,16 @@ function P.init(M, shared)
     for _, goal in ipairs(book.list) do
       if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"
           and (goal.item == item or (seed_of and not (recipe or seed_made) and goal.farm.plant == seed_of.name)) then
-        if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
+        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
         if origin == "PLAYER" then goal.origin = "PLAYER" end
         return goal, true
       end
     end
     for _, goal in ipairs(book.list) do
       -- A blocked goal is planned again: the world may have changed since.
-      if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
+      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
       if goal.key == key and goal.status ~= "CANCELLED" then
-        if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
+        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
         if origin == "PLAYER" then goal.origin = "PLAYER" end
         return goal, true
       end
@@ -158,9 +158,9 @@ function P.init(M, shared)
             end
           end
           replaced[#replaced + 1] = goal
-        elseif goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id)
+        elseif goal.status == "BLOCKED" then M.cancel(rec.id, goal)
         else
-          if goal.status == "PAUSED" then goal.status, goal.reason = "ACTIVE", nil end
+          if goal.status == "PAUSED" then M.take_up(rec.id, goal) end
           goal.origin = "PLAYER"
           return goal, true
         end
@@ -192,8 +192,7 @@ function P.init(M, shared)
       end
     end
     for _, goal in ipairs(replaced) do
-      goal.status, goal.replaced = "CANCELLED", true
-      M.touch(goal, rec.id)
+      M.cancel(rec.id, goal, true)
     end
     -- Wild plants that won't cover the goal's raw input (the horizon check): a farm goal for it, planned first so its tower goes up first, then
     -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
@@ -286,8 +285,7 @@ function P.init(M, shared)
         -- A blocked farm of the same product here is planned again: this one replaces it.
         for _, goal in ipairs(book.list) do
           if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
-            goal.status = "CANCELLED" M.touch(goal, rec.id)
-            if M.farm_release then M.farm_release(goal) end
+            M.cancel(rec.id, goal)
           end
         end
         return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
@@ -315,7 +313,7 @@ function P.init(M, shared)
       if salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
         for _, goal in ipairs(book.list) do
           if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
-            goal.status = "CANCELLED" M.touch(goal, rec.id)
+            M.cancel(rec.id, goal)
           end
         end
         return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
@@ -327,7 +325,7 @@ function P.init(M, shared)
       if route and route.item == item and not route.blocker then
         for _, goal in ipairs(book.list) do
           if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
-            goal.status = "CANCELLED" M.touch(goal, rec.id)
+            M.cancel(rec.id, goal)
           end
         end
         local sort = salvage.sort_route(route) and e.force.recipes[VANILLA_KIT.inserter] and e.force.recipes[VANILLA_KIT.inserter].enabled
@@ -430,9 +428,9 @@ function P.init(M, shared)
     local key = "mall:" .. e.surface.name
     local book = ledger(rec.id)
     for _, goal in ipairs(book.list) do
-      if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
+      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
       if goal.key == key and goal.status ~= "CANCELLED" then
-        if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
+        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
         if origin == "PLAYER" then goal.origin = "PLAYER" end
         return goal, true
       end

@@ -88,6 +88,22 @@ function P.init(M, shared)
     return false
   end
 
+  -- A standing goal is taken up again or cancelled only here (`id`: its engineer's).
+  -- Taken up: a paused one where it was paused, any other ACTIVE, its reason and the wait for the next look dropped.
+  function M.take_up(id, goal)
+    local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
+    goal.status, goal.paused_from, goal.reason, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil
+    M.touch(goal, id)
+  end
+
+  -- Cancelled: to be planned anew, or (`replaced`) because another takes its place. A farm lets go of its tower.
+  function M.cancel(id, goal, replaced)
+    goal.status = "CANCELLED"
+    if replaced then goal.replaced = true end
+    M.touch(goal, id)
+    if goal.farm and M.farm_release then M.farm_release(goal) end
+  end
+
   -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
   function M.keep_busy_changed(rec, on)
     for _, goal in ipairs(ledger(rec.id).list) do
@@ -191,8 +207,7 @@ function P.init(M, shared)
   end
 
   local function replan(rec, book, old)
-    old.status = "CANCELLED"
-    M.touch(old, rec.id)
+    M.cancel(rec.id, old)
     local ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag)
     -- (A refusal is util.fail's expected error and stays BLOCKED; anything else is a bug: still BLOCKED, but the game log keeps it.)
     if not ok and not (type(new) == "table" and new.expected) then
@@ -299,7 +314,7 @@ function P.init(M, shared)
   -- Forget keep-busy's blocked goals, so turning it on again tries them again.
   function M.retry_blocked(rec)
     for _, goal in ipairs(ledger(rec.id).list) do
-      if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
+      if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
     end
   end
 end

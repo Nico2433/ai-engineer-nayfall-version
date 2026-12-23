@@ -253,7 +253,7 @@ function P.init(M, shared)
     F.loop, F.no_loop = loop, no_loop
     if not loop then return end
     S.cells = cells
-    if goal.status == "COMPLETE" then goal.status, goal.reason, goal.finished = "ACTIVE", nil, nil end
+    if goal.status == "COMPLETE" then goals.take_up(rec.id, goal) goal.finished = nil end
     goal.evaluated = nil
     h.tell(rec, "Adding a seed loop to the " .. goal.item .. " farm at " .. serpent.line(util.pos(S.tower)) ..
       ": a burner assembler makes " .. F.seed .. " from part of the " .. goal.item .. " and returns it to this tower; I keep its " ..
