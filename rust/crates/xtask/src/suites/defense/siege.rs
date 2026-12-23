@@ -133,6 +133,7 @@ pub(super) async fn mixed(server: &Server) -> R<()> {
         .await?;
     println!("toxic fight: units {}", spawned_units.trim());
     let (mut run, mut longest, mut inside, mut samples) = (0.0, 0.0f64, 0.0, 0.0);
+    let mut stood = 0;
     for _ in 0..120 {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         let st = modl(server, &format!(
@@ -148,6 +149,7 @@ pub(super) async fn mixed(server: &Server) -> R<()> {
             p.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0),
         );
         println!("toxic sample {samples}: {st}");
+        stood += usize::from(st.contains("evade/standing"));
         samples += 1.0;
         if burn > 0.0 {
             run += 1.0;
@@ -172,6 +174,12 @@ pub(super) async fn mixed(server: &Server) -> R<()> {
         "defense/mixed",
         longest <= 8.0 && health > 0.0,
         "the engineer doesn't stand in the death clouds ({longest} samples in a row) and lives (health {health:.0})"
+    );
+    // (One that dies on it leaves the cloud on it: kept moving, never stood among.)
+    check!(
+        "defense/mixed",
+        stood == 0,
+        "it doesn't stand and wait for units that leave a cloud ({stood} samples standing)"
     );
     // Turrets: put clouds where a nest's turrets would stand and none is put in them.
     server.lua("game.speed=5 rcon.print(1)").await?;

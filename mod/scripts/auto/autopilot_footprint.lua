@@ -138,7 +138,7 @@ function P.clear_way(rec, steps, places)
             end
           elseif other.type == "ammo-turret" then
             -- A turret goes up again nearby first (the nearest spot clear of the plan); its ammo comes back
-            -- with the pickup, and defend loads the new one from what's on hand.
+            -- with the pickup, and the upkeep loads the new one.
             local o = other.position
             for _, d in ipairs(offsets()) do
               local to = {x = o.x + d[1], y = o.y + d[2]}

@@ -65,6 +65,8 @@ local function mine(name, count, describe, home)
     return nil, "waiting for " .. wait.what .. " near home to grow (" .. math.ceil((wait.till - game.tick) / 60) .. " s)"
   end
   if wait then rec.auto.grow_wait[name] = nil end
+  -- (Nothing near home gives it: the job would fail at once, the same way every time, so it isn't made at all.)
+  if rec and prototypes.item[name] and not M.minable_near(rec, name) then return nil, "no " .. name .. " within reach to mine" end
   return {kind = "mine", args = {name = name, count = count, home = home and util.pos(home)}, describe = describe}
 end
 

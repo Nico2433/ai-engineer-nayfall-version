@@ -1,0 +1,106 @@
+//! Keep-busy's turrets where the firearm magazine isn't their ammo (Krastorio 2 makes it pistol ammo): the upkeep loads what
+//! they take, turrets put up after an attack get it, and an action failing the same way again and again is set aside.
+
+use super::util::modl;
+use crate::harness::with_session;
+use crate::server::{Server, StartOptions};
+use crate::suites::ports;
+use crate::{R, check};
+use serde_json::json;
+
+pub async fn run() -> R<()> {
+    with_session("turret-ammo", async |s| {
+        let mut o = StartOptions::port(ports::TRAVEL);
+        o.fixture_mods.push(pistol_magazine_mod());
+        s.server(o, async |server: &Server| cases(server).await)
+            .await
+    })
+    .await
+}
+
+/// The firearm magazine becomes pistol ammo; the turret's ammo is another magazine.
+fn pistol_magazine_mod() -> (String, Vec<(String, String)>) {
+    let info = json!({"name": "t110", "version": "0.0.1", "title": "t110", "author": "test", "factorio_version": "2.1"});
+    let data = "local f = data.raw.ammo['firearm-magazine'] local r = table.deepcopy(f) r.name = 't110-rifle-magazine' \
+                data:extend{{type = 'ammo-category', name = 't110-pistol'}, r} f.ammo_category = 't110-pistol' \
+                local w = table.deepcopy(r) w.name = 't110-weak-magazine' w.ammo_type = {action = {type = 'direct', action_delivery = {type = 'instant', target_effects = {type = 'damage', damage = {amount = 1, type = 'physical'}}}}} data:extend{w} \
+                local c = table.deepcopy(data.raw.recipe['firearm-magazine']) c.name = 't110-rifle-magazine' c.enabled = true \
+                c.results = {{type = 'item', name = 't110-rifle-magazine', amount = 1}} data:extend{c}";
+    (
+        "t110".into(),
+        vec![
+            ("info.json".into(), info.to_string()),
+            ("data.lua".into(), data.into()),
+        ],
+    )
+}
+
+async fn wait_for(server: &Server, what: &str, code: &str) -> R<()> {
+    server
+        .until(what, 60.0, async || {
+            Ok((modl(server, code).await?.trim() == "true").then_some(()))
+        })
+        .await
+}
+
+async fn cases(server: &Server) -> R<()> {
+    server.mod_lua("rcon.print(1)").await?;
+    server.mod_lua("local s = game.surfaces.nauvis s.peaceful_mode = true game.forces.player.research_all_technologies() s.request_to_generate_chunks({0,0}, 5) s.force_generate_chunk_requests() \
+        local t = {} for x = -100, 100 do for y = -60, 60 do t[#t+1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) game.speed = 10 rcon.print(1)").await?;
+    server
+        .game("turret-ammo")
+        .test_spawn(Some((0.0, 0.0)), None, None)
+        .await?;
+
+    // 1. Two empty turrets of its own, both kinds of magazine held: keep-busy's engineer loads the turrets' own.
+    modl(server, "local rec = storage.engineers[0] local e = rec.entity local s = e.surface \
+        for _, x in pairs(s.find_entities_filtered{area = {{-100, -60}, {100, 60}}}) do if x ~= e then x.destroy() end end \
+        e.teleport({0, 0}) e.insert{name = 'firearm-magazine', count = 40} e.insert{name = 't110-rifle-magazine', count = 60} storage.t = {} \
+        for i = 1, 2 do storage.t[i] = s.create_entity{name = 'gun-turret', position = {4 + 3 * i, 0}, force = e.force} mod('built').add(rec, storage.t[i]) end \
+        mod('bridge_chat').set_busy(0, true) rcon.print(1)").await?;
+    wait_for(server, "the turrets loaded", "rcon.print(tostring(storage.t[1].get_item_count('t110-rifle-magazine') >= 10 and storage.t[2].get_item_count('t110-rifle-magazine') >= 10))").await?;
+    println!("turrets loaded with their own ammo");
+
+    // 1b. A turret low on a weaker kind (its one slot): the old comes out into the pack and the better one goes in.
+    modl(server, "local t = storage.t[1] t.clear_items_inside() t.insert{name = 't110-weak-magazine', count = 4} rcon.print(1)").await?;
+    wait_for(server, "the weaker kind swapped out", "rcon.print(tostring(storage.t[1].get_item_count('t110-rifle-magazine') >= 10 and storage.t[1].get_item_count('t110-weak-magazine') == 0 and storage.engineers[0].entity.get_item_count('t110-weak-magazine') == 4))").await?;
+    println!("weaker ammo swapped out");
+
+    // 2. Biters destroyed something: the two turrets put up there get the same.
+    modl(server, "local rec = storage.engineers[0] rec.entity.insert{name = 'gun-turret', count = 2} rec.entity.insert{name = 't110-rifle-magazine', count = 50} \
+        mod('autopilot_core').state(rec).attacks = {{position = {x = 50, y = 20}, tick = game.tick}} rcon.print(1)").await?;
+    wait_for(server, "turrets where attacked", "local n = 0 for _, t in pairs(game.surfaces.nauvis.find_entities_filtered{name = 'gun-turret', position = {50, 20}, radius = 15}) do \
+        if t.get_item_count('t110-rifle-magazine') > 0 then n = n + 1 end end rcon.print(tostring(n == 2))").await?;
+    println!("turrets put up where attacked, loaded");
+
+    // 3. Any action failing the same way three times (numbers aside) isn't chosen again: each round longer, an essential one
+    // never longer than 5 minutes, and forgotten once it works.
+    let aside = modl(server, "local rec = storage.engineers[0] mod('bridge_chat').set_busy(0, false) local A, C = mod('autopilot'), mod('autopilot_core') \
+        local function fail3(what, info) local open = {} for i = 1, 3 do A.finished(rec, {auto = info, describe = what}, false, 'Step ' .. i .. ' of 3 failed: will not take it') \
+          open[#open + 1] = tostring(C.open(rec, {describe = what}) ~= nil) end return table.concat(open, ' ') end \
+        local function wait(what) local x = rec.auto.aside[what] return x and math.floor((x.till - game.tick) / 3600) end \
+        local out = {fail3('loading 2 things', {})} out[#out + 1] = wait('loading # things') \
+        rec.auto.aside['loading # things'].till = game.tick fail3('loading 5 things', {}) out[#out + 1] = wait('loading # things') \
+        fail3('refueling machines', {upkeep = game.tick}) rec.auto.aside['refueling machines'].till = game.tick fail3('refueling machines', {upkeep = game.tick}) out[#out + 1] = wait('refueling machines') \
+        A.finished(rec, {auto = {}, describe = 'loading 9 things'}, true) out[#out + 1] = tostring(rec.auto.aside['loading # things']) \
+        rcon.print(table.concat(out, ' / '))").await?;
+    println!("set aside: {}", aside.trim());
+    check!(
+        "turret-ammo",
+        aside.trim() == "true true false / 5 / 10 / 5 / nil",
+        "set aside at the third failure, longer each round, essential ones 5 minutes, forgotten once it works: {aside}"
+    );
+
+    // 4. Pollution nearing a nest (stood in for): rounds for its own gun are gathered or crafted up to a reserve.
+    let gun = modl(server, "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() \
+        e.insert{name = 'pistol', count = 1} e.insert{name = 'iron-plate', count = 200} local P = mod('pollution') local keep = P.threatened \
+        P.threatened = function() return true, {guards = {}} end local a = mod('autopilot_defend').turret_ammo(rec, mod('autopilot').survey(rec)) \
+        P.threatened = keep rcon.print(tostring(a and a.describe) .. ' | ' .. tostring(rec.entity.crafting_queue_size > 0 or rec.crafting ~= nil))").await?;
+    println!("own gun: {}", gun.trim());
+    check!(
+        "turret-ammo",
+        gun.contains("ammo for my gun") || gun.trim().ends_with("true"),
+        "ammo for its own gun while a nest is threatened: {gun}"
+    );
+    Ok(())
+}

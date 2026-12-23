@@ -28,6 +28,7 @@ pub mod migration;
 pub mod migration_recent;
 pub mod models;
 pub mod multi_engineer;
+pub mod opening;
 pub mod order;
 pub mod outposts;
 pub mod planet_goals;
@@ -46,6 +47,7 @@ pub mod tasks;
 pub mod travel;
 pub mod travel_flight;
 pub mod travel_lignumis;
+pub mod turret_ammo;
 pub mod util;
 pub mod vehicle_seat;
 
@@ -96,6 +98,7 @@ registry! {
     "migration" => migration,
     "models" => models,
     "multi-engineer" => multi_engineer,
+    "opening" => opening,
     "roster" => roster,
     "route" => route,
     "stash" => stash,
@@ -103,6 +106,7 @@ registry! {
     "join" => join,
     "memory" => memory,
     "tasks" => tasks,
+    "turret-ammo" => turret_ammo,
     "travel-flight" => travel_flight,
     "travel" => travel,
     "vehicle-seat" => vehicle_seat,

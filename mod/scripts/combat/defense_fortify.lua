@@ -735,7 +735,9 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     return true
   end
   if job.defense == "upkeep" then
-    if job.skipped and #job.skipped > 0 then d.next_upkeep = game.tick + 600 end
+    -- (A step that can't be done waits longer each time in a row, up to a minute: never the same walk every few seconds for ever.)
+    d.skips = job.skipped and #job.skipped > 0 and (d.skips or 0) + 1 or nil
+    if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
     if job.aside_upkeep and rec.job == nil then jobs.resume(rec, job.aside_upkeep) end
     return true
   end
