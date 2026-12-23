@@ -70,7 +70,7 @@ local function build_step(d, v, budget)
         -- (Again once the missing cells have been scanned.)
         v.build = {cx = v.x0, cy = v.y0, n = 0, e = {}, d = {}, keys = {}, wait = now + 10}
       else
-        v.cur, v.build = {n = b.n, e = es, d = ds, keys = b.keys, built = now}, nil
+        v.cur, v.build = {n = b.n, e = es, d = ds, keys = b.keys, built = now, x = v.x, y = v.y}, nil
       end
       return budget
     end
@@ -150,15 +150,22 @@ function M.build_views(d)
   end
 end
 
+M.NEAR = 8 -- a view answers for an engineer this near to where it was made (tiles)
+M.OFF = 32 -- and up to here while one is made where it stands now, for what it does hold (find)
+
+-- How far (tiles) the engineer at `pos` is from where `t` (a view, or one being made) is centred.
+local function off(t, pos) return util.distance(t, pos) end
+
 -- The engineer's view {n, e = entries, d = squared distances} (unordered: callers order what they choose
 -- by distance, then unit number), or nil while the first one for where it stands is being made (then
--- it's asked for: M.build_views). Kept while the engineer stays where it is under the same reservations;
+-- it's asked for: M.build_views). Kept while the engineer stays within NEAR tiles under the same reservations;
 -- made again in the background (and served meanwhile) after VIEW_TTL ticks or once a cell in it changes,
--- up to MAX_AGE. So a decision only reads it.
-local function around(rec)
+-- up to MAX_AGE. So a decision only reads it. `loose`: the last view does up to OFF tiles away, with true as second value: it
+-- can say what there is, not what there isn't. (An engineer feeding machines stops somewhere else every few seconds: waiting
+-- for a new view at each stop took an eighth of its time.)
+local function around(rec, loose)
   local ent = rec.entity
   local pos = ent.position
-  local px, py = pos.x, pos.y
   local d = data()
   local now = game.tick
   d.views = d.views or {}
@@ -166,18 +173,28 @@ local function around(rec)
   local v = d.views[unit]
   local key = key_of(ent.surface, ent.force)
   local all = M.reservations(ent.surface)
-  if v and v.x == px and v.y == py and v.key == key and v.stamp == all.stamp then
+  local cur
+  if v and v.key == key and v.stamp == all.stamp then
     v.asked = now
-    local cur = v.cur
-    if cur and now - cur.built < M.MAX_AGE then
+    cur = v.cur
+    -- (A save from before views kept their own centre.)
+    if cur and not cur.x then cur.x, cur.y = v.x, v.y end
+    if cur and (now - cur.built >= M.MAX_AGE or off(cur, pos) > M.OFF) then cur = nil end
+    local far = cur and off(cur, pos) > M.NEAR
+    if cur and not far then
       if not v.build and (v.stale or now - cur.built >= M.VIEW_TTL) then
         v.stale, v.build = nil, {cx = v.x0, cy = v.y0, n = 0, e = {}, d = {}, keys = {}}
       end
       return cur
     end
-    if v.build then return nil end
+    -- (One being made is finished, not begun again a few steps on.)
+    if v.build and off(v, pos) <= (cur and loose and M.OFF or M.NEAR) then
+      if cur and loose then return cur, true end
+      return nil
+    end
   end
   -- (Only reservations touching the window around the engineer matter here.)
+  local px, py = pos.x, pos.y
   local C, R = M.CELL, M.RADIUS
   local res = {areas = {}, spots = {}}
   local wl, wt, wr, wb = px - R - C, py - R - C, px + R + C, py + R + C
@@ -190,8 +207,9 @@ local function around(rec)
   res.none = #res.areas == 0 and #res.spots == 0
   local x0, y0 = floor((px - R) / C), floor((py - R) / C)
   d.views[unit] = {x = px, y = py, key = key, stamp = all.stamp, surface = ent.surface.index, force = ent.force.index, res = res,
-    asked = now, x0 = x0, x1 = floor((px + R) / C), y0 = y0, y1 = floor((py + R) / C),
+    asked = now, x0 = x0, x1 = floor((px + R) / C), y0 = y0, y1 = floor((py + R) / C), cur = cur,
     build = {cx = x0, cy = y0, n = 0, e = {}, d = {}, keys = {}}}
+  if cur and loose then return cur, true end
   return nil
 end
 M.around = around
@@ -207,16 +225,29 @@ local VERIFY = 4 -- candidates read live at most per find
 -- the most (ties: nearer, then lower unit number); machines and chests before belt tiles. Chosen in one pass
 -- over the view's holders of the item (view.keys, made with the view) by their snapshots; the choice is read
 -- live (its snapshot updated) and, when it has none past its floor any more, the next is chosen (VERIFY reads
--- at most). Returns {entity, unit, kind, avail, x, y, entry} or nil, and "scanning" while the view is being
--- made. `skip`: unit numbers left out (tried already, or an insert's own destination). `view`: around()'s.
-function M.find(rec, item, quality, need, skip, view)
-  view = view or around(rec)
+-- at most). Returns {entity, unit, kind, avail, x, y, entry} or nil, and "scanning" while the view that could tell is being
+-- made. `skip`: unit numbers left out (tried already, or an insert's own destination).
+function M.find(rec, item, quality, need, skip)
+  local view, loose = around(rec, true)
   if not view then return nil, "scanning" end
+  -- (Not held by what the view knows: a landing pad's, else, from a view made elsewhere, not known yet.)
+  local function elsewhere()
+    local src = M.pad_find(rec, item, quality, skip)
+    if src then return src end
+    return nil, loose and "scanning" or nil
+  end
   local key = item_key(item, quality)
   local list = view.keys and view.keys[key]
-  if not list then return M.pad_find(rec, item, quality, skip) end
+  if not list then return elsewhere() end
   local id = {name = item, quality = quality or "normal"}
-  local FL, es, ds = M.FLOOR, view.e, view.d
+  local FL, es = M.FLOOR, view.e
+  -- (From where the engineer is now, a few tiles from where the view was made.)
+  local at, r2 = rec.entity.position, M.RADIUS * M.RADIUS
+  local ds = {}
+  for _, i in ipairs(list) do
+    local dx, dy = es[i].x - at.x, es[i].y - at.y
+    ds[i] = dx * dx + dy * dy
+  end
   local gone = {}
   for _ = 1, VERIFY do
     -- (Per tier, 1 machines and chests, 2 belt tiles: index, what's past the floor, whether it covers the need.)
@@ -228,7 +259,7 @@ function M.find(rec, item, quality, need, skip, view)
         local kind = entry.kind
         local avail = cnt - FL[kind]
         local unit = entry.unit
-        if avail > 0 and not (skip and skip[unit]) and not gone[unit] then
+        if avail > 0 and ds[i] <= r2 and not (skip and skip[unit]) and not gone[unit] then
           local covers = avail >= need
           local belt = kind == "belt"
           local j, ja, jc
@@ -256,7 +287,7 @@ function M.find(rec, item, quality, need, skip, view)
     end
     gone[entry.unit] = true
   end
-  return M.pad_find(rec, item, quality, skip)
+  return elsewhere()
 end
 
 -- How many of `item` the base could give (past every floor), from the view's snapshots of its holders: 0

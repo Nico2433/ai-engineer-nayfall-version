@@ -63,9 +63,14 @@ async fn body(server: &Server) -> R<()> {
             };
             let kb = kb0.floor();
             samples.push(Sample { kb, entities });
+            // (How far it got, and on which route: what a change to keep-busy is compared by.)
+            let done = server
+                .mod_lua("local n=0 for _,t in pairs(game.forces.player.technologies) do if t.researched then n=n+1 end end local r=storage.engineers[next(storage.engineers)] local a=r.auto or {} rcon.print(n..\" technologies, route \"..tostring(a.route)..\", \"..tostring(a.status or (r.job and r.job.describe) or \"-\"):sub(1,110))")
+                .await?;
             println!(
-                "  soak {wall:.1} min: game minute {:.1}, heap {kb} kb, {entities} entities of the player's",
-                tick / 3600.0
+                "  soak {wall:.1} min: game minute {:.1}, heap {kb} kb, {entities} entities of the player's; {}",
+                tick / 3600.0,
+                done.trim()
             );
         }
     }
