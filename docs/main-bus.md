@@ -22,6 +22,7 @@ A splitter on the line, its second half beside it, and a belt that turns away fr
 - **With 2 free tiles between lines**: the splitter's second half and the branch's entrances and exits all fit in the gaps. The branch dives in one gap and comes out in the next, line after line, to either side of the bus. No line is ever touched beyond its splitter, so any line can go to either side at any time. A basic underground (reach 5) passes under two single lines at once, or under one group of four belts, which is why the massive bus has groups of four.
 - **With no gap, the line next to the blocks**: the second half lies on free ground. Three tiles.
 - **With no gap, a line behind others**: the second half would lie on its neighbour. Every line between it and the blocks goes underground for four tiles (entrance one tile before the splitter, exit one tile after the branch), and the branch runs over them. It works for any number of lines, but each branch interrupts all the lines in front.
+- **From a group of four belts**: take out as many of the four as the production needs, by its rate. Where belts join or leave unevenly, a balancer made of splitters evens the group out afterwards. The owner has blueprints for these. An output of a splitter that isn't wanted is shut by setting its filter to an item that never comes.
 - **Before joining the bus**: a splitter on the feeder, and the branch dives under the lines. Limited by the underground's reach (four lines with the basic one).
 - **Without a branch**: a long-handed inserter reaches the second line over the first (1.2 items a second). Good for a machine that needs little; only the two nearest lines.
 
@@ -55,4 +56,4 @@ It takes 1.25 iron and 1 copper a second: a full line of iron feeds six of them.
 4. Size a block by the machine that is at 100%, and refuse a rate the line can't carry, saying how much is left.
 5. Prefer direct insertion, then a belt with one part on each lane, then a belt for each part.
 6. To make more later, in this order: better machines, inserters and modules in the same places; then another block beside it. Nothing standing is moved.
-7. A new bus: no gap up to two lines, 2 free tiles from three on, and groups of up to four belts when an item needs more than one. (Open: how the four belts of a group are evened out after a branch; the ghosts don't show it.)
+7. A new bus: no gap up to two lines, 2 free tiles from three on, and groups of up to four belts when an item needs more than one.
