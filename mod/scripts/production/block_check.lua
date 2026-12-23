@@ -7,10 +7,15 @@
 --   {kind = "splitter", x, y, dir}                                  {kind = "chest", x, y}
 --   {kind = "pole", x, y, w, h, supply, wire}
 -- M.check(block) -> {rate (items/s of the goal), limit = {what, x, y, capacity}}, or {errors = {...}} when it can't work.
+-- The same in pieces, for a running game: state = M.start(block), then M.step(state) until true; state.result. The state is
+-- plain data, so it can wait in the save.
 local sorted = require("scripts.core.sorted")
 local rates = require("scripts.production.block_rates")
 
 local M = {}
+
+local PATHS = 3 -- ways along the belts found a step
+local LAID = 40 -- entities' lanes linked a step
 
 local DX, DY = {[0] = 0, 1, 0, -1}, {[0] = -1, 0, 1, 0}
 local LANE = {"left", "right"}
@@ -45,9 +50,8 @@ local function exit_of(grid, e)
   end
 end
 
--- The lane graph: node "x,y,lane" -> the nodes its items go on to.
-local function lanes(block, grid, errors)
-  local next_of = {}
+-- The lane graph of entities `first` to `last`, into next_of: node "x,y,lane" -> the nodes its items go on to.
+local function lanes(block, grid, errors, next_of, first, last)
   local function node(x, y, lane) return x .. "," .. y .. "," .. lane end
   -- Whether the belt tile at x,y moves into the tile ahead of it.
   local function feeds(x, y, dir)
@@ -70,9 +74,10 @@ local function lanes(block, grid, errors)
     if not behind and not other then out[#out + 1] = node(tx, ty, lane)
     else out[#out + 1] = node(tx, ty, (o.dir - dir) % 4 == 1 and 2 or 1) end
   end
-  for _, e in ipairs(block.entities) do
+  for n = first, math.min(last, #block.entities) do
+    local e = block.entities[n]
     if is_belt(e) then
-      for k, t in ipairs(tiles(e)) do
+      for _, t in ipairs(tiles(e)) do
         for lane = 1, 2 do
           local out = {}
           if e.type == "input" then
@@ -88,7 +93,6 @@ local function lanes(block, grid, errors)
       end
     end
   end
-  return next_of
 end
 
 -- The nodes from any of `starts` down to the first that `goal` accepts (breadth first): the path, or nil.
@@ -167,6 +171,38 @@ local function power(block, errors)
   if #queue < #poles then errors[#errors + 1] = "the poles aren't all wired together" end
 end
 
+-- Whether what inserter `i` takes from holds `item`.
+local function carries(c, i, item)
+  if i.from.kind == "machine" then return i.from.item == item end
+  local x, y = i.pick[1], i.pick[2]
+  return (c.on[x .. "," .. y .. ",1"] or {})[item] or (c.on[x .. "," .. y .. ",2"] or {})[item] or false
+end
+
+-- The way `item` comes to what `i` takes from, from where it enters the belts.
+local function upstream(c, i, item)
+  local goal = i.pick[1] .. "," .. i.pick[2] .. ","
+  local k = goal .. item
+  if not c.ways[k] then
+    c.ways[k] = path(c.next_of, c.starts[item] or {}, function(n) return n == goal .. "1" or n == goal .. "2" end) or {}
+  end
+  return c.ways[k]
+end
+
+-- The lane nodes from `n` on.
+local function downstream(c, n)
+  if not c.below[n] then
+    local out, seen, head = {n}, {[n] = true}, 1
+    while out[head] do
+      for _, m in ipairs(c.next_of[out[head]] or {}) do
+        if not seen[m] then seen[m] = true; out[#out + 1] = m end
+      end
+      head = head + 1
+    end
+    c.below[n] = out
+  end
+  return c.below[n]
+end
+
 -- The load on everything for each item a second of the goal, and the rate at which the first thing is full. Every limit is
 -- linear in the rate, so one pass says it: {rate, limit}. Appends what can't work at any rate to `errors`.
 local function loads(c, errors)
@@ -189,7 +225,7 @@ local function loads(c, errors)
         local r = crafts * need.amount
         local feeds, total = {}, 0
         for _, i in ipairs(c.into[m] or {}) do
-          if c.carries(i, need.name) then feeds[#feeds + 1] = i; total = total + i.e.fact.rate end
+          if carries(c, i, need.name) then feeds[#feeds + 1] = i; total = total + i.e.fact.rate end
         end
         if not feeds[1] then
           errors[#errors + 1] = "nothing brings " .. need.name .. " to the " .. item .. " machine at " .. at_text(m)
@@ -199,7 +235,7 @@ local function loads(c, errors)
           taken[i] = (taken[i] or 0) + share
           if is_belt(i.from) then
             demand[need.name] = (demand[need.name] or 0) + share
-            local found = c.upstream(i, need.name)
+            local found = upstream(c, i, need.name)
             for _, n in ipairs(found) do lane_load[n] = (lane_load[n] or 0) + share end
             local source = found[1] and c.sources[found[1]]
             if source then
@@ -239,7 +275,7 @@ local function loads(c, errors)
     -- (Two limits: the arm, which is slower onto a lane in use, and the room the others leave on the lane.)
     limit("the inserter", i.e, rates.put(f, lane, other > 0 and 1e-9 or 0), share)
     if other > 0 then limit("the inserter", i.e, lane * f.stack, share + other) end
-    for _, m in ipairs(c.downstream(n)) do
+    for _, m in ipairs(downstream(c, n)) do
       put_load[m] = (put_load[m] or 0) + share
       lane_load[m] = math.max(lane_load[m] or 0, put_load[m])
     end
@@ -253,7 +289,7 @@ local function loads(c, errors)
   -- What empties the product's belt into chests, together: each takes what the ones before it left.
   local into_chests, first = 0, nil
   for _, i in ipairs(c.ends) do
-    if i.to.kind == "chest" and is_belt(i.from) and c.carries(i, c.block.goal) then
+    if i.to.kind == "chest" and is_belt(i.from) and carries(c, i, c.block.goal) then
       into_chests, first = into_chests + rates.take(i.e.fact, math.huge), first or i.e
     end
   end
@@ -270,8 +306,9 @@ local function loads(c, errors)
   return best
 end
 
-function M.check(block)
-  local errors, grid = {}, {}
+-- What stands where, and the lane graph.
+local function laid(c)
+  local block, errors, grid = c.block, c.errors, {}
   for _, e in ipairs(block.entities) do
     for _, t in ipairs(tiles(e)) do
       local k = key(t[1], t[2])
@@ -279,23 +316,35 @@ function M.check(block)
       grid[k] = e
     end
   end
-  if errors[1] then return {errors = errors} end
-  local next_of = lanes(block, grid, errors)
-  local all = ends(block, grid, errors)
-  power(block, errors)
-  local c = {block = block, ends = all, into = {}, out_of = {}, makers = {}, sources = {}, tile = {}}
-  for _, e in ipairs(block.entities) do
+  c.grid, c.next_of, c.linked = grid, {}, 0
+end
+
+local function linked(c)
+  lanes(c.block, c.grid, c.errors, c.next_of, c.linked + 1, c.linked + LAID)
+  c.linked = c.linked + LAID
+  return c.linked >= #c.block.entities
+end
+
+local function wired(c)
+  c.ends = ends(c.block, c.grid, c.errors)
+  power(c.block, c.errors)
+  c.into, c.out_of, c.makers, c.sources, c.tile = {}, {}, {}, {}, {}
+  for _, e in ipairs(c.block.entities) do
     if product(e) then
       c.makers[e.item] = c.makers[e.item] or {}
       table.insert(c.makers[e.item], e)
     end
   end
-  for n in pairs(next_of) do
+  for n in pairs(c.next_of) do
     local x, y = n:match("^(-?%d+),(-?%d+),")
-    c.tile[n] = grid[x .. "," .. y]
+    c.tile[n] = c.grid[x .. "," .. y]
   end
-  -- Which items each lane carries: from the lines and from what's put on.
-  local on = {}
+end
+
+-- Which items each lane carries, from the lines and from what's put on; the items made here, each after what takes it.
+local function carried(c)
+  local block, errors, on = c.block, c.errors, {}
+  c.on, c.starts, c.ways, c.below = on, {}, {}, {}
   local function spread(start, item)
     local queue, head = {start}, 1
     while queue[head] do
@@ -304,24 +353,23 @@ function M.check(block)
       on[n] = on[n] or {}
       if not on[n][item] then
         on[n][item] = true
-        for _, m in ipairs(next_of[n] or {}) do queue[#queue + 1] = m end
+        for _, m in ipairs(c.next_of[n] or {}) do queue[#queue + 1] = m end
       end
     end
   end
-  local starts = {} -- {[item] = {node}}
   local function begins(n, item)
-    starts[item] = starts[item] or {}
-    table.insert(starts[item], n)
+    c.starts[item] = c.starts[item] or {}
+    table.insert(c.starts[item], n)
     spread(n, item)
   end
   for _, s in ipairs(block.sources) do
     for lane = 1, 2 do
       local n = s.x .. "," .. s.y .. "," .. lane
-      if next_of[n] then c.sources[n] = s; begins(n, s.item)
+      if c.next_of[n] then c.sources[n] = s; begins(n, s.item)
       else errors[#errors + 1] = "no belt takes the " .. s.item .. " line at (" .. s.x .. "," .. s.y .. ")" end
     end
   end
-  for _, i in ipairs(all) do
+  for _, i in ipairs(c.ends) do
     if i.from.kind == "machine" then
       c.out_of[i.from] = c.out_of[i.from] or {}
       table.insert(c.out_of[i.from], i)
@@ -339,46 +387,6 @@ function M.check(block)
       break
     end
   end
-  c.carries = function(i, item)
-    if i.from.kind == "machine" then return i.from.item == item end
-    local x, y = i.pick[1], i.pick[2]
-    return (on[x .. "," .. y .. ",1"] or {})[item] or (on[x .. "," .. y .. ",2"] or {})[item] or false
-  end
-  local ways = {}
-  c.upstream = function(i, item)
-    local goal = i.pick[1] .. "," .. i.pick[2] .. ","
-    local k = goal .. item
-    if not ways[k] then
-      ways[k] = path(next_of, starts[item] or {}, function(n) return n == goal .. "1" or n == goal .. "2" end) or {}
-    end
-    return ways[k]
-  end
-  local below = {}
-  c.downstream = function(n)
-    if not below[n] then
-      local out, seen, head = {n}, {[n] = true}, 1
-      while out[head] do
-        for _, m in ipairs(next_of[out[head]] or {}) do
-          if not seen[m] then seen[m] = true; out[#out + 1] = m end
-        end
-        head = head + 1
-      end
-      below[n] = out
-    end
-    return below[n]
-  end
-  -- Droppers on one lane in the order they stand along it: the one with more lane below it is further up.
-  c.droppers = {}
-  for _, i in ipairs(all) do
-    if is_belt(i.to) then c.droppers[#c.droppers + 1] = i end
-  end
-  table.sort(c.droppers, function(a, b)
-    local na = #c.downstream(a.drop[1] .. "," .. a.drop[2] .. "," .. a.lane)
-    local nb = #c.downstream(b.drop[1] .. "," .. b.drop[2] .. "," .. b.lane)
-    if na ~= nb then return na > nb end
-    if a.e.x ~= b.e.x then return a.e.x < b.e.x end
-    return a.e.y < b.e.y
-  end)
   -- The items made here, each after everything that takes it.
   local order, seen = {}, {}
   local function visit(item)
@@ -392,10 +400,71 @@ function M.check(block)
   visit(block.goal)
   c.order = order
   if not c.makers[block.goal] then errors[#errors + 1] = "nothing here makes " .. block.goal end
-  if errors[1] then return {errors = errors} end
-  local got = loads(c, errors)
-  if errors[1] then return {errors = errors} end
-  return got
+  -- The ways to find: to each belt an inserter feeds a machine from, for each item it brings there.
+  c.wanted, c.droppers = {}, {}
+  for _, i in ipairs(c.ends) do
+    if is_belt(i.to) then c.droppers[#c.droppers + 1] = i end
+    if i.to.kind == "machine" and is_belt(i.from) then
+      for _, need in ipairs(i.to.step.ins) do
+        if carries(c, i, need.name) then c.wanted[#c.wanted + 1] = {i, need.name} end
+      end
+    end
+  end
+  c.next_way, c.next_drop = 1, 1
+end
+
+local function drop_node(i) return i.drop[1] .. "," .. i.drop[2] .. "," .. i.lane end
+
+-- A few more ways along the belts; true when none is left.
+local function walk(c)
+  local left = PATHS
+  while left > 0 and c.wanted[c.next_way] do
+    local w = c.wanted[c.next_way]
+    upstream(c, w[1], w[2])
+    c.next_way, left = c.next_way + 1, left - 1
+  end
+  while left > 0 and c.droppers[c.next_drop] do
+    downstream(c, drop_node(c.droppers[c.next_drop]))
+    c.next_drop, left = c.next_drop + 1, left - 1
+  end
+  return not (c.wanted[c.next_way] or c.droppers[c.next_drop])
+end
+
+local function order(c)
+  -- Droppers on one lane in the order they stand along it: the one with more lane below it is further up.
+  table.sort(c.droppers, function(a, b)
+    local na, nb = #downstream(c, drop_node(a)), #downstream(c, drop_node(b))
+    if na ~= nb then return na > nb end
+    if a.e.x ~= b.e.x then return a.e.x < b.e.x end
+    return a.e.y < b.e.y
+  end)
+end
+
+-- (A stage that says false has more to do.)
+local STAGES = {laid, linked, wired, carried}
+
+function M.start(block) return {block = block, errors = {}, stage = 1} end
+
+function M.step(c)
+  if c.result then return true end
+  local got
+  if STAGES[c.stage] then
+    if STAGES[c.stage](c) ~= false then c.stage = c.stage + 1 end
+  elseif c.stage == #STAGES + 1 then
+    if walk(c) then c.stage = c.stage + 1 end
+  elseif c.stage == #STAGES + 2 then
+    order(c)
+    c.stage = c.stage + 1
+  else got = loads(c, c.errors) end
+  if c.errors[1] then c.result = {errors = c.errors}
+  else c.result = got end
+  return c.result ~= nil
+end
+
+function M.check(block)
+  local c = M.start(block)
+  while not M.step(c) do end
+  return c.result
 end
 
 return M

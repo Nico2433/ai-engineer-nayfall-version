@@ -3,10 +3,22 @@
 local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local facts = require("scripts.production.block_facts")
+local columns = require("scripts.production.block_columns")
 
 local M = {}
 
 local RATE = 60 -- a minute: the choice of recipes doesn't depend on it
+
+-- Whether a block could make `item` from the items on a bus, before anything is measured: true, or nil and why.
+function M.check(rec, item, carried, center)
+  local e = rec.entity
+  local spec, why = M.spec{item = item, bus = carried, force = e.force, surface = e.surface, center = center,
+    belt = "transport-belt"}
+  if not spec then return nil, why end
+  local parts, reason = columns.parts(spec.plan, 1)
+  if not parts then return nil, reason end
+  return true
+end
 
 -- `opts`: {item, bus = {[item on a line] = items a second left, or true}, force, surface, center, pole (block_shape's),
 -- belt (entity name), can (item name -> whether an inserter of it can be had; default: its recipe is enabled), rate

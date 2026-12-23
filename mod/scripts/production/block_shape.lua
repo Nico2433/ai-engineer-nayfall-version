@@ -5,7 +5,7 @@
 -- Entities are as block_check.lua reads them.
 --
 -- M.start(spec) -> a search (plain data, so it can live in the save), M.step(search) -> true when done, with search.block or
--- search.why; a step draws one arrangement or checks the one drawn. M.plan(spec) runs it whole -> block, or nil, why and the first block the check refused.
+-- search.why; each step a small part of one arrangement: its drawing, a few of its poles, a part of its check. M.plan(spec) runs it whole -> block, or nil, why and the first block the check refused.
 -- spec = {goal, plan (block_rates), left = {item = items/s}, rate (asked, or nil), inserters (block_facts.inserters), lane
 -- (items/s of the block's belts' lane), machines = {name = {w, h}}, pole = {name, w, h, supply, wire}}.
 -- The block: {goal, rate, limit, entities, sources, branches = {{item, x}}, w, h, instead_of}.
@@ -253,11 +253,7 @@ local function draw(spec, arrangement, final, count)
     for y = 2, at.a_end do belt(block, spec, a, y, S) end
   end
   block.w, block.h = width, height
-  if spec.pole then
-    local ok, reason = poles.place(block, spec.pole, width, height + 1)
-    if not ok then return nil, reason end
-  end
-  return block
+  return block, height + 1
 end
 
 local function per_final(spec)
@@ -269,7 +265,9 @@ function M.start(spec)
   local search = {spec = spec, index = 1}
   local rate, short = rates.rate(spec.plan, spec.left, spec.rate)
   if not rate then
-    search.done, search.why = true, "the lines leave " .. string.format("%.2f", short.most) .. "/s at most: " .. short.limit
+    search.done, search.short = true, short
+    search.why = short.limit == "machines" and string.format("one block makes %.2f/s at most: more machines than it takes", short.most)
+      or string.format("the lines leave %.2f/s at most: %s", short.most, short.limit)
     return search
   end
   search.asked = math.ceil(rate / per_final(spec) - 0.001)
@@ -295,26 +293,42 @@ local function next_one(search, reason, all)
   return fewer(search, first)
 end
 
--- One arrangement of the current count drawn, or the one drawn checked (`search.drawn`). True when the search is over.
+-- The arrangement's block checked against its rate: it is the answer, or why not and on to the next.
+local function judge(search, work, got)
+  local count, per = search.count, per_final(search.spec)
+  local block = work.block
+  if got.errors then return next_one(search, got.errors[1], work.all) end
+  if got.rate + 1e-6 < count * per then
+    return next_one(search, got.limit.what .. " at (" .. got.limit.x .. "," .. got.limit.y .. ") gives " ..
+      string.format("%.2f", got.rate) .. "/s", work.all)
+  end
+  block.rate, block.limit = count * per, got.limit
+  if search.why then block.instead_of = {count = search.asked, why = search.why} end
+  search.done, search.block, search.why = true, block, nil
+  return true
+end
+
+-- A step of the search. True when it is over.
 function M.step(search)
   if search.done then return true end
   local spec, count = search.spec, search.count
-  local per = per_final(spec)
-  local drawn = search.drawn
-  if drawn then
-    search.drawn = nil
-    local block, got = drawn.block, check.check(drawn.block)
-    local reason
-    if got.errors then reason = got.errors[1]
-    elseif got.rate + 1e-6 < count * per then
-      reason = got.limit.what .. " at (" .. got.limit.x .. "," .. got.limit.y .. ") gives " .. string.format("%.2f", got.rate) .. "/s"
-    else
-      block.rate, block.limit = count * per, got.limit
-      if search.why then block.instead_of = {count = search.asked, why = search.why} end
-      search.done, search.block, search.why = true, block, nil
-      return true
+  local work = search.work
+  if work then
+    if work.poles then
+      if not poles.step(work.poles) then return false end
+      local why = work.poles.why
+      work.poles = nil
+      if why then
+        search.work = nil
+        return next_one(search, why, work.all)
+      end
+      search.draft = search.draft or work.block
+      work.check = check.start(work.block)
+    elseif check.step(work.check) then
+      search.work = nil
+      return judge(search, work, work.check.result)
     end
-    return next_one(search, reason, drawn.all)
+    return false
   end
   local parts, why = columns.parts(spec.plan, count)
   if not parts then return fewer(search, why) end
@@ -323,11 +337,12 @@ function M.step(search)
   local machines = count
   for _, col in ipairs(arrangement.cols) do machines = machines + #col end
   if machines > rates.MAX_MACHINES then return next_one(search, machines .. " machines are more than a block takes", #all) end
-  local final = {item = spec.goal, step = spec.plan.steps[spec.goal], rate = per}
-  local block, reason = draw(spec, arrangement, final, count)
-  if not block then return next_one(search, reason, #all) end
-  search.draft = search.draft or block
-  search.drawn = {block = block, all = #all}
+  local final = {item = spec.goal, step = spec.plan.steps[spec.goal], rate = per_final(spec)}
+  local block, height = draw(spec, arrangement, final, count)
+  if not block then return next_one(search, height, #all) end
+  search.work = {block = block, all = #all}
+  if spec.pole then search.work.poles = poles.start(block, spec.pole, block.w, height)
+  else search.draft, search.work.check = search.draft or block, check.start(block) end
   return false
 end
 

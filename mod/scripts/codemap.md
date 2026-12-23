@@ -175,6 +175,10 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/block_shape.lua` | Pure: the block for a goal drawn (corridor, head, final machines) and searched, one arrangement a step |
 | `production/block_columns.lua` | Pure: which maker stands in which head column |
 | `production/block_poles.lua` | Pure: poles over a drawn block |
+| `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
+| `production/block_site.lua` | Where a block stands beside its bus, stepped |
+| `production/block_build.lua` | The request to the last tap: a phase a tick, in the save; taps all in one tick |
+| `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
 | `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
 | `production/bus_read.lua` | Reads a standing main bus, anyone's: lines, lanes, groups, gaps, standing taps, clear ground, tiers |
 | `production/bus_meter.lua` | What each line of a read bus has to spare, measured over some ticks |

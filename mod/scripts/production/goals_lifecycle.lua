@@ -181,7 +181,7 @@ function P.init(M, shared)
   local REPLAN_CODES = {"NO_FUEL", "NO_SOURCE", "NEEDS_IMPORT", "NOT_MADE", "NO_MATERIAL", "NO_INGREDIENT"}
 
   local function replannable(goal)
-    if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost then return false end
+    if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost or goal.hung then return false end
     local reason = tostring(goal.reason or "")
     if reason:find("NEEDS_SPACE_TRAVEL", 1, true) then return false end
     for _, code in ipairs(REPLAN_CODES) do
@@ -247,7 +247,7 @@ function P.init(M, shared)
     end
     for i = #book.list, 1, -1 do
       local goal = book.list[i]
-      if goal.status == "CANCELLED" and not (goal.owner_cancelled or goal.replaced or goal.tag or goal.add_tag or goal.block or goal.farm or goal.outpost
+      if goal.status == "CANCELLED" and not (goal.owner_cancelled or goal.replaced or goal.tag or goal.add_tag or goal.block or goal.farm or goal.outpost or goal.hung
           or (goal.recycle and goal.recycle.at) or named[goal.id]) then
         goal.cancelled_at = goal.cancelled_at or game.tick
         if game.tick - goal.cancelled_at >= M.PRUNE_TICKS then

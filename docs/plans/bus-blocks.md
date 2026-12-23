@@ -190,8 +190,9 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 **Order and failure.**
 - Taps go in last, when the block stands and every tap item is in the inventory.
 - A splitter fast-replaces a belt, so the line is never cut.
+- Its output priority is the line that goes on (section 6). For a group of four, each belt's own splitter.
 - A dive is one step: entrance, exit, then the two belts between come out, then the splitter half and the branch.
-- Before the first touch, the tiles' entities are written to `block.taps[i].undo` in storage. A failure, a death or a load half way restores them from there.
+- All taps of a block go in **in one tick** (built that way): every line is tapped or none, so a death or a load can't leave one half done. The undo steps are written first and run back when a step fails.
 - Taps are never ghosts: robots would cut the line in any order.
 
 **Product.**
@@ -213,26 +214,20 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 
 ## 6. What is left on a line
 
-- **Made** = the smaller of the belt's capacity and what its makers give at full speed. Makers are machines whose recipe yields the item, found once per request. That scan's cost should be measured on the owner's save.
-- **Taken** = the full-speed need of every standing taker by recipe, plus `block.takes` of our plans not built yet.
-- **Left** = made − taken, per item, shared evenly over a group's belts.
+**A tap can't slow anyone.** Every tap splitter gives the line that goes on output priority: the branch gets only what that line can't take, so whatever stands downstream keeps all it had, whether the budget guessed right or not. A block that asked for too much just runs slower, and faster again when the line carries more. (Takers upstream of the tap were served first already. A block tapped further down the same line goes before one tapped earlier.)
 
-Position along the bus doesn't matter while the total fits. A plain splitter gives a branch half of what arrives, and all of it once the rest backs up, so every tap is served when taken ≤ made.
+**What the line does now sizes the block; what it could be asked for is told.** (The first design budgeted every taker at full speed, which refuses green on the owner's bus while both lines stand full. The second counted every held maker at full speed: on the owner's bus that said 7.7/s of copper where 4/s is made, and with plain splitters their cable machines fell from 72 to 33 a minute.)
 
-Declared is the budget; measured is told, not obeyed. If the lane at the mark is empty now, the answer says so. The game's production statistics are the cross-check only: on a backed-up line they show consumption, not what the makers could give.
+- **Made** = what the force's assembling machines and furnaces really made of the item over a game minute, capped by the belt's capacity. One that waited with its output full, was never short of an ingredient, fuel or power, on a line that is backed up, counts at full speed: made is then "at least".
+- **Taken** = what the standing takers really took over that minute, plus `takes` of our blocks not measured yet.
+- **Left** = made − taken, per item, shared over its lines that stood **backed up** at the mark (`bus_meter`). A line that isn't full has nothing to spare.
+- **Asked** = the takers at full speed. When asked plus the block exceeds made, the goal says it in one sentence and is built all the same.
+- A rate that doesn't fit is refused (nothing built), saying what to add:
+> RATE_LIMIT: the lines leave 0.00/s at most: copper-plate. copper-plate gives 0.0/s to spare, the block needs 3.7/s; one more copper-plate smelter block fills it. …
+- **After the taps,** two game minutes are measured and the goal completes with the real rate. Short, it names the item whose branch into the block stands unfilled (not the ones the block stopped using), what reaches it, what it needs and what to add:
+> … copper-plate gives 2.6/s to spare, the block needs 3.7/s: it runs at 1.3/s; one more copper-plate smelter block fills it
 
-**When it doesn't fit** (nothing built):
-> RATE_LIMIT: iron-plate has 2.1/s left on its line (7.5 made, 5.4 taken). Green science at 0.67/s needs 3.7/s. The most that fits is 0.38/s: ask for that, or add iron first.
-
-**Reader interface, proposed changes:**
-```
-{m, o,                                  frame and origin, instead of dir and at
- lines = {{y, belt, lanes = {left, right}, state, from, to, group, fluid}},   one per belt; pipes too
- taps  = {{line, x0, x1, side}},        every splitter and dive standing on a line, ours or not
- clear = {left = {{x0, x1, depth}}, right = {...}},   free ground as intervals, not one number
- tier  = {belt, underground, splitter, reach}}        prototype names and reach, per line
-```
-`left_per_s` moves out of the reader into the budget module, which also knows the plans.
+The maker count is the whole force's, not only what feeds this bus: it can overrate the surplus, never at anyone's cost.
 
 ## 7. Check before building
 
@@ -251,12 +246,12 @@ World checks (`can_build`, keep-out) come after, in the site module. Measuring i
 
 ## 8. The request
 
-- **Call:** `goal add` with item, the rate if the owner named one, and x, y of the mark. No new tool or argument.
-- **Which bus:** x, y within 8 tiles of a standing bus hangs the goal from it. Without x, y, the asker's ping of the last five game minutes is used, as `deconstruct` does. Without either, the only bus near home, and the answer says so.
-- **Built by hand** through the one builder, robots taking what they can finish as the standing rule says. Order: poles, machines with recipes, belts and inserters, taps last.
-- **First answer, immediate:**
-> Planned logistic-science-pack 0.67/s south of the bus at (171,31), 14 by 50 tiles: 20 assembling-machine-1 (8 packs, 8 circuits, 4 parts), 34 inserters. Takes iron-plate 3.7/s of 5.4 left and copper-plate 1.0/s of 6.5 left. Limit: the pack machines. Still to craft: 14 assembling-machine-1, 60 transport-belt.
-- **Told while building:** the start; "taps go in now, the iron line dives for 3 tiles"; then `goal_done` with the measured rate against the planned one, or `goal_blocked` naming the limit.
+- **Call:** `goal add` with item, the rate if the owner named one, and x, y. No new tool or argument. No recipe, mall or farm request is hung.
+- **Which bus:** x, y (else the asker's ping of the last five game minutes) within 8 tiles of a standing bus hangs the goal from it. No bus there, or a goal no block's shape can make (today: a final ingredient straight from the bus, so vanilla red), gives the usual column, and the answer or a chat line says why.
+- **Force production off:** tapping takes the base's production, so it is refused saying so, unless the asker pinged that bus.
+- **The goal:** `block_goal` makes it, `block_build` drives it. The ground and the taps' tiles are the goal's areas from the moment the site is chosen. Pause and stop hold it; cancel takes the ghosts and the taps out (what stands, stays); resume goes on from where it stopped.
+- **Built by hand** (the job `ghosts`), giving way to the owner's orders and queued tasks; taps last, in one tick.
+- **Not built yet:** "the only bus near home" when no place is named; a "taps go in now" line.
 
 ## 9. Files and passes
 
@@ -296,7 +291,7 @@ Pure modules take plain tables of facts. The repo has no Lua runner outside the 
 - **More makers for a part:** 6 cable a second is three cable machines beside one circuit machine, which a column can't hold; two circuit machines at half rate take two each. So green reaches the default 1.0/s: 8 pack machines, 17 in all.
 - **The tail** has as many inserters into chests as the rate takes, and the check counts them (one basic inserter held a 1.0/s block at 0.875).
 - **The head differs from section 3's diagram:** each part is a straight chain of machines handing on by inserter, one chain to a column; belt c runs one tile right of belt a and steps across once a has ended. Two corridor rows, not three.
-- **Planning** is stepped (`block_shape.start`/`step`, plain data): a step draws one arrangement or checks the one drawn, and gives the same block as `plan`.
+- **Planning** is stepped (`block_shape.start`/`step`, plain data): a step is a drawing, a few poles or a part of the check, at most 2.3 ms (`block-green` holds 3), and gives the same block as `plan`.
 
 ## Left out of the first release
 

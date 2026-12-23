@@ -1,0 +1,176 @@
+-- Where a block stands beside its bus (docs/plans/bus-blocks.md, section 5): the side of the mark, the first place along the
+-- flow from the mark where the taps' tiles are free on every line and the rectangle is clear, then the other side. Stepped:
+-- one part of one place a step: its rectangle, its taps, a few of its entities against the ground.
+--
+-- The block's frame: x along the flow, y away from the bus, (0, 0) on the nearest line. A site: {m, o (core/frame.lua), x0
+-- (the bus tile of block x = 0), side, lines = {y per branch}, at = {splitter x per branch}, taps (bus_taps.plan)}.
+local util = require("scripts.core.util")
+local frame = require("scripts.core.frame")
+local geometry = require("scripts.core.geometry")
+local bus_read = require("scripts.production.bus_read")
+local bus_taps = require("scripts.production.bus_taps")
+local site = require("scripts.production.site")
+local autopilot = require("scripts.auto.autopilot")
+
+local M = {}
+
+local ALONG = 64 -- tiles past the mark tried on each side
+local CHECKS = 15 -- entities checked against the ground a step
+
+-- The entity a block element becomes.
+function M.entity_name(e, names)
+  if e.kind == "belt" then return names.belt end
+  if e.kind == "chest" then return names.chest end
+  if e.kind == "inserter" then return e.fact.name end
+  return e.name
+end
+
+-- Where block element `e` stands on the map at site `at`, and its direction (0-3).
+function M.place_of(at, e)
+  local p = frame.at(at.m, at.o, e.x + (e.w or 1) / 2, e.y + (e.h or 1) / 2)
+  return p, frame.dir(at.m, (e.kind == "belt" or e.kind == "inserter") and e.dir or 0)
+end
+
+-- Whether a branch puts this element down (the block's belt at the head of its column).
+function M.tapped(block, e)
+  if e.kind ~= "belt" or e.y ~= 1 then return false end
+  for _, s in ipairs(block.sources) do
+    if s.x == e.x then return true end
+  end
+  return false
+end
+
+-- The line each branch is taken from on side `side`: the one of its item nearest to it that carries nothing else.
+local function lines_for(bus, block, side)
+  local out = {}
+  for k, branch in ipairs(block.branches) do
+    local best
+    for _, l in ipairs(bus.lines) do
+      local a, b = l.lanes.left, l.lanes.right
+      if (a == branch.item or b == branch.item) and (not a or a == branch.item) and (not b or b == branch.item)
+          and (not best or side * l.y > side * best) then
+        best = l.y
+      end
+    end
+    if not best then return nil, "no line of the bus carries only " .. branch.item end
+    out[k] = best
+  end
+  return out
+end
+
+-- The search for a site by `mark` (a map position).
+function M.start(bus, block, names, mark)
+  local i, j = bus_read.tile_of(bus, mark)
+  local first, last = bus.lines[1].y, bus.lines[#bus.lines].y
+  local side
+  if j > last then side = 1
+  elseif j < first then side = -1
+  else
+    local function room(list)
+      local least = math.huge
+      for _, c in ipairs(list) do
+        if c.x1 >= i and c.x0 <= i + block.w then least = math.min(least, c.depth) end
+      end
+      return least
+    end
+    side = room(bus.clear.right) >= room(bus.clear.left) and 1 or -1
+  end
+  return {bus = bus, block = block, names = names, mark = i, sides = {side, -side}, s = 1, k = 0}
+end
+
+local function frame_of(bus, side, x0)
+  local edge = side == 1 and bus.lines[#bus.lines].y or bus.lines[1].y
+  return {m = frame.make(bus.dir, side == -1), o = frame.at(bus.m, bus.o, x0, side == 1 and edge or edge + 1), x0 = x0, side = side}
+end
+
+-- What is wrong with the rectangle of the block at `at`, or nil: what stands there and what is planned there.
+local function rectangle(search, rec, at)
+  local block = search.block
+  local e = rec.entity
+  -- (One free tile on each long side and past the tail.)
+  local box = frame.box(at.m, at.o, -1, 1, block.w + 1, block.h + 2)
+  local inner = {left_top = {x = box.left_top.x + 0.1, y = box.left_top.y + 0.1},
+    right_bottom = {x = box.right_bottom.x - 0.1, y = box.right_bottom.y - 0.1}}
+  local found = e.surface.find_entities_filtered{area = inner, type = geometry.PASSABLE, invert = true, limit = 1}[1]
+  if found then return found.name .. " at " .. geometry.short_text(found.position) end
+  -- (Two free tiles to a neighbour: a walking player and a pole line.)
+  local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
+  for _, claim in ipairs(autopilot.claims(rec)) do
+    if site.overlaps(apart, claim) then return "ground another plan or goal holds" end
+  end
+end
+
+-- The next few elements against the ground: nil while there are more, true when all can stand, or why not.
+local function ground(search, rec)
+  local at, block = search.trying, search.block
+  local e = rec.entity
+  for n = at.checked + 1, math.min(#block.entities, at.checked + CHECKS) do
+    local element = block.entities[n]
+    local name = M.entity_name(element, search.names)
+    local p, dir = M.place_of(at, element)
+    if not M.tapped(block, element) then
+      if not util.can_build(e.surface, e.force, name, p, dir) then return "the ground at " .. geometry.short_text(p) end
+      local tower = site.tower_refusal(e.surface, e.force, name, p, dir)
+      if tower then return tower end
+    end
+  end
+  at.checked = at.checked + CHECKS
+  if at.checked >= #block.entities then return true end
+end
+
+local function taps(search, rec, at)
+  local bus, block = search.bus, search.block
+  local lines, why = lines_for(bus, block, at.side)
+  if not lines then return why end
+  local splitters = {}
+  for k, branch in ipairs(block.branches) do splitters[k] = at.x0 + branch.x - 1 end
+  local plan, reason = bus_taps.plan(bus, {lines = lines, at = splitters, side = at.side == 1 and "right" or "left", depth = 1},
+    bus_read.world(rec.entity.surface, rec.entity.force, bus))
+  if not plan then return reason end
+  at.lines, at.at, at.taps = lines, splitters, plan
+end
+
+local function next_place(search, why)
+  search.trying = nil
+  search.why = search.why or {}
+  search.why[search.s] = search.why[search.s] or why
+  search.k = search.k + 1
+  if search.k <= ALONG then return false end
+  search.k, search.s = 0, search.s + 1
+  if search.s <= #search.sides then return false end
+  local block = search.block
+  local function side(n) return search.sides[n] == 1 and "right of the flow" or "left of the flow" end
+  search.done = true
+  search.refusal = "NO_ROOM: the block needs " .. block.w .. " by " .. block.h .. " tiles beside the bus and its taps on the lines. " ..
+    side(1) .. ": " .. tostring(search.why[1]) .. "; " .. side(2) .. ": " .. tostring(search.why[2])
+  return true
+end
+
+-- A step. True when over: search.site, or search.refusal.
+function M.step(search, rec)
+  if search.done then return true end
+  local at = search.trying
+  if at and not at.taps then
+    local why = taps(search, rec, at)
+    if why then return next_place(search, why) end
+    at.checked = 0
+    return false
+  end
+  if at then
+    local got = ground(search, rec)
+    if got == nil then return false end
+    if got ~= true then return next_place(search, got) end
+    -- (Another engineer's block may have taken the ground while this one was checked.)
+    local since = rectangle(search, rec, at)
+    if since then return next_place(search, since) end
+    search.trying, search.done, search.site = nil, true, at
+    return true
+  end
+  at = frame_of(search.bus, search.sides[search.s], search.mark + search.k)
+  local why = rectangle(search, rec, at)
+  if why then return next_place(search, why) end
+  search.trying = at
+  return false
+end
+
+return M

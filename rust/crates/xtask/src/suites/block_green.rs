@@ -12,6 +12,9 @@ use serde_json::json;
 
 const T: &str = "block-green";
 
+/// What the other stepped planners are held to.
+const WORST_MS: f64 = 3.0;
+
 const DATA: &str = r#"
 local function recipe(name, energy, ins, out, n)
   local list = {}
@@ -61,9 +64,9 @@ async fn sliced(server: &Server) -> R<()> {
     )
     .await?;
     let mut done = false;
-    for _ in 0..400 {
+    for _ in 0..4000 {
         // (One command a step: the search lives in storage between ticks.)
-        let got = modj(server, "local prof = helpers.create_profiler() local done = mod('block_shape').step(storage.search) prof.stop() storage.steps = storage.steps + 1 log({'', 'SLICE ', prof}) rcon.print(helpers.table_to_json({done = done}))").await?;
+        let got = modj(server, "local w = storage.search.work local stage = not w and 'draw' or w.poles and ('poles' .. w.poles.counted) or ('check' .. w.check.stage) local prof = helpers.create_profiler() local done = mod('block_shape').step(storage.search) prof.stop() storage.steps = storage.steps + 1 log({'', 'SLICE ', stage, ' ', prof}) rcon.print(helpers.table_to_json({done = done}))").await?;
         if got["done"] == json!(true) {
             done = true;
             break;
@@ -74,15 +77,29 @@ async fn sliced(server: &Server) -> R<()> {
     let parts = super::util::modl(server, "local C = mod('block_check') local b = storage.whole local prof = helpers.create_profiler() for _ = 1, 10 do C.check(b) end prof.stop() prof.divide(10) rcon.print({'', 'check ', prof, '; ', tostring(#b.entities), ' entities'})").await?;
     println!("{}", parts.trim());
     let log = server.log();
-    let costs: Vec<f64> = log
+    let slices: Vec<(&str, f64)> = log
         .lines()
-        .filter_map(|l| l.split("SLICE Duration: ").nth(1))
-        .filter_map(|x| x.trim().trim_end_matches("ms").parse().ok())
+        // (The command's own text, which names the line too, comes first in it: the last one is ours.)
+        .filter_map(|l| l.rsplit_once("SLICE ").map(|x| x.1))
+        .filter_map(|x| {
+            let (stage, time) = x.split_once(" Duration: ")?;
+            Some((stage, time.trim().trim_end_matches("ms").parse().ok()?))
+        })
         .collect();
+    let costs: Vec<f64> = slices.iter().map(|x| x.1).collect();
     let worst = costs.iter().copied().fold(0.0, f64::max);
+    println!(
+        "steps over 1.5 ms: {:?}",
+        slices.iter().filter(|x| x.1 > 1.5).collect::<Vec<_>>()
+    );
     println!(
         "stepped: {got}; {} steps timed, worst {worst:.1} ms",
         costs.len()
+    );
+    check!(
+        T,
+        !costs.is_empty() && worst <= WORST_MS,
+        "the worst planner step is {worst:.2} ms (limit {WORST_MS})"
     );
     check_eq!(
         T,

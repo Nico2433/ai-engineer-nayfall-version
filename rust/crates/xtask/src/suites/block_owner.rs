@@ -1,0 +1,197 @@
+//! The block on the owner's own bus: a copy of their save with a copy of their mods, both from private copies. Red then
+//! green science asked for as `goal add` does, built and measured, with what the owner's machines got before and meanwhile. Skipped without OWNER_SAVE (the save) and OWNER_MODS (its mods folder).
+use super::util::modj;
+use crate::R;
+use crate::harness::{Session, with_session};
+use crate::server::{Server, StartOptions};
+use crate::suites::ports;
+use std::path::PathBuf;
+use std::time::Duration;
+
+const T: &str = "block-owner";
+
+/// A point of the owner's bus (two lines heading east), and where their mark would be.
+const MARK: (i64, i64) = (10, 70);
+
+/// What passes on each line of the bus, over the meter's ten seconds.
+async fn meter(server: &Server) -> R<serde_json::Value> {
+    modj(server, "local rec = storage.engineers[storage.survey] local e = rec.entity storage.meter = mod('bus_meter').start(e.surface, mod('block_build').get(storage.block).bus) rcon.print('{}')").await?;
+    for _ in 0..600 {
+        let got = modj(
+            server,
+            "rcon.print(helpers.table_to_json({done = mod('bus_meter').step(storage.meter)}))",
+        )
+        .await?;
+        if got["done"] == serde_json::json!(true) {
+            return modj(
+                server,
+                "rcon.print(helpers.table_to_json(mod('bus_meter').result(storage.meter)))",
+            )
+            .await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Err("the meter didn't end".into())
+}
+
+/// Crafts finished a minute by the machines that stood before anything was built, by recipe, over `ticks`.
+async fn takers(server: &Server, ticks: i64) -> R<serde_json::Value> {
+    const COUNT: &str = "local out = {} for _, m in ipairs(storage.old) do if m.valid then local r = m.get_recipe() or (m.type == 'furnace' and m.previous_recipe and m.previous_recipe.name) \
+        local name = r and (type(r.name) == 'string' and r.name or r.name.name) if name then out[name] = (out[name] or 0) + m.products_finished end end end local wait = {['iron-plate'] = 0, ['copper-plate'] = 0} for _, m in ipairs(storage.old) do if m.valid and (m.status == defines.entity_status.item_ingredient_shortage or m.status == defines.entity_status.no_ingredients) then \
+        local r = m.get_recipe() local inv = m.get_inventory(defines.inventory.crafter_input) if r and inv then for _, i in ipairs(r.ingredients) do if wait[i.name] and inv.get_item_count(i.name) < i.amount then wait[i.name] = wait[i.name] + 1 end end end end end \
+        rcon.print(helpers.table_to_json({tick = game.tick, made = out, wait = wait}))";
+    let first = modj(server, COUNT).await?;
+    let until = first["tick"].as_i64().unwrap_or(0) + ticks;
+    // (The machines waiting for a plate, looked at through the window: the sign that they get less than they want.)
+    let (mut iron, mut copper, mut looks) = (0.0, 0.0, 0.0);
+    server
+        .until_every(
+            "the game to run on",
+            500.0,
+            Duration::from_millis(500),
+            async || {
+                let t = modj(server, COUNT).await?;
+                iron += t["wait"]["iron-plate"].as_f64().unwrap_or(0.0);
+                copper += t["wait"]["copper-plate"].as_f64().unwrap_or(0.0);
+                looks += 1.0;
+                Ok((t["tick"].as_i64().unwrap_or(0) >= until).then_some(()))
+            },
+        )
+        .await?;
+    println!(
+        "  machines waiting for iron-plate {:.1}, for copper-plate {:.1} (mean of {looks} looks)",
+        iron / looks,
+        copper / looks
+    );
+    let last = modj(server, COUNT).await?;
+    let minutes =
+        (last["tick"].as_f64().unwrap_or(0.0) - first["tick"].as_f64().unwrap_or(0.0)) / 3600.0;
+    let mut out = serde_json::Map::new();
+    for (name, n) in last["made"].as_object().into_iter().flatten() {
+        let rate =
+            (n.as_f64().unwrap_or(0.0) - first["made"][name].as_f64().unwrap_or(0.0)) / minutes;
+        out.insert(
+            name.clone(),
+            serde_json::json!((rate * 10.0).round() / 10.0),
+        );
+    }
+    Ok(out.into())
+}
+
+/// What the block's own entities report, by name and status, and what reaches the end of its branches.
+async fn inside(server: &Server) -> R<serde_json::Value> {
+    modj(server, "local b = mod('block_build').get(storage.block) local names = {} for n, v in pairs(defines.entity_status) do names[v] = n end local out = {} \
+        for _, t in ipairs(b.todo) do local x = game.surfaces.nauvis.find_entity(t.name, t.position) \
+          if x and (x.type == 'assembling-machine' or x.type == 'inserter') then local k = (x.type == 'inserter' and 'inserter' or (x.get_recipe() and x.get_recipe().name or x.name)) .. ' ' .. tostring(names[x.status]) out[k] = (out[k] or 0) + 1 end end \
+        rcon.print(helpers.table_to_json(out))").await
+}
+
+/// Asks for `goal` hung from the bus, as `goal add` does, the engineer given what it lacks, and measures what it gives.
+async fn hang(server: &Server, goal: &str) -> R<()> {
+    println!("\n== {goal}");
+    let added = modj(server, &format!(
+        "local rec = storage.engineers[storage.survey] local g, _, why = mod('block_goal').try(rec, '{goal}', {{x = {}, y = {}}}) \
+         if g then storage.goal = g.id storage.block = g.hung.block end rcon.print(helpers.table_to_json({{id = g and g.id, why = why, force_production = mod('base_supply').on()}}))",
+        MARK.0, MARK.1
+    ))
+    .await?;
+    println!("goal add: {added}");
+    if added["id"].is_null() {
+        return Ok(());
+    }
+    let mut given = false;
+    let mut last = String::new();
+    let end = server
+        .until_every("the taps", 540.0, Duration::from_secs(1), async || {
+            let s = modj(server, "local b = mod('block_build').get(storage.block) local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid then left = left + 1 end end \
+                rcon.print(helpers.table_to_json({phase = b.phase, why = b.why, waiting = b.waiting, left = left, all = b.todo and #b.todo, bill = b.bill, to_craft = b.to_craft, tick = game.tick, started = b.started}))").await?;
+            if !given && !s["to_craft"].is_null() {
+                given = true;
+                let info = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({rate = b.block.rate, w = b.block.w, h = b.block.h, machines = b.machines, side = b.site.side, x = mod('bus_read').center(b.bus, b.site.x0, 0).x, left = b.left, totals = b.totals, takes = b.takes, warning = b.warning}))").await?;
+                println!("planned {:.1} game minutes after the request: {info}", (s["tick"].as_f64().unwrap_or(0.0) - s["started"].as_f64().unwrap_or(0.0)) / 3600.0);
+                println!("needs: {}", s["bill"]);
+                println!("to craft (not in the engineer's inventory): {}", s["to_craft"]);
+                modj(server, "local b = mod('block_build').get(storage.block) local e = storage.engineers[b.engineer].entity for name, n in pairs(b.to_craft) do e.insert{name = name, count = n} end rcon.print('{}')").await?;
+            }
+            let line = format!("{} {} {}", s["phase"], s["why"], s["waiting"]);
+            if line != last {
+                println!("  {line} (ghosts {}/{})", s["left"], s["all"]);
+                last = line;
+            }
+            Ok(["measure", "done", "blocked", "cancelled"].iter().any(|p| s["phase"] == serde_json::json!(p)).then_some(s))
+        })
+        .await?;
+    if end["phase"] != serde_json::json!("measure") && end["phase"] != serde_json::json!("done") {
+        return Ok(());
+    }
+    println!(
+        "tapped {:.1} game minutes after the request",
+        (end["tick"].as_f64().unwrap_or(0.0) - end["started"].as_f64().unwrap_or(0.0)) / 3600.0
+    );
+    let chest = "local b = mod('block_build').get(storage.block) local n = 0 for _, t in ipairs(b.todo) do if t.name == 'wooden-chest' then \
+        for _, x in ipairs(game.surfaces.nauvis.find_entity(t.name, t.position).get_inventory(defines.inventory.chest).get_contents()) do n = n + x.count end end end \
+        rcon.print(helpers.table_to_json({n = n, tick = game.tick}))";
+    takers(server, 10800).await?;
+    let a = modj(server, chest).await?;
+    let during = takers(server, 14400).await?;
+    let b = modj(server, chest).await?;
+    let rate = (b["n"].as_f64().unwrap_or(0.0) - a["n"].as_f64().unwrap_or(0.0)) * 60.0
+        / (b["tick"].as_f64().unwrap_or(0.0) - a["tick"].as_f64().unwrap_or(0.0));
+    println!("{goal} measured: {rate:.3}/s over four game minutes");
+    println!("the taps' splitters: {}", modj(server, "local out = {} for _, x in ipairs(game.surfaces.nauvis.find_entities_filtered{type = 'splitter'}) do if x.splitter_output_priority ~= 'none' then out[#out + 1] = {x = x.position.x, y = x.position.y, priority = x.splitter_output_priority} end end rcon.print(helpers.table_to_json(out))").await?);
+    println!("in the block: {}", inside(server).await?);
+    println!("the machines that stood before, crafts a minute: {during}");
+    println!("on the lines: {}", meter(server).await?);
+    println!("goal: {}", modj(server, "local g = mod('goals').get(storage.survey, storage.goal) rcon.print(helpers.table_to_json({status = g.status, reason = g.reason, short = g.short}))").await?);
+    Ok(())
+}
+
+pub async fn run() -> R<()> {
+    let (Some(save), Some(mods)) = (
+        std::env::var_os("OWNER_SAVE").map(PathBuf::from),
+        std::env::var_os("OWNER_MODS").map(PathBuf::from),
+    ) else {
+        println!("OWNER_SAVE and OWNER_MODS aren't set: skipped.");
+        return Ok(());
+    };
+    with_session(T, async |s: &Session| {
+        let mut o = StartOptions::port(ports::BLOCK_OWNER);
+        o.save = Some(save.clone());
+        o.mods_from = Some(mods.clone());
+        o.ready_timeout = Some(Duration::from_secs(600));
+        s.server(o, async |server: &Server| {
+            server.lua("rcon.print(1)").await?;
+            let who = modj(server, "local out = {} for _, id in ipairs(mod('util').engineer_order()) do local r = storage.engineers[id] if r.entity and r.entity.valid then out[#out + 1] = {id = id, x = r.entity.position.x, y = r.entity.position.y, surface = r.entity.surface.name} end end rcon.print(helpers.table_to_json({engineers = out}))").await?;
+            println!("engineers in the save: {who}");
+            let id = who["engineers"][0]["id"].as_i64();
+            let id = match id {
+                Some(id) => id,
+                None => {
+                    server.game(T).test_spawn(Some((MARK.0 as f64, MARK.1 as f64 + 8.0)), None, None).await?;
+                    1
+                }
+            };
+            modj(server, &format!("storage.survey = {id} rcon.print('{{}}')")).await?;
+            modj(server, "local rec = storage.engineers[storage.survey] mod('bridge_chat').set_busy(storage.survey, false) mod('jobs').cancel(rec) \
+                storage.old = game.surfaces.nauvis.find_entities_filtered{type = {'assembling-machine', 'furnace'}, force = rec.entity.force} game.speed = 20 rcon.print('{}')").await?;
+            for again in [1, 2] {
+                println!("\nthe machines that stand, crafts a minute, before ({again}): {}", takers(server, 14400).await?);
+            }
+            // (The control: the same stretch of game with nothing built, to tell a drop from the save's own drift.)
+            if std::env::var_os("OWNER_CONTROL").is_some() {
+                for window in 3..=6 {
+                    takers(server, 10800).await?;
+                    println!("\nthe machines that stand, crafts a minute, nothing built ({window}): {}", takers(server, 14400).await?);
+                }
+                return Ok(());
+            }
+            for goal in ["automation-science-pack", "logistic-science-pack"] {
+                hang(server, goal).await?;
+            }
+            println!("Block owner survey done.");
+            Ok(())
+        })
+        .await
+    })
+    .await
+}

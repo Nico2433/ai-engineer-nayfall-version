@@ -4,6 +4,8 @@
 -- an order that keeps each line cut for one step at most, each with what it undoes to. Entries that share `step` are done
 -- in the same tick (a dive: its two ends and the belts between). Pure: what stands on a tile comes from the caller
 -- (bus_read.world).
+-- A tap's splitter gives the line that goes on priority: the branch gets only what that line can't take, so what is
+-- downstream keeps all it had, whatever the block asks for.
 --
 -- Worked out in the bus's frame, u across toward the side taken (u = j on the right, -j on the left), x along the flow.
 local frame = require("scripts.core.frame")
@@ -146,6 +148,8 @@ local function tap(ctx, l, x, steps)
 
   -- The splitter over the line and the row beside it (free, or emptied by that line's dive), then the branch.
   steps[#steps + 1] = {op = "replace", name = splitter, dir = dir, old = {name = belt, dir = dir, position = pos(x, u0)},
+    -- (The through line is the half away from the branch.)
+    priority = across == (dir + 1) % 4 and "left" or "right",
     position = {x = (pos(x, u0).x + pos(x, u0 + 1).x) / 2, y = (pos(x, u0).y + pos(x, u0 + 1).y) / 2}}
   ctx.step = ctx.step + 1
   steps[#steps].step = ctx.step
@@ -165,7 +169,7 @@ end
 -- the side first) off to `opts.side` ("left" or "right" of the flow). `opts.at`: the splitter's tile x for the first belt, the
 -- others STRIDE further each, or a list with one for each. The branches end `opts.depth` (default 1) rows past the outer
 -- line. `tile` is bus_read.world's, or a stand-in. Returns {steps, branches, items = {[entity name] = n to have at hand}}, or
--- nil and why it can't. steps[n] = {op = "place"|"replace"|"remove", name, position, dir, step, type (underground), old}.
+-- nil and why it can't. steps[n] = {op = "place"|"replace"|"remove", name, position, dir, step, type (underground), priority (splitter), old}.
 function M.plan(bus, opts, tile)
   local side = opts.side == "left" and -1 or 1
   local by_y, rows, tiers = {}, {}, {}

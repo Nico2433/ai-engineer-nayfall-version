@@ -24,6 +24,8 @@ function P.init(M, shared)
     elseif t.kind == "SUPPLY" then what = "supply " .. util.rate_text(t.rate) .. " " .. t.target .. " (" .. tostring(t.text) .. ")"
     elseif t.kind == "BUILD" and t.executor == "outpost" then
       what = "build the " .. t.target .. " outpost: drills, a belt and a chest" .. (t.built and t.built > 0 and (", " .. t.built .. " drills built") or "")
+    elseif t.kind == "BUILD" and t.executor == "hung" then
+      what = "hang a block making " .. t.item .. " from the bus" .. (t.rate > 0 and (" (" .. util.rate_text(t.rate) .. ")") or "")
     elseif t.kind == "VERIFY" and t.outpost then
       what = "measure " .. t.target .. " delivered into the outpost's chest over a game minute" .. (t.measured and (", now " .. t.measured .. "/s") or "")
     elseif t.kind == "BUILD" and t.executor == "recycle" then
@@ -70,6 +72,12 @@ function P.init(M, shared)
       L and "by its own drills" or
       (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ((goal.fluid.count or 1) > 1 and (", " .. goal.fluid.count .. " of them in a row on one header") or "") .. M.nets_text(goal.fluid) .. ")")) or
       (b and b.bus and "by the main bus") or ((b or goal.no_line) and BY_HAND) or nil
+    if goal.hung then
+      d.fed = "from the bus's lines, by a block of machines hung beside it"
+      d.now = goal.status == "ACTIVE" and goal.hung.doing or nil
+      d.warning = goal.hung.warning
+      d.problem = goal.hung.short
+    end
     d.why_by_hand = not goal.line and goal.no_line or nil
     -- Its raw input from a farm goal's chest: the farm is automated, the carrying to the machines is the engineer's (by hand).
     for item, id in pairs(goal.farm_fed or {}) do
@@ -182,7 +190,7 @@ function P.init(M, shared)
   -- come off their belt. `on_bus`: the engineer has a main bus this goal's machines may stand beside.
   function M.say_by_hand(d, goal, on_bus)
     if goal.kind == "automate" and goal.status == "ACTIVE" and (not d.fed or d.fed == BY_HAND)
-        and not (goal.line or goal.fluid or goal.farm or goal.outpost or on_bus) then
+        and not (goal.line or goal.fluid or goal.farm or goal.outpost or goal.hung or on_bus) then
       d.fed = "by hand (the engineer carries the inputs from the base's chests; goals can't take from a belt yet)"
     end
   end

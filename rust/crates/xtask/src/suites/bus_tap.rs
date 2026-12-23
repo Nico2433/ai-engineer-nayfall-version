@@ -35,7 +35,7 @@ local function run(dir, j, i0, i1) for i = i0, i1 do make('transport-belt', W(di
 local function bus(dir, rows, i0, i1) clear() for _, r in ipairs(rows) do source(dir, i0, r[1], r[2]) run(dir, r[1], i0 + 1, i1 - 1) sink(dir, i1, r[1]) end end
 local function apply(x) if x.op ~= 'place' then local old = x.op == 'remove' and x or x.old local p = old.position or x.position
   local e = s.find_entities_filtered{name = old.name, position = p, radius = 0.1}[1] assert(e, 'nothing to take up: ' .. old.name .. ' ' .. serpent.line(p)) e.destroy() end
-  if x.op ~= 'remove' then make(x.name, x.position, x.dir, x.type and {type = x.type}) end end
+  if x.op ~= 'remove' then local m = make(x.name, x.position, x.dir, x.type and {type = x.type}) if x.priority then m.splitter_output_priority = x.priority end end end
 "#;
 
 async fn lua(server: &Server, code: &str) -> R<Value> {
@@ -237,29 +237,54 @@ async fn tap(server: &Server, c: &Case, dir: u8) -> R<()> {
     let near = |v: &Value, to: f64| (v.as_f64().unwrap_or(-1.0) - to).abs() <= 0.5;
     for k in 0..n {
         let chest = &got[at["main"][k].as_str().unwrap_or_default()];
-        // (A tapped line shares its 15 a second with its branch: the splitter halves them.)
-        let want = if c.take.contains(&k) { 7.5 } else { 15.0 };
+        // (The line that goes on has the splitter's priority: drained, it keeps everything.)
         check!(
             T,
-            near(&chest["rate"], want) && chest["items"] == json!([ITEMS[k]]),
-            "{what}: line {k} gives {chest}, wanted {want} of {}: {got}",
+            near(&chest["rate"], 15.0) && chest["items"] == json!([ITEMS[k]]),
+            "{what}: line {k} gives {chest}, wanted 15 of {}: {got}",
             ITEMS[k]
         );
     }
-    let mut branch_rates = vec![];
-    for (b, &k) in c.take.iter().enumerate() {
+    for (b, _) in c.take.iter().enumerate() {
         let chest = &got[at["branch"][b].as_str().unwrap_or_default()];
         check!(
             T,
-            near(&chest["rate"], 7.5) && chest["items"] == json!([ITEMS[k]]),
-            "{what}: branch {b} gives {chest}, wanted 7.5 of {}: {got}",
-            ITEMS[k]
+            chest["rate"].as_f64().unwrap_or(0.0) <= 0.1,
+            "{what}: branch {b} takes from a line that takes it all: {chest}: {got}"
         );
-        branch_rates.push(chest["rate"].clone());
     }
+    // The tapped lines drained slowly: each branch gets what its line can't take, and no more.
+    let tapped: Vec<String> = c.take.iter().map(|&k| c.offsets[k].to_string()).collect();
+    let tapped = tapped.join(", ");
+    let drained = lua(server, &format!(
+        "local out = {{}} for _, j in ipairs({{{tapped}}}) do s.find_entities_filtered{{name = 'loader-1x1', position = W({dir}, 24, j)}}[1].destroy() \
+         s.find_entities_filtered{{name = 'steel-chest', position = W({dir}, 25, j)}}[1].destroy() make('transport-belt', W({dir}, 24, j), {dir}) \
+         make('burner-inserter', W({dir}, 25, j), ({dir} + 2) % 4).get_fuel_inventory().insert{{name = 'coal', count = 50}} make('steel-chest', W({dir}, 26, j), 0) \
+         local p = W({dir}, 26, j) out[#out + 1] = p.x .. ',' .. p.y end rcon.print(helpers.table_to_json(out))"
+    )).await?;
+    wait_ticks(server, 2400).await?;
+    let part = rates(server, 900).await?;
+    for (b, &k) in c.take.iter().enumerate() {
+        let taken = part[drained[b].as_str().unwrap_or_default()]["rate"]
+            .as_f64()
+            .unwrap_or(-1.0);
+        let given = part[at["branch"][b].as_str().unwrap_or_default()]["rate"]
+            .as_f64()
+            .unwrap_or(-1.0);
+        check!(
+            T,
+            taken > 0.3 && taken < 5.0 && (taken + given - 15.0).abs() <= 0.6,
+            "{what}: line {k} keeps {taken}/s of its own, branch {b} gets {given}: {part}"
+        );
+    }
+    let branch_rates: Vec<Value> = at["branch"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|b| part[b.as_str().unwrap_or_default()]["rate"].clone())
+        .collect();
     // With the tapped lines' own ends shut, a branch takes the whole belt.
-    let shut: Vec<String> = c.take.iter().map(|&k| c.offsets[k].to_string()).collect();
-    lua(server, &format!("for _, j in ipairs({{{}}}) do s.find_entities_filtered{{name = 'loader-1x1', position = W({dir}, 24, j)}}[1].destroy() end rcon.print(1)", shut.join(", "))).await?;
+    lua(server, &format!("for _, j in ipairs({{{tapped}}}) do s.find_entities_filtered{{name = 'burner-inserter', position = W({dir}, 25, j)}}[1].destroy() end rcon.print(1)")).await?;
     wait_ticks(server, 2400).await?;
     let full = rates(server, 900).await?;
     for (b, &k) in c.take.iter().enumerate() {
@@ -270,11 +295,12 @@ async fn tap(server: &Server, c: &Case, dir: u8) -> R<()> {
             "{what}: branch {b} alone gives {chest}, wanted 15: {full}"
         );
     }
+    lua(server, &format!("for _, j in ipairs({{{tapped}}}) do s.find_entities_filtered{{name = 'transport-belt', position = W({dir}, 24, j)}}[1].destroy() end rcon.print(1)")).await?;
     // Undone, newest first, what stood before stands again (but the two shut ends and the branch's own sinks).
     lua(server, "local t = mod('bus_taps') for i = #storage.bus_test.steps, 1, -1 do apply(t.inverse(storage.bus_test.steps[i])) end game.speed = 1 rcon.print(1)").await?;
     check_eq!(T, lua(server, standing).await?, before, "{what}: undone");
     println!(
-        "{what}: {} steps, {} -> branch {}/s, 15/s alone; main lines 15/s, tapped 7.5/s",
+        "{what}: {} steps, {} -> branch {}/s with the line drained, its surplus when not, 15/s with it shut; main lines 15/s",
         made["plan"]["steps"],
         made["plan"]["items"],
         json!(branch_rates)

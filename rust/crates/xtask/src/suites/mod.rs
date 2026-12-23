@@ -6,9 +6,11 @@ use std::pin::Pin;
 pub mod audit;
 pub mod autopilot;
 pub mod base_labs;
+pub mod block_build;
 pub mod block_check;
 pub mod block_facts;
 pub mod block_green;
+pub mod block_owner;
 pub mod block_world;
 pub mod bus;
 pub mod bus_tap;
@@ -75,8 +77,10 @@ registry! {
     "engineer-ids" => engineer_ids,
     "game" => game,
     "block-facts" => block_facts,
+    "block-build" => block_build,
     "block-check" => block_check,
     "block-green" => block_green,
+    "block-owner" => block_owner,
     "bus-tap" => bus_tap,
     "game-agent" => game_agent,
     "corpse" => corpse,
