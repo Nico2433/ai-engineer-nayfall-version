@@ -18,6 +18,7 @@ local memory = require("scripts.crew.memory")
 local replace = require("scripts.auto.replace")
 local keep_fed = require("scripts.auto.autopilot_keep")
 local ship = require("scripts.crew.ship")
+local pins = require("scripts.crew.pins")
 local warm = require("scripts.knowledge.warm")
 local travel_ride = require("scripts.job.travel_ride")
 
@@ -44,6 +45,7 @@ end
 local function respawn()
   for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
   ship.sweep() -- (a trip with nobody running it; a platform deleted with the engineer aboard, before it respawns)
+  pins.sweep() -- (players' pins on an engineer, after a trip or a death)
   engineer.respawn_dead(game.get_player)
   deaths.tick()
 end
