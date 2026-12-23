@@ -219,8 +219,16 @@ local function refused(rec, recipe, count, by, own)
   local short, was = false, building
   building = was or own or false
   if by ~= "upkeep" and (live(rec) or set_aside(rec)) then
+    -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)
+    local e, parts = rec.entity, {}
     for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
-      if i.type == "item" and M.free(rec, i.name) < i.amount * count then short = true break end
+      if i.type == "item" then parts[#parts + 1] = {i.name, i.amount * count} end
+    end
+    local need = takes(e, parts)
+    for _, x in ipairs(parts) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
+    for item, n in pairs(need) do
+      local free = M.free(rec, item)
+      if free < n and free < e.get_item_count(item) then short = true break end
     end
   end
   building = was
