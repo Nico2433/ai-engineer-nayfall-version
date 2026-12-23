@@ -190,8 +190,8 @@ function P.init(M, shared)
     end
     if F.pole then parts[#parts + 1] = {entity_of(b.kit.pole), F.pole} end
     if F.pump_pole then parts[#parts + 1] = {entity_of(b.kit.pole), F.pump_pole} end
-    for _, p in ipairs(F.pump_line or {}) do parts[#parts + 1] = {entity_of(b.kit.pole), p} end
-    for _, p in ipairs(F.line or {}) do parts[#parts + 1] = {entity_of(b.kit.pole), p} end
+    for _, p in ipairs(F.pump_line or {}) do parts[#parts + 1] = {entity_of(p.item or b.kit.pole), p} end
+    for _, p in ipairs(F.line or {}) do parts[#parts + 1] = {entity_of(p.item or b.kit.pole), p} end
     return parts
   end
 
