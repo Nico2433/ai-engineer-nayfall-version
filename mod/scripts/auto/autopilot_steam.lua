@@ -32,6 +32,7 @@ local ap_footprint = require("scripts.auto.autopilot_footprint")
 local footprint = ap_footprint.footprint
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
+local poles = require("scripts.knowledge.poles")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
 local SOUTH = ap_core.SOUTH
@@ -266,8 +267,11 @@ local function more_power(rec, w, load, limited)
   for _, part in ipairs(parts) do
     if part[1] == POLE then
       local network = cells.network_poles(e, part[2])
-      local line = network[1] and cells.pole_line(e, network[1].position, part[2], cells.wire_reach() - 0.5, {})
-      for _, p in ipairs(line or {}) do places[#places + 1] = {POLE, {position = p}} end
+      local line, item
+      if network[1] then
+        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], {})
+      end
+      for _, p in ipairs(line or {}) do places[#places + 1] = {item, {position = p}} end
       break
     end
   end
@@ -306,7 +310,7 @@ local function upgrade(rec, w)
       end
       if plan then
         local places = {}
-        for _, p in ipairs(plan.line) do places[#places + 1] = {POLE, {position = p}} end
+        for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
         places[#places + 1] = {POLE, {position = plan.pole}}
         places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
         if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
@@ -336,11 +340,11 @@ local BELT_DRILLS_PER_BOILER = 1
 -- many tiles longer, straight back from its start (it often starts at the ore's edge, with the field behind
 -- it). {drill, dir, pole, line, belts (the new ones, furthest first)}, or nil. `removable`: the engineer's
 -- things that count as clear (clear_way moves them first). (On M: this file is at Lua's limit of local names.)
-function P.belt_drill_spot(e, belts, ore, room, extend, removable)
+function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
   local surface, force = e.surface, e.force
   local proto = prototypes.entity[EDRILL]
   local v = proto.vector_to_place_result or {0, -2.3}
-  local reach, wire = prototypes.entity[POLE].get_supply_area_distance(), cells.wire_reach() - 0.5
+  local reach = prototypes.entity[POLE].get_supply_area_distance()
   if not belts[1] then return nil end
   local on_belt = {}
   for _, b in ipairs(belts) do on_belt[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
@@ -362,6 +366,7 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable)
     return out
   end
   local network = cells.network_poles(e, first.position)
+  local usable = poles.usable(e, rec)
   for _, b in ipairs(tiles) do
     local t = b.position
     for _, turn in ipairs({1, 3}) do
@@ -390,8 +395,11 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable)
               for _, pole in ipairs(network) do
                 if util.distance(pole.position, p) < util.distance(nearest.position, p) then nearest = pole end
               end
-              local line = nearest and cells.pole_line(e, nearest.position, p, wire, {room})
-              if line then return {drill = c, dir = dir, pole = p, line = line, belts = new_belts(b.new)} end
+              local line, item
+              if nearest then
+                line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), p, {room})
+              end
+              if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
             end
           end
         end
@@ -428,7 +436,7 @@ local function feed_boilers(rec, w, limited)
   end
   if #places == 0 and not limited and (w.belt_drills or 0) < wanted and game.tick >= (s.belt_drills_retry_at or 0) then
     if not (plan and (util.standing(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable))) then
-      plan = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable)
+      plan = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
       if not plan then
         s.belt_drills_retry_at = game.tick + 5 * 60 * 60
         if not s.belt_drills_told then
@@ -440,7 +448,7 @@ local function feed_boilers(rec, w, limited)
       s.belt_drill = plan
     end
     for _, b in ipairs(plan.belts or {}) do places[#places + 1] = {BELT, b} end
-    for _, p in ipairs(plan.line) do places[#places + 1] = {POLE, {position = p}} end
+    for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
     if plan.pole then places[#places + 1] = {POLE, {position = plan.pole}} end
     places[#places + 1] = {EDRILL, {position = plan.drill, direction = plan.dir}}
     describe = (plan.belts and #plan.belts > 0 and "making the coal belt to the boilers longer over the coal, for another drill"
@@ -508,7 +516,7 @@ local function coal_mine(rec, w)
       anchor = coal.position
     end
     local network = cells.network_poles(e, anchor)
-    local wire = cells.wire_reach() - 0.5
+    local usable = poles.usable(e, rec)
     local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
     for _, o in ipairs(offsets()) do
       local p = {x = ax + o[1] + 0.5, y = ay + o[2] + 0.5}
@@ -518,7 +526,10 @@ local function coal_mine(rec, w)
         for _, pole in ipairs(network) do
           if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
         end
-        parts.line = nearest and cells.pole_line(e, nearest.position, parts.pole, wire, {s.plant and s.plant.room})
+        if nearest then
+          parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole,
+            {s.plant and s.plant.room})
+        end
         if parts.line then
           plan = parts
           break
@@ -533,7 +544,7 @@ local function coal_mine(rec, w)
     s.mine_plan, s.mine_anchor = plan, plan.drill
   end
   local places = {}
-  for _, p in ipairs(plan.line) do places[#places + 1] = {POLE, {position = p}} end
+  for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
   places[#places + 1] = {POLE, {position = plan.pole}}
   places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
   places[#places + 1] = {CHEST, {position = plan.chest}}

@@ -58,6 +58,7 @@ local P_acquire = require("scripts.auto.autopilot_acquire")
 P_acquire.init(M)
 M.from_base = P_acquire.from_base
 M.get_items = P_acquire.get_items
+M.looking = P_acquire.looking
 M.lines_given_up = P_acquire.lines_given_up
 M.lines_make = P_acquire.lines_make
 M.outlet_productive = P_acquire.outlet_productive
@@ -422,7 +423,8 @@ function M.tick()
     if work and game.tick - work.tick >= M.COAL_STALE then rec.auto.coal_work = nil end
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
-    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then
+    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid
+        and not M.looking(rec) then
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then
         local s = state(rec)

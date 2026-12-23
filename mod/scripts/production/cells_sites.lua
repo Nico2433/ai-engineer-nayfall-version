@@ -1,6 +1,7 @@
 -- Sites around the columns: keep-out areas, pole lines, anchors, the bus lane and science lanes.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local power = require("scripts.knowledge.power")
@@ -83,60 +84,8 @@ function P.init(M, shared)
 
   M.layout_ready = function(surface, clock) return goals.layout_ready(surface, false, clock) end
 
-  -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
-  -- keep-out areas; nil if there's no such line.
-  local function segment(e, from, to, wire, avoid)
-    local d = util.distance(from, to)
-    if d <= wire then return {} end
-    local n = math.ceil(d / (wire - 0.5)) - 1
-    local line, last = {}, from
-    for i = 1, n do
-      local tx, ty = from.x + (to.x - from.x) * i / (n + 1), from.y + (to.y - from.y) * i / (n + 1)
-      local best
-      for dx = -1, 1 do
-        for dy = -1, 1 do
-          local p = {x = math.floor(tx) + dx + 0.5, y = math.floor(ty) + dy + 0.5}
-          -- (The tile against each keep-out box, by numbers: no box made per test, a long list is looked through for every tile tried.)
-          local inside = false
-          local x0, y0, x1, y1 = p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5
-          for _, k in ipairs(avoid) do
-            if x0 < k.right_bottom.x and k.left_top.x < x1 and y0 < k.right_bottom.y and k.left_top.y < y1 then inside = true break end
-          end
-          if not inside and util.distance(p, last) <= wire and util.can_build(e.surface, e.force, POLE, p, 0) then
-            if not best or util.distance(p, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty}) then best = p end
-          end
-        end
-      end
-      if not best then return nil end
-      line[#line + 1] = best
-      last = best
-    end
-    if util.distance(last, to) > wire then return nil end
-    return line
-  end
-
-  -- The same, run straight along the map's axes: one straight line, or two meeting at a corner pole (an
-  -- L), and only a slanted line when neither fits.
-  local function pole_line(e, from, to, wire, avoid)
-    if math.abs(from.x - to.x) < 1 or math.abs(from.y - to.y) < 1 or util.distance(from, to) <= wire then
-      return segment(e, from, to, wire, avoid)
-    end
-    for _, corner in ipairs({{x = to.x, y = from.y}, {x = from.x, y = to.y}}) do
-      local c = {x = math.floor(corner.x) + 0.5, y = math.floor(corner.y) + 0.5}
-      local inside = false
-      for _, k in ipairs(avoid) do if overlaps(box(c.x - 0.5, c.y - 0.5, c.x + 0.5, c.y + 0.5), k) then inside = true end end
-      if not inside and util.can_build(e.surface, e.force, POLE, c, 0) then
-        local a = segment(e, from, c, wire, avoid)
-        local b = a and segment(e, c, to, wire, avoid)
-        if b then
-          a[#a + 1] = c
-          for _, p in ipairs(b) do a[#a + 1] = p end
-          return a
-        end
-      end
-    end
-    return segment(e, from, to, wire, avoid)
-  end
+  -- A pole line (knowledge/poles.lua), of the small pole unless `pole` names another.
+  local function pole_line(e, from, to, wire, avoid, pole) return poles.line(e, from, to, wire, avoid, pole or POLE) end
 
   M.network_poles, M.pole_line, M.wire_reach = network_poles, pole_line, wire_reach
 
@@ -308,6 +257,7 @@ function P.init(M, shared)
           targets[#targets + 1] = c.west[1]
           for _, b in ipairs(bus.corridor(g)) do tiles[#tiles + 1] = b end
           c.line = {}
+          local usable = poles.usable(e, rec)
           -- The target nearest a pole first, so later ones can start from it.
           while fits and #targets > 0 do
             local from, to, at, d
@@ -318,12 +268,14 @@ function P.init(M, shared)
               end
             end
             table.remove(targets, at or 1)
-            local line = from and pole_line(e, from, to, wire, tiles)
+            local line, item
+            if from then line, item = poles.way(e, usable, POLE, from, nil, to, tiles) end
             if not line then
               fits = false
               break
             end
             for _, p in ipairs(line) do
+              if item ~= POLE then p.item = item end
               c.line[#c.line + 1] = p
               known[#known + 1] = p
             end

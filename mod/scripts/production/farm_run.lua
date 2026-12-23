@@ -198,7 +198,7 @@ function P.init(M, shared)
   local function places(F)
     local S = F.site
     local out = {}
-    for _, p in ipairs(S.line or {}) do out[#out + 1] = {F.pole, {position = p}} end
+    for _, p in ipairs(S.line or {}) do out[#out + 1] = {p.item or F.pole, {position = p}} end
     out[#out + 1] = {F.tower, {position = S.tower, seed = F.seed}}
     out[#out + 1] = {F.chest, {position = S.chest, farm_chest = true, exact = true}}
     out[#out + 1] = {F.inserter, {position = S.inserter, direction = S.dir}}

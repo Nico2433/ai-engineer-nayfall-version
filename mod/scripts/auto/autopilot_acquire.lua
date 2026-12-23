@@ -12,6 +12,8 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
+local poles = require("scripts.knowledge.poles")
+local jobs_supply = require("scripts.job.jobs_supply")
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
@@ -276,13 +278,10 @@ local function acquire(rec, w, raw)
   if other then return nil, "needs " .. other .. ", which can't be made yet" end
 end
 
--- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
--- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
--- instead of being hand-crafted or mined.
--- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
-local function get_items(rec, w, list, label, opts)
+-- The chests a build takes from, in order, and the goals whose harvest chests are among them.
+local function item_sources(rec, opts)
   local e = rec.entity
-  local todo, taking, farm_of, listed = {}, {}, {}, {}
+  local farm_of, listed = {}, {}
   -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own.
   local sources = {}
   for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec))}) do
@@ -300,6 +299,43 @@ local function get_items(rec, w, list, label, opts)
     local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
     if chest then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
   end
+  return sources, farm_of
+end
+
+-- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
+-- with its setting on, the force's production (0 there until it has been looked through: P.looking).
+function P.to_hand(rec)
+  local sources = item_sources(rec)
+  local skip = {}
+  for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
+  return function(item)
+    local n = 0
+    for _, chest in ipairs(sources) do n = n + chest.get_item_count(item) end
+    if M.base.on() then n = n + M.base.available(rec, item, "normal", skip) end
+    return n
+  end
+end
+poles.stock = P.to_hand
+
+-- Whether a decision should wait for the force's production to be looked through: only an idle engineer's, only where
+-- there's more than one pole to choose between (what's in chests decides it), and not for ever.
+function P.looking(rec)
+  if rec.job or not M.base.on() or not poles.a_choice(rec.entity.force) or M.base.ready(rec) then
+    rec.base_look = nil
+    return false
+  end
+  rec.base_look = rec.base_look or game.tick
+  return game.tick - rec.base_look <= jobs_supply.SUPPLY_SCAN_TICKS
+end
+
+-- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
+-- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
+-- instead of being hand-crafted or mined.
+-- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
+local function get_items(rec, w, list, label, opts)
+  local e = rec.entity
+  local todo, taking = {}, {}
+  local sources, farm_of = item_sources(rec, opts)
   for _, chest in ipairs(sources) do
     for _, item in ipairs(list) do
       local n = math.min(chest.get_item_count(item[1]), item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0))

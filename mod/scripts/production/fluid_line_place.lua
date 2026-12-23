@@ -247,6 +247,7 @@ function P.init(M, shared)
     goal.fluid_search = nil
     local _, pipe = options(rec, goal, home, {})
     local count = goal.fluid.count or 1
+    M.widen(rec, S.result, S.o)
     if S.row then
       -- One more machine of the row found: its block joins the first one's; the next branch is searched, or the row is whole.
       local block = S.row.block
@@ -291,6 +292,7 @@ function P.init(M, shared)
       claims = C.fluid_claims and function() return C.fluid_claims(rec.entity.surface.name) end or nil}
     while S.stage ~= "done" and S.stage ~= "fail" do M.advance(S, ctx, math.huge) end
     if S.stage == "fail" then return nil, S.code, S.why end
+    M.widen(rec, S.result, o)
     return block_of(rec, goal, S.result, home, pipe, o)
   end
 
@@ -339,9 +341,9 @@ function P.init(M, shared)
         out[#out + 1] = {sb.kit.chest, spec(entity_of(sb.kit.chest), inp.chest, "part")}
         out[#out + 1] = {inp.inserter.item, spec(entity_of(inp.inserter.item), inp.inserter.position, "part", nil, {direction = inp.inserter.direction})}
       end
-      for _, p in ipairs(F.pump_line or {}) do out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), p, "part")} end
+      for _, p in ipairs(F.pump_line or {}) do out[#out + 1] = {p.item or sb.kit.pole, spec(entity_of(p.item or sb.kit.pole), p, "part")} end
       if F.pump_pole then out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), F.pump_pole, "part")} end
-      for _, p in ipairs(F.line or {}) do out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), p, "part")} end
+      for _, p in ipairs(F.line or {}) do out[#out + 1] = {p.item or sb.kit.pole, spec(entity_of(p.item or sb.kit.pole), p, "part")} end
       if F.pole then out[#out + 1] = {sb.kit.pole, spec(entity_of(sb.kit.pole), F.pole, "part")} end
     end
     for slot, sb in ipairs(M.slot_blocks(b)) do slot_places(sb, slot) end
@@ -425,11 +427,13 @@ function P.init(M, shared)
       if name == entity_of(kit.chest) and same(inp.chest) then return inp.chest end
       if name == entity_of(inp.inserter.item) and same(inp.inserter.position) then return inp.inserter.position end
     end
-    if kit.pole and name == entity_of(kit.pole) then
-      if same(F.pole) then return F.pole end
-      if same(F.pump_pole) then return F.pump_pole end
-      for _, q in ipairs(F.line or {}) do if same(q) then return q end end
-      for _, q in ipairs(F.pump_line or {}) do if same(q) then return q end end
+    if kit.pole then
+      -- (A spot of the line knows its own pole when that isn't the kit's.)
+      local function pole(q) return same(q) and name == entity_of(q.item or kit.pole) end
+      if pole(F.pole) then return F.pole end
+      if pole(F.pump_pole) then return F.pump_pole end
+      for _, q in ipairs(F.line or {}) do if pole(q) then return q end end
+      for _, q in ipairs(F.pump_line or {}) do if pole(q) then return q end end
     end
     if name == prototypes.item[F.pipe].place_result.name then
       for _, q in ipairs(F.pipes) do if same(q) then return q end end

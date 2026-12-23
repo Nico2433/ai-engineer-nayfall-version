@@ -473,6 +473,11 @@ function P.init(M, shared)
   end
 
   local function tile_box(p) return box(p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5) end
+  -- (A line's pole may be bigger than a tile: M.widen.)
+  local function pole_box(p)
+    local h = p.half or 0.5
+    return box(p.x - h, p.y - h, p.x + h, p.y + h)
+  end
 
   entity_box = function(name, p, dir)
     local _, w, h = footprint_tiles(name, p, dir or 0)
@@ -487,14 +492,14 @@ function P.init(M, shared)
     local out = L.net_only and {} or {entity_box(o.machine, L.machine.position, L.machine.direction), tile_box(L.inserter.position), tile_box(L.chest)}
     if L.pump then out[#out + 1] = entity_box(o.pump, L.pump.position, L.pump.direction) end
     if L.pump_pole then out[#out + 1] = tile_box(L.pump_pole) end
-    for _, p in ipairs(L.pump_line or {}) do out[#out + 1] = tile_box(p) end
+    for _, p in ipairs(L.pump_line or {}) do out[#out + 1] = pole_box(p) end
     if L.outlet then
       -- (The tank, and the tiles its other connections open onto: nobody's pipe joins an outlet.)
       out[#out + 1] = entity_box(o.tank, L.outlet.position, L.outlet.direction)
       for _, t in ipairs(L.outlet.targets or {}) do out[#out + 1] = tile_box(t) end
     end
     if L.pole then out[#out + 1] = tile_box(L.pole) end
-    for _, p in ipairs(L.line or {}) do out[#out + 1] = tile_box(p) end
+    for _, p in ipairs(L.line or {}) do out[#out + 1] = pole_box(p) end
     for _, inp in ipairs(L.inputs or {}) do
       out[#out + 1] = tile_box(inp.inserter)
       out[#out + 1] = tile_box(inp.chest)

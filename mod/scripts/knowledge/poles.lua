@@ -1,0 +1,348 @@
+-- Which electric pole for a use, from prototype facts and what's at hand, never by name: the one owner of that choice.
+-- A pole's facts are {name, item, w, h, supply (half the side of the square it powers, 0 for none), wire}, the shape
+-- the bus blocks' placer takes too. `choose` and the counts are pure; `facts`, `cost` and `usable` read prototypes and
+-- the force.
+local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local handcraft = require("scripts.core.handcraft")
+local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
+local M = {}
+local box, overlaps = geometry.box, geometry.overlaps
+
+-- What one more pole to carry, place and wire is worth, in units of material: what makes a few dear poles beat a long
+-- row of cheap ones on a long way, and not on a short one. Worked out for ways of 20, 60, 150 and 300 tiles, every value
+-- from 10 to 100: with the game's own poles (costs: small 1, medium 13, big 31, substation about 80) the pick is the
+-- same from 17 up; with a cheap mod pole of 24 wire reach and no supply added (cost up to 10) it is the same from 17 to
+-- 66. This is the middle of that.
+M.PLACE_WORTH = 40
+
+-- Wire kept short of its limit, as the planners have it (a pole's spot is a tile or so off the straight line).
+M.SLACK = 0.5
+
+-- {name, item, w, h, supply, wire} of an electric-pole prototype at `quality`. `supply`: half the side of the square it
+-- powers, 0 when it powers none.
+function M.facts(proto, quality)
+  local placer = proto.items_to_place_this and proto.items_to_place_this[1]
+  return {name = proto.name, item = placer and placer.name, w = proto.tile_width, h = proto.tile_height,
+    supply = proto.get_supply_area_distance(quality), wire = proto.get_max_wire_distance(quality)}
+end
+
+-- How far a pole of `name` reaches by wire.
+function M.wire_of(name)
+  local p = prototypes.entity[name]
+  local ok, v = pcall(function() return p.get_max_wire_distance() end)
+  return (ok and v) or p.max_wire_distance or 7.5
+end
+
+-- How far apart two poles may stand and still be wired: the shorter wire of the two.
+function M.wire(a, b) return math.min(a.wire, b.wire) end
+
+-- Poles of `p` needed between two ends `distance` apart whose own wires reach `from` and `to`.
+function M.line_count(p, distance, from, to)
+  if distance <= math.min(from, to) - M.SLACK then return 0 end
+  local a, b = math.min(p.wire, from) - M.SLACK, math.min(p.wire, to) - M.SLACK
+  return math.max(1, math.ceil((distance - a - b) / (p.wire - M.SLACK)) + 1)
+end
+
+-- Poles of `p` needed to power a `w` x `h` rectangle: a grid, as far apart as both its supply and its wire allow.
+function M.cover_count(p, w, h)
+  local step = math.min(2 * p.supply, math.floor(p.wire))
+  return math.ceil(w / step) * math.ceil(h / step)
+end
+
+-- The best of `list` for one use, or nil. Each entry is facts plus `ready` (held, or craftable now from what's at
+-- hand), `makeable` (can be had at all) and `cost` (material units for one). One whose whole count is ready beats one
+-- that has to be waited for; then `rank`'s figures, smaller first, and the name.
+local function best(list, fits, count, rank)
+  local found, key
+  for _, p in ipairs(list) do
+    if fits(p) then
+      local n = count(p)
+      local ready = (p.ready or 0) >= n
+      if ready or p.makeable then
+        local k = rank(p, n)
+        table.insert(k, 1, ready and 0 or 1)
+        k[#k + 1] = p.name
+        local better = not key
+        if key then
+          for i = 1, #k do
+            if k[i] ~= key[i] then better = k[i] < key[i] break end
+          end
+        end
+        if better then found, key = p, k end
+      end
+    end
+  end
+  return found
+end
+
+-- Powering a rectangle: fewest poles, their footprint counted; the cheaper of equals.
+local function by_cover(p, n) return {n * p.w * p.h, n, n * (p.cost or 0)} end
+-- A long way: fewest poles, their cost counted.
+local function by_line(p, n) return {n * (M.PLACE_WORTH + (p.cost or 0)), n} end
+
+-- use = "cover": need {w, h (the rectangle), max_w, max_h, min_supply (what the layout was drawn for)}.
+-- use = "line": need {distance, from, to (the wire reach of what stands at each end)}.
+-- use = "outpost": both, the line ending at the chosen cover pole.
+-- Returns {cover = facts?, line = facts?}, or nil and why. With one pole on the list, that pole.
+function M.choose(list, use, need)
+  local out = {}
+  if use == "cover" or use == "outpost" then
+    out.cover = best(list, function(p)
+      return p.supply > 0 and p.supply >= (need.min_supply or 0) and p.w <= (need.max_w or math.huge) and p.h <= (need.max_h or math.huge)
+    end, function(p) return M.cover_count(p, need.w, need.h) end, by_cover)
+    if not out.cover then return nil, "no electric pole to hand can power it" end
+  end
+  if use == "line" or use == "outpost" then
+    local to = out.cover and out.cover.wire or need.to
+    out.line = best(list, function() return true end, function(p) return M.line_count(p, need.distance, need.from, to) end, by_line)
+    if not out.line then return nil, "no electric pole to hand for the way there" end
+  end
+  return out
+end
+
+-- The recipes that make each item, by name (built once per load from prototypes only).
+local MADE_BY
+local function made_by(item)
+  if not MADE_BY then
+    MADE_BY = {}
+    for _, name in ipairs(sorted.keys(prototypes.recipe)) do
+      local r = prototypes.recipe[name]
+      if not r.hidden then
+        for _, p in ipairs(r.products) do
+          if p.type == "item" then
+            local list = MADE_BY[p.name] or {}
+            list[#list + 1] = name
+            MADE_BY[p.name] = list
+          end
+        end
+      end
+    end
+  end
+  return MADE_BY[item] or {}
+end
+
+-- Material units in one `item`: what its first recipe takes, ingredient by ingredient down to what nothing makes (a
+-- ring of recipes, or one deeper than six, counts as one unit). Only for ranking poles against each other.
+local COSTS = {} -- (by item, from prototypes only)
+
+function M.cost(item, seen, depth)
+  if not seen and COSTS[item] then return COSTS[item] end
+  local outer = not seen
+  seen, depth = seen or {}, depth or 0
+  local name = made_by(item)[1]
+  if not name or seen[item] or depth >= 6 then return 1 end
+  seen[item] = true
+  local r, total = prototypes.recipe[name], 0
+  for _, i in ipairs(r.ingredients) do
+    total = total + i.amount * (i.type == "item" and M.cost(i.name, seen, depth + 1) or 0.1)
+  end
+  seen[item] = nil
+  local cost = total / math.max(handcraft.makes(r, item), 1)
+  if outer then COSTS[item] = cost end
+  return cost
+end
+
+-- The pole prototypes a player could place, by name order, as facts (built once per load from prototypes only).
+local KINDS
+local function kinds()
+  if not KINDS then
+    KINDS = {}
+    local protos = prototypes.get_entity_filtered{{filter = "type", type = "electric-pole"}}
+    for _, name in ipairs(sorted.keys(protos)) do
+      local proto = protos[name]
+      local f = not proto.hidden and M.facts(proto, "normal")
+      if f and f.item and not prototypes.item[f.item].hidden then KINDS[#KINDS + 1] = f end
+    end
+  end
+  return KINDS
+end
+
+-- Whether force `force` can make more than one kind of pole.
+function M.a_choice(force)
+  local n = 0
+  for _, kind in ipairs(kinds()) do
+    for _, made in ipairs(made_by(kind.item)) do
+      local r = force.recipes[made]
+      if r and r.enabled then n = n + 1 break end
+    end
+  end
+  return n > 1
+end
+
+-- The poles engineer body `e` can use now, by name order: held, to be fetched, or of a recipe its force has enabled.
+-- `rec` (its engineer's record, optional) counts those a build would fetch from chests (M.stock, set by the autopilot).
+function M.usable(e, rec)
+  local out = {}
+  local stock = rec and M.stock and M.stock(rec)
+  for _, kind in ipairs(kinds()) do
+    local held, craftable, recipe = e.get_item_count(kind.item), 0, nil
+    for _, made in ipairs(made_by(kind.item)) do
+      local r = e.force.recipes[made]
+      if r and r.enabled then
+        recipe = recipe or r
+        craftable = math.max(craftable, handcraft.count(e, made) * handcraft.makes(r, kind.item))
+      end
+    end
+    local fetched = stock and stock(kind.item) or 0
+    if held > 0 or fetched > 0 or recipe then
+      local f = copies.shallow(kind)
+      f.ready = held + fetched + craftable
+      f.makeable = recipe ~= nil
+      f.cost = M.cost(f.item)
+      out[#out + 1] = f
+    end
+  end
+  return out
+end
+
+-- The order poles are tried in: nearest first, ties by x, y, unit number. a, b: {d, x, y, un}. One rule for network and its
+-- sliced form (cells_sites' anchors_step).
+function M.before(a, b)
+  if a.d ~= b.d then return a.d < b.d end
+  if a.x ~= b.x then return a.x < b.x end
+  if a.y ~= b.y then return a.y < b.y end
+  return a.un < b.un
+end
+
+-- Poles on a network that one of `sources` (power sources) feeds, nearest `near` first, within 200.
+function M.network(e, near, sources)
+  local nets = {}
+  for _, source in ipairs(sources) do
+    local id = source.electric_network_id
+    if id then nets[id] = true end
+  end
+  local found = {}
+  for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = near, radius = 200}) do
+    local id = pole.electric_network_id
+    if id and nets[id] then
+      local p = pole.position
+      found[#found + 1] = {pole = pole, d = util.distance(p, near), x = p.x, y = p.y, un = pole.unit_number or 0}
+    end
+  end
+  table.sort(found, M.before)
+  local out = {}
+  for i, f in ipairs(found) do out[i] = f.pole end
+  return out
+end
+
+-- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
+-- keep-out areas; nil if there's no such line.
+local function segment(e, from, to, wire, avoid, pole)
+  local d = util.distance(from, to)
+  if d <= wire then return {} end
+  local n = math.ceil(d / (wire - 0.5)) - 1
+  local line, last = {}, from
+  for i = 1, n do
+    local tx, ty = from.x + (to.x - from.x) * i / (n + 1), from.y + (to.y - from.y) * i / (n + 1)
+    local best
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        local p = {x = math.floor(tx) + dx + 0.5, y = math.floor(ty) + dy + 0.5}
+        -- (The tile against each keep-out box, by numbers: no box made per test, a long list is looked through for every tile tried.)
+        local inside = false
+        local x0, y0, x1, y1 = p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5
+        for _, k in ipairs(avoid) do
+          if x0 < k.right_bottom.x and k.left_top.x < x1 and y0 < k.right_bottom.y and k.left_top.y < y1 then inside = true break end
+        end
+        if not inside and util.distance(p, last) <= wire and util.can_build(e.surface, e.force, pole, p, 0) then
+          if not best or util.distance(p, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty}) then best = p end
+        end
+      end
+    end
+    if not best then return nil end
+    line[#line + 1] = best
+    last = best
+  end
+  if util.distance(last, to) > wire then return nil end
+  return line
+end
+
+-- The same, run straight along the map's axes: one straight line, or two meeting at a corner pole (an
+-- L), and only a slanted line when neither fits.
+function M.line(e, from, to, wire, avoid, pole)
+  if math.abs(from.x - to.x) < 1 or math.abs(from.y - to.y) < 1 or util.distance(from, to) <= wire then
+    return segment(e, from, to, wire, avoid, pole)
+  end
+  for _, corner in ipairs({{x = to.x, y = from.y}, {x = from.x, y = to.y}}) do
+    local c = {x = math.floor(corner.x) + 0.5, y = math.floor(corner.y) + 0.5}
+    local inside = false
+    for _, k in ipairs(avoid) do if overlaps(box(c.x - 0.5, c.y - 0.5, c.x + 0.5, c.y + 0.5), k) then inside = true end end
+    if not inside and util.can_build(e.surface, e.force, pole, c, 0) then
+      local a = segment(e, from, c, wire, avoid, pole)
+      local b = a and segment(e, c, to, wire, avoid, pole)
+      if b then
+        a[#a + 1] = c
+        for _, p in ipairs(b) do a[#a + 1] = p end
+        return a
+      end
+    end
+  end
+  return segment(e, from, to, wire, avoid, pole)
+end
+
+-- Like `segment`, for a pole of any size between ends with their own reach: a hop to an end is the shorter wire's.
+local function stretch(e, from, to, p, from_wire, to_wire, avoid)
+  local d = util.distance(from, to)
+  local n = M.line_count(p, d, from_wire, to_wire)
+  if n == 0 then return {} end
+  local first, last_hop = math.min(p.wire, from_wire) - M.SLACK, math.min(p.wire, to_wire) - M.SLACK
+  local half = p.w / 2
+  local function snap(v) return p.w % 2 == 0 and math.floor(v + 0.5) or math.floor(v) + 0.5 end
+  local line, at = {}, from
+  for i = 1, n do
+    local along = n == 1 and math.max(0, math.min(d, (first + d - last_hop) / 2)) or first + (d - first - last_hop) * (i - 1) / (n - 1)
+    local tx, ty = from.x + (to.x - from.x) * along / d, from.y + (to.y - from.y) * along / d
+    local reach, best = i == 1 and first + M.SLACK or p.wire, nil
+    for dx = -p.w, p.w do
+      for dy = -p.h, p.h do
+        local q = {x = snap(tx) + dx, y = snap(ty) + dy}
+        local k = box(q.x - half, q.y - half, q.x + half, q.y + half)
+        -- (The last one must reach the far end too.)
+        local clear = util.distance(q, at) <= reach and (i < n or util.distance(q, to) <= math.min(p.wire, to_wire))
+        for _, a in ipairs(avoid) do clear = clear and not overlaps(k, a) end
+        if clear and util.can_build(e.surface, e.force, p.name, q, 0)
+            and (not best or util.distance(q, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty})) then best = q end
+      end
+    end
+    if not best then return nil end
+    line[#line + 1], at = best, best
+  end
+  if util.distance(at, to) > math.min(p.wire, to_wire) then return nil end
+  return line
+end
+
+-- The poles for the way from `from` (an entity that reaches `from_wire`) to the spot of a `default` pole at `to`:
+-- the positions, and the item to place there (`from_wire` nil: a `default` pole's). A better pole from `list` (usable's) only when all it takes is held or
+-- can be crafted now, so nothing waits for it; else, and with none better, the `default` pole's line as ever
+-- (`slack`: the wire that line keeps short of its reach).
+function M.way(e, list, default, from, from_wire, to, avoid, slack)
+  local plain = M.wire_of(default)
+  from_wire = from_wire or plain
+  if #list > 1 or (list[1] and list[1].name ~= default) then
+    local pick = M.choose(list, "line", {distance = util.distance(from, to), from = from_wire, to = plain})
+    local p = pick and pick.line
+    if p and p.name ~= default and p.ready >= M.line_count(p, util.distance(from, to), from_wire, plain) then
+      local line = stretch(e, from, to, p, from_wire, plain, avoid)
+      if line then
+        p.ready = p.ready - #line -- (spoken for: the next line chosen from this list counts what's left)
+        return line, p.item
+      end
+    end
+  end
+  return M.line(e, from, to, plain - (slack or M.SLACK), avoid, default), default
+end
+
+-- The pole that powers a `w` x `h` field's machines in fewer than the `default` one does: one tile (the layouts leave
+-- single tiles), reaching at least as far round it, and all of them held or craftable now. Nil when none does.
+function M.field(list, default, w, h)
+  local plain
+  for _, p in ipairs(list) do if p.name == default then plain = p end end
+  if not plain then return nil end
+  local pick = M.choose(list, "cover", {w = w, h = h, max_w = 1, max_h = 1, min_supply = plain.supply})
+  local p = pick and pick.cover
+  if p and p.name ~= default and p.ready >= M.cover_count(p, w, h) and M.cover_count(p, w, h) < M.cover_count(plain, w, h) then return p end
+end
+
+return M

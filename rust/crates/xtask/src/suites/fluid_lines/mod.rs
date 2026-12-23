@@ -31,7 +31,7 @@ const PORT: u16 = ports::FLUID_LINES;
 const HOLDER: &str = "storage.test_goals[1]";
 
 /// (name, planet, optional), in the TS order.
-const CASES: [(&str, &str, bool); 32] = [
+const CASES: [(&str, &str, bool); 33] = [
     ("planner", "nauvis", false),
     ("wrongbox", "nauvis", false),
     ("saveload", "nauvis", false),
@@ -49,6 +49,7 @@ const CASES: [(&str, &str, bool); 32] = [
     ("field", "nauvis", false),
     ("field-reach", "nauvis", false),
     ("field-rings", "nauvis", false),
+    ("field-poles", "nauvis", false),
     ("plastic", "nauvis", false),
     ("advanced-oil", "nauvis", false),
     ("advanced-oil-row", "nauvis", false),
@@ -620,6 +621,7 @@ async fn run_case(cx: &Cx<'_>, name: &str) -> R<Done> {
         "field" => Box::pin(oil::field(cx)).await,
         "field-reach" => Box::pin(oil::field_reach(cx)).await,
         "field-rings" => Box::pin(oil::field_rings(cx)).await,
+        "field-poles" => Box::pin(oil::field_poles(cx)).await,
         "plastic" => Box::pin(oil::plastic(cx)).await,
         "advanced-oil" => Box::pin(oil::advanced_oil(cx)).await,
         "advanced-oil-row" => Box::pin(oil::advanced_oil_row(cx)).await,

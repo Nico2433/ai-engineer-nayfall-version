@@ -914,3 +914,30 @@ pub(super) async fn sulfur(cx: &Cx<'_>) -> R<String> {
         d(&st["measured"])
     ))
 }
+
+/// A well far from the grid with big poles unlocked and in the pack: the way there takes them, and they are the line's.
+pub(super) async fn field_poles(cx: &Cx<'_>) -> R<String> {
+    cx.lua(&field_setup("")).await?;
+    cx.lua(r#"@FL@local stale = s.find_entities_filtered{name = "crude-oil"} for _, x in ipairs(stale) do x.destroy() end s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 60.5, math.floor(o.y) + 14.5}, amount = 900000, force = "neutral"} rec.entity.force.recipes["big-electric-pole"].enabled = true rec.entity.insert{name = "big-electric-pole", count = 20} rcon.print(1)"#)
+        .await?;
+    let r = cx
+        .start_goal(json!({"item": "petroleum-gas", "per_second": 4}))
+        .await?;
+    let g = cx.until(&r["id"]).await?;
+    cx.complete(&g)?;
+    cx.set_goal(l::FIELD_9);
+    let st = cx
+        .json(r#"@GOAL@local big, small = 0, 0 for _, list in ipairs({F.pump_line or {}, F.line or {}}) do for _, p in ipairs(list) do if p.item == "big-electric-pole" then if s.find_entity("big-electric-pole", p) then big = big + 1 end else small = small + 1 end end end local pump = FL.find(s, F.pump.entity, F.pump.position, f, F) rcon.print(helpers.table_to_json({big = big, small = small, powered = pump.is_connected_to_electric_network()}))"#)
+        .await?;
+    println!("  poles: {st}");
+    check!(
+        &cx.id,
+        num(&st["big"]) > 0.0 && truthy(&st["powered"]),
+        "the way to the well stands on big poles: {st}"
+    );
+    Ok(format!(
+        "a well 60 tiles out powered over {} big poles ({} small)",
+        d(&st["big"]),
+        d(&st["small"])
+    ))
+}
