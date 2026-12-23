@@ -76,15 +76,6 @@ function P.init(M, shared)
     return m.type == "furnace" or m.type == "assembling-machine"
   end
 
-  local function recipe_of(m)
-    local r = m.get_recipe()
-    if r then return r.prototype end
-    local previous = m.type == "furnace" and m.previous_recipe
-    local name = previous and previous.name
-    if name and type(name) ~= "string" then name = name.name end
-    return name and prototypes.recipe[name]
-  end
-
   -- What drills and machines give a minute with nothing carried by hand (fuel apart), by item; `skip`: machines counted
   -- with their goal instead.
   local function scan(rec, skip)
@@ -125,7 +116,7 @@ function P.init(M, shared)
     end
     for _, m in ipairs(machines) do
       local unit = m.unit_number
-      local recipe = (fed[unit] or drilled[unit]) and not skip[unit] and recipe_of(m)
+      local recipe = (fed[unit] or drilled[unit]) and not skip[unit] and group.recipe_of(m)
       if recipe then
         local crafts = m.crafting_speed / recipe.energy * 60
         if drilled[unit] and not fed[unit] then crafts = math.min(crafts, drilled[unit] / recipe.ingredients[1].amount) end

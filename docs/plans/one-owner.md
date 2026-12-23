@@ -6,7 +6,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
-| A machine's recipe, read (seen) | `core/group.lua` `recipe_of` | `goals_supply`, `bus_budget` | Same today; must stay so |
 | A spidertron's own aim, kept and put back (seen) | `defense_vehicle` | `clear_fleet` | Two engineers, or defense and `clear` at once: the owner's setting could be put back wrong |
 | Science pack order (seen) | one list | `goals_graph`, `plan`, `cells_labs` | `plan` skips military (it is the road to the rocket: said so, not another list) |
 | Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
@@ -35,6 +34,7 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 - Who is hostile: under our own cease-fire only the engine's nearest-enemy search misses attackers. Its count of them (`find_enemy_units`) sees them, tested.
 - A goal's status: no difference a player could see was shown (a paused finished goal asked for again turned `COMPLETE` again by itself). It was a cleanup.
 - A machine's status: no difference a player could see was found either. `index` lists a drill only while it has a mining target, so it never showed a mined-out one as "idle" (read from the code). `bus_budget` still reads statuses its own way: the bus lane's (section B).
+- A machine's recipe: `goals_supply`, `pipe_net` and `chest_spare` now ask `group.recipe_of`. `bus_budget` still has its own: the bus lane's (section B).
 
 ## Looked alike and stay apart
 

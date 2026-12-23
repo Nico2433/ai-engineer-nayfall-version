@@ -44,9 +44,10 @@ function M.chain(seed, opts)
   return out
 end
 
--- The recipe a furnace or assembler is set to, or (a furnace between crafts) made last; nil for anything else.
+-- The recipe a furnace or assembler is set to, or (a furnace between crafts) made last; a rocket silo's;
+-- nil for anything else.
 function M.recipe_of(m)
-  if not MACHINES[m.type] then return nil end
+  if not MACHINES[m.type] and m.type ~= "rocket-silo" then return nil end
   local recipe = m.get_recipe()
   if recipe or m.type ~= "furnace" then return recipe end
   local last = m.previous_recipe

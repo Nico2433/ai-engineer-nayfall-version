@@ -1,5 +1,6 @@
 -- A force's own pipe net as a source: what its machines make and take of its fluid (from the machines and their prototypes,
 -- never from how full the pipes are), and where one pipe can join it without touching anything else. Reads only.
+local group = require("scripts.core.group")
 local M = {}
 
 -- (Spare wanted over what is added.)
@@ -35,16 +36,8 @@ function M.demand(p, fluid, temperature)
   return burned(fluid, temperature, p.get_max_energy_usage(), fe.effectivity)
 end
 
-local function recipe_of(e)
-  local r = e.get_recipe()
-  if r then return r.prototype end
-  if e.type ~= "furnace" then return nil end
-  local last = e.previous_recipe
-  return last and last.name
-end
-
 local function per_second(e, list, fluid)
-  local recipe = recipe_of(e)
+  local recipe = group.recipe_of(e)
   if not recipe then return 0 end
   local amount = 0
   for _, x in ipairs(recipe[list]) do

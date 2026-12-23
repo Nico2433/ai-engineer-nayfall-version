@@ -1,6 +1,7 @@
 -- What a source chest has to spare of an item for a build: not what a machine fed from it needs (given chests), nor what another
 -- engineer is on its way to take. Read from the world and the other engineers' jobs each time: nothing is kept.
 local util = require("scripts.core.util")
+local group = require("scripts.core.group")
 
 local M = {}
 
@@ -13,9 +14,7 @@ local function needs(m, item)
   local burner = m.burner
   if burner and proto.fuel_category and burner.fuel_categories[proto.fuel_category] then return true end
   if t == "assembling-machine" or t == "furnace" or t == "rocket-silo" then
-    local r = m.get_recipe()
-    local last = not r and t == "furnace" and m.previous_recipe
-    if last then r = prototypes.recipe[type(last.name) == "string" and last.name or last.name.name] end
+    local r = group.recipe_of(m)
     if not r then return nil end
     for _, i in ipairs(r.ingredients) do
       if i.name == item then return true end
