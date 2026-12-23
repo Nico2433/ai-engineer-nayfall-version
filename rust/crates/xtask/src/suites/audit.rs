@@ -4,7 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, moved, fed, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, moved, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -295,6 +295,27 @@ async fn body(server: &Server) -> R<()> {
         r#"storage.goals = {}
         local r = mod('tools').run(0, "goal", {item = "iron-gear-wheel"})
         assert(r.fed and r.fed:find("^by hand") and r.fed:find("can't take from a belt"), serpent.line(r))
+        storage.goals = {}"#,
+    )
+    .await?;
+    // Naming a recipe a running goal doesn't use replans it while no machine stands; after that it says to cancel.
+    case(
+        server,
+        "part",
+        r#"storage.goals = {}
+        local function other(goal)
+          goal.recipe, goal.add_recipe = "old", nil
+          for _, t in ipairs(goal.tasks) do if t.kind == "BUILD" then t.target = "old" end end
+        end
+        local a = G.add(rec, "iron-gear-wheel", 30, "PLAYER") other(a)
+        local b = G.add(rec, "iron-gear-wheel", 30, "PLAYER", "iron-gear-wheel")
+        assert(b ~= a and a.status == "CANCELLED" and b.status == "ACTIVE", a.status .. " " .. b.status)
+        other(b)
+        for _, t in ipairs(b.tasks) do if t.kind == "BUILD" then t.built = 1 end end
+        local ok, err = pcall(G.add, rec, "iron-gear-wheel", 30, "PLAYER", "iron-gear-wheel")
+        assert(not ok and err.message:find("cancel it") and b.status == "ACTIVE", serpent.line(err))
+        ok, err = pcall(G.add, rec, "transport-belt", 30, "PLAYER", "copper-cable")
+        assert(not ok and err.message:find("makes nothing"), serpent.line(err))
         storage.goals = {}"#,
     )
     .await?;

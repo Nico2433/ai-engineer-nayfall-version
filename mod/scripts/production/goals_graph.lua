@@ -670,7 +670,8 @@ function P.init(M, shared)
   end
 
   -- Plans `rate` per minute of `item`: {recipes (upstream first, with machine counts), raw, research
-  -- (prerequisites first), blockers, trace}. `opts.recipe` picks the target's recipe; `opts.supplied` are
+  -- (prerequisites first), blockers, trace}. `opts.recipe` picks the target's recipe, or a part's (one that doesn't make
+  -- `item`: taken for what it makes); `opts.supplied` are
   -- items taken as given; `opts.parts` are items to build with (their research is planned too).
   function M.resolve(g, item, rate, opts)
     opts = opts or {}
@@ -682,7 +683,13 @@ function P.init(M, shared)
     local shared_choices = g.choices[sig]
     if not shared_choices then shared_choices = {memo = {}, cyclic = {}}; g.choices[sig] = shared_choices end
     local ctx = {g = g, memo = shared_choices.memo, cyclic = shared_choices.cyclic, made = {}, made_order = {}, raw = {}, raw_order = {},
-      supplied = supplied, only = opts.recipe and {[item] = opts.recipe} or nil}
+      supplied = supplied}
+    local forced = opts.recipe and g.recipe(opts.recipe)
+    if forced then
+      ctx.only = {}
+      for _, x in ipairs(forced.products) do ctx.only[x.name] = opts.recipe end
+      if ctx.only[item] then ctx.only = {[item] = opts.recipe} end
+    end
     -- (A name that's only a fluid is planned as one.)
     local kind = g.kind and g.kind(item) or "item"
     local top = choose(ctx, item, {}, 0, kind)

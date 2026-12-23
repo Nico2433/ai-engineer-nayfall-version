@@ -133,6 +133,13 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         json!("t-gear"),
         "a chosen recipe brings its research"
     );
+    let part = resolve("gear", json!({"recipe": "plate-a"})).await?;
+    check!(
+        "game/planner",
+        part["recipe"] == "gear-a" && recipe_row(&part, "plate-a") != Value::Null,
+        "a part's recipe can be chosen ({})",
+        part["recipes"]
+    );
     let a = resolve("a", json!({})).await?;
     check_eq!(
         "game/planner",
