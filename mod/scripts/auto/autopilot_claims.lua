@@ -56,6 +56,8 @@ local function places_box(places)
   local box
   for _, pl in ipairs(places) do
     local half = (pl[1] == ASSEMBLER or pl[1] == LAB) and 1.5 or 0.5
+    local placed = prototypes.item[pl[1]].place_result
+    if placed.type == "electric-pole" then half = placed.tile_width / 2 end -- (a long way may take a bigger one)
     local p = pl[2].position
     if not box then
       box = geometry.box_around(p, half)

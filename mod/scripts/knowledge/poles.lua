@@ -247,4 +247,52 @@ function M.line(e, from, to, wire, avoid, pole)
   return segment(e, from, to, wire, avoid, pole)
 end
 
+-- Like `segment`, for a pole of any size between ends with their own reach: a hop to an end is the shorter wire's.
+local function stretch(e, from, to, p, from_wire, to_wire, avoid)
+  local d = util.distance(from, to)
+  local n = M.line_count(p, d, from_wire, to_wire)
+  if n == 0 then return {} end
+  local first, last_hop = math.min(p.wire, from_wire) - M.SLACK, math.min(p.wire, to_wire) - M.SLACK
+  local half = p.w / 2
+  local function snap(v) return p.w % 2 == 0 and math.floor(v + 0.5) or math.floor(v) + 0.5 end
+  local line, at = {}, from
+  for i = 1, n do
+    local along = n == 1 and math.max(0, math.min(d, (first + d - last_hop) / 2)) or first + (d - first - last_hop) * (i - 1) / (n - 1)
+    local tx, ty = from.x + (to.x - from.x) * along / d, from.y + (to.y - from.y) * along / d
+    local reach, best = i == 1 and first + M.SLACK or p.wire, nil
+    for dx = -p.w, p.w do
+      for dy = -p.h, p.h do
+        local q = {x = snap(tx) + dx, y = snap(ty) + dy}
+        local k = box(q.x - half, q.y - half, q.x + half, q.y + half)
+        -- (The last one must reach the far end too.)
+        local clear = util.distance(q, at) <= reach and (i < n or util.distance(q, to) <= math.min(p.wire, to_wire))
+        for _, a in ipairs(avoid) do clear = clear and not overlaps(k, a) end
+        if clear and util.can_build(e.surface, e.force, p.name, q, 0)
+            and (not best or util.distance(q, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty})) then best = q end
+      end
+    end
+    if not best then return nil end
+    line[#line + 1], at = best, best
+  end
+  if util.distance(at, to) > math.min(p.wire, to_wire) then return nil end
+  return line
+end
+
+-- The poles for the way from `from` (an entity that reaches `from_wire`) to the spot of a `default` pole at `to`:
+-- the positions, and the item to place there (`from_wire` nil: a `default` pole's). A better pole from `list` (usable's) only when all it takes is held or
+-- can be crafted now, so nothing waits for it; else, and with none better, the `default` pole's line as ever.
+function M.way(e, list, default, from, from_wire, to, avoid)
+  local plain = M.wire_of(default)
+  from_wire = from_wire or plain
+  if #list > 1 or (list[1] and list[1].name ~= default) then
+    local pick = M.choose(list, "line", {distance = util.distance(from, to), from = from_wire, to = plain})
+    local p = pick and pick.line
+    if p and p.name ~= default and p.ready >= M.line_count(p, util.distance(from, to), from_wire, plain) then
+      local line = stretch(e, from, to, p, from_wire, plain, avoid)
+      if line then return line, p.item end
+    end
+  end
+  return M.line(e, from, to, plain - M.SLACK, avoid, default), default
+end
+
 return M

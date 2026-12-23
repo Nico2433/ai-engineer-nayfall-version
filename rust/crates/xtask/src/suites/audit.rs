@@ -4,7 +4,7 @@
 //! idle engineer looks less often until something changes, a column's search gives the same spot in slices, one replan a tick.
 //! an order waiting on refueling trips gets done, one search that can't run doesn't
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
-//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
+//! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
 use super::util::{flat, modl};
 use crate::harness::with_server;
@@ -281,6 +281,38 @@ async fn body(server: &Server) -> R<()> {
         assert(only == "small-electric-pole", "only the small one is unlocked: " .. only)
         assert(more == "big-electric-pole small-electric-pole", "and then the big one: " .. more)
         assert(two[1].wire > two[2].wire and two[1].cost > two[2].cost and two[1].w == 2 and one[1].supply > 0, serpent.line(two))"#,
+    )
+    .await?;
+    // The way to something: with only the small pole, today's line to the tile; with enough big ones held, far fewer, and
+    // wired from end to end; with too few of them, the small ones again, not a wait.
+    case(
+        server,
+        "way",
+        r#"local P = mod('poles')
+        local small, big = "small-electric-pole", "big-electric-pole"
+        local was = f.recipes[big].enabled
+        f.recipes[big].enabled = false
+        e.remove_item{name = big, count = 10000}
+        local from, to = {x = -29.5, y = 26.5}, {x = 30.5, y = 26.5}
+        local function way() return P.way(e, P.usable(e), small, from, nil, to, {}) end
+        local plain, item = way()
+        assert(item == small and serpent.line(plain) == serpent.line(P.line(e, from, to, P.wire_of(small) - 0.5, {}, small)),
+          "with only the small one, today's line: " .. item)
+        e.insert{name = big, count = 20}
+        local long, better = way()
+        assert(better == big and #long < #plain, better .. " x" .. #long .. " for " .. #plain)
+        local made = {put(small, from.x, from.y)}
+        for _, p in ipairs(long) do made[#made + 1] = put(big, p.x, p.y) end
+        made[#made + 1] = put(small, to.x, to.y)
+        local joined = made[1].electric_network_id == made[#made].electric_network_id
+        for _, m in ipairs(made) do m.destroy() end
+        e.remove_item{name = big, count = 10000}
+        e.insert{name = big, count = 1}
+        local few, short = way()
+        e.remove_item{name = big, count = 10000}
+        f.recipes[big].enabled = was
+        assert(joined, "the line isn't wired end to end: " .. serpent.line(long))
+        assert(short == small and #few == #plain, "one big pole isn't enough: " .. short)"#,
     )
     .await?;
     // column is found there; with no room at all the answer says what the owner can do.

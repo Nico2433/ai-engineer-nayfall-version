@@ -19,6 +19,7 @@ local place_all = ap_place.place_all
 local key = ap_core.key
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
+local poles = require("scripts.knowledge.poles")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
 local SOUTH = ap_core.SOUTH
@@ -55,7 +56,7 @@ end
 -- A spot for the electric pair replacing `pair`, near it, and the poles that connect it to the network.
 local function epair_spot(rec, w, pair)
   local s, e = state(rec), rec.entity
-  local wire = cells.wire_reach() - 0.5
+  local usable = poles.usable(e)
   local network = cells.network_poles(e, pair.drill.position)
   if #network == 0 then return nil end
   local avoid = M.planned_all(rec, false)
@@ -71,9 +72,9 @@ local function epair_spot(rec, w, pair)
       for _, pole in ipairs(network) do
         if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
       end
-      local line = cells.pole_line(e, nearest.position, parts.pole, wire, avoid)
+      local line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole, avoid)
       if line then
-        parts.line = line
+        parts.line, parts.line_item = line, item
         return parts
       end
     end
@@ -121,7 +122,7 @@ ap_build.build_electric = function(rec, w, goal)
   local plan = epair_spot(rec, w, {drill = anchor, ore = goal.ore, kind = goal.kind})
   if not plan then return nil, "there's no room for an electric drill on " .. goal.ore .. " near the others", true end
   local places = {}
-  for _, p in ipairs(plan.line) do places[#places + 1] = {POLE, {position = p}} end
+  for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
   places[#places + 1] = {POLE, {position = plan.pole}}
   places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
   if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}

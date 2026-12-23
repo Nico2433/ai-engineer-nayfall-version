@@ -27,6 +27,7 @@ local ap_electric = require("scripts.auto.autopilot_electric")
 local growth = require("scripts.auto.autopilot_ore_growth")
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
+local poles = require("scripts.knowledge.poles")
 local POLE = ap_core.POLE
 local MAX_FAILS = ap_core.MAX_FAILS
 local state = ap_core.state
@@ -264,7 +265,7 @@ do
   -- (with no way, the next site or order is tried). Then the plan.
   local function poles_step(e, work)
     local lines, best, routes, keep = work.lines, work.best, work.routes, work.keep
-    local wire = cells.wire_reach() - 0.5
+    local usable = poles.usable(e)
     local network = cells.network_poles(e, work.center)
     if #network == 0 then work.done, work.why = true, "there's no power network to connect to"; return end
     local poles = {}
@@ -284,12 +285,13 @@ do
         local pd = util.distance(p, to)
         if not d or pd < d then from, d = p, pd end
       end
-      local line = cells.pole_line(e, from, to, wire, avoid)
+      local line, item = poles.way(e, usable, POLE, from, nil, to, avoid)
       if not line then return false end
+      local half = prototypes.item[item].place_result.tile_width / 2
       for _, p in ipairs(line) do
-        places[#places + 1] = {POLE, {position = p}}
+        places[#places + 1] = {item, {position = p}}
         poles[#poles + 1] = p
-        avoid[#avoid + 1] = tile_box(p, 0.5)
+        avoid[#avoid + 1] = tile_box(p, half)
       end
       return true
     end
