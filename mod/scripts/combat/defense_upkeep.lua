@@ -142,15 +142,15 @@ local function upkeep(rec, e)
     local give = math.min(l.fill - (swap and 0 or l.n), have)
     if give > 0 then
       reserve(name, give)
-      steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo", group = #steps + 1}
+      steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo", bundle = #steps + 1}
     else
       -- A chest of ours with some (the same choice: by what it does against the enemies near the turret, what is loaded kept).
       local found, chest, n = arms.in_chests(chests, ctx)
       if found then
         local other = holds_other(l.t, found)
         local take = math.min(l.fill - (other and 0 or l.n), n)
-        steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", group = #steps + 1}
-        steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo", group = #steps}
+        steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", bundle = #steps + 1}
+        steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo", bundle = #steps}
       else
         local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
