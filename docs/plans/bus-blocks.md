@@ -354,6 +354,20 @@ The owner's word wins over the table, both ways.
 - It runs as far as its last taker and is made longer when a block is hung further on.
 - The product leaves the block on a belt, not into a chest, and passes under the lines it has to cross.
 
+**The growing side** (agreed 2026-12-23, first step, not built). One side of a bus is for consumers, the other grows.
+Nothing is stored: a side is taken when machines of the force fed from this bus, or standing where a block would, are within
+8 tiles of its outer line (a pole, a chest or a lab nobody taps for doesn't take it). One side taken: blocks go there; neither:
+the marked side, else the roomier. The search tries only that side. With no room there the answer offers the way out: further
+along the bus if there is room past the last block, else a mark on the other side, which takes it (the owner's word wins); a
+bus that simply ends needs to be longer. With both sides taken, the search is as before and the block says no side is left.
+
+The growing side is kept from **consumers**, not empty for ever: a branch that adds to the bus stands there, upstream of the
+line it starts, so its product joins the outer row without crossing the bus and runs downstream. Its takers hang from the
+block side, so a tap of the farthest line crosses all the others. `bus_taps` has no limit on that: the branch passes touching
+lines in one dive while they fit its underground's reach (4 with yellow, 6 with red, 8 with blue), and past it each line
+crossed dives four tiles under the branch instead. It is refused only where a line has no four straight plain belts there, or
+its tier no underground that reaches three.
+
 **What it takes.** Its tap is budgeted like any block's: what the plate lines have to spare. The plates that go into gears here are plates no later block asks for. When its line is full the branch stops by itself. When it runs short, everybody after it does: its rate is what its takers ask for with some to spare, and it says which line limits it.
 
 **The request.** "Add steel to the bus" is a goal for the item with the bus as its destination. A block refused for want of a solid item (`NOT_ON_BUS`) that the bus's own lines could make says so: "the bus has no steel; I can add a line of it from the iron". Keep-busy does it by itself only once it hangs its own goals.
