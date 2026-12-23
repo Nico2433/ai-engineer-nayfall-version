@@ -59,6 +59,10 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `config/slots.rs` | Addresses, and which key slot a setting uses |
 | `settings.rs` | The settings both programs change |
 | `setup.rs` | The console's questions |
+| `setup/cli.rs` | Setup's questions about the model, the provider and a coding CLI |
+| `setup/keys.rs` | Setup's questions about keys |
+| `setup/rcon.rs` | Factorio's RCON settings: found, asked and written |
+| `setup/server.rs` | Setup's questions about a local or OpenAI-compatible server |
 | `credentials.rs` | Where each key is kept |
 | `store.rs` | The system's credential store |
 | `memstore.rs` | One in memory, for tests |
