@@ -49,8 +49,8 @@ end
 
 -- Fewer blockers, then less research; then the item's own recipe, unless nothing has to be brought in and the other
 -- gives only the item from strictly fewer (of the same) things in no more steps (it may take more of them, so where
--- they're imports the own recipe stays: on Lignumis it takes half the iron, the rest from its own gold); then fewer steps. Taking more or growing only makes an option worse, so
--- one that isn't better half-way never will be.
+-- they're imports the own recipe stays: on Lignumis it takes half the iron, the rest from its own gold); then fewer steps.
+-- Taking more or growing only makes an option worse, so one that isn't better half-way never will be.
 function M.better(a, b)
   if #a.blockers ~= #b.blockers then return #a.blockers < #b.blockers end
   if #a.research ~= #b.research then return #a.research < #b.research end
