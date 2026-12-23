@@ -37,7 +37,7 @@ M.DRILL_REACH = 5 -- a drill centre is within this many tiles of what it drops o
 M.MAX_REACH = 6 -- an inserter whose ends a player can move (a mod's custom vectors) is looked for this far (tiles)
 M.FAR_REACH = 32 -- and one that throws further by itself, by its name, up to this far
 -- Left in each source: a few in a chest, one in a result slot or on a belt tile.
-M.FLOOR = {chest = 5, machine = 1, belt = 1}
+M.FLOOR = {chest = 5, machine = 1, belt = 1, pad = 0}
 M.MAX_AGE = 600 -- a cell older than TTL is scanned again but still served meanwhile, up to this age
 M.VIEW_TTL = 60 -- an engineer's view (its entries in range) is rebuilt after this long, or once it moves
 M.VIEW_CELLS = 40 -- cells (and a cell's worth per 4 entries) put into views a tick, in all
@@ -231,6 +231,11 @@ local function classify(entity)
     local inv = entity.get_inventory(defines.inventory.agricultural_tower_output)
     return inv and entry_of("machine", entity, inv) or nil, 1
   end
+  if t == "cargo-landing-pad" then
+    -- (Its own rules only: what unloads it is the factory it was brought for.)
+    if entity.prototype.has_flag("no-automated-item-removal") then return nil, 1 end
+    return entry_of("pad", entity, entity.get_inventory(defines.inventory.cargo_landing_pad_main)), 1
+  end
   if t == "container" then
     local ok, cost = chest_ok(entity)
     return ok and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil, cost
@@ -346,6 +351,7 @@ local function inventory_of(entry)
     return e.get_output_inventory()
   end
   if entry.kind == "chest" then return e.get_inventory(defines.inventory.chest) end
+  if entry.kind == "pad" then return e.get_inventory(defines.inventory.cargo_landing_pad_main) end
 end
 
 -- The live count (API reads), kept in the entry's snapshot too.
@@ -375,6 +381,7 @@ end
 local function describe(entry)
   if entry.kind == "chest" then return "the output chest" end
   if entry.kind == "belt" then return "the end of the belt" end
+  if entry.kind == "pad" then return "the landing pad" end
   return "the " .. entry.entity.name
 end
 
@@ -430,5 +437,6 @@ local shared = {data = data, key_of = key_of, cell_key = cell_key, cell_of = cel
   item_key = item_key, entry_reserved = entry_reserved, stock = stock}
 require("scripts.production.base_supply_scan")(M, shared)
 require("scripts.production.base_supply_view")(M, shared)
+require("scripts.production.base_supply_pads")(M, shared)
 
 return M

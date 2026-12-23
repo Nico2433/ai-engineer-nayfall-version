@@ -13,6 +13,7 @@ end
 -- Adds what `from` takes to what `into` takes.
 function M.join(into, from)
   for name in pairs(from.leaves or {}) do M.leaf(into, name) end -- (a set and its count: no order in it)
+  if from.brought then into.brought = (into.brought or 0) + from.brought end
 end
 
 -- Whether a recipe's `products` are `item` alone, surely: not recycling or a by-product.
@@ -47,12 +48,13 @@ function M.offer(names, chosen, enabled)
   return out[1] and out or nil
 end
 
--- Fewer blockers, then less research; then the item's own recipe, unless nothing has to be brought in and the other
+-- Fewer blockers; then what brings nothing in from another planet; then less research; then the item's own recipe, unless nothing has to be brought in and the other
 -- gives only the item from strictly fewer (of the same) things in no more steps (it may take more of them, so where
 -- they're imports the own recipe stays: on Lignumis it takes half the iron, the rest from its own gold); then fewer steps.
 -- Taking more or growing only makes an option worse, so one that isn't better half-way never will be.
 function M.better(a, b)
   if #a.blockers ~= #b.blockers then return #a.blockers < #b.blockers end
+  if not a.brought ~= not b.brought then return not a.brought end
   if #a.research ~= #b.research then return #a.research < #b.research end
   if not a.renamed ~= not b.renamed then
     local renamed, own = a, b

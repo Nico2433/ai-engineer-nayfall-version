@@ -183,6 +183,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/farm_layout.lua` | The machines around it |
 | `production/farm_loop.lua` | Making its own seeds |
 | `production/farm_run.lua` | Keeping it supplied; counting harvests |
+| `production/outside.lua` | What is there from outside: stock that may be taken, what keeps coming to a pad; goals waiting for it |
 | `production/outpost.lua` | Facade: `mine_patch`, drills on a patch |
 | `production/outpost_search.lua` | Sizing it and laying it out |
 | `production/outpost_site.lua` | Scanning the patch and ranking places |
@@ -191,6 +192,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
+| `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, wherever they stand |
 | `production/supply.lua` | `find` over own stock, given chests and opt-in force production; `craft` and lab orders search all three |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, excluding kit groups and siblings' buildings (`rec.given_view`) |
 | `production/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |

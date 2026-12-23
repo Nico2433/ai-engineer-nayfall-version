@@ -161,6 +161,7 @@ function P.init(M, shared)
       end
     end
     g = g or M.game_graph(e.force, e.surface, home, at_hand)
+    if M.outside then g.outside = function(name) return M.outside.look(rec, name) end end
     if recipe and not (prototypes.recipe[recipe] and not prototypes.recipe[recipe].hidden) then
       local names = g.producers(item)
       util.fail("No recipe " .. recipe .. "; the recipes for it are: " ..
@@ -392,6 +393,12 @@ function P.init(M, shared)
       ask_owner = ask_owner or bring
     end
     goal.ask_owner = ask_owner
+    for _, b in ipairs(blockers) do
+      if b.code == "NEEDS_IMPORT" and not b.fuel and prototypes.item[b.item] then
+        goal.awaits = goal.awaits or {}
+        goal.awaits[#goal.awaits + 1] = b.item
+      end
+    end
     if #blockers > 0 then
       -- Said first (observe cuts a long reason): what here only a recycler gives.
       local step = recycler_blocker(rec, p, item, home)
@@ -422,6 +429,7 @@ function P.init(M, shared)
       end
     end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
+    if M.outside then g.outside = function(name) return M.outside.look(rec, name) end end
     local supplied = M.supplied_here(g)
     local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
     local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}

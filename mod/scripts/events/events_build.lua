@@ -2,6 +2,7 @@
 local compat = require("scripts.compat.loader")
 local goals = require("scripts.production.goals")
 local util = require("scripts.core.util")
+local base_supply = require("scripts.production.base_supply")
 local outpost = require("scripts.production.outpost")
 
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
@@ -17,13 +18,14 @@ local function tower_built(event)
   local entity = event.entity
   if entity and entity.valid and entity.type == "agricultural-tower" then goals.bump(entity.surface.name) end
   goals.outlet_event(entity)
+  base_supply.pads_changed(entity)
 end
 script.on_event(defines.events.on_built_entity, function(event)
   if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
   tower_built(event)
 end)
 script.on_event({defines.events.on_robot_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
-script.on_event(defines.events.script_raised_destroy, function(event) util.stir() goals.outlet_event(event.entity) end)
+script.on_event(defines.events.script_raised_destroy, function(event) util.stir() goals.outlet_event(event.entity) base_supply.pads_changed(event.entity) end)
 -- A pump or an underground end turned toward a tank changes what is connected to it.
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
@@ -32,4 +34,5 @@ script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_
   goals.part_removed(event.entity)
   goals.outlet_event(event.entity)
   outpost.part_mined(event.entity)
+  base_supply.pads_changed(event.entity)
 end)

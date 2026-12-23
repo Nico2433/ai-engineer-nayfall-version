@@ -208,7 +208,7 @@ function P.init(M, shared)
       if new.status == "BLOCKED" then
         new.status = "CANCELLED"
         M.touch(new, rec.id)
-        old.status, old.reason, old.ask_owner = "BLOCKED", new.reason, new.ask_owner
+        old.status, old.reason, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.ask_owner, new.awaits
         M.touch(old, rec.id)
         return
       end
@@ -264,6 +264,7 @@ function P.init(M, shared)
   function M.replan_tick(rec)
     local book = (storage.goals or {})[rec.id]
     if not book or not (rec.entity and rec.entity.valid) then return end
+    if M.outside then M.outside.watch(rec, book) end
     -- (Not during a pass: its cursor counts places in the list.)
     if not book.replan_cursor and game.tick >= (book.prune_at or 0) then
       book.prune_at = game.tick + M.PRUNE_EVERY

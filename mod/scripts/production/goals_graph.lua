@@ -218,6 +218,11 @@ function P.init(M, shared)
       if b.code == "NEEDS_IMPORT" then imports_below = true end
     end
     local planets = depth > 0 and g.import(item)
+    local there = planets and g.outside and g.outside(item)
+    -- (It's here already, or keeps coming: taken as given, and weighed as brought, see goals_rank.)
+    if there and (there.have > 0 or there.rate > 0) then
+      return {supplied = true, outside = there, brought = 1, research = {}, blockers = {}, size = 0, leaves = {[item] = true}, leaf_n = 1}
+    end
     if planets then
       return {source = {kind = "import", planets = planets, text = "brought by your owner (found on " .. table.concat(planets, ", ") .. ")"},
         research = {}, size = 0, import = planets, leaves = {[item] = true}, leaf_n = 1,
@@ -429,7 +434,7 @@ function P.init(M, shared)
     local key = kind == "fluid" and ("fluid:" .. item) or item
     if not o.recipe or stack[key] then
       if not ctx.raw[key] then
-        ctx.raw[key] = {item = item, rate = 0, source = o.source, supplied = o.supplied, fluid = kind == "fluid" or nil}
+        ctx.raw[key] = {item = item, rate = 0, source = o.source, supplied = o.supplied, outside = o.outside, fluid = kind == "fluid" or nil}
         ctx.raw_order[#ctx.raw_order + 1] = key
       end
       ctx.raw[key].rate = ctx.raw[key].rate + rate
@@ -826,9 +831,10 @@ function P.init(M, shared)
       elseif b.code == "NEEDS_IMPORT" then
         local need = ctx.raw[b.what] and ctx.raw[b.what].rate or rate
         local count = opts.amount or math.max(1, math.ceil(need * IMPORT_MINUTES - 0.001))
+        local there = g.outside and prototypes.item[b.item] and g.outside(b.item)
+        local after = not there and ", then ask me again" or there.locked and (": " .. there.locked.text) or ", and this goes on once it's here"
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count,
-          -- (Planning doesn't count what the owner brought yet: the goal is asked for again once it's there.)
-          text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. ", then ask me again"}
+          text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
       end

@@ -281,7 +281,13 @@ function P.general(rec, w)
     r.woken = nil
   elseif next(r.requests) and game.tick >= (r.check_at or 0) then
     r.check_at = game.tick + M.milestones.CHECK_TICKS
-    for _, key in ipairs(M.milestones.delivered(r, function(item) return M.held(rec, item) end, research)) do
+    -- (There, and the engineer may take it: held, in the base, or in a pad it may open.)
+    local function there(item)
+      local have, locked = goals.outside.have(rec, item)
+      goals.outside.ask_take(rec, item, have == 0 and locked or nil)
+      return have
+    end
+    for _, key in ipairs(M.milestones.delivered(r, there, research)) do
       M.milestones.unskip(rec.id, key)
       state(rec).replanned = {}
     end
