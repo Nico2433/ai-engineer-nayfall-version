@@ -1,5 +1,5 @@
-//! Where Nauvis's fixed opening can't be built (a mod's burner drill takes what Nauvis doesn't give) keep-busy takes the general
-//! route; a hand-craft takes a recipe whose materials can be had, whatever its name; a technology the owner queued is served, not waited for, and on the fixed opening its packs in chests reach the labs; and a lab without power doesn't head a chain.
+//! Where Nauvis's fixed opening can't be built (a mod's burner drill takes what Nauvis doesn't give), or the start is behind,
+//! keep-busy takes the general route; a hand-craft takes a recipe whose materials can be had, whatever its name; a technology the owner queued is served, not waited for, and on the fixed opening its packs in chests reach the labs; and a lab without power doesn't head a chain.
 
 use super::util::modl;
 use crate::harness::with_session;
@@ -111,13 +111,21 @@ async fn cases(server: &Server) -> R<()> {
 
     // The fixed opening (kept as buildable for this case): packs waiting in a chest go into the labs before anything is built.
     modl(server, &format!("local rec = storage.engineers[0] if rec.job then mod('jobs').cancel(rec) end {LABS} \
-        e.force.research_all_technologies() e.force.technologies.lamp.researched = false e.force.research_queue = {{'lamp'}} \
+        for _, t in pairs(f.technologies) do t.researched = false end f.technologies['automation-science-pack'].researched = true e.force.research_queue = {{'lamp'}} \
         s.create_entity{{name = 'small-electric-pole', position = {{2.5, 2.5}}, force = f}} e.clear_items_inside() \
         put('wooden-chest', -3.5, 3.5).insert{{name = 'automation-science-pack', count = 40}} \
         rec.auto.opening = {{stamp = s.index .. '|' .. mod('milestones').research_rev(f)}} mod('bridge_chat').set_busy(0, true) rcon.print(1)")).await?;
     wait_for(server, "the chest's packs in the labs", "local a = storage.engineers[0].auto local n = 0 for _, l in ipairs({storage.a, storage.b}) do n = n + l.get_inventory(defines.inventory.lab_input).get_item_count('automation-science-pack') end rcon.print(tostring(a.route == 'vanilla' and n > 0))").await?;
     println!("the fixed opening's labs filled from the chest");
-    modl(server, "mod('bridge_chat').set_busy(0, false) storage.engineers[0].auto.opening = nil rcon.print(1)").await?;
+    // A technology of two packs researched: the start is behind, whatever the opening could still build.
+    modl(
+        server,
+        "storage.engineers[0].entity.force.research_all_technologies() rcon.print(1)",
+    )
+    .await?;
+    wait_for(server, "the general route past the start", "local a = storage.engineers[0].auto rcon.print(tostring(a.route == 'general' and a.past_opening == true))").await?;
+    println!("past the start: the general route");
+    modl(server, "mod('bridge_chat').set_busy(0, false) local a = storage.engineers[0].auto a.opening, a.past_opening = nil, nil rcon.print(1)").await?;
 
     // 2. and 3. on Nauvis, then on another planet.
     for planet in ["nauvis", "vulcanus"] {
