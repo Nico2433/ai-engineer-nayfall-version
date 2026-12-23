@@ -119,7 +119,8 @@ local function stance(rec, hostile)
   for _, en in ipairs(list) do
     if outruns(e, en) then
       if loaded_turret(rec, 60) or carried_turret(e) then return "to turrets" end
-      return "standing"
+      -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
+      if not threat.death(en.prototype).cloud then return "standing" end
     end
   end
   return "fighting"

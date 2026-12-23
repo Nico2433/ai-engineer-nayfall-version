@@ -70,7 +70,7 @@ rust/tools/xtask.sh diag joblog <save>    # look into a copy of a save (also bas
 rust/tools/xtask.sh mod package           # the mod zip
 ```
 
-- `check` can run out of its 2 GB on a cold build: build first with `cargo test --workspace --locked --no-run -j 4` in a larger scope.
+- `check` can run out of its 4 GB on a cold build: build first with `cargo test --workspace --locked --no-run -j 4` in a larger scope.
 - Game suites in parallel need a lock each (`FACTORIO_TESTS_LOCK=/tmp/...`) and their own worktree. While the owner uses the PC: one at a time on the shared lock.
 - Planet and combat suites read the owner's mods (`FACTORIO_MODS`), never write there. A failed suite keeps its world in `.local/failed-saves/`.
 - Waits in tests count game ticks, not seconds: with the PC busy the game runs slower. Compare a doubtful failure with the last release under the same load before calling it flaky.

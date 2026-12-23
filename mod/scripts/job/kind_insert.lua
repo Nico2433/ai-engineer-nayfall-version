@@ -122,7 +122,7 @@ local kind_insert = {
         pcall(target.set_recipe, args.recipe)
       end
     end
-    local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, describe = "putting " .. args.item .. " into " .. target.name}
+    local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, swap = args.swap, describe = "putting " .. args.item .. " into " .. target.name}
     local have = rec.entity.get_item_count(args.item)
     -- With base_supply's setting on: the engineer's own buildings, then the force's production (never the
     -- building it's putting them into), then the rest is planned (M.stock_stage).
@@ -252,6 +252,11 @@ function M.insert_tick(rec, job)
       if not wait then util.fail(why_not) end
       return {inserted = done, item = job.item, into = job.target.name, busy = true, from_base = job.from_base,
         note = "Not all put in: the " .. why_not .. ". Try again later."}
+    end
+    -- (`swap`, the turrets' upkeep: a turret with one slot takes another kind only once the old one is out.)
+    local loaded = job.swap and count > 0 and job.target.get_inventory(defines.inventory.turret_ammo)
+    for i = 1, loaded and #loaded or 0 do
+      if loaded[i].valid_for_read and loaded[i].name ~= job.item then util.move_stack(loaded[i], e.get_main_inventory()) end
     end
     -- (Each item as it is: its durability, spoilage and tags go with it.)
     local inserted = count > 0 and util.move_from(e, into, job.item, nil, count) or 0

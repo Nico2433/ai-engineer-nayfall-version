@@ -1,6 +1,7 @@
 -- Clear job stages: pick, guard, prepare, approach, wait, reload, recover, board, advance, fight.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local route = require("scripts.combat.vehicle_route")
 local crafts = require("scripts.job.crafts")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
@@ -268,9 +269,12 @@ function stages.board(rec, job)
   if not v.valid then return finish(job, "the spidertron is gone", rec) end
   if e.vehicle ~= v then
     if not walk(rec, job, v.position) then return end
-    v.set_driver(e)
+    local busy = route.seated(rec, v)
+    if busy then return finish(job, busy, rec) end
+    v = route.seat(rec, v)
+    job.plan.vehicle = v
   end
-  if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. v.name, rec) end
+  if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. route.name(v), rec) end
   board_load(rec, job)
   job.full = v.health
   job.home = job.home or util.pos(v.position)

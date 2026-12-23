@@ -9,6 +9,7 @@ local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local danger = require("scripts.combat.danger")
 local route = require("scripts.combat.vehicle_route")
+local compat = require("scripts.compat.loader")
 local M = {}
 
 local EVERY, STUCK = 120, 5      -- a spidertron's progress is looked at every 120 ticks; this many looks without moving is stuck
@@ -29,8 +30,8 @@ local function remote_locked(force)
     if proto and proto.type == "spidertron-remote" then
       local okt, tech = pcall(function() return sc.technology_to_unlock end)
       local tname = okt and tech and (type(tech) == "string" and tech or tech.name) or nil
-      local okl, locked = pcall(function() return sc.unavailable_until_unlocked end)
-      if tname and okl and locked and force.technologies[tname] and not force.technologies[tname].researched then return tname end
+      -- (The runtime doesn't tell `unavailable_until_unlocked`: a remote's shortcut that names a technology waits for it, as the base one does.)
+      if tname and force.technologies[tname] and not force.technologies[tname].researched then return tname end
       return nil
     end
   end
@@ -49,11 +50,12 @@ function M.refusal(rec, v)
   local e = rec.entity
   if v.force.index ~= e.force.index then return "it isn't one of yours (it is the " .. v.force.name .. " force's)", false end
   if v.surface ~= e.surface then return "it is on " .. v.surface.name .. " and you are on " .. e.surface.name, false end
-  local driver = v.get_driver()
-  if driver then
-    return (driver == e and "I am" or ("someone (" .. (driver.name or driver.type) .. ") is")) .. " in it: a remote only moves an empty one", false
+  local who = route.occupant(v)
+  if who then
+    return (who == e and "I am" or (route.who(who) .. " sits")) .. " in it: a remote only moves an empty one", false
   end
-  if not route.free_for(rec, v) then return "another engineer is on it", false end
+  local busy = route.taken(rec, v)
+  if busy then return busy, false end
   if not util.remote_driving(v) then
     return "a player can't drive it from the map (its prototype doesn't allow remote driving): call drive without remote and I get in", true
   end
@@ -68,18 +70,19 @@ end
 -- still missing for a spidertron, enemies' reach somewhere on the way).
 function M.start(rec, v, target)
   local why = M.refusal(rec, v)
-  if why then util.fail("The " .. v.name .. " at " .. serpent.line(util.pos(v.position)) .. " can't be sent by remote: " .. why) end
+  if why then util.fail("The " .. route.name(v) .. " at " .. serpent.line(util.pos(v.position)) .. " can't be sent by remote: " .. why) end
   if v.type == "spider-vehicle" then
     local locked = remote_locked(rec.entity.force)
-    if locked then util.fail("A player has the spidertron remote free once " .. locked .. " is researched; it isn't, so no remote exists to call the " .. v.name .. " with") end
+    if locked then util.fail("A player has the spidertron remote free once " .. locked .. " is researched; it isn't, so no remote exists to call the " .. route.name(v) .. " with") end
   end
   local a = danger.assess_route(v.surface, v.position, target, v.force)
   if a.level == "deadly" then
-    util.fail("Not sending the " .. v.name .. " by remote: the way to " .. serpent.line(util.pos(target)) .. " is too dangerous (" ..
+    util.fail("Not sending the " .. route.name(v) .. " by remote: the way to " .. serpent.line(util.pos(target)) .. " is too dangerous (" ..
       danger.describe(a) .. (a.at and (" near " .. serpent.line(a.at)) or "") .. ") and nobody is in it to fight or flee")
   end
+  v = compat.boarding(v)
   return {target = target, vehicle = v, remote = true, leave = false, stage = "remote",
-    describe = "calling the " .. v.name .. " to " .. serpent.line({target.x, target.y}) .. " by remote (nobody in it)"}
+    describe = "calling the " .. route.name(v) .. " to " .. serpent.line({target.x, target.y}) .. " by remote (nobody in it)"}
 end
 
 -- Stops the vehicle a remote job left going (the job ended: done, failed, stopped or replaced). A car keeps its last `riding_state`.
@@ -102,10 +105,10 @@ end
 function M.tick(rec, job, v, target)
   target = target or job.target
   local e = rec.entity
-  local driver = v.get_driver()
-  if driver and driver ~= e then
+  local who = route.occupant(v)
+  if who and who ~= e then
     M.release(job)
-    util.fail("Someone (" .. (driver.name or driver.type) .. ") got into the " .. v.name .. ": it stopped at " .. serpent.line(util.pos(v.position)))
+    util.fail("Someone (" .. route.who(who) .. ") got into the " .. route.name(v) .. ": it stopped at " .. serpent.line(util.pos(v.position)))
   end
   local d = util.distance(v.position, target)
   if d <= route.ARRIVE then
@@ -114,12 +117,12 @@ function M.tick(rec, job, v, target)
     elseif not route.stopped(v) then
       return nil
     end
-    return {arrived = true, vehicle = v.name, position = util.pos(v.position), by = "remote (nobody in it" .. (v.type == "spider-vehicle" and ", no remote item needed" or "") .. ")"}
+    return {arrived = true, vehicle = route.name(v), position = util.pos(v.position), by = "remote (nobody in it" .. (v.type == "spider-vehicle" and ", no remote item needed" or "") .. ")"}
   end
   local fuel = v.get_fuel_inventory()
   if fuel and fuel.is_empty() and not burning(v) then
     M.release(job)
-    util.fail("The " .. v.name .. " ran out of fuel at " .. serpent.line(util.pos(v.position)) .. ", " .. math.floor(d) .. " tiles from " .. serpent.line(util.pos(target)))
+    util.fail("The " .. route.name(v) .. " ran out of fuel at " .. serpent.line(util.pos(v.position)) .. ", " .. math.floor(d) .. " tiles from " .. serpent.line(util.pos(target)))
   end
   job.looked = job.looked or game.tick
   if game.tick - job.looked >= DANGER_EVERY then
@@ -128,7 +131,7 @@ function M.tick(rec, job, v, target)
     local a = danger.assess_route(v.surface, v.position, M.ahead(v.position, target), v.force)
     if a.level == "deadly" then
       M.release(job)
-      util.fail("The " .. v.name .. " stopped at " .. serpent.line(util.pos(v.position)) .. ": the rest of the way is too dangerous (" .. danger.describe(a) .. ")")
+      util.fail("The " .. route.name(v) .. " stopped at " .. serpent.line(util.pos(v.position)) .. ": the rest of the way is too dangerous (" .. danger.describe(a) .. ")")
     end
   end
   if v.type ~= "spider-vehicle" then
@@ -146,7 +149,7 @@ function M.tick(rec, job, v, target)
     job.last = {x = v.position.x, y = v.position.y}
     if job.stuck >= STUCK then
       v.autopilot_destination = nil
-      util.fail("The " .. v.name .. " is stuck at " .. serpent.line(util.pos(v.position)) .. ", " .. math.floor(d) .. " tiles from " .. serpent.line(util.pos(target)) ..
+      util.fail("The " .. route.name(v) .. " is stuck at " .. serpent.line(util.pos(v.position)) .. ", " .. math.floor(d) .. " tiles from " .. serpent.line(util.pos(target)) ..
         " (water, cliffs or something in the way): it didn't get on for " .. math.floor(STUCK * EVERY / 60) .. " seconds")
     end
   end

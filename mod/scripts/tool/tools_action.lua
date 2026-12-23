@@ -234,7 +234,7 @@ end
 -- Ghosts around a point, built one by one (jobs' kind "ghosts"): items got like the build order gets them.
 tools.build_ghosts = function(rec, args)
   if args.x ~= nil or args.y ~= nil then number_arg(args, "x"); number_arg(args, "y") end
-  -- Robots first (jobs.robots_cover): ghosts all under free construction robots are left to them, unless asked by_hand.
+  -- Robots first (jobs.robots_cover): ghosts all under construction robots are left to them, unless asked by_hand.
   if not args.by_hand and not args.only then
     local e = rec.entity
     local radius = math.min(math.max(tonumber(args.radius) or 32, 1), 64)
@@ -270,7 +270,7 @@ tools.steps = function(rec, args)
     if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
     if step.action == "take" then loop_part_refusal(rec, step, true) end
-    if step.action == "insert" then check_insert(step, "Step " .. i .. ": ") end
+    if step.action == "insert" then check_insert(step, "Step " .. i .. ": "); loop_part_refusal(rec, step, false) end
     if step.action == "pick_up" or step.action == "insert" then step = copies.shallow(step); step.external = true end
     if step.action == "take" then step = external_take(step, "Step " .. i .. ": ") end
     if step.action == "take" or step.action == "insert" then step.hold = jobs.named_hold(rec, step) end

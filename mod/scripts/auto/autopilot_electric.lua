@@ -85,11 +85,14 @@ end
 -- the day) and accumulators, so the thresholds below, tuned on engines, would move with the clock; and a pole picked near home may be on
 -- an outpost's own network, not the plant's, with no key to say which. Engines' own energy_generated_last_tick over their maximum is
 -- this exact load. Audit A6, decided not to switch.)
-local function power_load(e, home)
+-- With `network` (an electric network's id), the engines on that one.
+local function power_load(e, home, network)
   local made, max = 0, 0
   for _, engine in ipairs(e.surface.find_entities_filtered{type = "generator", force = e.force, position = home, radius = 256}) do
-    made = made + engine.energy_generated_last_tick
-    max = max + engine.prototype.get_max_power_output()
+    if not network or engine.electric_network_id == network then
+      made = made + engine.energy_generated_last_tick
+      max = max + engine.prototype.get_max_power_output()
+    end
   end
   if max == 0 then return nil end
   return made / max
@@ -99,6 +102,8 @@ end
 local MAX_LOAD = 0.6
 -- The power plant grows once its engines run above this.
 local GROW_LOAD = 0.75
+-- Engines this loaded have nothing left to give: the network is short.
+local FULL_LOAD = 0.95
 
 -- chest for stone) next to the goal's others, on a pole line from the network.
 -- The build order's electric pair step (build's late hook: `build` calls it once the coal belt runs).
@@ -132,4 +137,5 @@ P.epair_spot = epair_spot
 P.power_load = power_load
 P.MAX_LOAD = MAX_LOAD
 P.GROW_LOAD = GROW_LOAD
+P.FULL_LOAD = FULL_LOAD
 return P

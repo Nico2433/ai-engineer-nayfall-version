@@ -5,6 +5,7 @@
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
 local names = require("scripts.core.names")
+local route = require("scripts.combat.vehicle_route")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
@@ -151,6 +152,11 @@ function M.prune(rec)
       if not (c.entity and c.entity.valid) then
         table.remove(list, i)
         table.insert(gone, 1, c)
+      elseif list == m.vehicles then
+        -- (Where it is now, under its plain name: it moves, and a mod may swap the entity.)
+        local plain = route.name(c.entity)
+        if c.label == c.entity_name then c.label = plain end
+        c.entity_name, c.x, c.y = plain, c.entity.position.x, c.entity.position.y
       end
     end
   end
@@ -320,96 +326,7 @@ end
 -- How many chests have `role`.
 function M.count(rec, role) return #M.chests(rec, role) end
 
----------------------------------------------------------------------------
--- Which chest for an item: the one place this is decided (arm, stow, the swap of building items, the returns after arming).
----------------------------------------------------------------------------
-
--- How many of `item` a chest still takes, less what `taken[unit]` ({[item] = n}) was already promised to it: its own room for the
--- item (partial stacks and empty slots), less the slots the other promised items will need.
-local function room(chest, item, taken)
-  local inv = chest.get_inventory(defines.inventory.chest)
-  if not inv then return 0 end
-  local mine = (taken and taken[chest.unit_number]) or {}
-  local free = inv.get_insertable_count(item)
-  local stack = math.max(prototypes.item[item].stack_size or 1, 1)
-  for other, n in pairs(mine) do
-    free = free - (other == item and n or math.ceil(n / math.max(prototypes.item[other].stack_size or 1, 1)) * stack)
-  end
-  return math.max(free, 0)
-end
-
--- Where `items` ({{item, count}}) go among `tiers` (lists of chest entities, any role: the caller says which, best first): within a tier
--- each item goes to a chest that already holds it and has room, else to the first with room, nearest the engineer first; what a tier
--- can't take goes on to the next tier. Returns the placements {{item, count, chest}} and what no chest took {{item, count}}; nothing
--- is moved.
-function M.store_plan(rec, tiers, items)
-  local from = rec.entity.position
-  local sorted = {}
-  for t, chests in ipairs(tiers) do
-    local list = {}
-    for _, c in ipairs(chests) do if c and c.valid and c.unit_number then list[#list + 1] = c end end
-    table.sort(list, function(a, b)
-      local da, db = util.distance(a.position, from), util.distance(b.position, from)
-      if da ~= db then return da < db end
-      return a.unit_number < b.unit_number
-    end)
-    sorted[t] = list
-  end
-  local taken, placed, left = {}, {}, {}
-  for _, it in ipairs(items) do
-    local want = it.count
-    for _, list in ipairs(sorted) do
-      -- (Holders first, then the rest, each in distance order.)
-      local order = {}
-      for _, c in ipairs(list) do if c.get_item_count(it.item) > 0 then order[#order + 1] = c end end
-      for _, c in ipairs(list) do if c.get_item_count(it.item) == 0 then order[#order + 1] = c end end
-      for _, c in ipairs(order) do
-        if want <= 0 then break end
-        local n = math.min(want, room(c, it.item, taken))
-        if n > 0 then
-          placed[#placed + 1] = {item = it.item, count = n, chest = c}
-          local t = taken[c.unit_number] or {}
-          t[it.item] = (t[it.item] or 0) + n
-          taken[c.unit_number] = t
-          want = want - n
-        end
-      end
-    end
-    if want > 0 then left[#left + 1] = {item = it.item, count = want} end
-  end
-  return placed, left
-end
-
--- Of `chests` (entities), the ones to visit for `want` ({[item] = count}), fewest stops first: each stop is the chest that can give the
--- most of the kinds still wanted, the nearest (to where the last stop left it, first the engineer) among equals. Chests that give
--- nothing wanted are left out. Nothing is moved.
-function M.take_order(rec, chests, want)
-  local remaining = {}
-  for item, n in pairs(want) do if n > 0 then remaining[item] = n end end
-  local pool = {}
-  for _, c in ipairs(chests) do if c and c.valid and c.unit_number then pool[#pool + 1] = c end end
-  local out, at = {}, rec.entity.position
-  while next(remaining) do
-    local best, best_score, best_d
-    for _, c in ipairs(pool) do
-      local score = 0
-      for item in pairs(remaining) do if c.get_item_count({name = item, quality = "normal"}) > 0 then score = score + 1 end end
-      local d = util.distance(at, c.position)
-      if score > 0 and (not best or score > best_score or (score == best_score and (d < best_d or (d == best_d and c.unit_number < best.unit_number)))) then
-        best, best_score, best_d = c, score, d
-      end
-    end
-    if not best then break end
-    out[#out + 1] = best
-    at = best.position
-    for i, c in ipairs(pool) do if c == best then table.remove(pool, i) break end end
-    for item, n in pairs(remaining) do
-      local left = n - best.get_item_count({name = item, quality = "normal"})
-      remaining[item] = left > 0 and left or nil
-    end
-  end
-  return out
-end
+-- Which chest for an item (M.store_plan, M.take_order): memory_stores.lua.
 
 -- Said once while every chest is full: the sentence the first time (and the owner is told in the window), nil after, until something fits again.
 function M.full_said(rec, full, text)
@@ -451,7 +368,7 @@ local function vehicle_entry(m, entity)
 end
 
 local function new_vehicle(m, entity)
-  local v = {id = new_id(m), entity = entity, entity_name = entity.name, entity_type = entity.type, x = entity.position.x, y = entity.position.y}
+  local v = {id = new_id(m), entity = entity, entity_name = route.name(entity), entity_type = entity.type, x = entity.position.x, y = entity.position.y}
   m.vehicles[#m.vehicles + 1] = v
   script.register_on_object_destroyed(entity)
   return v
@@ -466,7 +383,7 @@ function M.set_vehicle(rec, entity, label, by)
     if #m.vehicles >= MAX.vehicles then util.fail("You already remember " .. #m.vehicles .. " vehicles: forget one first") end
     v = new_vehicle(m, entity)
   end
-  v.label = clip(label and label ~= "" and label or entity.name, MAX_NAME)
+  v.label = clip(label and label ~= "" and label or route.name(entity), MAX_NAME)
   v.by = by
   changed(rec)
   return v
@@ -730,11 +647,11 @@ end
 
 local function vehicle_details(v)
   local e = v.entity
-  local out = {name = v.label, by = v.by, vehicle = e.name, position = util.pos(e.position), surface = e.surface.name,
+  local out = {name = v.label, by = v.by, vehicle = route.name(e), position = util.pos(e.position), surface = e.surface.name,
     health = math.floor(e.health) .. "/" .. math.floor(e.max_health), fuel = util.contents(e.get_fuel_inventory()),
     ammo = util.contents(containers.ammo_of(e)),
     trunk = util.contents(containers.trunk_of(e)),
-    driver = e.get_driver() and true or nil}
+    driver = route.occupant(e) and true or nil}
   if e.grid then
     local equipment = {}
     for _, q in ipairs(e.grid.equipment) do equipment[#equipment + 1] = q.name end
@@ -794,5 +711,6 @@ function M.chest_at(rec, position)
 end
 
 require("scripts.crew.memory_chests").init(M, {peek = peek, changed = changed})
+require("scripts.crew.memory_stores").init(M)
 
 return M

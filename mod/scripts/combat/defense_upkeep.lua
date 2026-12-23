@@ -33,7 +33,7 @@ local repairs = defense_vehicle.repairs
 -- The context for choosing a turret's ammo: by what it does against the enemies near it (threat.value_vs, their resistances per family),
 -- from what `holder` carries (`need`: how many it must have), the kind already in the turret kept unless another does 15% more
 -- (arms.pick: the one rule every writer of ammo shares). nil when the turret has no attack parameters to weigh.
-local function turret_ctx(holder, t, need)
+local function turret_ctx(holder, t, need, fill)
   local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
   if not (ok and ap) then return nil end
   local inv = t.get_inventory(defines.inventory.turret_ammo)
@@ -41,12 +41,18 @@ local function turret_ctx(holder, t, need)
   -- (`room`: the widest blast that fits where it stands - its dead zone's edge less its neighbours: arms.blast_room.)
   return {cats = arms.categories(ap), holder = holder, least = need, force = t.force, ap = ap, turret = t.name,
     enemies = threat.enemies(t.surface, t.force, t.position, 60), loaded = slot and slot.valid_for_read and slot.name or nil, keep_held = true,
+    loaded_n = slot and slot.valid_for_read and slot.count or nil, fill = fill,
     room = arms.blast_room(t.prototype, t.position, arms.neighbours(t.surface, t.force, t.position, (ap.range or 0) + 4, t))}
 end
-local function reload_ammo(holder, t, need)
-  local ctx = turret_ctx(holder, t, need) or {cats = arms.turret_categories(t), holder = holder, least = need, keep_held = true}
+local function reload_ammo(holder, t, need, fill)
+  local ctx = turret_ctx(holder, t, need, fill) or {cats = arms.turret_categories(t), holder = holder, least = need, keep_held = true}
   local name, _, have = arms.pick(ctx)
   return name, have, ctx.ap and ctx or nil
+end
+-- Whether the turret holds a kind other than `name`: it then has to come out for `name` to go in (its slot takes one).
+local function holds_other(t, name)
+  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  return inv and inv[1] and inv[1].valid_for_read and inv[1].name ~= name or false
 end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
 -- low get what they need from the pack at once, no walking - at most three a pass, the emptiest first. Returns how many were loaded.
@@ -58,8 +64,12 @@ local function fight_topup(e, low)
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
     if util.distance(e.position, l.t.position) <= e.reach_distance and any_hostile(l.t, 35) then
-      local name, have = reload_ammo(e, l.t, 1)
-      if name and have and have > 0 and util.move_from(e, l.t, name, nil, math.min(l.fill - l.n, have)) > 0 then given = given + 1 end
+      local name, have = reload_ammo(e, l.t, 1, l.fill)
+      if name and have and have > 0 then
+        local swap = holds_other(l.t, name)
+        if swap then util.move_stack(l.t.get_inventory(defines.inventory.turret_ammo)[1], e.get_main_inventory()) end
+        if util.move_from(e, l.t, name, nil, math.min(l.fill - (swap and 0 or l.n), have)) > 0 then given = given + 1 end
+      end
     end
   end
   return given
@@ -96,10 +106,11 @@ local function upkeep(rec, e)
   if job and not (job.kind == "evade" or job.kind == "clear" or job.defense == "upkeep" or job.defense == "arm" or job.aside_upkeep) then
     for _, l in ipairs(low) do
       if l.n < AMMO_LOW / 2 and any_hostile(l.t, 35) and game.tick >= (d.next_upkeep or 0) then
-        local name, have = reload_ammo(e, l.t, 1)
+        local name, have = reload_ammo(e, l.t, 1, l.fill)
         if name and have > 0 then
-          local give = math.min(l.fill - l.n, have)
-          local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo"}},
+          local swap = holds_other(l.t, name)
+          local give = math.min(l.fill - (swap and 0 or l.n), have)
+          local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"}},
             tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
           started.kind, started.aside_upkeep = "steps", job
           jobs.set_aside(rec, "aside-for-reload")
@@ -122,27 +133,30 @@ local function upkeep(rec, e)
   for _, c in ipairs(M.kit and M.kit.kit_chests and M.kit.kit_chests(rec) or {}) do chests[#chests + 1] = c end
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
-  local missing_kind
+  local missing_kind, to_make
   for _, l in ipairs(low) do
-    local ctx = turret_ctx(e, l.t, 1) or {cats = arms.turret_categories(l.t), holder = e, keep_held = true}
+    local ctx = turret_ctx(e, l.t, 1, l.fill) or {cats = arms.turret_categories(l.t), holder = e, keep_held = true}
     local name, _, have = arms.pick(ctx)
     have = name and (have - (reserved[name] or 0)) or 0
-    local give = math.min(l.fill - l.n, have)
+    local swap = name and holds_other(l.t, name)
+    local give = math.min(l.fill - (swap and 0 or l.n), have)
     if give > 0 then
       reserve(name, give)
-      steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps + 1}
+      steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo", group = #steps + 1}
     else
       -- A chest of ours with some (the same choice: by what it does against the enemies near the turret, what is loaded kept).
       local found, chest, n = arms.in_chests(chests, ctx)
       if found then
-        local take = math.min(l.fill - l.n, n)
+        local other = holds_other(l.t, found)
+        local take = math.min(l.fill - (other and 0 or l.n), n)
         steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", group = #steps + 1}
-        steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps}
+        steps[#steps + 1] = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo", group = #steps}
       else
         local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
         else
           local named = arms.makeable(e.force, ctx)
+          to_make = to_make or named
           missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
         end
       end
@@ -172,11 +186,11 @@ local function upkeep(rec, e)
   end
   if waiting then return end
   -- Nothing to load and nothing to make.
-  d.short = {turrets_low = #low, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
+  d.short = {turrets_low = #low, make = to_make, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
   if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then
     d.short_told = game.tick
     util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,
-      note = "Bring or make ammo (firearm-magazine) and I load the turrets again by myself."})
+      note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end
 end
 -- Whether a gun of the engineer is empty with ammo for it in the pack - looked at again only after it has moved (where it stood area ammo was kept
@@ -189,8 +203,20 @@ function M.slots_to_fill(rec, e)
   d.slot_probe = {x = p.x, y = p.y, tick = game.tick}
   return arms.slot_unloaded(e)
 end
+-- Keep-busy's jobs and the upkeep's take turns (autopilot asks before it decides): the upkeep goes first when it has
+-- something to do, then keep-busy has one, so neither starves the other.
+autopilot.upkeep_turn = function(rec)
+  local d = rec.defense or {}
+  rec.defense = d
+  if d.had_turn then
+    d.had_turn = nil
+    return false
+  end
+  upkeep(rec, rec.entity)
+  d.had_turn = (rec.job or rec.crafting) and true or nil
+  return d.had_turn == true
+end
 function M.tick()
-  local keep = storage.keep_busy or {}
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
@@ -199,8 +225,7 @@ function M.tick()
     if aim and not (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) and not (e and e.valid and e.vehicle == aim.vehicle) then M.restore_aim(rec) end
     -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
     if e and (locate.aboard(rec) or ship.traveling(rec)) then e = nil end
-    -- (Keep-busy on Nauvis already keeps its turrets loaded: autopilot's defend.)
-    if e and e.valid and not (keep[id] and autopilot.route(rec) == "vanilla") then upkeep(rec, e) end
+    if e and e.valid then upkeep(rec, e) end
     if e and e.valid then repairs(rec, e) end
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)

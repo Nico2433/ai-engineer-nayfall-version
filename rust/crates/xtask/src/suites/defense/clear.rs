@@ -581,11 +581,54 @@ pub(super) async fn clear(server: &Server) -> R<()> {
         "the tank clears it: {r}"
     );
 
+    // (f2) The gun runs dry mid-fight with little left: it is loaded with that and fired, not left holding it.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server
+        .lua(&stage(
+            "{'submachine-gun',1},{'piercing-rounds-magazine',100},{'coal',40}",
+        ))
+        .await?;
+    server
+        .lua("game.surfaces[1].create_entity{name='tank',position={4,6},force='player'} rcon.print(1)")
+        .await?;
+    let before = feed.count("job_done") + feed.count("job_failed");
+    tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    server
+        .until("firing from the tank", 60.0, async || {
+            Ok((modl(
+                server,
+                "local j = storage.engineers[0].job rcon.print(j and j.stage == 'combat')",
+            )
+            .await?
+            .trim()
+                == "true")
+                .then_some(()))
+        })
+        .await?;
+    // (Two magazines in the pack, none anywhere else.)
+    modl(server, "local e = storage.engineers[0].entity local t = game.surfaces[1].find_entities_filtered{name='tank'}[1] local m = 'piercing-rounds-magazine' \
+        for _, inv in ipairs({t.get_inventory(defines.inventory.car_ammo), t.get_inventory(defines.inventory.car_trunk), e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo)}) do inv.remove{name = m, count = 1000} end \
+        e.get_main_inventory().insert{name = m, count = 2} rcon.print(1)").await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the dry clear", 300.0, |f| {
+        f.count("job_done") + f.count("job_failed") > before
+    })
+    .await?;
+    let held = modl(server, "local m = 'piercing-rounds-magazine' local t = game.surfaces[1].find_entities_filtered{name='tank'}[1] \
+        rcon.print(storage.engineers[0].entity.get_item_count(m) + (t and t.get_item_count(m) or 0))").await?;
+    check!(
+        "defense/clear",
+        held.trim() == "0",
+        "the two magazines left were loaded and fired ({} still held)",
+        held.trim()
+    );
+
     // (g) A tank against medium worms and spitters: it never stops among them, and comes out well.
     server.lua("game.speed=1 rcon.print(1)").await?;
     server
         .lua(
-            &stage("{'submachine-gun',1},{'piercing-rounds-magazine',400},{'coal',20}")
+            // (A passing ride drinks 15 of 20 coal; a longer one ran it dry on the way out and stood there.)
+            &stage("{'submachine-gun',1},{'piercing-rounds-magazine',400},{'coal',40}")
                 .replace("small-worm-turret", "medium-worm-turret"),
         )
         .await?;

@@ -1,6 +1,7 @@
 -- Supply: where can `item` be had near the engineer, in tiers: 1 own (its own buildings and the chests it was given to build from or
 -- store in: jobs_own_stock), 2 given (the owner's chests and the chests inside the places it remembers: supply_given), 3 the force's
--- production (base_supply, only with its map setting on). Within a tier the nearest, then the lower unit number. No storage of its
+-- production (base_supply, only with its map setting on) within its radius, 4 its chests anywhere on the surface (base_supply.far,
+-- the same setting; a chest that alone holds what's needed). Within a tier the nearest, then the lower unit number. No storage of its
 -- own: tier 1 and 3 keep theirs (rec.own_view, base_supply's views), tier 2 rec.given_view.
 -- Who owns what: tier 1's own_ok and tier 2's jobs_chests.allowed_chests decide what may be taken; tier 3's rules are base_supply's.
 local util = require("scripts.core.util")
@@ -56,19 +57,23 @@ function P.find(rec, item, quality, need, opts)
   quality = quality or "normal"
   local id = {name = item, quality = quality}
   local skip = skipped(opts.exclude)
-  local max = opts.max_tier or 3
-  local own = jobs_own_stock.own_sources(rec)
+  local max, min = opts.max_tier or 4, opts.min_tier or 1
   local function pack(tier, m, n, inv)
     return {tier = tier, entity = m, inv = inv, avail = n, x = m.position.x, y = m.position.y, unit = m.unit_number}
   end
-  local m, n, inv = nearest(rec, own, id, skip, function(c) return not jobs_supply.siblings(rec, c) end)
-  if m then return pack(1, m, n, inv) end
+  local own_list = jobs_own_stock.own_sources(rec)
+  if min <= 1 then
+    local m, n, inv = nearest(rec, own_list, id, skip, function(c) return not jobs_supply.siblings(rec, c) end)
+    if m then return pack(1, m, n, inv) end
+  end
   if max < 2 then return nil end
-  for _, c in ipairs(own) do skip[c.unit_number] = true end
-  m, n = supply_given.nearest(rec, item, quality, skip)
-  if m then return pack(2, m, n, m.get_inventory(defines.inventory.chest)) end
+  for _, c in ipairs(own_list) do skip[c.unit_number] = true end
+  if min <= 2 then
+    local m, n = supply_given.nearest(rec, item, quality, skip)
+    if m then return pack(2, m, n, m.get_inventory(defines.inventory.chest)) end
+  end
   if max < 3 or not base_supply.on() then return nil end
-  -- (Tier 3 never counts an own or given building: the shared sum leaves them out.)
+  -- (Tiers 3 and 4 never count an own or given building: the shared sum leaves them out.)
   for _, c in ipairs(supply_given.list(rec)) do skip[c.unit_number] = true end
   local own = rec.built or {}
   setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
@@ -77,7 +82,36 @@ function P.find(rec, item, quality, need, opts)
     src.tier = 3
     return src
   end
-  return why
+  if why or max < 4 or quality ~= "normal" then return why end
+  -- (Why the nearest chest holding it was refused, when none may be taken from, comes second.)
+  local far, refused = base_supply.far(rec, item, need or 1, jobs_supply.siblings, skip)
+  if far then far.tier, far.x, far.y = 4, far.entity.position.x, far.entity.position.y end
+  return far, refused
+end
+
+local SOURCES = 12 -- most sources one item is taken from
+
+-- Appends to `steps` the takes that bring `left` more of `item`. Returns what no source has, how many the steps bring, and
+-- whether the base is still being looked through (not a shortage yet).
+function P.take_steps(rec, item, left, steps)
+  local used, fetched = {}, 0
+  for _ = 1, SOURCES do
+    if left <= 0 then break end
+    local src = P.find(rec, item, "normal", left, {exclude = used})
+    if type(src) ~= "table" then return left, fetched, src == "scanning" end
+    used[src.unit] = true
+    local n = math.min(src.avail or left, left)
+    if src.tier >= 3 then
+      -- (The force's production is an errand of its own, which keeps looking until it has the count; a far chest it
+      -- is told about.)
+      steps[#steps + 1] = {action = "collect", item = item, count = left, from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}
+      n = left
+    else
+      steps[#steps + 1] = {action = "take", item = item, count = n, x = src.x, y = src.y, expect_unit = src.unit}
+    end
+    left, fetched = left - n, fetched + n
+  end
+  return left, fetched
 end
 
 return P

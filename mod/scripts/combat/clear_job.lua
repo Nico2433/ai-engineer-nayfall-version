@@ -121,15 +121,15 @@ function stages.combat(rec, job)
     job.clearing = job.clearing or game.tick
     if not shot or util.distance(v.position, shot.position) > plan.range + 10 or game.tick - job.clearing > 20 * 60 then return leave() end
   end
-  if v.health < job.full * 0.4 then return leave("the " .. v.name .. " was getting wrecked") end
-  if game.tick - job.since > GROUP_TICKS then return leave("the " .. v.name .. " didn't finish them") end
+  if v.health < job.full * 0.4 then return leave("the " .. route.name(v) .. " was getting wrecked") end
+  if game.tick - job.since > GROUP_TICKS then return leave("the " .. route.name(v) .. " didn't finish them") end
   if plan.gun then
     v.selected_gun_index = plan.gun
     local inv = containers.ammo_of(v)
     if not inv[plan.gun].valid_for_read then
       -- (The best safe kind of all it holds, trunk and pack, against what is there; the plan follows the ammo it ends with.)
       local ok, held = retarget(rec, job, v)
-      if not ok then return leave("the " .. v.name .. " ran out of " .. plan.ammo .. "; still held: " .. held) end
+      if not ok then return leave("the " .. route.name(v) .. " ran out of " .. plan.ammo .. "; still held: " .. held) end
       v.selected_gun_index = plan.gun
     end
   end
@@ -207,11 +207,11 @@ function stages.leave(rec, job)
     return
   end
   if job.abandoned then
-    job.left_vehicle = {vehicle = v.name, at = util.pos(v.position), why = job.abandoned, health = math.floor(v.health)}
+    job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = job.abandoned, health = math.floor(v.health)}
   elseif v.health < (job.full or v.health) * 0.4 then
-    job.left_vehicle = {vehicle = v.name, at = util.pos(v.position), why = "wrecked (" .. math.floor(v.health) .. " health left)"}
+    job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "wrecked (" .. math.floor(v.health) .. " health left)"}
   end
-  v.set_driver(nil)
+  if v.get_driver() == e then v.set_driver(nil) end
   if job.leave_why then return finish(job, job.leave_why, rec) end
   next_stage(job, "pick")
 end
@@ -469,7 +469,7 @@ function M.tool(rec, args)
   if type(args.vehicle) == "string" then
     local have, names = false, {}
     for _, v in ipairs(e.surface.find_entities_filtered{force = e.force, type = {"car", "spider-vehicle"}}) do
-      names[#names + 1] = v.name .. " at " .. serpent.line(util.pos(v.position))
+      names[#names + 1] = route.name(v) .. " at " .. serpent.line(util.pos(v.position))
       if vehicle.is_named(rec, v, args.vehicle) then have = true end
     end
     if not have then
@@ -549,7 +549,7 @@ function M.tool(rec, args)
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.
   local may_fetch = not (rec.starter or rec.held_order)
-  local wants = may_fetch and defense.kit.fetch_plan(rec, arm_args.more) or {}
+  local wants = may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}
   local fetch = may_fetch and (#wants > 0 or #defense.kit.swap_steps(rec) > 0)
   if fetch then
     local ok, plan = pcall(choose, rec, job, found[1])
@@ -579,7 +579,7 @@ function M.tool(rec, args)
   local plan, why = choose(rec, job, found[1])
   if not plan then
     rec.defense = rec.defense or {}
-    rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
+    rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
     if same_refusal then why = why .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
       " nests and worms) can't be beaten with what I have: " .. why)
@@ -591,7 +591,7 @@ function M.tool(rec, args)
   local against = {}
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
-    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice,
+    vehicle = plan.vehicle and route.name(plan.vehicle), why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice,
     spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}
   -- (Area ammo wished for and not held: said here, with how much more it would do against what is there.)
   if plan.vehicle and plan.vehicle.valid then

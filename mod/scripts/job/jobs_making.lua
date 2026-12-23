@@ -50,7 +50,11 @@ end
 local function raw_for(e, item, count, stock)
   local x = handcraft.expand(e, {{item, count}}, {stock = stock})
   local top = x.crafts[#x.crafts]
-  return x.raw, top and top[3] == 0 and top[2] or 0, x.used
+  local crafts = {} -- what is crafted by name: the item, and before it what the game wouldn't pick by itself
+  for _, c in ipairs(x.crafts) do
+    if c[3] == 0 or c.other then crafts[#crafts + 1] = c end
+  end
+  return x.raw, top and top[3] == 0 and top[2] or 0, x.used, crafts
 end
 
 -- "Give me 10 iron plates" or "make me 10 magazines" with none to be had: the steps a player would take.
@@ -122,7 +126,7 @@ end
 -- production) of the item and its intermediates is collected first and only the rest planned.
 local function make_steps(rec, item, count, player, drills_ready, exclude)
   local e = rec.entity
-  local raw, times, used = raw_for(e, item, count, stocked(rec, exclude))
+  local raw, times, used, crafts = raw_for(e, item, count, stocked(rec, exclude))
   local steps, smelts, missing, starter = {}, {}, {}, {}
   local names = sorted.keys(used)
   for _, name in ipairs(names) do steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude} end
@@ -257,7 +261,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
       end
     end
   end
-  if times > 0 then steps[#steps + 1] = {action = "craft", recipe = item, count = times} end
+  for _, c in ipairs(times > 0 and crafts or {}) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
   steps[#steps + 1] = {action = "give", item = item, count = count, player = player or "owner", made = true}
   return steps
 end

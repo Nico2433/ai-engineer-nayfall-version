@@ -5,6 +5,7 @@ use std::pin::Pin;
 
 pub mod audit;
 pub mod autopilot;
+pub mod base_labs;
 pub mod bus;
 pub mod bus_turned;
 pub mod cold;
@@ -12,6 +13,7 @@ pub mod combat_dump;
 pub mod corpse;
 pub mod defense;
 pub mod engineer_ids;
+pub mod far_stock;
 pub mod fluid_lines;
 pub mod game;
 pub mod game_agent;
@@ -23,8 +25,10 @@ pub mod lines;
 pub mod lines_race;
 pub mod memory;
 pub mod migration;
+pub mod migration_recent;
 pub mod models;
 pub mod multi_engineer;
+pub mod opening;
 pub mod order;
 pub mod outposts;
 pub mod planet_goals;
@@ -43,7 +47,9 @@ pub mod tasks;
 pub mod travel;
 pub mod travel_flight;
 pub mod travel_lignumis;
+pub mod turret_ammo;
 pub mod util;
+pub mod vehicle_seat;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
 
@@ -87,9 +93,12 @@ registry! {
     "fluid-lines" => fluid_lines,
     "audit" => audit,
     "autopilot" => autopilot,
+    "base-labs" => base_labs,
+    "far-stock" => far_stock,
     "migration" => migration,
     "models" => models,
     "multi-engineer" => multi_engineer,
+    "opening" => opening,
     "roster" => roster,
     "route" => route,
     "stash" => stash,
@@ -97,6 +106,8 @@ registry! {
     "join" => join,
     "memory" => memory,
     "tasks" => tasks,
+    "turret-ammo" => turret_ammo,
     "travel-flight" => travel_flight,
     "travel" => travel,
+    "vehicle-seat" => vehicle_seat,
 }

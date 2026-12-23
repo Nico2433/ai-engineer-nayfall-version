@@ -22,6 +22,7 @@ local ore_under = ap_survey.ore_under
 local take = ap_actions.take
 local route = ap_actions.route
 local mine = ap_actions.mine
+local from_stock = ap_actions.from_stock
 local get_coal = ap_actions.get_coal
 local find_spot = ap_layout.find_spot
 local P = {}
@@ -36,9 +37,9 @@ local function plan_crafts(e, list)
   local x = handcraft.expand(e, list)
   local crafts = {}
   for _, c in ipairs(x.crafts) do
-    if c[3] == 0 then crafts[#crafts + 1] = c end -- (the game queues the intermediates itself)
+    if c[3] == 0 or c.other then crafts[#crafts + 1] = c end -- (the game queues the other intermediates itself)
   end
-  return x.raw, crafts
+  return x.raw, crafts, x.unknown
 end
 
 P.plan_crafts = plan_crafts -- (job/craft_gather.lua: what a craft request fetches)
@@ -83,6 +84,9 @@ P.producing = producing -- (for test:lines-race)
 -- furnace goes, so a drill joins it once there are plates for one. Anything else smelted (`recipe`: gold
 -- plates from ore off Lignumis's stromatolites) goes into a furnace fed by hand near home (M.hand_smelt).
 local function bootstrap(rec, w, plate, wanted, recipe)
+  -- (Plates the base has anywhere beat digging their ore.)
+  local stored, looking = from_stock(rec, plate, wanted)
+  if stored or looking then return stored, looking end
   if recipe then return M.hand_smelt(rec, w, plate, wanted, recipe) end
   local e = rec.entity
   local goal = {kind = "pair", ore = ORE_OF[plate]}
@@ -313,7 +317,9 @@ local function get_items(rec, w, list, label, opts)
     job.describe = label .. ": " .. job.describe
     return job, nil, true
   end
-  local raw, crafts = plan_crafts(rec.entity, list)
+  local raw, crafts, unknown = plan_crafts(rec.entity, list)
+  -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
+  if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   if M.base.on() then
@@ -358,11 +364,10 @@ function P.from_base(rec, list, raw)
   local names = sorted.keys(raw)
   for _, name in ipairs(names) do add(name, raw[name]) end
   if #order == 0 then return nil end
-  local around = M.base.around(rec)
-  if not around then return nil, "looking through the base for " .. (order[1] and order[1][1] or "what's needed") end
   for _, want in ipairs(order) do
     if not main or main.get_insertable_count({name = want[1], quality = "normal"}) > 0 then
-      local src = M.base.find(rec, want[1], "normal", want[2], nil, around)
+      local src, scanning = M.base.find(rec, want[1], "normal", want[2])
+      if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
         return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1},
           describe = "taking " .. want[1] .. " from the base"}

@@ -22,6 +22,7 @@ function P.init(M, shared)
   local kit = shared.kit
   local next_research = shared.next_research
   local research = shared.research
+  local take_down = shared.take_down
 
   -- Machines fed by hand (built before the bus) move onto the main bus: each goal column that isn't on it,
   -- one at a time (picked up, then built again there), and with keep-busy, once the bus's red science reaches
@@ -36,21 +37,8 @@ function P.init(M, shared)
       building = building or goal.status == "ACTIVE"
       if goal.item == "automation-science-pack" and goal.block and goal.block.bus then red = goal end
     end
-    -- Inserters come out first (so they don't grab anything meanwhile), a chest emptied before it's picked up.
     local function pick(entities, describe, fix)
-      local steps = {}
-      for pass = 1, 2 do
-        for _, ent in ipairs(entities) do
-          if (ent.type == "inserter") == (pass == 1) then
-            local p = ent.position
-            if ent.type == "container" and not ent.get_inventory(defines.inventory.chest).is_empty() then
-              steps[#steps + 1] = {action = "take", x = p.x, y = p.y}
-            end
-            steps[#steps + 1] = {action = "pick_up", x = p.x, y = p.y}
-          end
-        end
-      end
-      return {kind = "steps", describe = describe, args = {steps = steps}, info = {label = describe, partial = true, fix = fix}}
+      return {kind = "steps", describe = describe, args = {steps = take_down(entities)}, info = {label = describe, partial = true, fix = fix}}
     end
     -- The old red science: its packs don't reach the bus's labs, and its plates come by hand. (Only once the
     -- bus's red science reaches labs by belt, or research would stop; but while another goal is being built
@@ -221,6 +209,7 @@ function P.init(M, shared)
     -- Checked every 10 minutes (it looks at every part).
     if goal.status == "COMPLETE" and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
       local fill, waiting = build(rec, w, goal, h)
+      if goal.status == "BLOCKED" then return nil, waiting end
       if fill then
         fill.info = fill.info or {label = "feeding"}
         fill.info.goal_id, fill.info.origin = goal.id, goal.origin

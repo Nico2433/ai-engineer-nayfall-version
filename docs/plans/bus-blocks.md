@@ -1,0 +1,286 @@
+# Blocks on a bus: design
+
+For the version after 0.2.80, asked by the owner on 2026-12-22: "automate green science from this main bus [mark]". Worked out from the repo's formulas and vanilla prototypes; nothing here has run yet. What the bus itself looks like, and the owner's measured red science block, are in [main-bus.md](../main-bus.md).
+
+Two things are judged when their pass is done: the default rate (fill the bottleneck, at most 24 machines) builds far more than today's 0.25 a second, and the arrangement search of section 3 was only found by hand for two recipes.
+
+## The decision
+
+One layout for every goal: a **block** is a spine of one or two belts running away from the bus, a column of machines on each side, and the product on outer belts. The owner's science rows are this with one belt.
+
+- **Reused:** `goals_graph`/`goals_rank` (recipes and steps), `core/frame.lua` (eight facings), `job/build_site.lua` through `h.place_all`, `goals_measure`, `cells_sites.keep_out`, `goals.reservation`.
+- **Replaced, in passes:** `bus.lua` slots and risers, `cells_sites.on_bus`/`science_lane`, `cells_upkeep.move_to_bus`, then `cells_geometry.column/arrange/settle`.
+- **Left alone:** `fluid_line_*`, `farm_*`, `outpost_*`, `belt_line`/`lines`, `cells_labs`, `cells_feed` (it skips blocks fed by belt).
+
+No second planner survives. A goal with no bus becomes the same block with a feed chest and inserter at the spine's head instead of taps (pass 6). A bus built later replaces the chest with taps and nothing moves, which retires `move_to_bus`'s pick-up-and-rebuild. The engineer's own bus is read by the same reader as the owner's.
+
+## The owner's block, judged
+
+**Keep:**
+- Direct insertion between single machines.
+- One belt with a part on each lane, and one inserter taking both parts.
+- Inserters paired around a pole.
+- Sizing by the machine at 100%.
+- Taps that rebalance nothing.
+
+**Improve:**
+- **No edge is checked.** The card inserter moves 0.83/s against 1.25/s needed. Section 7 catches this class before building.
+- **The head takes straight from the bus lines with long-handed inserters.** That only works for the two nearest lines and ties the head to the bus edge. Inputs should come by taps onto the spine.
+- **It uses three belts** (two feed belts and the middle one) where a segmented spine does it with one column of belts.
+- **Its product joins at the tail,** so the tail can't grow. That is fine under the owner's order: upgrade in place, then another block.
+
+## 1. Ratios
+
+All from prototypes through one facts module; no names.
+
+- **Crafts a second per machine:** `speed × (1 + speed bonus) / recipe.energy`.
+- **Items per craft:** `amount × (1 + productivity)`, where productivity is the machine's base effect plus the recipe's research bonus plus modules, capped by the recipe's maximum.
+- **Planned machines:** `get_crafting_speed(quality)` at normal quality, no modules, no beacons.
+- **Standing machines** (re-check, upgrades in place): the entity's own `crafting_speed` and `productivity_bonus`, which already include modules, beacons and quality. Beacons are never planned, only read.
+- **Machines per step:** `ceil(rate / per machine − 0.001)`, as `goals_graph.lua:737` does today. The step's own productivity lowers what its inputs must give.
+- **Lane capacity:** `belt_speed × 240` items a second (7.5, 15, 22.5, 30 by tier). The block's belts use the lowest tier the force can make that carries the flow; anything placed on a bus row uses that line's own tier.
+
+**Rate when none is given:** the rate at which the first maker of a direct input of the product fills one machine. It is lowered to fit 24 machines (`MAX_UNITS` is 12 today) and what the lines have left, and raised to one whole final machine.
+- Krastorio red: the card machine fills at 1.25/s, giving 10 + 5 machines, the owner's block.
+- Vanilla green on `assembling-machine-1`: the inserter maker fills at 1.0/s (30 machines), so it is lowered to 0.67/s: 8 packs, 8 circuits, 1 cable, 1 gear, 1 inserter, 1 belt maker, taking 3.7 iron and 1.0 copper a second.
+- A rate that is given is built as asked, final machines rounded up.
+
+**Made in the block or taken from the bus:**
+1. On the bus with enough left: taken, never made again. `goals_graph` gets the read lines as its supplied set for this goal, which also replaces the `SUPPLIED` name list for bus goals.
+2. Not on the bus, one machine or less: made in the head, passed by direct insertion.
+3. Not on the bus, several machines: its own rows on the spine, its product on a lane.
+4. When lanes run out or 24 machines are passed: the part with the most machines becomes a block of its own whose product returns to the bus. Until that pass exists it is refused, naming the part to put on the bus first.
+
+## 2. Inserters
+
+Rate is `hand size × 60 / (2 × ceil(0.5 / rotation_speed))` (`goals_capabilities.lua:39`, which moves to the pure module). That gives basic 0.83, long-handed 1.2, fast 2.31; bulk about 4.6 unresearched (I am not sure of its base hand size).
+
+| From, to | Planned at | Basis |
+|---|---|---|
+| Machine or chest to machine | 1.0 | The existing suite measured the game 2 to 8% above the formula |
+| Machine to belt, one inserter on a lane, hand of 1 | 1.0 | Owner's block: 0.83 measured |
+| Machine to belt, two inserters on one lane | 0.72 of their sum | Owner's block: 1.21 measured against 1.67 |
+| Belt to machine, near or far lane | 0.9 | Not measured; pass 1 measures it |
+| Hand above 1 onto a belt | As a hand of 1 until measured | Pass 1 measures it at each research level, with bulk and stack inserters, onto an empty lane and a busy one |
+
+- **Hand size** comes from the prototype and the force, never from the inserter's name: 1 + the prototype's own bonus + the research bonus of its class (bulk or not, and only if the prototype uses it), cut by `inserter_stack_size_override` on a standing one. Space Age's stack inserter also puts up to `inserter_max_belt_stack_size` items on one spot of a belt, as far as `belt_stack_size_bonus` allows: a lane whose makers all stack carries that many times more, and one that doesn't is counted as a plain lane.
+- **When research raises the hand**, the check of section 7 is run again on standing blocks: what was the limit may no longer be, with nothing touched. That is the first of the owner's ways to make more.
+- **A bigger hand isn't always better.** Onto a lane shared by two makers, or into a machine that needs few of each, it only moves a lump and waits. The cheapest inserter that covers the need is taken, and one with a hand above 1 is preferred only where the need asks for it.
+- **Per machine and item:** need a second against the edge's rate with a 10% margin. Take the slowest kind the force can build that covers it. A faster kind comes before a second inserter (the 0.72 above). One inserter may carry several items from one belt if their sum fits, as the owner's does.
+- **Tiles:** a machine of w by h has h tiles on its spine side, h on its outer side and w in each link gap. That is 2, 3, 4 or 5 a side for 2x2 to 5x5. An edge that needs more tiles than the side has is refused, naming the edge.
+- **Poles:** placed from `supply_area_distance` after the inserters, on free tiles. With small poles this is three per four machines on one belt, as the owner has.
+- **Direct insertion:** a maker feeds the machine above and the one below it in its column, so two at most. The rate allows `floor(output / need)` and each link must cover its need. A maker under 50% may be built twice so each taker has its own. More takers than that: a lane.
+
+## 3. Block shape
+
+Frame: x along the bus's flow, y away from it; the nearest line is y = 0, the block starts at y = 1. Turned and mirrored by `frame.lua` for the other side and other directions.
+
+Legend: `M` machine, `i` inserter, `L` long-handed, `p` pole, `v > <` belt, `S` splitter, `U u` underground entrance and exit, `=` pipe, `.` free.
+
+**Section by what a row takes** (lanes = sum over solid inputs of `ceil(flow / lane capacity)`):
+
+| Lanes of solid inputs | Fluid in | Section | Width, 3x3 |
+|---|---|---|---|
+| 1 or 2 | 0 | S1: one belt | 13 |
+| 3 or 4 | 0 | S2: two belts, long-handed for the far one | 14 |
+| 1 or 2 | 1 | F1: pipe outside, parts belt and product belt in the middle | 12 |
+| 5 or 6 | 0 | S2 plus an input belt outside, product over it by long-handed | 16, later |
+| More; 3+ solids with a fluid; 2 fluids in; any fluid out | | Not a block: `fluid_line` as today, or refused with the reason | |
+
+An item over one lane takes both lanes of a belt. Over one belt, the block is split into two of half the rate.
+
+**S1, two machines per column** (the owner's science rows):
+```
+ x   0 1 2 3 4 5 6 7 8 9 0 1 2
+ s   v . M M M . v . M M M . v
+ s+1 v p M M M . v p M M M p v    the middle pole reaches both spine-side columns
+ s+2 v i M M M i v i M M M i v    x=5,7: spine into machine. x=1,11: product onto the outer belt
+ s+3 v i M M M i v i M M M i v    the next machine's, paired with the one above
+ s+4 v . M M M . v . M M M . v
+ s+5 v . M M M . v . M M M . v    free tiles: where a second inserter goes
+```
+
+**S2, one machine per column** (pitch 3):
+```
+ x   0 1 2 3 4 5 6 7 8 9 0 1 2 3
+ s   v i M M M i a b L M M M i v    left: from a.        right: from a, long
+ s+1 v p M M M L a b i M M M p v    left: from b, long.  right: from b
+ s+2 v . M M M p a b p M M M . v    spare tile: a pole every second machine, else a second inserter
+```
+
+**F1** (machines turned so the fluid input faces out):
+```
+ x   0 1 2 3 4 5 6 7 8 9 0 1
+ s   = M M M i a c i M M M =    left: parts from a.            right: product onto c
+ s+1 = M M M L a c L M M M =    left: product onto c, long.    right: parts from a, long
+ s+2 = M M M p a c p M M M =
+```
+
+**Lanes.** An inserter drops on the far lane of a belt. So the left column fills a's right lane (and b's right lane by long-handed), and the right column fills b's left lane (and a's left by long-handed). Bus inputs are side-loaded onto the outer lanes (a's left, b's right), which leaves the inner lanes for what the block makes. On one belt, two bus inputs take both lanes and made parts go by link or onto the next segment.
+
+**Segments.** A belt ends at its last taker. A new belt starts one tile further with free lanes. A machine at the join takes from the old belts on its first rows and puts onto the new belt on its last.
+
+**Head and join** (single machines at pitch 4, linked, into the body):
+```
+ x   0 1 2 3 4 5 6 7 8 9 0 1 2 3
+ r-4 . . M M M i a b . M M M . .    makers X1 (left) and X2 (right) take from the spine
+ r-3 . . M M M . a b i M M M . .
+ r-2 . . M M M . a b . M M M . .
+ r-1 . p . i . . a b . . i . p .    links: X1 into Y1, X2 into Y2
+ r   . . M M M L a b L M M M . .    Y1 and Y2 take their other parts; belt a ends here
+ r+1 . . M M M . . b i M M M . .    belt b ends here
+ r+2 . . M M M i c p L M M M . .    belt c starts: Y1 fills its right lane, Y2 its left by long-handed
+ r+3 v i M M M i c . L M M M i v    body: one inserter takes both parts; outer belts start
+```
+
+**Other sizes.** Width is `2w + 6 + belts` and pitch is h, or h + 1 when linked. A column is as wide as its widest machine, and smaller ones sit against the spine. A 2x2 has two tiles a side, so S2 leaves no spare and its poles go outside. Fluid machines are turned by their prototype's pipe connections.
+
+**Arrangement.** A bounded search over which column each head machine takes, their order, doubling a maker under 50%, and where the belts break. Section 7's check accepts or refuses each candidate, and the shortest accepted one wins. If none passes: the rule of section 1 step 4, then today's column, saying why.
+
+## 4. Taps
+
+A branch is a straight column from its splitter to the corridor (rows 1 to 3), so branches never cross whatever the order. What limits them is the tiles they take on shared rows. Splitters and undergrounds on a bus row are the line's own tier.
+
+**Touching lines** (the owner's), P the near line and Q the one behind:
+```
+ x     3 4 5 6 7 8 9
+ y=-1  > > > > S > >    Q's splitter: second half on P's row
+ y= 0  > S > U S v u    P's splitter, then P dives 3 tiles under Q's half and Q's branch
+ y= 1  . S v . . v .
+ y= 2  . . > a b < .    P onto a's left lane, Q onto b's right lane (one belt: both onto it)
+```
+Each line in front of the tapped one dives from one tile before the splitter to one after the branch. That is 3 tiles, within any tier's reach.
+
+**Two free tiles between lines:**
+```
+ x     4 5 6 7 8
+ y=-3  > > S > >    Q
+ y=-2  . . S v .    gap: the splitter's second half, the branch turns
+ y=-1  . . . U .    gap: the branch dives
+ y= 0  > S > > >    P, untouched but for its own splitter
+ y= 1  . S v u .
+ y= 2  . . > a <
+```
+One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 and 11. Beyond that it surfaces in a gap and dives again; the two free tiles are exactly an exit and an entrance.
+
+**Groups of four:**
+- Belts taken: `ceil(need / what one belt has left)`.
+- The edge belt is tapped like a line with a gap.
+- The second belt is tapped like a touching line, so the edge belt dives.
+- A branch from a group behind dives under all four: 4 tiles, reach 5.
+- First release takes at most the two belts nearest the gap and places no balancer; each belt keeps its own budget.
+
+**Three or four inputs.** The third side-loads onto b; the fourth is merged with it two columns out and turned in, which keeps lanes. That takes branch columns S−1, S+1, S+2 and S+4 and three corridor rows.
+
+**Order and failure.**
+- Taps go in last, when the block stands and every tap item is in the inventory.
+- A splitter fast-replaces a belt, so the line is never cut.
+- A dive is one step: entrance, exit, then the two belts between come out, then the splitter half and the branch.
+- Before the first touch, the tiles' entities are written to `block.taps[i].undo` in storage. A failure, a death or a load half way restores them from there.
+- Taps are never ghosts: robots would cut the line in any order.
+
+**Product.**
+- First release: a chest at the tail with its bar set.
+- Science: onto a lab belt past the tail, on its free lane, when one stands (the owner's: one pack per lane).
+- Back to the bus as a new line: later. It is only possible past the last tap on that side.
+
+## 5. Spacing
+
+- **A block reserves:** its rectangle (width by 3 corridor rows + head + body + 2 tail rows), one free tile on each long side and past the tail, and its taps' tiles on the bus rows.
+- **Between neighbours** there are two free tiles: a walking player and a pole line. That makes the pitch along the bus 15 (S1) or 16 (S2) for 3x3 machines.
+- **Growth** needs no room inside. The game only upgrades onto the same box, so better machines and inserters fit where they stand; the check is run again with the entities' real values. More after that is another block at the next fit.
+- **Where:** the side the mark is on; if the mark is on a line, the side with more free ground. The first position downstream of the mark where the taps' tiles are free on every line needed and the rectangle is clear, tried up to 64 tiles along, then the other side.
+- **Clear** means one function: `cells_sites.keep_out` (other engineers' plans, own planned areas, towers), `goals.reservation`, `autopilot_claims.claims`, then `util.can_build` and `site.tower_refusal` for each entity. The audit found five partial rebuilds of this; the block adds none.
+- Nothing standing is moved. Trees and rocks are cleared as `place` does. The rectangle becomes the goal's area in `goals_index` the moment the plan is accepted.
+
+**Refusal** (nothing built):
+> NO_ROOM: green science needs 14 by 50 tiles beside the bus. South of your mark, tiles (120,31)-(133,80) are taken by 3 assembling machines of yours and the smelters Bob's engineer planned; north has 9 tiles before the water. The nearest fit is south at (171,31): goal add with x, y there.
+
+## 6. What is left on a line
+
+- **Made** = the smaller of the belt's capacity and what its makers give at full speed. Makers are machines whose recipe yields the item, found once per request. That scan's cost should be measured on the owner's save.
+- **Taken** = the full-speed need of every standing taker by recipe, plus `block.takes` of our plans not built yet.
+- **Left** = made − taken, per item, shared evenly over a group's belts.
+
+Position along the bus doesn't matter while the total fits. A plain splitter gives a branch half of what arrives, and all of it once the rest backs up, so every tap is served when taken ≤ made.
+
+Declared is the budget; measured is told, not obeyed. If the lane at the mark is empty now, the answer says so. The game's production statistics are the cross-check only: on a backed-up line they show consumption, not what the makers could give.
+
+**When it doesn't fit** (nothing built):
+> RATE_LIMIT: iron-plate has 2.1/s left on its line (7.5 made, 5.4 taken). Green science at 0.67/s needs 3.7/s. The most that fits is 0.38/s: ask for that, or add iron first.
+
+**Reader interface, proposed changes:**
+```
+{m, o,                                  frame and origin, instead of dir and at
+ lines = {{y, belt, lanes = {left, right}, state, from, to, group, fluid}},   one per belt; pipes too
+ taps  = {{line, x0, x1, side}},        every splitter and dive standing on a line, ours or not
+ clear = {left = {{x0, x1, depth}}, right = {...}},   free ground as intervals, not one number
+ tier  = {belt, underground, splitter, reach}}        prototype names and reach, per line
+```
+`left_per_s` moves out of the reader into the budget module, which also knows the plans.
+
+## 7. Check before building
+
+A pure function over the plan's tile grid. Each test names the element and tile that fails:
+1. No two entities share a tile; all lie inside the rectangle.
+2. Belts: every lane carries one item from its source to a taker, by the side-load, curve and far-lane rules; flow is under the lane's capacity.
+3. Inserters: pickup and drop tiles, from the prototype's vectors, are what the plan says. Every ingredient of every machine has a source carrying it and enough rate; every product has an outlet with enough rate.
+4. Fluid connections meet; each machine can craft its recipe.
+5. Every electric entity is in a pole's supply area (the pole chosen by the one owner of that, see the roadmap); poles are wired to the chosen network; the draw fits that network's spare (one rule, `knowledge/power.lua`, per audit row 16).
+6. Every dive has both ends within reach and the line continues after the tap.
+7. The rate is the smallest capacity along the chain; the plan passes if it is at least the rate asked, else the answer names the limit.
+
+Run on the owner's red blueprint, it must answer 0.83/s, limited by the card machine's inserter, and 1.25/s with a fast one. That is its first test.
+
+World checks (`can_build`, keep-out) come after, in the site module. Measuring in a real world is the suites' job, not the runtime's.
+
+## 8. The request
+
+- **Call:** `goal add` with item, the rate if the owner named one, and x, y of the mark. No new tool or argument.
+- **Which bus:** x, y within 8 tiles of a standing bus hangs the goal from it. Without x, y, the asker's ping of the last five game minutes is used, as `deconstruct` does. Without either, the only bus near home, and the answer says so.
+- **Built by hand** through the one builder, robots taking what they can finish as the standing rule says. Order: poles, machines with recipes, belts and inserters, taps last.
+- **First answer, immediate:**
+> Planned logistic-science-pack 0.67/s south of the bus at (171,31), 14 by 50 tiles: 20 assembling-machine-1 (8 packs, 8 circuits, 4 parts), 34 inserters. Takes iron-plate 3.7/s of 5.4 left and copper-plate 1.0/s of 6.5 left. Limit: the pack machines. Still to craft: 14 assembling-machine-1, 60 transport-belt.
+- **Told while building:** the start; "taps go in now, the iron line dives for 3 tiles"; then `goal_done` with the measured rate against the planned one, or `goal_blocked` naming the limit.
+
+## 9. Files and passes
+
+Pure modules take plain tables of facts. The repo has no Lua runner outside the game, so they are tested in a suite with fixture tables, as `fixture_graph` is.
+
+| File (`production/`) | Owns | Lines |
+|---|---|---|
+| `block_facts.lua` | Prototype facts as tables: sizes, speeds, effects, inserter vectors and rates, belt speed and reach, pole areas | 250 |
+| `block_rates.lua` (pure) | Counts per step, the default rate, inserter choice per edge, lane capacity | 300 |
+| `block_check.lua` (pure) | Section 7 | 450 |
+| `block_shape.lua` (pure) | Sections, head, lanes, segments, the arrangement search | 500 |
+| `bus_taps.lua` (pure) | Tap templates and undo lists | 300 |
+| `bus_read.lua` | The reader | fixer's |
+| `bus_budget.lua` | Section 6 | 200 |
+| `block_site.lua` | Position, side, clear, refusal texts | 300 |
+| `block_build.lua` | Order of placing, the atomic tap step, restore | 350 |
+
+| Pass | Builds | Case that proves it |
+|---|---|---|
+| 1 | Facts, rates; belt-pickup rates measured | Krastorio red: 10 + 5 machines at 1.25/s by default |
+| 2 | Check | The owner's red blueprint: 0.83/s at the card inserter; 1.25/s with a fast one |
+| 3 | Shape: S1, head, join | Red planned and passing at 1.25/s |
+| 4 | Reader, touching taps, site, build | Red built on a copy of the owner's bus: at least 1.2/s measured (the owner's gives 0.83) |
+| 5 | Taps for gaps and groups; an intermediate with several machines | Green from the owner's two touching lines, from a bus with 2-tile gaps, from groups of four |
+| 6 | S2, F1, pipe lines in the reader | Blue science or plastic; the first enabled recipe of a mod pack with four or more solid inputs |
+| 7 | Feed chests for goals with no bus; delete the column code and the bus slot code | Today's goal suites pass on the block |
+
+## Left out of the first release
+
+- Planning modules, beacons or quality above normal (they are read on standing machines).
+- Fluid products and two fluid inputs.
+- More than four input lanes.
+- Balancers and the inner belts of a group.
+- A product returning to the bus.
+- Building a new bus (rule 7 of `main-bus.md`).
+- A ghost preview.
+
+## Not verified
+
+- **API names:** `related_underground_belt`, `max_underground_distance`, `effect_receiver`, the entity's `crafting_speed` and `productivity_bonus`, and the recipe's research bonus are from memory of the 2.0 API. Check them against the docs.
+- **Fluid connections:** whether an assembler's unused fluid connections stay open with a fluid recipe decides F1's pitch.
+- **Scan cost:** the makers-and-takers scan in section 6 is unmeasured.

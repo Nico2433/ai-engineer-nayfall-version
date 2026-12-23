@@ -685,7 +685,7 @@ async fn first(server: &Server, save: &std::path::Path) -> R<(Value, Value)> {
         server,
         concat!(
             "local ap = mod('autopilot') local recs = {storage.engineers[11], storage.engineers[12], storage.engineers[13]} local ss = {} ",
-            "for i, r in ipairs(recs) do r.job = {kind = 'insert'} r.crafting = false ss[i] = ap.H.state(r) ss[i].order_check = 0 end storage.tick_budget = nil storage.outpost_turn = nil ",
+            "for i, r in ipairs(recs) do r.job = {kind = 'insert', item = 'coal', count = 100000, making = {}} r.crafting = false ss[i] = ap.H.state(r) ss[i].order_check = 0 end storage.tick_budget = nil storage.outpost_turn = nil ",
             "local p = helpers.create_profiler() for i, r in ipairs(recs) do ap.fuel_order(r, ss[i]) end p.stop() local n = 0 for i = 1, 3 do if ss[i].order_check > 0 then n = n + 1 end end ",
             "for _, r in ipairs(recs) do r.job = nil r.held_order = nil end rcon.print({'', n, ' surveys, ', p})",
         ),

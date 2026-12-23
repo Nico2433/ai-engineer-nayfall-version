@@ -4,6 +4,9 @@ local util = require("scripts.core.util")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local state = ap_core.state
+local tell = ap_core.tell
+local base_supply = require("scripts.production.base_supply")
+local supply = require("scripts.production.supply")
 local fuel = ap_survey.fuel
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -37,16 +40,33 @@ local function route(rec, todo, describe)
   return {kind = "steps", args = {steps = out}, describe = describe}
 end
 
+-- What to do instead of gathering `count` of `name` by hand when the force's stock has it (supply.find past the engineer's
+-- own and given chests, which the callers took from first): a supply job; nil and why while the base is being looked
+-- through; nil when nothing has it. A far chest that is refused is said once in a while.
+local function from_stock(rec, name, count)
+  if not (rec and prototypes.item[name]) then return nil end
+  local src, told = supply.find(rec, name, "normal", count, {min_tier = 3})
+  if src == "scanning" then return nil, "looking through the base for " .. name end
+  if told and base_supply.tell_due(rec, name) then tell(rec, told) end
+  if not src then return nil end
+  return {kind = "supply", args = {item = name, count = math.min(src.avail, src.tier == 4 and src.avail or count), trips = 1,
+    from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}, describe = "taking " .. name .. " from the base"}
+end
+
 -- `home`: the search center (it also searches around the engineer), the one presence was checked around.
 -- While what mining `name` finds is still growing (M.finished's grow_wait for the engineer being decided
 -- for, M.deciding), nil and why: the decision moves on to other work.
 local function mine(name, count, describe, home)
   local rec = M.deciding
+  local stored, looking = from_stock(rec, name, count)
+  if stored or looking then return stored, looking end
   local wait = rec and rec.auto and rec.auto.grow_wait and rec.auto.grow_wait[name]
   if wait and game.tick < wait.till then
     return nil, "waiting for " .. wait.what .. " near home to grow (" .. math.ceil((wait.till - game.tick) / 60) .. " s)"
   end
   if wait then rec.auto.grow_wait[name] = nil end
+  -- (Nothing near home gives it: the job would fail at once, the same way every time, so it isn't made at all.)
+  if rec and prototypes.item[name] and not M.minable_near(rec, name) then return nil, "no " .. name .. " within reach to mine" end
   return {kind = "mine", args = {name = name, count = count, home = home and util.pos(home)}, describe = describe}
 end
 
@@ -107,5 +127,6 @@ P.insert = insert
 P.take = take
 P.route = route
 P.mine = mine
+P.from_stock = from_stock
 P.get_coal = get_coal
 return P

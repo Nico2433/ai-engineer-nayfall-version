@@ -45,6 +45,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
 | `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
+| `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |
 | `crew/memory_chests.lua` | Keep-fed orders and their shortage notes; designating a ping's whole chest group and finding chests inside saved places |
 | `crew/memory_text.lua` | The `[Memory]` index: orders by speaker, local entries and those on other planets |
 | `crew/marks.lua` | Pings, map tags and message links; what stands at a charted point; the asker's current and recalled pings |
@@ -62,6 +63,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/jobs_shared.lua` | The tables the parts share |
 | `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
+| `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests it may take from (`allowed_chests`), chest groups, `/ai supply` |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |
@@ -75,6 +77,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
+| `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, as one steps job, reserved for the request |
 | `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, `crafting_done`, request reservations and the hold on automatic crafts |
 | `job/kind_place.lua` | Placing a building |
@@ -146,8 +149,11 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
 | `production/goals_create.lua` | Adding a goal |
 | `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
+| `production/goals_balance.lua` | Co-products of fluid recipes: each gets a consumer and the crafts are solved to balance, or the goal is refused |
+| `production/goals_rank.lua` | Which of two ways to get an item the planner takes (its own-named recipe, or one that needs less) |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
-| `production/goals_capabilities.lua` | What can be built: fluid graphs, power, machines, fuel |
+| `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
+| `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
@@ -185,6 +191,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/outpost_site.lua` | Scanning the patch and ranking places |
 | `production/outpost_run.lua` | Keeping it running |
 | `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
+| `production/salvage_sort.lua` | The sorting cell: scrap in, gears, structures and copper plates out, built and run for a recycle goal |
 | `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends; reservations and withdrawal |
 | `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
 | `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus) |
@@ -219,6 +226,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `auto/autopilot_coal.lua` | Coal to it by belt |
 | `auto/autopilot_electric.lua` | Electric drills replacing burner ones; the load on the network |
 | `auto/autopilot_ore_lines.lua` | Electric ore fields to rows of furnaces |
+| `auto/autopilot_ore_growth.lua` | Growing the smelting area with demand: longer columns, more drills |
 | `auto/autopilot_fields.lua` | Their fields and smelting area |
 | `auto/autopilot_belts.lua` | Their belt routes |
 | `auto/autopilot_science.lua` | The lab and red science |
@@ -247,6 +255,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
 | `combat/defense_arm.lua` | Arming itself |
+| `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |
 | `combat/defense_upkeep.lua` | Keeping turrets loaded without repeatedly crafting ammo they don't take |
@@ -262,7 +271,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
 | `combat/defense_vehicle.lua` | Vehicle weapons and hits; repairs after collisions and attacks |
 | `combat/vehicle.lua` | The `drive` tool |
-| `combat/vehicle_route.lua` | Steering a car or tank along a path |
+| `combat/vehicle_route.lua` | Steering a car or tank along a path; who sits in a vehicle, a mod's hidden driver put aside and back, entity swaps |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
 | `combat/clear.lua` | Facade: the `clear` tool, nests and worms |
 | `combat/clear_shared.lua` | Its table |
@@ -296,6 +305,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `events/events_gui.lua` | Clicks; players joining and leaving |
 | `events/events_wiring.lua` | Hooks between modules |
 | `compat/loader.lua` | Loads a planet mod's pack when that mod is active |
+| `compat/aai_vehicles.lua` | AAI Programmable Vehicles: its AI is told to stand before the engineer drives or sends a vehicle |
 | `compat/lignumis.lua` | Lignumis: its one-way wooden rocket, for `travel` (launch of our copy, the silo's fire and end) |
 | `compat/lignumis_data.lua` | Lignumis, data stage: the hidden copy of its silo and rocket the engineer launches |
 | `compat/obsidiax.lua` | Obsidiax: tips, and lava heat for what it builds |
