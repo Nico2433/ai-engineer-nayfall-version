@@ -292,7 +292,8 @@ async fn queue_from_before(c: &Ctx<'_>) -> R<()> {
 }
 
 /// What a build's list will craft from is set aside while it is gathered: an automatic craft takes only the spare, the build's own
-/// and upkeep's don't care, a hold nothing is added to ends, and the list all at hand lets go.
+/// and upkeep's don't care, a hold nothing is added to ends, and the list all at hand lets go. A craft whose part isn't carried is only
+/// refused when that part would be made of what is set aside.
 async fn set_aside_for_a_build(c: &Ctx<'_>) -> R<()> {
     let case = "game/crafting-set-aside";
     // (A burner drill from 7 plates and 10 stone: 5 of the stone go into its furnace.)
@@ -326,6 +327,8 @@ out.queued = rec.crafts.build ~= nil and C.free(rec, "stone") == 5
 local function built(k, ask) reset({["iron-plate"] = 7, stone = 10}) gather(rec, nil, drill, "a") e.insert{name = "burner-mining-drill"} ask()
   gather(rec, nil, {{"burner-inserter", 1}}, "b") out[k] = rec.crafts.build.key end
 built("asked_again", function() gather(rec, nil, drill, "a") end) built("not_asked", function() C.tick(rec) end)
+local function other(plates) reset({["iron-plate"] = plates, stone = 10}) gather(rec, nil, drill, "a") return select(2, C.order(rec, {recipe = "burner-inserter", count = 1, by = "autopilot"})) end
+out.part_made_of_spare, out.part_made_of_held = other(30), other(7)
 reset({}) rcon.print(helpers.table_to_json(out))"#,
     )
     .await?;
@@ -336,7 +339,7 @@ reset({}) rcon.print(helpers.table_to_json(out))"#,
     check_eq!(
         case,
         s,
-        json!({"plain":all,"held":spare,"kit":0,"own":1,"nested":"burner-mining-drill","ended":all,"given_up":all,"again":spare,"at_hand":all,"second":true,"lone":true,"holder":"burner-mining-drill","turn":"burner-inserter","queued":true,"asked_again":"burner-inserter","not_asked":"burner-inserter"}),
+        json!({"plain":all,"held":spare,"kit":0,"own":1,"nested":"burner-mining-drill","ended":all,"given_up":all,"again":spare,"at_hand":all,"second":true,"lone":true,"holder":"burner-mining-drill","turn":"burner-inserter","queued":true,"asked_again":"burner-inserter","not_asked":"burner-inserter","part_made_of_spare":1,"part_made_of_held":0}),
         "{s}"
     );
     Ok(())
