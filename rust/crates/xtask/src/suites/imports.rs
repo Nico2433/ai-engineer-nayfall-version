@@ -444,14 +444,34 @@ async fn two_players(w: &World<'_>) -> R<()> {
          mod('goals').add(rec,'iron-gear-wheel',10,'PLAYER') mod('goals').add(o,'iron-gear-wheel',10,'PLAYER') {PADS}pad.insert{{name='iron-plate',count=60}} rcon.print(1)"
     ))
     .await?;
-    tokio::time::sleep(Duration::from_secs(6)).await;
-    let asked = w
-        .lua(&format!("{PRE}local o={{}} for _,id in ipairs({{0,21}}) do local n=0 for _,l in ipairs(mod('autopilot').log(storage.engineers[id],0)) do if l.text:find('may I take it',1,true) then n=n+1 end end o[#o+1]=n end rcon.print(o[1]..' '..o[2])"))
-        .await?;
+    // (An engineer has no log until it has said something.)
+    let count = format!(
+        "{PRE}local o={{}} for _,id in ipairs({{0,21}}) do local n=0 for _,l in ipairs(mod('autopilot').log(storage.engineers[id],0) or {{}}) do if l.text:find('may I take it',1,true) then n=n+1 end end o[#o+1]=n end rcon.print(o[1]..' '..o[2])"
+    );
+    let mut asked = w.lua(&count).await?;
+    for _ in 0..60 {
+        if !asked.split_whitespace().any(|n| n == "0") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        asked = w.lua(&count).await?;
+    }
+    // Two more rounds of the watch: asked once, not once a round.
+    let tick = "rcon.print(game.tick)";
+    let from: u64 = w
+        .lua(tick)
+        .await?
+        .trim()
+        .parse()
+        .map_err(|e| format!("{e}"))?;
+    while w.lua(tick).await?.trim().parse().unwrap_or(u64::MAX) < from + 700 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    asked = w.lua(&count).await?;
     let v = every(w).await?;
     check!(
         "imports/asked",
-        asked == "1 1",
+        asked.trim() == "1 1",
         "each engineer asks its own player once: {asked} {v}"
     );
     w.lua(&format!("{PRE}{SET}true}} rcon.print(1)")).await?;

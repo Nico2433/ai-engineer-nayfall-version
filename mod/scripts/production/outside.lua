@@ -152,7 +152,8 @@ function M.ask_take(rec, item, locked)
   ap_core.tell(rec, (M.locked_text(item, locked):gsub("^t", "T")))
 end
 
--- A fuel burner `proto` can't be given from here but that has come, or comes, from elsewhere, or nil. Kept for the tick.
+-- A fuel burner `proto` can't be given from here but that has come, or comes, from elsewhere, or nil. Only one a goal
+-- would ask the owner for (goals' `fuel_import`: not made here, and another planet gives it). Kept for the tick.
 local fuel_tick, fuel_seen
 function M.brought_fuel(rec, proto)
   local burner = reach.burner(proto)
@@ -164,8 +165,10 @@ function M.brought_fuel(rec, proto)
     if not goals.burner_fuel(proto, e.surface, e.force, e.position) then
       local before = max_age
       max_age = M.CHECK_TICKS
+      local g = goals.game_graph(e.force, e.surface, e.position)
       for _, f in ipairs(reach.fuels()) do
-        if not found and reach.burns(burner, f.name) and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then found = f.name end
+        if not found and reach.burns(burner, f.name) and not reach.makeable(g.rctx, f.name) and #g.elsewhere(f.name) > 0
+            and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then found = f.name end
       end
       max_age = before
     end
