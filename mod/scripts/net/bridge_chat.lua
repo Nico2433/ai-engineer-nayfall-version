@@ -106,14 +106,14 @@ end
 
 -- Stop means stop: the job and what waits for it, the queue (also between two tasks), the goals and the autopilot. Anyone who may use the engineer
 -- may stop it (owner's decision, 2026-12-19: a friend can halt it when it does harm); the owner is told when it wasn't them.
-local function stop_all(id, player)
+local function stop_all(id, player, how)
   local rec = storage.engineers[id] -- (also one waiting to respawn: nothing of this may start when it is back)
   if rec then jobs.cancel(rec); rec.remind, rec.held_order = nil, nil; jobs.drop_starter(rec, true); goals.pause_all(rec); crafts.stop(rec); rec.keep_held = true end -- (the hand-crafting queue too, like the stop tool)
   tasks.act(id, "pause")
   if rec and not (rec.entity and rec.entity.valid) then tasks.stopped_while_dead(id) end
   if M.keep_busy(id) then M.switch_busy(id, false) end
   gui.said(id, player, "stop")
-  util.emit(id, "stop", {})
+  util.emit(id, "stop", {by = player.name, how = how}) -- (the app logs it)
   local owned = storage.engineers[id]
   if owned.owner ~= player.index then memory.told(owned, player.name, "stopped me: my job, queue, goals and autopilot are paused") end
 end
@@ -132,8 +132,8 @@ local function supply_order(id, player, text, lower_text)
   return nil
 end
 
--- Called from /ai and the chat panel; returns an error message for the player, or nil.
-function M.player_says(player, text, target)
+-- Called from /ai and the chat panel; returns an error message for the player, or nil. `button`: it is the Stop button.
+function M.player_says(player, text, target, button)
   text = (text or ""):match("^%s*(.-)%s*$")
   if text == "" then return nil end
   if text:lower() == "help" then M.help(player); return nil end
@@ -178,7 +178,7 @@ function M.player_says(player, text, target)
   local supply = lower_text == "supply" or lower_text:match("^supply%s+off$") or lower_text:match("^supply%s+%[gps=")
   -- Stop and supply act the same for the engineer's owner and for a guest allowed to use it.
   if sel then
-    if lower_text == "stop" then stop_all(sel, player) return nil end
+    if lower_text == "stop" then stop_all(sel, player, button and "button" or "chat") return nil end
     if supply then return supply_order(sel, player, text, lower_text) end
   end
   if sel and not own then

@@ -164,6 +164,7 @@ async fn body(server: &Server) -> R<()> {
     corpse_grabbed_under_attack(&ctx).await?;
     engineer_charts_the_map(&ctx).await?;
     ai_message_without_window(&ctx).await?;
+    stop_said(&ctx).await?;
     tools::started_is_said(&ctx).await?;
     crafting::run(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
@@ -540,6 +541,42 @@ async fn engineer_charts_the_map(c: &Ctx<'_>) -> R<()> {
         off.trim(),
         "false",
         "with the setting off nothing is charted"
+    );
+    Ok(())
+}
+
+/// A stop says in its event who stopped and how, and the app's "Stopped." is printed to a guest who stopped and to the owner.
+/// (Stand-in players: a headless server has none. The app says it whether or not a turn was running.)
+async fn stop_said(c: &Ctx<'_>) -> R<()> {
+    let r = crate::suites::util::modj(
+        c.server,
+        &r#"local E = mod("engineer") local chat = mod("bridge_chat") local ops = mod("bridge_app").ops local s = game.surfaces[1] local out = {}
+        local got = {}
+        local function person(i, name) got[name] = {} return {index = i, name = name, valid = true, connected = true, admin = false, color = {1, 1, 1}, chat_color = {r = 1, g = 1, b = 1}, force = game.forces.player, surface = s, position = {x = 0, y = 0}, gui = {screen = {}}, print = function(m) got[name][#got[name] + 1] = serpent.line(m) end} end
+        local owner, guest = person(79, "Owner"), person(78, "Guest")
+        E.create(79, s, game.forces.player, {x = 6, y = 6}, {1, 1, 1}, "Said test", 780)
+        storage.grants = storage.grants or {} storage.grants[780] = {[78] = true}
+        storage.apps["said-app"] = 79
+        local real, seq = game, storage.seq
+        game = setmetatable({connected_players = {owner, guest}, get_player = function(i) if i == 79 then return owner elseif i == 78 then return guest end return real.get_player(i) end}, {__index = function(_, k) return real[k] end})
+        local ok, err = pcall(function()
+          chat.player_says(guest, "stop", 780) chat.player_says(guest, "stop", 780, true)
+          ops.say({app = "said-app", _engineer = 780, text = "Stopped."})
+        end)
+        game = real
+        out.error = not ok and tostring(err) or "none"
+        out.stops = {} for _, e in ipairs(storage.events) do if e.id > seq and e.kind == "stop" then out.stops[#out.stops + 1] = e.data.by .. " " .. e.data.how end end
+        for name, lines in pairs(got) do out[name] = 0 for _, l in ipairs(lines) do if l:find("Stopped.", 1, true) then out[name] = out[name] + 1 end end end
+        storage.engineers[780].entity.destroy() storage.engineers[780] = nil storage.apps["said-app"] = nil storage.grants[780] = nil
+        rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    check_eq!(
+        "game/stop-said",
+        r,
+        json!({"error": "none", "stops": ["Guest chat", "Guest button"], "Owner": 1, "Guest": 1}),
+        "{r}"
     );
     Ok(())
 }
