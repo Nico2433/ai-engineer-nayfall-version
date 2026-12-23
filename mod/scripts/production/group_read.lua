@@ -13,6 +13,7 @@ local NEAR = 8 -- tiles from the point to the group
 local REACH = 48 -- tiles from the first machine that are looked at, each way
 local GAP = 8 -- belt tiles walked past the last machine of the group
 local MAX_MACHINES = 100
+local CELL = 24 -- tiles of a slice of the area looked at a step
 local INDEXED, GROWN, LAID = 150, 2, 40 -- entities indexed, members followed and entities read a step
 
 local MAKERS = {["assembling-machine"] = true, furnace = true, ["mining-drill"] = true}
@@ -59,8 +60,17 @@ function stages.seed(s)
 end
 
 function stages.find(s)
+  -- (A slice a step: the whole area of a belt-laid base took 12 ms at once.)
+  if not s.found then s.found, s.listed, s.cell = {}, {}, 0 end
+  local side = 2 * REACH / CELL
   local p = s.seed.position
-  s.found = s.surface.find_entities_filtered{area = {{p.x - REACH, p.y - REACH}, {p.x + REACH, p.y + REACH}}, force = s.force, type = TYPES}
+  local x, y = p.x - REACH + CELL * (s.cell % side), p.y - REACH + CELL * math.floor(s.cell / side)
+  for _, e in ipairs(s.surface.find_entities_filtered{area = {{x, y}, {x + CELL, y + CELL}}, force = s.force, type = TYPES}) do
+    if not s.listed[e.unit_number] then s.listed[e.unit_number] = true s.found[#s.found + 1] = e end
+  end
+  s.cell = s.cell + 1
+  if s.cell < side * side then return end
+  s.listed = nil
   s.grid, s.at, s.inserters, s.dropping = {}, 1, {}, {}
   s.stage = "index"
 end
@@ -332,18 +342,25 @@ function stages.sources(s)
         end
       end
       local names = sorted.keys(wanted)
-      local item = #names == 1 and names[1] or nil
-      if #names > 1 then
-        -- (What lies on it says which.)
-        for line = 1, b.get_max_transport_line_index() do
-          for _, stack in ipairs(b.get_transport_line(line).get_contents()) do
-            if wanted[stack.name] then item = item or stack.name end
+      if names[1] then
+        -- (What lies on each lane, from here on, says what comes on it: a belt may carry one thing on each.)
+        local on, found = {}, {}
+        for lane = 1, 2 do
+          for _, belt in ipairs(queue) do
+            if not on[lane] then
+              for _, stack in ipairs(belt.get_transport_line(lane).get_contents()) do
+                if wanted[stack.name] then on[lane], found[stack.name] = stack.name, true break end
+              end
+            end
           end
         end
-      end
-      if item then
         local p = b.position
-        s.block.sources[#s.block.sources + 1] = {x = math.floor(p.x) - s.o.x, y = math.floor(p.y) - s.o.y, item = item}
+        local x, y = math.floor(p.x) - s.o.x, math.floor(p.y) - s.o.y
+        for lane = 1, 2 do
+          -- (An empty lane of a belt that wants one thing, found on neither: it would come on either.)
+          local item = on[lane] or (#names == 1 and not found[names[1]] and names[1]) or nil
+          if item then s.block.sources[#s.block.sources + 1] = {x = x, y = y, lane = lane, item = item} end
+        end
       end
     end
   end

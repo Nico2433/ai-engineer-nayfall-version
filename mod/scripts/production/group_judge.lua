@@ -284,7 +284,7 @@ local function tell(r)
   elseif v.kind == "fuel" then out[2] = "Held back by fuel: machines of it run out."
   elseif v.kind == "backed_up" then
     out[2] = "Held back from outside: its " .. r.read.goal .. " isn't taken away, so the machines wait with full output."
-    out[3] = "It does more when something uses more; nothing needs changing here."
+    out[3] = "It does more when something uses more; then it would be held by " .. named(r, l, r.read.block) .. "."
   else
     out[2] = "It should be held only by " .. named(r, l, r.read.block) .. ", but it does less and I can't see why from the machines' states."
   end
@@ -318,7 +318,7 @@ local function tell_drills(r)
     end
   end
   local could = cap and math.min(cap, lanes[1]) + math.min(cap, lanes[2]) or total
-  local out = {#drills .. " drills on " .. r.read.goal .. ": mining about " .. num(made) .. "/s now; as they stand they could give " .. num(could) .. "/s."}
+  local out = {#drills .. (#drills == 1 and " drill on " or " drills on ") .. r.read.goal .. ": mining about " .. num(made) .. "/s now; as they stand they could give " .. num(could) .. "/s."}
   local dry, fuel, power, full = share(r, "mined_out"), share(r, "fuel"), share(r, "power"), share(r, "full")
   local m = drills[1]
   local better = m and bigger(r.force, m, function(p) return p.mining_speed end, function() return true end)[1]
@@ -356,12 +356,30 @@ local function finish(r, lines)
   r.read, r.watch, r.checking, r.trials, r.capacity = nil, nil, nil, nil, nil
 end
 
--- The check's errors with map places for the block's own.
+-- The check's errors with map places for the block's own; a machine no inserter from a belt or chest brings to is fed the
+-- missing item by hand.
 local function unfollowed(r, errors)
   local o = r.read.o
-  return "I can't follow it: " .. errors[1]:gsub("%((%-?%d+),(%-?%d+)[,%d]*%)", function(x, y)
+  local text = errors[1]:gsub("%((%-?%d+),(%-?%d+)[,%d]*%)", function(x, y)
     return "(" .. (tonumber(x) + o.x) .. "," .. (tonumber(y) + o.y) .. ")"
-  end) .. "."
+  end)
+  local item, x, y = errors[1]:match("^nothing brings (%S+) to the .- machine at %((%-?%d+),(%-?%d+)%)")
+  for n, e in ipairs(r.read.block.entities) do
+    if item and e.kind == "machine" and e.x == tonumber(x) and e.y == tonumber(y) then
+      local m = r.read.real[n]
+      -- (From another machine it would bring only that machine's product.)
+      local line = false
+      for _, link in ipairs(r.read.gives[m.unit_number] or {}) do
+        local from = link.from
+        line = line or (from and from.valid and not read.product(from)) or false
+      end
+      if not line then
+        return "The " .. r.read.goal .. " (" .. m.name .. " at " .. place(m) .. ") is fed by hand: no inserter brings it " .. item ..
+          ". There is no line to improve until one does."
+      end
+    end
+  end
+  return "I can't follow it: " .. text .. "."
 end
 
 local function step(r)
