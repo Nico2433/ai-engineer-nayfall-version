@@ -195,7 +195,9 @@ function M.describe(rec)
   if not job then return nil end
   local d = {kind = job.kind, doing = job.describe}
   if job.kind == "steps" then
-    d.doing = "step " .. math.max(job.index, 1) .. " of " .. #job.steps .. (job.current and (": " .. job.current.describe) or "")
+    -- (A step not yet started that waits for its item is the one after `index`.)
+    d.doing = "step " .. math.max(job.index + (job.waiting and 1 or 0), 1) .. " of " .. #job.steps ..
+      (job.current and (": " .. job.current.describe) or job.waiting and (": " .. job.waiting) or "")
     job = job.current or {}
   end
   if job.kind == "mine" then

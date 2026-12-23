@@ -211,6 +211,7 @@ async fn body(server: &Server) -> R<()> {
     store_all(server, &mut feed).await?;
     big_blocker(server, &mut feed).await?;
     shut_in(server, &mut feed).await?;
+    waits_on_crafts(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -706,5 +707,76 @@ async fn shut_in(server: &Server, feed: &mut Feed) -> R<()> {
         "true",
         "it stands outside the ring"
     );
+    Ok(())
+}
+
+/// A place step whose building is crafted after five minutes of gears: it waits, says for what, and places it. With no room
+/// for what is crafted the queue stands, and the step is cut at the limit saying so.
+const BEHIND_GEARS: &str = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() \
+    e.force.recipes['gun-turret'].enabled = true e.insert{name = 'iron-plate', count = 1220} e.insert{name = 'copper-plate', count = 10} \
+    local crafts = mod('job/crafts') crafts.order(rec, {recipe = 'iron-gear-wheel', count = 600, by = 'request', quiet = true}) \
+    crafts.order(rec, {recipe = 'gun-turret', count = 1, by = 'request', quiet = true}) game.speed = 20 rcon.print(1)";
+
+async fn waits_on_crafts(server: &Server, feed: &mut Feed) -> R<()> {
+    let steps = json!({"steps": [{"action": "place", "item": "gun-turret", "x": 5, "y": 0}]});
+    for stands in [false, true] {
+        feed.game.tool("stop", json!({"crafting": true})).await?;
+        server.lua(&flat(120, true)).await?;
+        feed.game.tool("stop", json!({})).await?;
+        check_eq!(
+            "tasks/wait-setup",
+            server.mod_lua(BEHIND_GEARS).await?.trim(),
+            "1",
+            "set up"
+        );
+        if stands {
+            server
+                .mod_lua("local _, rec = next(storage.engineers) local inv = rec.entity.get_main_inventory() for i = 1, #inv do if not inv[i].valid_for_read then inv[i].set_stack{name = 'stone', count = 50} end end rcon.print(1)")
+                .await?;
+        }
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let r = feed.game.tool("steps", steps.clone()).await?;
+        check!("tasks/wait-starts", r.ok, "{}", r.error);
+        if !stands {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let seen = feed
+                .game
+                .tool("observe", json!({}))
+                .await?
+                .result
+                .to_string();
+            check_match!(
+                "tasks/wait-said",
+                seen,
+                "waiting for 1 gun-turret being crafted, about \\d+ (min|s) left",
+                "{seen}"
+            );
+        }
+        feed.until(server, "the place step to end", 120.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await?;
+        if stands {
+            let why = feed
+                .of("job_failed")
+                .last()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+            check_match!(
+                "tasks/wait-stands",
+                why,
+                "took over 3 minutes.*crafting stands still: no room in my inventory",
+                "{why}"
+            );
+        } else {
+            check_eq!(
+                "tasks/wait-placed",
+                feed.count("job_failed"),
+                failed,
+                "it is not cut while the queue advances"
+            );
+        }
+    }
+    feed.game.tool("stop", json!({"crafting": true})).await?;
     Ok(())
 }

@@ -465,6 +465,30 @@ function M.moving(rec)
   return m ~= nil and game.tick - m.tick < 600
 end
 
+-- Why the queue stands: no room for what it makes, else unknown.
+function M.stands(rec)
+  local e = rec.entity
+  local head = e.crafting_queue_size > 0 and e.crafting_queue[1]
+  for _, p in ipairs(head and prototypes.recipe[head.recipe].products or {}) do
+    if p.type == "item" and not e.get_main_inventory().can_insert{name = p.name} then
+      return "crafting stands still: no room in my inventory for " .. p.name
+    end
+  end
+  return "crafting stands still"
+end
+
+-- "waiting for 2 assembling-machine-1 being crafted, about 40 s left", for a job that waits on `item`.
+function M.wait_text(rec, item)
+  local e = rec.entity
+  local seconds = 0
+  for i, q in ipairs(e.crafting_queue_size > 0 and e.crafting_queue or {}) do
+    seconds = seconds + prototypes.recipe[q.recipe].energy * (q.count - (i == 1 and e.crafting_queue_progress or 0))
+  end
+  for _, o in ipairs(rec.crafts and rec.crafts.list or {}) do seconds = seconds + prototypes.recipe[o.recipe].energy * o.count end
+  return "waiting for " .. math.ceil(M.queued(rec, item)) .. " " .. item .. " being crafted, " ..
+    (M.moving(rec) and (handcraft.about(seconds / math.max(handcraft.speed(e), 0.001)) .. " left") or M.stands(rec))
+end
+
 -- Of order `id` for `recipe`: how many crafts are left and, when it is the one running, the seconds they take (nil, nil when
 -- it is gone).
 function M.left(rec, id, recipe)

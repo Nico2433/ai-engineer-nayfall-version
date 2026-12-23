@@ -86,6 +86,9 @@ local kind_steps = {
     local e = rec.entity
     if job.watched ~= job.index then
       job.watched, job.watched_since = job.index, game.tick
+    elseif crafts.moving(rec) then
+      -- (Whatever the step: one that waits on the hand-crafting queue is not stuck while the queue advances.)
+      job.watched_since = game.tick
     elseif job.current and job.current.progress_at and game.tick - job.current.progress_at < 600 then
       -- Waiting on a machine that keeps finishing items (40 plates take a stone furnace over 2 minutes).
       job.watched_since = game.tick
@@ -93,7 +96,7 @@ local kind_steps = {
       local walk = job.current and (job.current.gather or job.current).walk
       local why = "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. geometry.short_text(walk.target)) or "") ..
-        (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued") or "") .. ")"
+        (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued: " .. crafts.stands(rec)) or "") .. ")"
       if job.tolerant and job.current then
         -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)
         skip_step(job, job.steps[job.index], why)
@@ -127,7 +130,11 @@ local kind_steps = {
       local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip" or step.action == "ride") and step.action)
       -- An item still being hand-crafted: wait for it instead of failing.
       if (kind == "place" or kind == "insert" or kind == "give") and type(step.item) == "string" and prototypes.item[step.item]
-        and e.get_item_count(step.item) == 0 and crafts.pending(rec, step.item) then return nil end
+        and e.get_item_count(step.item) == 0 and crafts.pending(rec, step.item) then
+        if game.tick % 60 == 0 or not job.waiting then job.waiting = crafts.wait_text(rec, step.item) end
+        return nil
+      end
+      job.waiting = nil
       job.index = job.index + 1
       local ok, sub = pcall(kinds[kind].start, rec, step)
       if not ok and type(sub) == "table" and sub.pending then error(sub, 0) end
