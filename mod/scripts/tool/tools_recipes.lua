@@ -286,6 +286,7 @@ tools.craft = function(rec, args)
         local w = waiting[i.name]
         local how = w and (w.count .. " are ready in machines: take them from " .. serpent.line(w.at[1]) ..
           (#w.at > 1 and (" and " .. (#w.at - 1) .. " more") or "") .. " first")
+        if not how and scanning and scanning[i.name] then how = "still looking through the base for it: ask again in a moment" end
         if not how and i.type == "item" then how, chk = import_note(rec, i.name, i.amount * wanted - have, chk) end
         how = how or how_to_get(rec, i.name, ctx)
         missing[#missing + 1] = i.name .. " (have " .. have .. ", need " .. i.amount .. " each; " .. how .. ")"
