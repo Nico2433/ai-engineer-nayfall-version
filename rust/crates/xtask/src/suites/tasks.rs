@@ -1305,6 +1305,29 @@ async fn line(server: &Server, feed: &mut Feed) -> R<()> {
     feed.game.tool("stop", json!({})).await?;
     queue(feed, json!({"action": "resume"})).await?;
 
+    // A chest near by with the whole order is said, when the line hasn't it ready.
+    server
+        .lua("game.surfaces[1].create_entity{name = 'iron-chest', position = {16.5, 30.5}, force = 'player'}.insert{name = 'stone-brick', count = 300} rcon.print(1)")
+        .await?;
+    let r = feed
+        .game
+        .tool(
+            "take",
+            json!({"x": 22.3, "y": 31.2, "item": "stone-brick", "count": 200}),
+        )
+        .await?;
+    check!(
+        "tasks/line-chest",
+        r.ok && r.result["note"].as_str().is_some_and(|n| n
+            .starts_with("300 stone-brick in 1 chest at (16.5,30.5), ")
+            && n.ends_with("tiles away: faster")),
+        "{} {}",
+        r.result,
+        r.error
+    );
+    feed.game.tool("stop", json!({})).await?;
+    queue(feed, json!({"action": "resume"})).await?;
+
     // Its ore gone, it says so five minutes after the last craft instead of waiting for good.
     server
         .lua("for _, m in ipairs(game.surfaces[1].find_entities_filtered{name = 'stone-furnace'}) do \

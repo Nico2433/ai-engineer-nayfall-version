@@ -102,10 +102,25 @@ async fn body(server: &Server) -> R<()> {
         r.result["found"].is_array()
             && r.result["made"][0]
                 .as_str()
-                .is_some_and(|l| l.starts_with("1 burner-mining-drill making iron-ore")),
+                .is_some_and(|l| l.starts_with("1 burner-mining-drill mining iron-ore")),
         "the patch and the drill on it: {}",
         r.result
     );
+
+    // Something crafted with none anywhere: how it is had, not "explore further".
+    for (name, how) in [
+        ("iron-chest", "craft it (craft item=iron-chest)"),
+        ("gun-turret", "its recipe isn't researched yet"),
+    ] {
+        let r = feed.game.tool("find", json!({"name": name})).await?;
+        check!(
+            "search/find-crafted",
+            !r.ok && r.error.contains(how) && !r.error.contains("explore"),
+            "{name}: {} {}",
+            r.result,
+            r.error
+        );
+    }
 
     let ping = "rcon.print(mod('marks').annotate(0, 1, '[gps=15.5,0.5]'))";
     check_eq!(

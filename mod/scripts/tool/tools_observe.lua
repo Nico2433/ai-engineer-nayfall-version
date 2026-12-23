@@ -13,6 +13,7 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local pollution = require("scripts.auto.pollution")
 local sources = require("scripts.knowledge.sources")
+local handcraft = require("scripts.core.handcraft")
 local site = require("scripts.production.site")
 local marks = require("scripts.crew.marks")
 local base_supply = require("scripts.production.base_supply")
@@ -426,6 +427,29 @@ local function natural(rec, args)
   return {found = found, note = note}
 end
 
+-- How `name` is had when the ground doesn't give it and the base has none: nil when it is the ground's, or nothing
+-- makes it.
+local function how_made(rec, name)
+  if not prototypes.item[name] then return nil end
+  -- (What nobody builds is the ground's: an ore, a tree, a rock.)
+  for _, source in ipairs(sources.of(name)) do
+    if not prototypes.entity[source.name].items_to_place_this then return nil end
+  end
+  local e, locked = rec.entity, false
+  for _, recipe in pairs(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = name}}}}) do
+    local own = e.force.recipes[recipe.name]
+    if own and not recipe.hidden and (recipe.main_product or recipe.products[1]).name == name then
+      if not own.enabled then
+        locked = true
+      else
+        if handcraft.by_hand(own, e.prototype.crafting_categories) then return "craft it (craft item=" .. name .. ")" end
+        return "a machine makes it (recipes name=" .. name .. " says which)"
+      end
+    end
+  end
+  return locked and ("its recipe isn't researched yet (recipes name=" .. name .. ")") or nil
+end
+
 tools.find = function(rec, args)
   local e = rec.entity
   -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
@@ -443,7 +467,11 @@ tools.find = function(rec, args)
   local base = index_view.report(rec, args.name)
   local ok, result = pcall(natural, rec, args)
   if not ok then
-    if not (base and type(result) == "table" and result.expected) then error(result, 0) end
+    if not (base and type(result) == "table" and result.expected) then
+      local how = not base and type(result) == "table" and result.expected and not off_world(rec, args.name) and how_made(rec, args.name)
+      if how then util.fail("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how) end
+      error(result, 0)
+    end
     return base
   end
   for k, v in pairs(base or {}) do result[k] = v end

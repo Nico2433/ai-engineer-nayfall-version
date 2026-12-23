@@ -2,6 +2,8 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
+local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
 local smelter = require("scripts.core.smelter")
 local engineer = require("scripts.crew.engineer")
@@ -66,13 +68,42 @@ function M.line_at(rec, args)
   return list, shown and 0 or base_supply.FLOOR.machine
 end
 
+local NEAR = 48 -- tiles round the line within which a chest of the same item is worth saying
+
+-- "3940 iron-plate in 3 chests, the nearest at (-3.5, 66.5), 29 tiles away: faster", when chests near the line cover
+-- the whole order and the line has not got it ready; else nil.
+local function chest_hint(rec, job)
+  if not job.count then return nil end
+  local ready = 0
+  for _, m in ipairs(job.group) do ready = ready + over(job, m) end
+  if ready >= job.count then return nil end
+  local e = rec.entity
+  local res = base_supply.reservations(e.surface)
+  local total, chests, nearest, nd = 0, 0, nil, nil
+  for _, c in ipairs(e.surface.find_entities_filtered{type = {"container", "logistic-container"}, force = e.force,
+      position = job.group[1].position, radius = NEAR}) do
+    local n = c.get_item_count(job.item)
+    if n > 0 and not containers.hands_off(c) and not base_supply.reserved(c, res) and not goals.fuel_chest(c)
+        and not jobs_supply.siblings(rec, c) then
+      total, chests = total + n, chests + 1
+      local d = util.distance(c.position, e.position)
+      if not nd or d < nd then nearest, nd = c, d end
+    end
+  end
+  if total < job.count then return nil end
+  return total .. " " .. job.item .. " in " .. chests .. (chests == 1 and " chest" or " chests, the nearest") .. " at " ..
+    geometry.short_text(nearest.position) .. ", " .. math.floor(nd) .. " tiles away: faster"
+end
+
 -- `floor`: what is left in each machine.
 function M.group_job(rec, args, list, floor)
   local name = list[1].name
-  return {group = list, floor = floor, name = name, item = args.item, count = args.count, got = 0, visited = {}, progress_at = game.tick,
+  local job = {group = list, floor = floor, name = name, item = args.item, count = args.count, got = 0, visited = {}, progress_at = game.tick,
     round_at = game.tick,
     label = #list .. " " .. name, own_limit = true, describe = "collecting " .. args.item .. " from " .. #list .. " " .. name,
     on_purpose = args.tag == nil or nil}
+  job.hint = chest_hint(rec, job)
+  return job
 end
 
 -- "18 no_ingredients, 2 no_fuel": what the machines say of themselves.
@@ -100,7 +131,8 @@ local function done(rec, job, why)
   local short = job.count and job.got < job.count
   return {taken = {{name = job.item, count = job.got}}, from = job.label, machines_visited = visited,
     you_now_have = rec.entity.get_item_count(job.item),
-    note = short and ("Took " .. job.got .. " of " .. job.count .. " " .. job.item .. ", then stopped: " .. why) or nil}
+    note = short and ("Took " .. job.got .. " of " .. job.count .. " " .. job.item .. ", then stopped: " .. why ..
+      (job.hint and (". " .. job.hint) or "")) or nil}
 end
 
 -- Takes from every machine of the line in reach; true when the inventory took nothing of what one holds.

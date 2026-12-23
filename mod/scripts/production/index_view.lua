@@ -85,7 +85,8 @@ end
 
 local function made_lines(rec, data, name)
   return grouped(rec, data, "made " .. name, data.machines[name], group.GAP, function(members, where)
-    return #members .. " " .. members[1].name .. " making " .. name .. ", " .. where .. ", " .. most(members) ..
+    local verb = prototypes.entity[members[1].name].type == "mining-drill" and " mining " or " making "
+    return #members .. " " .. members[1].name .. verb .. name .. ", " .. where .. ", " .. most(members) ..
       (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members)
   end)
 end
