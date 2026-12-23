@@ -18,8 +18,12 @@ end
 -- Whether a recipe's `products` are `item` alone, surely: not recycling or a by-product.
 function M.plain(item, products)
   local p = products[1]
-  return #products == 1 and p.name == item and (p.probability or 1) >= 1 and (p.independent_probability or 1) >= 1
-    and not p.shared_probability
+  if #products ~= 1 or p.name ~= item then return false end
+  -- (2.1 gives every product both rolls, {min = 0, max = 1} and 1 when it always comes. A range or a recycling share may
+  -- start at none.)
+  local s = p.shared_probability
+  return (p.probability or 1) >= 1 and (p.independent_probability or 1) >= 1 and (not s or (s.min <= 0 and s.max >= 1))
+    and (p.amount or p.amount_min or 0) > 0
 end
 
 local function fewer(a, b)

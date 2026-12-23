@@ -218,6 +218,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
             {"name": "wafer", "ingredients": [["wood", 1]], "products": [["wafer", 1]], "enabled": true},
             {"name": "cog", "ingredients": [["sheet", 1], ["wafer", 1]], "products": [["cog", 1]], "enabled": true},
             {"name": "cog-and-slag", "ingredients": [["ore", 1]], "products": [["cog", 1], ["slag", 1]], "enabled": true},
+            {"name": "cog-shared", "ingredients": [["ore", 1]],
+             "products": [{"name": "cog", "amount": 1, "shared_probability": {"min": 0, "max": 0.25}}], "enabled": true},
             {"name": "cog-scrapped", "ingredients": [["ore", 1]],
              "products": [{"name": "cog", "amount": 1, "probability": 0.25}], "enabled": true},
         ],
