@@ -490,6 +490,9 @@ async fn body(server: &Server) -> R<()> {
     if wanted("scripted") {
         scripted_damage(server, &mut feed).await?;
     }
+    if wanted("attacknote") {
+        attack_note(server, &mut feed).await?;
+    }
     if wanted("kit") {
         kit(server, &mut feed).await?;
     }

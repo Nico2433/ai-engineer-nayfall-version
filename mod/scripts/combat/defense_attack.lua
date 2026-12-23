@@ -118,7 +118,7 @@ function M.note_attack(entity)
         util.emit(rec.id, "base_attacked", {position = util.pos(entity.position), what = entity.name,
           attackers = d.last.attackers,
           turrets = #turrets, turrets_loaded = loaded, armed = guns and not guns.is_empty() or false,
-          note = "Call fortify (urgent true, x, y) to arm and put loaded turrets there, or without urgent for a bigger ring."})
+          note = M.hunt_note(rec, entity) or "Call fortify (urgent true, x, y) to arm and put loaded turrets there, or without urgent for a bigger ring."})
       end
     end
   end
