@@ -51,6 +51,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/deaths.lua` | Its corpses in the world; repeated deaths told once |
 | `crew/corpse.lua` | Going back for them when the way is safe |
 | `crew/chart.lua` | Reveals the map around it, as a player does |
+| `crew/pins.lua` | Players' pins on an engineer, put back after a trip or a death |
 | `crew/ship.lua` | Space travel: platforms, silo, state per planet, a ship lost with it aboard |
 
 ## job: what it does with its hands
