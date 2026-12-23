@@ -47,8 +47,9 @@ function M.offer(names, chosen, enabled)
   return out[1] and out or nil
 end
 
--- Fewer blockers, then less research; then the item's own recipe, unless the other gives only the item from strictly
--- less (of the same things) in no more steps; then fewer steps. Taking more or growing only makes an option worse, so
+-- Fewer blockers, then less research; then the item's own recipe, unless nothing has to be brought in and the other
+-- gives only the item from strictly fewer (of the same) things in no more steps (it may take more of them, so where
+-- they're imports the own recipe stays: on Lignumis it takes half the iron, the rest from its own gold); then fewer steps. Taking more or growing only makes an option worse, so
 -- one that isn't better half-way never will be.
 function M.better(a, b)
   if #a.blockers ~= #b.blockers then return #a.blockers < #b.blockers end
@@ -56,7 +57,7 @@ function M.better(a, b)
   if not a.renamed ~= not b.renamed then
     local renamed, own = a, b
     if b.renamed then renamed, own = b, a end
-    local leaner = renamed.plain and renamed.size <= own.size and fewer(renamed, own)
+    local leaner = #a.blockers == 0 and renamed.plain and renamed.size <= own.size and fewer(renamed, own)
     if leaner then return renamed == a end
     return own == a
   end
