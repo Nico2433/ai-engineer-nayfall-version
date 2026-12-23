@@ -264,6 +264,52 @@ async fn built(server: &Server, case: &Case) -> R<()> {
     Ok(())
 }
 
+/// The block stands and the pack holds nothing its taps are made of: it goes and gets them (here from its own chest), and says so.
+async fn bare(server: &Server) -> R<()> {
+    let case = &CASES[0];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, "local rec = storage.engineers[storage.who] local s = game.surfaces[1] \
+        for _, n in ipairs{'splitter', 'underground-belt'} do rec.entity.remove_item{name = n, count = 100} end \
+        local c = s.create_entity{name = 'wooden-chest', position = {-8.5, 40.5}, force = game.forces.player} \
+        c.insert{name = 'electronic-circuit', count = 60} c.insert{name = 'iron-plate', count = 200} \
+        rec.built = rec.built or {} rec.built[c.unit_number] = c rcon.print('{}')").await?;
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let (x, y) = mark(case);
+    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    let at = wait(server, "the taps' parts asked for", |s| {
+        s["waiting"]
+            .as_str()
+            .is_some_and(|w| w.contains("splitter"))
+            || s["phase"] == json!("measure")
+    })
+    .await?;
+    let said = goal(server, json!({"action": "status", "id": added["id"]})).await?;
+    println!("  waiting: {}, said: {said}", at["waiting"]);
+    check!(
+        T,
+        said.to_string().contains("to connect it to the bus"),
+        "the goal says what it is getting: {said}"
+    );
+    wait(server, "the taps in", |s| {
+        s["phase"] == json!("measure") || s["phase"] == json!("done")
+    })
+    .await?;
+    Ok(())
+}
+
 /// Waits for the site search of goal `id` to end: the block's state and the goal's.
 async fn sited(server: &Server, id: &Value) -> R<Value> {
     remember(server, id).await?;
@@ -1020,6 +1066,14 @@ pub async fn run() -> R<()> {
             s.server(
                 StartOptions::port(ports::BLOCK_BUS),
                 async |server: &Server| built(server, case).await,
+            )
+            .await?;
+        }
+        if only.as_deref().is_none_or(|o| "bare taps".contains(o)) {
+            println!("nothing in hand for the taps");
+            s.server(
+                StartOptions::port(ports::BLOCK_BUS),
+                async |server: &Server| bare(server).await,
             )
             .await?;
         }
