@@ -24,8 +24,6 @@ local kind_craft = {
     local waiting
     if job.order then waiting = crafts.waiting(rec, job.order) else waiting = crafts.busy(rec) end
     if waiting then
-      -- (A queue that advances is progress: kind_steps watches it like a machine that keeps finishing items.)
-      if crafts.moving(rec) then job.progress_at = game.tick end
       if job.order and game.tick % 60 == 0 then
         local left, seconds = crafts.left(rec, job.order, job.item)
         if seconds then

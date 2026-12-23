@@ -12,9 +12,10 @@ local by_type = require("scripts.core.built")
 local M = {}
 
 -- The stack the engineer would build from: a normal one first (what get_item_count counts), else any quality it holds.
-function M.held_stack(e, name)
+function M.held_stack(e, name, quality)
   local inv = e.get_main_inventory()
   if not inv then return nil end
+  if quality then return inv.find_item_stack({name = name, quality = quality}) end
   local normal = inv.find_item_stack({name = name, quality = "normal"})
   if normal then return normal end
   for i = 1, #inv do
@@ -24,10 +25,10 @@ function M.held_stack(e, name)
 end
 
 -- Creates `spec` (create_entity's table, name/position/...) from the item `item` (default spec.name) the engineer holds. Returns the
--- entity and the quality used, or nil. `opts.fast_replace`: replaces what is there, its item to the engineer (never spilled).
+-- entity and the quality used, or nil. `opts.quality`: only from a stack of that quality. `opts.fast_replace`: replaces what is there, its item to the engineer (never spilled).
 function M.create(e, spec, item, opts)
   opts = opts or {}
-  local stack = M.held_stack(e, item or spec.name)
+  local stack = M.held_stack(e, item or spec.name, opts.quality)
   spec.force = spec.force or e.force
   if stack then spec.item, spec.quality = stack, stack.quality.name end
   if opts.fast_replace then spec.fast_replace, spec.character, spec.spill = true, e, false end

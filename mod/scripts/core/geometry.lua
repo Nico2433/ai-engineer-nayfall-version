@@ -106,11 +106,74 @@ function M.toward(from, toward, distance)
 end
 
 -- What a building of `proto` takes at p facing dir (0-3, as util.can_build), shrunk 0.05 so neighbours that touch do not count.
-function M.footprint(proto, p, dir)
+function M.footprint(proto, p, dir, shrink)
   local box = proto.collision_box
-  local hx, hy = box.right_bottom.x - 0.05, box.right_bottom.y - 0.05
+  local hx, hy = box.right_bottom.x - (shrink or 0.05), box.right_bottom.y - (shrink or 0.05)
   if dir == 1 or dir == 3 then hx, hy = hy, hx end
   return M.box(p.x - hx, p.y - hy, p.x + hx, p.y + hy)
+end
+
+-- The tiles a box takes, from edge to edge: "x -41 to -38, y 27 to 30".
+local function tiles(box)
+  return {l = math.floor(box.left_top.x + 0.01), t = math.floor(box.left_top.y + 0.01),
+    r = math.ceil(box.right_bottom.x - 0.01), b = math.ceil(box.right_bottom.y - 0.01)}
+end
+local function rect_text(a) return "x " .. a.l .. " to " .. a.r .. ", y " .. a.t .. " to " .. a.b end
+function M.tiles_text(box) return rect_text(tiles(box)) end
+
+-- Whether two of those make one rectangle: the same rows and touching or overlapping columns, or the other way round.
+local function joins(a, b)
+  return (a.t == b.t and a.b == b.b and a.l <= b.r and b.l <= a.r) or (a.l == b.l and a.r == b.r and a.t <= b.b and b.t <= a.b)
+end
+
+-- What is in the way, as areas: "5 transport-belt (x -42 to -37, y 28 to 29), stone-furnace (x 1 to 3, y 1 to 3)". `list`:
+-- {{name, box}, ...}; same-named ones side by side are one area, the biggest groups first, five at most.
+function M.areas(list)
+  local groups = {}
+  for _, x in ipairs(list) do
+    local a = tiles(x.box)
+    a.name, a.n = x.name, 1
+    local again = true
+    while again do
+      again = false
+      for i, g in ipairs(groups) do
+        if g.name == a.name and joins(g, a) then
+          a = {name = a.name, n = a.n + g.n, l = math.min(a.l, g.l), t = math.min(a.t, g.t), r = math.max(a.r, g.r), b = math.max(a.b, g.b)}
+          table.remove(groups, i)
+          again = true
+          break
+        end
+      end
+    end
+    groups[#groups + 1] = a
+  end
+  table.sort(groups, function(a, b)
+    if a.n ~= b.n then return a.n > b.n end
+    if a.name ~= b.name then return a.name < b.name end
+    if a.t ~= b.t then return a.t < b.t end
+    return a.l < b.l
+  end)
+  local out = {}
+  for i = 1, math.min(#groups, 5) do
+    local g = groups[i]
+    out[i] = (g.n > 1 and (g.n .. " ") or "") .. g.name .. " (" .. rect_text(g) .. ")"
+  end
+  return table.concat(out, ", ") .. (#groups > 5 and (" and " .. (#groups - 5) .. " more") or "")
+end
+
+-- What is in the way of a `proto` at p facing dir (0-3, as footprint; a defines.direction goes through direction_index):
+-- the entities under its footprint it can collide with, and items lying there. Ghosts never are.
+function M.in_the_way(surface, proto, p, dir)
+  local foot = M.footprint(proto, p, dir)
+  local layers, out = proto.collision_mask.layers, {}
+  for _, other in ipairs(surface.find_entities_filtered{area = foot}) do
+    if other.type ~= "entity-ghost" and other.type ~= "tile-ghost" and M.overlaps(other.bounding_box, foot) then
+      local collides = other.type == "item-entity"
+      for layer in pairs(other.prototype.collision_mask.layers) do collides = collides or layers[layer] end
+      if collides then out[#out + 1] = other end
+    end
+  end
+  return out
 end
 
 -- How far a prototype's body reaches from its center: half the larger side of its collision box (1 when unreadable).

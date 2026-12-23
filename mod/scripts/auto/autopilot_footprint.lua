@@ -1,6 +1,7 @@
 -- What a placement occupies and what in the way can be cleared: footprint, part_fits, pole_swap and clear_way (the planned parts' own entities are swapped or removed, the owner's never).
 
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -42,11 +43,11 @@ local function part_fits(surface, force, part)
   local names, blockers = {}, {}
   for _, other in ipairs(surface.find_entities_filtered{area = footprint(name, part[2], part[3] or NORTH)}) do
     if not passable[other.type] then
-      names[#names + 1] = other.name .. " at " .. serpent.line(util.pos(other.position))
+      names[#names + 1] = {name = other.name, box = other.bounding_box}
       blockers[#blockers + 1] = other
     end
   end
-  return false, (#names > 0 and table.concat(names, ", ") or "terrain") .. " in the way of a " .. name .. " at " .. serpent.line(util.pos(part[2])), blockers
+  return false, (#names > 0 and geometry.areas(names) or "terrain") .. " in the way of a " .. name .. " at " .. serpent.line(util.pos(part[2])), blockers
 end
 
 -- A spot for a pole of ours that's in the way, within 2 tiles of it, outside `avoid` (areas as

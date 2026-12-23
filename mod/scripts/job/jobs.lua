@@ -29,6 +29,7 @@ local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
 local util = require("scripts.core.util")
+local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
 
 -- Parts, in dependency order (each requires what it uses; none requires this file).
@@ -194,7 +195,9 @@ function M.describe(rec)
   if not job then return nil end
   local d = {kind = job.kind, doing = job.describe}
   if job.kind == "steps" then
-    d.doing = "step " .. math.max(job.index, 1) .. " of " .. #job.steps .. (job.current and (": " .. job.current.describe) or "")
+    -- (A step not yet started that waits for its item is the one after `index`.)
+    d.doing = "step " .. math.max(job.index + (job.waiting and 1 or 0), 1) .. " of " .. #job.steps ..
+      (job.current and (": " .. job.current.describe) or job.waiting and (": " .. job.waiting) or "")
     job = job.current or {}
   end
   if job.kind == "mine" then
@@ -212,6 +215,7 @@ local function finish(rec, job, ok, result)
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
   rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
+  if ok and job.freed and type(result) == "table" then result.freed = job.freed end
   if ok and job.teleported and type(result) == "table" then
     util.by_script(result, "teleported " .. job.teleported .. " tiles when stuck (setting ai-engineer-teleport-when-stuck), not walked all the way")
   end
@@ -236,6 +240,8 @@ function M.tick()
       engineer.care(rec)
     end
     if rec.fall_back and not rec.job and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
+    -- (A walk stopped halfway out of a ring still puts back what it took down.)
+    if not job and rec.escape and e and e.valid then shut_in.tick(rec) end
     if job and e and e.valid then
       local ok, result = pcall(kinds[job.kind].tick, rec, job)
       if not ok and type(result) == "table" and result.pending then
