@@ -13,6 +13,8 @@ local tasks = require("scripts.job.tasks")
 local compat = require("scripts.compat.loader")
 local reach = require("scripts.knowledge.reach")
 local base_supply = require("scripts.production.base_supply")
+local index = require("scripts.production.index")
+local group_judge = require("scripts.production.group_judge")
 local defense = require("scripts.combat.defense")
 local chart = require("scripts.crew.chart")
 local storm = require("scripts.combat.storm")
@@ -23,6 +25,7 @@ local ship = require("scripts.crew.ship")
 local pins = require("scripts.crew.pins")
 local warm = require("scripts.knowledge.warm")
 local travel_ride = require("scripts.job.travel_ride")
+local block_build = require("scripts.production.block_build")
 
 local M = {}
 
@@ -71,6 +74,9 @@ script.on_event(defines.events.on_tick, function(event)
   route.restore()
   travel_ride.sweep()
   base_supply.tick()
+  block_build.tick()
+  index.tick()
+  group_judge.tick()
   defense.kit.step_all()
   for _, slot in ipairs(M.SLOTS) do
     if M.due(event.tick, slot) then slot.run() end

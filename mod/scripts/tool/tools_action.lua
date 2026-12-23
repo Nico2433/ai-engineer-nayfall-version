@@ -205,7 +205,10 @@ tools.take = function(rec, args)
   end
   local copy = external_take(args)
   copy.hold = jobs.named_hold(rec, args)
-  return jobs.start(rec, "take", copy)
+  local result = jobs.start(rec, "take", copy)
+  -- (A take from a line says when a chest near by has it all.)
+  if rec.job and rec.job.hint and not result.note then result.note = rec.job.hint end
+  return result
 end
 
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end

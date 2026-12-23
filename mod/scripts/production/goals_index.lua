@@ -50,6 +50,8 @@ function P.init(M, shared)
         if goal.farm and goal.farm.area then out[#out + 1] = goal.farm.area end
         -- (An outpost: its parts' box, and each pole of its connecting line on its own.)
         for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do out[#out + 1] = box end
+        -- (A block hung from a bus: its ground and its taps' tiles.)
+        for _, box in ipairs(goal.hung and goal.hung.boxes or {}) do out[#out + 1] = box end
       end
     end
   end

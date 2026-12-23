@@ -4,6 +4,7 @@
 
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local block_facts = require("scripts.production.block_facts")
 
 local P = {}
 
@@ -18,25 +19,8 @@ function P.init(M, shared)
 
   local MAX_UNITS = 12 -- machines in a graph
 
-  -- Items a second an inserter moves between two chests: its full swings (inserter_rotation_speed is revolutions a tick; a swing
-  -- there and back is one) of one item each, plus the stack bonus; the extension isn't counted (it's a small part of a swing).
-  -- Items a second an inserter moves between two chests (`name`, for `force`): the game moves an arm in whole ticks, so a half turn
-  -- (rotation_speed is revolutions a tick, a swing is half a revolution) takes ceil(0.5 / rotation_speed) ticks and a round trip twice
-  -- that (0.014: 36 and 72 ticks, 0.833 swings a second; test:fluid-lines inserter-rate measures the game moving 2% (basic) to 8% (fast) more, so this never counts on more than an inserter moves); each swing carries the
-  -- stack size: 1, the prototype's own bonus and the force's (bulk inserters: the force's bulk capacity bonus, the others': the
-  -- inserter stack size bonus). The extension is a small part of a swing and isn't counted: the figure is a little high for a long reach.
-  local function inserter_rate(name, force)
-    local proto = prototypes.entity[name]
-    -- (Quality-aware methods in 2.x: the normal quality's, the engineer builds normal parts.)
-    local ok, speed = pcall(function() return proto.get_inserter_rotation_speed("normal") end)
-    if not (ok and speed and speed > 0) then return nil end
-    local okb, own = pcall(function() return proto.inserter_stack_size_bonus end)
-    local bulk = false
-    pcall(function() bulk = proto.bulk == true end)
-    local okf, extra = pcall(function() return bulk and force.bulk_inserter_capacity_bonus or force.inserter_stack_size_bonus end)
-    local stack = math.max(1, math.floor(1 + (okb and own or 0) + (okf and extra or 0)))
-    return stack * 60 / (2 * math.ceil(0.5 / speed - 1e-9))
-  end
+  -- (block_facts is the one owner of an inserter's rate.)
+  local inserter_rate = block_facts.inserter_rate
 
   M.inserter_rate = inserter_rate
 

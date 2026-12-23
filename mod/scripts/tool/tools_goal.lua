@@ -4,8 +4,12 @@ local jobs = require("scripts.job.jobs")
 local bus = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
 local outpost = require("scripts.production.outpost")
+local block_goal = require("scripts.production.block_goal")
+local block_build = require("scripts.production.block_build")
 local supply_goals = require("scripts.production.supply_goals")
 local common = require("scripts.tool.tools_common")
+local index_view = require("scripts.production.index_view")
+local group_judge = require("scripts.production.group_judge")
 local tools = common.tools
 local number_arg = common.number_arg
 local advice = require("scripts.tool.tools_advice")
@@ -44,7 +48,7 @@ tools.goal = function(rec, args)
       if not (asked > 0) then util.fail("per_second must be above 0") end
       rate = math.floor(asked * 60 * 1e9 + 0.5) / 1e9
     end
-    local goal, existing
+    local goal, existing, not_hung
     -- (A pack whose goal here is COMPLETE already: asking again is more of it, not the next pack.)
     local done_before
     for _, g in ipairs(goals.list(rec.id)) do
@@ -58,8 +62,12 @@ tools.goal = function(rec, args)
       if at and goals.farm_item(args.item) and rec.entity.surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1] then
         goal, existing = goals.add_farm_at(rec, args.item, at, rate, "PLAYER")
         at = nil
-      else goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
-      if at and not goal.farm then goal.site = at end
+      else
+        -- (Hung from a bus when one stands at the place named, or under the asker's ping.)
+        if not args.recipe then goal, existing, not_hung = block_goal.try(rec, args.item, at, rate) end
+        if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
+      end
+      if at and not goal.farm and not goal.hung then goal.site = at end
     end
     if asked and not existing and not goal.capped then goal.asked_per_second = asked end
     goals.evaluate(rec, goal)
@@ -72,6 +80,9 @@ tools.goal = function(rec, args)
     local ore_plan = rec.auto and rec.auto.ore_plan
     goals.say_by_hand(d, goal, ore_plan and bus.geometry(ore_plan))
     d.already_planned = existing or nil
+    d.not_from_the_bus = not_hung
+    -- (A new goal for what the base makes already: said, so it isn't built twice without anyone knowing.)
+    if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
     for _, lab in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
       for _, pack in pairs(lab.lab_inputs) do
@@ -86,6 +97,7 @@ tools.goal = function(rec, args)
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
     d.note = goal.capped and ("Started, " .. goal.capped .. ". The engineer works on it by itself between your jobs; a goal_done event comes once it is done. Don't build it yourself.")
       or goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
+      or goal.hung and not existing and "Started, hung from the bus: the engineer watches the lines for a game minute, plans, builds by hand and taps them last; a goal_done event comes once its output is measured, goal_blocked with the reason otherwise. Don't build it yourself."
       or existing and ("Already a goal for " .. args.item .. ": " .. goal.id .. " (" .. goal.status .. "); nothing new was started. It's being worked on: check it with goal status." ..
         (rate and goal.rate and rate > goal.rate and " Its rate stays as it was; a goal's rate can't be changed." or ""))
       or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."
@@ -98,6 +110,9 @@ tools.goal = function(rec, args)
   end
   if not args.id then
     if action ~= "status" then util.fail("Say which goal (id), e.g. g1") end
+    -- (A place and no id: what stands there, goal or not, and what limits it.)
+    local at = site_arg(args)
+    if at then return group_judge.ask(rec, at.x, at.y) end
     return {goals = goals.summary(rec.id) or "none"}
   end
   local goal = goals.get(rec.id, args.id)
@@ -117,11 +132,14 @@ tools.goal = function(rec, args)
     local b = goal.block
     if at and b and not (b.bus or goal.line or goal.fluid) then goal.moving, goal.was_complete, b.placed = true, nil, nil end
     goal.status, goal.reason, goal.evaluated, goal.column_search = "ACTIVE", nil, nil, nil
+  elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
+    if block_build.resume(goal) then goal.status, goal.reason = "ACTIVE", nil end
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.status, goal.owner_cancelled = "CANCELLED", true
     goals.touch(goal, rec.id)
     if goal.farm then goals.farm_release(goal) end
+    if goal.hung then block_build.cancel(goal) end
     supply_goals.release(rec)
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)

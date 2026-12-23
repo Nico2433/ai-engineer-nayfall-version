@@ -1,0 +1,134 @@
+//! Green science as the owner's modpack has it, made repeatable by a mod of the test's own with those recipes: five packs
+//! from gears, circuits and blank tech cards, the circuit from iron and cable (its item's own recipe takes wood). Planned
+//! from a bus of iron and copper (S2: three made parts), drawn, built, fed and measured; and the same plan whether it is
+//! made in one call or a step a tick with the search held in the save's storage.
+use super::block_world::{shaped, spec_lua};
+use super::util::modj;
+use crate::harness::{Session, with_session};
+use crate::server::{Server, StartOptions};
+use crate::suites::ports;
+use crate::{R, check, check_eq};
+use serde_json::json;
+
+const T: &str = "block-green";
+
+/// What the other stepped planners are held to.
+const WORST_MS: f64 = 3.0;
+
+const DATA: &str = r#"
+local function recipe(name, energy, ins, out, n)
+  local list = {}
+  for _, i in ipairs(ins) do list[#list + 1] = {type = "item", name = i[1], amount = i[2]} end
+  local r = data.raw.recipe[name] or {type = "recipe", name = name}
+  r.enabled, r.energy_required, r.category, r.categories = true, energy, nil, nil
+  r.ingredients, r.results = list, {{type = "item", name = out, amount = n}}
+  if not data.raw.recipe[name] then data:extend{r} end
+end
+local card = table.deepcopy(data.raw.item["iron-plate"])
+card.name = "kr-blank-tech-card"
+data:extend{card}
+recipe("kr-blank-tech-card", 2, {{"iron-plate", 2}, {"copper-cable", 2}}, "kr-blank-tech-card", 5)
+recipe("logistic-science-pack", 20, {{"iron-gear-wheel", 5}, {"electronic-circuit", 5}, {"kr-blank-tech-card", 5}}, "logistic-science-pack", 5)
+recipe("electronic-circuit", 0.5, {{"wood", 1}, {"iron-plate", 1}, {"copper-cable", 4}}, "electronic-circuit", 2)
+recipe("electronic-circuit-iron", 0.5, {{"iron-plate", 2}, {"copper-cable", 6}}, "electronic-circuit", 1)
+data.raw.recipe["electronic-circuit-iron"].main_product = "electronic-circuit"
+recipe("iron-gear-wheel", 0.5, {{"iron-plate", 1}}, "iron-gear-wheel", 1)
+recipe("copper-cable", 0.5, {{"copper-plate", 1}}, "copper-cable", 2)
+"#;
+
+fn fixture() -> (String, Vec<(String, String)>) {
+    let name = "aie-test-green";
+    let info = json!({"name": name, "version": "0.0.1", "title": name, "author": "t", "factorio_version": "2.1", "dependencies": ["base"]});
+    (
+        name.into(),
+        vec![
+            ("info.json".into(), info.to_string()),
+            ("data-updates.lua".into(), DATA.into()),
+        ],
+    )
+}
+
+/// The inserters a game has before and after the fast one is unlocked.
+const PLAIN: &str = "function(n) return n == 'inserter' or n == 'long-handed-inserter' end";
+const FAST: &str =
+    "function(n) return n == 'inserter' or n == 'long-handed-inserter' or n == 'fast-inserter' end";
+
+/// The search stepped once a tick from storage, against the whole plan: same block; and what a step costs at most.
+async fn sliced(server: &Server) -> R<()> {
+    modj(
+        server,
+        &format!(
+            "{} storage.whole = Sh.plan(spec) storage.search = Sh.start(spec) storage.steps, storage.costs = 0, {{}} rcon.print('{{}}')",
+            spec_lua("logistic-science-pack", &["iron-plate", "copper-plate"], FAST)
+        ),
+    )
+    .await?;
+    let mut done = false;
+    for _ in 0..4000 {
+        // (One command a step: the search lives in storage between ticks.)
+        let got = modj(server, "local w = storage.search.work local stage = not w and 'draw' or w.poles and ('poles' .. w.poles.counted) or ('check' .. w.check.stage) local prof = helpers.create_profiler() local done = mod('block_shape').step(storage.search) prof.stop() storage.steps = storage.steps + 1 log({'', 'SLICE ', stage, ' ', prof}) rcon.print(helpers.table_to_json({done = done}))").await?;
+        if got["done"] == json!(true) {
+            done = true;
+            break;
+        }
+    }
+    check!(T, done, "the stepped search ends");
+    let got = modj(server, "local a, b = storage.whole, storage.search.block local function text(x) local out = {} for _, e in ipairs(x.entities) do out[#out + 1] = e.kind .. ',' .. e.x .. ',' .. e.y .. ',' .. (e.dir or '') .. ',' .. (e.fact and e.fact.name or e.item or '') end return table.concat(out, ';') end rcon.print(helpers.table_to_json({steps = storage.steps, same = text(a) == text(b), rate = b.rate}))").await?;
+    let parts = super::util::modl(server, "local C = mod('block_check') local b = storage.whole local prof = helpers.create_profiler() for _ = 1, 10 do C.check(b) end prof.stop() prof.divide(10) rcon.print({'', 'check ', prof, '; ', tostring(#b.entities), ' entities'})").await?;
+    println!("{}", parts.trim());
+    let log = server.log();
+    let slices: Vec<(&str, f64)> = log
+        .lines()
+        // (The command's own text, which names the line too, comes first in it: the last one is ours.)
+        .filter_map(|l| l.rsplit_once("SLICE ").map(|x| x.1))
+        .filter_map(|x| {
+            let (stage, time) = x.split_once(" Duration: ")?;
+            Some((stage, time.trim().trim_end_matches("ms").parse().ok()?))
+        })
+        .collect();
+    let costs: Vec<f64> = slices.iter().map(|x| x.1).collect();
+    let worst = costs.iter().copied().fold(0.0, f64::max);
+    println!(
+        "steps over 1.5 ms: {:?}",
+        slices.iter().filter(|x| x.1 > 1.5).collect::<Vec<_>>()
+    );
+    println!(
+        "stepped: {got}; {} steps timed, worst {worst:.1} ms",
+        costs.len()
+    );
+    check!(
+        T,
+        !costs.is_empty() && worst <= WORST_MS,
+        "the worst planner step is {worst:.2} ms (limit {WORST_MS})"
+    );
+    check_eq!(
+        T,
+        got["same"],
+        json!(true),
+        "the same block either way: {got}"
+    );
+    Ok(())
+}
+
+pub async fn run() -> R<()> {
+    with_session(T, async |s: &Session| {
+        let mut o = StartOptions::port(ports::BLOCK_GREEN);
+        o.fixture_mods = vec![fixture()];
+        s.server(o, async |server: &Server| {
+            server.lua("rcon.print(1)").await?;
+            modj(server, "local s = game.surfaces[1] s.peaceful_mode = true s.request_to_generate_chunks({0, 0}, 4) s.force_generate_chunk_requests() \
+                 for _, t in ipairs({'automation', 'logistic-science-pack', 'fast-inserter'}) do if game.forces.player.technologies[t] then game.forces.player.technologies[t].researched = true end end rcon.print('{}')").await?;
+            let bus = ["iron-plate", "copper-plate"];
+            for (label, can) in [("basic and long-handed inserters only", PLAIN), ("with fast inserters", FAST)] {
+                println!("\n== {label}");
+                let (planned, measured) = shaped(server, "logistic-science-pack", &bus, can).await?;
+                check!(T, measured >= planned * 0.95, "{label}: built {measured:.3}/s of {planned:.3} planned");
+            }
+            sliced(server).await?;
+            println!("Block green test passed.");
+            Ok(())
+        })
+        .await
+    })
+    .await
+}

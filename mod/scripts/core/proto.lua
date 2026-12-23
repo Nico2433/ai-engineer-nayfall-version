@@ -50,6 +50,19 @@ function M.item_names(want)
   return out
 end
 
+-- How likely a product entry (a recipe's, or what mining gives) comes out at all: its own roll (`independent_probability`; a test's
+-- recipe may say `probability`) and its range of a roll the recipe's products share (`shared_probability`).
+function M.chance(product)
+  local shared = product.shared_probability
+  return (product.probability or product.independent_probability or 1) * (shared and shared.max - shared.min or 1)
+end
+
+-- What a product entry gives on average: its amount (or the mean of the range) and extra count, times its chance.
+function M.average(product)
+  local n = product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2
+  return (n + (product.extra_count_fraction or 0)) * M.chance(product)
+end
+
 -- What an entity prototype's energy comes from, read from the prototype: "burner" (fuel), "electric", "heat" (a heat source
 -- reaching it), "fluid", "void" (nothing needed), nil for a building with none. The one place the kinds are told apart.
 function M.energy_kind(proto)
@@ -151,13 +164,27 @@ local build = staged.new({
       end
     end},
 }, function() return {made_by = {}, used_in = {}} end)
-local index
--- The index a slice at a time (core/staged.lua): whether it is complete.
+local build_unlocks = staged.new({
+  {list = function(_, budget) return staged.names("technology", budget) end,
+    each = function(out, name)
+      for _, effect in ipairs(prototypes.technology[name].effects or {}) do
+        if effect.type == "unlock-recipe" then push(out, effect.recipe, name) end
+      end
+    end},
+}, function() return {} end)
+local index, unlocks
+-- The indexes a slice at a time (core/staged.lua): whether they are complete.
 function M.warm(budget)
   index = index or build(budget)
-  return index ~= nil
+  unlocks = unlocks or index and build_unlocks(budget)
+  return unlocks ~= nil
 end
 local NONE = {}
+-- The technologies (names, sorted) whose research unlocks `recipe`.
+function M.unlockers(recipe)
+  if not unlocks then M.warm() end
+  return unlocks[recipe] or NONE
+end
 -- (Built in the prototypes' own order, which planning goes by; a name's list is sorted when first asked for.)
 local sorted_lists = {made_by = {}, used_in = {}}
 local function by_name(side, item)
@@ -191,24 +218,6 @@ end
 function M.field(object, key)
   local ok, value = pcall(function() return object[key] end)
   if ok then return value end
-end
-
--- The technologies (names, sorted) whose research unlocks `recipe`: an index of the prototypes, built once.
-local unlock_index
-function M.unlockers(recipe)
-  if not unlock_index then
-    unlock_index = {}
-    for name, tech in pairs(prototypes.technology) do
-      for _, effect in ipairs(tech.effects or {}) do
-        if effect.type == "unlock-recipe" then
-          unlock_index[effect.recipe] = unlock_index[effect.recipe] or {}
-          table.insert(unlock_index[effect.recipe], name)
-        end
-      end
-    end
-    for _, list in pairs(unlock_index) do table.sort(list) end
-  end
-  return unlock_index[recipe] or {}
 end
 
 return M

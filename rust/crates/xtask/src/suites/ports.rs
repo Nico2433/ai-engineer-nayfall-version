@@ -113,6 +113,14 @@ mod tests {
 }
 pub const TRAVEL: u16 = 34482;
 pub const TRAVEL_2: u16 = 34484;
+pub const BUS_TAP: u16 = 34524;
+pub const BLOCK_FACTS: u16 = 34527;
+pub const BLOCK_CHECK: u16 = 34529;
+pub const BLOCK_GREEN: u16 = 34531;
+pub const BLOCK_OWNER: u16 = 34533;
+pub const BLOCK_BUILD: u16 = 34535;
+pub const IMPROVE: u16 = 34537;
 pub const TRAVEL_FLIGHT: u16 = 34486;
 pub const JOIN: u16 = 34488;
 pub const JOIN_2: u16 = 34490;
+pub const SEARCH: u16 = 34492;

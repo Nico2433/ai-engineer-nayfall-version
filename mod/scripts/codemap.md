@@ -19,6 +19,11 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/enemies.lua` | Enemy kinds, where their bases are and which units a spawner sends |
 | `core/event_queue.lua` | Events for the app, and the engineers' fixed order |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
+| `core/group.lua` | Groups found by chain: a line of machines, a row of touching chests |
+| `production/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
+| `production/index_view.lua` | What `find` says of the base: makers, stores and ghosts by group |
+| `production/group_read.lua` | A standing group (by inserters and belts) as the block check reads one |
+| `production/group_judge.lua` | What limits a standing group and what would lift it: check, watch, say |
 | `core/geometry.lua` | Positions, directions, boxes, and whether something can be built there |
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | Labs the force has or can make, by the packs a technology needs |
@@ -66,6 +71,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests it may take from (`allowed_chests`), chest groups, `/ai supply` |
+| `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |
 | `job/jobs_making.lua` | The steps to make something: raw needs, smelting, drills |
@@ -150,7 +156,8 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 |---|---|
 | `production/goals.lua` | Facade: goals with tasks, kept in the save, done when measured |
 | `production/goals_create.lua` | Adding a goal |
-| `production/goals_graph.lua` | Chooses recipes and research paths, handles recipe loops and balances by-products |
+| `production/goals_graph.lua` | A goal's plan over the recipe graph: recipes, research, supplies, by-products |
+| `production/goals_search.lua` | Chooses recipes and research paths, handles recipe loops |
 | `production/goals_balance.lua` | Co-products of fluid recipes: each gets a consumer and the crafts are solved to balance, or the goal is refused |
 | `production/goals_rank.lua` | Which of two ways to get an item the planner takes (its own-named recipe, or one that needs less) |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
@@ -174,6 +181,20 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/lines.lua` | Burner drills dropping straight into furnaces; how many are needed |
 | `production/belt_line.lua` | The same for higher rates, on a belt |
 | `production/bus.lua` | The main bus and its branches |
+| `production/block_facts.lua` | Prototype and research facts for block planning: inserter rates and hands, lane rates, machines, recipes |
+| `production/block_rates.lua` | Pure: machines per step, the default rate, what an inserter moves on each edge |
+| `production/block_check.lua` | Pure: whether a block works, at what rate, and what limits it |
+| `production/block_shape.lua` | Pure: the block for a goal drawn (corridor, head, final machines) and searched, one arrangement a step |
+| `production/block_columns.lua` | Pure: which maker stands in which head column |
+| `production/block_poles.lua` | Pure: poles over a drawn block |
+| `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
+| `production/block_site.lua` | Where a block stands beside its bus, stepped |
+| `production/block_build.lua` | The request to the last tap: a phase a tick, in the save; taps all in one tick |
+| `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
+| `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
+| `production/bus_read.lua` | Reads a standing main bus, anyone's: lines, lanes, groups, gaps, standing taps, clear ground, tiers |
+| `production/bus_meter.lua` | What each line of a read bus has to spare, measured over some ticks |
+| `production/bus_taps.lua` | Plans the splitters, undergrounds and turns that take belts off a read bus |
 | `production/fluid_line.lua` | Facade: pumps or wells, pipes, machines, outlets |
 | `production/fluid_line_geometry.lua` | Ports, connections, underground pairs, shores |
 | `production/fluid_line_search.lua` | The start of its search |

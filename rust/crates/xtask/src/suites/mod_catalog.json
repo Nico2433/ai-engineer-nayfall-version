@@ -17,7 +17,7 @@
   },
   {
     "name": "find",
-    "description": "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each.",
+    "description": "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each. Also where the base makes (made) and stores (stored) it, and its ghosts.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -276,7 +276,7 @@
   },
   {
     "name": "goal",
-    "description": "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25: leave the rate out unless your owner names one, a higher one takes much longer to build) or per_minute, recipe (of the item or a part, as goal status names). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y on an agricultural tower: that tower is used instead of building one. Otherwise x, y is where to build the goal (a free zone your owner named). status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id; resume also retries a goal blocked by NO_PLACEMENT or EXECUTOR_ERROR (with x, y: from that site).",
+    "description": "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25: leave the rate out unless your owner names one, a higher one takes much longer to build) or per_minute, recipe (of the item or a part, as goal status names). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y on an agricultural tower: that tower is used instead of building one. Otherwise x, y is where to build the goal (a free zone your owner named); x, y (or their ping) within 8 tiles of a standing main bus hangs it from the bus, fed by its lines. status: all goals, or one by id with its tasks, or x, y on any standing machines or drills (yours or not): what they make a second and what limits it (it watches them first: call again with the same x, y). pause, resume, cancel: a goal by id; resume also retries a goal blocked by NO_PLACEMENT or EXECUTOR_ERROR (with x, y: from that site).",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -622,7 +622,7 @@
   },
   {
     "name": "take",
-    "description": "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine makes the rest from what is in it (or a drill fills it): call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. Unsure what's there? Check with observe first (contents, ready_to_take). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "description": "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine makes the rest from what is in it (or a drill fills it): call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. A line of machines (a ping there, or x, y on none of them) is one call: item and the total count, taken from the whole line, round and round until it has it (group true or false to say which). Unsure what's there? Check with observe first (contents, ready_to_take). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -647,6 +647,9 @@
           "maximum": 10000
         },
         "all": {
+          "type": "boolean"
+        },
+        "group": {
           "type": "boolean"
         }
       },
@@ -835,6 +838,9 @@
                 "type": "boolean"
               },
               "all": {
+                "type": "boolean"
+              },
+              "group": {
                 "type": "boolean"
               },
               "player": {

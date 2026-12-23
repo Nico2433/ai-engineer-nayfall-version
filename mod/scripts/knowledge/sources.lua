@@ -4,6 +4,7 @@
 -- every game in a multiplayer session builds the same index and makes the same choices. Only presence on
 -- the map (M.present) is remembered, in storage.
 local sorted = require("scripts.core.sorted")
+local core_proto = require("scripts.core.proto")
 local staged = require("scripts.core.staged")
 local M = {}
 
@@ -153,10 +154,19 @@ local function refresh_turn()
   return true
 end
 
-local function seen_near(surface, key, center, count)
+-- `M.pinned` (a job's pins, set by its caller for the length of a slice, like cold_budget): what a search finds is written there the first
+-- time a job asks and served from there after, without touching the caches here, so the job's answers stay the same on every peer however
+-- warm its caches are. A search cut short (YIELD) writes nothing.
+local function pinned(field, k, look)
+  local t = M.pinned[field]
+  local v = t[k]
+  if v == nil then v = look(); t[k] = v end
+  return v
+end
+
+local function kept(surface, k, count)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
-  local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
   local hit = seen[k]
   if hit and game.tick < hit.till then return hit.found end
   sweep(seen)
@@ -171,6 +181,14 @@ local function seen_near(surface, key, center, count)
   return found
 end
 
+local function near_key(surface, center, key) return surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key end
+
+local function seen_near(surface, key, center, count)
+  local k = near_key(surface, center, key)
+  if M.pinned then return pinned("seen", k, function() return kept(surface, k, count) end) end
+  return kept(surface, k, count)
+end
+
 -- Answers many `present` (or, with `tiles`, `tiles_present`) questions ahead of them: `groups` = {{key, names}, ...}, then asked
 -- one by one. One wide search takes every name not yet answered at once; each one it finds settles the groups holding it, and when
 -- it finds nothing the rest are absent. So it costs one search a thing found (and one), not one a group. Every search counts
@@ -179,10 +197,14 @@ function M.prime(surface, groups, center, tiles)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
   local at = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|"
+  -- (A job's pins answer as in `present`: what it has pinned is not asked again, and what is found here is pinned.)
+  local pins = M.pinned and M.pinned.seen
   local open = {}
   for _, g in ipairs(groups) do
-    local hit = seen[at .. g.key]
-    if #g.names > 0 and not (hit and game.tick < hit.till) then open[#open + 1] = g end
+    local k, hit = at .. g.key, seen[at .. g.key]
+    local fresh = hit and game.tick < hit.till
+    if fresh and pins and pins[k] == nil then pins[k] = hit.found end
+    if #g.names > 0 and not (pins and pins[k] ~= nil) and not fresh then open[#open + 1] = g end
   end
   -- (A single one is `present`'s own search.)
   if #open < 2 then return end
@@ -190,6 +212,7 @@ function M.prime(surface, groups, center, tiles)
   local function answer(g, found)
     local k = at .. g.key
     seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
+    if pins then pins[k] = found end
   end
   local budget = M.cold_budget
   while #open > 0 do
@@ -221,11 +244,9 @@ end
 -- How many entities in `names` stand within REACH of `center`, up to `limit` (a count stops there: the caller asks whether enough stand, so the
 -- work is bounded by what is asked). Kept in storage like `present`, per surface, center tile and key; an answer that reached its limit holds
 -- for any smaller limit, one below its limit is exact.
-function M.count_near(surface, key, names, center, limit)
-  if #names == 0 then return 0 end
+local function kept_count(surface, k, names, center, limit)
   storage.sources_counts = storage.sources_counts or {}
   local seen = storage.sources_counts
-  local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
   local hit = seen[k]
   if hit and game.tick < hit.till and (hit.n < hit.limit or hit.limit >= limit) then return math.min(hit.n, limit) end
   sweep(seen)
@@ -238,6 +259,17 @@ function M.count_near(surface, key, names, center, limit)
   end
   local n = surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = limit}
   seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS + spread(k)}
+  return n
+end
+
+function M.count_near(surface, key, names, center, limit)
+  if #names == 0 then return 0 end
+  local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
+  if not M.pinned then return kept_count(surface, k, names, center, limit) end
+  local hit = M.pinned.count[k]
+  if hit and (hit.n < hit.limit or hit.limit >= limit) then return math.min(hit.n, limit) end
+  local n = kept_count(surface, k, names, center, limit)
+  M.pinned.count[k] = {n = n, limit = limit}
   return n
 end
 
@@ -325,16 +357,8 @@ function M.start_fuel(surface, center)
   return best
 end
 
--- How likely one product entry comes out at all (`probability`, and Factorio 2.1's `independent_probability`:
--- Lignumis's peat gives wood that way, 10% of the time).
-local function chance(product)
-  return (product.probability or 1) * (product.independent_probability or 1)
-end
-
 -- What one product entry gives on average.
-function M.amount(product)
-  return (product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2) * chance(product)
-end
+M.amount = core_proto.average
 
 -- Whether drills on resource `name` can feed one another, or burners off a belt, with what they dig: it gives `fuel` and
 -- nothing else. A by-product (Lignumis's peat brings wood) finds the burner's one fuel slot taken, the drill stops with it
@@ -364,7 +388,7 @@ function M.yield(name, item)
   for _, p in ipairs(props and props.products or NONE) do
     if p.name == item then
       n = n + M.amount(p)
-      if chance(p) >= 1 then sure = true end
+      if core_proto.chance(p) >= 1 then sure = true end
     end
   end
   by_item[item] = {n, sure}

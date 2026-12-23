@@ -8,6 +8,7 @@
 -- question is answered once a round (`ask`).
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
+local core_proto = require("scripts.core.proto")
 local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
@@ -33,10 +34,6 @@ local sorted_keys = sorted.keys
 -- recycling is a real way to get things). fluid_tiles[fluid] = tiles that give it to a pump.
 -- salvaged[item] = the hidden recycling recipes (the generated "X-recycling") giving it from another item,
 -- most per craft first; power, accumulators, poles: {item, entity}. Both only for M.recycle_for.
-local function expected(p)
-  local n = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
-  return (n + (p.extra_count_fraction or 0)) * (p.probability or p.independent_probability or 1)
-end
 local POWER = {["lightning-attractor"] = 1, ["solar-panel"] = 2, ["burner-generator"] = 3, generator = 4}
 
 local STAGES = {
@@ -106,7 +103,7 @@ local STAGES = {
       local i = r.hidden and util.crafted_by(r, RECYCLING) and #r.ingredients == 1 and r.ingredients[1]
       if i and i.type == "item" then
         for _, p in ipairs(r.products) do
-          if p.type == "item" and p.name ~= i.name then add(out.salvaged, p.name, {recipe = r, from = i.name, yield = expected(p) / i.amount}) end
+          if p.type == "item" and p.name ~= i.name then add(out.salvaged, p.name, {recipe = r, from = i.name, yield = core_proto.average(p) / i.amount}) end
         end
       end
     end},
@@ -177,9 +174,12 @@ function M.surface_ok(proto, surface)
 end
 
 -- A context for makeable questions: `center` is the search center (the engineer's home). `opts.fluids`
--- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only.
+-- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only. `opts.pins` and `opts.memo`: a job's
+-- pins and the table its answers are kept in (its storage, so a peer that rebuilds the context has the same ones).
 function M.context(force, surface, center, opts)
-  return {force = force, surface = surface, center = center, plan = plan.context(force), memo = {},
+  local pc = plan.context(force)
+  pc.pins = opts and opts.pins
+  return {force = force, surface = surface, center = center, plan = pc, memo = opts and opts.memo or {},
     fluids = opts and opts.fluids or nil, works = {}, salvage = {}}
 end
 
@@ -294,7 +294,7 @@ local function by_recipe(ctx, item)
   local function try(list)
     for _, recipe in ipairs(list or NONE) do
       local r = ctx.force.recipes[recipe.name]
-      if r and r.enabled and works(ctx, "r:", recipe) and crafted(recipe) and fed(recipe) then return true end
+      if r and plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) and crafted(recipe) and fed(recipe) then return true end
     end
     return false
   end
@@ -349,6 +349,7 @@ local function answer_item(ctx, item)
 end
 
 makeable = function(ctx, item) return ask(ctx, item, item, answer_item) end
+
 
 -- The tile/pump branch shared by fluid_makeable and goals (M.pumps_for): whether a tile giving `fluid` is
 -- within REACH of home, the offshore pumps ({item, entity, fluid}, by item name) whose filter allows it and
@@ -490,7 +491,7 @@ local function salvage(ctx, item, depth, seen, recycling)
   local found
   for _, s in ipairs(T.salvaged[item] or NONE) do
     local r = ctx.force.recipes[s.recipe.name]
-    if r and (recycling or r.enabled) and works(ctx, "r:", s.recipe) and (recycling and T.recycled[s.from] ~= nil or not recycling and M.makeable(ctx, s.from)) then
+    if r and (recycling or plan.enabled(ctx.plan, s.recipe.name)) and works(ctx, "r:", s.recipe) and (recycling and T.recycled[s.from] ~= nil or not recycling and M.makeable(ctx, s.from)) then
       found = salvage_setup(ctx, s.recipe)
       found.item, found.from, found.yield = item, s.from, s.yield
       break
@@ -499,7 +500,7 @@ local function salvage(ctx, item, depth, seen, recycling)
   -- Else through an enabled recipe of its own whose missing ingredients all come out of salvage (a lab's).
   for _, recipe in ipairs(not found and ctx.plan.index[item] or NONE) do
     local r = ctx.force.recipes[recipe.name]
-    if r and r.enabled and works(ctx, "r:", recipe) then
+    if r and plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) then
       local first, all = nil, true
       for _, i in ipairs(recipe.ingredients) do
         if i.type ~= "item" then all = all and ctx.fluids and M.fluid_makeable(ctx, i.name) or false
@@ -599,13 +600,21 @@ function M.fuel_for(proto, surface, force, center, ctx)
   local burner = M.burner(proto)
   if not (burner and burner.fuel_categories) then return nil end
   center = center or force.get_spawn_position(surface)
-  storage.fuel_for = storage.fuel_for or {}
-  local cache = storage.fuel_for
-  local key = surface.index .. "|" .. force.index .. "|" .. proto.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y)
-  local hit = cache[key]
-  if hit and game.tick < hit.till then return hit.fuel or nil end
-  for k, v in pairs(cache) do
-    if game.tick >= v.till then cache[k] = nil end
+  -- (A job pins it, and neither reads nor writes the cache.)
+  local pins = ctx and ctx.plan.pins
+  local cache, key = nil, proto.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y)
+  if pins then
+    local v = pins.fuel[key]
+    if v ~= nil then return v or nil end
+  else
+    storage.fuel_for = storage.fuel_for or {}
+    cache = storage.fuel_for
+    key = surface.index .. "|" .. force.index .. "|" .. key
+    local hit = cache[key]
+    if hit and game.tick < hit.till then return hit.fuel or nil end
+    for k, v in pairs(cache) do
+      if game.tick >= v.till then cache[k] = nil end
+    end
   end
   tables()
   ctx = ctx or M.context(force, surface, center)
@@ -615,7 +624,8 @@ function M.fuel_for(proto, surface, force, center, ctx)
     for _, c in ipairs(f.categories) do if burner.fuel_categories[c] then fits = true; break end end
     if fits and M.makeable(ctx, f.name) then fuel = f.name; break end
   end
-  cache[key] = {fuel = fuel, till = game.tick + FUEL_TICKS}
+  if pins then pins.fuel[key] = fuel
+  else cache[key] = {fuel = fuel, till = game.tick + FUEL_TICKS} end
   return fuel or nil
 end
 
@@ -733,12 +743,13 @@ function M.planting(ctx, plant, supplies, power)
   return out
 end
 
--- plan.context(force, surface)'s fuel check (plan can't require reach): one reach context per plan context.
-plan.fuel_ok_for = function(force, surface)
+-- plan.context's fuel check (plan can't require reach), asked around `center` (the spawn when there is none): one reach context per plan
+-- context.
+plan.fuel_ok_for = function(force, surface, center, pins, memo)
   local rctx
   return function(p)
-    rctx = rctx or M.context(force, surface, force.get_spawn_position(surface))
-    return M.fuel_for(p, surface, force, nil, rctx) ~= nil
+    rctx = rctx or M.context(force, surface, center or force.get_spawn_position(surface), pins and {pins = pins, memo = pins[memo]})
+    return M.fuel_for(p, surface, force, rctx.center, rctx) ~= nil
   end
 end
 

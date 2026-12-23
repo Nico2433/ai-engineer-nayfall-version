@@ -42,7 +42,7 @@ All from prototypes through one facts module; no names.
 
 **Rate when none is given:** the rate at which the first maker of a direct input of the product fills one machine. It is lowered to fit 24 machines (`MAX_UNITS` is 12 today) and what the lines have left, and raised to one whole final machine.
 - Krastorio red: the card machine fills at 1.25/s, giving 10 + 5 machines, the owner's block.
-- Vanilla green on `assembling-machine-1`: the inserter maker fills at 1.0/s (30 machines), so it is lowered to 0.67/s: 8 packs, 8 circuits, 1 cable, 1 gear, 1 inserter, 1 belt maker, taking 3.7 iron and 1.0 copper a second.
+- Vanilla green on `assembling-machine-1` (computed from the game by `block-facts`): the inserter maker fills at 1.0/s and that fits: 19 machines (12 packs, 2 cable, 2 gear, 1 circuit, 1 inserter, 1 belt maker), taking 5.5 iron and 1.5 copper a second.
 - A rate that is given is built as asked, final machines rounded up.
 
 **Made in the block or taken from the bus:**
@@ -53,15 +53,30 @@ All from prototypes through one facts module; no names.
 
 ## 2. Inserters
 
-Rate is `hand size × 60 / (2 × ceil(0.5 / rotation_speed))` (`goals_capabilities.lua:39`, which moves to the pure module). That gives basic 0.83, long-handed 1.2, fast 2.31; bulk about 4.6 unresearched (I am not sure of its base hand size).
+Rate between chests (and into or out of a machine) is `hand size × 60 / (2 × ceil(0.5 / rotation_speed))`, owned by `block_facts.inserter_rate`. What moves over belts was measured by the suite `block-facts` (items a second; one lane of a basic belt feeds or takes; the suite fails if a planned figure is over a measured one):
 
-| From, to | Planned at | Basis |
-|---|---|---|
-| Machine or chest to machine | 1.0 | The existing suite measured the game 2 to 8% above the formula |
-| Machine to belt, one inserter on a lane, hand of 1 | 1.0 | Owner's block: 0.83 measured |
-| Machine to belt, two inserters on one lane | 0.72 of their sum | Owner's block: 1.21 measured against 1.67 |
-| Belt to machine, near or far lane | 0.9 | Not measured; pass 1 measures it |
-| Hand above 1 onto a belt | As a hand of 1 until measured | Pass 1 measures it at each research level, with bulk and stack inserters, onto an empty lane and a busy one |
+| Research | Inserter | Hand | Chest | Off a belt, moving / standing | Onto an empty lane | Onto a half busy lane | Two on a lane |
+|---|---|---|---|---|---|---|---|
+| none | basic | 1 | 0.85 | 0.87-0.93 / 0.87-0.91 | 0.87 | 0.87 | 1.72 |
+| none | long-handed | 1 | 1.24 | 1.18-1.20 | 1.24 | 1.24 | 2.49 |
+| none | fast, bulk | 1 | 2.50 | 2.50-2.82 | 2.50 | 2.50 | 5.01 |
+| none | stack | 5 | 12.52 | 7.48 (lane) | 6.25 | 3.75 (lane) | 7.50 |
+| some | basic | 2 | 1.70 | 1.67-1.86 | 1.69 | 1.55 | 3.39 |
+| some | long-handed | 2 | 2.52 | 2.30-2.40 | 2.46 | 1.86 | 4.89 |
+| some | fast | 2 | 4.98 | 4.98-5.46 | 4.81 | 3.75 (lane) | 7.46 |
+| some | bulk | 6 | 14.95 | 7.48 (lane) | 6.42 | 3.75 (lane) | 7.49 |
+| some | stack | 10 | 24.92 | 7.41 (lane) | 12.49 (stacked) | 7.51 | 14.98 |
+| all | basic | 4 | 3.41 | 2.72-3.10 | 2.81 | 2.21 | 5.59 |
+| all | long-handed | 4 | 5.05 | 4.30-4.42 | 3.73 | 2.50 | 7.49 |
+| all | fast | 4 | 9.98 | 7.50 (lane) | 6.00 | 3.76 (lane) | 7.50 |
+| all | bulk | 12 | 29.94 | 7.58 (lane) | 6.93 | 3.76 (lane) | 7.50 |
+| all | stack | 16 | 39.93 | 7.58 (lane) | 24.01 (stacked) | 15.04 | 30.01 |
+
+"some" is inserter +1, bulk +5, belt stack +1; "all" is +3, +11, +3. "Lane" means the belt's lane was full, not the arm.
+
+Planned (`block_rates`): off a belt, 0.95 of the formula with a hand of 1 or 2 and 0.8 above, never more than what comes by; onto an empty lane, the whole formula with a hand of 1 or 2 and 0.65 above, never more than 0.8 of the lane times the stack; onto a lane already carrying something, 1 / 0.75 / 0.4 of the formula (hand 1 / 2 / more), never more than the free positions times the stack.
+
+Two inserters side by side on one lane give twice one at a hand of 1: the 1.21 measured on the owner's block against 1.67 was the card machine's own 1.25/s, not the inserters.
 
 - **Hand size** comes from the prototype and the force, never from the inserter's name: 1 + the prototype's own bonus + the research bonus of its class (bulk or not, and only if the prototype uses it), cut by `inserter_stack_size_override` on a standing one. Space Age's stack inserter also puts up to `inserter_max_belt_stack_size` items on one spot of a belt, as far as `belt_stack_size_bonus` allows: a lane whose makers all stack carries that many times more, and one that doesn't is counted as a plain lane.
 - **When research raises the hand**, the check of section 7 is run again on standing blocks: what was the limit may no longer be, with nothing touched. That is the first of the owner's ways to make more.
@@ -175,8 +190,9 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 **Order and failure.**
 - Taps go in last, when the block stands and every tap item is in the inventory.
 - A splitter fast-replaces a belt, so the line is never cut.
+- Its output priority is the line that goes on (section 6). For a group of four, each belt's own splitter.
 - A dive is one step: entrance, exit, then the two belts between come out, then the splitter half and the branch.
-- Before the first touch, the tiles' entities are written to `block.taps[i].undo` in storage. A failure, a death or a load half way restores them from there.
+- All taps of a block go in **in one tick** (built that way): every line is tapped or none, so a death or a load can't leave one half done. The undo steps are written first and run back when a step fails.
 - Taps are never ghosts: robots would cut the line in any order.
 
 **Product.**
@@ -198,26 +214,20 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 
 ## 6. What is left on a line
 
-- **Made** = the smaller of the belt's capacity and what its makers give at full speed. Makers are machines whose recipe yields the item, found once per request. That scan's cost should be measured on the owner's save.
-- **Taken** = the full-speed need of every standing taker by recipe, plus `block.takes` of our plans not built yet.
-- **Left** = made − taken, per item, shared evenly over a group's belts.
+**A tap can't slow anyone.** Every tap splitter gives the line that goes on output priority: the branch gets only what that line can't take, so whatever stands downstream keeps all it had, whether the budget guessed right or not. A block that asked for too much just runs slower, and faster again when the line carries more. (Takers upstream of the tap were served first already. A block tapped further down the same line goes before one tapped earlier.)
 
-Position along the bus doesn't matter while the total fits. A plain splitter gives a branch half of what arrives, and all of it once the rest backs up, so every tap is served when taken ≤ made.
+**What the line does now sizes the block; what it could be asked for is told.** (The first design budgeted every taker at full speed, which refuses green on the owner's bus while both lines stand full. The second counted every held maker at full speed: on the owner's bus that said 7.7/s of copper where 4/s is made, and with plain splitters their cable machines fell from 72 to 33 a minute.)
 
-Declared is the budget; measured is told, not obeyed. If the lane at the mark is empty now, the answer says so. The game's production statistics are the cross-check only: on a backed-up line they show consumption, not what the makers could give.
+- **Made** = what the force's assembling machines and furnaces really made of the item over a game minute, capped by the belt's capacity. One that waited with its output full, was never short of an ingredient, fuel or power, on a line that is backed up, counts at full speed: made is then "at least".
+- **Taken** = what the standing takers really took over that minute, plus `takes` of our blocks not measured yet.
+- **Left** = made − taken, per item, shared over its lines that stood **backed up** at the mark (`bus_meter`). A line that isn't full has nothing to spare.
+- **Asked** = the takers at full speed. When asked plus the block exceeds made, the goal says it in one sentence and is built all the same.
+- A rate that doesn't fit is refused (nothing built), saying what to add:
+> RATE_LIMIT: the lines leave 0.00/s at most: copper-plate. copper-plate gives 0.0/s to spare, the block needs 3.7/s; one more copper-plate smelter block fills it. …
+- **After the taps,** two game minutes are measured and the goal completes with the real rate. Short, it names the item whose branch into the block stands unfilled (not the ones the block stopped using), what reaches it, what it needs and what to add:
+> … copper-plate gives 2.6/s to spare, the block needs 3.7/s: it runs at 1.3/s; one more copper-plate smelter block fills it
 
-**When it doesn't fit** (nothing built):
-> RATE_LIMIT: iron-plate has 2.1/s left on its line (7.5 made, 5.4 taken). Green science at 0.67/s needs 3.7/s. The most that fits is 0.38/s: ask for that, or add iron first.
-
-**Reader interface, proposed changes:**
-```
-{m, o,                                  frame and origin, instead of dir and at
- lines = {{y, belt, lanes = {left, right}, state, from, to, group, fluid}},   one per belt; pipes too
- taps  = {{line, x0, x1, side}},        every splitter and dive standing on a line, ours or not
- clear = {left = {{x0, x1, depth}}, right = {...}},   free ground as intervals, not one number
- tier  = {belt, underground, splitter, reach}}        prototype names and reach, per line
-```
-`left_per_s` moves out of the reader into the budget module, which also knows the plans.
+The maker count is the whole force's, not only what feeds this bus: it can overrate the surplus, never at anyone's cost.
 
 ## 7. Check before building
 
@@ -236,12 +246,12 @@ World checks (`can_build`, keep-out) come after, in the site module. Measuring i
 
 ## 8. The request
 
-- **Call:** `goal add` with item, the rate if the owner named one, and x, y of the mark. No new tool or argument.
-- **Which bus:** x, y within 8 tiles of a standing bus hangs the goal from it. Without x, y, the asker's ping of the last five game minutes is used, as `deconstruct` does. Without either, the only bus near home, and the answer says so.
-- **Built by hand** through the one builder, robots taking what they can finish as the standing rule says. Order: poles, machines with recipes, belts and inserters, taps last.
-- **First answer, immediate:**
-> Planned logistic-science-pack 0.67/s south of the bus at (171,31), 14 by 50 tiles: 20 assembling-machine-1 (8 packs, 8 circuits, 4 parts), 34 inserters. Takes iron-plate 3.7/s of 5.4 left and copper-plate 1.0/s of 6.5 left. Limit: the pack machines. Still to craft: 14 assembling-machine-1, 60 transport-belt.
-- **Told while building:** the start; "taps go in now, the iron line dives for 3 tiles"; then `goal_done` with the measured rate against the planned one, or `goal_blocked` naming the limit.
+- **Call:** `goal add` with item, the rate if the owner named one, and x, y. No new tool or argument. No recipe, mall or farm request is hung.
+- **Which bus:** x, y (else the asker's ping of the last five game minutes) within 8 tiles of a standing bus hangs the goal from it. No bus there, or a goal no block's shape can make (today: a final ingredient straight from the bus, so vanilla red), gives the usual column, and the answer or a chat line says why.
+- **Force production off:** tapping takes the base's production, so it is refused saying so, unless the asker pinged that bus.
+- **The goal:** `block_goal` makes it, `block_build` drives it. The ground and the taps' tiles are the goal's areas from the moment the site is chosen. Pause and stop hold it; cancel takes the ghosts and the taps out (what stands, stays); resume goes on from where it stopped.
+- **Built by hand** (the job `ghosts`), giving way to the owner's orders and queued tasks; taps last, in one tick.
+- **Not built yet:** "the only bus near home" when no place is named; a "taps go in now" line.
 
 ## 9. Files and passes
 
@@ -268,6 +278,20 @@ Pure modules take plain tables of facts. The repo has no Lua runner outside the 
 | 5 | Taps for gaps and groups; an intermediate with several machines | Green from the owner's two touching lines, from a bus with 2-tile gaps, from groups of four |
 | 6 | S2, F1, pipe lines in the reader | Blue science or plastic; the first enabled recipe of a mod pack with four or more solid inputs |
 | 7 | Feed chests for goals with no bus; delete the column code and the bus slot code | Today's goal suites pass on the block |
+
+## What passes 1 to 3 showed
+
+- **Built:** `bus_read`, `bus_meter`, `bus_taps` (`bus-tap`), `block_facts`, `block_rates` (`block-facts`), `block_check`, `block_shape` (`block-check`). No site, budget or build module yet.
+- **Red (Krastorio 2):** planned 1.25/s, 13 by 34 tiles, 15 machines, 31 inserters; built and fed it gives 1.21. The card machine runs full; with supply equal to demand the last pack machine stocks up only slowly.
+- **Green (vanilla), from iron and copper:** planned 1.0/s (12 pack machines, 22 in all, 13 by 55 tiles); built 1.0.
+- **Green in the owner's game** is made from iron and copper alone: the planner's choice for the circuit is `electronic-circuit-iron` (2 iron plates, 6 cable), not the item's own recipe, which takes wood. Recipes always come from `goals.resolve` with the bus's lines as supplied (`block_plan`), never from `force.recipes[item]`.
+- **Vanilla Krastorio 2** has no iron-only circuit unless its own recipes or another mod give one; where the planner's only choice takes wood and no line carries it, the block is refused, naming wood.
+- **S2 as built:** the third part's maker puts onto an outer belt, which comes in below the head as the second parts belt, so the head is no wider. The body is one column wider (14) and a final machine takes from both belts, the further one by long-handed.
+- **Green (owner's recipes):** planned 1.0/s (8 pack machines, 17 in all, 14 by 43 tiles); built 0.98. Circuits are the two machines, cable five.
+- **More makers for a part:** 6 cable a second is three cable machines beside one circuit machine, which a column can't hold; two circuit machines at half rate take two each. So green reaches the default 1.0/s: 8 pack machines, 17 in all.
+- **The tail** has as many inserters into chests as the rate takes, and the check counts them (one basic inserter held a 1.0/s block at 0.875).
+- **The head differs from section 3's diagram:** each part is a straight chain of machines handing on by inserter, one chain to a column; belt c runs one tile right of belt a and steps across once a has ended. Two corridor rows, not three.
+- **Planning** is stepped (`block_shape.start`/`step`, plain data): a step is a drawing, a few poles or a part of the check, at most 2.3 ms (`block-green` holds 3), and gives the same block as `plan`.
 
 ## Left out of the first release
 

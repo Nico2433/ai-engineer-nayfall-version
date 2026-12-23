@@ -91,6 +91,7 @@ local function take(rec, inv)
 end
 
 local LIMIT = 5 * 3600 -- ticks without any progress after which a wait is over
+M.LIMIT = LIMIT
 
 -- The answer for a machine with work in it: `why`, and true only while that passes by itself (a craft under way, power that
 -- comes back). After LIMIT without progress the engineer's own gives its input back; what can't be taken out is said.

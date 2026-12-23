@@ -6,7 +6,14 @@ use std::pin::Pin;
 pub mod audit;
 pub mod autopilot;
 pub mod base_labs;
+pub mod block_build;
+pub mod block_check;
+pub mod block_facts;
+pub mod block_green;
+pub mod block_owner;
+pub mod block_world;
 pub mod bus;
+pub mod bus_tap;
 pub mod bus_turned;
 pub mod cold;
 pub mod combat_dump;
@@ -19,6 +26,7 @@ pub mod game;
 pub mod game_agent;
 pub mod goals;
 pub mod grow;
+pub mod improve;
 pub mod join;
 pub mod layout_dir;
 pub mod lines;
@@ -40,6 +48,7 @@ pub mod roster;
 pub mod roster_follow;
 pub mod route;
 pub mod route_bench;
+pub mod search;
 pub mod smelter;
 pub mod soak;
 pub mod spider_clear;
@@ -77,6 +86,13 @@ registry! {
     "cold" => cold,
     "engineer-ids" => engineer_ids,
     "game" => game,
+    "block-facts" => block_facts,
+    "block-build" => block_build,
+    "block-check" => block_check,
+    "block-green" => block_green,
+    "improve" => improve,
+    "block-owner" => block_owner,
+    "bus-tap" => bus_tap,
     "game-agent" => game_agent,
     "corpse" => corpse,
     "defense" => defense,
@@ -110,6 +126,7 @@ registry! {
     "reload" => reload,
     "join" => join,
     "memory" => memory,
+    "search" => search,
     "tasks" => tasks,
     "turret-ammo" => turret_ammo,
     "travel-flight" => travel_flight,

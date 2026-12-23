@@ -39,6 +39,8 @@ local CHESTS = {container = true, ["logistic-container"] = true, ["linked-contai
 
 local kind_take = {
   start = function(rec, args)
+    local line, floor = M.line_at(rec, args)
+    if line then return M.group_job(rec, args, line, floor) end
     local belt = args.item and rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, type = "transport-belt"}[1]
     local target = belt or container_at(rec, args, true)
     -- (A planned source by unit number: another entity put there since isn't taken from.)
@@ -59,6 +61,7 @@ local kind_take = {
   end,
   tick = function(rec, job)
     local e = rec.entity
+    if job.group then return M.group_tick(rec, job) end
     if not job.target.valid then util.fail("The building is gone") end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
     if job.target.type == "transport-belt" then

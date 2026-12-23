@@ -189,6 +189,8 @@ function P.init(M, shared)
       if M.evaluate_farm then M.evaluate_farm(rec, goal) end
       return
     end
+    -- (A block hung from a bus measures itself, block_build.lua.)
+    if goal.hung then return end
     if goal.outpost then
       if M.evaluate_outpost then M.evaluate_outpost(rec, goal) end
       return

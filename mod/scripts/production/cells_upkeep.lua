@@ -132,6 +132,8 @@ function P.init(M, shared)
     if goal.farm then return farm.decide(rec, w, goal, h, M) end
     -- (A mining outpost: outpost.lua.)
     if goal.outpost then return outpost.decide(rec, w, goal, h, M) end
+    -- (A block hung from a bus: block_build.lua does its work.)
+    if goal.hung then return nil, goal.status == "ACTIVE" and goal.hung.doing or nil end
     -- (A recycle goal: salvage.lua's hand-fed recycler and the goal's chest.)
     if goal.recycle then
       goals.evaluate(rec, goal)

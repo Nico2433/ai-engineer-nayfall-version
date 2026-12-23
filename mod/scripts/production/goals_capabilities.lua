@@ -11,12 +11,18 @@ local P = {}
 function P.init(M, shared)
   local round = shared.round
 
-  local function power_sources(surface, force, near)
-    return surface.find_entities_filtered{position = near, radius = 256, force = force,
-      type = {"generator", "solar-panel", "electric-energy-interface", "burner-generator"}}
+  local function power_filter(force, near)
+    return {position = near, radius = 256, force = force, type = {"generator", "solar-panel", "electric-energy-interface", "burner-generator"}}
   end
+  local function power_sources(surface, force, near) return surface.find_entities_filtered(power_filter(force, near)) end
 
   M.power_sources = power_sources
+
+  function M.has_power(surface, force, near)
+    local filter = power_filter(force, near)
+    filter.limit = 1
+    return surface.count_entities_filtered(filter) > 0
+  end
 
   local executor = shared.executor
 

@@ -861,5 +861,74 @@ async fn second(server: &Server, pending: &Value, first_served: &Value) -> R<()>
         json!("PAUSED"),
         "#12 stays stopped across the save, #11 finished its own walk"
     );
+    two_owners(server).await
+}
+
+/// Ten furnaces in a row with twenty plates each, and two engineers of two owners standing together by them.
+const TWO: &str = "for _, id in ipairs({11, 12, 13}) do run(id, 'stop', {}) end \
+    settings.global['ai-engineer-use-force-production'] = {value = true} local s = game.surfaces[1] \
+    for i = 0, 9 do s.create_entity{name = 'stone-furnace', position = {100 + 2 * i, 120}, force = 'player'}.get_output_inventory().insert{name = 'iron-plate', count = 20} end \
+    mod('engineer').create(8, s, game.forces.player, {x = 80, y = 140}, {1, 0, 0}, 'Other', 21) \
+    storage.engineers[11].entity.teleport({80, 140}) \
+    for _, id in ipairs({11, 21}) do storage.engineers[id].entity.get_main_inventory().clear() end rcon.print('ok')";
+
+/// What each of the two is told of the base's iron plate: the line's makers, or that it's still reading.
+const BOTH: &str = "local V = mod('production.index_view') local o = {} for _, id in ipairs({11, 21}) do local r = V.report(storage.engineers[id], 'iron-plate') \
+    o[#o + 1] = r.scanning or (r.made and r.made[1]:match('^(%d+ stone%-furnace making iron%-plate)')) end rcon.print(helpers.table_to_json(o))";
+
+async fn two_owners(server: &Server) -> R<()> {
+    check_eq!("multi/two", ml(server, TWO).await?.trim(), "ok", "set up");
+    // Both ask in one tick of a base read over several: one reading serves both, nothing counted twice.
+    ml(server, "local I = mod('production.index') storage.find_index = nil storage.kept = {I.NOW, I.PER_TICK} I.NOW, I.PER_TICK = 0, 5 rcon.print('ok')").await?;
+    let first = mj(server, BOTH).await?;
+    check!(
+        "multi/two-scanning",
+        first[0].as_str().is_some_and(|l| l.starts_with("still ")) && first[0] == first[1],
+        "{first}"
+    );
+    let both = server
+        .until("the reading both asked for", 120.0, async || {
+            let r = mj(server, BOTH).await?;
+            Ok((!r.to_string().contains("still ")).then_some(r))
+        })
+        .await?;
+    check_eq!(
+        "multi/two-find",
+        both,
+        json!([
+            "10 stone-furnace making iron-plate",
+            "10 stone-furnace making iron-plate"
+        ]),
+        "the same line, counted once"
+    );
+    ml(server, "local I = mod('production.index') I.NOW, I.PER_TICK = storage.kept[1], storage.kept[2] storage.kept = nil rcon.print('ok')").await?;
+
+    // Both take from the line at once, stepped ten ticks at a time: never on their way to the same furnace.
+    ml(server, "game.tick_paused = true for _, id in ipairs({11, 21}) do assert(run(id, 'take', {x = 109, y = 120.9, item = 'iron-plate', count = 60, group = true}).ok) end rcon.print('ok')").await?;
+    let mut same = 0;
+    let mut done = false;
+    for _ in 0..600 {
+        let said = mj(server, "local a, b = storage.engineers[11].job, storage.engineers[21].job game.ticks_to_run = 10 \
+            rcon.print(helpers.table_to_json({done = not a and not b, same = (a and b and a.target and a.target == b.target) and true or false}))").await?;
+        same += u32::from(said["same"] == json!(true));
+        if said["done"] == json!(true) {
+            done = true;
+            break;
+        }
+    }
+    check!("multi/two-take", done, "both takes end");
+    check_eq!(
+        "multi/two-take",
+        same,
+        0,
+        "samples with both heading to one furnace"
+    );
+    check_eq!(
+        "multi/two-take",
+        mj(server, "local n, least = 0, 99 for _, m in ipairs(game.surfaces[1].find_entities_filtered{name = 'stone-furnace', area = {{98, 118}, {121, 122}}}) do local c = m.get_output_inventory().get_item_count('iron-plate') n, least = n + c, math.min(least, c) end game.tick_paused = false \
+            rcon.print(helpers.table_to_json({a = storage.engineers[11].entity.get_item_count('iron-plate'), b = storage.engineers[21].entity.get_item_count('iron-plate'), left = n, least = least >= 1}))").await?,
+        json!({"a": 60, "b": 60, "left": 80, "least": true}),
+        "each its own sixty, one left in every furnace"
+    );
     Ok(())
 }

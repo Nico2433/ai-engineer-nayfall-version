@@ -4,6 +4,7 @@ local crafts = require("scripts.job.crafts")
 local M = shared.facade
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
+local group = require("scripts.core.group")
 local engineer = require("scripts.crew.engineer")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
@@ -195,26 +196,10 @@ M.GROUP_MAX, M.GROUP_REACH = 64, 16
 
 local CONTAINER_TYPES = containers.CHEST_TYPES
 
--- The containers of `seed`'s force touching `seed`, and those touching them, nearest `seed` first (deterministic: by distance, then unit).
+-- The containers of `seed`'s force touching `seed`, and those touching them (core/group.lua with no gap).
 function M.chest_group(seed)
-  if not (seed and seed.valid and seed.unit_number) then return {} end
-  local surface, force, origin = seed.surface, seed.force, seed.position
-  local out, seen = {seed}, {[seed.unit_number] = true}
-  local head = 1
-  while out[head] and #out < M.GROUP_MAX do
-    local box = out[head].bounding_box
-    head = head + 1
-    local found = surface.find_entities_filtered{force = force, type = CONTAINER_TYPES, area = {
-      left_top = {x = box.left_top.x - 0.6, y = box.left_top.y - 0.6}, right_bottom = {x = box.right_bottom.x + 0.6, y = box.right_bottom.y + 0.6}}}
-    table.sort(found, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end)
-    for _, c in ipairs(found) do
-      if c.unit_number and not seen[c.unit_number] and not containers.hands_off(c) and #out < M.GROUP_MAX and util.distance(c.position, origin) <= M.GROUP_REACH then
-        seen[c.unit_number] = true
-        out[#out + 1] = c
-      end
-    end
-  end
-  return out
+  return group.chain(seed, {filter = {type = CONTAINER_TYPES}, gap = 0, max = M.GROUP_MAX, reach = M.GROUP_REACH,
+    accept = function(c) return not containers.hands_off(c) end})
 end
 
 -- The chests a spot at `pos` names: those within PING_CHEST_RADIUS of it, each with the group touching it (never a chest further off: a
