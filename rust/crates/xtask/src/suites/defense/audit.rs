@@ -260,7 +260,7 @@ rcon.print(helpers.table_to_json({turrets = out, job = rec.job and rec.job.kind 
 async fn shells_keep_quality(server: &Server) -> R<()> {
     let got = ask(server, "e.clear_items_inside() e.insert{name = 'artillery-shell', quality = 'rare', count = 3} \
         local g = s.create_entity{name = 'artillery-turret', position = {e.position.x + 4, e.position.y}, force = e.force} \
-        local put = mod('defense_artillery').top_up_guns(rec, {g}, 'artillery-shell', 3) \
+        local put = mod('defense_shared').top_up_guns(rec, {g}, 'artillery-shell', 3) \
         local gun = '' for _, st in ipairs(g.get_inventory(defines.inventory.turret_ammo).get_contents()) do gun = gun .. st.quality .. '/' .. st.count end \
         g.destroy() rcon.print(helpers.table_to_json({put = put, gun = gun, left = e.get_item_count({name = 'artillery-shell', quality = 'rare'})}))").await?;
     check_eq!(
