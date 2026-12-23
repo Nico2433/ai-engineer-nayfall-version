@@ -45,7 +45,7 @@ local function plan_crafts(e, list)
   local stepwise = false
   if not next(x.raw) then
     for _, c in ipairs(x.crafts) do
-      if c[3] == 0 and e.get_craftable_count(c[1]) < c[2] then stepwise = true end
+      if c[3] == 0 and handcraft.count(e, c[1]) < c[2] then stepwise = true end
     end
   end
   for _, c in ipairs(x.crafts) do
