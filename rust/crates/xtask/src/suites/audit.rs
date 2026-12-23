@@ -343,7 +343,7 @@ async fn body(server: &Server) -> R<()> {
         end
         local first = job()
         assert(first.kind == "steps" and goal.block, serpent.line(first))
-        local mine, machines, fourth = {}, 0, G.machine_pos(goal.block, 4)
+        local mine, machines, planned, fourth = {}, 0, nil, G.machine_pos(goal.block, 4)
         for _, st in ipairs(first.args.steps) do
           if st.action == "place" then
             local proto = prototypes.item[st.item].place_result
@@ -351,7 +351,7 @@ async fn body(server: &Server) -> R<()> {
             local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = st.direction, force = f}
             rec.built = rec.built or {} rec.built[m.unit_number] = m
             if proto.type ~= "electric-pole" then mine[#mine + 1] = m end
-            if proto.type == "assembling-machine" then machines = machines + 1 end
+            if proto.type == "assembling-machine" then machines, planned = machines + 1, planned or proto.name end
           end
         end
         assert(machines == 3, "three machines stand: " .. machines)
@@ -399,7 +399,7 @@ async fn body(server: &Server) -> R<()> {
         -- (Finished: a belt on a missing part blocks it where it stands.)
         goal.status, goal.parts_checked = "COMPLETE", nil
         local at = G.machine_pos(goal.block, 1)
-        local lone = put("assembling-machine-1", G.machine_pos(goal.block, 2).x, G.machine_pos(goal.block, 2).y)
+        local lone = put(planned, G.machine_pos(goal.block, 2).x, G.machine_pos(goal.block, 2).y)
         rec.built[lone.unit_number] = lone
         put("transport-belt", at.x, at.y)
         cells.decide(rec, {}, goal, h)
