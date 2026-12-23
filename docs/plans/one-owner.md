@@ -7,7 +7,7 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 | Rule | Owner | Also written in | What goes wrong |
 |---|---|---|---|
 | Recipe by the item's own name (roadmap) | `core/handcraft` (`enabled_for`, `named`) | `engineer_kit`, `plan`, `salvage` (which technology unlocks) and lists of names | Left: they take names, not items, or were not checked one by one |
-| Stock here, far chests included | `supply` | `outside.have` leaves tier 4 out | A goal could ask for an import that stands in a far chest. Check first: a finite far stock may be left out on purpose |
+| Stock here, far chests included | `supply` | `outside.have` leaves tier 4 out | A goal could ask for an import that stands in a far chest (read from the code). Intent checked, not settled: far chests were added for gathering (`e28dd57c`), `outside.have` for "it's here, the goal goes on" (`463374ee`), and counting them lets one distant stock stop the goal asking. The owner's call |
 
 ## B. Blocks on the bus, on `busn-ask`
 
