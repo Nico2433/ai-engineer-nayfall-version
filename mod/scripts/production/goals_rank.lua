@@ -30,6 +30,19 @@ local function fewer(a, b)
   return true
 end
 
+-- The other recipes worth naming beside `chosen`: those `enabled` (the owner could ask for them now), at most four and
+-- then "+n" for the rest; nil for none. A big pack has dozens a part, most of them locked.
+function M.offer(names, chosen, enabled)
+  local out, more = {}, 0
+  for _, name in ipairs(names or {}) do
+    if name ~= chosen and enabled(name) then
+      if #out < 4 then out[#out + 1] = name else more = more + 1 end
+    end
+  end
+  if more > 0 then out[#out + 1] = "+" .. more end
+  return out[1] and out or nil
+end
+
 -- Fewer blockers, then less research; then the item's own recipe, unless the other gives only the item from strictly
 -- less (of the same things) in no more steps; then fewer steps. Taking more or growing only makes an option worse, so
 -- one that isn't better half-way never will be.

@@ -3,6 +3,7 @@
 
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
+local rank = require("scripts.production.goals_rank")
 
 local P = {}
 
@@ -166,7 +167,11 @@ function P.init(M, shared)
       d.tasks = {}
       for _, t in ipairs(goal.tasks) do d.tasks[#d.tasks + 1] = task_line(t) end
       d.plan = goal.trace
-      d.other_recipes = goal.alternatives
+      local force = goal.force and game.forces[goal.force]
+      d.other_recipes = rank.offer(goal.alternatives, goal.recipe, function(name)
+        local r = force and force.recipes[name]
+        return r ~= nil and r.enabled
+      end)
     end
     return d
   end

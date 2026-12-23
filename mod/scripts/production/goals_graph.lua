@@ -741,7 +741,8 @@ function P.init(M, shared)
         if not machine.unlocked and machine.item then append_unique(research, seen, unlock_item(ctx, machine.item).research) end
       end
       recipes[#recipes + 1] = e
-      trace[#trace + 1] = e.item .. ": recipe " .. name .. (e.alternatives and (" (of " .. table.concat(e.alternatives, ", ") .. ")") or "") ..
+      local others = rank.offer(e.alternatives, name, g.enabled)
+      trace[#trace + 1] = e.item .. ": recipe " .. name .. (others and (" (or " .. table.concat(others, ", ") .. ")") or "") ..
         ", " .. util.rate_text(e.rate) .. (e.count and (" in " .. e.count .. " " .. e.machine) or "")
     end
     -- (The fluids that are made and used inside the plan: what a craft of each recipe makes beside the item asked for goes to the recipes that take it.)

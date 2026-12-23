@@ -239,6 +239,23 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     // Imports: what this surface can't give but another planet does is asked of the owner, the highest such item in the chain (plates,
     // not ore), 10 minutes at the rate it's needed; never the goal's own item, and not below an item this surface gives another way
     // (that stays a missing source).
+    // Only the recipes usable now are named beside the chosen one, four and then "+n".
+    let mut many = vec![json!({"name": "knob", "ingredients": [["ore", 1]], "products": [["knob", 1]], "enabled": true})];
+    for i in 1..=60 {
+        many.push(json!({"name": format!("knob-{i:02}"), "ingredients": [["ore", 2]], "products": [["knob", 1]], "enabled": i <= 6}));
+    }
+    let knob = game.test_plan(json!({"recipes": many, "sources": ["ore"]}), "knob", json!({})).await?;
+    let line = list(&knob["trace"])
+        .iter()
+        .filter_map(|l| l.as_str().map(str::to_string))
+        .find(|l| l.starts_with("knob: recipe"))
+        .unwrap_or_default();
+    check!(
+        "game/planner",
+        line.starts_with("knob: recipe knob (or knob-01, knob-02, knob-03, knob-04, +2), ")
+            && line.len() < 120,
+        "a plan line names a few usable recipes only: {line}"
+    );
     let far = json!({
         "planet": "moon",
         "recipes": [
