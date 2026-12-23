@@ -5,7 +5,7 @@
 //! side it stands on, and every line still carrying to its end.
 use super::block_build::{ITEMS, goal, remember, wait};
 use super::block_world::{drawing, spec_lua};
-use super::util::modj;
+use super::util::{list, modj};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -457,6 +457,7 @@ async fn planned(server: &Server) -> R<()> {
         ("iron-gear-wheel", &["iron-plate"][..]),
         ("copper-cable", &["copper-plate"][..]),
         ("pipe", &["iron-plate"][..]),
+        (GREEN, &["iron-plate", "copper-plate"][..]),
     ] {
         let block = modj(
             server,
@@ -482,6 +483,14 @@ async fn planned(server: &Server) -> R<()> {
             "{what} can't be planned: {}",
             block["why"]
         );
+        // (The bill of inserters, by kind: the cheapest that carries each edge.)
+        let mut kinds = std::collections::BTreeMap::new();
+        for e in list(&block["entities"]) {
+            if let Some(n) = e["fact"]["name"].as_str() {
+                *kinds.entry(n.to_string()).or_insert(0) += 1;
+            }
+        }
+        println!("  inserters of {what}: {kinds:?}");
         println!(
             "  {what}: {} a second, {} by {}\n{}",
             block["rate"],

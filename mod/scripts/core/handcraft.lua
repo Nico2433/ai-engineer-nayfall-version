@@ -97,7 +97,9 @@ function M.expand(e, list, opts)
     end
     if n <= 0 or (opts.leaf and opts.leaf(name, n, depth)) then return end
     local recipe = e.force.recipes[name]
-    local makes = depth < limit and not path[name] and M.can(e, recipe) and M.sure(recipe, name) or 0
+    -- (`opts.any`: every recipe of the force's, researched or not and whatever crafts it: what a thing takes, not what can be
+    -- made of it now.)
+    local makes = depth < limit and not path[name] and (opts.any and recipe ~= nil or M.can(e, recipe)) and M.sure(recipe, name) or 0
     if makes <= 0 then
       out.raw[name] = (out.raw[name] or 0) + n
       return
