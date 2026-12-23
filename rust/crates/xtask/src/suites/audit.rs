@@ -6,6 +6,8 @@
 //! hold the others, a farm takes nothing by script, and cancelling frees what a goal held.
 //! `ONLY=<name>` runs one (args, goals, sources, pollution, prune, idle, column, poles, way, edge, moved, half, fed, part, replan, turns, farm, cancel, emptied, stale, built_farm, refuel;
 //! built_farm needs TEST_SPACE_AGE=1).
+mod poles;
+
 use super::util::{flat, modl};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -243,90 +245,8 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    poles::cases(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
-    // The one choice of an electric pole: fewest to power a rectangle, fewest (their cost counted) for a long way, one
-    // that's ready before one to wait for; with only the small one, the small one.
-    case(
-        server,
-        "poles",
-        r#"local P = mod('poles')
-        local function p(name, supply, wire, cost, w, ready) return {name = name, supply = supply, wire = wire, cost = cost, w = w or 1,
-          h = w or 1, ready = ready or 100, makeable = true} end
-        local small, medium, big, sub = p("small", 2.5, 7.5, 2), p("medium", 3.5, 9, 14), p("big", 2, 32, 35, 2), p("sub", 9, 18, 80, 2)
-        local function names(r) return (r.cover and r.cover.name or "-") .. " " .. (r.line and r.line.name or "-") end
-        local function is(want, r, why) assert(r and names(r) == want, want .. " wanted, got " .. (r and names(r) or tostring(why))) end
-        local far = {w = 24, h = 7, distance = 200, from = 7.5, max_w = 1, max_h = 1}
-        is("small small", P.choose({small}, "outpost", far))
-        is("medium big", P.choose({small, medium, big, sub}, "outpost", far))
-        is("- small", P.choose({small, medium, big}, "line", {distance = 12, from = 7.5, to = 7.5}))
-        is("small -", P.choose({p("wooden", 0, 24, 3), small}, "cover", {w = 20, h = 10}))
-        is("small -", P.choose({small, p("medium", 3.5, 9, 14, 1, 0)}, "cover", {w = 20, h = 10}))
-        is("medium -", P.choose({p("small", 2.5, 7.5, 2, 1, 0), p("medium", 3.5, 9, 14, 1, 0)}, "cover", {w = 20, h = 10}))
-        assert(not P.choose({p("wooden", 0, 24, 3)}, "cover", {w = 4, h = 4}), "a pole that powers nothing covers nothing")
-        assert(P.field({small}, "small", 20, 9) == nil and P.field({small, medium, big, sub}, "small", 20, 9) == medium, "medium at the drills")
-        assert(P.field({small, p("medium", 3.5, 9, 14, 1, 2)}, "small", 20, 9) == nil, "too few at hand: the small ones")
-        local kinds, was = {"medium-electric-pole", "big-electric-pole", "substation"}, {}
-        for _, n in ipairs(kinds) do
-          was[n] = f.recipes[n].enabled
-          f.recipes[n].enabled = false
-          e.remove_item{name = n, count = 10000}
-        end
-        local function usable()
-          local list, out = P.usable(e), {}
-          for _, x in ipairs(list) do out[#out + 1] = x.name end
-          return table.concat(out, " "), list
-        end
-        local only, one = usable()
-        f.recipes["big-electric-pole"].enabled = true
-        local more, two = usable()
-        for _, n in ipairs(kinds) do f.recipes[n].enabled = was[n] end
-        assert(only == "small-electric-pole", "only the small one is unlocked: " .. only)
-        assert(more == "big-electric-pole small-electric-pole", "and then the big one: " .. more)
-        assert(two[1].wire > two[2].wire and two[1].cost > two[2].cost and two[1].w == 2 and one[1].supply > 0, serpent.line(two))"#,
-    )
-    .await?;
-    // The way to something: with only the small pole, today's line to the tile; with enough big ones held, far fewer, and
-    // wired from end to end; with too few of them, the small ones again, not a wait.
-    case(
-        server,
-        "way",
-        r#"local P = mod('poles')
-        local small, big = "small-electric-pole", "big-electric-pole"
-        local was = f.recipes[big].enabled
-        f.recipes[big].enabled = false
-        e.remove_item{name = big, count = 10000}
-        local from, to = {x = -29.5, y = 26.5}, {x = 30.5, y = 26.5}
-        for _, x in pairs(s.find_entities_filtered{area = {{-33, 22}, {34, 31}}}) do if x ~= e then x.destroy() end end
-        local function way() return P.way(e, P.usable(e), small, from, nil, to, {}) end
-        local plain, item = way()
-        assert(item == small and serpent.line(plain) == serpent.line(P.line(e, from, to, P.wire_of(small) - 0.5, {}, small)),
-          "with only the small one, today's line: " .. item)
-        e.insert{name = big, count = 20}
-        local long, better = way()
-        assert(better == big and #long < #plain, better .. " x" .. #long .. " for " .. #plain)
-        local made = {put(small, from.x, from.y)}
-        for _, p in ipairs(long) do made[#made + 1] = put(big, p.x, p.y) end
-        made[#made + 1] = put(small, to.x, to.y)
-        local joined = made[1].electric_network_id == made[#made].electric_network_id
-        for _, m in ipairs(made) do m.destroy() end
-        e.remove_item{name = big, count = 10000}
-        e.insert{name = big, count = 1}
-        local few, short = way()
-        e.remove_item{name = big, count = 10000}
-        -- (Held by no one, but in a chest a build takes from: to hand. What one line takes isn't there for the next.)
-        local chest = put("wooden-chest", e.position.x + 2, e.position.y)
-        chest.insert{name = big, count = #long}
-        mod('memory').designate(rec, chest, "build")
-        local list = P.usable(e, rec)
-        local _, first = P.way(e, list, small, from, nil, to, {})
-        local _, second = P.way(e, list, small, from, nil, to, {})
-        chest.destroy()
-        f.recipes[big].enabled = was
-        assert(first == big and second == small, "from the chest, once: " .. first .. " then " .. second)
-        assert(joined, "the line isn't wired end to end: " .. serpent.line(long))
-        assert(short == small and #few == #plain, "one big pole isn't enough: " .. short)"#,
-    )
-    .await?;
     // column is found there; with no room at all the answer says what the owner can do.
     case(
         server,

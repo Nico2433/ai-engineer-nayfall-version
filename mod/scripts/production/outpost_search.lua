@@ -605,6 +605,14 @@ function P.init(M, shared)
     return chosen
   end
 
+  -- The chosen poles and the ones added to them.
+  local function together(chosen, extra)
+    local out = {}
+    for _, p in ipairs(chosen) do out[#out + 1] = p end
+    for _, p in ipairs(extra) do out[#out + 1] = p end
+    return out
+  end
+
   -- The poles that join the chosen ones into one piece (cells.pole_line between pieces, nearest pair first), and the
   -- boxes a further line keeps out of; or nil and why.
   local function join_poles(e, C, L, chosen, avoid)
@@ -616,15 +624,9 @@ function P.init(M, shared)
     for _, a in ipairs(avoid) do boxes[#boxes + 1] = a end
     for _, p in ipairs(chosen) do boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}} end
     local extra = {}
-    local function all()
-      local out = {}
-      for _, p in ipairs(chosen) do out[#out + 1] = p end
-      for _, p in ipairs(extra) do out[#out + 1] = p end
-      return out
-    end
     -- Pieces (union by wire reach), joined nearest pair first.
     for _ = 1, 8 do
-      local pts = all()
+      local pts = together(chosen, extra)
       local comp, ncomp = {}, 0
       for i = 1, #pts do
         if not comp[i] then
@@ -666,15 +668,9 @@ function P.init(M, shared)
     local wire = C.wire_reach() - 0.5
     local extra, boxes = join_poles(e, C, L, chosen, avoid)
     if not extra then return nil, boxes end
-    local function all()
-      local out = {}
-      for _, p in ipairs(chosen) do out[#out + 1] = p end
-      for _, p in ipairs(extra) do out[#out + 1] = p end
-      return out
-    end
     -- To the network: from its poles nearest the field (up to three tried, each from its nearest field pole, the straight and
     -- the bent runs cells.pole_line makes), the first line that can be laid.
-    local pts = all()
+    local pts = together(chosen, extra)
     local usable = poles.usable(e, rec)
     -- (What the drills' poles take isn't there for the way.)
     for _, p in ipairs(chosen) do

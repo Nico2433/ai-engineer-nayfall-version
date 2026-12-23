@@ -1,7 +1,6 @@
 -- A goal's fluid-line layout: options, slot blocks, branches, graph sets and finishing a row.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
-local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 
 local P = {}
@@ -145,41 +144,6 @@ function P.init(M, shared)
     end
   end
 
-  -- The long way of a found layout `L` (to the machine's pole, to a well's pump) again, now the pipes are planned, with a
-  -- better pole where one is to hand for the whole of it and fits clear of every planned part; else the kit's line stays.
-  -- (The poles by the machines stay the kit's: each is the only one at its spot, so none could take fewer.) A better
-  -- pole's spot says its item and half its width.
-  function M.widen(rec, L, o)
-    if not o.pole then return end
-    local e = rec.entity
-    local usable = poles.usable(e, rec)
-    for _, part in ipairs({{"line", "pole"}, {"pump_line", "pump_pole"}}) do
-      local line, to = L[part[1]], L[part[2]]
-      if line and line.from and to and #line > 0 then
-        L[part[1]] = nil
-        local avoid = M.layout_boxes(L, o)
-        for _, a in ipairs(o.avoid or {}) do avoid[#avoid + 1] = a end
-        L[part[1]] = line
-        local better, item = poles.way(e, usable, o.pole, line.from, nil, to, avoid)
-        if better and item ~= o.pole then
-          local name = prototypes.item[item].place_result.name
-          local half = prototypes.entity[name].tile_width / 2
-          for _, p in ipairs(better) do
-            if not M.warm(e.surface, name, p, 0) then better = nil break end
-            p.item, p.half = item, half
-          end
-          if better then
-            L[part[1]] = better
-            for _, p in ipairs(better) do
-              local a = L.area
-              a.left_top.x, a.left_top.y = math.min(a.left_top.x, p.x - half), math.min(a.left_top.y, p.y - half)
-              a.right_bottom.x, a.right_bottom.y = math.max(a.right_bottom.x, p.x + half), math.max(a.right_bottom.y, p.y + half)
-            end
-          end
-        end
-      end
-    end
-  end
 
   -- The input chests and inserters of a layout as the block keeps them: {item, amount, chest, inserter}.
   local function inputs_of(L, goal, kit, items)
