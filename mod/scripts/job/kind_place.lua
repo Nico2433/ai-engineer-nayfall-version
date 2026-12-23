@@ -21,6 +21,39 @@ local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gather
 
 local P = {}
 
+-- What stands where the building would: whatever's collision box overlaps its own (turned with it) and can collide with it.
+local function overlapping(surface, job)
+  local proto = prototypes.entity[job.entity]
+  local box, p = proto.collision_box, job.position
+  local w, h = (box.right_bottom.x - box.left_top.x) / 2, (box.right_bottom.y - box.left_top.y) / 2
+  if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
+  local layers, out = proto.collision_mask.layers, {}
+  for _, other in ipairs(surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}}}) do
+    local b, collides = other.bounding_box, false
+    for layer in pairs(other.prototype.collision_mask.layers) do collides = collides or layers[layer] end
+    -- (Items on the ground are picked up first; one still there is in the way. A box only touching is not.)
+    if (collides or other.type == "item-entity") and other.type ~= "entity-ghost" and other.type ~= "tile-ghost"
+        and b.left_top.x < p.x + w and b.right_bottom.x > p.x - w and b.left_top.y < p.y + h and b.right_bottom.y > p.y - h then
+      out[#out + 1] = other
+    end
+  end
+  return out
+end
+
+-- The free spot nearest the one asked for, a few tiles off at most and on no goal's ground, or nil.
+local function free_spot(rec, job)
+  local e = rec.entity
+  local found = e.surface.find_non_colliding_position(job.entity, job.position, 10, 0.5)
+  if not found then return nil end
+  local at = snapped(prototypes.entity[job.entity], found, job.direction)
+  if not e.surface.can_place_entity{name = job.entity, position = at, direction = job.direction, force = e.force,
+      build_check_type = defines.build_check_type.manual} then return nil end
+  local box = prototypes.entity[job.entity].collision_box
+  if goals.reservation(rec, e.surface.name, {left_top = {x = at.x + box.left_top.x, y = at.y + box.left_top.y},
+      right_bottom = {x = at.x + box.right_bottom.x, y = at.y + box.right_bottom.y}}) then return nil end
+  return at
+end
+
 local kind_place = {
   start = function(rec, args)
     local item = prototypes.item[args.item]
@@ -184,7 +217,7 @@ local kind_place = {
         return nil
       end
       local blockers, goal_note = {}, nil
-      for _, other in ipairs(e.surface.find_entities_filtered{position = job.position, radius = 2}) do
+      for _, other in ipairs(overlapping(e.surface, job)) do
         -- Ore under it never blocks; naming it would only send the AI looking for another patch.
         if other.type ~= "resource" and (other ~= e or in_the_way(e, job)) then
           local what = other == e and "you (the engineer is standing there)"
@@ -199,7 +232,9 @@ local kind_place = {
           end
         end
       end
-      util.fail("Can't place " .. job.item .. " there" .. (#blockers > 0 and (": blocked by " .. table.concat(blockers, ", ", 1, math.min(#blockers, 5))) or " (terrain or water)") .. (goal_note or ""))
+      local free = #blockers > 0 and free_spot(rec, job)
+      util.fail("Can't place " .. job.item .. " there" .. (#blockers > 0 and (": blocked by " .. table.concat(blockers, ", ", 1, math.min(#blockers, 5))) or " (terrain or water)") .. (goal_note or "") ..
+        (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
     end
     -- A part of a goal's fluid line (`guard`): safe to put there now? (A player may have added a foreign endpoint, or removed
     -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)

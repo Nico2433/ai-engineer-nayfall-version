@@ -209,6 +209,7 @@ async fn body(server: &Server) -> R<()> {
     long_craft(server, &mut feed).await?;
     empty_take(server, &mut feed).await?;
     store_all(server, &mut feed).await?;
+    big_blocker(server, &mut feed).await?;
     println!("events: {}", feed.kinds());
     println!("Tasks test passed.");
     Ok(())
@@ -543,5 +544,45 @@ async fn store_all(server: &Server, feed: &mut Feed) -> R<()> {
         !r.ok,
         "all and an item together"
     );
+    Ok(())
+}
+
+/// A chest asked for just inside the edge of a rocket silo, two tiles from another chest: the silo is what's named.
+const BIG: &str = "local _, rec = next(storage.engineers) local e, s = rec.entity, rec.entity.surface e.clear_items_inside() \
+    e.insert{name = 'wooden-chest', count = 1} s.create_entity{name = 'rocket-silo', position = {10.5, 0.5}, force = e.force} \
+    s.create_entity{name = 'wooden-chest', position = {4.5, 3.5}, force = e.force} rcon.print(1)";
+
+async fn big_blocker(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(&flat(120, true)).await?;
+    let set = server.mod_lua(BIG).await?;
+    check_eq!("tasks/big-blocker-setup", set.trim(), "1", "set up");
+    let failed = feed.count("job_failed");
+    let r = feed
+        .game
+        .tool("place", json!({"item": "wooden-chest", "x": 6.5, "y": 3.5}))
+        .await?;
+    check!("tasks/big-blocker-starts", r.ok, "{}", r.error);
+    feed.until(server, "the place to fail", 45.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    check_match!(
+        "tasks/big-blocker",
+        why,
+        "blocked by rocket-silo at",
+        "{why}"
+    );
+    check!(
+        "tasks/big-blocker-only",
+        !why.contains("wooden-chest at"),
+        "the chest beside it is not in the way: {why}"
+    );
+    check_match!("tasks/big-blocker-free", why, "nearest free spot", "{why}");
     Ok(())
 }
