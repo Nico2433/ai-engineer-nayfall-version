@@ -337,8 +337,10 @@ local function warning(b)
     end
   end
   if not short[1] then return nil end
-  return "With everything running, your machines and this block could ask for " .. table.concat(short, " and ") ..
-    ", so they would run short; " .. table.concat(cures, " and ") .. " solves that"
+  -- (The block's size fits what the lines had to spare: what follows is only the worst case.)
+  return "The block is sized to what the lines had to spare over the last minute. Only in the worst case, every machine of yours " ..
+    "and this block at full speed at once, would they ask for " .. table.concat(short, " and ") .. " and run short; " ..
+    table.concat(cures, " and ") .. " covers that"
 end
 
 function phases.shape(b, rec)
