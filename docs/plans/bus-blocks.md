@@ -317,7 +317,7 @@ The reader takes straight runs of belts facing one way; it doesn't walk the belt
 - **Cut short:** a line that jogs a tile aside is read up to the jog, and one through a linked-belt pair (or, not tested, a lane splitter) up to the pair. What lies beyond is never tapped; the refusal, if any, is "no plain belt".
 - **A bus that turns** is read a leg at a time: the leg at the mark.
 
-Following these needs a walk over `belt_neighbours`. `group_read.lua` (`improve-next`) has one for improving what stands: there must end up being one walk, so the reader should use that one, not grow its own.
+Not done. Following a jog isn't just another walk: a line would then run over more than one row, and the taps, the site search and the free room beside the bus all take a line to be one row. Linked belts and lane splitters come from mods or the editor. When it is done, it uses `group_read.lua`'s walk over `belt_neighbours`: there must end up being one walk.
 
 ## Later: a branch of the bus
 
