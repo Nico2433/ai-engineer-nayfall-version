@@ -611,6 +611,23 @@ fn last_result(event: &Value) -> Option<&Value> {
 
 async fn orders(c: &Ctx<'_>) -> R<()> {
     let case = "game/orders";
+    // A spot among trees is a spot: the place job chops them.
+    const WOOD: &str = r#"local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] local p=e.position"#;
+    c.lua(&format!(r#"{WOOD} storage.wood={{}} for dx=1,18 do for dy=-6,6 do local t=s.create_entity{{name="tree-01",position={{p.x+dx,p.y+dy}}}} if t then storage.wood[#storage.wood+1]=t end end end"#)).await?;
+    let wooded = make_plan(c, "stone-brick", 5).await;
+    c.lua("for _,t in pairs(storage.wood) do if t.valid then t.destroy() end end storage.wood=nil")
+        .await?;
+    check_match!(
+        case,
+        wooded
+            .as_ref()
+            .ok()
+            .and_then(|p| p.first())
+            .map(|s| text(&s["action"]))
+            .unwrap_or(""),
+        "place",
+        "places a furnace among trees: {wooded:?}"
+    );
     let plan = make_plan(c, "stone-brick", 5).await?;
     check_eq!(
         case,

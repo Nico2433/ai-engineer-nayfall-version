@@ -243,7 +243,7 @@ local function emplacement(rec, target, proto, units)
       local turn = ((k % 2 == 1) and 1 or -1) * math.ceil(k / 2) * ANGLE_STEP * math.pi / 180
       local at = {x = target.x + d * math.cos(toward + turn), y = target.y + d * math.sin(toward + turn)}
       if e.surface.is_chunk_generated({x = math.floor(at.x / 32), y = math.floor(at.y / 32)})
-        and e.surface.can_place_entity{name = proto.name, position = at, force = e.force} and assessed < ASSESS_MAX then
+        and assessed < ASSESS_MAX and util.can_build(e.surface, e.force, proto.name, at, 0) then
         assessed = assessed + 1
         if danger.assess(e.surface, at, e.force).level == "safe" then return at, auto, manual, d end
       end

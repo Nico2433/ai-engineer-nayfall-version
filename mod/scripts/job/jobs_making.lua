@@ -209,7 +209,7 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
     for dx = 3, 15, 2 do
       for _, dy in ipairs({0, 3, -3}) do
         local p = snapped(proto, {x = e.position.x + dx, y = e.position.y + dy}, defines.direction.north)
-        local clear = #furnaces < wanted and e.surface.can_place_entity{name = name, position = p, force = e.force}
+        local clear = #furnaces < wanted and util.can_build(e.surface, e.force, name, p, 0)
         for _, f in ipairs(furnaces) do
           if math.abs(f.at.x - p.x) < 2.5 and math.abs(f.at.y - p.y) < 2.5 then clear = false end
         end

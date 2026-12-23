@@ -8,7 +8,6 @@ The owner's rule (2026-12-23): every engine (search, planning, routes, combat, b
 |---|---|---|---|
 | A chest the owner pointed at that is another engineer's | `jobs_chests.allowed_chests` (theirs to give) | `jobs_chests.direct_ok` | A pinged one is taken from, one marked for a direct pickup is refused. Open: the owner's call |
 | Who aims in a combat job | the job | `engineer_reflex.defend` every 15 ticks | The choice of `clear` written over |
-| Whether a site is free | `util.can_place_cold`, `util.can_build` | `stash`, `jobs_making`, `defense_artillery` | No room said where trees would be cleared |
 | A machine's recipe, set | `core/smelter.lua` | `kind_insert` | Set on somebody else's machine |
 | A machine's recipe, read (seen) | `core/group.lua` `recipe_of` | `goals_supply`, `bus_budget` | Same today; must stay so |
 | What a drill digs (seen) | one function beside `group.product` | `group_read`, `index`, `goals_supply` | The first two count one product, no chance |

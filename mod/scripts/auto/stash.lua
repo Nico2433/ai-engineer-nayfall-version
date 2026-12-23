@@ -69,8 +69,7 @@ local function spot(rec, s, h, avoid)
   for _, off in ipairs(h.offsets()) do
     local p = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
     local ok = not (last and p.x == last.x and p.y == last.y)
-      and surface.can_place_entity{name = M.CHEST, position = p, force = e.force}
-      and util.tower_ok(surface, M.CHEST, p, 0)
+      and util.can_build(surface, e.force, M.CHEST, p, 0)
     for _, a in ipairs(ok and avoid or {}) do
       if overlaps(box(p, 1.5), a) then ok = false; break end
     end
