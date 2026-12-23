@@ -16,7 +16,7 @@ const PRE: &str = concat!(
     "local AM2={['assembling-machine-1']=1,['electronic-circuit']=3,['iron-gear-wheel']=5} ",
     "local function chest(items,at) local c=s.create_entity{name='iron-chest',position=at or {20.5,40.5},force=e.force} for n,k in pairs(items) do c.insert{name=n,count=k} end return c end ",
     "local function give(r,c) mod('memory').designate(r,c,'build') end ",
-    "local function ask(r) local ap=mod('autopilot') r.crafts=nil return ap.H.get_items(r, ap.survey(r), {{'assembling-machine-2',1}}, 'case') end ",
+    "local function ask(r,n) local ap=mod('autopilot') r.crafts=nil return ap.H.get_items(r, ap.survey(r), {{'assembling-machine-2',n or 1}}, 'case') end ",
     "local function takes(a) local o={} for _,t in ipairs(a and a.args and a.args.steps or {}) do if t.action=='take' then o[#o+1]=t.item..'='..t.count end end table.sort(o) return table.concat(o,',') end ",
     "fresh(rec) e.teleport({0,45}) "
 );
@@ -69,6 +69,21 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "a chest that feeds a machine",
         "game.forces.player.recipes['engine-unit'].enabled=true pack(rec,{['assembling-machine-1']=1,['iron-gear-wheel']=5}) give(rec,chest{['steel-plate']=20,['electronic-circuit']=50}) s.create_entity{name='inserter',position={21.5,40.5},direction=defines.direction.west,force=e.force} local m=s.create_entity{name='assembling-machine-1',position={23.5,40.5},force=e.force} m.set_recipe('iron-gear-wheel') m.set_recipe('engine-unit') rcon.print(helpers.table_to_json({takes=takes(ask(rec)),recipe=m.get_recipe().name}))",
         json!({"takes": "electronic-circuit=3", "recipe": "engine-unit"}),
+    )
+    .await?;
+    // A build chest an inserter empties onto a belt still gives the part itself; what parts are made of stays.
+    case(
+        server,
+        "a chest that feeds a belt",
+        "pack(rec,AM2) give(rec,chest{['assembling-machine-2']=1,['steel-plate']=20}) s.create_entity{name='inserter',position={21.5,40.5},direction=defines.direction.west,force=e.force} s.create_entity{name='transport-belt',position={22.5,40.5},force=e.force} rcon.print(helpers.table_to_json({takes=takes(ask(rec,2))}))",
+        json!({"takes": "assembling-machine-2=1"}),
+    )
+    .await?;
+    case(
+        server,
+        "a chest that feeds a machine the part",
+        "game.forces.player.recipes['assembling-machine-3'].enabled=true give(rec,chest{['assembling-machine-2']=1}) s.create_entity{name='inserter',position={21.5,40.5},direction=defines.direction.west,force=e.force} local m=s.create_entity{name='assembling-machine-2',position={23.5,40.5},force=e.force} m.set_recipe('assembling-machine-3') rcon.print(helpers.table_to_json({takes=takes(ask(rec)),held=mod('poles').stock(rec)('assembling-machine-2'),recipe=m.get_recipe().name}))",
+        json!({"takes": "", "held": 0, "recipe": "assembling-machine-3"}),
     )
     .await?;
     // Another engineer, given the same chest, is on its way to the only two plates.

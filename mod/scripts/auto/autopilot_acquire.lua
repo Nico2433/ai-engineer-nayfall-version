@@ -324,7 +324,7 @@ function P.to_hand(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
   return function(item)
     local n = 0
-    for _, chest in ipairs(sources) do n = n + spare(chest, item, given[chest.unit_number]) end
+    for _, chest in ipairs(sources) do n = n + spare(chest, item, given[chest.unit_number], true) end
     if M.base.on() then n = n + M.base.available(rec, item, "normal", skip) end
     return n
   end
@@ -365,9 +365,11 @@ local function get_items(rec, w, list, label, opts)
   local todo, taking = {}, {}
   local sources, farm_of, wait, given = item_sources(rec, opts, list)
   local spare, trips, planned = chest_spare.counter(rec), {}, {}
-  -- What `chest` still has for this trip, and putting `n` of it on the trip.
+  -- What `chest` still has for this trip, and putting `n` of it on the trip. What's on `list` is a part.
+  local parts = {}
+  for _, item in ipairs(list) do parts[item[1]] = true end
   local function left(chest, name)
-    return spare(chest, name, given[chest.unit_number]) - (planned[chest.unit_number .. name] or 0)
+    return spare(chest, name, given[chest.unit_number], parts[name]) - (planned[chest.unit_number .. name] or 0)
   end
   local function fetch(chest, name, n)
     local key = chest.unit_number .. name

@@ -6,7 +6,7 @@ local M = {}
 
 local REACH = 3 -- how far off an inserter taking from a chest may stand
 
--- Whether `m`, fed from a chest, needs `item`. What can't be told (a belt, a machine with no recipe yet) keeps it.
+-- Whether `m`, fed from a chest, needs `item`; nil when that can't be told (a belt, a machine with no recipe yet, anything else).
 local function needs(m, item)
   local proto, t = prototypes.item[item], m.type
   if t == "container" or t == "logistic-container" then return false end
@@ -16,7 +16,7 @@ local function needs(m, item)
     local r = m.get_recipe()
     local last = not r and t == "furnace" and m.previous_recipe
     if last then r = prototypes.recipe[type(last.name) == "string" and last.name or last.name.name] end
-    if not r then return true end
+    if not r then return nil end
     for _, i in ipairs(r.ingredients) do
       if i.name == item then return true end
     end
@@ -30,17 +30,18 @@ local function needs(m, item)
   end
   if t == "ammo-turret" then return proto.type == "ammo" end
   -- (These take nothing but their fuel.)
-  return not (t == "boiler" or t == "reactor" or t == "burner-generator" or t == "inserter" or t == "mining-drill")
+  if t == "boiler" or t == "reactor" or t == "burner-generator" or t == "inserter" or t == "mining-drill" then return false end
+  return nil
 end
 
--- What inserters and loaders take out of `chest` into: the machines (and belts) fed; `true` for a loader, which keeps all.
+-- What inserters and loaders take out of `chest` into: the machines (and belts) fed, `loader` set for a loader.
 local function fed_by(chest)
   local box, out = chest.bounding_box, {}
   local l, t, r, b = box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y
   local around = {{l - REACH, t - REACH}, {r + REACH, b + REACH}}
   for _, x in ipairs(chest.surface.find_entities_filtered{area = around, type = {"inserter", "loader", "loader-1x1"}}) do
     if x.type ~= "inserter" then
-      if x.loader_type == "output" and x.loader_container == chest then return true end
+      if x.loader_type == "output" and x.loader_container == chest then out.loader = true end
     else
       local from = x.pickup_position
       if from.x >= math.floor(l) and from.x <= math.ceil(r) and from.y >= math.floor(t) and from.y <= math.ceil(b) then
@@ -70,19 +71,30 @@ local function promised(rec, chest, item)
   return n
 end
 
--- A counter for one decision: (chest, item, given) -> how many it has to spare. The machines a chest feeds are looked up once.
+-- Whether a given chest keeps `item` for what it feeds. A `part` (on the build's own list: the chest was given for it) is
+-- kept only for a machine known to need it; what parts are made of also for what can't be told.
+local function kept(fed, item, part)
+  local unsure = fed.loader
+  for _, m in ipairs(fed) do
+    if m.valid then
+      local need = needs(m, item)
+      if need then return true end
+      unsure = unsure or need == nil
+    end
+  end
+  return unsure and not part
+end
+
+-- A counter for one decision: (chest, item, given, part) -> how many it has to spare. What a chest feeds is looked up once.
 function M.counter(rec)
   local fed = {}
-  return function(chest, item, given)
+  return function(chest, item, given, part)
     local n = chest.get_item_count(item)
     if n <= 0 then return 0 end
     if given then
       local unit = chest.unit_number
       fed[unit] = fed[unit] or fed_by(chest)
-      if fed[unit] == true then return 0 end
-      for _, m in ipairs(fed[unit]) do
-        if m.valid and needs(m, item) then return 0 end
-      end
+      if kept(fed[unit], item, part) then return 0 end
     end
     return math.max(0, n - promised(rec, chest, item))
   end
