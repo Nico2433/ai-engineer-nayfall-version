@@ -17,6 +17,24 @@ use std::cell::RefCell;
 
 pub(super) const RUN: &str = "local function run(id, name, args) local ok, r = pcall(mod('tools').run, id, name, args) if ok then return {ok = true, result = r} end return {ok = false, error = type(r) == 'table' and r.message or tostring(r)} end";
 
+/// Every inserter's ends movable, as Smart Inserters sets them, and one that picks up from ten tiles away.
+fn movable_inserters_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aie-movable-inserters","version":"0.0.1","title":"movable inserters fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local far = table.deepcopy(data.raw.inserter["long-handed-inserter"])
+far.name = "aie-thrower"
+far.pickup_position = {0, -10}
+data:extend{far}
+for _, i in pairs(data.raw.inserter) do i.allow_custom_vectors = i.name ~= "aie-thrower" end
+"#;
+    (
+        "aie-movable-inserters".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
 const FLAT: &str = concat!(
     "local s=game.surfaces[1] s.peaceful_mode=true for _,e in pairs(s.find_entities_filtered{area={{-160,-160},{160,160}}}) do e.destroy() end ",
     "local t={} for x=-160,159 do for y=-160,159 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) ",
@@ -69,7 +87,10 @@ pub async fn run() -> R<()> {
         let _remove = RemoveOnDrop(save.clone());
         let carried: RefCell<(Value, Value)> = RefCell::new((Value::Null, Value::Null));
         s.server(
-            StartOptions::port(ports::MULTI_ENGINEER),
+            StartOptions {
+                fixture_mods: vec![movable_inserters_mod()],
+                ..StartOptions::port(ports::MULTI_ENGINEER)
+            },
             async |server: &Server| {
                 let (pending, first) = first(server, &save).await?;
                 *carried.borrow_mut() = (pending, first);
@@ -79,6 +100,7 @@ pub async fn run() -> R<()> {
         .await?;
         let mut again = StartOptions::port(ports::MULTI_ENGINEER_2);
         again.save = Some(save.clone());
+        again.fixture_mods = vec![movable_inserters_mod()];
         let (pending, first) = carried.borrow().clone();
         s.server(again, async |server: &Server| {
             second(server, &pending, &first).await
@@ -398,6 +420,33 @@ async fn first(server: &Server, save: &std::path::Path) -> R<(Value, Value)> {
         credit["a"],
         json!(25),
         "the first took its 25"
+    );
+
+    // Chests count in a game whose inserters' ends a player can move (Smart Inserters sets that on every one: no chest of the
+    // owner's counted, and the engineer dug ore by hand beside 800 plates); one a far thrower picks up from doesn't.
+    ml(
+        server,
+        concat!(
+            "local s = game.surfaces[1] local function fed(y) s.create_entity{name = 'stone-furnace', position = {60, y}, force = 'player'} ",
+            "for _, d in ipairs({0, 4, 8, 12}) do local i = s.create_entity{name = 'inserter', position = {61.5, y + 0.5}, direction = d, force = 'player'} if i.pickup_position.x < 61 then break end i.destroy() end ",
+            "s.create_entity{name = 'wooden-chest', position = {62.5, y + 0.5}, force = 'player'}.insert{name = 'copper-plate', count = 200} end fed(65) fed(75) ",
+            "for _, d in ipairs({0, 4, 8, 12}) do local i = s.create_entity{name = 'aie-thrower', position = {72.5, 75.5}, direction = d, force = 'player'} if i.pickup_position.x < 63 then break end i.destroy() end ",
+            "mod('base_supply').drop() rcon.print('ok')",
+        ),
+    )
+    .await?;
+    let chests = server
+        .until("the chests to be scanned", 120.0, async || {
+            let r = mj(server, "local l = mod('base_supply').sources(storage.engineers[11]) local o = {} for _, x in ipairs(l or {}) do if x.kind == 'chest' then o[#o + 1] = x.y end end rcon.print(helpers.table_to_json({ready = l ~= nil, y = o}))").await?;
+            Ok((r["ready"] == json!(true)).then_some(r["y"].clone()))
+        })
+        .await?;
+    println!("chests with movable inserters: {chests}");
+    check_eq!(
+        "multi/movable-inserters",
+        chests,
+        json!([65.5]),
+        "the fed chest counts, the one a thrower ten tiles away empties doesn't"
     );
 
     // Two busy surfaces' scans take turns: the scan served last is kept, the next goes first (not always the first key).

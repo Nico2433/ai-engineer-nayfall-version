@@ -88,6 +88,8 @@ Date: 19. 12. 2026
     - Keep-busy no longer hand-feeds its own science machines once enough packs are in stock.
     - It asks you only once for something from another planet.
     - Fulgora: it no longer stands waiting for you over a large research while there are small ones it can feed by hand.
+    - Fix: with mods that let you adjust inserters (like Smart Inserters), it ignored every chest of the base and dug ore by hand.
+    - A pin you put on the engineer (Alt + right click) stays after it travels to another planet or dies.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026
