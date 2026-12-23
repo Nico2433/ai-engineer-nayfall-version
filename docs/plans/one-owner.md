@@ -27,7 +27,7 @@ One lane a row; no two rows own the same file.
 
 - **Mechanical, one lane alone, since it touches every file:** the nearest of a list, sorting by distance, middle, snapping, boxes, chunk, tile key, "home" (mo A5-A14, A18, A20), box of a planned part (pl A8), what stands at a spot (wo A13), type lists of chests and vehicles (pe A7), rounding up (re A14), at most 20 steps (pn P24). No change of behaviour, `core/geometry.lua` split if it passes the limit.
 - What feeds a machine or a chest, one finder of arms, loaders and drills, each caller keeping its verdict (wo A4-A6); why a machine stands (wo A8).
-- A part someone mined (pl A16): one binding of a goal's parts, and one behaviour (the owner's answer is awaited).
+- A part someone mined (pl A16): one binding of a goal's parts, and one behaviour, [decided](../decisions.md): what a player took out is never put back unasked.
 - Keeping a chest or burner fuelled (pl A15, pn P26); feeding labs (pn P18).
 - Section C below: the shared search core, one kit, one belt walker, one budget a tick.
 

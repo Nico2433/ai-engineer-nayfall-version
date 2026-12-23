@@ -60,6 +60,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **Its own HTTP client, no provider SDK** (owner, 2026-12-03): the SDKs tried follow redirects, which could send a key to another server.
 - **Keep keys out of `config.json`, the map and mod settings** (owner, 2026-11-30). Every player receives the map settings. Use the system credential store by default; [fallbacks](../README.md#is-the-app-safe).
 - **The engineer only waits on a machine for what passes by itself** (2026-12-22): a craft under way or power that comes back. No fuel, frozen or no power connection is said; after five minutes without progress its own machine gives the input back, or the reason is said. One rule, `core/smelter.lua`.
+- **What a player takes out by hand stays out** (owner, 2026-12-23): the engineer never puts back a part of its work that a player mined. It says so once and goes on with what still works; if production stands without the part, the goal pauses until told to put it back. What enemies destroy is always rebuilt. The same for lines, columns, outposts, farms, fluid lines and blocks.
 
 ## Project
 
