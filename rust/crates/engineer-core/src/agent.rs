@@ -4,6 +4,7 @@
 use crate::api::{ApiError, MessagesApi, Signal};
 use crate::compaction::{self, Compaction};
 pub use crate::compaction::{local_history, recent_turns};
+pub use crate::config::AgentConfig;
 use crate::config::*;
 use crate::failure::FailureKind;
 use crate::handoff::HANDOFF_ENTRIES;
@@ -16,6 +17,7 @@ use crate::rewound::Rewound;
 use crate::room;
 use crate::tips::Tip;
 use crate::tools::{Catalog, started_job};
+pub use crate::tools::{ToolOutcome, ToolResult};
 use crate::wire;
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -43,7 +45,7 @@ pub use blocks::{
 pub(crate) use blocks::{is_user, message_tokens, text_of};
 mod history;
 mod request;
-pub use request::local_output_tokens;
+pub use crate::room::local_output_tokens;
 use request::*;
 mod answer;
 mod cli_turn;
@@ -51,7 +53,7 @@ mod guards;
 use guards::*;
 pub(crate) use guards::{
     CHEATS_NOT_THE_OWNERS, CHEATS_WITH_A_GUEST, GREETING_ONLY, NOT_ASKED_TO_SAVE, calls_in,
-    is_refusal, unknown_tool,
+    is_refusal,
 };
 mod run;
 pub use answer::ANSWER_NUDGE;
@@ -82,18 +84,6 @@ macro_rules! rx {
 }
 pub(crate) use rx;
 
-/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (never in config.json).
-#[derive(Clone, Debug, Default)]
-pub struct AgentConfig {
-    pub provider: Option<String>,
-    pub model: String,
-    pub manner: Manner,
-    pub local: Option<LocalModel>,
-    pub openai: Option<LocalModel>,
-    /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
-    pub cheats: Option<bool>,
-}
-
 /// A coding CLI that plays the engineer instead of the API (cli/driver.rs).
 #[async_trait(?Send)]
 pub trait CliHandle {
@@ -107,14 +97,6 @@ pub trait CliHandle {
     fn forget(&self, conversation: &str);
     /// The concrete driver (tests look at how it was configured).
     fn as_any(&self) -> &dyn std::any::Any;
-}
-
-pub type ToolOutcome = Result<ToolResult, String>;
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum ToolResult {
-    Ok(Value),
-    Err(String),
 }
 
 #[async_trait(?Send)]

@@ -1,11 +1,6 @@
 //! What goes to the model: the request, a local model's window and its warm-up.
 use super::*;
 
-/// The most tokens a local model is asked to write in one reply: room for reasoning when it thinks.
-pub fn local_output_tokens(context: i64, think: bool) -> i64 {
-    8192.min(context * if think { 3 } else { 1 } / 8)
-}
-
 /// The context a local or OpenAI-compatible profile declares (None for any other backend or when it isn't set).
 pub(super) fn context_of(config: &AgentConfig) -> Option<i64> {
     match ProviderKind::of(config.provider.as_deref()).server()? {

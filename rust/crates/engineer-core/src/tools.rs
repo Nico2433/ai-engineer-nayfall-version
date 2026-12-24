@@ -3,6 +3,18 @@ use crate::wire;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
+pub type ToolOutcome = Result<ToolResult, String>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolResult {
+    Ok(Value),
+    Err(String),
+}
+
+pub(crate) fn unknown_tool(name: &str) -> String {
+    format!("Unknown tool {name}")
+}
+
 /// The tools the mod offers, as it described them when the app connected.
 #[derive(Clone, Debug)]
 pub struct Catalog {
@@ -149,7 +161,7 @@ impl Catalog {
     /// Check tool input against its schema (types, required, bounds). Returns an error or None.
     pub fn validate(&self, name: &str, input: &Value) -> Option<String> {
         let Some(tool) = self.find(name) else {
-            return Some(crate::agent::unknown_tool(name));
+            return Some(unknown_tool(name));
         };
         let Some(values) = input.as_object() else {
             return Some("Input must be an object".into());

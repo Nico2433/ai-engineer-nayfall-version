@@ -3,9 +3,8 @@
 //! in flight; the slot is held for one model request only (not a turn: tool calls between requests don't keep it), and a
 //! request that is cancelled (its turn aborted: the engineer was removed, the chat cleared, the app paired again) leaves the
 //! queue at once. Hosted APIs aren't gated: they keep their own rate and spend limits.
-use crate::agent::AgentConfig;
 use crate::api::{ApiError, MessagesApi, Signal};
-use crate::config::{LOCAL_URL, server_identity};
+use crate::config::{AgentConfig, LOCAL_URL, server_identity};
 use crate::runner::Backend;
 use async_trait::async_trait;
 use serde_json::Value;
