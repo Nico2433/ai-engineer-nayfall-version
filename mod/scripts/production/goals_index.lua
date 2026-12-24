@@ -28,13 +28,17 @@ function P.init(M, shared)
   -- Those of the surface the engineer stands on, in ledger order (none without a body): what any decision here reads, since what a goal
   -- has built, makes or takes is places of its own planet. Read, never written: the ledger's own list while all of it is of this surface.
   function M.here(rec)
-    local out, e, list = {}, rec.entity, ledger(rec.id).list
-    if not (e and e.valid) then return out end
+    local e, list, out = rec.entity, ledger(rec.id).list, nil
+    if not (e and e.valid) then return {} end
     local surface = e.surface.name
-    for _, goal in ipairs(list) do
-      if goal.surface == surface then out[#out + 1] = goal end
+    for i, goal in ipairs(list) do
+      if goal.surface ~= surface then
+        out = out or {table.unpack(list, 1, i - 1)}
+      elseif out then
+        out[#out + 1] = goal
+      end
     end
-    return #out == #list and list or out
+    return out or list
   end
 
   -- A goal another module made (outposts: goal.outpost): given its id here, its tasks' ids, and put in the ledger.
