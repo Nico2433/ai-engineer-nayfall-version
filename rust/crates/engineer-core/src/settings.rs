@@ -4,6 +4,7 @@
 use crate::catalog::{Profile, list_profiles};
 use crate::config::*;
 use crate::credentials::Env;
+use crate::instance::{Claim, claim_instance_with};
 use crate::profiles::{legacy_block, materialize, same_model};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -447,17 +448,24 @@ pub fn stop_token_path(options: &ConfigOptions) -> Result<PathBuf, String> {
     Ok(options.dir(false)?.join("stop-token"))
 }
 
-/// Makes a new token for this run and keeps it where only this user can read it.
-pub fn make_stop_token(options: &ConfigOptions) -> Result<String, String> {
+/// Claims to be the one copy of the app on this computer, with a new token that a later `ai-engineer stop` (or a second start of
+/// the window) must show. The token is kept only by the copy that holds the claim, where only this user can read it: a
+/// second start that finds the app running leaves the running one's token alone.
+pub fn claim_app(options: &ConfigOptions, port: u16) -> Claim {
     let token = format!(
         "{}{}",
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
-    let dir = options.dir(true)?;
-    crate::fsx::create_private_dir(&dir).map_err(|e| e.to_string())?;
-    crate::fsx::write_private(&stop_token_path(options)?, &token).map_err(|e| e.to_string())?;
-    Ok(token)
+    let claim = claim_instance_with(port, Some(token.clone()));
+    if matches!(claim, Claim::Held(_))
+        && let (Ok(dir), Ok(path)) = (options.dir(true), stop_token_path(options))
+        && crate::fsx::create_private_dir(&dir).is_ok()
+    {
+        // (Without the file this copy only can't be asked: `stop` then says to close it by hand.)
+        let _ = crate::fsx::write_private(&path, &token);
+    }
+    claim
 }
 
 pub fn read_stop_token(options: &ConfigOptions) -> Option<String> {

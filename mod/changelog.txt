@@ -52,6 +52,10 @@ Version: 0.2.81
     - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
     - Setup says when the context length typed is too small, instead of quietly keeping the default.
     - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
+    - Fix: the app's Stop button ends the turn an engineer is in. It used to go on building and spending, and Start then set a second one to the same conversation.
+    - Fix: in the app's window, Stop, Quit and Save no longer wait for a slow check that is under way.
+    - Fix: `ai-engineer stop` closes the window too.
+    - Fix: when the app fails inside, its window says so instead of going on showing "Running".
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

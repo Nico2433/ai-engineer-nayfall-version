@@ -306,19 +306,25 @@ fn the_log_file_rotates_tails_and_tells_the_latest_runs_activity() {
 fn a_second_copy_stops_the_running_one_only_with_its_token() {
     let fx = Fx::new();
     let o = fx.opts();
-    let token = make_stop_token(&o).unwrap();
-    assert_eq!(read_stop_token(&o).as_deref(), Some(token.as_str()));
-    #[cfg(unix)]
-    assert_eq!(mode(&stop_token_path(&o).unwrap()), 0o600);
-    let Claim::Held(guard) = claim_instance_with(0, Some(token.clone())) else {
+    let Claim::Held(guard) = claim_app(&o, 0) else {
         panic!("no claim")
     };
     let port = guard.port();
+    let token = read_stop_token(&o).unwrap();
+    #[cfg(unix)]
+    assert_eq!(mode(&stop_token_path(&o).unwrap()), 0o600);
+    // A second start finds it running, and the running copy can still be asked afterwards.
+    assert!(matches!(claim_app(&o, port), Claim::Other));
+    let (tell, told) = std::sync::mpsc::channel();
+    guard.on_stop(move || tell.send(()).unwrap());
     assert!(running(port));
     assert!(request_stop(port, "wrong-token").is_err());
     assert!(!guard.stop_requested());
-    assert_eq!(request_stop(port, &token), Ok(true));
+    let read = read_stop_token(&o).unwrap();
+    assert_eq!(request_stop(port, &read), Ok(true));
     assert!(guard.stop_requested());
+    let wait = std::time::Duration::from_secs(10);
+    assert_eq!(told.recv_timeout(wait), Ok(()), "what ends the app runs");
     // A plain greeting (the other copy's start-up check) doesn't stop anything.
     let Claim::Held(second) = claim_instance_with(0, Some("t".into())) else {
         panic!("no claim")

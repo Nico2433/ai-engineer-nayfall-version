@@ -742,3 +742,28 @@ fn waiting_for_the_game_names_the_address_tried_and_the_restart_hint_or_the_prec
     );
     assert!(v.waiting.is_none());
 }
+
+#[test]
+fn a_stop_asked_by_another_copy_quits_the_window() {
+    use engineer_core::instance::{Claim, claim_instance_with, request_stop};
+    let Claim::Held(guard) = claim_instance_with(0, Some("token".into())) else {
+        panic!("no claim")
+    };
+    let shared = std::sync::Arc::new(crate::tray::Shared::default());
+    crate::quit_when_asked(&guard, shared.clone());
+    assert_eq!(request_stop(guard.port(), "token"), Ok(true));
+    let start = std::time::Instant::now();
+    while !shared.quit.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(start.elapsed().as_secs() < 10, "the window goes on");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_core_that_is_gone_is_said_and_the_window_no_longer_says_running() {
+    let (mut view, _) = fixture("running").unwrap();
+    assert_eq!(view.run, RunState::Running);
+    view.core_gone();
+    assert_eq!(view.run, RunState::Stopped);
+    assert!(view.error.unwrap().text.contains("start it again"));
+}

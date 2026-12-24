@@ -3,6 +3,7 @@
 //! and `model set --all <provider> <model>` give engineers a model of their own.
 use crate::supervisor::{Env, SharedSwitcher, Supervisor, Who, choice_holds};
 use engineer_core::agent::Agent;
+use engineer_core::api::Signal;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{Config, ConfigOptions, config_path_text};
 use engineer_core::detect::{DetectionSource, ModelCatalog};
@@ -18,13 +19,14 @@ use std::time::Duration;
 pub use crate::events::log;
 use crate::events::{Event, emit};
 
-/// The state the terminal and the sessions share.
 /// Why a session ended: the connection was lost (try again), or it can't go on without the owner.
 #[derive(Debug)]
 pub enum Ended {
     Lost(String),
     /// The game let this app go: a new code is asked for at once (nothing is wrong with the connection).
     Unpaired,
+    /// Stop was pressed.
+    Stopped,
     Fatal(String),
 }
 
@@ -37,6 +39,7 @@ impl From<String> for Ended {
 /// A model switch waiting for a paired runner: name, the pairing it was chosen under, and the save's session.
 type QueuedModel = (String, Option<i64>, Option<String>);
 
+/// The state the terminal and the sessions share.
 pub struct Shell {
     pub config: Config,
     pub profiles: Rc<Profiles>,
@@ -49,6 +52,8 @@ pub struct Shell {
     queued_model: RefCell<Option<QueuedModel>>,
     /// The owner asked to let this app's pairing go (the window's Unpair, the terminal's `unpair`): the session does it.
     unpair_asked: Cell<bool>,
+    /// The owner pressed Stop: whatever the run waits for is left, and its engineers are let go.
+    stop_asked: Signal,
 }
 
 impl Shell {
@@ -82,7 +87,38 @@ impl Shell {
             queues: QueueSet::new(DEFAULT_SLOTS),
             queued_model: RefCell::new(None),
             unpair_asked: Cell::new(false),
+            stop_asked: Signal::new(),
         })
+    }
+
+    /// Ends the run (`run_until_fatal` returns once every engineer's turn is over).
+    pub fn stop(&self) {
+        self.stop_asked.abort();
+    }
+
+    /// `work`, or `Ended::Stopped` as soon as Stop is pressed.
+    async fn unless_stopped<T>(
+        &self,
+        work: impl Future<Output = Result<T, Ended>>,
+    ) -> Result<T, Ended> {
+        tokio::select! {
+            biased;
+            () = self.stop_asked.cancelled() => Err(Ended::Stopped),
+            done = work => done,
+        }
+    }
+
+    /// Lets every engineer of the session go: their turns are aborted and drained (a late reply must not land in a history,
+    /// act in the game or spend the next session's loads).
+    pub async fn let_go(&self) {
+        let Some(supervisor) = self.supervisor.borrow_mut().take() else {
+            return;
+        };
+        supervisor.shutdown().await;
+        // A newer request typed meanwhile wins over the one the old supervisor held.
+        if let Some(p) = supervisor.pending_request() {
+            *self.queued_model.borrow_mut() = Some(p);
+        }
     }
 
     /// Terminal commands while the app runs.
@@ -252,7 +288,7 @@ impl Shell {
 }
 
 /// Connects to the game's RCON, waiting for it to open (`quiet`: trying again a game that has no mod, already said). Err: the password was rejected (nothing to wait for).
-async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
+async fn connect(config: &Config, quiet: bool) -> Result<Rcon, Ended> {
     let r = config.rcon.as_ref().expect("settings have RCON");
     let mut warned = false;
     let mut told_stale = false;
@@ -277,7 +313,7 @@ async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
             }
             Err(e) => {
                 if e.0.to_lowercase().contains("password") {
-                    return Err("Factorio rejected the RCON password. Restart the app with --setup and enter the right one.".into());
+                    return Err(Ended::Fatal("Factorio rejected the RCON password. Restart the app with --setup and enter the right one.".into()));
                 }
                 if !warned {
                     log(&waiting_line(&r.host, r.port as u16));
@@ -330,7 +366,7 @@ async fn pair(game: &RconGame) -> Result<Value, Ended> {
 async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Result<(), Ended> {
     let config = &shell.config;
     let game = Rc::new(RconGame::new(rcon, &config.app_id));
-    let hello = pair(&game).await?;
+    let hello = shell.unless_stopped(pair(&game)).await?;
     let session_id = hello["session"].as_str().unwrap_or("session").to_string();
     log(&format!(
         "Paired with {} (save {session_id}). Say hi with /ai in game.",
@@ -386,46 +422,38 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     }
     *shell.supervisor.borrow_mut() = Some(supervisor.clone());
     shell.unpair_asked.set(false);
-    let result = loop {
-        if shell.unpair_asked.take() {
-            match game.unpair().await {
-                Ok(()) => break Err(UNPAIRED.to_string()),
-                Err(e) => log(&format!("Couldn't let go of the pairing: {e}")),
+    let rounds = async {
+        loop {
+            if shell.unpair_asked.take() {
+                match game.unpair().await {
+                    Ok(()) => return Err(Ended::Unpaired),
+                    Err(e) => log(&format!("Couldn't let go of the pairing: {e}")),
+                }
             }
+            if let Err(e) = supervisor.tick().await {
+                return Err(if is_not_paired(&e) {
+                    Ended::Unpaired
+                } else {
+                    Ended::Lost(e)
+                });
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        if let Err(e) = supervisor.tick().await {
-            break Err(e);
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
     };
-    // The connection dropped (or the pairing is gone): every runner's turn is aborted and drained (a late reply must not
-    // land in a history or spend the next session loads) before the session is opened again.
+    let ended = shell.unless_stopped(rounds).await;
+    // (Before the session is opened again, and before Stop is said to be done. No engineer's call reaches the game from here on.)
+    shell.let_go().await;
     game.close().await;
-    supervisor.shutdown().await;
-    // A newer request typed meanwhile wins over the one the old supervisor held.
-    if let Some(p) = supervisor.pending_request() {
-        *shell.queued_model.borrow_mut() = Some(p);
-    }
-    *shell.supervisor.borrow_mut() = None;
-    result.map_err(|e| {
-        if is_not_paired(&e) {
-            Ended::Unpaired
-        } else {
-            Ended::Lost(e)
-        }
-    })
+    ended
 }
 
-/// What a session that let go of its pairing ends with (the game's own answer to an app it let go starts the same way).
-const UNPAIRED: &str = "Not paired: this app let go of its pairing";
-
-/// Runs until the process is stopped: connect, pair, poll; reconnect when the game connection drops. Returns only for a
-/// reason that needs the owner (the message): a rejected RCON password, a mod of another protocol.
+/// Runs until it is stopped: connect, pair, poll; reconnect when the game connection drops. Returns a reason that needs the
+/// owner (a rejected RCON password, a mod of another protocol), or None after `Shell::stop`.
 pub async fn run_until_fatal(
     shell: Rc<Shell>,
     options: ConfigOptions,
     commands: Option<tokio::sync::mpsc::UnboundedReceiver<String>>,
-) -> String {
+) -> Option<String> {
     if let Some(mut rx) = commands {
         let s = shell.clone();
         tokio::task::spawn_local(async move {
@@ -437,13 +465,15 @@ pub async fn run_until_fatal(
     // (A game without the mod answers at once, every time: said once, then asked quietly until it has it or something else happens.)
     let mut no_mod = false;
     loop {
-        let rcon = match connect(&shell.config, no_mod).await {
-            Ok(r) => r,
-            Err(fatal) => return fatal,
+        let connected = shell.unless_stopped(connect(&shell.config, no_mod)).await;
+        let ended = match connected {
+            Ok(rcon) => session(&shell, rcon, &options).await,
+            Err(e) => Err(e),
         };
-        match session(&shell, rcon, &options).await {
+        match ended {
             Ok(()) => {}
-            Err(Ended::Fatal(m)) => return m,
+            Err(Ended::Stopped) => return None,
+            Err(Ended::Fatal(m)) => return Some(m),
             Err(Ended::Unpaired) => {
                 log(
                     "This app is no longer paired (the game let it go): no engineer plays with its models now. Asking for a new pairing code.",
@@ -459,7 +489,8 @@ pub async fn run_until_fatal(
                     log(&format!("Lost the game connection: {e}"));
                 }
                 emit(Event::Disconnected(e));
-                tokio::time::sleep(Duration::from_secs(if no_mod { 5 } else { 2 })).await;
+                let pause = tokio::time::sleep(Duration::from_secs(if no_mod { 5 } else { 2 }));
+                tokio::select! { () = pause => {} () = shell.stop_asked.cancelled() => {} }
             }
         }
     }
@@ -471,7 +502,8 @@ pub async fn run_forever(
     options: ConfigOptions,
     commands: Option<tokio::sync::mpsc::UnboundedReceiver<String>>,
 ) -> ! {
-    let why = run_until_fatal(shell, options, commands).await;
-    log(&why);
+    if let Some(why) = run_until_fatal(shell, options, commands).await {
+        log(&why);
+    }
     std::process::exit(1);
 }

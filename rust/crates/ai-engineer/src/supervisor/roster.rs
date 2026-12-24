@@ -241,6 +241,8 @@ impl Supervisor {
         for h in &hosts {
             h.game.revoke();
             h.set_warm(None);
+            // (All of them now: none goes on asking its model while another one's turn is waited for.)
+            h.runner.close();
         }
         for h in hosts {
             let _ = h.runner.shutdown().await;

@@ -304,6 +304,12 @@ impl FakeModel {
         self.give(|st| st.answers.push_back(message("tool_use", block)));
     }
 
+    /// Answers the request that waits (or the next one) with this text.
+    pub fn answers(&self, text: &str) {
+        let block = json!({"type": "text", "text": text});
+        self.give(|st| st.answers.push_back(message("end_turn", block)));
+    }
+
     /// From now on every request is answered with this text at once.
     pub fn always_says(&self, text: &str) {
         let block = json!({"type": "text", "text": text});

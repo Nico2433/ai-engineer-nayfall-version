@@ -336,6 +336,16 @@ impl ViewState {
         self.doing = None;
     }
 
+    /// The core ended by a bug: nothing runs, and nothing the owner asks is done.
+    pub fn core_gone(&mut self) {
+        self.stopped();
+        self.busy = None;
+        self.error = Some(Banner {
+            time: "now".into(),
+            text: "The app had an internal error and does nothing more: quit it and start it again. The log has the details.".into(),
+        });
+    }
+
     /// The sentence under the state: the next thing to do, in words.
     pub fn next_step(&self) -> String {
         if let Some(why) = self.blocked() {

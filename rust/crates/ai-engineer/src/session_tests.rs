@@ -86,7 +86,7 @@ impl Drop for Rig {
 }
 
 impl Rig {
-    fn start(&self) -> tokio::task::JoinHandle<String> {
+    fn start(&self) -> tokio::task::JoinHandle<Option<String>> {
         tokio::task::spawn_local(run_until_fatal(
             self.shell.clone(),
             self.options.clone(),
@@ -133,6 +133,7 @@ fn a_wrong_rcon_password_ends_the_run_and_says_so() {
         let why = tokio::time::timeout(Duration::from_secs(20), rig.start())
             .await
             .expect("it doesn't try a refused password for ever")
+            .unwrap()
             .unwrap();
         assert!(why.contains("rejected the RCON password"), "{why}");
         rig.game.with(|g| assert_eq!(g.logins, 0));
@@ -148,6 +149,7 @@ fn a_mod_of_another_protocol_ends_the_run_and_names_the_side_to_update() {
             let why = tokio::time::timeout(Duration::from_secs(20), rig.start())
                 .await
                 .expect("trying again wouldn't help")
+                .unwrap()
                 .unwrap();
             assert!(why.contains(side), "{why}");
         }
