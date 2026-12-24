@@ -230,6 +230,7 @@ function M.remove_engineer(id, forced)
   end
   if e and e.valid then
     if storage.slot_roles then storage.slot_roles[e.unit_number] = nil end -- (kit_roles' list for this body)
+    if storage.arm_priority then storage.arm_priority[e.unit_number] = nil end -- (and what it armed against)
     e.destroy()
   end
   -- Its farms' wood arms stay in the world: switched back on while their goals can still be read.

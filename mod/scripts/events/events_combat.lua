@@ -53,6 +53,7 @@ script.on_event(defines.events.on_entity_died, function(event)
       rec.job, rec.died_on = nil, entity.surface.name
       crafts.reset(rec)
       if storage.slot_roles then storage.slot_roles[entity.unit_number] = nil end -- (kit_roles' list for this body)
+      if storage.arm_priority then storage.arm_priority[entity.unit_number] = nil end -- (and what it armed against)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
       local cause = event.cause and event.cause.valid and event.cause.name or nil
