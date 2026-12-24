@@ -211,11 +211,13 @@ async fn first(server: &Server) -> R<String> {
     );
 
     // Keep-busy stashes into the storage chest before making one of its own.
-    lua(server, concat!(
+    // (What it holds then: the 400 and whatever it had already.)
+    let held = lua(server, concat!(
         "local inv = rec.entity.get_main_inventory() rec.entity.insert{name = 'iron-ore', count = 400} ",
-        "while inv.count_empty_stacks() > 3 do rec.entity.insert{name = 'iron-gear-wheel', count = 100} end rcon.print('ok')",
+        "while inv.count_empty_stacks() > 3 do rec.entity.insert{name = 'iron-gear-wheel', count = 100} end rcon.print(rec.entity.get_item_count('iron-ore'))",
     ))
     .await?;
+    let held: i64 = (held.trim().parse()).map_err(|e| format!("not a count ({e}): {held}"))?;
     server.lua("game.speed=10").await?;
     app.test_keep_busy(true).await?;
     until(
@@ -226,10 +228,11 @@ async fn first(server: &Server) -> R<String> {
     .await?;
     app.test_keep_busy(false).await?;
     app.tool("stop", json!({})).await?;
+    let stashed = json_of(server, "{n = M.chest(rec, 'storage').get_item_count('iron-ore'), own = s.count_entities_filtered{name = 'iron-chest'}}").await?;
     check!(
         "memory/stash",
-        json_of(server, "{n = M.chest(rec, 'storage').get_item_count('iron-ore'), own = s.count_entities_filtered{name = 'iron-chest'}}").await?["own"] == json!(0),
-        "the designated chest took it: no chest of its own"
+        stashed["n"].as_i64().unwrap_or(0) >= held && stashed["own"] == json!(0),
+        "the designated chest took all {held} ore: no chest of its own: {stashed}"
     );
     lua(
         server,

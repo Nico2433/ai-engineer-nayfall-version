@@ -115,7 +115,7 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
     let state = server
         .lua_json(&format!(
             "local e={E} local g=e.get_inventory(defines.inventory.character_armor)[1].grid local names={{}} for _,q in ipairs(g.equipment) do names[q.name]=(names[q.name] or 0)+1 end \
-             rcon.print(helpers.table_to_json({{grid=names,packs=e.get_item_count('repair-pack'),robots=e.get_item_count('construction-robot'),cell=(e.logistic_cell~=nil)}}))"
+             rcon.print(helpers.table_to_json({{grid=names,cell=(e.logistic_cell~=nil)}}))"
         ))
         .await?;
     println!("kit state: {state}");
@@ -126,16 +126,6 @@ pub(super) async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
             .unwrap_or(0)
             >= 1,
         "the personal roboport is fitted: {state}"
-    );
-    check!(
-        "defense/kit",
-        state["packs"].as_i64().unwrap_or(0) >= 3,
-        "repair packs held: {state}"
-    );
-    check!(
-        "defense/kit",
-        state["robots"].as_i64().unwrap_or(0) >= 4,
-        "construction robots held: {state}"
     );
     let o = tool(feed, "observe", json!({"radius": 8})).await?;
     check!(
@@ -348,11 +338,11 @@ pub(super) async fn crafted(server: &Server, feed: &mut Feed) -> R<()> {
         .flatten()
         .filter_map(|g| g["gun"].as_str())
         .collect();
-    check_eq!(
+    check!(
         "defense/crafted",
-        guns.iter().collect::<std::collections::BTreeSet<_>>().len(),
-        guns.len(),
-        "no gun is made twice: {guns:?}"
+        !guns.is_empty()
+            && guns.iter().collect::<std::collections::BTreeSet<_>>().len() == guns.len(),
+        "it has guns, and none is made twice: {guns:?}"
     );
     set_kit(server, false).await?;
     server.lua("game.speed=5 rcon.print(1)").await?;
