@@ -23,7 +23,8 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
       storage.goals, storage.keep_busy = {}, {} rec.auto, rec.auto_by_surface, rec.left_by_surface, rec.defense, rec.defense_by_surface = nil, nil, nil, nil, nil
       e.clear_items_inside() clear() go(old) rec.auto = nil end
     local function goal(id, s, more) local g = {id = id, kind = "automate", item = "iron-gear-wheel", recipe = "iron-gear-wheel", rate = 30, surface = s.name, force = f.name,
-        origin = "PLAYER", status = "ACTIVE", created = game.tick, trace = {}, made = 0, units = {}, samples = {}, tasks = {}}
+        origin = "PLAYER", status = "ACTIVE", created = game.tick, trace = {}, made = 0, units = {}, samples = {},
+        tasks = {{id = "verify", kind = "VERIFY", target = "iron-gear-wheel", rate = 30, status = "BLOCKED"}}} -- (every goal has its last task: the game runs on between two cases, and looks)
       for k, v in pairs(more or {}) do g[k] = v end
       storage.goals[0] = storage.goals[0] or {next = 9, list = {}} table.insert(storage.goals[0].list, g) return g end "#;
 
@@ -305,7 +306,7 @@ async fn landed(c: &Cases<'_>) -> R<()> {
         assert(G.cell_recipe(rec, furnace) == nil, "the furnace is taken for the goal's") assert(G.cell_lookup(rec)(furnace.position) == nil, "and in the survey")
         assert(A.to_hand(rec)("iron-gear-wheel") == 0, "the chest is taken for the goal's") assert(not G.in_farm_area(rec, {x = 35, y = 35}), "the ground is taken for the farm's")
         go(old) there(old, "wooden-chest", 20.5, 20.5).insert{name = "iron-gear-wheel", count = 7}
-        assert(G.cell_lookup(rec)(at) == "steel-plate" and A.to_hand(rec)("iron-gear-wheel") == 7 and G.in_farm_area(rec, {x = 35, y = 35}), "there they are the goal's")"#,
+        assert(G.cell_lookup(rec)(at) == "steel-plate" and A.to_hand(rec)("iron-gear-wheel") == 7 and G.in_farm_area(rec, {x = 35, y = 35}), "there they are the goal's") storage.goals = {}"#,
     )
     .await?;
 
