@@ -27,6 +27,7 @@ local CANDIDATES = 10
 local RESTORABLE = {furnace = true, ["mining-drill"] = true, ["assembling-machine"] = true, inserter = true, container = true, wall = true,
   pipe = true, ["pipe-to-ground"] = true}
 
+local DIRS, NONE = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}, {}
 local function index(i, j) return (j + N) * SIDE + i + N + 1 end
 
 -- The blocking things round `e`, and which of the flood's points each covers. `extra`: a box not there yet.
@@ -68,7 +69,7 @@ local function survey(e, extra)
 end
 
 local function free(grid, k, gone)
-  for _, n in ipairs(grid.at[k] or {}) do
+  for _, n in ipairs(grid.at[k] or NONE) do
     if not (gone and gone[n]) then return false end
   end
   return true
@@ -89,7 +90,7 @@ local function flood(grid, gone, goal)
       out.out = true
       return out
     end
-    for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+    for _, d in ipairs(DIRS) do
       local x, y = i + d[1], j + d[2]
       if math.abs(x) <= N and math.abs(y) <= N then
         local k = index(x, y)
@@ -105,6 +106,16 @@ local function flood(grid, gone, goal)
     end
   end
   return out
+end
+
+-- Whether there is a way out at all: straight on, as nearly everywhere, else wherever the flood gets.
+local function opens(grid)
+  for _, d in ipairs(DIRS) do
+    local step = 1
+    while step <= N and free(grid, index(d[1] * step, d[2] * step)) do step = step + 1 end
+    if step > N then return true end
+  end
+  return flood(grid).out == true
 end
 
 -- On a goal's reserved ground: its parts are known to it by unit number (lines, columns, outposts, farms), and what is put
@@ -366,12 +377,13 @@ end
 -- Where to stand before putting a building over `box`, when doing it from here would close the engineer in; else nil.
 function M.would_shut(e, box)
   if e.vehicle then return nil end
-  local open = flood(survey(e))
-  if not open.out then return nil end
+  -- (First with the building there: open then, it is open now too.)
   local grid = survey(e, box)
-  if flood(grid).out then return nil end
+  if opens(grid) then return nil end
+  local now = survey(e)
+  if not opens(now) then return nil end
   -- The nearest point it could stand on now from which the way stays open afterwards.
-  local reached = flood(survey(e), nil, function() return false end).seen
+  local reached = flood(now, nil, function() return false end).seen
   local after, queue, head = {}, {}, 1
   for i = -N, N do
     for _, p in ipairs({{i, -N}, {i, N}, {-N, i}, {N, i}}) do
@@ -387,7 +399,7 @@ function M.would_shut(e, box)
     local clear = o.x + x < box.left_top.x - 1 or o.x + x > box.right_bottom.x + 1
       or o.y + y < box.left_top.y - 1 or o.y + y > box.right_bottom.y + 1
     if clear and reached[index(i, j)] and (not bd or x * x + y * y < bd) then best, bd = {x = o.x + x, y = o.y + y}, x * x + y * y end
-    for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+    for _, d in ipairs(DIRS) do
       local a, b = i + d[1], j + d[2]
       if math.abs(a) <= N and math.abs(b) <= N then
         local k = index(a, b)

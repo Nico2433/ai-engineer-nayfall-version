@@ -22,7 +22,6 @@ function P.init(M, shared)
   local VANILLA_KIT = shared.VANILLA_KIT
   local ledger = shared.ledger
   local obtainable = shared.obtainable
-  local power_sources = shared.power_sources
 
   ---------------------------------------------------------------------------
   -- Farms: an agricultural tower planting seeds and harvesting what grows, an inserter taking the harvest into
@@ -125,7 +124,7 @@ function P.init(M, shared)
     local have = {held = {}, chest = {}}
     for k in pairs(supplies.held) do have.held[k] = true end
     for k in pairs(supplies.chest) do have.chest[k] = true end
-    local powered = #power_sources(e.surface, e.force, home) > 0
+    local powered = M.has_power(e.surface, e.force, home)
     -- (Not from what is in hand: a few bacteria would pass a chest and an inserter that are then never built.)
     local function obtainable_part(name)
       return have.held[name] or have.chest[name] or (obtainable(e.force, name) and reach.makeable(rctx, name))
@@ -420,15 +419,6 @@ function P.init(M, shared)
             "and, once automation is, one for automation-science-pack adds an assembler to it, so ask for those instead (limited by the lightning power)" or "")}
       end
     end
-  end
-
-  -- Whether `p` is in the planting area of a tower of the engineer's farm goals (the crops there are the farm's, never cleared for a building).
-  function M.in_farm_area(rec, p)
-    for _, goal in ipairs(M.here(rec)) do
-      local a = goal.farm and goal.status ~= "CANCELLED" and goal.farm.area
-      if a and geometry.inside(p, a) then return true end
-    end
-    return false
   end
 
   -- Whether `from` is `item` or spoils into it, through up to three steps (Lignumis: gold-bacteria spoil into gold-ore in a minute).

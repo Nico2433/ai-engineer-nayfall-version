@@ -125,6 +125,16 @@ async fn body(server: &Server) -> R<()> {
             "game.forces.player.research_all_technologies() rcon.print(\"ok\")",
         ))
         .await?;
+    // Mining productivity is taken off, so that the field has to grow with its column. The 6 iron furnaces become 8 and use 8 / 3.2 =
+    // 2.5 ore/s; the field's 4 electric drills mine 4 * 0.5 = 2.0, so it wants 5 (6 in pairs). With everything researched the drills
+    // mine a part more, `4 * 0.5 * (1 + bonus)`, and 4 are enough from a bonus of 0.25 up: the field is then rightly left as it is.
+    println!(
+        "mining productivity researched, taken off: {}",
+        server
+            .lua("local f=game.forces.player rcon.print(f.mining_drill_productivity_bonus) f.mining_drill_productivity_bonus=0")
+            .await?
+            .trim()
+    );
     game.test_spawn(Some((-60.0, 90.0)), None, None).await?;
 
     // Plan the ore lines a step at a time.
@@ -231,6 +241,15 @@ async fn body(server: &Server) -> R<()> {
         "nearly every furnace works ({working} of {total})"
     );
 
+    // (Counted while the drill that is about to run dry still has its ore.)
+    let copper_count = |v: &Value| {
+        if v["drills"]["copper-ore"].is_null() {
+            0.0
+        } else {
+            count(v, "drills", "copper-ore")
+        }
+    };
+    let copper = copper_count(&counts(server).await?);
     // A copper drill runs out: it's picked up, and the copper line gets one further up.
     let dried = m(
         server,
@@ -250,14 +269,6 @@ async fn body(server: &Server) -> R<()> {
         dried != "none",
         "found a copper drill to run dry"
     );
-    let copper_count = |v: &Value| {
-        if v["drills"]["copper-ore"].is_null() {
-            0.0
-        } else {
-            count(v, "drills", "copper-ore")
-        }
-    };
-    let copper = copper_count(&counts(server).await?);
     run_for(server, 3).await?;
     let replaced = grow(server).await?;
     println!("after the copper ran out: {}", json!(replaced));

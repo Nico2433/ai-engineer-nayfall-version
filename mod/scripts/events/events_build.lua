@@ -14,8 +14,8 @@ local parts = require("scripts.production.parts")
 -- An agricultural tower's planting area is something a fluid line's final check keeps clear of: the revision it reads moves
 -- when one is built, by a player, a robot, a script or a revive.
 local function tower_built(event)
-  util.stir()
   local entity = event.entity
+  if entity then util.stir(entity) end
   if entity and entity.valid and entity.type == "agricultural-tower" then goals.bump(entity.surface.name) end
   goals.outlet_event(entity)
   base_supply.pads_changed(entity)
@@ -31,11 +31,11 @@ script.on_event(defines.events.on_robot_built_entity, function(event)
 end)
 script.on_event({defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event) parts.marked(event.entity, event.player_index) end)
-script.on_event(defines.events.script_raised_destroy, function(event) util.stir() goals.outlet_event(event.entity) base_supply.pads_changed(event.entity) end)
+script.on_event(defines.events.script_raised_destroy, function(event) util.stir(event.entity) goals.outlet_event(event.entity) base_supply.pads_changed(event.entity) end)
 -- A pump or an underground end turned toward a tank changes what is connected to it.
 script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
-  util.stir()
+  util.stir(event.entity)
   compat.removed(event.entity.unit_number)
   goals.outlet_event(event.entity)
   parts.taken(event.entity.unit_number, event.player_index)

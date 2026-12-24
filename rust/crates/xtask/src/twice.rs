@@ -226,11 +226,11 @@ pub fn check() -> R<()> {
     let files: Vec<(String, String)> = paths
         .into_iter()
         .filter_map(|p| {
-            let text = std::fs::read_to_string(repo.join(&p)).ok()?;
+            let text = crate::disk::text(&repo.join(&p)).ok()?;
             Some((p, text))
         })
         .collect();
-    let text = std::fs::read_to_string(repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
+    let text = crate::disk::text(&repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
     let bad = problems(&hits(&files), &listed(&text)?);
     if !bad.is_empty() {
         return Err(format!(

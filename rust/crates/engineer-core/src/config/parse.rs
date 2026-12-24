@@ -39,10 +39,10 @@ fn parse(raw: Value) -> Result<Parsed, String> {
     let config: Config = serde_json::from_value(Value::Object(map))
         .map_err(|e| format!("can't be read as settings ({e})"))?;
     if let Some(p) = config.provider.as_deref()
-        && !["anthropic", "local", "openai"].contains(&p)
+        && ApiProvider::by_id(p).is_none()
     {
         return Err(format!(
-            "has the provider {p:?}, which this version of the app doesn't know (a newer one may)"
+            "has the provider {p:?}, which this version of the app doesn't know (a newer version of the app may have written it)"
         ));
     }
     Ok(Parsed { config, raw })

@@ -184,10 +184,10 @@ pub enum ProviderKind {
 impl ProviderKind {
     pub fn of(name: Option<&str>) -> ProviderKind {
         match name {
-            Some("local") => ProviderKind::Local,
-            Some("openai") => ProviderKind::Openai,
             Some("cli") => ProviderKind::Cli,
-            _ => ProviderKind::Anthropic,
+            _ => name
+                .and_then(ApiProvider::by_id)
+                .map_or(ProviderKind::Anthropic, |p| p.kind),
         }
     }
 
