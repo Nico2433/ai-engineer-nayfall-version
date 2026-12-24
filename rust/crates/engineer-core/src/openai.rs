@@ -286,7 +286,7 @@ pub struct OpenAiApi {
 impl OpenAiApi {
     pub fn new(url: &str, api_key: Option<&str>, effort: Option<&str>) -> OpenAiApi {
         OpenAiApi {
-            url: url.trim_end_matches('/').to_string(),
+            url: crate::detect::api_base(url),
             api_key: api_key.filter(|k| !k.is_empty()).map(String::from),
             effort: effort.map(String::from),
             timeout: crate::http::IDLE_LIMIT,
@@ -297,9 +297,6 @@ impl OpenAiApi {
 
     pub fn local(url: &str, api_key: Option<&str>) -> Self {
         let mut api = Self::new(url, api_key, None);
-        if !api.url.ends_with("/v1") {
-            api.url.push_str("/v1");
-        }
         api.local = true;
         api
     }
