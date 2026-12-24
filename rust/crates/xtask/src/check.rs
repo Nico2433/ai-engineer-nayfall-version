@@ -224,7 +224,7 @@ fn compile(luac: &str, file: &std::path::Path) -> R<std::process::Output> {
     let failed = |e: std::io::Error| format!("{luac}: {e}");
     let source = crate::disk::bytes(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let mut child = Command::new(luac)
-        .args(["-l", "-p", "-"])
+        .args(["-l", "-l", "-p", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -645,6 +645,7 @@ pub fn mod_rules() -> R<()> {
     if let Ok(luac) = &compiler {
         let mut files = vec![];
         files_under(&repo.join("mod"), "lua", &mut files);
+        let mut idle = vec![];
         for f in files {
             let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
             let out = compile(luac, &f)?;
@@ -655,12 +656,22 @@ pub fn mod_rules() -> R<()> {
                         .replacen("stdin:", &format!("{}:", chunk_name(&f)), 1),
                 );
             }
-            for (line, name) in unknown_globals(&String::from_utf8_lossy(&out.stdout)) {
+            let listing = String::from_utf8_lossy(&out.stdout);
+            if out.status.success() {
+                let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
+                let found = unused::never_read(&listing, &text);
+                idle.extend(found.into_iter().map(|x| (shown.clone(), x.0, x.1, x.2)));
+            }
+            for (line, name) in unknown_globals(&listing) {
                 bad.push(format!(
                     "{shown}:{line}: `{name}` is no local there and no global of Lua or Factorio"
                 ));
             }
         }
+        // (And no local that nothing reads, but those listed: check/unused.rs.)
+        let list = crate::disk::text(&repo.join(unused::LIST))
+            .map_err(|e| format!("{}: {e}", unused::LIST))?;
+        bad.extend(unused::problems(&idle, &list));
     } else if let Err(why) = &compiler {
         println!("    NOT CHECKED, the mod wasn't compiled: {why}");
     }
@@ -766,3 +777,4 @@ pub fn all() -> R<()> {
 
 #[cfg(test)]
 mod tests;
+mod unused;
