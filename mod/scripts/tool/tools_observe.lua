@@ -568,9 +568,9 @@ tools.memory = function(rec, args)
       keep = {what = args.keep, x = at.x, y = at.y, r = math.max(args.radius or 60, 5)}
       text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. geometry.short_text(at))
     end
-    local e = memory.add(rec, action, text, args.name, args.replace, by, keep)
+    local e, took = memory.add(rec, action, text, args.name, args.replace, by, keep)
     if action == "order" then memory.told(rec, by, "gave me a standing order: " .. e.text) end
-    return {remembered = e.text, id = e.id}
+    return {remembered = e.text, id = e.id, note = took}
   end
   if action == "forget" then
     local at = spot()

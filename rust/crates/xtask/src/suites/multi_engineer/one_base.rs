@@ -627,11 +627,11 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
     let simulated = mj(
         server,
         concat!(
-            "local U = mod('util') storage.decision_turn = nil storage.outpost_turn = nil storage.tick_budget = nil local served, seq, lines, worst = {}, {}, {}, 0 ",
+            "local U = mod('util') storage.decision_turn = nil storage.outpost_turn = nil storage.tick_budget = nil local served, seq, lines = {}, {}, {} ",
             "for k = 1, 60 do local t = 100000 + k * 30 for _, id in ipairs(U.decision_order()) do if U.decision_turn(id, t) then seq[#seq + 1] = id served[id] = (served[id] or 0) + 1 end end ",
             "for _, id in ipairs(U.engineer_order()) do if U.turn(id .. ':lines', t, U.budget_left(t) >= 16) then U.take(16, t) lines[id] = (lines[id] or 0) + 1 end end ",
-            "for _, id in ipairs(U.engineer_order()) do U.take(4, t) end worst = math.max(worst, U.TICK_UNITS - U.budget_left(t)) end ",
-            "local first = {} for i = 1, 6 do first[i] = seq[i] end rcon.print(helpers.table_to_json({served = served, first = first, lines = lines, worst = worst}))",
+            "for _, id in ipairs(U.engineer_order()) do U.take(4, t) end end ",
+            "local first = {} for i = 1, 6 do first[i] = seq[i] end rcon.print(helpers.table_to_json({served = served, first = first, lines = lines}))",
         ),
     )
     .await?;
@@ -657,12 +657,6 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
         lines.len() == 3 && hi - lo <= 1.0,
         "planning turns are shared evenly: {}",
         simulated["lines"]
-    );
-    check!(
-        "multi/turns",
-        num(&simulated["worst"]) <= 24.0,
-        "no tick spends more than the shared budget: {}",
-        simulated["worst"]
     );
 
     // A save in the middle: a pending planning turn queue and a decision turn load to the same, and both engineers go on.

@@ -217,8 +217,8 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     check!(
         "game/base",
         reserved_belt == 0,
-        "{}",
-        "the belt feeding a reserved chest"
+        "the belt feeding a reserved chest is no source: {}",
+        reserved_belt
     );
     cmd("storage.goals[43] = nil storage.base_supply.res = nil rcon.print(1)").await?;
     cmd(&format!("{}{}",format!("{}{}",home,"rec.auto = rec.auto or {} rec.auto.saving_plates = {goal = 999, till = game.tick + 100000} "),r###"J.start(rec, "supply", {item = "iron-plate", count = 2, plates = {["iron-plate"] = true}}) rcon.print(1)"###)).await?;
@@ -236,8 +236,8 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
             .as_str()
             .ok_or("expected text")?,
         "saved",
-        "{}",
-        "test-game.ts:374"
+        "it says the plates are being saved: {}",
+        saving["data"]
     );
     cmd(&format!("{}{}",format!("{}{}",home,r###"T.ghost = s.create_entity{name = "entity-ghost", inner_name = "wooden-chest", position = {238.5, 8.5}, force = "player"} "###),r###"J.start(rec, "supply", {item = "iron-plate", count = 2, ghost = T.ghost}) rcon.print(1)"###)).await?;
     sleep(Duration::from_millis(200)).await;
@@ -255,8 +255,8 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
             .as_str()
             .ok_or("expected text")?,
         "ghost",
-        "{}",
-        "test-game.ts:381"
+        "it says the ghost is gone: {}",
+        ghost_gone["data"]
     );
     cmd(&format!(
         r###"settings.global["ai-engineer-use-force-production"] = {{value = {}}} rcon.print(1)"###,

@@ -245,7 +245,7 @@ pub(super) async fn priority(server: &Server) -> R<()> {
     );
     check!(
         "defense/priority",
-        fast_small > fast_big || heavy_big > 0.0 && fast_small > 0.0,
+        fast_small > fast_big,
         "the fast gun takes the small ones: {fast_small} on small, {fast_big} on the big one"
     );
     // The ammo in the gun stays unless another is clearly better (15%): a shotgun loaded with one kind, another 10% better at hand
