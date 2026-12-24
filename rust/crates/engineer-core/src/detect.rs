@@ -471,7 +471,7 @@ pub fn merge_probes(
 /// due. A new look replaces the cache only when it ends, so a slow program or server never holds anything up.
 pub struct ModelCatalog {
     config: RefCell<Config>,
-    /// The servers or keys changed since the last look began.
+    /// The servers or keys changed, or the player asked, since the last look began.
     changed: Cell<bool>,
     deps: Rc<dyn DetectDeps>,
     now: Box<dyn Fn() -> u64>,
@@ -548,7 +548,13 @@ impl ModelCatalog {
         }
     }
 
-    /// Starts a look unless one is running about the same settings; resolves when it ends (never fails).
+    /// What is there may be new (the player says so, or saved a key): a look under way may have asked before that, so `refresh`
+    /// makes another after it.
+    pub fn look_again(&self) {
+        self.changed.set(true);
+    }
+
+    /// Starts a look unless one is running that nothing has outdated since; resolves when it ends (never fails).
     pub async fn refresh(&self) {
         while self.running.get() {
             while self.running.get() {

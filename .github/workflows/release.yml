@@ -230,7 +230,7 @@ jobs:
           t="$(cygpath -w "$USERPROFILE")\\AppData\\Local\\Temp"
           export TEMP="$t" TMP="$t"
           echo "TEMP=$TEMP"
-          cargo test --locked -j 4 --target "$WIN_TARGET" -p engineer-core -p ai-engineer -p ai-engineer-desktop -- --test-threads=1
+          cargo test --locked --no-fail-fast -j 4 --target "$WIN_TARGET" -p engineer-core -p ai-engineer -p ai-engineer-desktop -- --test-threads=1
 
       - name: Build the Windows program file
         working-directory: rust

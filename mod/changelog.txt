@@ -112,6 +112,7 @@ Version: 0.2.81
     - Fix: a big smelt with a single steel furnace in its pockets failed for want of a second one.
     - Fix: in keep-busy mode, when more labs turn up before its science line is built, it plans one line of the right size instead of adding a small second one.
     - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
+    - Fix: a refresh of the model list pressed while the app was still looking for models could show nothing new.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

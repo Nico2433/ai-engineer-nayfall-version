@@ -225,6 +225,9 @@ struct ModelState {
     refuses: Option<u16>,
     /// The models it lists besides its own.
     listed: Vec<String>,
+    /// While true, a list already made up isn't sent; how many wait so.
+    held: bool,
+    waiting: usize,
 }
 
 impl FakeModel {
@@ -265,11 +268,16 @@ impl FakeModel {
         }
         let mut status = 200;
         let answer = if buf.starts_with(b"GET ") {
-            let listed = &self.shared.0.lock().unwrap().listed;
+            let (state, given) = &*self.shared;
+            let mut st = state.lock().unwrap();
             let ids = ["fake-model"]
                 .into_iter()
-                .chain(listed.iter().map(String::as_str));
-            json!({"data": ids.map(|id| json!({"id": id})).collect::<Vec<_>>()})
+                .chain(st.listed.iter().map(String::as_str));
+            let list = json!({"data": ids.map(|id| json!({"id": id})).collect::<Vec<_>>()});
+            st.waiting += 1;
+            let mut st = given.wait_while(st, |st| st.held).unwrap();
+            st.waiting -= 1;
+            list
         } else {
             let (state, given) = &*self.shared;
             let mut st = state.lock().unwrap();
@@ -314,6 +322,16 @@ impl FakeModel {
     /// Lists this model too.
     pub fn lists(&self, id: &str) {
         self.give(|st| st.listed.push(id.into()));
+    }
+
+    /// Holds back the lists asked for from now on (as they are when asked), until false.
+    pub fn holds_lists(&self, held: bool) {
+        self.give(|st| st.held = held);
+    }
+
+    /// Whether a list is held back.
+    pub fn holding(&self) -> bool {
+        self.shared.0.lock().unwrap().waiting > 0
     }
 
     /// Answers the request that waits (or the next one) with a call of `tool`.
