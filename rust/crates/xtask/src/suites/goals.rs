@@ -92,48 +92,7 @@ pub async fn run() -> R<()> {
         .await?;
     }
     if want("goals-parts") {
-        with_server(
-            "goals-parts",
-            StartOptions {
-                space_age: true,
-                port: Some(ports::GOALS),
-                ..Default::default()
-            },
-            parts::parts,
-        )
-        .await?;
-        with_server(
-            "goals-parts-taken",
-            StartOptions {
-                port: Some(ports::GOALS),
-                fixture_mods: vec![parts::no_wooden_chest_mod()],
-                ..Default::default()
-            },
-            parts::taken,
-        )
-        .await?;
-        with_server(
-            "goals-parts-lacking",
-            StartOptions {
-                space_age: true,
-                port: Some(ports::GOALS),
-                fixture_mods: vec![parts::no_medium_pole_mod()],
-                ..Default::default()
-            },
-            parts::lacking,
-        )
-        .await?;
-        with_server(
-            "goals-parts-sorter",
-            StartOptions {
-                space_age: true,
-                port: Some(ports::GOALS),
-                fixture_mods: vec![parts::no_inserter_mod()],
-                ..Default::default()
-            },
-            parts::sorter,
-        )
-        .await?;
+        parts::run().await?;
     }
     Ok(())
 }

@@ -124,9 +124,8 @@ function P.init(M, shared)
     for k in pairs(supplies.chest) do have.chest[k] = true end
     local powered = M.has_power(e.surface, e.force, home)
     -- (Not from what is in hand: a few bacteria would pass a chest and an inserter that are then never built.)
-    local here = M.had_here(e.force, rctx)
     local function obtainable_part(name)
-      return have.held[name] or have.chest[name] or (obtainable(e.force, name) and here(name))
+      return have.held[name] or have.chest[name] or (obtainable(e.force, name) and reach.makeable(rctx, name))
     end
     local function how(name)
       local text = M.how_to_get and M.how_to_get(rec, name)

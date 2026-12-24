@@ -1,5 +1,6 @@
 //! Which arm, chest and pole an electric goal's column is made of: chosen from what can be had where it stands, never by name.
 use super::*;
+use crate::harness::with_server;
 
 /// The gear goal's parts, and which of them can't be had here: "arm,long,chest,pole|missing,...".
 const PARTS: &str = "__ai-engineer-nayfall__ local r=storage.engineers[0] local e=r.entity local g=mod('goals').add(r,'iron-gear-wheel',30,'PLAYER') \
@@ -8,6 +9,53 @@ const PARTS: &str = "__ai-engineer-nayfall__ local r=storage.engineers[0] local 
     rcon.print(k.inserter..','..tostring(k.long)..','..k.chest..','..k.pole..'|'..table.concat(no,',')) g.status='CANCELLED'";
 
 const VANILLA: &str = "inserter,long-handed-inserter,wooden-chest,small-electric-pole|";
+
+/// Each on a server of its own.
+pub(super) async fn run() -> R<()> {
+    with_server(
+        "goals-parts",
+        StartOptions {
+            space_age: true,
+            port: Some(ports::GOALS),
+            ..Default::default()
+        },
+        parts,
+    )
+    .await?;
+    with_server(
+        "goals-parts-taken",
+        StartOptions {
+            port: Some(ports::GOALS),
+            fixture_mods: vec![no_wooden_chest_mod()],
+            ..Default::default()
+        },
+        taken,
+    )
+    .await?;
+    with_server(
+        "goals-parts-lacking",
+        StartOptions {
+            space_age: true,
+            port: Some(ports::GOALS),
+            fixture_mods: vec![no_medium_pole_mod()],
+            ..Default::default()
+        },
+        lacking,
+    )
+    .await?;
+    with_server(
+        "goals-parts-sorter",
+        StartOptions {
+            space_age: true,
+            port: Some(ports::GOALS),
+            fixture_mods: vec![no_inserter_mod()],
+            ..Default::default()
+        },
+        sorter,
+    )
+    .await?;
+    Ok(())
+}
 
 async fn ready(server: &Server) -> R<()> {
     let game = server.game("test-app");
