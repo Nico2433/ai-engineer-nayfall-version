@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod green;
+mod parts;
 use green::green;
 
 pub async fn run() -> R<()> {
@@ -25,6 +26,7 @@ pub async fn run() -> R<()> {
         "goals-steamed",
         "goals-supply",
         "goals-green",
+        "goals-parts",
     ];
     let only = select("ONLY", &names)?;
     let want = |name: &str| only.take(name);
@@ -86,6 +88,28 @@ pub async fn run() -> R<()> {
                 ..Default::default()
             },
             green,
+        )
+        .await?;
+    }
+    if want("goals-parts") {
+        with_server(
+            "goals-parts",
+            StartOptions {
+                space_age: true,
+                port: Some(ports::GOALS),
+                ..Default::default()
+            },
+            parts::parts,
+        )
+        .await?;
+        with_server(
+            "goals-parts-taken",
+            StartOptions {
+                port: Some(ports::GOALS),
+                fixture_mods: vec![parts::no_wooden_chest_mod()],
+                ..Default::default()
+            },
+            parts::taken,
         )
         .await?;
     }

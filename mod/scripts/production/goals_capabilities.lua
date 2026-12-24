@@ -4,7 +4,6 @@
 local sorted = require("scripts.core.sorted")
 local handcraft = require("scripts.core.handcraft")
 local proto = require("scripts.core.proto")
-local copies = require("scripts.core.copy")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
@@ -12,6 +11,7 @@ local imports = require("scripts.knowledge.imports")
 local piped = require("scripts.production.piped_column")
 local poles = require("scripts.knowledge.poles")
 local pipe_net = require("scripts.production.pipe_net")
+local block_facts = require("scripts.production.block_facts")
 
 local P = {}
 
@@ -68,72 +68,99 @@ function P.init(M, shared)
     return handcraft.enabled_for(force, item) ~= nil
   end
 
-  -- The parts each cell of a goal is built from. Goals with an electric machine use the vanilla ones (an
-  -- electric inserter, a small pole, a wooden chest, long-handed inserters over a parts belt). Goals whose
-  -- machines all burn fuel use what this world has: its burner inserter, any chest, no pole, so they work
-  -- where electricity is out of reach (Lignumis: bricks from stone furnaces, burner inserters, wooden chests).
+  -- The parts a goal saved without a kit of its own was built with, and nothing else reads them: every goal now chooses (M.cell_kit).
   local VANILLA_KIT = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest", long = "long-handed-inserter"}
 
   M.VANILLA_KIT = VANILLA_KIT
 
-  -- `step` (a table the caller keeps in storage): the kit is made over several calls, nil until done (the prototypes' part first,
-  -- then one chest's makeable check a call: cold, each reads recipes), the same answer as without it.
-  function M.cell_kit(force, electric_machines, rctx, step)
-    -- (A copy: goals keep it in storage, where one table shared by them all is told apart from a loaded save's.)
-    if electric_machines then return copies.shallow(VANILLA_KIT) end
-    local inserter, long, chest
-    local chests = {}
-    if step and step.chests then inserter, long, chests = step.inserter, step.long, step.chests end
-    if not (step and step.chests) then
-    local found = proto.placing("inserter")
-    for _, name in ipairs(proto.placing("container")) do found[#found + 1] = name end
-    for _, name in ipairs(found) do
-      local e = prototypes.item[name].place_result
-      if obtainable(force, name) then
-        if e.type == "inserter" and e.burner_prototype then
-          local pickup = e.inserter_pickup_position
-          local far = pickup and math.max(math.abs(pickup.x or pickup[1] or 0), math.abs(pickup.y or pickup[2] or 0)) > 1.5
-          -- (The vanilla names first, then by name: the same choice every time.)
-          if far then
-            if not long or name < long then long = name end
-          elseif not inserter or name == "burner-inserter" or (inserter ~= "burner-inserter" and name < inserter) then
-            inserter = name
+  local CELL_SUPPLY = 2.5 -- tiles of supply a column's pole must give: its cell's machine, inserters and chest
+
+  local function one_tile(e) return e.tile_width == 1 and e.tile_height == 1 end
+
+  -- The parts each cell of a goal is built from, chosen by what they do among what the force can have, never by name: of the
+  -- arms, long arms, chests and poles that fit a cell, what is held (`has`) or can be made here (`rctx`) first, then what research
+  -- would open, then what takes something this surface doesn't give; the cheapest of those, then by name. Goals with an electric
+  -- machine take electric inserters and a pole; goals whose machines all burn fuel take burner inserters and no pole, so they work
+  -- where electricity is out of reach (Lignumis), or the electric parts where there is no burner one.
+  -- `step` (a table the caller keeps in storage): the burner kit is made over several calls, nil until done.
+  function M.cell_kit(force, electric_machines, rctx, step, has)
+    local tiers = step and step.tiers or {}
+    if step then step.tiers = tiers end
+    local function tier(item)
+      if not tiers[item] then
+        if has and has(item) then tiers[item] = 0
+        elseif handcraft.enabled_for(force, item) then tiers[item] = (not rctx or reach.makeable(rctx, item)) and 0 or 2
+        else
+          tiers[item] = 3 -- (no recipe of it that research could open)
+          for _, name in ipairs(proto.recipes_making(item)) do
+            local r = force.recipes[name]
+            if r and not r.hidden then tiers[item] = 1 end
           end
-        elseif e.type == "container" then
-          chests[#chests + 1] = name
         end
       end
+      return tiers[item]
     end
-    table.sort(chests)
-    if step then
-      step.inserter, step.long, step.chests, step.ranks = inserter, long, chests, {}
-      return nil
-    end
-    end
-    -- A chest the engineer can make here first (`rctx`: Fulgora has no wood, but iron from its ruins), then
-    -- the vanilla name, then by name.
-    do
-    local ranks = step and step.ranks or {}
-    local function rank(name)
-      if not ranks[name] then ranks[name] = (rctx and not reach.makeable(rctx, name) and 2 or 0) + (name == "wooden-chest" and 0 or 1) end
-      return ranks[name]
-    end
-    if step then
-      -- (One wide map search a call, 1.6 ms cold: a call that runs into a second ends, the answers so far kept in storage.)
-      sources.cold_budget = {left = 1}
-      local ok, err = pcall(function() for _, name in ipairs(chests) do rank(name) end end)
-      sources.cold_budget = nil
-      if not ok then
-        if err ~= sources.YIELD then error(err, 0) end
-        return nil
+    -- The best of `items` (nil: none can ever be had).
+    local function best(items)
+      local found, at, price
+      for _, item in ipairs(items) do
+        local t = tier(item)
+        if t < 3 and (not at or t <= at) then
+          local c = block_facts.price(force, item)
+          if not at or t < at or c < price or (c == price and item < found) then found, at, price = item, t, c end
+        end
       end
+      return found
     end
-    for _, name in ipairs(chests) do
-      if not chest or rank(name) < rank(chest) then chest = name end
+    local function arms(burner, far)
+      local out = {}
+      for _, item in ipairs(proto.placing("inserter")) do
+        local e = prototypes.item[item].place_result
+        local fed
+        if burner then fed = e.burner_prototype else fed = e.electric_energy_source_prototype end
+        if e.type == "inserter" and not e.hidden and one_tile(e) and fed
+            and (block_facts.inserter(e.name, force).reach > 1) == far then
+          out[#out + 1] = item
+        end
+      end
+      return out
     end
-    if not (inserter and chest) then return copies.shallow(VANILLA_KIT) end
-    return {inserter = inserter, chest = chest, long = long}
+    local function chests()
+      local out = {}
+      for _, item in ipairs(proto.placing("container")) do
+        local e = prototypes.item[item].place_result
+        if e.type == "container" and not e.hidden and one_tile(e) then out[#out + 1] = item end
+      end
+      return out
     end
+    local function poles_of()
+      local out = {}
+      for _, item in ipairs(proto.placing("electric-pole")) do
+        local e = prototypes.item[item].place_result
+        if e.type == "electric-pole" and not e.hidden and one_tile(e) and e.get_supply_area_distance() >= CELL_SUPPLY then
+          out[#out + 1] = item
+        end
+      end
+      return out
+    end
+    local function electric_kit()
+      return {inserter = best(arms(false, false)) or VANILLA_KIT.inserter, pole = best(poles_of()) or VANILLA_KIT.pole,
+        chest = best(chests()) or VANILLA_KIT.chest, long = best(arms(false, true))}
+    end
+    if electric_machines then return electric_kit() end
+    local function burner_kit()
+      local inserter, chest = best(arms(true, false)), best(chests())
+      if not (inserter and chest) then return electric_kit() end
+      return {inserter = inserter, chest = chest, long = best(arms(true, true))}
+    end
+    if not step then return burner_kit() end
+    -- (One wide map search a call, 1.6 ms cold: a call that runs into a second ends, the answers so far kept in storage.)
+    sources.cold_budget = {left = 1}
+    local ok, kit = pcall(burner_kit)
+    sources.cold_budget = nil
+    if ok then return kit end
+    if kit ~= sources.YIELD then error(kit, 0) end
+    return nil
   end
 
   -- The parts a kit puts in every cell, to plan their research and crafting.
