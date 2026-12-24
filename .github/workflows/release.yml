@@ -87,17 +87,10 @@ jobs:
         run: rust/tools/lua52.sh
 
       # `cargo xtask check` is the repository's gate and needs no Factorio, model or credentials: version sync, mod layout rules,
-      # fmt, cargo check (all targets) and the workspace tests (serial).
+      # fmt, cargo clippy (all targets, a warning fails) and the workspace tests (serial).
       - name: cargo xtask check
         working-directory: rust
         run: cargo xtask check
-
-      # Informational: the repository's own gate (`cargo xtask check`) doesn't run clippy, and clippy isn't clean today
-      # (a type_complexity error in ai-engineer-desktop), so it can't block a release yet. Make it blocking once it is clean.
-      - name: cargo clippy (not blocking)
-        continue-on-error: true
-        working-directory: rust
-        run: cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings
 
   linux:
     needs: check
