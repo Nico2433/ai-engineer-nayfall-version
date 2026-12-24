@@ -127,12 +127,12 @@ jobs.kinds.shelter = {
           return nil
         end
         local ok, walk = pcall(jobs.kinds.walk.start, rec, {x = a.position.x, y = a.position.y})
-        if not ok then return {sheltered = false, note = tostring(walk.message or walk)} end
+        if not ok then util.unexpected("shelter walk", walk); return {sheltered = false, note = tostring(walk.message or walk)} end
         job.current = walk
         job.describe = "sheltering from lightning under the " .. a.name .. " at " .. serpent.line(util.pos(a.position))
       end
       local ok, done = pcall(jobs.kinds.walk.tick, rec, job.current)
-      if not ok then return {sheltered = false, note = tostring(done.message or done)} end
+      if not ok then util.unexpected("shelter walk", done); return {sheltered = false, note = tostring(done.message or done)} end
       if done then job.current = nil end
       return nil
     end

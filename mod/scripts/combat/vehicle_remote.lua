@@ -208,6 +208,7 @@ function M.tick_group(rec, job)
         local ok, result = pcall(M.tick, rec, m, m.vehicle)
         if not ok then util.unexpected("remote vehicle", result) end
         if not ok then
+          route.stop(m.vehicle) -- (ended below, so `release` passes over it)
           m.ended, m.why = true, type(result) == "table" and result.message or tostring(result)
         elseif result then
           m.ended = true

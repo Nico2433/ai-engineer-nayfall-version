@@ -299,7 +299,8 @@ function M.restore_aim(rec)
   local aim = rec.defense and rec.defense.aim
   if not aim then return end
   rec.defense.aim = nil
-  pcall(spider_aim.put_back, aim.vehicle, aim.was, aim)
+  local ok, err = pcall(spider_aim.put_back, aim.vehicle, aim.was, aim)
+  if not ok then util.unexpected("putting a vehicle's aim back", err) end
 end
 jobs.restore_aim = M.restore_aim -- (roster.lua, when an engineer is removed: it can't require defense)
 local function set_aim(rec, v, on)
