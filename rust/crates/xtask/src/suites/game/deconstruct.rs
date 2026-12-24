@@ -39,7 +39,7 @@ local e=game.surfaces[1].find_entities_filtered{type="character"}[1] e.teleport(
         Ok(r) => r,
         Err(err) => {
             let state = c.modlua(r###"local rec=storage.engineers[0] local j=rec.job local cur=j and j.current local e=rec.entity rcon.print(serpent.line({job=j and j.describe, kind=j and j.kind, cur=cur and {name=cur.name, since=cur.since, walk=cur.walk and {path=cur.walk.path and #cur.walk.path, req=cur.walk.request, nopath=cur.walk.no_path, r=cur.walk.radius, stuck=cur.walk.stuck}}, pos=e.position, reach=e.resource_reach_distance, log=storage.job_log, mining=e.mining_state}))"###).await?;
-            return Err(format!("{err}: {state}").into());
+            return Err(format!("{err}: {state}"));
         }
     };
     check_eq!(

@@ -538,9 +538,7 @@ pub(super) async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     // Occupied: refused, naming who. A tank (remote driving since 0.2.80) with no fuel: refused, saying so.
     server
-        .mod_lua(&format!(
-            "local s=game.surfaces[1] local v=storage.c79_v local c=s.create_entity{{name='character',position={{v.position.x+3,v.position.y}},force='player'}} v.set_driver(c) rcon.print(1)"
-        ))
+        .mod_lua("local s=game.surfaces[1] local v=storage.c79_v local c=s.create_entity{name='character',position={v.position.x+3,v.position.y},force='player'} v.set_driver(c) rcon.print(1)")
         .await?;
     let refused = tool(
         feed,
@@ -557,9 +555,7 @@ pub(super) async fn c79_drive(server: &Server, feed: &mut Feed) -> R<()> {
         "an occupied spidertron is refused: {refused:?}"
     );
     server
-        .mod_lua(&format!(
-            "local s=game.surfaces[1] storage.c79_v.set_driver(nil) for _,c in ipairs(s.find_entities_filtered{{type='character'}}) do if c ~= storage.engineers[0].entity then c.destroy() end end local t=s.create_entity{{name='tank',position={{-20,20}},force='player'}} rcon.print(1)"
-        ))
+        .mod_lua("local s=game.surfaces[1] storage.c79_v.set_driver(nil) for _,c in ipairs(s.find_entities_filtered{type='character'}) do if c ~= storage.engineers[0].entity then c.destroy() end end local t=s.create_entity{name='tank',position={-20,20},force='player'} rcon.print(1)")
         .await?;
     let tank = tool(
         feed,

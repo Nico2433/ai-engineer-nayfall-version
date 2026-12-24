@@ -248,6 +248,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Requests read-only Codex with shell and web search off | Codex | `cli/backends.rs` | `cli` → `codex_is_started` | tested |
 | Configures OpenCode to deny tools by default and allow the game's | OpenCode | `cli/backends.rs` | `cli` → `opencode_gets_a_static_config` | tested |
 | Installs a signed download beside the old app | Update | `updater_appimage.rs` | Unit cases `a_signed_appimage_is_saved`, `a_signed_windows_exe_is_saved`, simulated downloads | tested |
+| Tells a copy run from a folder to download the single file | Settings; `update` | `updating.rs` | Unit cases `a_folder_install_is_offered_no_button_only_why`, `a_folder_install_is_told_to_download_the_single_file_by_every_update_command` | tested |
 | Updates from the published 0.2.79 app to 0.2.80 | Update and restart | `updater_appimage.rs` | [Roadmap](roadmap.md#app): needs the published release | not proven |
 | Leaves the in-game chat window closed when given a message | `/ai` | `net/bridge_chat.lua` | `game/ai-command`: simulated player, not a reply test | tested |
 | Colors the engineer's body, labels and chat | `/ai color` | `crew/roster.lua` | `roster/color`, `roster/chat-color` | tested |

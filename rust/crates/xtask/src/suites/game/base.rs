@@ -128,7 +128,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         belts == vec![json!([239.5, -20.5])],
         "only the terminal belt tile"
     );
-    println!("{} {}", "base sources:", sources.to_string());
+    println!("base sources: {}", sources);
 
     let classes = parse(&cmd(r###"local function k(x) local en = B.classify(x) return en and en.kind or "none" end local o, made = {}, {} local function mk(name, at) local m = s.create_entity{name = name, position = at, force = "player"} made[#made + 1] = m return m end o.dummy = k(mk("assembling-machine-1", {270.5, 30.5})) local a3 = mk("assembling-machine-1", {282.5, 30.5}) a3.set_recipe("iron-gear-wheel") o.with_recipe = k(a3) o.furnace_empty = k(mk("stone-furnace", {288, 30})) local f2 = mk("stone-furnace", {292, 30}) if f2.type ~= "furnace" then f2.set_recipe("iron-plate") end f2.get_output_inventory().insert{name = "iron-plate", count = 2} o.furnace_with_output = k(f2) for _, m in ipairs(made) do m.destroy() end rcon.print(helpers.table_to_json(o))"###).await?)?;
     check!(
@@ -186,7 +186,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     );
     cmd(r###"J.start(rec, "supply", {item = "iron-plate", count = 10}) rcon.print(1)"###).await?;
     let trip = c.wait_for(&["job_done", "job_failed"], 60000).await?;
-    println!("{} {}", "supply:", trip["data"].to_string());
+    println!("supply: {}", trip["data"]);
     check!(
         "game/base",
         trip["kind"] == "job_done",
@@ -210,7 +210,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     );
     cmd(r###"J.start(rec, "steps", {steps = {{action = "collect", item = "iron-plate", count = 60}}}) rcon.print(1)"###).await?;
     let many = c.wait_for(&["job_done", "job_failed"], 90000).await?;
-    println!("{} {}", "collect from the base:", many["data"].to_string());
+    println!("collect from the base: {}", many["data"]);
     check!(
         "game/base",
         many["kind"] == "job_done",
@@ -318,7 +318,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         sleep(Duration::from_millis(100)).await;
     }
 
-    println!("{} {}", "base_surplus:", surplus.to_string());
+    println!("base_surplus: {}", surplus);
     for (item, n) in [("iron-plate", 50), ("iron-gear-wheel", 9)] {
         check!(
             "game/base",
@@ -331,18 +331,14 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     }
 
     let home = "e.teleport({240.5, 0.5}) ";
-    cmd(&format!("{}{}",home,r###"e.remove_item{name = "iron-plate", count = 100000} e.insert{name = "iron-plate", count = 7} T.CB.insert{name = "iron-plate", count = 3} B.forget(T.CB) rcon.print(1)"###)).await?;
+    cmd(&[home, r###"e.remove_item{name = "iron-plate", count = 100000} e.insert{name = "iron-plate", count = 7} T.CB.insert{name = "iron-plate", count = 3} B.forget(T.CB) rcon.print(1)"###].concat()).await?;
     c.tool(
         "insert",
         json!({"x":249.5,"y":-7.5,"item":"iron-plate","count":10}),
     )
     .await?;
     let into_c_a = c.wait_for(&["job_done", "job_failed"], 240000).await?;
-    println!(
-        "{} {}",
-        "insert into a source:",
-        into_c_a["data"].to_string()
-    );
+    println!("insert into a source: {}", into_c_a["data"]);
     check!(
         "game/base",
         into_c_a["data"]["result"]["inserted"] == 10,
@@ -363,9 +359,9 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "the destination chest only gained (65): {}",
         counts
     );
-    cmd(&format!("{}{}",home,r###"T.CA.remove_item{name = "iron-plate", count = 52} e.remove_item{name = "iron-plate", count = 100000} B.forget(T.CA) rcon.print(1)"###)).await?;
-    let partial = warm(c,&format!("{}{}",STEPS,r###"local st, w = J.make_steps(rec, "iron-plate", 12) rcon.print(helpers.table_to_json(st or {why = w}))"###),50).await?;
-    println!("{} {}", "partial plan:", partial.to_string());
+    cmd(&[home, r###"T.CA.remove_item{name = "iron-plate", count = 52} e.remove_item{name = "iron-plate", count = 100000} B.forget(T.CA) rcon.print(1)"###].concat()).await?;
+    let partial = warm(c,&[STEPS, r###"local st, w = J.make_steps(rec, "iron-plate", 12) rcon.print(helpers.table_to_json(st or {why = w}))"###].concat(),50).await?;
+    println!("partial plan: {}", partial);
     check!(
         "game/base",
         partial[0] == json!({"action":"collect","item":"iron-plate","count":8}),
@@ -399,8 +395,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         partial
     );
 
-    let burner = warm(c,&format!("{}{}",STEPS,r###"local st, w = J.make_steps(rec, "burner-inserter", e.get_item_count("burner-inserter") + 1) rcon.print(helpers.table_to_json(st or {why = w}))"###),50).await?;
-    println!("{} {}", "burner inserter plan:", burner.to_string());
+    let burner = warm(c,&[STEPS, r###"local st, w = J.make_steps(rec, "burner-inserter", e.get_item_count("burner-inserter") + 1) rcon.print(helpers.table_to_json(st or {why = w}))"###].concat(),50).await?;
+    println!("burner inserter plan: {}", burner);
     check!(
         "game/base",
         array(&burner)?
@@ -420,7 +416,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
 
     let ghost_list = r###"local l = {} for i = 1, 5 do l[i] = {item = "stone-furnace", quality = "normal", per = 1} end "###;
     cmd(r###"e.remove_item{name = "stone", count = 100000} e.remove_item{name = "stone-furnace", count = 100000} T.CA.insert{name = "stone-furnace", count = 10} B.forget(T.CA) rcon.print(1)"###).await?;
-    let stocked = warm(c,&format!("{}{}",STEPS,format!("{}{}",format!("{}{}",ghost_list,"local ok, err = pcall(J.ghost_preflight, rec, l, {x = 240, y = 0}, 10, nil) rec.starter = nil "),"rcon.print(helpers.table_to_json({ok = ok, err = not ok and tostring(err.message or err) or nil}))")),50).await?;
+    let stocked = warm(c,&[STEPS, ghost_list, "local ok, err = pcall(J.ghost_preflight, rec, l, {x = 240, y = 0}, 10, nil) rec.starter = nil ", "rcon.print(helpers.table_to_json({ok = ok, err = not ok and tostring(err.message or err) or nil}))"].concat(),50).await?;
     check!(
         "game/base",
         stocked == json!({"ok":true}),
@@ -429,15 +425,15 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     );
     cmd(r###"T.CA.remove_item{name = "stone-furnace", count = 10} B.forget(T.CA) rcon.print(1)"###)
         .await?;
-    let unstocked = warm(c,&format!("{}{}",STEPS,format!("{}{}",format!("{}{}",ghost_list,"local ok, err = pcall(J.ghost_preflight, rec, l, {x = 240, y = 0}, 10, nil) rec.starter = nil "),"rcon.print(helpers.table_to_json({ok = ok, pending = not ok and err.pending or nil}))")),50).await?;
+    let unstocked = warm(c,&[STEPS, ghost_list, "local ok, err = pcall(J.ghost_preflight, rec, l, {x = 240, y = 0}, 10, nil) rec.starter = nil ", "rcon.print(helpers.table_to_json({ok = ok, pending = not ok and err.pending or nil}))"].concat(),50).await?;
     check!(
         "game/base",
         unstocked == json!({"ok":false,"pending":true}),
         "with none in the base, drills first: {}",
         unstocked
     );
-    let starter_out = warm(c,&format!("{}{}",STEPS,r###"for x = 209, 213 do for y = 29, 33 do s.create_entity{name = "stone", position = {x + 0.5, y + 0.5}, amount = 500} end end local d = s.create_entity{name = "burner-mining-drill", position = {211, 31}, direction = 8, force = "player"} local c = s.create_entity{name = "wooden-chest", position = d.drop_position, force = "player"} rec.built[d.unit_number] = d rec.built[c.unit_number] = c T.drill = d rec.own_view = nil local a = J.make_steps(rec, "stone", 60, nil, true) local b1, w1, o1 = J.make_steps(rec, "stone", 60) d.destroy() local b2, w2, o2 = J.make_steps(rec, "stone", 60, nil, true) rcon.print(helpers.table_to_json({own = a and a[1], ores = o1 and #o1 or 0, after = b2 and "plan" or w2, again = o2 and #o2 or 0}))"###),50).await?;
-    println!("{} {}", "starter output:", starter_out.to_string());
+    let starter_out = warm(c,&[STEPS, r###"for x = 209, 213 do for y = 29, 33 do s.create_entity{name = "stone", position = {x + 0.5, y + 0.5}, amount = 500} end end local d = s.create_entity{name = "burner-mining-drill", position = {211, 31}, direction = 8, force = "player"} local c = s.create_entity{name = "wooden-chest", position = d.drop_position, force = "player"} rec.built[d.unit_number] = d rec.built[c.unit_number] = c T.drill = d rec.own_view = nil local a = J.make_steps(rec, "stone", 60, nil, true) local b1, w1, o1 = J.make_steps(rec, "stone", 60) d.destroy() local b2, w2, o2 = J.make_steps(rec, "stone", 60, nil, true) rcon.print(helpers.table_to_json({own = a and a[1], ores = o1 and #o1 or 0, after = b2 and "plan" or w2, again = o2 and #o2 or 0}))"###].concat(),50).await?;
+    println!("starter output: {}", starter_out);
     check!(
         "game/base",
         starter_out["own"] == json!({"action":"collect","item":"stone","count":60,"wait":true}),
@@ -470,7 +466,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     .await?;
     let handoff = c.wait_for(&["job_done", "job_failed"], 240000).await?;
     cmd("rec.starter = nil J.cancel(rec) rcon.print(1)").await?;
-    println!("{} {}", "handoff:", handoff["data"].to_string());
+    println!("handoff: {}", handoff["data"]);
     check!(
         "game/base",
         handoff["kind"] == "job_done",
@@ -520,13 +516,9 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
             )),
         "no task end at the handover: {early}"
     );
-    cmd(&format!("{}{}",home,r###"J.cancel(rec) e.insert{name = "stone", count = 60} local st = rec.starter rec.starter = nil A.start_order(rec, st) rcon.print(1)"###)).await?;
+    cmd(&[home, r###"J.cancel(rec) e.insert{name = "stone", count = 60} local st = rec.starter rec.starter = nil A.start_order(rec, st) rcon.print(1)"###].concat()).await?;
     let task_end = c.wait_for(&["task_done", "task_failed"], 240000).await?;
-    println!(
-        "{} {}",
-        "task after the drills:",
-        task_end["data"].to_string()
-    );
+    println!("task after the drills: {}", task_end["data"]);
     check!(
         "game/base",
         task_end["kind"] == "task_done",

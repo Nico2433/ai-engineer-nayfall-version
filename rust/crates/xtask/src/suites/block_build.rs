@@ -86,7 +86,7 @@ pub(super) async fn wait(server: &Server, what: &str, done: impl Fn(&Value) -> b
                 last = line;
             }
             if s["phase"] == json!("blocked") {
-                return Err(format!("blocked: {}", s["why"]).into());
+                return Err(format!("blocked: {}", s["why"]));
             }
             Ok(done(&s).then_some(s))
         })

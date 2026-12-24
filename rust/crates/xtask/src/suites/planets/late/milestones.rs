@@ -267,7 +267,7 @@ pub(in super::super::super) async fn check_milestones(name: &str, w: &World<'_>)
     Ok(format!(
         "milestones: fixtures ok; first intent: {ftext} ({fkind}); keep-busy: {}",
         if job.is_empty() {
-            format!("{doing}")
+            doing.to_string()
         } else {
             format!("job \"{job}\"")
         }

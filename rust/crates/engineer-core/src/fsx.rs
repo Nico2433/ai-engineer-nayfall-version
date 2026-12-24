@@ -41,18 +41,6 @@ pub fn is_link(meta: &Metadata) -> bool {
     meta.file_type().is_symlink() || reparse
 }
 
-/// A real file (not a link, not a folder).
-pub fn plain_file(path: &Path) -> Result<Metadata, String> {
-    let m = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if is_link(&m) || !m.is_file() {
-        return Err(format!(
-            "{} isn't a regular file (links are refused).",
-            path.display()
-        ));
-    }
-    Ok(m)
-}
-
 /// A real folder (not a link).
 pub fn plain_dir(path: &Path) -> Result<Metadata, String> {
     let m = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;

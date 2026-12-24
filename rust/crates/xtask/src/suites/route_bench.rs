@@ -27,7 +27,9 @@ pub async fn run() -> R<()> {
 }
 
 /// (name, what stands there, start, target)
-const TRIPS: [(&str, &str, (i32, i32), (i32, i32)); 8] = [
+type Trip = (&'static str, &'static str, (i32, i32), (i32, i32));
+
+const TRIPS: [Trip; 8] = [
     ("open A", "", (0, 0), (140, 50)),
     ("open B", "", (0, 20), (130, -45)),
     ("base A", BASE, (0, 0), (132, 4)),

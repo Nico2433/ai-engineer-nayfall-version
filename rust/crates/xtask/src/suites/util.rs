@@ -69,6 +69,12 @@ pub fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
 
+/// Whether `v` is a number above 0. A missing one isn't, so `!positive(..)` fails a case that read nothing (`num(..) <= 0.0`
+/// would let it pass).
+pub fn positive(v: &Value) -> bool {
+    num(v) > 0.0
+}
+
 /// Every event a helper app was sent, in order, with the cursor it polls from.
 pub struct Feed {
     pub game: Game,
@@ -336,4 +342,18 @@ pub async fn without_kits(server: &Server, case: &str) -> R<()> {
         "no script error without kits: {errors:?}"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::positive;
+    use serde_json::json;
+
+    #[test]
+    fn a_reading_that_is_missing_is_not_above_zero() {
+        assert!(positive(&json!(2)));
+        for none in [json!(null), json!(0), json!(-1), json!("2")] {
+            assert!(!positive(&none), "{none}");
+        }
+    }
 }

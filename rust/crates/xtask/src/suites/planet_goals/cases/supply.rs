@@ -128,10 +128,10 @@ pub(super) fn wood_expect(g: &Got) -> Option<String> {
             g.reason
         ));
     }
-    if !(num(&p["labs"]) > 0.0) {
+    if !positive(&p["labs"]) {
         return Some("no lab built".into());
     }
-    if !(num(&p["made"]) > 0.0) {
+    if !positive(&p["made"]) {
         return Some(format!(
             "no wood packs made by assemblers yet ({} {})",
             g.status, g.reason
@@ -183,7 +183,7 @@ pub(super) fn obsidiax_fluid(g: &Got) -> Option<String> {
     if p["source"] != "lava" {
         return Some(format!("the pump pumps {}, not lava", s(&p["source"])));
     }
-    if !(num(&p["pipes"]) > 0.0) {
+    if !positive(&p["pipes"]) {
         return Some("no pipes".into());
     }
     if !truthy(&p["foundry"]) {
@@ -257,7 +257,10 @@ pub(super) fn fulgora_import(g: &Got) -> Option<String> {
             s(&c["reason"])
         ));
     }
-    if !truthy(fuel) || !(num(&ask["count"]) >= 1.0) || list(&ask["planets"]).is_empty() {
+    if !truthy(fuel)
+        || ask["count"].as_f64().is_none_or(|n| n < 1.0)
+        || list(&ask["planets"]).is_empty()
+    {
         return Some(format!(
             "wanted ask_owner with a fuel, a count and planets, got {}",
             wire::stringify(ask)
