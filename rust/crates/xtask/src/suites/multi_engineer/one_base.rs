@@ -123,11 +123,15 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
     )
     .await?;
     println!("outputs: {outputs}");
+    // (Its own product is there, so that the other's absence says something.)
+    let holds = |id: &str, item: &str| outputs[id][item].as_i64().unwrap_or(0) > 0;
     check!(
         "multi/outputs",
-        outputs["11"].get("iron-gear-wheel").is_none()
+        holds("11", "electronic-circuit")
+            && holds("12", "iron-gear-wheel")
+            && outputs["11"].get("iron-gear-wheel").is_none()
             && outputs["12"].get("electronic-circuit").is_none(),
-        "no goal's chest holds the other's product"
+        "each goal's chest holds its own product and not the other's: {outputs}"
     );
 
     // Task queues are theirs: each runs its own tasks in order, the app of #11 hears only #11's, and pausing #12's queue leaves #11's.

@@ -441,6 +441,7 @@ pub(super) async fn basedrive(server: &Server) -> R<()> {
     if let Some(e) = feed.of("job_failed").get(failed) {
         return Err(format!("boarding the tank failed: {}", e["data"]));
     }
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let sent = feed
         .game
         .tool("clear", json!({"x": 60, "y": 40, "vehicle": "tank"}))
@@ -451,10 +452,27 @@ pub(super) async fn basedrive(server: &Server) -> R<()> {
     );
     check!(
         "defense/basedrive",
-        sent.ok || !sent.error.contains("too dangerous"),
-        "clear with the tank proceeds past the quiet spawner and the deaths: {} {}",
-        sent.result,
+        sent.ok,
+        "clear with the tank starts past the quiet spawner and the deaths: {}",
         sent.error
+    );
+    feed.until(server, "the tank clear", 200.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let nests = num(
+        server,
+        "rcon.print(#game.surfaces[1].find_entities_filtered{type='unit-spawner',force='enemy'})",
+    )
+    .await?;
+    check!(
+        "defense/basedrive",
+        feed.count("job_failed") == failed && nests == 0.0,
+        "and it goes ahead: the spawner falls ({nests} left): {:?}",
+        feed.of("job_failed")
+            .get(failed)
+            .or(feed.of("job_done").last())
+            .map(|e| e["data"].clone())
     );
     tool(&feed, "stop", json!({})).await.ok();
     Ok(())

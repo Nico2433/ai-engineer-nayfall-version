@@ -16,10 +16,25 @@ function M.by_hand(recipe, categories)
   return true
 end
 
+-- M.by_hand for `e`'s own categories, worked out once a character and recipe: prototypes only, so never stale and the same on
+-- every peer. (A big pack asks of the same recipe dozens of times a decision, and each answer read three tables of the game.)
+local by_character = {}
+local function hand(e, recipe)
+  local who = e.prototype.name
+  local known = by_character[who]
+  if not known then known = {}; by_character[who] = known end
+  local out = known[recipe.name]
+  if out == nil then
+    out = M.by_hand(recipe, e.prototype.crafting_categories)
+    known[recipe.name] = out
+  end
+  return out
+end
+
 -- Whether `e` can hand-craft `recipe` (a name or a LuaRecipe) once it has the ingredients.
 function M.can(e, recipe)
   if type(recipe) == "string" then recipe = M.named(e, recipe) end
-  return recipe ~= nil and recipe.enabled and M.by_hand(recipe, e.prototype.crafting_categories)
+  return recipe ~= nil and recipe.enabled and hand(e, recipe)
 end
 
 -- How many crafts of `recipe` (a name or a LuaRecipe) can be made now from what `e` holds. The game walks the recipe's tree each time
@@ -84,6 +99,20 @@ function M.enabled_for(force, item)
     local r = force.recipes[name]
     if r and r.enabled and another(r, item) then return r end
   end
+end
+
+-- Of the items `names`, the one to use: one held, else one an enabled recipe makes; the best by `score`, then by name order. nil: none can be had.
+function M.pick(e, names, score)
+  local best, best_key
+  for _, n in ipairs(names) do
+    local recipe = M.enabled_for(e.force, n)
+    local held = e.get_item_count(n) > 0
+    if held or (recipe and recipe.enabled) then
+      local key = (held and 1e6 or 0) + (score and score(n) or 0)
+      if not best_key or key > best_key then best, best_key = n, key end
+    end
+  end
+  return best
 end
 
 -- The item `force` can make that places an entity of `type`: the one of that very name (the base game's pipe is "pipe"), else the
@@ -155,7 +184,7 @@ local function consumers_first(e, list, limit)
     local seen = {}
     local function walk(name, depth)
       local recipe = e.force.recipes[name]
-      if depth >= limit or not (recipe and M.by_hand(recipe, e.prototype.crafting_categories)) then return end
+      if depth >= limit or not (recipe and hand(e, recipe)) then return end
       for _, i in ipairs(recipe.ingredients) do
         if i.type == "item" and not seen[i.name] then
           seen[i.name] = true
@@ -208,7 +237,7 @@ function M.expand(e, list, opts)
     if n <= 0 or (opts.leaf and opts.leaf(name, n, depth)) then return end
     local recipe = e.force.recipes[name]
     -- (An item whose own recipe is a hand's: which recipe is M.recipe_for's. One smelted or made only otherwise stays raw.)
-    if not opts.any and depth < limit and not path[name] and recipe and M.by_hand(recipe, e.prototype.crafting_categories) then
+    if not opts.any and depth < limit and not path[name] and recipe and hand(e, recipe) then
       local chosen, unknown = M.recipe_for(e, name, n)
       recipe, out.unknown = chosen or recipe, out.unknown or unknown
     end

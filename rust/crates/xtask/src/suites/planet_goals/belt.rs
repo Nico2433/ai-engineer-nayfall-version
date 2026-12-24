@@ -57,16 +57,35 @@ fn belt_state(id: &str, item: &str) -> String {
         )
 }
 
-/// Build-log lines that mine fuel by hand after the goal first measured its rate (the line running).
-fn hand_mined(log: &[String]) -> usize {
-    log.iter()
-        .position(|t| t.contains("is automated: "))
-        .map_or(0, |from| {
-            log[from..]
-                .iter()
-                .filter(|t| is_match(r"\bmining (coal|peat)\b|gathering [\w-]+ for fuel", t))
-                .count()
-        })
+/// The mod's own build log as it stands (its last lines). The run's `log` ends where the goal completes.
+async fn log_now(world: &World<'_>) -> R<Vec<String>> {
+    let p = world.game.poll_full(0, false, false, 0).await?;
+    let lines = p["build_log"].as_array().into_iter().flatten();
+    Ok(lines.map(|l| s(&l["text"])).collect())
+}
+
+/// Lines of the build log that mine fuel by hand after the goal first measured its rate (the line running). The mod words
+/// it "mining coal", "gathering coal for fuel" or plain "gathering coal". `run`: the log to the goal's completion, `now`:
+/// the mod's afterwards (all of it later, when the "automated" line has dropped off it). None: the run never said a goal
+/// was automated, or there's no log now.
+fn hand_mined(run: &[String], now: &[String]) -> Option<usize> {
+    let automated = |log: &[String]| log.iter().position(|t| t.contains("is automated: "));
+    automated(run)?;
+    if now.is_empty() {
+        return None;
+    }
+    let mined = |t: &&String| {
+        is_match(
+            r"\bmining (coal|peat)\b|\bgathering [\w-]+ for fuel|\bgathering (coal|peat)($| \()",
+            t,
+        )
+    };
+    Some(
+        now[automated(now).unwrap_or(0)..]
+            .iter()
+            .filter(mined)
+            .count(),
+    )
 }
 
 /// `st.lanes[st.<which> - 1]`.
@@ -223,7 +242,9 @@ pub async fn belt_line(
     let feeding = format!("feeding the {item} machines");
     check!(
         CASE,
-        !log.iter().any(|t| t.contains(&feeding)),
+        !log.iter()
+            .chain(&log_now(world).await?)
+            .any(|t| t.contains(&feeding)),
         "no feeding of the line's machines"
     );
     // Drills running low while the engineer, holding coal, is on a long hand-mining trip of the build order: the trip is cut and
@@ -344,9 +365,9 @@ pub async fn belt_line(
                 s(&on["at"])
             );
         }
-        let mined = hand_mined(log);
+        let mined = hand_mined(log, &log_now(world).await?);
         println!(
-            "  fuel drills: {}, {} {} on the feeder; hand-mining of {} after the line was built: {mined}",
+            "  fuel drills: {}, {} {} on the feeder; hand-mining of {} after the line was built: {mined:?}",
             s(&b["fuel_drills"]),
             s(&b["feeder_fuel"]),
             s(&b["fuel"]),
@@ -355,7 +376,7 @@ pub async fn belt_line(
         check_eq!(
             CASE,
             mined,
-            0,
+            Some(0),
             "no {} mined by hand once the line runs",
             s(&b["fuel"])
         );

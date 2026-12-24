@@ -7,6 +7,9 @@ local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local by_type = require("scripts.core.built")
+local parts = require("scripts.production.parts")
+local pollution = require("scripts.auto.pollution")
+local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local REFUEL = ap_core.REFUEL
 local LOW = ap_core.LOW
 local FILL = ap_core.FILL
@@ -269,6 +272,37 @@ local function maintenance(rec, w, refuel_only)
   if #todo == 0 then return nil end
   return route(rec, todo, urgent and "refueling machines" or "collecting plates")
 end
+
+-- Whether power or fuel is down: a boiler or burner drill of its own with nothing to burn, or a machine of its own short of power.
+local function power_down(rec)
+  local status = defines.entity_status
+  for _, x in pairs(by_type.here(rec)) do
+    if x.valid then
+      local is = x.status
+      if is == status.low_power or (is == status.no_power and x.is_connected_to_electric_network())
+          or (is == status.no_fuel and (x.type == "boiler" or x.type == "mining-drill")) then return true end
+    end
+  end
+  return false
+end
+
+-- Why making better turret ammo waits (nil: all is quiet): the turrets hold ordinary rounds, and these come first.
+ammo_upgrade.waits = function(rec)
+  local s = rec.auto
+  if power_down(rec) then return "power or fuel is down" end
+  local e = rec.entity
+  if s and s.works and s.works.surface == e.surface.name and #parts.lost(s.works) > 0 then return "something destroyed is to be put back" end
+  for _, goal in ipairs(goals.here(rec)) do
+    if goal.lost then return "something destroyed is to be put back" end
+  end
+  if s and s.opened and s.home and ap_core.on_nauvis(rec) then
+    for _, guard in ipairs(pollution.status(rec, s.home).guards or {}) do
+      if guard.near and not pollution.guarded(rec, guard) then return "a guard turret is missing" end
+    end
+  end
+  if (storage.keep_busy or {})[rec.id] and not (s and s.idle) then return "there is other work", true end
+end
+ammo_upgrade.tell = tell
 
 function P.init(facade) M = facade end
 P.maintenance = maintenance
