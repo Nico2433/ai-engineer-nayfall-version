@@ -131,6 +131,11 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, craft_sources).await?;
         }
+        if wanted("craftslots") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, craft_slots).await?;
+        }
         if wanted("threat") {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;

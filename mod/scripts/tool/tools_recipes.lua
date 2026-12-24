@@ -272,6 +272,7 @@ local function craft(rec, args)
       (util.crafted_by(recipe, {smelting = true}) and ". To get some for your owner, call give with the item and count: it smelts them in a furnace first" or ""))
   end
   local wanted = args.count or 1
+  crafts.unslot(e, args.recipe, wanted)
   local can = handcraft.count(e, args.recipe)
   -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
   local short, scanning, told

@@ -275,3 +275,36 @@ async fn craft_done(server: &Server, feed: &mut Feed, count: u32) -> R<String> {
     }
     Ok(said)
 }
+
+/// What a craft takes as an ingredient is taken from the gun and ammo slots too, where the game itself puts it.
+pub(super) async fn craft_slots(server: &Server) -> R<()> {
+    let case = "defense/craftslots";
+    let mut feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "local e={E} e.clear_items_inside() e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} \
+             e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=5}} \
+             for _,i in ipairs(e.force.recipes['piercing-rounds-magazine'].ingredients) do if i.name~='firearm-magazine' then e.get_main_inventory().insert{{name=i.name,count=i.amount*2}} end end rcon.print(1)"
+        ),
+    )
+    .await?;
+    feed.events.clear();
+    let r = tool(
+        &feed,
+        "craft",
+        json!({"recipe": "piercing-rounds-magazine", "count": 2}),
+    )
+    .await?;
+    println!("craft from the slot: {r}");
+    let made = format!("rcon.print({E}.get_item_count('piercing-rounds-magazine'))");
+    server
+        .until("two piercing magazines", 120.0, async || {
+            Ok((num(server, &made).await? == 2.0).then_some(()))
+        })
+        .await?;
+    // (Two crafts, each taking what the recipe says out of the five.)
+    let left = num(server, &format!("local n=0 for _,i in ipairs(game.forces.player.recipes['piercing-rounds-magazine'].ingredients) do if i.name=='firearm-magazine' then n=i.amount end end rcon.print({E}.get_item_count('firearm-magazine')-(5-2*n))")).await?;
+    check_eq!(case, left, 0.0, "made of the magazines in the slot");
+    Ok(())
+}
