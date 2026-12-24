@@ -381,7 +381,7 @@ async fn answer(tools: &dyn Tools, message: &Value) -> Option<Value> {
             let Some(known) = known else {
                 return fail(
                     -32602,
-                    &crate::agent::unknown_tool(&wire::display(Some(name))),
+                    &crate::tools::unknown_tool(&wire::display(Some(name))),
                 );
             };
             if !args.is_object() {
@@ -396,7 +396,7 @@ async fn answer(tools: &dyn Tools, message: &Value) -> Option<Value> {
                     ok(result)
                 }
                 Err(e) => ok(
-                    json!({"content": [{"type": "text", "text": crate::agent::no_answer(&e)}], "isError": true}),
+                    json!({"content": [{"type": "text", "text": crate::tools::no_answer(&e)}], "isError": true}),
                 ),
             }
         }

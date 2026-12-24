@@ -2,9 +2,10 @@
 use super::*;
 use engineer_core::cli::driver::CliError;
 use engineer_core::config::CliKind;
-use engineer_core::failure::{FailureKind, Front, classify, friendly};
+use engineer_core::failure::{FailureKind, Front, classify};
 use engineer_core::http::Retry;
 use engineer_core::openai::OpenAiApi;
+use engineer_core::runner::friendly;
 
 /// The errors as each provider documents them (platform.claude.com/docs/en/api/errors, developers.openai.com error codes,
 /// openrouter.ai errors and debugging, llama.cpp server-common.cpp).

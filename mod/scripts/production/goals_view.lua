@@ -5,13 +5,13 @@ local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local rank = require("scripts.production.goals_rank")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
 local BY_HAND = "by hand (the engineer carries the inputs)"
 
 function P.init(M, shared)
-  local ledger = shared.ledger
   local per_s = shared.per_s
   local verified_text = shared.verified_text
 
@@ -226,7 +226,7 @@ function P.init(M, shared)
 
   function M.summary(owner)
     local out = {}
-    for _, goal in ipairs(ledger(owner).list) do
+    for _, goal in ipairs(ledger.book(owner).list) do
       if goal.status ~= "CANCELLED" then
         local d = M.describe(goal, nil, storage.engineers[owner])
         -- Observe is resent with every request: a long reason is cut short (goal status has all of it).

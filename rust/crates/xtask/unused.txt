@@ -51,7 +51,6 @@ mod/scripts/production/goals_balance.lua u2
 mod/scripts/production/goals_farms.lua geometry
 mod/scripts/production/goals_lifecycle.lua force
 mod/scripts/production/goals_supply.lua e
-mod/scripts/production/goals_supply.lua sorted
 mod/scripts/production/goals_view.lua plan
 mod/scripts/production/group_judge.lua util
 mod/scripts/production/outpost_search.lua C
