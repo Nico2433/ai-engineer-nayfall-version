@@ -41,26 +41,48 @@ pub(super) fn describe_event(item: &PollItem) -> String {
     } else {
         item.data.clone()
     };
-    let d = |k: &str| wire::display(data.get(k));
-    let truthy = |k: &str| {
-        data.get(k).is_some_and(|v| {
-            !v.is_null() && v != &json!(false) && v != &json!("") && v != &json!(0)
-        })
+    // A field the event doesn't carry (an older mod's, or none to give) is left out of the sentence.
+    let has = |k: &str| {
+        data.get(k)
+            .filter(|v| !v.is_null() && v.as_str() != Some(""))
     };
-    let or = |k: &str, default: Value| match data.get(k) {
-        Some(v) if !v.is_null() => v.clone(),
-        _ => default,
+    let word = |k: &str| has(k).map(|v| wire::display(Some(v)));
+    let truthy = |k: &str| has(k).is_some_and(|v| v != &json!(false) && v != &json!(0));
+    let after = |before: &str, k: &str| word(k).map_or(String::new(), |v| format!("{before}{v}"));
+    let at = has("position").map_or(String::new(), |p| format!(" at {}", wire::stringify(p)));
+    let by = |before: &str| {
+        if truthy("cause") {
+            format!("{before}{}", after("", "cause"))
+        } else {
+            String::new()
+        }
     };
-    match item.kind.as_str() {
+    let armed = has("armed")
+        .and_then(Value::as_bool)
+        .map(|a| format!("you are {}", if a { "armed" } else { "unarmed" }));
+    let goal = |ask: &str| {
+        format!(
+            "{}{}{}{}. {ask}",
+            item.kind,
+            after(": ", "goal"),
+            word("item").map_or(String::new(), |i| format!(" ({i})")),
+            after(": ", "result"),
+        )
+    };
+    let text = match item.kind.as_str() {
         "job_done" => format!(
-            "job_done: {} -> {}",
-            d("job"),
-            wire::stringify(&or("result", json!({})))
+            "job_done{} -> {}",
+            after(": ", "job"),
+            wire::stringify(has("result").unwrap_or(&json!({})))
         ),
-        "job_failed" => format!("job_failed: {} -> {}", d("job"), d("reason")),
+        "job_failed" => format!(
+            "job_failed{}{}",
+            after(": ", "job"),
+            after(" -> ", "reason")
+        ),
         "crafting_done" => format!(
             "crafting_done: inventory now {}{}",
-            wire::stringify(&or("inventory", json!([]))),
+            wire::stringify(has("inventory").unwrap_or(&json!([]))),
             match data.get("unlocked").and_then(Value::as_array) {
                 Some(a) => format!(
                     ". Research unlocked: {}",
@@ -72,109 +94,108 @@ pub(super) fn describe_event(item: &PollItem) -> String {
                 None => String::new(),
             }
         ),
-        "engineer_died" => format!(
-            "engineer_died at {}{}. {}",
-            wire::stringify_opt(data.get("position")),
-            if truthy("cause") {
-                format!(" (killed by {})", d("cause"))
-            } else {
-                String::new()
-            },
-            match data.get("note") {
-                Some(v) if !v.is_null() => wire::display(Some(v)),
-                _ => String::new(),
-            }
-        ),
-        "reminder" => format!(
-            "reminder: Reminder fired; this timer is no longer pending. Use the current observation and act on the note.{}",
-            if truthy("note") {
-                format!(" Note: {}", d("note"))
-            } else {
-                String::new()
-            }
-        ),
-        "engineer_respawned" => format!(
-            "engineer_respawned at {} with an empty inventory",
-            wire::stringify_opt(data.get("position"))
-        ),
+        "engineer_died" => format!("engineer_died{at}{}.", word_in_brackets(by("killed by "))),
+        "reminder" => {
+            return format!(
+                "reminder: Reminder fired; this timer is no longer pending. Use the current observation and act on the note.{}",
+                after(" Note: ", "note")
+            );
+        }
+        "engineer_respawned" => format!("engineer_respawned{at} with an empty inventory"),
         "research_finished" => format!(
-            "research_finished: {}. A step closer to getting off this planet: mention it in a few words next time you speak. Say only that it's researched (its recipes are unlocked); nothing is built or running because of it.",
-            d("name")
+            "research_finished{}. A step closer to getting off this planet: mention it in a few words next time you speak. Say only that it's researched (its recipes are unlocked); nothing is built or running because of it.",
+            after(": ", "name")
         ),
         "owner_died" => format!(
             "owner_died: your owner was killed{}. They respawn at the start, their items in their corpse. Say something kind and steadying in a sentence.",
-            if truthy("cause") {
-                format!(" by {}", d("cause"))
-            } else {
-                String::new()
-            }
+            by(" by ")
         ),
-        "goal_done" => format!(
-            "goal_done: {} ({}): {}. Tell your owner in a sentence.",
-            d("goal"),
-            d("item"),
-            d("result")
-        ),
-        "goal_blocked" => format!(
-            "goal_blocked: {} ({}): {}. Tell your owner what's blocking it in a sentence.",
-            d("goal"),
-            d("item"),
-            d("result")
-        ),
-        "base_attacked" => format!(
-            "base_attacked at {}: {} attacker(s) near, {} was hit. You have {} turret(s) ({} loaded), {}. {}",
-            wire::stringify_opt(data.get("position")),
-            d("attackers"),
-            d("what"),
-            d("turrets"),
-            d("turrets_loaded"),
-            if truthy("armed") {
-                "you are armed"
-            } else {
-                "you are unarmed"
-            },
-            match data.get("note") {
-                Some(v) if !v.is_null() => wire::display(Some(v)),
-                _ => String::new(),
-            }
-        ),
-        "engineer_attacked" => format!(
-            "engineer_attacked: {} hit you at {} (health {}/{}, {} hostile near, you are {}). {}",
-            d("attacker"),
-            wire::stringify_opt(data.get("position")),
-            d("health"),
-            d("max_health"),
-            d("attackers"),
-            if truthy("armed") { "armed" } else { "unarmed" },
-            match data.get("note") {
-                Some(v) if !v.is_null() => wire::display(Some(v)),
-                _ => String::new(),
-            }
-        ),
+        "goal_done" => goal("Tell your owner in a sentence."),
+        "goal_blocked" => goal("Tell your owner what's blocking it in a sentence."),
+        "base_attacked" => {
+            let near = [
+                word("attackers").map(|n| format!("{n} attacker(s) near")),
+                word("what").map(|w| format!("{w} was hit")),
+            ];
+            let turrets = word("turrets").map(|n| {
+                let loaded =
+                    word("turrets_loaded").map_or(String::new(), |l| format!(" ({l} loaded)"));
+                format!("You have {n} turret(s){loaded}")
+            });
+            let own = [turrets, armed];
+            let near = near.into_iter().flatten().collect::<Vec<_>>().join(", ");
+            let own = own.into_iter().flatten().collect::<Vec<_>>().join(", ");
+            format!(
+                "base_attacked{at}{}{}",
+                if near.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {near}")
+                },
+                if own.is_empty() {
+                    ".".into()
+                } else {
+                    format!(". {}.", upper_first(&own))
+                }
+            )
+        }
+        "engineer_attacked" => {
+            let health = word("health").map(|h| format!("health {h}{}", after("/", "max_health")));
+            let near = word("attackers").map(|n| format!("{n} hostile near"));
+            let state = [health, near, armed];
+            format!(
+                "engineer_attacked: {} hit you{at}{}.",
+                word("attacker").unwrap_or_else(|| "something".into()),
+                word_in_brackets(state.into_iter().flatten().collect::<Vec<_>>().join(", "))
+            )
+        }
         "defense_ammo_short" => format!(
-            "defense_ammo_short: {} turret(s) are low on ammo and I can't get more: {}. Tell your owner in a sentence what to bring.",
-            d("turrets_low"),
-            d("reason")
+            "defense_ammo_short: {}turret(s) are low on ammo and I can't get more{}. Tell your owner in a sentence what to bring.",
+            word("turrets_low").map_or(String::new(), |n| format!("{n} ")),
+            after(": ", "reason")
         ),
         "keep_busy_needs_owner" => {
             if truthy("told_owner") {
                 format!(
-                    "keep_busy_needs_owner: autopilot already asked your owner in the chat window: {}. Don't repeat the request; autopilot carries on by itself once it's here. Answer only if they ask, and don't start other work.",
-                    d("reason")
+                    "keep_busy_needs_owner: autopilot already asked your owner in the chat window{}. Don't repeat the request; autopilot carries on by itself once it's here. Answer only if they ask, and don't start other work.",
+                    after(": ", "reason")
                 )
             } else {
                 format!(
-                    "keep_busy_needs_owner: autopilot can't go further on this planet without your owner: {}. Tell your owner in a sentence what to bring; autopilot carries on by itself once it's here. Don't start other work.",
-                    d("reason")
+                    "keep_busy_needs_owner: autopilot can't go further on this planet without your owner{}. Tell your owner in a sentence what to bring; autopilot carries on by itself once it's here. Don't start other work.",
+                    after(": ", "reason")
                 )
             }
         }
         "keep_busy_done" => format!(
-            "keep_busy_done: autopilot has nothing left it can do on this planet by itself: {}. Tell your owner in a sentence. Don't start other work unless they ask.",
-            d("reason")
+            "keep_busy_done: autopilot has nothing left it can do on this planet by itself{}. Tell your owner in a sentence. Don't start other work unless they ask.",
+            after(": ", "reason")
         ),
-        kind => format!("{kind}: {}", wire::stringify(&data)),
+        // The whole data, the note with it.
+        kind => return format!("{kind}: {}", wire::stringify(&data)),
+    };
+    match word("note") {
+        Some(note) if text.ends_with('.') => format!("{text} {note}"),
+        Some(note) => format!("{text}. {note}"),
+        None => text,
     }
+}
+
+/// ` (text)`, or nothing without one.
+fn word_in_brackets(text: String) -> String {
+    if text.is_empty() {
+        text
+    } else {
+        format!(" ({text})")
+    }
+}
+
+/// The text with its first letter in capitals.
+fn upper_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// Events that never start a turn: they're news for the next one.
@@ -657,5 +678,89 @@ impl Runner {
             f(base);
         }
         self.game.status(&text).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(kind: &str, data: Value) -> String {
+        describe_event(&PollItem {
+            id: 1,
+            kind: kind.into(),
+            data,
+            tick: 1,
+        })
+    }
+
+    /// A hit on the vehicle it sits in names the place, the attackers and whether it can shoot back.
+    #[test]
+    fn a_hit_says_where_who_and_with_what_arms() {
+        let data = json!({"attacker": "small-biter", "position": {"x": 3, "y": -4}, "health": 250, "max_health": 250,
+            "attackers": 6, "armed": true, "note": "The tank I sit in was hit: driving off."});
+        assert_eq!(
+            said("engineer_attacked", data),
+            "engineer_attacked: small-biter hit you at {\"x\":3,\"y\":-4} (health 250/250, 6 hostile near, you are armed). The tank I sit in was hit: driving off."
+        );
+    }
+
+    /// What a sender (an older mod too) left out is left out of the sentence: never "undefined", never "unarmed".
+    #[test]
+    fn what_an_event_does_not_carry_is_not_said() {
+        let data = json!({"attacker": "lightning", "health": 90, "max_health": 250});
+        assert_eq!(
+            said("engineer_attacked", data),
+            "engineer_attacked: lightning hit you (health 90/250)."
+        );
+        assert_eq!(
+            said("engineer_died", json!({"cause": "its ship"})),
+            "engineer_died (killed by its ship)."
+        );
+        for kind in [
+            "job_done",
+            "job_failed",
+            "crafting_done",
+            "engineer_died",
+            "engineer_respawned",
+            "engineer_attacked",
+            "base_attacked",
+            "defense_ammo_short",
+            "goal_done",
+            "goal_blocked",
+            "research_finished",
+            "owner_died",
+            "reminder",
+            "keep_busy_done",
+            "keep_busy_needs_owner",
+        ] {
+            let text = said(kind, json!({}));
+            assert!(text.starts_with(kind), "{text}");
+            for word in ["undefined", "null", "unarmed", " at ."] {
+                assert!(!text.contains(word), "{text}");
+            }
+        }
+    }
+
+    /// A `note` reaches the model for any kind that carries one.
+    #[test]
+    fn a_note_is_said() {
+        for kind in [
+            "engineer_respawned",
+            "defense_ammo_short",
+            "job_done",
+            "goal_blocked",
+            "kit_gear_kept",
+        ] {
+            let text = said(kind, json!({"note": "enemies near the start"}));
+            assert!(text.contains("enemies near the start"), "{text}");
+        }
+        assert_eq!(
+            said(
+                "engineer_respawned",
+                json!({"position": {"x": 1, "y": 2}, "note": "Enemies near."})
+            ),
+            "engineer_respawned at {\"x\":1,\"y\":2} with an empty inventory. Enemies near."
+        );
     }
 }

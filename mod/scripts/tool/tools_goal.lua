@@ -1,4 +1,5 @@
 -- Goal tools: goal, mine_patch.
+local labs = require("scripts.core.labs")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local bus = require("scripts.production.bus")
@@ -41,11 +42,10 @@ tools.goal = function(rec, args)
       util.fail("No item called " .. args.item .. "." .. util.did_you_mean(args.item))
     end
     if args.per_second and args.per_minute then util.fail("Give per_second or per_minute, not both") end
-    local rate = args.per_minute and math.max(1, math.floor(tonumber(args.per_minute) or 0)) or nil
+    local rate = args.per_minute
     -- (Items a second: kept as the minute rate it makes, fractions and all (0.02/s is 1.2/min), and reported as asked.)
-    local asked = args.per_second and tonumber(args.per_second) or nil
+    local asked = args.per_second
     if asked then
-      if not (asked > 0) then util.fail("per_second must be above 0") end
       rate = math.floor(asked * 60 * 1e9 + 0.5) / 1e9
     end
     local goal, existing, not_hung
@@ -84,11 +84,7 @@ tools.goal = function(rec, args)
     -- (A new goal for what the base makes already: said, so it isn't built twice without anyone knowing.)
     if not existing and args.item ~= "mall" then d.base_already_makes = index_view.made(rec, args.item) end
     -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
-    for _, lab in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
-      for _, pack in pairs(lab.lab_inputs) do
-        if pack == goal.item then d.lab_input = true end
-      end
-    end
+    d.lab_input = labs.is_pack(goal.item) or nil
     if d.lab_input and done_before and goal.id ~= done_before then
       local next_note = pack_goal_note(rec, first_pack(rec))
       d.already_automated = args.item .. " is already automated (" .. done_before .. " COMPLETE); this is a second goal for more of it" ..
@@ -159,11 +155,10 @@ tools.mine_patch = function(rec, args)
   if given > 1 then util.fail("Give one of per_second, per_minute, drills or whole") end
   if (args.x == nil) ~= (args.y == nil) then util.fail("Give both x and y, or neither") end
   local rate_s
-  if args.per_second then rate_s = tonumber(args.per_second)
-  elseif args.per_minute then rate_s = tonumber(args.per_minute) / 60
+  if args.per_second then rate_s = args.per_second
+  elseif args.per_minute then rate_s = args.per_minute / 60
   elseif not (args.drills or args.whole) then rate_s = 1 end
-  if rate_s and not (rate_s > 0) then util.fail("The rate must be more than 0") end
-  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills and math.floor(args.drills) or nil,
+  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills,
     whole = args.whole == true or nil, x = args.x and number_arg(args, "x") or nil, y = args.y and number_arg(args, "y") or nil})
   goals.evaluate(rec, goal)
   local d = goals.describe(goal)

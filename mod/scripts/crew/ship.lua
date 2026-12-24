@@ -2,6 +2,7 @@
 -- force (`list`, `find`, the one it remembers), the rocket silo that sends it up, `rec.travel` while it is in a cargo pod or on a platform,
 -- what changes with the surface it stands on (`switch_surface`: its build-order state is kept per surface) and what happens when the
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local crafts = require("scripts.job.crafts")
 local sorted = require("scripts.core.sorted")
@@ -116,14 +117,14 @@ function M.silo(rec)
     if ok and inv and not inv.is_empty() then cargo = true end
     if s.prototype.launch_to_space_platforms == false then
       -- (A rocket that goes somewhere else by its mod's own rules: never launched by us.)
-      states[#states + 1] = serpent.line(util.pos(s.position)) .. ": its rocket doesn't fly to ships"
+      states[#states + 1] = geometry.short_text(s.position) .. ": its rocket doesn't fly to ships"
     elseif cargo and state == "waiting_to_launch_rocket" then
-      states[#states + 1] = serpent.line(util.pos(s.position)) .. ": its rocket is loaded with cargo"
+      states[#states + 1] = geometry.short_text(s.position) .. ": its rocket is loaded with cargo"
     elseif state == "waiting_to_launch_rocket" then
       local d = util.distance(e.position, s.position)
       if not best_d or d < best_d then best, best_d = s, d end
     else
-      states[#states + 1] = serpent.line(util.pos(s.position)) .. ": " .. state:gsub("_", " ")
+      states[#states + 1] = geometry.short_text(s.position) .. ": " .. state:gsub("_", " ")
     end
   end
   return best, states
@@ -257,7 +258,7 @@ function M.leave_hub(rec, carrier, destination)
     if not back_ok then
       M.release(rec)
       rec.travel = nil -- (it really stands on that surface now: it is not aboard, and the world says so)
-      return give_up("I could not get back to " .. carrier.name .. ": I'm standing on " .. e.surface.name .. " at " .. serpent.line(util.pos(e.position)))
+      return give_up("I could not get back to " .. carrier.name .. ": I'm standing on " .. e.surface.name .. " at " .. geometry.short_text(e.position))
     end
   end
   local ok = pcall(function() pod.set_passenger(e) end)

@@ -404,10 +404,7 @@ jobs.on_auto_finished = M.finished
 -- Goals tell the owner when they're done or blocked; the owner's own goals also wake the AI to report.
 goals.on_change = function(rec, goal, text)
   tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. ".")
-  if goal.origin == "PLAYER" then
-    util.emit(rec.id, goal.status == "COMPLETE" and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = text,
-      ask_owner = goal.status ~= "COMPLETE" and goal.ask_owner or nil})
-  end
+  goals.news(rec.id, goal, text, goal.status == "COMPLETE")
 end
 
 goals.on_unblocked = function(rec, goal)

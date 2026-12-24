@@ -1,4 +1,6 @@
 -- Instant actions and jobs: stop, remind_me, walk_to, follow_me, come_to_me, mine, place, pick_up, insert, take, give, queue, build_ghosts, steps (and the jobs.get_items / jobs.saving_plates hooks).
+local labs = require("scripts.core.labs")
+local geometry = require("scripts.core.geometry")
 local tasks = require("scripts.job.tasks")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
@@ -36,8 +38,8 @@ end
 
 -- One pending reminder per engineer; a new one replaces it. jobs.tick emits the `reminder` event.
 tools.remind_me = function(rec, args)
-  local seconds = math.min(math.max(tonumber(args.seconds) or 60, 10), 600)
-  rec.remind = {tick = game.tick + math.floor(seconds * 60), note = type(args.note) == "string" and args.note:sub(1, 200) or nil}
+  local seconds = args.seconds or 60
+  rec.remind = {tick = game.tick + seconds * 60, note = args.note}
   return {remind_in_seconds = seconds}
 end
 
@@ -66,7 +68,7 @@ local function plates_waiting(e, ore)
     local i, p = recipe.ingredients[1], recipe.prototype.main_product
     if util.crafted_by(recipe, {smelting = true}) and i and i.name == ore and p and waiting[p.name] then
       local w = waiting[p.name]
-      return w.count .. " " .. p.name .. " are already smelted, waiting at " .. serpent.line(w.at[1]) ..
+      return w.count .. " " .. p.name .. " are already smelted, waiting at " .. geometry.short_text(w.at[1]) ..
         ": if you need plates, stop this and take those instead"
     end
   end
@@ -130,11 +132,7 @@ local function lab_advisory(rec, args)
   local e = rec.entity
   -- (A pack is whatever the lab at that spot takes as input: the item's own type no longer says, 2.1 has no "tool" type.)
   local lab = e.surface.find_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5}[1]
-  local takes = false
-  for _, input in ipairs(lab and lab.prototype.lab_inputs or {}) do
-    if input == args.item then takes = true end
-  end
-  if not takes then return nil end
+  if not (lab and labs.takes_item(lab.prototype, args.item)) then return nil end
   for _, goal in ipairs(goals.list(rec.id)) do
     if goal.item == args.item and goal.surface == e.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
       return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..
@@ -150,7 +148,7 @@ local function loop_part_refusal(rec, args, taking)
   for _, entity in ipairs(rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, radius = 0.5, force = rec.entity.force,
       type = {"assembling-machine", "container"}}) do
     if goals.fuel_chest(entity) and (entity.type == "assembling-machine" or taking) then
-      util.fail("The " .. entity.name .. " at " .. serpent.line({args.x, args.y}) .. " is part of a farm goal's seed loop: it makes the seeds and " ..
+      util.fail("The " .. entity.name .. " at " .. geometry.short_text(args) .. " is part of a farm goal's seed loop: it makes the seeds and " ..
         "returns them to the tower by itself, and " .. (taking and "taking from" or "putting into") .. " it by hand breaks the loop. " ..
         "Leave it alone; goal status says how the farm is doing" .. (taking and "" or ", and its fuel chests may be given fuel"))
     end
@@ -184,8 +182,6 @@ local function check_take(args, where)
   elseif not args.item then
     why = "take needs item (and count for a chest); observe shows what's there. all=true takes everything, " ..
       "only when the player explicitly asked for that"
-  elseif args.count ~= nil and not (args.count >= 1 and args.count <= 10000 and args.count % 1 == 0) then
-    why = "count must be a positive whole number no greater than 10000"
   end
   if why then util.fail((where or "") .. why) end
 end
@@ -240,7 +236,7 @@ tools.build_ghosts = function(rec, args)
   -- Robots first (jobs.robots_cover): ghosts all under construction robots are left to them, unless asked by_hand.
   if not args.by_hand and not args.only then
     local e = rec.entity
-    local radius = math.min(math.max(tonumber(args.radius) or 32, 1), 64)
+    local radius = args.radius or 32
     local found = jobs.ghosts_in(rec, args, {x = tonumber(args.x) or e.position.x, y = tonumber(args.y) or e.position.y}, radius)
     if jobs.robots_cover(rec, found) then
       return {started = false, ghosts = #found,
@@ -262,7 +258,6 @@ end
 
 tools.steps = function(rec, args)
   local steps = args.steps
-  if type(steps) ~= "table" or #steps == 0 or #steps > 20 then util.fail("steps must be a list of 1 to 20 steps") end
   local checked = {}
   for i, step in ipairs(steps) do
     if type(step) ~= "table" or not jobs.STEP_ACTIONS[step.action] then

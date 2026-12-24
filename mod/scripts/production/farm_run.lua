@@ -51,14 +51,18 @@ function P.init(M, shared)
   -- plants still grow and are harvested).
   local function out_of_seeds(rec, goal, h, left)
     local F = goal.farm
-    if F.out_of_seeds then return end
+    if not goals.once(goal, "SEEDS") then return end
     local how = goals.how_to_get and goals.how_to_get(rec, F.seed) or "none can be had here yet"
     F.out_of_seeds = "no more " .. F.seed .. ": " .. how ..
       (left > 0 and (" (the tower still has " .. left .. " to plant)") or "")
     h.tell(rec, "The " .. goal.item .. " farm: " .. F.out_of_seeds .. ".")
-    if goal.origin == "PLAYER" then
-      util.emit(rec.id, "goal_blocked", {goal = goal.id, item = goal.item, result = "seeds running out: " .. F.out_of_seeds})
-    end
+    goals.news(rec.id, goal, "seeds running out: " .. F.out_of_seeds)
+  end
+
+  -- There are seeds again, or a way to them: running out is news once more.
+  local function seeded(goal, F)
+    F.out_of_seeds = nil
+    goals.over(goal, "SEEDS")
   end
 
   -- Keeping the tower going: fuel (a burner tower), seeds, and the inserter's fuel. A steps job, or nil and why.
@@ -117,13 +121,13 @@ function P.init(M, shared)
       end
       if n > 0 then
         inserts[#inserts + 1] = {action = "insert", item = F.seed, count = n, x = tp.x, y = tp.y}
-        F.out_of_seeds = nil
+        seeded(goal, F)
       elseif F.seed_goal and goals.seed_goal(rec, F.seed) then
         -- (A goal making the seed: waited for, not out of seeds.)
-        F.out_of_seeds = nil
+        seeded(goal, F)
       elseif seed_makeable(rec, F) then
         gather[#gather + 1] = {F.seed, F.loop and LOOP_PRIME or SEED_MAKE}
-        F.out_of_seeds = nil
+        seeded(goal, F)
       else
         out_of_seeds(rec, goal, h, in_tower)
       end

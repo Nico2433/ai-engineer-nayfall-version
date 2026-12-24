@@ -1,4 +1,5 @@
 -- Advice text: how to get a missing item, plant and import notes, research and lab notes, science-pack goal notes (no handlers).
+local protos = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
@@ -117,12 +118,7 @@ end
 
 local trigger_text = plan.trigger_text
 
-local function missing_prerequisites(tech)
-  local missing = {}
-  for name, pre in pairs(tech.prerequisites) do if not pre.researched then missing[#missing + 1] = name end end
-  table.sort(missing)
-  return missing
-end
+local missing_prerequisites = protos.missing_prerequisites
 
 -- What an unknown technology name probably meant: small models asked for "red-science" and "lab" in circles.
 local function not_a_technology(force, name)
@@ -204,14 +200,11 @@ end
 -- second: Lignumis's steam-science-pack after wood-science-pack), or nil.
 local function first_pack(rec)
   local surface = rec.entity.surface
-  local names = {}
-  for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
-  table.sort(names, function(a, b) if (a == "lab") ~= (b == "lab") then return a == "lab" end return a < b end)
   local done = {}
   for _, goal in ipairs(goals.list(rec.id)) do
     if goal.status == "COMPLETE" and goal.surface == surface.name then done[goal.item] = true end
   end
-  for _, name in ipairs(names) do
+  for _, name in ipairs(labs.types()) do
     local proto = prototypes.entity[name]
     if labs.surface_fits(surface, proto) then
       for _, pack in ipairs(proto.lab_inputs or {}) do
@@ -226,11 +219,7 @@ end
 -- says the goal runs the recycler prerequisites itself.
 local function pack_goal_note(rec, item)
   local proto = prototypes.item[item or ""]
-  local is_pack = false
-  for _, lab in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do
-    for _, pack in pairs(lab.lab_inputs or {}) do if pack == item then is_pack = true end end
-  end
-  if not (proto and is_pack) then return nil end
+  if not (proto and labs.is_pack(item)) then return nil end
   for _, goal in ipairs(goals.list(rec.id)) do
     if goal.item == item and goal.status ~= "CANCELLED" and goal.surface == rec.entity.surface.name then return nil end
   end

@@ -308,12 +308,21 @@ function M.current(id)
   return out
 end
 
--- Whether a point of the current request lies on `entity`.
-function M.names(rec, entity)
-  local box = entity.selection_box
+-- How far a ping may lie from what it names: with no margin it must be on the thing (its selection box). A vehicle is
+-- pointed at loosely (it moves), and a spot on the ground or a belt hardly at all.
+M.VEHICLE_MARGIN, M.POINT_MARGIN = 8, 0.6
+
+-- Whether a point of the current request names `thing` (an entity, or with a `margin` anything with a surface and a
+-- position): the one rule for "this ping means that".
+function M.names(rec, thing, margin)
+  local box = not margin and thing.selection_box
   for _, p in ipairs(M.current(rec.id)) do
-    if p.surface == entity.surface.name and p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
-      return true
+    if p.surface == thing.surface.name then
+      if margin then
+        if util.distance(p, thing.position) <= margin then return true end
+      elseif p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y then
+        return true
+      end
     end
   end
   return false
@@ -356,6 +365,27 @@ function M.recalled(rec)
   end
   table.sort(out, function(a, b) return a.tick > b.tick end)
   return out
+end
+
+-- Where "there" is on the engineer's surface, newest first: the current request's own points; with none, the asker's
+-- recent ones, and then `older` is true. A tool that destroys or takes acts only on the request's own: with `older` it
+-- says so and where (M.older_text) instead of working somewhere nobody pointed at.
+function M.pointed(rec)
+  local surface = rec.entity.surface.name
+  local function here(list)
+    local out = {}
+    for _, p in ipairs(list) do if p.surface == surface then out[#out + 1] = p end end
+    return out
+  end
+  local own = here(M.current(rec.id))
+  if #own > 0 then return own, false end
+  local recent = here(M.recalled(rec))
+  return recent, #recent > 0
+end
+
+-- An earlier ping, in words: where and how long ago.
+function M.older_text(p)
+  return "the ping at " .. at(p.x, p.y) .. ", " .. math.floor((game.tick - p.tick) / 60) .. " s ago"
 end
 
 -- A player forgotten: their pings go, and the pings kept for their engineers (control.lua's on_player_removed).

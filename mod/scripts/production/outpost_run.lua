@@ -35,18 +35,9 @@ function P.init(M, shared)
     return O.chest_idx and (own_at(surface, O, O.chest_idx))
   end
 
-  -- Said once while it lasts: a goal_blocked event to the owner (a goal of theirs), with `code` and `text`; the same code
-  -- isn't said again until it has cleared (`clear_told`).
+  -- Said once while it lasts, with `code` and `text`; the same code isn't said again until it has cleared (goals.over).
   local function tell_once(rec, goal, code, text)
-    local O = goal.outpost
-    O.told = O.told or {}
-    if O.told[code] then return end
-    O.told[code] = true
-    if goal.origin == "PLAYER" then util.emit(rec.id, "goal_blocked", {goal = goal.id, item = goal.item, result = code .. ": " .. text}) end
-  end
-
-  local function clear_told(O, code)
-    if O.told then O.told[code] = nil end
+    if goals.once(goal, code) then goals.news(rec.id, goal, code .. ": " .. text) end
   end
 
   -- The goal's problem line (goals.describe's `problem`): what it is operating under now, else the fuel chests'.
@@ -183,8 +174,8 @@ function P.init(M, shared)
     end
     O.operating, O.problem = op, problem
     -- (Each said once while its condition lasts, whatever else is wrong meanwhile.)
-    if full then tell_once(rec, goal, "OUTPUT_FULL", full_text) else clear_told(O, "OUTPUT_FULL") end
-    if #foreign > 0 then tell_once(rec, goal, "PART_REPLACED", problem) else clear_told(O, "PART_REPLACED") end
+    if full then tell_once(rec, goal, "OUTPUT_FULL", full_text) else goals.over(goal, "OUTPUT_FULL") end
+    if #foreign > 0 then tell_once(rec, goal, "PART_REPLACED", problem) else goals.over(goal, "PART_REPLACED") end
     set_problem(goal)
     for _, t in ipairs(goal.tasks) do
       local before = t.status
@@ -370,7 +361,7 @@ function P.init(M, shared)
               O.units[i] = nil
               local rec = storage.engineers[owner]
               if rec and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
-              if goal.origin == "PLAYER" then util.emit(owner, "goal_blocked", {goal = goal.id, item = goal.item, result = goal.reason}) end
+              goals.news(owner, goal, goal.reason)
               break
             end
           end

@@ -33,6 +33,28 @@ local function lab_names()
   return names
 end
 
+M.types = lab_names
+
+local packs -- (from prototypes only, on first use: the same on every peer)
+-- Whether some lab takes item `name` as a science pack.
+function M.is_pack(name)
+  if not packs then
+    packs = {}
+    for _, lab in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do
+      for _, pack in pairs(lab.lab_inputs or {}) do packs[pack] = true end
+    end
+  end
+  return packs[name] == true
+end
+
+-- Whether lab prototype `proto` takes item `name`.
+function M.takes_item(proto, name)
+  for _, input in ipairs(proto.lab_inputs or {}) do
+    if input == name then return true end
+  end
+  return false
+end
+
 -- Whether the surface's conditions allow the building `proto`.
 function M.surface_fits(surface, proto)
   local fits = true

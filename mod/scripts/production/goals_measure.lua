@@ -174,6 +174,25 @@ function P.init(M, shared)
 
   M.verified_text = verified_text
 
+  -- A goal's news: the one place that wakes the AI about one. The owner's goals only; `done`: goal_done, else goal_blocked.
+  function M.news(id, goal, result, done)
+    if goal.origin ~= "PLAYER" then return end
+    util.emit(id, done and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = result,
+      ask_owner = not done and goal.ask_owner or nil})
+  end
+
+  -- True the first time `key` comes up for the goal, and not again until `M.over`: what lasts is said once.
+  function M.once(goal, key)
+    goal.told = goal.told or {}
+    if goal.told[key] then return false end
+    goal.told[key] = true
+    return true
+  end
+
+  function M.over(goal, key)
+    if goal.told then goal.told[key] = nil end
+  end
+
   local function finish(rec, goal, status, text)
     goal.status, goal.reason = status, text
     goal.finished = game.tick

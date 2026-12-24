@@ -1,4 +1,5 @@
 -- Tools about recipes and items: recipes, items, craft.
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
@@ -289,7 +290,7 @@ tools.craft = function(rec, args)
       local have = e.get_item_count(i.name)
       if have < i.amount then
         local w = waiting[i.name]
-        local how = w and (w.count .. " are ready in machines: take them from " .. serpent.line(w.at[1]) ..
+        local how = w and (w.count .. " are ready in machines: take them from " .. geometry.short_text(w.at[1]) ..
           (#w.at > 1 and (" and " .. (#w.at - 1) .. " more") or "") .. " first")
         if not how and i.type == "item" then how, chk = import_note(rec, i.name, i.amount * wanted - have, chk) end
         how = how or how_to_get(rec, i.name, ctx)
