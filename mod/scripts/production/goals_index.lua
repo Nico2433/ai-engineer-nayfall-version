@@ -169,29 +169,33 @@ function P.init(M, shared)
     end
   end
 
+  -- `visit(F)` for each fluid of every owner's fluid lines on `surface` (a name), the cancelled ones only when asked.
+  local function each_fluid(surface, cancelled, visit)
+    for _, o in ipairs(sorted.keys(storage.goals or {})) do
+      for _, goal in ipairs(storage.goals[o].list) do
+        local b = goal.block
+        if b and b.fluid and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
+          for _, F in ipairs(fluid_line.fluids(b)) do visit(F) end
+        end
+      end
+    end
+  end
+
   -- The underground pairs' lanes of every owner's fluid lines on `surface` (a name), not cancelled: {axis, line, lo, hi,
   -- cat}, what a new pair keeps off (a compatible end on the same line within reach would pair with it).
   function M.lanes_on(surface, cancelled, near)
     if near and not cancelled then return M.lanes_near(surface, near) end
     local out = {}
-    local owners = sorted.keys(storage.goals or {})
-    for _, o in ipairs(owners) do
-      for _, goal in ipairs(storage.goals[o].list) do
-        local b = goal.block
-        if b and b.fluid and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
-          for _, F in ipairs(fluid_line.fluids(b)) do
-            for _, g in ipairs(F.grounds or {}) do
-              -- (With `near` ({x0, y0, x1, y1}, tiles): the lanes whose line and span reach it.)
-              local x = g.axis == "x"
-              if not near or ((x and g.line >= near.y0 and g.line <= near.y1 and g.hi >= near.x0 and g.lo <= near.x1)
-                  or (not x and g.line >= near.x0 and g.line <= near.x1 and g.hi >= near.y0 and g.lo <= near.y1)) then
-                out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}}
-              end
-            end
-          end
+    each_fluid(surface, cancelled, function(F)
+      for _, g in ipairs(F.grounds or {}) do
+        -- (With `near` ({x0, y0, x1, y1}, tiles): the lanes whose line and span reach it.)
+        local x = g.axis == "x"
+        if not near or ((x and g.line >= near.y0 and g.line <= near.y1 and g.hi >= near.x0 and g.lo <= near.x1)
+            or (not x and g.line >= near.x0 and g.line <= near.x1 and g.hi >= near.y0 and g.lo <= near.y1)) then
+          out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}}
         end
       end
-    end
+    end)
     return out
   end
 
@@ -199,17 +203,9 @@ function P.init(M, shared)
   function M.fluid_claims(surface, cancelled, near)
     if near and not cancelled then return M.claims_near(surface, near) end
     local out = {}
-    local owners = sorted.keys(storage.goals or {})
-    for _, o in ipairs(owners) do
-      for _, goal in ipairs(storage.goals[o].list) do
-        local b = goal.block
-        if b and b.fluid and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
-          for _, F in ipairs(fluid_line.fluids(b)) do
-            for _, k in ipairs(fluid_line.claims(F, near)) do out[#out + 1] = k end
-          end
-        end
-      end
-    end
+    each_fluid(surface, cancelled, function(F)
+      for _, k in ipairs(fluid_line.claims(F, near)) do out[#out + 1] = k end
+    end)
     return out
   end
 

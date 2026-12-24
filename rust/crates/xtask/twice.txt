@@ -1,3 +1,2 @@
 # Blocks written twice that stand already (twice.rs): <pairs> <hash> <file> <file>. It may only shrink.
 1 1d694426f8f45a56 mod/scripts/auto/autopilot_electric.lua mod/scripts/auto/autopilot_steam.lua
-1 e710df618f464e1b mod/scripts/production/goals_index.lua mod/scripts/production/goals_index.lua
