@@ -17,6 +17,7 @@ pub mod modzip;
 pub mod planets;
 pub mod prune;
 pub mod server;
+pub mod size;
 pub mod smoke;
 mod smoke_settings;
 pub mod suites;
