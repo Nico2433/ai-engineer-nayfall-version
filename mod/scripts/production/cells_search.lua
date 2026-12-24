@@ -199,13 +199,11 @@ function P.init(M, shared)
           settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
           c.kit, c.line = cells_kit, {}
           c.piped = {fluid = fluid, item = item, run = run, net = try.net.id, added = try.added, spare = try.net.made - try.net.taken}
-          growth.now = GROWTH_CELLS
           goal.column_search = nil
           return c
         end
       end
     end
-    growth.now = GROWTH_CELLS
     if S.i < total then return nil, "looking for a clear spot for the " .. goal.item .. " machines beside your " .. fluid .. " line", true end
     goal.column_search = nil
     return nil, "there's no clear area for the " .. goal.item .. " machines within " .. runs .. " pipes of your " .. fluid .. " line"
@@ -237,7 +235,6 @@ function P.init(M, shared)
           settle(c, false, cells_kit.long ~= nil, false, belt_ok)
           c.kit, c.line = cells_kit, {}
           c.supply = piped.supply_spot(c, supply, machines[supply], fluid)
-          growth.now = GROWTH_CELLS
           goal.column_search = nil
           if not c.supply then return nil, "the " .. machines[supply] .. "'s " .. fluid .. " output can't face the column" end
           c.supply.pipe = pipe
@@ -248,7 +245,6 @@ function P.init(M, shared)
         end
       end
     end
-    growth.now = GROWTH_CELLS
     if offs[S.d] then return nil, "looking for a clear spot for the " .. goal.item .. " machines and their " .. fluid .. " supply", true end
     goal.column_search = nil
     return nil, "there's no clear area near home for the " .. goal.item .. " machines and their " .. fluid .. " supply"
@@ -315,7 +311,6 @@ function P.init(M, shared)
           local hx, hy = math.floor(anchors[ai].x), math.floor(anchors[ai].y)
           for di = S.d, #offs do
             if work <= 0 then
-              growth.now = GROWTH_CELLS
               S.pass, S.a, S.d = pass, ai, di
               goal.column_search = S
               return nil, "looking for a clear spot for the " .. goal.item .. " machines" .. (cold and " that stays warm" or ""), true
@@ -346,7 +341,6 @@ function P.init(M, shared)
                     end
                   end
                   if fits then
-                    growth.now = GROWTH_CELLS
                     goal.column_search = nil
                     c.line = {}
                     return c
@@ -359,7 +353,6 @@ function P.init(M, shared)
         end
         S.a, S.seen = 1, {}
       end
-      growth.now = GROWTH_CELLS
       goal.column_search = nil
       local near_lava = S.near_lava
       return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near " .. (goal.site and "the site" or "home") ..
@@ -492,8 +485,9 @@ function P.init(M, shared)
 
   shared.block_places = block_places
   shared.cell_tasks = cell_tasks
-  shared.find_column = find_column
-  M.find_column = find_column
+  -- (Its tries change how much room is kept to grow, for this search alone.)
+  function M.find_column(...) return util.during(growth, "now", GROWTH_CELLS, find_column, ...) end
+  shared.find_column = M.find_column
 end
 
 return P

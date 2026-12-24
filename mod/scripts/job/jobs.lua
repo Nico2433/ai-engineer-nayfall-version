@@ -167,10 +167,7 @@ require("scripts.crew.engineer_body").lost_job = M.lost
 
 -- `waiting`: a job that needs this one done first (it goes on after it).
 function M.start(rec, kind, args, auto, waiting)
-  state.starting_auto = auto ~= nil
-  local ok, job = pcall(kinds[kind].start, rec, args)
-  state.starting_auto = nil
-  if not ok then error(job, 0) end
+  local job = util.during(state, "starting_auto", auto ~= nil, kinds[kind].start, rec, args)
   -- Every job but the drive job is done on foot (vehicle.lua).
   if kind ~= "drive" then engineer.leave_vehicle(rec) end
   local replaced = M.asked(rec) or rec.job

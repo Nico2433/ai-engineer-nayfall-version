@@ -114,11 +114,11 @@ local function list_chests(rec, own, given)
 end
 
 -- How old a list may be: 0 but inside the watch and for a fuel, set and cleared within one call.
-local max_age = 0
+local within = {max_age = 0}
 
 local function stock_chests(rec)
   local kept = rec.outside_chests
-  if kept and kept.surface == rec.entity.surface.index and game.tick - kept.tick <= max_age then return kept end
+  if kept and kept.surface == rec.entity.surface.index and game.tick - kept.tick <= within.max_age then return kept end
   return list_chests(rec, jobs_own_stock.own_sources(rec), supply_given.list(rec))
 end
 
@@ -211,14 +211,14 @@ function M.brought_fuel(rec, proto)
   if fuel_seen[key] == nil then
     local e, found = rec.entity, false
     if not goals.burner_fuel(proto, e.surface, e.force, e.position) then
-      local before = max_age
-      max_age = M.CHECK_TICKS
-      local g = goals.game_graph(e.force, e.surface, e.position)
-      for _, f in ipairs(reach.fuels()) do
-        if not found and reach.burns(burner, f.name) and not reach.makeable(g.rctx, f.name) and #g.elsewhere(f.name) > 0 and came(rec, f.name)
-            and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then found = f.name end
-      end
-      max_age = before
+      found = util.during(within, "max_age", M.CHECK_TICKS, function()
+        local g = goals.game_graph(e.force, e.surface, e.position)
+        for _, f in ipairs(reach.fuels()) do
+          if reach.burns(burner, f.name) and not reach.makeable(g.rctx, f.name) and #g.elsewhere(f.name) > 0 and came(rec, f.name)
+              and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then return f.name end
+        end
+        return false
+      end)
     end
     fuel_seen[key] = found
   end
@@ -468,6 +468,16 @@ local function watched(goal)
   return (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.outside or goal.counts_on) ~= nil
 end
 
+-- One goal of the round.
+local function look(rec, book, goal)
+  if goal.status == "BLOCKED" then return waiting(rec, book, goal) end
+  if goal.outside then standing(rec, goal) end
+  if goal.counts_on and goal.status ~= "BLOCKED" then
+    local said = goals.check_makers(rec, goal)
+    if said then ap_core.tell(rec, said) end
+  end
+end
+
 -- Goals that wait for, or stand on, something from elsewhere or another goal's output (goals.replan_tick): one of them a
 -- call, a round starting at most every CHECK_TICKS.
 M.CHECK_TICKS, M.STOCK_TICKS = 300, 1800
@@ -496,17 +506,7 @@ function M.watch(rec, book)
     if goal.surface == rec.entity.surface.name and watched(goal) then
       book.watch_cursor = i + 1
       -- (The round's list serves all its goals.)
-      max_age = M.STOCK_TICKS
-      if goal.status == "BLOCKED" then
-        waiting(rec, book, goal)
-      else
-        if goal.outside then standing(rec, goal) end
-        if goal.counts_on and goal.status ~= "BLOCKED" then
-          local said = goals.check_makers(rec, goal)
-          if said then ap_core.tell(rec, said) end
-        end
-      end
-      max_age = 0
+      util.during(within, "max_age", M.STOCK_TICKS, look, rec, book, goal)
       return
     end
   end

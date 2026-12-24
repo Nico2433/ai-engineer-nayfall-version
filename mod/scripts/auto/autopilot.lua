@@ -283,9 +283,7 @@ local function run(eid, rec, keep_busy)
   local w = survey(rec)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
-  M.deciding = rec
-  local action, why = decide(rec, w, keep_busy)
-  M.deciding = nil
+  local action, why = util.during(M, "deciding", rec, decide, rec, w, keep_busy)
   if not action then
     if why and not why:find("%d") then note(rec, why) end
     s.status = why

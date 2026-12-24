@@ -1,5 +1,6 @@
 -- Getting anything else, where it comes from: the search centre, what is minable or farmable near, drills/chests/outlets that make an item, and the fuel the engineer's own drills supply.
 
+local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
@@ -224,10 +225,7 @@ function P.recurring_outlet(rec, w, item, count)
   -- (A patch the starter's drill mines: Lignumis's gold-patch is deep, minable only with a fluid, and `build` takes an ore's name for
   -- its resource, which "gold-ore" isn't: it failed every ten seconds, feeding never went on.)
   if due and not s.outlet_planning and M.ore_patch_near(rec, item) and jobs.from_patch(item, rec) and unlocked(e.force, {DRILL, CHEST}) then
-    s.outlet_planning = true
-    local ok, action = pcall(build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
-    s.outlet_planning = nil
-    if not ok then error(action, 0) end
+    local action = util.during(s, "outlet_planning", true, build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
     if action then
       action.describe = "recurring " .. item .. " by hand: " .. action.describe
       return action
