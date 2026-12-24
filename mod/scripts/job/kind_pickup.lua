@@ -67,7 +67,7 @@ local kind_pickup = {
       engineer.halt(rec)
       compat.removed(job.unit) -- (a mod's helper entities for it, like Obsidiax's heater)
       -- (Mined on somebody's order: taken out, as if their own hand had. The engineer's own moves aren't.)
-      if job.ordered then parts.taken(job.unit) end
+      if job.ordered then parts.taken(job.unit) else parts.moved(job.unit) end
       return {picked_up = job.name}
     end
     if job.target.type == "character-corpse" then

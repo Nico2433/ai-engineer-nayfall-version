@@ -199,9 +199,10 @@ pub(super) async fn check_burner_plan(w: &World<'_>) -> R<String> {
     .await?;
     check!(
         case,
-        !tasks
-            .iter()
-            .any(|t| t.contains("power: an electric network")),
+        !tasks.is_empty()
+            && !tasks
+                .iter()
+                .any(|t| t.contains("power: an electric network")),
         "no electric network for burner cells ({})",
         tasks.join(" | ")
     );

@@ -20,7 +20,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Starts Nauvis with drill/furnace pairs and a four-drill coal ring | Build order | `auto/autopilot_build.lua` | `autopilot/base`, `autopilot/coal-loop` | tested |
 | Replaces the pairs with electric drills and belted smelting rows | Ore lines | `auto/autopilot_ore_lines.lua` | `autopilot/ore-lines`: plates reach chests | tested |
 | Moves from the first red science setup to labs on a belt | Science | `auto/autopilot_science.lua` | `autopilot/science`, `autopilot/bus-science` | tested |
-| Slows production as pollution approaches nests | Keep pollution away from nests | `auto/pollution.lua` | `pollution/pause`: drills paused, not removed | tested |
+| Guards the side where pollution nears a nest, and holds back what pollutes while it isn't guarded | Keep pollution away from nests | `auto/pollution.lua` | `pollution/turrets`, `pollution/hold`, `pollution/lost`: turrets first, drills paused, not removed, and back once it is safe | tested |
 | Puts loaded turrets where biters attacked | Build order | `auto/autopilot_defend.lua` | `autopilot/turrets` | tested |
 | Leaves the Nauvis opening for the general route past two-pack science where its ore lines don't stand, or where the opening can't be built | Keep-busy | `auto/autopilot_routes.lua` | `opening`: each case, said once | tested |
 | Moves machines fed by hand onto the main bus once it can be built, on either route | Keep-busy | `production/cells_upkeep.lua` | `bus/gears-off-bus`, then on it | tested |

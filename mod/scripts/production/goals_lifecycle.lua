@@ -242,14 +242,13 @@ function P.init(M, shared)
     return reach.makeable(ctx.hand, item)
   end
 
-  -- An empty farm's goal (NO_SEED) is taken up again once a seed can be got or its plants are back (M.farm_dead). Whether it was.
-  function M.reseed(rec, goal)
-    if goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name or not M.blocked_by(goal, "NO_SEED") or M.farm_dead(rec, goal) then
-      return false
-    end
+  -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
+  function M.take_again(rec, goal)
+    local again = goal_kinds.of(goal).again
+    if not again or goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name or not again(rec, goal, M) then return false end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
-    goal.trace[#goal.trace + 1] = "planned again: it can be seeded"
+    goal.trace[#goal.trace + 1] = "taken up again: what it was blocked for is there"
     if M.on_unblocked then M.on_unblocked(rec, goal) end
     return true
   end
@@ -417,7 +416,7 @@ function P.init(M, shared)
       local goal = book.list[book.replan_cursor]
       -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
       if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
-      M.reseed(rec, goal)
+      M.take_again(rec, goal)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
       if replannable(rec, goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end

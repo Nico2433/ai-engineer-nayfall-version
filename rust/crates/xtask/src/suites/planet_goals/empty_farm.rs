@@ -1,5 +1,4 @@
-//! The farm run's checks: its site search timed, then: with every plant gone and no seed anywhere it says so once and stands blocked,
-//! and goes on once a seed is there.
+//! A farm with every plant gone and no seed anywhere says so once and stands blocked, and goes on once a seed is there.
 use super::{lua_json, modlua, s, sleep_ms};
 use crate::planets::World;
 use crate::{R, check};
@@ -14,29 +13,6 @@ const LOOK: &str = r#"local g for _, x in pairs(storage.goals[0].list) do if x.f
 const EMPTY: &str = r#"local s = storage.engineers[0].entity.surface for _, p in pairs(s.find_entities_filtered{type = "plant"}) do p.destroy() end for _, x in pairs(s.find_entities_filtered{name = "item-on-ground"}) do if x.stack.name:find("yumako") then x.destroy() end end for _, x in pairs(s.find_entities_filtered{force = {"player", "neutral"}}) do if x.type == "inserter" and x.held_stack.valid_for_read and x.held_stack.name:find("yumako") then x.held_stack.clear() end for i = 1, x.get_max_inventory_index() do local inv = x.get_inventory(i) for _, n in ipairs({"yumako-seed", "yumako"}) do local k = inv and inv.get_item_count(n) or 0 if k > 0 then inv.remove{name = n, count = k} end end end end storage.sources_seen = {} rcon.print("emptied")"#;
 
 pub(super) async fn check(world: &World<'_>) -> R<String> {
-    Ok(format!(
-        "{}; {}",
-        timed(world).await?,
-        emptied(world).await?
-    ))
-}
-
-async fn timed(world: &World<'_>) -> R<String> {
-    let timed = world
-        .lua(
-            &(modlua(r#"M.F = mod('farm') M.A = mod('autopilot') M.C = mod('cells')"#)
-                + concat!(
-                    r#"local rec = storage.engineers[0] local goal for _, x in pairs(storage.goals[0].list) do if x.farm then goal = x end end "#,
-                    r#"local p = helpers.create_profiler() local s, why = M.F.find_site(rec, goal, M.A.H, M.C) p.stop() "#,
-                    r#"rcon.print({"", "site search: ", p, " (", s and ("found " .. s.cells .. " cells") or tostring(why), ")"})"#,
-                )),
-        )
-        .await?;
-    println!("  {timed}");
-    Ok(timed)
-}
-
-async fn emptied(world: &World<'_>) -> R<String> {
     let look = async || lua_json(world, &(modlua("") + LOOK)).await;
     // (The game is at the suite's speed: half a second is some ten game seconds.)
     let until = async |done: fn(&Value) -> bool| -> R<Value> {

@@ -1,6 +1,6 @@
 //! The checks a run makes once its expectation is met, with the game still at SPEED. Each returns what it saw.
 use super::belt::{BeltOpts, belt_line};
-use super::cases::{blocked_state, kb_probe};
+use super::dedupe;
 use super::{State, cut, is_match, lua_json, modlua, s, sleep_ms, truthy};
 use crate::case::number;
 use crate::planets::World;
@@ -14,8 +14,8 @@ use std::time::Duration;
 pub enum After {
     LignumisLine,
     Belt(BeltOpts),
-    /// The farm's site search timed, then the farm emptied of plants and seeds (farm.rs).
-    FarmTimed,
+    /// The farm's site search timed, then the farm emptied of plants and seeds (empty_farm.rs).
+    MeasureFarmSearch,
     FluidUpkeep,
     ManyConsumers,
     PeatDrillAndScienceRate,
@@ -36,14 +36,18 @@ pub async fn check(
     match after {
         After::LignumisLine => lignumis_line(world, created, last, log).await,
         After::Belt(opts) => belt_line(opts, world, created, last, log, state.belt_hand).await,
-        After::FarmTimed => super::farm::check(world).await,
+        After::MeasureFarmSearch => Ok(format!(
+            "{}; {}",
+            measure_farm_search(world).await?,
+            super::empty_farm::check(world).await?
+        )),
         After::FluidUpkeep => fluid_upkeep(world).await,
         After::ManyConsumers => many_consumers(world, created).await,
         After::PeatDrillAndScienceRate => peat_drill_and_science_rate(world).await,
-        After::BlockedDedupe => blocked_dedupe(world, log).await,
+        After::BlockedDedupe => dedupe::blocked_dedupe(world, log).await,
         After::OwnerGoal => owner_goal(world).await,
         After::CancelStays => cancel_stays(world, log).await,
-        After::IdleDecision => idle_decision(world, log).await,
+        After::IdleDecision => dedupe::idle_decision(world, log).await,
     }
 }
 
@@ -192,6 +196,21 @@ async fn lignumis_checks(
     Ok(format!(
         "self-running line: {drills} drills into furnaces, {built}; chests only stone-brick, stray peat taken out"
     ))
+}
+
+async fn measure_farm_search(world: &World<'_>) -> R<String> {
+    let timed = world
+        .lua(
+            &(modlua(r#"M.F = mod('farm') M.A = mod('autopilot') M.C = mod('cells')"#)
+                + concat!(
+                    r#"local rec = storage.engineers[0] local goal for _, x in pairs(storage.goals[0].list) do if x.farm then goal = x end end "#,
+                    r#"local p = helpers.create_profiler() local s, why = M.F.find_site(rec, goal, M.A.H, M.C) p.stop() "#,
+                    r#"rcon.print({"", "site search: ", p, " (", s and ("found " .. s.cells .. " cells") or tostring(why), ")"})"#,
+                )),
+        )
+        .await?;
+    println!("  {timed}");
+    Ok(timed)
 }
 
 // Upkeep of the Obsidiax fluid line (commit 4), once it has made seeds: a pipe destroyed by script is named in the goal's status
@@ -388,63 +407,6 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
     ))
 }
 
-/// A run that ends blocked: more decisions tell nothing new and wake nothing more.
-async fn blocked_dedupe(world: &World<'_>, log: &[String]) -> R<String> {
-    const CASE: &str = "planet-goals/blocked-dedupe";
-    let code = modlua("") + &kb_probe("");
-    let before = lua_json(world, &code).await?;
-    let told = log
-        .iter()
-        .filter(|x| x.starts_with("I need something from another planet"))
-        .count();
-    let distinct: std::collections::HashSet<&String> = log
-        .iter()
-        .filter(|x| x.starts_with("I need something"))
-        .collect();
-    check_eq!(
-        CASE,
-        distinct.len(),
-        told,
-        "a request told once ({told} lines)"
-    );
-    if !blocked_state(&before["state"]) {
-        return Ok(format!(
-            "not blocked at the end ({}); dedupe not exercised here",
-            s(&before["state"])
-        ));
-    }
-    sleep_ms(4000).await; // (about 80 game seconds at SPEED 20: dozens of decisions)
-    let after = lua_json(world, &code).await?;
-    check_eq!(
-        CASE,
-        after["events"],
-        before["events"],
-        "no more wake events while blocked ({} -> {})",
-        wire::stringify(&before["events"]),
-        wire::stringify(&after["events"])
-    );
-    check_eq!(
-        CASE,
-        after["told"],
-        before["told"],
-        "nothing more told while blocked ({} -> {})",
-        s(&before["told"]),
-        s(&after["told"])
-    );
-    check_eq!(
-        CASE,
-        after["state"],
-        before["state"],
-        "still blocked the same way"
-    );
-    Ok(format!(
-        "blocked ({}: {}); over more decisions no new events ({}), {told} request line(s)",
-        s(&after["state"]),
-        s(&after["reason"]),
-        wire::stringify(&after["events"])
-    ))
-}
-
 /// The owner's goal comes first: keep-busy yields to it (and gets back to its own after).
 async fn owner_goal(world: &World<'_>) -> R<String> {
     const CASE: &str = "planet-goals/owner-goal";
@@ -525,32 +487,7 @@ async fn cancel_stays(world: &World<'_>, log: &[String]) -> R<String> {
     );
     Ok(format!(
         "cancelled goal {added} stays cancelled; {}",
-        blocked_dedupe(world, log).await?
-    ))
-}
-
-async fn idle_decision(world: &World<'_>, log: &[String]) -> R<String> {
-    let prof = world
-        .lua(
-            &(modlua(r#"M.MS = mod('milestones') M.A = mod('autopilot') M.G = mod('goals')"#)
-                + concat!(
-                    r#"local rec = storage.engineers[0] local c = M.A.search_center(rec) M.MS.current(rec, c, M.G.list(0)) "#,
-                    r#"local p = helpers.create_profiler() local _, read = M.MS.current(rec, c, M.G.list(0)) p.stop() rcon.print({"", read and "read " or "cached ", p})"#,
-                )),
-        )
-        .await?;
-    let ms = Regex::new(r"([\d.]+)ms")
-        .map_err(|e| e.to_string())?
-        .captures(&prof)
-        .map_or(f64::NAN, |m| number(&m[1]));
-    check!(
-        "planet-goals/idle-decision",
-        prof.starts_with("cached") && ms < 1.0,
-        "an unchanged idle decision reuses the cached choice, cheaply ({prof})"
-    );
-    Ok(format!(
-        "idle decision: {prof}; {}",
-        blocked_dedupe(world, log).await?
+        dedupe::blocked_dedupe(world, log).await?
     ))
 }
 

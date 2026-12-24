@@ -14,7 +14,7 @@ local M = {}
 local shared = {} -- locals shared between the parts (read once at load, never reassigned)
 
 -- same load order as before the split: dependencies first
-require("scripts.core.util")
+local util = require("scripts.core.util")
 require("scripts.core.geometry")
 require("scripts.core.containers")
 require("scripts.core.layout")
@@ -48,6 +48,40 @@ goal_kinds.add("farm", {
     spot(goal.farm.site and goal.farm.site.chest)
   end,
   holds = function() return true end,
+  decide = M.decide,
+  again = function(rec, goal, goals) return goals.blocked_by(goal, "NO_SEED") and not M.farm_dead(rec, goal) end,
+  measure = M.evaluate,
+  -- (Planted by its tower; its seeds either come back from the plant or run out.)
+  view = function(goal, d)
+    local F = goal.farm
+    local at = F.site and F.site.tower
+    d.fed = "planted by a tower (" .. F.tower .. (at and (" at " .. serpent.line(util.pos(at))) or ", not placed yet") .. "); seeds: " ..
+      (F.self_seeding and "self-seeding" or (F.seed_goal and ("made by goal " .. F.seed_goal .. ", carried to the tower by hand") or ("finite (" .. (F.seeds_left or 0) .. " " .. F.seed .. " left, about as many harvests)")))
+    d.harvested = F.harvested > 0 and F.harvested or nil
+    d.chest = F.chest_full
+    -- (What the engineer carried from its chest to machines of other goals, by hand.)
+    d.carried = F.carried and F.carried > 0 and F.carried or nil
+    d.growing = F.growing and F.growing > 0 and F.growing or nil
+    d.seeds = F.out_of_seeds
+    -- A seed loop, stage by stage: only a returned seed closes it.
+    local L = F.loop
+    if L then
+      d.fed = d.fed:gsub("; seeds: .*$", "; seeds: made from its own " .. L.input .. (L.returned > 0 and "" or " (not proven yet)"))
+      d.seed_loop = {planned = true, built = L.built == true, harvested = F.harvested, seed_crafted = L.crafted,
+        seed_returned = L.returned, wood_exported = math.max(F.chest_max or 0, 0),
+        fuel = L.source and ("drill:" .. L.source.x .. "," .. L.source.y) or "hand"}
+    elseif F.no_loop then
+      d.seed_loop = {planned = false, why = F.no_loop}
+    end
+  end,
+  task = function(t)
+    if t.kind == "BUILD" then
+      return "place a " .. tostring(t.machine) .. " planting " .. t.item .. ", an inserter and a chest for the harvest" ..
+        (t.built and t.built > 0 and ", placed" or "")
+    end
+    return "check " .. t.target .. " reaches the farm's chest" .. (t.loop and " and a seed made from it returns to the tower" or "") ..
+      (t.measured and (", " .. t.measured .. " so far") or "")
+  end,
 })
 
 return M

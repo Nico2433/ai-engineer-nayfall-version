@@ -587,9 +587,6 @@ function P.init(M, shared)
           or F.self_seeding and "self-seeding" or ("finite (" .. F.seeds_left .. " left)")))
     end
   end
-
-  goals.evaluate_farm = M.evaluate
-  goals.farm_dead = M.farm_dead
 end
 
 return P

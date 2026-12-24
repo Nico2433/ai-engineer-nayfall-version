@@ -80,7 +80,7 @@ async fn reading(server: &Server, feed: &Feed, x: f64, y: f64) -> R<String> {
 }
 
 /// The mod's own work for one reading, tick by tick, the watching left out.
-async fn cost(server: &Server, label: &str, x: f64, y: f64) -> R<()> {
+async fn measure_cost(server: &Server, label: &str, x: f64, y: f64) -> R<()> {
     let said = modl(server, &format!("local J = mod('group_judge') local _, rec = next(storage.engineers) local w = J.WINDOW J.WINDOW = 0 storage.readings = nil J.ask(rec, {x}, {y}) \
         local out, worst, n = {{''}}, {{}}, 0 local r = storage.readings[rec.id] \
         while not r.done and n < 1000 do n = n + 1 local stage = r.stage local p = helpers.create_profiler() J.tick() p.stop() \
@@ -148,7 +148,7 @@ async fn body(server: &Server, text: &str) -> R<()> {
     run_for(server, 60 * 240).await?;
     let red = reading(server, &feed, cx, cy).await?;
     println!("ANSWER red:\n  {red}");
-    cost(server, "red", cx, cy).await?;
+    measure_cost(server, "red", cx, cy).await?;
     if std::env::var_os("DBG").is_some() {
         for window in [1800, 3600, 7200] {
             modl(
@@ -231,7 +231,7 @@ async fn body(server: &Server, text: &str) -> R<()> {
     run_for(server, 60 * 90).await?;
     let furnaces = reading(server, &feed, -17.0, 3.0).await?;
     println!("ANSWER furnaces:\n  {furnaces}");
-    cost(server, "furnaces", -17.0, 3.0).await?;
+    measure_cost(server, "furnaces", -17.0, 3.0).await?;
     check!(
         T,
         furnaces.contains("iron-plate (12 stone-furnace)")
@@ -251,7 +251,7 @@ async fn body(server: &Server, text: &str) -> R<()> {
     run_for(server, 60 * 60).await?;
     let drills = reading(server, &feed, -14.5, 31.5).await?;
     println!("ANSWER drills:\n  {drills}");
-    cost(server, "drills", -14.5, 31.5).await?;
+    measure_cost(server, "drills", -14.5, 31.5).await?;
     check!(
         T,
         drills.starts_with("8 drills on iron-ore: mining about ")

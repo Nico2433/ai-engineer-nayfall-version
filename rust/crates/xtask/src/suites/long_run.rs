@@ -1,5 +1,5 @@
 //! Keep-busy left alone for hours on a fresh map with its enemies, as fast as the server goes, with a record of what it did
-//! (`long_run.lua`): RUN_HOURS (3), ENGINEERS (1; each its own owner), TEST_SPACE_AGE=1, MAP_SEED, RUN_OUT=<folder> gets `rec.txt` (what
+//! (`long_run.lua`): RUN_HOURS (3), ENGINEERS (1; each its own owner), TEST_SPACE_AGE=1, MAP_SEED, RUN_SAVE=<copy of a run's save to go on from>, RUN_OUT=<folder> gets `rec.txt` (what
 //! happened), `slow.txt` (ticks over SLOW ms with what ran), `hist.txt`, the game's log and a save each half hour.
 use super::slow_ticks::one_line;
 use super::util::{modl, space_age};
@@ -17,6 +17,7 @@ const HALF: u64 = 108_000;
 pub async fn run() -> R<()> {
     let o = StartOptions {
         space_age: space_age(),
+        save: std::env::var_os("RUN_SAVE").map(PathBuf::from),
         ..StartOptions::default()
     };
     with_server("long-run", o, body).await
@@ -141,7 +142,12 @@ async fn body(server: &Server) -> R<()> {
         .lua("local s = game.surfaces[1] local p = game.forces.player.get_spawn_position(s) game.forces.player.chart(s, {{p.x - 200, p.y - 200}, {p.x + 200, p.y + 200}}) rcon.print(s.name .. ' seed ' .. s.map_gen_settings.seed .. ' peaceful ' .. tostring(s.peaceful_mode) .. ' enemies ' .. s.count_entities_filtered{force = 'enemy'} .. ' expansion ' .. tostring(game.map_settings.enemy_expansion.enabled))")
         .await?;
     println!("map: {}", first.trim());
-    let engineers = number("ENGINEERS", 1.0) as i64;
+    // (A save's engineers are there, with autopilot as it was.)
+    let engineers = if std::env::var_os("RUN_SAVE").is_some() {
+        0
+    } else {
+        number("ENGINEERS", 1.0) as i64
+    };
     for i in 1..=engineers {
         game.call(
             "test_player",
