@@ -4,7 +4,7 @@
 use crate::supervisor::{Env, SharedSwitcher, Supervisor, Who, choice_holds};
 use engineer_core::agent::Agent;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
-use engineer_core::config::{Config, ConfigOptions, config_path_text, data_dir};
+use engineer_core::config::{Config, ConfigOptions, config_path_text};
 use engineer_core::detect::{DetectionSource, ModelCatalog};
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
@@ -307,7 +307,7 @@ async fn connect(config: &Config, quiet: bool) -> Result<Rcon, String> {
 
 /// Pairs with the game. Err(Fatal): a mod of another protocol (it won't fix itself by trying again).
 async fn pair(game: &RconGame) -> Result<Value, Ended> {
-    let mut issued: Option<std::time::Instant> = None;
+    let mut issued: Option<tokio::time::Instant> = None;
     loop {
         let hello = game.hello().await.map_err(Ended::Lost)?;
         // A mismatch won't fix itself by reconnecting: stop instead of retrying.
@@ -320,7 +320,7 @@ async fn pair(game: &RconGame) -> Result<Value, Ended> {
         if issued.is_none_or(|t| t.elapsed() > Duration::from_secs(9 * 60)) {
             let code = new_pairing_code();
             game.pair(&code).await.map_err(Ended::Lost)?;
-            issued = Some(std::time::Instant::now());
+            issued = Some(tokio::time::Instant::now());
             emit(Event::PairingCode(code));
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -342,7 +342,7 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     });
     // The tools come from the mod, so the model sees exactly what this mod version can do.
     let catalog = engineer_core::tools::Catalog::new(&game.tools().await?);
-    let conversations = data_dir(true)?.join("conversations");
+    let conversations = options.dir(true)?.join("conversations");
     let backend = shell.backend.borrow().clone();
     let me = shell.clone();
     let inner: Rc<dyn ProfileSwitcher> = Rc::new(ProfileSwitch {
@@ -474,54 +474,4 @@ pub async fn run_forever(
     let why = run_until_fatal(shell, options, commands).await;
     log(&why);
     std::process::exit(1);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use engineer_core::detect::Detection;
-
-    /// The game's list and the terminal's `model` come from `Shell.profiles`: with what the detection found, a coding CLI
-    /// installed on the machine is offered even though no profile for it was ever saved.
-    #[test]
-    fn the_sessions_model_list_includes_what_the_detection_found() {
-        let dir = std::env::temp_dir().join(format!("aie-session-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let options = ConfigOptions {
-            store: Some(std::sync::Arc::new(
-                engineer_core::store::MemStore::default(),
-            )),
-            env: Some(engineer_core::credentials::Env::default()),
-            warn: Some(std::sync::Arc::new(|_| {})),
-            data_dir: Some(dir.clone()),
-            ..Default::default()
-        };
-        let config: Config = serde_json::from_str(
-            r#"{"provider":"local","model":"sonnet","effort":"high","humor":2,"appId":"app","local":{"url":"http://127.0.0.1:11434","model":"qwen3:4b","context":16384}}"#,
-        )
-        .unwrap();
-        let backend = Profiles::new(config.clone(), options.clone())
-            .current()
-            .expect("a local backend needs no key");
-        let mut found = Detection::default();
-        found
-            .cli
-            .insert("claude-code".into(), vec!["sonnet".into()]);
-        found.cli.insert("codex".into(), vec!["gpt-5.5".into()]);
-        let shell = Shell::with_detection(config, options, backend, Rc::new(found));
-        let providers: Vec<String> = shell
-            .profiles
-            .choices()
-            .into_iter()
-            .map(|c| c.provider)
-            .collect();
-        for want in ["local", "claude-code", "codex"] {
-            assert!(
-                providers.iter().any(|p| p == want),
-                "{want} in {providers:?}"
-            );
-        }
-        let _ = std::fs::remove_dir_all(dir);
-    }
 }

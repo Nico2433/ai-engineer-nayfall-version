@@ -101,6 +101,8 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `cli/resolve.rs` | Which program, which version, which policies |
 | `cli/owner_keys.rs` | The keys saved in the owner's OpenCode, lent to ours |
 
+`tests/common/fake_game.rs`: a small game over RCON and a model that answers when told, for the session's and the window's tests too.
+
 ## ai-engineer
 
 | File | What it does |
