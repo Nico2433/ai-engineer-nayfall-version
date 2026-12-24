@@ -1,7 +1,43 @@
-//! What is kept in the save and beside it: one goal's error is its own, and nothing set for the length of a call outlives an error.
-use super::case;
-use crate::R;
+//! What is kept in the save and beside it: one goal's error is its own, and nothing set for the length of a call outlives an error. And what
+//! is caught is told: in the game's log as a bug, and in the answer in words.
+use super::{case, wanted};
 use crate::server::Server;
+use crate::{R, check};
+
+/// For the cases that break something: `boom(what)` raises, `with(t, key, value, fn)` replaces a field for one call.
+const BREAK: &str = r##"
+        local function boom(what) return function() error("boom on purpose: " .. what) end end
+        local function with(t, key, value, fn)
+          local was = rawget(t, key)
+          t[key] = value
+          local ok, err = pcall(fn)
+          t[key] = was
+          if not ok then error(err, 0) end
+        end
+        storage.goals, rec.job, rec.starter, rec.held_order = {}, nil, nil, nil
+        "##;
+
+/// The log says that `what` raised, as a bug (`util.unexpected`).
+async fn in_the_log(server: &Server, name: &str, what: &[&str]) -> R<()> {
+    if !wanted(name) {
+        return Ok(());
+    }
+    server.lua("rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let log = server.log();
+    let told = |w: &&&str| {
+        let text = format!("boom on purpose: {w}");
+        log.lines()
+            .any(|l| l.contains("raised an unexpected error") && l.contains(&text))
+    };
+    let missing: Vec<_> = what.iter().filter(|w| !told(w)).collect();
+    check!(
+        "audit",
+        missing.is_empty(),
+        "{name}: not in the game's log as a bug: {missing:?}"
+    );
+    Ok(())
+}
 
 pub(super) async fn state(server: &Server) -> R<()> {
     server.expect_fault("boom on purpose");
@@ -92,6 +128,166 @@ pub(super) async fn state(server: &Server) -> R<()> {
         assert(#rec.memory.entries == 1 and rec.memory.entries[1].by == nil and memory.followed(rec, rec.memory.entries[1]), "the owner's now: " .. serpent.line(rec.memory.entries))
         storage.test_players, rec.memory = had, mem
         for _, x in ipairs({{status = "ACTIVE"}, {message = "no"}, "why"}) do assert(not util.words(x):find("table:", 1, true), util.words(x)) end"##,
+    )
+    .await?;
+    logged(server).await?;
+    kept(server).await?;
+    // The goal there is for an item, running and no farm, is why no farm of it can be added: said in words.
+    case(
+        server,
+        "why_no_farm",
+        &format!(
+            r##"{BREAK}
+        local goal = G.add(rec, "iron-gear-wheel", 30, "PLAYER")
+        assert(goal.status == "ACTIVE" and not goal.farm and goal.reason == nil, goal.status)
+        rec.farm_tried, rec.farm_why = nil, nil
+        with(G, "farm_plan", function() return {{}} end, function()
+          local farm, why = G.ensure_farm(rec, "iron-gear-wheel", 30, "PLAYER")
+          assert(farm == nil and why == rec.farm_why["iron-gear-wheel"], tostring(why))
+        end)
+        local why = rec.farm_why["iron-gear-wheel"]
+        rec.farm_tried, rec.farm_why, storage.goals = nil, nil, {{}}
+        assert(why:find("isn't a farm", 1, true), why)
+        -- And why the ore lines aren't planned, or a nest in the way isn't taken first: the refusal's own words.
+        local function no() mod('core.util').fail("no on purpose") end
+        rec.auto = {{lines_work = {{stage = "fields", i = 1, steps = 0, lines = setmetatable({{}}, {{__index = no}})}}}}
+        mod('auto.autopilot').lines_step(rec)
+        local lines = rec.auto.lines_work.why
+        rec.auto = nil
+        local nest = s.create_entity{{name = "biter-spawner", position = {{45, 45}}, force = "enemy"}}
+        local job = setmetatable({{all = {{}}}}, {{__index = function(_, k) if k == "vehicle_only" then no() end end}})
+        mod('combat.clear').adopt(rec, job, nest)
+        nest.destroy()
+        assert(lines == "planning failed: no on purpose" and job.blocker_why == "no on purpose", tostring(lines) .. "; " .. tostring(job.blocker_why))"##
+        ),
+    )
+    .await
+}
+
+/// Errors that were told to one person, or in words nobody looks for, are in the log as bugs, and the answer still says why.
+async fn logged(server: &Server) -> R<()> {
+    let code = r##"
+        local jobs, memory, util = mod('job.jobs'), mod('crew.memory'), mod('core.util')
+        local bad = {}
+        local function want(ok, what) if not ok then bad[#bad + 1] = what end end
+        -- A vehicle to be made again.
+        local told
+        storage.ai_turn = nil
+        with(memory, "replacing", function() return {pending = {name = "car", type = "car"}} end, function()
+          with(memory, "missing", function(_, _, why) told = why end, function()
+            with(rec, "memory", rec.memory or {}, function() with(jobs, "get_items", boom("a replacement"), mod('auto.replace').tick) end)
+          end)
+        end)
+        want(told and told:find("boom", 1, true), "the owner of the vehicle: " .. tostring(told))
+        -- A blocked goal planned again.
+        local goal = G.add(rec, "iron-gear-wheel", 30, "PLAYER")
+        goal.status, goal.reason = "BLOCKED", "NOT_MADE: a test"
+        storage.goals[0].replan_at, storage.goals[0].replan_cursor = 0, nil
+        with(util, "turn", function() return true end, function()
+          with(util, "budget_left", function() return 1000 end, function() with(G, "add", boom("a goal"), function() G.replan_tick(rec) end) end)
+        end)
+        want(goal.status == "BLOCKED", "the goal: " .. goal.status)
+        -- What keeps the goals going.
+        storage.goals = {}
+        G.add(rec, "iron-gear-wheel", 30, "PLAYER")
+        rec.auto, rec.crafting = nil, nil
+        with(mod('production.cells'), "watch_piped", boom("a decision"), mod('auto.autopilot').tick)
+        want(rec.auto and rec.auto.status and rec.auto.status:find("boom", 1, true), "the status: " .. tostring(rec.auto and rec.auto.status))
+        rec.auto, rec.job, storage.goals = nil, nil, {}
+        -- The walk out of a storm.
+        local storm = mod('combat.storm')
+        with(storm, "night", function() return true end, function()
+          with(storm, "covered", function() return false end, function()
+            with(storm, "rod_items", function() return {} end, function()
+              with(jobs.kinds.walk, "tick", boom("a storm"), function()
+                local done = jobs.kinds.shelter.tick(rec, {current = {}, started = game.tick, struck = game.tick})
+                want(done and done.note:find("boom", 1, true), "the shelter: " .. serpent.line(done))
+              end)
+            end)
+          end)
+        end)
+        -- A chest marked for an order that waits for its drills.
+        local chest = put("steel-chest", 5.5, 5.5)
+        rec.starter = {order = {kind = "insert", args = {item = "iron-plate", count = 5, x = 5.5, y = 5.5}}}
+        with(util, "may_use", function() return true end, function()
+          with(mod('core.containers'), "hold_on", boom("a marked chest"), function()
+            local said = jobs.direct_supply(rec, {index = 1, force = e.force}, 5.5, 5.5, s.name)
+            want(said == "The insert destination is gone.", "the chest: " .. tostring(said))
+          end)
+        end)
+        rec.starter = nil
+        chest.destroy()
+        assert(#bad == 0, table.concat(bad, "; "))"##;
+    case(server, "logged", &format!("{BREAK}{code}")).await?;
+    let all = [
+        "a replacement",
+        "a goal",
+        "a decision",
+        "a storm",
+        "a marked chest",
+    ];
+    in_the_log(server, "logged", &all).await
+}
+
+/// Errors that were thrown away: what went wrong is said as it is, and what was to be done after it is still done.
+async fn kept(server: &Server) -> R<()> {
+    let code = r##"
+        local jobs = mod('job.jobs')
+        local bad = {}
+        local function want(ok, what) if not ok then bad[#bad + 1] = what end end
+        -- A ghost whose place can't be judged: no enemies are blamed.
+        local ghost = s.create_entity{name = "entity-ghost", inner_name = "steel-chest", position = {5.5, 5.5}, force = f}
+        with(mod('combat.danger'), "assess", boom("a ghost"), function()
+          local why = mod('job.jobs_ghost_rules').ghost_refusal(rec, {safe = {}}, ghost)
+          want(why and not why:find("enemies", 1, true), "the ghost: " .. tostring(why))
+        end)
+        ghost.destroy()
+        -- A recipe the machine can't be set to: said, not put in under another one.
+        local machine = put("assembling-machine-1", 8.5, 8.5)
+        local ok, err = pcall(jobs.kinds.insert.start, rec, {x = 8.5, y = 8.5, item = "iron-plate", count = 1, recipe = "no-such-recipe"})
+        want(not ok and err.expected and err.message:find("no-such-recipe", 1, true), "the recipe: " .. (ok and "nothing said" or serpent.line(err)))
+        machine.destroy()
+        -- Arming from the corpse picked up.
+        local corpse = s.create_entity{name = "character-corpse", position = {e.position.x + 1, e.position.y}, inventory_size = 10, force = f}
+        local corpses = rec.corpses
+        rec.corpses = {{entity = corpse}}
+        with(jobs, "corpse_grabbed", boom("a corpse"), function() want(jobs.grab_corpse(rec), "the corpse isn't picked up") end)
+        rec.corpses = corpses
+        corpse = s.create_entity{name = "character-corpse", position = {e.position.x + 1, e.position.y}, inventory_size = 10, force = f}
+        with(jobs, "corpse_grabbed", boom("one asked for, a corpse"), function()
+          want(jobs.kinds.pickup.tick(rec, {target = corpse, name = corpse.name}), "the corpse asked for isn't picked up")
+        end)
+        -- A spidertron's aim that couldn't be put back is tried again; one whose trip raised stands still.
+        rec.defense = rec.defense or {}
+        local aim = {vehicle = {valid = true}, was = true}
+        rec.defense.aim = aim
+        with(mod('core.spider_aim'), "put_back", boom("an aim"), function() jobs.restore_aim(rec) end)
+        want(rec.defense.aim == aim, "the aim is forgotten")
+        with(mod('core.spider_aim'), "put_back", function() end, function() jobs.restore_aim(rec) end)
+        want(rec.defense.aim == nil, "the aim isn't put back at the next try")
+        rec.defense.aim = nil
+        local spider = put("spidertron", 12, 12)
+        spider.autopilot_destination = {40, 12}
+        want(spider.autopilot_destination, "the spidertron has no way to go")
+        local remote = mod('combat.vehicle_remote')
+        with(remote, "tick", boom("a trip"), function()
+          local ok, err = pcall(remote.tick_group, rec, {members = {{vehicle = spider, remote = true, name = "one"}}, left_out = {}, remote = true})
+          want(not ok and err.expected and err.message:find("boom", 1, true), "the trip: " .. serpent.line(err))
+        end)
+        want(not spider.autopilot_destination, "the spidertron walks on, with nobody looking after it")
+        spider.destroy()
+        assert(#bad == 0, table.concat(bad, "; "))"##;
+    case(server, "kept", &format!("{BREAK}{code}")).await?;
+    in_the_log(
+        server,
+        "kept",
+        &[
+            "a ghost",
+            "a corpse",
+            "one asked for, a corpse",
+            "an aim",
+            "a trip",
+        ],
     )
     .await
 }
