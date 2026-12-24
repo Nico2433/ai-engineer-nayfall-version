@@ -11,6 +11,7 @@
     "may_use": "function",
     "name_of": "function",
     "owned_selected": "function",
+    "owner_since": "function",
     "owns_app": "function",
     "people_text": "function"
   },
@@ -586,6 +587,9 @@
     "building": "function",
     "cancel": "function",
     "column": "function",
+    "forget_engineer": "function",
+    "forget_missing": "function",
+    "forget_surface": "function",
     "get": "function",
     "measured": "function",
     "next_bus": "function",
@@ -675,6 +679,12 @@
     "cancel": "function",
     "init": "function",
     "taps": "function"
+  },
+  "block_watch": {
+    "EVERY": "number",
+    "GOOD": "number",
+    "look": "function",
+    "watch": "function"
   },
   "blueprint_place": {
     "bill": "function",
@@ -1152,6 +1162,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "best_fuel": "function",
     "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1163,6 +1174,7 @@
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
+    "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
     "h": "table",
@@ -1265,6 +1277,7 @@
     "REACH": "number",
     "best_fuel": "function",
     "fleet": "function",
+    "fuel_categories": "function",
     "fuel_for": "function",
     "grid_fill": "function",
     "grid_report": "function",
@@ -1308,6 +1321,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "best_fuel": "function",
     "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1319,6 +1333,7 @@
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
+    "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
     "h": "table",
@@ -1406,6 +1421,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "best_fuel": "function",
     "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1417,6 +1433,7 @@
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
+    "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
     "h": "table",
@@ -1475,6 +1492,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "best_fuel": "function",
     "better": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
@@ -1486,6 +1504,7 @@
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
+    "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
     "h": "table",
@@ -2292,6 +2311,7 @@
     "bill_lacks": "function",
     "cancel": "function",
     "carries": "function",
+    "check_take_count": "function",
     "chest_group": "function",
     "clear_direct": "function",
     "container_at_drill": "function",
@@ -2549,6 +2569,7 @@
     "kind_walk": "table"
   },
   "kit": {
+    "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
     "best_capsule": "function",
     "better_area": "function",
@@ -2602,6 +2623,7 @@
     "usable_capsules": "function"
   },
   "kit_shared": {
+    "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
     "best_capsule": "function",
     "better_area": "function",
@@ -2635,6 +2657,7 @@
     "warm": "function"
   },
   "kit_stock": {
+    "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
     "best_capsule": "function",
     "better_area": "function",
@@ -3256,7 +3279,6 @@
   },
   "storm": {
     "covered": "function",
-    "night": "function",
     "put_rod": "function",
     "rod_items": "function",
     "stormy": "function",
@@ -3391,8 +3413,7 @@
     "number_arg": "function",
     "off_world": "function",
     "tools": "table",
-    "waiting_output": "function",
-    "weapons": "function"
+    "waiting_output": "function"
   },
   "tools_deconstruct": {
     "<module>": "boolean"
@@ -3484,6 +3505,7 @@
     "move_stack": "function",
     "natural_name": "function",
     "owned_selected": "function",
+    "owner_since": "function",
     "owns_app": "function",
     "people_text": "function",
     "per_s": "function",

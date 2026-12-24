@@ -309,7 +309,7 @@ function M.forget(id, retry)
   if not cache then return end
   if not retry then storage.milestones[id] = nil; return end
   local records = cache.records
-  for _, r in pairs(records or {}) do r.requests, r.state, r.woken = {}, nil, nil end
+  for _, r in pairs(records or {}) do r.requests, r.state, r.woken, r.said_left = {}, nil, nil, nil end
   storage.milestones[id] = {records = records}
 end
 

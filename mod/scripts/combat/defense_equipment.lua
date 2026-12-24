@@ -447,24 +447,37 @@ local function best_fuel(names, categories)
   end
   return best
 end
--- The best of what `inv` holds that burns in `categories`, or nil.
+-- The best of what `inv` holds that burns in `categories`, or nil: its name and the quality held (normal where there is that), which
+-- is what has to be asked for to move it.
 local function fuel_for(inv, categories)
-  local names = {}
-  for _, s in ipairs(inv.get_contents()) do names[#names + 1] = s.name end
-  return best_fuel(names, categories)
+  local names, quality = {}, {}
+  for _, s in ipairs(inv.get_contents()) do
+    names[#names + 1] = s.name
+    local q = quality_name(s.quality)
+    if not quality[s.name] or q == "normal" then quality[s.name] = q end
+  end
+  local name = best_fuel(names, categories)
+  if name then return name, quality[name] end
 end
+-- The fuel categories of a burner vehicle (nil: none).
+local function fuel_categories(v)
+  local ok, b = pcall(function() return v.prototype.burner_prototype end)
+  return ok and b and b.fuel_categories or nil
+end
+M.fuel_categories = fuel_categories
 function M.fuel_in(inv) return function(categories) return fuel_for(inv, categories) ~= nil end end
 M.fuel_for = fuel_for
+M.best_fuel = best_fuel
 -- Burners in a grid (a portable generator that burns something) kept fuelled from `inv`.
 local function refuel(grid, inv)
   local put = {}
   for _, q in ipairs(grid.equipment) do
     local b = read(q, "burner")
     if b and b.inventory.is_empty() then
-      local name = fuel_for(inv, b.fuel_categories)
+      local name, quality = fuel_for(inv, b.fuel_categories)
       if name then
-        local n = math.min(inv.get_item_count(name), 10)
-        local got = util.move_items(inv, b.inventory, name, nil, n)
+        local n = math.min(inv.get_item_count{name = name, quality = quality}, 10)
+        local got = util.move_items(inv, b.inventory, name, quality, n)
         if got > 0 then put[#put + 1] = name .. " x" .. got end
       end
     end
@@ -744,4 +757,4 @@ end
 ---------------------------------------------------------------------------
 -- arm
 
-return {REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, offers = offers, best_fuel = best_fuel, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}
+return {fuel_categories = fuel_categories, REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, offers = offers, best_fuel = best_fuel, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}

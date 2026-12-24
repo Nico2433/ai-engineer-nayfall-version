@@ -1,4 +1,5 @@
-//! One server written two ways: asked once, at the address its key was saved for.
+//! Who is asked and when: one server written two ways once, at the address its key was saved for; all of them at the same time;
+//! another look for what changed during one.
 use super::*;
 
 /// One server under two spellings, the key saved under the second one.
@@ -139,4 +140,43 @@ async fn what_the_player_asks_during_a_look_is_looked_at_after_it_once() {
         assert_eq!(machine.looks.get(), 2, "one for both");
     })
     .await;
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn slow_servers_are_asked_at_the_same_time_and_listed_in_the_order_saved() {
+    let mut config = settings();
+    let saved = |url: &str| json!({"name": url, "backend": "local", "url": url, "model": "m", "context": 32768, "think": true});
+    config.profiles = Some(serde_json::from_value(json!([saved(OTHER), saved(LOCAL)])).unwrap());
+    // (The first to be listed is the last to answer; the two known ports come after the saved servers.)
+    let all = [
+        (OTHER, "", 1000),
+        (LOCAL, "", 900),
+        ("http://127.0.0.1:8095", "strata", 1000),
+        ("http://127.0.0.1:8000", "radiance", 900),
+    ];
+    let answers = all.map(|(url, owner, _)| {
+        let list = json!({"data": [{"id": "m", "owned_by": owner}]});
+        (models_url(url), list)
+    });
+    let mut m = Machine::new(&[], &answers);
+    m.slow = all
+        .map(|(url, _, ms)| (models_url(url), Duration::from_millis(ms)))
+        .into();
+    let order = all.map(|(url, ..)| format!("local {url}"));
+    let start = tokio::time::Instant::now();
+    let found = detect(&config, &m).await.unwrap();
+    assert_eq!(start.elapsed().as_millis() / 10, 100, "as long as one");
+    assert!(found.endpoints.keys().eq(&order), "{:?}", found.endpoints);
+
+    // One that hangs until its own time is up costs that time once, and only its own models.
+    m.servers.remove(&models_url(OTHER));
+    m.slow.insert(models_url(OTHER), Duration::from_secs(8));
+    let start = tokio::time::Instant::now();
+    let found = detect(&config, &m).await.unwrap();
+    assert_eq!(start.elapsed().as_secs(), 8);
+    assert!(
+        found.endpoints.keys().eq(&order[1..]),
+        "{:?}",
+        found.endpoints
+    );
 }

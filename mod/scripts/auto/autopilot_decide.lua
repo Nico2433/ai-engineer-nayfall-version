@@ -189,7 +189,7 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, action)
     if stuck then
       s.skipped[id(goal)] = true
-      tell(rec, "Skipping the " .. goal.label .. ": " .. why .. ".")
+      ap_core.tell_once(rec, id(goal), "Skipping the " .. goal.label .. ": " .. why .. ".")
     end
   end
   -- Once the coal belt runs, a drill waiting (for power, say) doesn't hold up the rest, which may be what
