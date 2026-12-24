@@ -119,6 +119,8 @@ local function line_belts(rec, plan, ore)
   return out
 end
 
+P.line_belts = line_belts -- (test belts)
+
 -- A field's line one step longer upstream (where its belt starts): a drill either side that fits, each
 -- with its pole, and the four belts past them. The places and the step, or nil.
 local function field_more(e, line, ore)

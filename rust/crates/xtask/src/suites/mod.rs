@@ -6,6 +6,7 @@ use std::pin::Pin;
 pub mod audit;
 pub mod autopilot;
 pub mod base_labs;
+pub mod belts;
 pub mod block_build;
 pub mod block_bus;
 pub mod block_check;
@@ -112,6 +113,7 @@ registry! {
     "game-agent" => game_agent,
     "corpse" => corpse,
     "defense" => defense,
+    "belts" => belts,
     "lines" => lines,
     "order" => order,
     "planets" => planets,
