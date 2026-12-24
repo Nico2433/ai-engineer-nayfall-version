@@ -245,10 +245,10 @@ impl Cleanup {
                 errors.push(e);
             }
         }
-        if let Some(dir) = self.0.dir.lock().unwrap().take() {
-            if let Err(e) = remove_scratch(&dir) {
-                errors.push(e);
-            }
+        if let Some(dir) = self.0.dir.lock().unwrap().take()
+            && let Err(e) = remove_scratch(&dir)
+        {
+            errors.push(e);
         }
         if errors.is_empty() {
             Ok(())

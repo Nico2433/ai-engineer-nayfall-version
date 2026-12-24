@@ -1,54 +1,15 @@
-//! Where updating is on, per platform.
+//! The chain of folders and the Windows ACL evaluation.
 use super::*;
 
-// ---- where updating is on --------------------------------------------------------------------------------------------
-
-#[test]
-fn only_a_self_managed_user_owned_bundle_updates_itself() {
-    assert!(is_system_path(Path::new("/usr/bin")));
-    assert!(is_system_path(Path::new("/opt/ai-engineer")));
-    assert!(is_system_path(Path::new("/nix/store/abc-ai-engineer/bin")));
-    assert!(is_system_path(Path::new(
-        r"\\?\C:\Program Files\AI Engineer"
-    )));
-    assert!(!is_system_path(Path::new(
-        "/home/me/.local/share/ai-engineer/app"
-    )));
-    assert!(!is_system_path(Path::new(
-        r"C:\Users\me\AppData\Local\AI Engineer"
-    )));
-    let why = InstallLayout::detect(&ConfigOptions::default()).unwrap_err();
-    assert!(
-        why.contains("isn't an installed release bundle") || why.contains("package manager"),
-        "{why}"
-    );
+fn temp(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("aie-chain-{tag}-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    canonical_dir(&dir).unwrap()
 }
 
 #[test]
-fn the_target_and_file_names_follow_the_platform() {
-    assert_eq!(
-        exe_name("ai-engineer", "x86_64-pc-windows-gnu"),
-        "ai-engineer.exe"
-    );
-    assert_eq!(exe_name("ai-engineer", LINUX), "ai-engineer");
-    assert_eq!(
-        manifest_asset(LINUX),
-        "manifest-x86_64-unknown-linux-gnu.json"
-    );
-    assert!(["x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu"].contains(&current_target()));
-}
-
-// ---- the whole chain, established or refused -------------------------------------------------------------------------
-
-#[test]
-fn a_relative_or_unresolvable_settings_folder_is_refused_not_guessed() {
+fn a_relative_or_unresolvable_folder_is_refused_not_guessed() {
     // A relative path is not a trusted chain, whatever it points at.
-    let rel = InstallLayout::new(
-        install("rel").bundle,
-        PathBuf::from("relative-home/updates"),
-    );
-    let e = rel.verify().unwrap_err();
-    assert!(e.contains("isn't an absolute path"), "{e}");
     assert!(
         trusted_chain(Path::new("relative-home"))
             .unwrap_err()

@@ -323,7 +323,7 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
     feed.poll().await?;
     let done = feed.count("job_done");
     tool(
-        &mut feed,
+        &feed,
         "take",
         json!({"x": 1.5, "y": 1.5, "item": "mech-armor", "count": 1}),
     )
@@ -353,7 +353,7 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
              for _,i in ipairs({{{{'fusion-reactor-equipment',4}},{{'personal-laser-defense-equipment',20}},{{'energy-shield-mk2-equipment',20}},{{'battery-mk3-equipment',6}},{{'solar-panel-equipment',40}}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)"
         ))
         .await?;
-    let armed = tool(&mut feed, "defense", json!({"action": "arm"})).await?;
+    let armed = tool(&feed, "defense", json!({"action": "arm"})).await?;
     let tank = armed["grids"]
         .as_array()
         .and_then(|a| {

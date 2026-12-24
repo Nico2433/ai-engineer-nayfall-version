@@ -58,7 +58,7 @@ pub(super) async fn perf(server: &Server) -> R<()> {
             return Err("the clear job didn't end".into());
         }
         round += 1;
-        if round % 3 == 0 {
+        if round.is_multiple_of(3) {
             let _ = feed.game.tool("observe", json!({})).await?;
             let _ = feed.game.tool("defense", json!({})).await?;
             let _ = feed.game.world(json!({})).await?;

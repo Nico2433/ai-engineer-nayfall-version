@@ -36,19 +36,32 @@ pub(super) const HELD: &str = "local e=game.surfaces[1].find_entities_filtered{t
     local t={} for _,n in ipairs{'rocket','explosive-rocket','cannon-shell','explosive-cannon-shell'} do t[n]=e.get_item_count(n)+(v and v.get_item_count(n) or 0) end \
     for k,vv in pairs(t) do if vv==0 then t[k]=nil end end rcon.print(helpers.table_to_json(t))";
 
+/// What a fight is set up with: what isn't said is left out.
+#[derive(Default)]
+pub(super) struct Scene<'a> {
+    pub vehicle: &'a str,
+    /// In the vehicle's ammo slots.
+    pub items: &'a [(&'a str, u32)],
+    /// A wall of ours beside the vehicle, within an explosive round's blast.
+    pub wall: bool,
+    pub trunk: &'a [(&'a str, u32)],
+    /// The nest of `WIDE`, or of `HUGE`, not the big one.
+    pub wide: bool,
+    pub huge: bool,
+    pub drain: bool,
+}
+
 /// A big nest 60 tiles off (four spawners, three medium worms), the engineer with `vehicle` beside it and `items`, `clear` to the end.
-/// `wall`: a wall of ours beside the vehicle, within an explosive round's blast.
-pub(super) async fn fight(
-    server: &Server,
-    feed: &mut Feed,
-    vehicle: &str,
-    items: &[(&str, u32)],
-    wall: bool,
-    trunk: &[(&str, u32)],
-    wide: bool,
-    huge: bool,
-    drain: bool,
-) -> R<Fight> {
+pub(super) async fn fight(server: &Server, feed: &mut Feed, scene: Scene<'_>) -> R<Fight> {
+    let Scene {
+        vehicle,
+        items,
+        wall,
+        trunk,
+        wide,
+        huge,
+        drain,
+    } = scene;
     let give: String = items
         .iter()
         .map(|(n, c)| format!("{{'{n}',{c}}}"))

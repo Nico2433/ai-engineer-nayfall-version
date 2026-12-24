@@ -511,6 +511,8 @@ jobs.kinds.drive = {
         return nil
       end
       if v.get_driver() ~= e then util.fail("The engineer is no longer in the " .. route.name(v)) end
+      -- (Told to get in, or not to get out there: its own work leaves it in the seat, engineer.may_get_out.)
+      rec.stay_in = not job.leave and v or nil
       local d = util.distance(v.position, job.target)
       if d <= ARRIVE then
         if v.type == "spider-vehicle" then

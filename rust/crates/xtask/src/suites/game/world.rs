@@ -268,7 +268,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         "(?i)switching to",
         "case-insensitive"
     );
-    let first = request_of(&game).await?;
+    let first = request_of(game).await?;
     check_eq!(
         "game/models",
         first["name"],
@@ -284,7 +284,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     let poll_a = game.poll(0).await?;
     check_eq!(
         "game/models",
-        request_of(&game).await?,
+        request_of(game).await?,
         first,
         "returned again until acknowledged"
     );
@@ -308,7 +308,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         .await?;
     check_eq!(
         "game/models",
-        request_of(&game).await?,
+        request_of(game).await?,
         first,
         "a wrong id doesn't acknowledge it"
     );
@@ -341,7 +341,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     }
     check_eq!(
         "game/models",
-        request_of(&game).await?,
+        request_of(game).await?,
         first,
         "the request outlives malformed payloads"
     );
@@ -372,12 +372,12 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         "(?i)switching to",
         "a new request"
     );
-    let waiting = request_of(&game).await?;
+    let waiting = request_of(game).await?;
     game.models(json!({"catalog": [{"name": "local-a", "label": "A"}], "default": "local-a"}))
         .await?;
     check_eq!(
         "game/models",
-        request_of(&game).await?,
+        request_of(game).await?,
         waiting,
         "the catalog doesn't drop it"
     );
@@ -458,7 +458,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     );
     check_eq!(
         "game/grouped",
-        request_of(&game).await?["name"],
+        request_of(game).await?["name"],
         json!("codex"),
         "its request"
     );
@@ -480,7 +480,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         "(?i)switching to Codex gpt-5",
         "provider and model"
     );
-    let grp = request_of(&game).await?;
+    let grp = request_of(game).await?;
     check_eq!(
         "game/grouped",
         grp["name"],

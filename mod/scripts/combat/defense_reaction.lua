@@ -81,7 +81,7 @@ end
 local function carried_turret(e)
   for _, stack in ipairs(e.get_main_inventory().get_contents()) do
     local placed = prototypes.item[stack.name].place_result
-    if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = e, cats = arms.proto_categories(placed)} then return stack.name, placed end
+    if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = util.for_turrets(e), cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
 end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt or swamped), "to turrets" (melee enemies faster than it,
@@ -291,14 +291,14 @@ local function drop_turrets(rec, toward, taken_back)
     if not spot then break end
     local ctx = arms.turret_ctx(e.force, proto, {surface = e.surface, at = spot})
     local ammo
-    if ctx then ctx.holder = e; ammo = arms.pick(ctx) end
+    if ctx then ctx.holder = util.for_turrets(e); ammo = arms.pick(ctx) end
     local turret = build_site.place(rec, {name = proto.name, position = spot, force = e.force,
       direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
     if not turret then break end
     if on_claims then claims.say_taken(rec, proto.name, spot) end
     local inv = ammo_inventory(turret)
-    -- (From the pack first, else out of its own gun's slot: a character keeps inserted magazines there.)
-    if inv then util.move_from(e, inv, ammo, nil, (ammo_for(e, ammo, turret.name, e.position, 2))) end
+    -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
+    if inv and ammo then util.feed_turret(e, inv, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
     placed = placed + 1
   end
   return placed
@@ -309,8 +309,7 @@ end
 -- fall back to ("standing"), a clear job (it has its own movement), a vehicle (it drives), a reaction just ended.
 function M.engaged(rec, target)
   local e = rec.entity
-  local job = rec.job
-  if e.vehicle or rec.fall_back or (job and (job.kind == "evade" or job.kind == "clear")) then return end
+  if rec.fall_back or not jobs.may_break(rec, "near") then return end
   local d = rec.defense or {}
   if game.tick < (d.calm_until or 0) then return end
   if target.type == "turret" or target.type == "unit-spawner" then return end

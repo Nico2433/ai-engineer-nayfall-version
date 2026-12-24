@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
+local chain = require("scripts.core.job_chain")
 local crafts = require("scripts.job.crafts")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -84,9 +85,10 @@ tools.mine = function(rec, args)
   hand_mining_check(rec, args.name, args.count)
   -- The same mine job, asked again while it runs (a crafting_done wake asking for what is already being mined): not
   -- started over, which would drop what it has mined and walked to; it is said to be running.
-  local running = rec.job
-  if running and running.kind == "mine" and not running.auto and not args.targets and not running.targets and running.arg == args.name
-      and running.wanted == (args.count or 10) then
+  local running = not args.targets and chain.find(rec, function(job)
+    return job.kind == "mine" and not job.auto and not job.targets and job.arg == args.name and job.wanted == (args.count or 10)
+  end)
+  if running then
     local item = running.item
     local got = item and (rec.entity.get_item_count(item) - (running.start_count or 0)) or running.mined
     return {already_running = true, started = running.describe, running = running.describe, mined_so_far = got, wanted = running.wanted,
@@ -158,12 +160,14 @@ end
 -- (A copy marked `external`: kinds.take asks a count for a chest too, for one that wasn't there yet when the call was sent.)
 local function external_take(rec, args, where)
   local why
-  local d = rec.defense
+  -- (While it arms, and for five minutes after.)
+  local d, arming = rec.defense, chain.find(rec, function(job) return job.defense == "arm" end)
+  local armed = arming and (arming.begun or game.tick) or d and d.arm_done and game.tick - d.arm_done < 5 * 3600 and d.arm_done
   if args.all then
     if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count"
     -- Right after arm, what its plan uses is already on it: emptying a chest then takes armors, capsules and ammo it has no use for. The
     -- owner's word after it is their answer.
-    elseif d and d.arm_done and game.tick - d.arm_done < 5 * 3600 and not util.owner_since(rec, d.arm_done) then
+    elseif armed and not util.owner_since(rec, armed) then
       why = "defense arm just took what the plan uses; take with all=true would empty the chest of gear you don't need. Name the items with item and count, or ask your owner if they want everything: once they say yes, call it again."
     end
   elseif not args.item then

@@ -148,7 +148,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     c.game.tool("queue", json!({"action":"clear"})).await?;
     c.game.tool("queue", json!({"action":"resume"})).await?;
     cmd(r###"s.create_entity{name = "stone-furnace", position = {246, 12}, force = "player"} for _, d in ipairs({0, 4, 8, 12}) do local x = s.create_entity{name = "inserter", position = {245.5, 13.5}, direction = d, force = "player"} if math.floor(x.drop_position.y) == 14 and math.floor(x.drop_position.x) == 245 then break end x.destroy() end T.own = s.create_entity{name = "wooden-chest", position = {245.5, 14.5}, force = "player"} T.own.insert{name = "iron-gear-wheel", count = 10} rec.built[T.own.unit_number] = T.own rec.own_view = nil e.remove_item{name = "iron-gear-wheel", count = 100000} B.forget(T.own) rcon.print(1)"###).await?;
-    let once = warm(c,&format!("{}{}",STEPS,r###"local st, w = J.make_steps(rec, "iron-gear-wheel", 24) rcon.print(helpers.table_to_json(st or {why = w}))"###),50).await?;
+    let once = warm(c,&[STEPS, r###"local st, w = J.make_steps(rec, "iron-gear-wheel", 24) rcon.print(helpers.table_to_json(st or {why = w}))"###].concat(),50).await?;
     check!(
         "game/base",
         once[0] == json!({"action":"collect","item":"iron-gear-wheel","count":19}),
@@ -165,13 +165,9 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
             copies.to_string()
         )
     );
-    cmd(&format!("{}{}",home,r###"J.start(rec, "steps", {steps = {{action = "collect", item = "iron-gear-wheel", count = 5}}}) T.own.force = "rival" rcon.print(1)"###)).await?;
+    cmd(&[home, r###"J.start(rec, "steps", {steps = {{action = "collect", item = "iron-gear-wheel", count = 5}}}) T.own.force = "rival" rcon.print(1)"###].concat()).await?;
     let recheck = c.wait_for(&["job_done", "job_failed"], 60000).await?;
-    println!(
-        "{} {}",
-        "own source given away:",
-        recheck["data"].to_string()
-    );
+    println!("own source given away: {}", recheck["data"]);
     check!(
         "game/base",
         recheck["data"]["result"]["results"][0]["collected"] == 5,
@@ -187,13 +183,9 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         "the chest given away kept its gears"
     );
     cmd(r###"local a = s.create_entity{name = "assembling-machine-1", position = {236.5, 18.5}, force = "player"} a.set_recipe("iron-gear-wheel") a.get_output_inventory().insert{name = "iron-gear-wheel", count = 8} rec.built[a.unit_number] = a T.asm = a rec.own_view = nil e.remove_item{name = "iron-gear-wheel", count = 100000} rcon.print(1)"###).await?;
-    cmd(&format!("{}{}",format!("{}{}",format!("{}{}",home,r###"J.start(rec, "steps", {steps = {{action = "collect", item = "iron-gear-wheel", count = 4}}}) "###),r###"storage.goals[44] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-gear-wheel", block = {area = {left_top = {x = 233, y = 15}, right_bottom = {x = 240, y = 22}}}}}} "###),"storage.base_supply.res = nil rcon.print(1)")).await?;
+    cmd(&[home, r###"J.start(rec, "steps", {steps = {{action = "collect", item = "iron-gear-wheel", count = 4}}}) "###, r###"storage.goals[44] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-gear-wheel", block = {area = {left_top = {x = 233, y = 15}, right_bottom = {x = 240, y = 22}}}}}} "###, "storage.base_supply.res = nil rcon.print(1)"].concat()).await?;
     let reserved_own = c.wait_for(&["job_done", "job_failed"], 60000).await?;
-    println!(
-        "{} {}",
-        "own assembler reserved:",
-        reserved_own["data"].to_string()
-    );
+    println!("own assembler reserved: {}", reserved_own["data"]);
     check!(
         "game/base",
         reserved_own["data"]["result"]["results"][0]["collected"] == 4,
@@ -221,7 +213,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         reserved_belt
     );
     cmd("storage.goals[43] = nil storage.base_supply.res = nil rcon.print(1)").await?;
-    cmd(&format!("{}{}",format!("{}{}",home,"rec.auto = rec.auto or {} rec.auto.saving_plates = {goal = 999, till = game.tick + 100000} "),r###"J.start(rec, "supply", {item = "iron-plate", count = 2, plates = {["iron-plate"] = true}}) rcon.print(1)"###)).await?;
+    cmd(&[home, "rec.auto = rec.auto or {} rec.auto.saving_plates = {goal = 999, till = game.tick + 100000} ", r###"J.start(rec, "supply", {item = "iron-plate", count = 2, plates = {["iron-plate"] = true}}) rcon.print(1)"###].concat()).await?;
     let saving = c.wait_for(&["job_done", "job_failed"], 60000).await?;
     cmd("rec.auto.saving_plates = nil rcon.print(1)").await?;
     check!(
@@ -239,7 +231,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         "it says the plates are being saved: {}",
         saving["data"]
     );
-    cmd(&format!("{}{}",format!("{}{}",home,r###"T.ghost = s.create_entity{name = "entity-ghost", inner_name = "wooden-chest", position = {238.5, 8.5}, force = "player"} "###),r###"J.start(rec, "supply", {item = "iron-plate", count = 2, ghost = T.ghost}) rcon.print(1)"###)).await?;
+    cmd(&[home, r###"T.ghost = s.create_entity{name = "entity-ghost", inner_name = "wooden-chest", position = {238.5, 8.5}, force = "player"} "###, r###"J.start(rec, "supply", {item = "iron-plate", count = 2, ghost = T.ghost}) rcon.print(1)"###].concat()).await?;
     sleep(Duration::from_millis(200)).await;
     cmd("if T.ghost.valid then T.ghost.destroy() end rcon.print(1)").await?;
     let ghost_gone = c.wait_for(&["job_done", "job_failed"], 60000).await?;
@@ -280,7 +272,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     ))
     .await?;
     let legacy = c.wait_for(&["job_done", "job_failed"], 60000).await?;
-    println!("{} {}", "legacy collect:", legacy["data"].to_string());
+    println!("legacy collect: {}", legacy["data"]);
     check!(
         "game/base",
         legacy["data"]["result"]["results"][0]["collected"] == 0,
@@ -294,7 +286,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         "{}",
         "nothing taken from others' chests once on"
     );
-    cmd(&format!("{}{}",format!("{}{}",r###"local dir for _, d in ipairs({0, 4, 8, 12}) do local i = s.create_entity{name = "inserter", position = {256.5, 33.5}, direction = d, force = "player"} local ok = math.floor(i.drop_position.y) == 34 i.destroy() if ok then dir = d break end end for r = 0, 9 do local y = 32 + 3 * r for x = 256, 287 do s.create_entity{name = "transport-belt", position = {x + 0.5, y + 0.5}, direction = 4, force = "player"} s.create_entity{name = "inserter", position = {x + 0.5, y + 1.5}, direction = dir, force = "player"} local c = s.create_entity{name = "wooden-chest", position = {x + 0.5, y + 2.5}, force = "player"} c.insert{name = "copper-plate", count = 10} end end "###,home),"rcon.print(1)")).await?;
+    cmd(&[r###"local dir for _, d in ipairs({0, 4, 8, 12}) do local i = s.create_entity{name = "inserter", position = {256.5, 33.5}, direction = d, force = "player"} local ok = math.floor(i.drop_position.y) == 34 i.destroy() if ok then dir = d break end end for r = 0, 9 do local y = 32 + 3 * r for x = 256, 287 do s.create_entity{name = "transport-belt", position = {x + 0.5, y + 0.5}, direction = 4, force = "player"} s.create_entity{name = "inserter", position = {x + 0.5, y + 1.5}, direction = dir, force = "player"} local c = s.create_entity{name = "wooden-chest", position = {x + 0.5, y + 2.5}, force = "player"} c.insert{name = "copper-plate", count = 10} end end "###, home, "rcon.print(1)"].concat()).await?;
     let re = regex::Regex::new(r"Duration: ([\d.]+)ms").unwrap();
     timing::retrying(async || {
         cmd("B.orig = B.orig or B.tick B.prof = {} B.tick = function() local p = helpers.create_profiler() B.orig() p.stop() B.prof[#B.prof + 1] = p end storage.base_supply = nil local function ask(s, f, at) storage.base_supply = storage.base_supply or {cells = {}, scans = {}} local d, key = storage.base_supply, s.index .. \"|\" .. f.index d.cells[key] = d.cells[key] or {} for cx = math.floor(at.x / 8) - 8, math.floor(at.x / 8) + 8 do for cy = math.floor(at.y / 8) - 8, math.floor(at.y / 8) + 8 do B.enqueue(d, key, {surface = s.index, force = f.index}, {x = cx, y = cy, k = cx * 1048576 + cy}) end end end ask(e.surface, e.force, e.position) rcon.print(1)").await?;
@@ -337,7 +329,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     ))
     .await?;
     sleep(Duration::from_millis(1500)).await;
-    println!("{} {}", "order decision state:",cmd("local n = 0 for _ in pairs(rec.built) do n = n + 1 end rcon.print(helpers.table_to_json({built = n, near = #(rec.own_view and rec.own_view.list or {}), job = rec.job and rec.job.describe or false, x = e.position.x, y = e.position.y}))").await?.trim());
+    println!("order decision state: {}",cmd("local n = 0 for _ in pairs(rec.built) do n = n + 1 end rcon.print(helpers.table_to_json({built = n, near = #(rec.own_view and rec.own_view.list or {}), job = rec.job and rec.job.describe or false, x = e.position.x, y = e.position.y}))").await?.trim());
     let decide = |item: &str, n: i64| {
         format!(
             r#"{}J.make_steps(rec, "{item}", e.get_item_count("{item}") + {n}) p.stop() rcon.print({{"", p}})"#,
@@ -385,7 +377,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     .await?;
     cmd("storage.goals[42] = nil rec.built[T.drill and T.drill.valid and T.drill.unit_number or 0] = nil rec.built[T.own and T.own.valid and T.own.unit_number or 0] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)").await?;
     let cmd = async |code: &str| {
-        c.server.command(&format!("{}{}","/sc __ai-engineer-nayfall__ local rec for _,r in pairs(storage.engineers) do rec=r end local s=game.surfaces[1] local e=rec.entity local inv=e.get_main_inventory() ",code)).await
+        c.server.command(&["/sc __ai-engineer-nayfall__ local rec for _,r in pairs(storage.engineers) do rec=r end local s=game.surfaces[1] local e=rec.entity local inv=e.get_main_inventory() ", code].concat()).await
     };
 
     let ground = r###"local n = 0 for _, x in ipairs(s.find_entities_filtered{type = "item-entity", position = {203.5, 50.5}, radius = 3}) do if x.stack.valid_for_read and x.stack.name == "iron-gear-wheel" then n = n + x.stack.count end end "###;
@@ -393,13 +385,8 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     c.tool("place", json!({"item":"wooden-chest","x":203.5,"y":50.5}))
         .await?;
     let placed = c.wait_for(&["job_done", "job_failed"], 60000).await?;
-    let after = parse(&cmd(&format!("{}{}",ground,r###"rcon.print(helpers.table_to_json({held = e.get_item_count("iron-gear-wheel"), ground = n}))"###)).await?)?;
-    println!(
-        "{} {} {}",
-        "ground stack:",
-        placed["data"].to_string(),
-        after.to_string()
-    );
+    let after = parse(&cmd(&[ground, r###"rcon.print(helpers.table_to_json({held = e.get_item_count("iron-gear-wheel"), ground = n}))"###].concat()).await?)?;
+    println!("ground stack: {} {}", placed["data"], after);
     check!(
         "game/items-state",
         after == json!({"held":100,"ground":70}),
@@ -420,7 +407,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         "{}",
         "a placement keeps the held quality, uses one of it up, and runs the build hooks"
     );
-    cmd(&format!("{}{}",format!("{}{}",format!("{}{}",r###"e.remove_item{name = "stone-brick", count = 100000} e.remove_item{name = "iron-gear-wheel", count = 100000} e.remove_item{name = "repair-pack", count = 100000} "###,format!(r###"{} for _, x in ipairs(s.find_entities_filtered{{type = "item-entity", position = {{203.5, 50.5}}, radius = 3}}) do x.destroy() end "###,ground)),r###"local c = s.create_entity{name = "wooden-chest", position = {206.5, 50.5}, force = "player"} c.insert{name = "repair-pack", count = 5} "###),r###"c.get_inventory(defines.inventory.chest)[1].durability = 123 s.create_entity{name = "wooden-chest", position = {209.5, 50.5}, force = "player"} rcon.print(1)"###)).await?;
+    cmd(&[r###"e.remove_item{name = "stone-brick", count = 100000} e.remove_item{name = "iron-gear-wheel", count = 100000} e.remove_item{name = "repair-pack", count = 100000} "###, &format!(r###"{} for _, x in ipairs(s.find_entities_filtered{{type = "item-entity", position = {{203.5, 50.5}}, radius = 3}}) do x.destroy() end "###,ground), r###"local c = s.create_entity{name = "wooden-chest", position = {206.5, 50.5}, force = "player"} c.insert{name = "repair-pack", count = 5} "###, r###"c.get_inventory(defines.inventory.chest)[1].durability = 123 s.create_entity{name = "wooden-chest", position = {209.5, 50.5}, force = "player"} rcon.print(1)"###].concat()).await?;
     c.tool(
         "take",
         json!({"x":206.5,"y":50.5,"item":"repair-pack","count":5}),
@@ -448,11 +435,8 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     );
     let chest_dur = crate::case::number(&cmd(r###"local c = s.find_entity("wooden-chest", {209.5, 50.5}) local st = c.get_inventory(defines.inventory.chest)[1] rcon.print(st.valid_for_read and st.count == 5 and st.durability or -1)"###).await?);
     println!(
-        "{}",
-        format!(
-            "repair pack durability: held {}, in the chest {}",
-            held_dur, chest_dur
-        )
+        "repair pack durability: held {}, in the chest {}",
+        held_dur, chest_dur
     );
     check!(
         "game/items-state",
@@ -460,21 +444,15 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         "durability survives take and insert"
     );
     let rounds = r###"local function rounds(inv) local n = 0 for i = 1, #inv do local st = inv[i] if st.valid_for_read and st.name == "firearm-magazine" then n = n + (st.count - 1) * 10 + st.ammo end end return n end "###;
-    let before = crate::case::number(&cmd(&format!("{}{}",format!("{}{}",format!("{}{}",format!("{}{}",format!("{}{}",format!("{}{}",rounds,r###"e.remove_item{name = "repair-pack", count = 100000} "###),r###"for i = 1, #inv do if inv[i].valid_for_read and inv[i].name == "firearm-magazine" then inv[i].clear() end end "###),r###"inv.insert{name = "firearm-magazine", count = 197} inv.insert{name = "stone-brick", count = inv.count_empty_stacks() * 100} "###),r###"local c = s.create_entity{name = "wooden-chest", position = {212.5, 50.5}, force = "player"} c.insert{name = "firearm-magazine", count = 10} "###),"c.get_inventory(defines.inventory.chest)[1].ammo = 4 storage.test_mag = c "),"rcon.print(rounds(inv) + rounds(c.get_inventory(defines.inventory.chest)))")).await?);
+    let before = crate::case::number(&cmd(&[rounds, r###"e.remove_item{name = "repair-pack", count = 100000} "###, r###"for i = 1, #inv do if inv[i].valid_for_read and inv[i].name == "firearm-magazine" then inv[i].clear() end end "###, r###"inv.insert{name = "firearm-magazine", count = 197} inv.insert{name = "stone-brick", count = inv.count_empty_stacks() * 100} "###, r###"local c = s.create_entity{name = "wooden-chest", position = {212.5, 50.5}, force = "player"} c.insert{name = "firearm-magazine", count = 10} "###, "c.get_inventory(defines.inventory.chest)[1].ammo = 4 storage.test_mag = c ", "rcon.print(rounds(inv) + rounds(c.get_inventory(defines.inventory.chest)))"].concat()).await?);
     c.tool(
         "take",
         json!({"x":212.5,"y":50.5,"item":"firearm-magazine","count":5}),
     )
     .await?;
     let mags = c.wait_for(&["job_done", "job_failed"], 60000).await?;
-    let after_rounds = parse(&cmd(&format!("{}{}",format!("{}{}",rounds,"local c = storage.test_mag.get_inventory(defines.inventory.chest) "),r###"rcon.print(helpers.table_to_json({total = rounds(inv) + rounds(c), held = inv.get_item_count("firearm-magazine"), left = c.get_item_count("firearm-magazine")}))"###)).await?)?;
-    println!(
-        "{} {} {} {}",
-        "magazines:",
-        mags["data"].to_string(),
-        before,
-        after_rounds.to_string()
-    );
+    let after_rounds = parse(&cmd(&[rounds, "local c = storage.test_mag.get_inventory(defines.inventory.chest) ", r###"rcon.print(helpers.table_to_json({total = rounds(inv) + rounds(c), held = inv.get_item_count("firearm-magazine"), left = c.get_item_count("firearm-magazine")}))"###].concat()).await?)?;
+    println!("magazines: {} {} {}", mags["data"], before, after_rounds);
     check!(
         "game/items-state",
         num(&after_rounds["total"]) == before

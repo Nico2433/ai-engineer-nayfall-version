@@ -332,10 +332,10 @@ pub(crate) async fn check_cube_cycle(w: &World<'_>, keep: u32, in_tower: bool) -
         sleep(Duration::from_millis(333)).await;
         now = parse(&w.lua(&state).await?)?;
         for k in ["waiting", "job"] {
-            if let Some(t) = now[k].as_str().filter(|t| !t.is_empty()) {
-                if !seen.iter().any(|x| x == t) {
-                    seen.push(t.to_string());
-                }
+            if let Some(t) = now[k].as_str().filter(|t| !t.is_empty())
+                && !seen.iter().any(|x| x == t)
+            {
+                seen.push(t.to_string());
             }
         }
     }
