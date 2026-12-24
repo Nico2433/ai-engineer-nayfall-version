@@ -108,6 +108,18 @@ function P.init(M, shared)
   -- Whether a goal of engineer `id`'s was planned this tick: the costly part of a decision, so keep-busy leaves the rest for its next one.
   function M.planned_now(id) return ((storage.goals or {})[id] or {}).planned_at == game.tick end
 
+  -- The goal of `book` with `key` that stands, asked for again (the owner's asking makes it theirs); a blocked one is
+  -- cancelled, to be planned again: the world may have changed since.
+  local function standing(rec, book, key, origin)
+    for _, goal in ipairs(book.list) do
+      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
+      if goal.key == key and goal.status ~= "CANCELLED" then
+        if origin == "PLAYER" then M.asked_again(rec.id, goal); goal.origin = "PLAYER" end
+        return goal
+      end
+    end
+  end
+
   function M.add(rec, item, rate, origin, recipe, tag)
     local e = rec.entity
     rate = rate or DEFAULT_RATE
@@ -135,15 +147,8 @@ function P.init(M, shared)
         return goal, true
       end
     end
-    for _, goal in ipairs(book.list) do
-      -- A blocked goal is planned again: the world may have changed since.
-      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
-      if goal.key == key and goal.status ~= "CANCELLED" then
-        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
-        if origin == "PLAYER" then goal.origin = "PLAYER" end
-        return goal, true
-      end
-    end
+    local had = standing(rec, book, key, origin)
+    if had then return had, true end
     -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
     -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
     -- (Naming a recipe it doesn't use changes it: planned anew, as long as none of its machines stands.)
@@ -428,14 +433,8 @@ function P.init(M, shared)
     local e = rec.entity
     local key = "mall:" .. e.surface.name
     local book = ledger(rec.id)
-    for _, goal in ipairs(book.list) do
-      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
-      if goal.key == key and goal.status ~= "CANCELLED" then
-        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
-        if origin == "PLAYER" then goal.origin = "PLAYER" end
-        return goal, true
-      end
-    end
+    local had = standing(rec, book, key, origin)
+    if had then return had, true end
     local g = M.game_graph(e.force, e.surface, locate.home(rec))
     if M.outside then M.outside.on_graph(rec, g) end
     local supplied = M.supplied_here(g)
