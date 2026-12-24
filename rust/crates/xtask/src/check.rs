@@ -567,11 +567,13 @@ pub fn mod_rules() -> R<()> {
     let mut mod_lua = vec![];
     files_under(&repo.join("mod"), "lua", &mut mod_lua);
     let mod_lua_files = mod_lua.clone();
+    let mut by_line = vec![];
     for f in mod_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
-        let radii = supply_names(&crate::text_views::lua_lines(&text));
-        for (i, line) in crate::text_views::lua_lines(&text).iter().enumerate() {
+        let lines = crate::text_views::lua_lines(&text);
+        let radii = supply_names(&lines);
+        for (i, line) in lines.iter().enumerate() {
             if shore_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: where an offshore pump goes is fluid_line.pump_step's",
@@ -615,7 +617,9 @@ pub fn mod_rules() -> R<()> {
                 ));
             }
         }
+        by_line.push((shown, lines));
     }
+    bad.extend(kinds::problems(&by_line));
     // (The research queue has two writers: what the engineer queues by itself, and what a player or the AI asks for.)
     for f in &mod_lua_files {
         let shown = f.strip_prefix(&repo).unwrap_or(f).display().to_string();
@@ -776,6 +780,7 @@ pub fn all() -> R<()> {
     Ok(())
 }
 
+mod kinds;
 #[cfg(test)]
 mod tests;
 mod unused;
