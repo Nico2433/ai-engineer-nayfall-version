@@ -52,18 +52,15 @@ fn sleeper_pid_file(dir: &Path) -> (Vec<String>, std::path::PathBuf) {
 #[tokio::test(flavor = "current_thread")]
 async fn without_its_watchdog_the_cli_does_not_run() {
     let dir = TempDir::new("nodog");
-    let (args, pids) = sleeper_pid_file(dir.path());
-    let e = spawn_group("sh", &args, &opts(dir.path(), Some("/nonexistent/sh")))
-        .err()
-        .expect("must fail closed");
+    // The watchdog is started first: nothing is started at all, so it is what is missing even where the CLI is missing too.
+    let e = spawn_group(
+        "/nonexistent/cli",
+        &[],
+        &opts(dir.path(), Some("/nonexistent/sh")),
+    )
+    .err()
+    .expect("must fail closed");
     assert!(e.to_string().contains("watchdog"), "{e}");
-    std::thread::sleep(Duration::from_millis(300));
-    // Whatever was started was killed at once (the file may be there still empty: killed before `echo` wrote the pid).
-    let text = std::fs::read_to_string(&pids).unwrap_or_default();
-    if let Ok(pid) = text.trim().parse::<u32>() {
-        assert!(wait_until(|| !alive(pid)));
-    }
-    assert_eq!(running(), 0);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -95,8 +92,8 @@ async fn a_dropped_group_kills_its_processes_and_a_dropped_private_dir_is_remove
     assert!(!path.exists());
 }
 
-/// Runs the watchdog script under `shell` for a group whose parent is already gone: it must kill the group and remove the
-/// directory.
+/// Runs the watchdog script under `shell`: it leaves the group alone while its input is held, and when that is closed kills
+/// the group and removes the directory.
 fn watchdog_under(shell: &str) {
     let dir = TempDir::new("dog");
     let victim_dir = dir.join("victim");
@@ -124,24 +121,21 @@ fn watchdog_under(shell: &str) {
         .unwrap()
         .parse()
         .unwrap();
-    // A parent that is already gone.
-    let mut parent = std::process::Command::new("sh")
-        .arg("-c")
-        .arg("exit 0")
-        .spawn()
-        .unwrap();
-    let parent_pid = parent.id();
-    parent.wait().unwrap();
-    let status = std::process::Command::new(shell)
+    let mut dog = std::process::Command::new(shell)
         .arg("-c")
         .arg(WATCHDOG)
         .arg("sh")
-        .arg(parent_pid.to_string())
-        .arg(leader.to_string())
-        .arg(victim_dir.to_string_lossy().into_owned())
-        .status()
+        .arg(&victim_dir)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
         .unwrap();
-    assert!(status.success());
+    let mut line = dog.stdin.take().unwrap();
+    std::io::Write::write_all(&mut line, format!("{leader}\n").as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(dog.try_wait().unwrap().is_none(), "{shell}: it didn't wait");
+    assert!(alive(leader) && alive(helper) && victim_dir.exists());
+    drop(line);
+    assert!(dog.wait().unwrap().success());
     let _ = group.wait();
     assert!(
         wait_until(|| !alive(helper)),
