@@ -177,7 +177,7 @@ impl Server {
         let joined = self
             .until(&format!("{name} to join"), 120.0, async || {
                 if client.owned.has_exited() {
-                    return Err(format!("the client ended:\n{}", client.tail()));
+                    return Err(format!("the client ended:\n{}", client.tail().await));
                 }
                 let n = self
                     .lua(&format!("local p = game.get_player('{name}') rcon.print(p and p.connected and p.index or 0)"))
@@ -190,7 +190,7 @@ impl Server {
                 client.index = index;
                 Ok(client)
             }
-            Err(e) => Err(format!("{e}\n{}", client.tail())),
+            Err(e) => Err(format!("{e}\n{}", client.tail().await)),
         }
     }
 
@@ -251,7 +251,8 @@ impl Client {
     }
 
     /// The end of what the box and the game wrote, for an error.
-    fn tail(&self) -> String {
+    async fn tail(&self) -> String {
+        self.log.drained(READ_OUT).await;
         let game = std::fs::read_to_string(self.dir.join("stdout.log")).unwrap_or_default();
         let at = game.len().saturating_sub(2000);
         let end = game.get(at..).unwrap_or(&game);
@@ -261,7 +262,10 @@ impl Client {
     async fn order(&mut self, cmd: Value) -> R<()> {
         let line = format!("{cmd}\n");
         let sent = self.stdin.write_all(line.as_bytes()).await;
-        sent.map_err(|e| format!("{}'s client is gone ({e}):\n{}", self.name, self.tail()))?;
+        if let Err(e) = sent {
+            let said = self.tail().await;
+            return Err(format!("{}'s client is gone ({e}):\n{said}", self.name));
+        }
         let answer = tokio::time::timeout(Duration::from_secs(60), self.replies.next_line())
             .await
             .map_err(|_| format!("{}'s client didn't answer {cmd} in 60 s", self.name))?
@@ -272,7 +276,7 @@ impl Client {
                 "{}'s client, {cmd}: {}\n{}",
                 self.name,
                 other.unwrap_or("it ended"),
-                self.tail()
+                self.tail().await
             )),
         }
     }
