@@ -33,6 +33,7 @@ pub mod grow;
 pub mod imports;
 pub mod improve;
 pub mod join;
+pub mod keep_fed;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
@@ -137,6 +138,7 @@ registry! {
     "stash" => stash,
     "reload" => reload,
     "join" => join,
+    "keep-fed" => keep_fed,
     "memory" => memory,
     "search" => search,
     "tasks" => tasks,
