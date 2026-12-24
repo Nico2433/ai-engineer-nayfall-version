@@ -176,6 +176,7 @@ pub struct GameState {
     pub keep_busy_state: Option<String>,
     /// Whether each poll said the AI was in a turn.
     pub thinking: Vec<bool>,
+    pub unanswered: Vec<bool>,
     /// The turn stamp each poll sent, and what the save held for the next one (answered once).
     pub turns_sent: Vec<Option<i64>>,
     pub turn_held: Option<i64>,
@@ -325,6 +326,7 @@ impl Game for FakeGame {
             return Err(e.clone());
         }
         s.thinking.push(options.thinking);
+        s.unanswered.push(options.unanswered);
         s.turns_sent.push(options.turn);
         let mut turn = s.turn_held.take();
         if let Some(stored) = s.mod_stamps {

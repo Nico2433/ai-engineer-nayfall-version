@@ -27,6 +27,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 mod words;
+pub(crate) use words::guests_words;
 use words::*;
 pub use words::{
     CUT_NUDGE, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, NUDGE, REQUEST_NUDGE, SILENT_NUDGE,
@@ -564,6 +565,16 @@ impl Agent {
         text_of(&content[0])
             .filter(|t| !t.starts_with("[App]"))
             .map(String::from)
+    }
+
+    /// Whether the conversation ends with input that holds a guest's words: no reply came to them.
+    pub fn guest_unanswered(&self) -> bool {
+        let s = self.st.borrow();
+        s.messages
+            .last()
+            .filter(|m| is_user(m))
+            .and_then(|m| m["content"].as_array())
+            .is_some_and(|c| c.iter().filter_map(text_of).any(guests_words))
     }
 
     /// The turn whose input is already the history's last message (`unanswered`), not appended again.
