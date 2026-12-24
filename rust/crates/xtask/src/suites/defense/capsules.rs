@@ -262,7 +262,7 @@ pub(super) async fn capsules(server: &Server) -> R<()> {
         "the slowdown sticks to the group: {stuck} of 5"
     );
     server
-        .lua("local r=storage.engineers[0] r.capsule_next=nil rcon.print(1)")
+        .mod_lua("local r=storage.engineers[0] r.capsule_next=nil rcon.print(1)")
         .await?;
     let again: Value = modj(server, &choose("slowdown-capsule", "nil")).await?;
     check!(
