@@ -109,8 +109,8 @@ fn ticks(server: &Server, from: usize) {
 }
 
 /// Ground for a refused block, taken from this copy of the save: of the places beside its bus from the mark on, on either
-/// side, the one with the fewest buildings, never water, an earlier block of ours or a chest with anything in it (one held the
-/// world's steel, and taking it looked like a block that asked for parts nothing could give). Resources stay. `none`: no place
+/// side, the one with the fewest buildings, never water or an earlier block of ours. A chest with anything in it (one held the
+/// world's steel) is moved out of the ground with its contents, away from belts and inserters, not taken. Resources stay. `none`: no place
 /// with at most 60 buildings, so nothing is taken.
 const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod('geometry'), mod('bus_read'), mod('block_build') local b = B.get(storage.block) local bus, block = b.bus, b.block \
     local s = game.surfaces.nauvis local ours = {} for _, o in pairs(storage.blocks.list) do for _, list in ipairs({o.todo or {}, o.tap_parts or {}}) do for _, t in ipairs(list) do \
@@ -122,18 +122,25 @@ const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod(
       local found, buildings, bad = {}, 0, s.count_tiles_filtered{area = box, collision_mask = 'water_tile'} > 0 \
       for _, x in ipairs(s.find_entities_filtered{area = box, type = geometry.PASSABLE, invert = true}) do \
         if x.type ~= 'resource' then found[#found + 1] = x if x.unit_number and ours[x.unit_number] then bad = true end \
-          if x.type == 'container' or x.type == 'logistic-container' then if not x.get_inventory(defines.inventory.chest).is_empty() then bad = true end end \
           if not (x.type == 'tree' or x.type == 'simple-entity') then buildings = buildings + 1 end end end \
       if not bad and buildings <= 60 and (not best or buildings < best.buildings) then best = {found = found, buildings = buildings, side = side, along = k, box = box} end \
     end end \
     if not best then rcon.print(helpers.table_to_json({none = true})) return end \
-    local taken = {} for _, x in ipairs(best.found) do if x.valid then taken[x.name] = (taken[x.name] or 0) + 1 x.destroy{raise_destroy = true} end end \
+    local taken, moved = {}, {} local lt, rb = best.box.left_top, best.box.right_bottom \
+    for _, x in ipairs(best.found) do if x.valid and (x.type == 'container' or x.type == 'logistic-container') and not x.get_inventory(defines.inventory.chest).is_empty() then \
+      local from, to = x.position, nil \
+      for r = 1, 60 do for dx = -r, r do for dy = -r, r do if not to and math.max(math.abs(dx), math.abs(dy)) == r then local p = {x = from.x + dx, y = from.y + dy} \
+        if (p.x < lt.x - 1 or p.x > rb.x + 1 or p.y < lt.y - 1 or p.y > rb.y + 1) and s.can_place_entity{name = x.name, position = p, force = x.force} \
+            and s.count_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = {'transport-belt', 'underground-belt', 'splitter', 'inserter'}} == 0 then to = p end end end end if to then break end end \
+      local user = x.last_user assert(to and x.teleport(to), 'no place to move the ' .. x.name .. ' to') if user then x.last_user = user end \
+      moved[#moved + 1] = x.name .. ' ' .. from.x .. ',' .. from.y .. ' -> ' .. x.position.x .. ',' .. x.position.y .. ' with ' .. serpent.line(x.get_inventory(defines.inventory.chest).get_contents()) \
+    elseif x.valid then taken[x.name] = (taken[x.name] or 0) + 1 x.destroy{raise_destroy = true} end end \
     local g = mod('goals').get(storage.survey, storage.goal) if B.resume(g) then mod('goals').take_up(storage.survey, g) end \
-    rcon.print(helpers.table_to_json({side = bus_read.side_name(bus, best.side), along = best.along, buildings = best.buildings, box = best.box, taken = taken}))";
+    rcon.print(helpers.table_to_json({side = bus_read.side_name(bus, best.side), along = best.along, buildings = best.buildings, box = best.box, taken = taken, moved = moved}))";
 
 /// For each part the engineer still lacks: what its recipe takes, what it holds of that, and what getting it says.
 const SHORT: &str = "local b = mod('block_build').get(storage.block) local rec = storage.engineers[b.engineer] local e = rec.entity local out = {} \
-    for name in pairs(b.to_craft) do local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid and g.ghost_name == name then left = left + 1 end end \
+    for name in pairs(b.to_craft or {}) do local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid and g.ghost_name == name then left = left + 1 end end \
       if left > 0 and e.get_item_count(name) < left then local r = e.force.recipes[name] local takes = {} for _, i in ipairs(r and r.ingredients or {}) do takes[#takes + 1] = i.name .. ' ' .. i.amount * left .. ' held ' .. e.get_item_count(i.name) end \
         local ok, action, waiting = pcall(mod('jobs').get_items, rec, {{name, left}}, 'ghosts') \
         out[name] = {left = left, takes = takes, ok = ok, action = ok and action and (action.kind .. ' ' .. tostring(action.describe or serpent.line(action.args))) or tostring(action), waiting = tostring(waiting)} end end \
