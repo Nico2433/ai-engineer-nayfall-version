@@ -48,13 +48,21 @@ pub struct Detection {
 /// What Claude Code's `--model` accepts as an alias.
 pub const CLAUDE_CODE_MODELS: [&str; 3] = [MODEL_KEYS[0], MODEL_KEYS[2], MODEL_KEYS[1]];
 
-/// The base of an OpenAI-compatible server's API: the address, with `/v1` added when it names no path of its own.
+/// The base of an OpenAI-compatible server's API: the address, with `/v1` added unless its path already names a
+/// version (`/v1`, `/api/paas/v4`, `/v1beta/openai`).
 pub fn api_base(url: &str) -> String {
     let base = trim_url(url);
-    if url::Url::parse(&base).is_ok_and(|u| u.has_host() && u.path() == "/") {
-        format!("{base}/v1")
-    } else {
+    let version = |segment: &str| {
+        let number = segment.strip_prefix('v').unwrap_or("");
+        let after = number.trim_start_matches(|c: char| c.is_ascii_digit());
+        after.len() < number.len()
+            && (after.is_empty() || after.starts_with("alpha") || after.starts_with("beta"))
+    };
+    let versioned = url::Url::parse(&base).is_ok_and(|u| u.path().split('/').any(version));
+    if versioned {
         base
+    } else {
+        format!("{base}/v1")
     }
 }
 

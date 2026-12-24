@@ -48,15 +48,13 @@ struct Fake {
 }
 
 #[cfg(unix)]
-fn fake(tag: &str, announce: Option<&str>) -> Option<Fake> {
+fn fake(tag: &str, announce: Option<&str>) -> Fake {
     use std::os::unix::fs::PermissionsExt;
-    if std::process::Command::new("python3")
+    // (Not skipped without it: the tests would pass having tested nothing.)
+    let python = std::process::Command::new("python3")
         .arg("--version")
-        .output()
-        .is_err()
-    {
-        return None;
-    }
+        .output();
+    assert!(python.is_ok(), "these tests need python3");
     let dir = std::env::temp_dir().join(format!("aie-ocapi-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -142,13 +140,13 @@ srv.serve_forever()
         cwd: dir.clone(),
         home: dir.clone(),
     };
-    Some(Fake { dir, script, home })
+    Fake { dir, script, home }
 }
 
 #[cfg(unix)]
 #[test]
 fn a_key_is_sent_in_the_request_body_to_a_private_server_never_on_a_command_line() {
-    let Some(f) = fake("body", None) else { return };
+    let f = fake("body", None);
     let secret = "sk-TEST-never-on-a-command-line";
     {
         let server = Server::start(&f.script.to_string_lossy(), &f.home).expect("a server");
@@ -184,7 +182,7 @@ fn a_key_is_sent_in_the_request_body_to_a_private_server_never_on_a_command_line
 #[cfg(unix)]
 #[test]
 fn what_the_server_says_in_a_refusal_is_never_shown_only_a_fixed_sentence_by_status() {
-    let Some(f) = fake("echo", None) else { return };
+    let f = fake("echo", None);
     let secret = "sk-TEST-echoed-by-the-server";
     let server = Server::start(&f.script.to_string_lossy(), &f.home).unwrap();
     // The fake answers 400 with a message that repeats the request body, key included.
@@ -208,25 +206,21 @@ fn what_the_server_says_in_a_refusal_is_never_shown_only_a_fixed_sentence_by_sta
 fn only_a_loopback_announcement_from_the_started_process_is_used_and_a_dead_server_is_never_asked_again()
  {
     // Announces an address that isn't loopback: refused, nothing is asked of it (the script exits, so the pipe closes).
-    let Some(f) = fake(
+    let f = fake(
         "remote",
         Some("server listening on http://192.0.2.1:9\nserver password x"),
-    ) else {
-        return;
-    };
+    );
     let e = Server::start(&f.script.to_string_lossy(), &f.home)
         .err()
         .unwrap();
     assert!(e.contains("ended before it was ready"), "{e}");
     let _ = std::fs::remove_dir_all(&f.dir);
     // Exits before announcing anything.
-    let Some(f) = fake("silent", Some("nothing useful")) else {
-        return;
-    };
+    let f = fake("silent", Some("nothing useful"));
     assert!(Server::start(&f.script.to_string_lossy(), &f.home).is_err());
     let _ = std::fs::remove_dir_all(&f.dir);
     // The server dies after it started: the next request says so at once and nothing reconnects.
-    let Some(f) = fake("dies", None) else { return };
+    let f = fake("dies", None);
     let server = Server::start(&f.script.to_string_lossy(), &f.home).unwrap();
     let _ = server.request("GET", "/api/integration/die", None);
     let mut ended = false;
@@ -558,9 +552,7 @@ fn ids_of_only_dots_or_empty_are_not_ids() {
 #[cfg(unix)]
 #[test]
 fn a_chatty_server_stderr_is_drained_so_it_never_blocks() {
-    let Some(mut f) = fake("noisy", None) else {
-        return;
-    };
+    let mut f = fake("noisy", None);
     // 400 KB on stderr before the announcement: without a drain the pipe (64 KB) fills and the server stops.
     f.home.env.insert("FAKE_NOISY".into(), "1".into());
     let server =
@@ -572,9 +564,7 @@ fn a_chatty_server_stderr_is_drained_so_it_never_blocks() {
 #[cfg(unix)]
 #[test]
 fn signing_out_succeeds_only_when_the_credential_is_really_gone() {
-    let Some(f) = fake("signout", None) else {
-        return;
-    };
+    let f = fake("signout", None);
     let p = f.script.to_string_lossy().into_owned();
     // A provider with no sign-in: an error, nothing started.
     assert!(

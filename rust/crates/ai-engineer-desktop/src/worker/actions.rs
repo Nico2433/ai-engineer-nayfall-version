@@ -110,9 +110,7 @@ impl Worker {
             Action::SetThink(on) => self.set_flag(Flag::Think(on)).await,
             Action::SetStartWithOs(on) => {
                 self.save(move |opts| {
-                    let mut app = load_app_settings(opts);
-                    app.start_with_os = set_start_with_os(opts, on)? == Autostart::Enabled;
-                    save_app_settings(opts, &app)?;
+                    set_start_with_os(opts, on)?;
                     Ok(format!(
                         "Start with the computer: {}.",
                         if on { "on" } else { "off" }

@@ -30,7 +30,6 @@ pub struct UpdateInfo {
     pub latest: String,
     pub newer: bool,
     pub url: String,
-    pub prerelease: bool,
 }
 
 /// What a GitHub "latest release" answer says about `current`. A draft or pre-release is never offered; an answer without
@@ -58,7 +57,6 @@ pub fn check(release: &Value, current: &str) -> Result<UpdateInfo, String> {
         latest: format!("{}.{}.{}", latest[0], latest[1], latest[2]),
         newer: !draft_or_pre && latest.cmp(&mine) == Ordering::Greater,
         url,
-        prerelease: draft_or_pre,
     })
 }
 

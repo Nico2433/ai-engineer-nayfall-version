@@ -3,14 +3,13 @@
 #![cfg(unix)]
 mod common;
 use async_trait::async_trait;
-use common::TempDir;
 use common::fakes::*;
+use common::{TempDir, alive};
 use engineer_core::api::Signal;
 use engineer_core::cli::driver::*;
 use engineer_core::cli::mcp::{McpResult, Tools};
 use engineer_core::cli::proc::*;
 use engineer_core::config::CliKind;
-use engineer_core::fsx::pid_alive as alive;
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
