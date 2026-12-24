@@ -179,27 +179,43 @@ function P.reconcile_science(rec, w, tech)
         local tries = mark.want == needed and (mark.tries or 0) or 0
         local wait = M.SCALE_BACKOFF * 2 ^ math.max(tries - 1, 0)
         if mark.want ~= needed or (game.tick - (mark.tick or 0) >= wait and tries < 6) then
-          local rate = needed
-          local tag = "scale" .. (n + 1)
-          if whole then
-            tag, rate = nil, needed + base.rate
-            goals.cancel(rec.id, base, true)
+          local rate, ok, added = needed, true, nil
+          -- (The goal sized again whole, once per size: it takes the old one's place only if it can be made, else the difference
+          -- is added beside it, the way below.)
+          if whole and tries == 0 then
+            rate = needed + base.rate
             for _, g in ipairs(scales) do
               if not g.block and g.status == "ACTIVE" then rate = rate + g.rate end
-              if not g.block then goals.cancel(rec.id, g, true) end
             end
-          elseif pending then
-            -- A scale goal with nothing built is replaced at the rate that makes up the difference (its own counted when it was active).
-            rate = needed + (pending.status == "ACTIVE" and pending.rate or 0)
-            goals.cancel(rec.id, pending, true)
+            ok, added = pcall(goals.add, rec, pack, rate, "AUTONOMOUS")
+            if not ok then util.unexpected("goal " .. pack, added) end
+            if ok and added and added.status == "ACTIVE" then
+              goals.cancel(rec.id, base, true)
+              for _, g in ipairs(scales) do
+                if not g.block then goals.cancel(rec.id, g, true) end
+              end
+            else
+              if ok and added then goals.cancel(rec.id, added, true) end
+              added = nil
+            end
           end
-          -- (A built one stays as it is: the difference is a further scale goal with its own index.)
-          local ok, added = pcall(goals.add, rec, pack, rate, "AUTONOMOUS", nil, tag)
-          if not ok then util.unexpected("goal " .. pack, added) end
+          local again = added ~= nil -- (planned whole)
+          if not again then
+            local tag = "scale" .. (n + 1)
+            rate = needed
+            if pending then
+              -- A scale goal with nothing built is replaced at the rate that makes up the difference (its own counted when it was active).
+              rate = needed + (pending.status == "ACTIVE" and pending.rate or 0)
+              goals.cancel(rec.id, pending, true)
+            end
+            -- (A built one stays as it is: the difference is a further scale goal with its own index.)
+            ok, added = pcall(goals.add, rec, pack, rate, "AUTONOMOUS", nil, tag)
+            if not ok then util.unexpected("goal " .. pack, added) end
+            if ok and added then added.tag = tag end
+          end
           s.science_sized[key] = {want = needed, tick = game.tick, tries = tries + 1}
-          if ok and added then added.tag = tag end
           if ok and added and added.status == "ACTIVE" then
-            tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(rate) .. (whole and "." or " more."))
+            tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(rate) .. (again and "." or " more."))
           end
         end
       end
