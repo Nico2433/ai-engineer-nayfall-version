@@ -449,13 +449,13 @@ async fn in_the_way(server: &Server) -> R<()> {
     const C: &str = "grow/in-the-way";
     let turned = m(server, &format!("{MODS}local util, out = mod('util'), {{}} for _, dir in ipairs({{0, 4, 8, 12}}) do \
         local t = s.create_entity{{name = 'gun-turret', position = {{0, 100}}, direction = dir, force = 'player'}} \
-        out[#out+1] = tostring(util.can_build(s, rec.entity.force, 'gun-turret', {{x = 0, y = 100}}, 0)) t.destroy() end \
+        out[#out+1] = tostring(util.can_build(s, rec.entity.force, 'gun-turret', {{x = 0, y = 100}}, 0)) .. '/' .. tostring(util.can_build(s, rec.entity.force, 'gun-turret', {{x = 0, y = 100}}, 0, {{[t.unit_number] = true}})) t.destroy() end \
         out[#out+1] = tostring(util.can_build(s, rec.entity.force, 'gun-turret', {{x = 0, y = 100}}, 0)) rcon.print(table.concat(out, ' '))")).await?;
     check_eq!(
         C,
         turned.trim(),
-        "false false false false true",
-        "a turret's spot is taken whichever way it looks"
+        "false/true false/true false/true false/true true",
+        "a turret's spot is taken whichever way it looks, unless the turret goes first"
     );
     let spot = m(server, &format!("{MODS}local e = rec.entity e.remove_item{{name = 'gun-turret', count = 1000}} e.insert{{name = 'iron-plate', count = 100}} e.insert{{name = 'copper-plate', count = 50}} \
         for _, p in pairs(st.works.parts) do local x = p.type == 'electric-pole' and p.unit and rec.built[p.unit] \
@@ -470,6 +470,28 @@ async fn in_the_way(server: &Server) -> R<()> {
         moved.trim(),
         "1 1 0",
         "the pole is back, the turret beside it"
+    );
+
+    // A lab's first build the same way: the turret stands where its pole goes.
+    let first = m(server, &format!("{MODS}{}", concat!(
+        "local t = s.create_entity{name = 'gun-turret', position = {18, 101}, direction = 4, force = 'player'} rec.built[t.unit_number] = t ",
+        "st.lab_spot = {poles = {{x = 17.5, y = 100.5}}, lab = {x = 20.5, y = 100.5}} storage.t.lab = st.lab_spot local e = rec.entity ",
+        "e.remove_item{name = 'gun-turret', count = 1000} e.insert{name = 'lab', count = 1} for _, i in ipairs({'iron-plate', 'copper-plate', 'iron-gear-wheel'}) do e.remove_item{name = i, count = 1000} end ",
+        "local w = ap.survey(rec) w.engine = s.find_entities_filtered{name = 'steam-engine'}[1] local a, why = mod('autopilot_science').powered_lab(rec, w) ",
+        "e.insert{name = 'iron-plate', count = 100} e.insert{name = 'copper-plate', count = 50} rcon.print(tostring(a and a.describe) .. ' | ' .. tostring(why))"))).await?;
+    check!(
+        C,
+        first.contains("lab on steam power: ") && !first.contains("building"),
+        "with no plates for a spare turret those come first: {first}"
+    );
+    work(server, "(function() local spot = storage.t.lab if s.count_entities_filtered{name = 'lab', position = spot.lab, radius = 0.4} > 0 then return end \
+        local w = ap.survey(rec) w.engine = s.find_entities_filtered{name = 'steam-engine'}[1] return mod('autopilot_science').powered_lab(rec, w) end)()").await?;
+    let lab = m(server, &format!("{MODS}local p = storage.t.lab.poles[1] rcon.print(s.count_entities_filtered{{type = 'electric-pole', position = p, radius = 0.4}} .. ' ' .. s.count_entities_filtered{{name = 'gun-turret', position = p, radius = 12}} .. ' ' .. tostring(st.lab_spot == storage.t.lab)) st.lab_spot = nil")).await?;
+    check_eq!(
+        C,
+        lab.trim(),
+        "1 1 true",
+        "the pole where it was planned, the turret beside it"
     );
 
     // Two belts die; one's trip fails three times.
