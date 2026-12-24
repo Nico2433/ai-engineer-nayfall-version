@@ -138,6 +138,9 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open, measured 2026-12-23) **Worst ticks of 142 to 236 ms** in a late world with many mods, not yet traced to one owner. Trace them before the next release.
 - (open, found 2026-12-23) **A half-used magazine counts as a full one** in the kit, the arm bill and the fight estimate.
 - (open, found 2026-12-23) **Someone else's pipe diagonal to a gap stops the repair of a fluid line's own pipe.** Only pipes that would join it should.
+- (open, found 2026-12-23) **The far-chest note is tested in one place of eight.** Only a blocked goal's wording has a case; keep-busy, `craft`, `give`, `mine`, `observe`, `plan` and fuel say it untested. `supply.stocked` scans every container of the surface each time one is worded: time it.
+- (open, found 2026-12-23) **Stop, mod and app together.** Each half has its cases, never both against a live game. With the app closed nobody is told "Stopped.".
+- (open, measured 2026-12-23) **The list of a remembered place's chests** takes 4.6 ms with 476 chests (one question on it 1.3 ms): over the 3 ms a tick may give it.
 - (open, next version, from the audit of 2026-12-22) **Central systems, what is left.** Read from the code, no case reproduced yet.
   - The list of 2026-12-23, with who does what and in which order: [plans/one-owner.md](plans/one-owner.md).
   - **Spare power.** `autopilot_electric` looks at all engines near home, the lab placement at one network, and goals at nothing: on a grid at 97% the lab is refused and a goal's five machines still go on it. One `power.serves(pole)` in `knowledge/power.lua`, asked by all three. The lab placement moves out of the fixed route with it.
