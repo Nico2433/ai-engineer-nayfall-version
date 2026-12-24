@@ -21,22 +21,11 @@ pub fn schedule_rollback(layout: &InstallLayout, target: &str) -> Result<String,
     let installed = layout
         .installed()
         .ok_or("This copy has no valid bundle record: it doesn't update itself.")?;
-    let prev =
-        read_marker(&layout.previous()).ok_or("There is no previous version to go back to.")?;
-    layout.backup_is_ours()?;
+    let prev = previous_marker(layout)?;
     if prev.target != target || installed.target != target {
         return Err("The previous version is for another platform: can't go back to it.".into());
     }
-    if version_of(&prev.version, "The previous version")?
-        >= version_of(&installed.version, "The installed version")?
-    {
-        return Err(
-            "The previous version isn't older than the installed one: nothing to go back to."
-                .into(),
-        );
-    }
-    verify_inventory(&layout.previous(), &prev)
-        .map_err(|e| format!("The previous version is incomplete or damaged: {e}"))?;
+    check_previous(&layout.previous(), &prev, &installed.version)?;
     let pending = Pending {
         id: layout.id.clone(),
         action: Action::Rollback,
@@ -83,18 +72,7 @@ pub(super) fn recover_locked(layout: &InstallLayout, target: &str) -> Result<boo
     }
     verify_inventory(&prev_dir, &prev)
         .map_err(|e| keep(&format!("The backup is damaged ({e}).")))?;
-    for (name, sha) in &prev.files {
-        put_verified(
-            &prev_dir,
-            &layout.bundle,
-            name,
-            sha,
-            size_in(&prev_dir, name)?,
-            is_exe(name),
-        )
-        .map_err(|e| keep(&e))?;
-    }
-    write_marker(&layout.bundle, &prev)?;
+    restore_backup(layout, &prev, None).map_err(|e| keep(&e))?;
     let _ = std::fs::remove_file(layout.journal_path());
     let _ = std::fs::remove_file(layout.pending_path());
     sync_dir(&layout.work);
@@ -279,33 +257,40 @@ pub(super) fn make_backup(layout: &InstallLayout, installed: &Marker) -> Result<
     Ok(())
 }
 
-pub(super) fn switch_rollback(
-    layout: &InstallLayout,
-    installed: &Marker,
-    version: &str,
-    target: &str,
-    stop_after: Option<usize>,
-) -> Result<String, String> {
-    let prev_dir = layout.previous();
-    let prev = read_marker(&prev_dir).ok_or("There is no previous version to go back to.")?;
+/// The record of the version kept to go back to, from a backup folder of our own.
+pub(super) fn previous_marker(layout: &InstallLayout) -> Result<Marker, String> {
+    let prev =
+        read_marker(&layout.previous()).ok_or("There is no previous version to go back to.")?;
     layout.backup_is_ours()?;
-    if prev.version != version || prev.target != target {
-        return Err("The previous bundle isn't the one that was scheduled.".into());
-    }
+    Ok(prev)
+}
+
+/// The previous version may be gone back to only when it is older than the installed one and every file of it is intact.
+/// Asked when a rollback is scheduled and again when it is carried out: what is pending on disk isn't trusted.
+pub(super) fn check_previous(
+    prev_dir: &Path,
+    prev: &Marker,
+    installed: &str,
+) -> Result<(), String> {
     if version_of(&prev.version, "The previous version")?
-        >= version_of(&installed.version, "The installed version")?
+        >= version_of(installed, "The installed version")?
     {
-        return Err("The previous version isn't older than the installed one.".into());
+        return Err(
+            "The previous version isn't older than the installed one: nothing to go back to."
+                .into(),
+        );
     }
-    verify_inventory(&prev_dir, &prev)
-        .map_err(|e| format!("The previous version is damaged: {e}"))?;
-    write_journal(
-        layout,
-        Action::Rollback,
-        &installed.version,
-        &prev.version,
-        target,
-    )?;
+    verify_inventory(prev_dir, prev)
+        .map_err(|e| format!("The previous version is incomplete or damaged: {e}"))
+}
+
+/// Copies the backup over the bundle, each file verified, and writes its record last. `stop_after`: the tests' interruption.
+pub(super) fn restore_backup(
+    layout: &InstallLayout,
+    prev: &Marker,
+    stop_after: Option<usize>,
+) -> Result<(), String> {
+    let prev_dir = layout.previous();
     for (i, (name, sha)) in prev.files.iter().enumerate() {
         if stop_after == Some(i) {
             return Err(INTERRUPTED.into());
@@ -319,7 +304,30 @@ pub(super) fn switch_rollback(
             is_exe(name),
         )?;
     }
-    write_marker(&layout.bundle, &prev)?;
+    write_marker(&layout.bundle, prev)
+}
+
+pub(super) fn switch_rollback(
+    layout: &InstallLayout,
+    installed: &Marker,
+    version: &str,
+    target: &str,
+    stop_after: Option<usize>,
+) -> Result<String, String> {
+    let prev_dir = layout.previous();
+    let prev = previous_marker(layout)?;
+    if prev.version != version || prev.target != target {
+        return Err("The previous bundle isn't the one that was scheduled.".into());
+    }
+    check_previous(&prev_dir, &prev, &installed.version)?;
+    write_journal(
+        layout,
+        Action::Rollback,
+        &installed.version,
+        &prev.version,
+        target,
+    )?;
+    restore_backup(layout, &prev, stop_after)?;
     Ok(format!(
         "Went back from {} to {}.",
         installed.version, prev.version
