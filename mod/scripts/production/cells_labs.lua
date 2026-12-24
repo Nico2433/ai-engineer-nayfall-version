@@ -645,9 +645,15 @@ function P.init(M, shared)
   ---------------------------------------------------------------------------
   -- Keep researching: the tech tree in order, with the science the base makes by itself.
 
-  -- Science packs in tier order: research goes tier by tier, cheapest first within one.
-  local TIER = {}
-  for tier, pack in ipairs(core_labs.PACKS) do TIER[pack] = tier end
+  -- Science packs in tier order (core/labs' ladder): research goes tier by tier, cheapest first within one.
+  local tiers
+  local function tier_of(pack)
+    if not tiers then
+      tiers = {}
+      for tier, name in ipairs(core_labs.ladder()) do tiers[name] = tier end
+    end
+    return tiers[pack] or 99
+  end
 
   -- Recipes the engineer's assemblers make.
   local function made_by_machines(rec)
@@ -672,7 +678,7 @@ function P.init(M, shared)
         local tier = 0
         for _, i in ipairs(ok and tech.research_unit_ingredients or {}) do
           if not made[i.name] then ok = false; break end
-          tier = math.max(tier, TIER[i.name] or 99)
+          tier = math.max(tier, tier_of(i.name))
         end
         if ok then
           local cost = tech.research_unit_count * tech.research_unit_energy

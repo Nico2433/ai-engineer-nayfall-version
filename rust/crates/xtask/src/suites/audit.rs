@@ -3,6 +3,7 @@
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
 mod kinds;
+mod ladder;
 mod parts;
 mod place;
 mod poles;
@@ -34,7 +35,7 @@ const CASES: &[&str] = &[
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
-    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks",
+    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -555,6 +556,7 @@ async fn body(server: &Server) -> R<()> {
     stale(server).await?;
     built_farm(server).await?;
     refuel(server, &game).await?;
+    ladder::ladder(server).await?;
     Ok(())
 }
 

@@ -5,6 +5,7 @@
 -- still compute the same: whatever a memo still lacks when it's needed, its owner builds then.
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
+local labs = require("scripts.core.labs")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
@@ -23,7 +24,7 @@ local function engineer()
 end
 
 -- The memos of prototypes alone: each does a slice of `budget` (all when nil) and returns whether it is complete.
-local PROTOTYPES = {F.protos_step, profile.warm, reach.warm, sources.warm, core_proto.warm, kit.warm}
+local PROTOTYPES = {F.protos_step, profile.warm, reach.warm, sources.warm, core_proto.warm, kit.warm, labs.ladder_step}
 
 local at = 1
 

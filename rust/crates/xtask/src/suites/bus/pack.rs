@@ -25,7 +25,10 @@ data:extend({pack,
     ingredients = {{type = "item", name = "iron-plate", amount = 1}, {type = "item", name = "copper-plate", amount = 1}},
     results = {{type = "item", name = "aie-test-pack", amount = 1}}},
   {type = "technology", name = "aie-test-research", icon = "__base__/graphics/technology/automation.png", icon_size = 256,
-    unit = {count = 1000, time = 10, ingredients = {{"aie-test-pack", 1}}}}})
+    unit = {count = 1000, time = 10, ingredients = {{"aie-test-pack", 1}}}},
+  -- (One of the first technologies asks for it, as a big mod's start card is asked for.)
+  {type = "technology", name = "aie-test-start", icon = "__base__/graphics/technology/automation.png", icon_size = 256,
+    unit = {count = 1, time = 10, ingredients = {{"aie-test-pack", 1}}}}})
 table.insert(data.raw.lab.lab.inputs, "aie-test-pack")
 "#
                 .into(),
@@ -36,6 +39,15 @@ table.insert(data.raw.lab.lab.inputs, "aie-test-pack")
 
 pub(super) async fn run(server: &Server) -> R<()> {
     let mut run = lay_out(server).await?;
+    // (The first rung, whatever its name.)
+    let ladder = server
+        .mod_lua("rcon.print(table.concat(mod('core.labs').ladder(), ' '))")
+        .await?;
+    check!(
+        "bus/pack",
+        ladder.starts_with("aie-test-pack automation-science-pack "),
+        "the mod's start pack leads the ladder: {ladder}"
+    );
     server
         .lua("game.forces.player.add_research(\"aie-test-research\") rcon.print(\"ok\")")
         .await?;

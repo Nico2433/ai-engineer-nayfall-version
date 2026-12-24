@@ -8,11 +8,12 @@ local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
 local reach = require("scripts.knowledge.reach")
 local locate = require("scripts.core.where")
+local core_proto = require("scripts.core.proto")
 
 local P = {}
 
 function P.init(M, shared)
-  local LADDER = shared.LADDER
+  local ladder = shared.ladder
   local cells_of = shared.cells_of
   local finish = shared.finish
 
@@ -181,7 +182,16 @@ function P.init(M, shared)
     book.passed[item] = game.tick + util.RETRY_TICKS
   end
 
-  -- Keep-busy's next goal on this planet: the first science pack in LADDER it has no machine making yet. Nil when there's
+  -- Whether some recipe makes `pack` on `surface`: one made only elsewhere is that planet's to automate.
+  local function made_on(pack, surface)
+    for _, name in ipairs(core_proto.recipes_making(pack)) do
+      local recipe = prototypes.recipe[name]
+      if not recipe.hidden and core_proto.surface_ok(recipe, surface) then return true end
+    end
+    return false
+  end
+
+  -- Keep-busy's next goal on this planet: the first science pack of the ladder it has no machine making yet. Nil when there's
   -- nothing left it can plan (a blocked goal isn't tried again until keep-busy is turned on again, except
   -- one blocked by failing jobs, which carries on after a while).
   -- With `on_bus` (the main bus is up), a pack counts as made only by a goal's machines (packs made by the
@@ -206,7 +216,7 @@ function P.init(M, shared)
         if goal.block and not goal.block.bus and goal.status ~= "CANCELLED" then return nil, true end
       end
     end
-    for _, pack in ipairs(LADDER) do
+    for _, pack in ipairs(ladder()) do
       local made
       if pack == "mall" then made = not on_bus -- (only once plates come by belt)
       elseif on_bus then
@@ -215,7 +225,7 @@ function P.init(M, shared)
           if goal.item == pack and goal.block and goal.status ~= "CANCELLED" then made = true end
         end
       else made = #cells_of(rec, pack) > 0 end
-      if (pack == "mall" or prototypes.item[pack]) and not made and game.tick >= ((ledger.book(rec.id).passed or {})[pack] or 0) then
+      if (pack == "mall" or made_on(pack, rec.entity.surface)) and not made and game.tick >= ((ledger.book(rec.id).passed or {})[pack] or 0) then
         local tried = false
         for _, goal in ipairs(here) do
           -- (A goal the owner cancelled here is never planned again, the way autopilot_routes' automate does.)

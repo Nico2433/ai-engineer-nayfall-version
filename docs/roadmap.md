@@ -146,7 +146,6 @@ All for the next version (owner). From the app's log, the conversation file and 
   - **Spare power.** `autopilot_electric` looks at all engines near home, the lab placement at one network, and goals at nothing: on a grid at 97% the lab is refused and a goal's five machines still go on it. One `power.serves(pole)` in `knowledge/power.lua`, asked by all three. The lab placement moves out of the fixed route with it.
   - **Another player's things.** `util.may_use` in ghosts and farms, `last_user` against the engineer's owner in shut-in and vehicles. One `access.theirs`.
   - **Recipes.** `plan.recipe_for` and `goals_rank` rank separately; `plan` should ask `goals_rank`.
-  - **Science pack order.** Three lists of names that differ (`knowledge/plan.lua`, `goals_graph.lua`, `cells_labs.lua`). They go with the fixed opening.
   - **Names outside `compat`.** `salvage.lua`, `goals_create.lua`, `goals_capabilities.lua`, `crew/roster.lua`, `clear_siege.lua`, `defense_arm.lua`, `jobs_making.lua`, `jobs_place_spot.lua`, `kind_travel.lua`.
   - **Mining like a player** is written four times, each with its own patience; `tell` three times, each with its own guard.
   - **Tests.** Helpers copied across `suites/` (`tool`, `game_minutes`, `RemoveOnDrop`, the defense world).
