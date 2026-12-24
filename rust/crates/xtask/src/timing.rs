@@ -20,8 +20,8 @@ fn seen() -> MutexGuard<'static, BTreeMap<String, (Vec<f64>, u32)>> {
     SEEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Runs of a key are held against each other when they made as many calls: another number is other work. (A search of 175,000
-/// calls ends one sooner or later from run to run: a run between two alike must not make them forget each other.)
+/// Runs of a key are held against each other when they made as many calls: another number is other work. (A stepped search,
+/// whose runs may differ by a few calls, is matched call by call instead: `paced_at`.)
 fn shape(key: &str, calls: usize) -> String {
     format!("{key} [{calls} calls]")
 }
@@ -91,6 +91,40 @@ pub fn paced(key: &str, ms: f64, samples: &[(f64, f64)]) -> Vec<f64> {
     let work = best(key, &work);
     let mut yards = YARDS.lock().unwrap_or_else(PoisonError::into_inner);
     let kept = lower(yards.entry(shape(key, stick.len())).or_default(), &stick);
+    as_quiet(key, ms, &work, &kept)
+}
+
+/// Per key: each call's best work and yardstick, under its position in the search and which of the calls there it was.
+type Places = BTreeMap<(String, usize), (f64, f64)>;
+static PLACES: Mutex<BTreeMap<String, Places>> = Mutex::new(BTreeMap::new());
+
+/// `paced` for a search stepped call by call, `at` each call's position in it. Runs need not make as many calls (the game's
+/// own ticks take a search's first slices until the harness's first call, more of them the slower the harness is), so a call
+/// is held against those that did the same: at its position, counted from the last there (the missing ones are the first).
+pub fn paced_at(key: &str, ms: f64, at: &[String], samples: &[(f64, f64)]) -> Vec<f64> {
+    assert_eq!(at.len(), samples.len(), "{key}: a position a call");
+    let mut all = PLACES.lock().unwrap_or_else(PoisonError::into_inner);
+    let places = all.entry(key.to_string()).or_default();
+    let mut there: BTreeMap<&str, usize> = BTreeMap::new();
+    let (mut work, mut stick): (Vec<f64>, Vec<f64>) = at
+        .iter()
+        .zip(samples)
+        .rev()
+        .map(|(at, &(w, y))| {
+            let n = there.entry(at).or_default();
+            *n += 1;
+            let kept = places.entry((at.clone(), *n)).or_insert((w, y));
+            *kept = (kept.0.min(w), kept.1.min(y));
+            *kept
+        })
+        .unzip();
+    work.reverse();
+    stick.reverse();
+    as_quiet(key, ms, &work, &stick)
+}
+
+/// Each call's work divided by how much slower than quiet the host was by its yardstick.
+fn as_quiet(key: &str, ms: f64, work: &[f64], kept: &[f64]) -> Vec<f64> {
     let out: Vec<f64> = work
         .iter()
         .zip(kept.iter())
@@ -100,7 +134,7 @@ pub fn paced(key: &str, ms: f64, samples: &[(f64, f64)]) -> Vec<f64> {
     let least = kept.iter().copied().fold(f64::MAX, f64::min);
     println!(
         "  {key}: worst {:.2} ms, {:.2} as a quiet host would take it (yardstick {least:.2} ms, {:.2} quiet)",
-        most(&work),
+        most(work),
         most(&out),
         quiet(ms)
     );
@@ -195,6 +229,32 @@ mod tests {
         assert_eq!(best("t/min", &[7.0]), [7.0]);
         // (And doesn't make the runs before and after it forget each other.)
         assert_eq!(best("t/min", &[9.0, 9.0, 1.0]), [1.0, 1.0, 1.0]);
+    }
+
+    #[tokio::test]
+    async fn a_search_that_runs_short_is_matched_by_position_and_a_slow_slice_still_fails() {
+        // (A search of five calls, three of them at one position. The game takes `taken` of the first before each run.)
+        let at = ["begin", "sites", "sites", "sites", "done"].map(String::from);
+        for (key, slow_every_run) in [("t/at-noise", false), ("t/at-slow", true)] {
+            let mut runs = 0;
+            let done = retrying(async || {
+                let taken = [0, 2, 1][runs];
+                let mut samples = [(1.0, quiet(2.0)); 5];
+                // (The same slice of the search slow every run, or another one each time.)
+                let slow = if slow_every_run { 3 } else { [3, 4, 2][runs] };
+                samples[slow].0 = 9.0;
+                runs += 1;
+                let times = paced_at(key, 2.0, &at[taken..], &samples[taken..]);
+                let max = times.into_iter().fold(0.0, f64::max);
+                check("t", key, max <= 3.0, format!("{max} ms"))
+            })
+            .await;
+            if slow_every_run {
+                assert_eq!((done, runs), (Err("[t] 9 ms".into()), 3));
+            } else {
+                assert_eq!((done, runs), (Ok(()), 2));
+            }
+        }
     }
 
     #[tokio::test]
