@@ -62,7 +62,7 @@ local function case(name, set, act, run_tool)
     end
     o.first = q.list[1].title
     for _, ev in ipairs(storage.events) do
-      if ev.engineer == id and ev.event == "job_failed" then o.said = tostring(ev.data.job) end
+      if ev.engineer == id and ev.kind == "job_failed" then o.said = tostring(ev.data.job) end
     end
     out[name] = o
   end)
