@@ -575,8 +575,13 @@ pub fn mod_rules() -> R<()> {
         }
     }
     // (g) every mod file compiles under the game's Lua and names no global that nothing defines. Without that compiler this is
-    // left out and said.
+    // left out and said, except under CI, where it fails.
     let compiler = luac();
+    if let Err(why) = &compiler
+        && std::env::var_os("CI").is_some_and(|v| !v.is_empty())
+    {
+        bad.push(format!("the mod can't be compiled: {why}"));
+    }
     if let Ok(luac) = &compiler {
         let mut files = vec![];
         files_under(&repo.join("mod"), "lua", &mut files);
