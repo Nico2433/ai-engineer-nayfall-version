@@ -1,5 +1,6 @@
 //! Setup's questions about the model, the provider and a coding CLI.
 use super::*;
+pub use crate::cli::resolve::managed_settings;
 
 pub(super) fn ask_model(host: &mut dyn Host, previous: Option<&str>) -> String {
     let keys = MODEL_KEYS;
@@ -91,30 +92,6 @@ pub(super) fn ask_provider(host: &mut dyn Host, previous: Option<&Config>) -> Pr
     // (Anything else is the first: Claude.)
     let ids = API_PROVIDERS.each_ref().map(|p| p.id);
     Provider::Api(pick(&ids, choice, 1).unwrap_or(ids[0]))
-}
-
-/// Machine-wide settings a CLI reads whatever its home is (the machine administrator's policy).
-pub fn managed_settings(kind: CliKind, exists: &dyn Fn(&str) -> bool) -> Vec<String> {
-    let program_data = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
-    let join = |dir: &str| format!("{program_data}\\{dir}");
-    let candidates: Vec<String> = match kind {
-        CliKind::ClaudeCode => vec![
-            "/etc/claude-code/managed-settings.json".into(),
-            "/etc/claude-code/managed-settings.d".into(),
-            "/etc/claude-code/managed-mcp.json".into(),
-            "/etc/claude-code".into(),
-            "/Library/Application Support/ClaudeCode".into(),
-            join("ClaudeCode"),
-            "C:\\Program Files\\ClaudeCode".into(),
-        ],
-        CliKind::Codex => vec!["/etc/codex".into(), join("codex")],
-        CliKind::OpenCode => vec![
-            "/etc/opencode".into(),
-            "/Library/Application Support/opencode".into(),
-            join("opencode"),
-        ],
-    };
-    candidates.into_iter().filter(|p| exists(p)).collect()
 }
 
 pub(super) struct CliChoice {

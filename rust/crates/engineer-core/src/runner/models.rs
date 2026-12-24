@@ -1,27 +1,6 @@
 //! The models as the app and the game know them: what switching takes and what is published.
 use super::*;
-
-/// A backend ready to use: its client and the agent's settings for it.
-#[derive(Clone)]
-pub struct Backend {
-    pub name: String,
-    pub label: String,
-    pub family: Format,
-    pub api: Rc<dyn MessagesApi>,
-    pub settings: AgentConfig,
-    pub cli: Option<Rc<dyn CliHandle>>,
-    /// Something the owner should be told when this backend is activated.
-    pub notice: Option<String>,
-    /// The key the profile was prepared with (for the commit).
-    pub key: Option<String>,
-}
-
-impl std::fmt::Debug for Backend {
-    // Never prints the key.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Backend({} {:?})", self.name, self.family)
-    }
-}
+use crate::config::Manner;
 
 /// A model the owner can switch to: public names, labels and grouping only.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,7 +41,7 @@ pub trait ProfileSwitcher {
     }
     /// The settings saved in config.json (Save in Model & keys) are taken now: the active profile and the profiles that
     /// changed. None: nothing changed.
-    fn reload(&self) -> Option<crate::catalog::SavedChange> {
+    fn reload(&self) -> Option<SavedChange> {
         None
     }
 }
@@ -185,4 +164,13 @@ pub fn models_payload_with(
         payload.insert("pending".into(), json!(p));
     }
     payload
+}
+
+/// What taking the saved settings changed: the active profile's name now, the names of the profiles whose settings differ, and the
+/// humor and effort as they are now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedChange {
+    pub active: String,
+    pub changed: Vec<String>,
+    pub manner: Manner,
 }

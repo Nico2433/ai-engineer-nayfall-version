@@ -3,10 +3,12 @@
 //! runs in the background into a cache (`ModelCatalog`), never in the runner's tick; `catalog::choices_found` is the
 //! pure part that merges config and cache.
 use crate::cli::backends::{child_env, process_env};
+use crate::cli::resolve::managed_settings;
 use crate::cli::resolve::{parse_version, run_quiet, version_verdict, which};
 use crate::config::*;
+pub use crate::openai::api_base;
+pub use crate::opencode_model::opencode_id;
 use crate::profiles::materialize;
-use crate::setup::managed_settings;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use serde_json::Value;
@@ -47,24 +49,6 @@ pub struct Detection {
 
 /// What Claude Code's `--model` accepts as an alias.
 pub const CLAUDE_CODE_MODELS: [&str; 3] = [MODEL_KEYS[0], MODEL_KEYS[2], MODEL_KEYS[1]];
-
-/// The base of an OpenAI-compatible server's API: the address, with `/v1` added unless its path already names a
-/// version (`/v1`, `/api/paas/v4`, `/v1beta/openai`).
-pub fn api_base(url: &str) -> String {
-    let base = trim_url(url);
-    let version = |segment: &str| {
-        let number = segment.strip_prefix('v').unwrap_or("");
-        let after = number.trim_start_matches(|c: char| c.is_ascii_digit());
-        after.len() < number.len()
-            && (after.is_empty() || after.starts_with("alpha") || after.starts_with("beta"))
-    };
-    let versioned = url::Url::parse(&base).is_ok_and(|u| u.path().split('/').any(version));
-    if versioned {
-        base
-    } else {
-        format!("{base}/v1")
-    }
-}
 
 /// The address a server's model list is asked at.
 pub fn models_url(url: &str) -> String {
@@ -344,19 +328,6 @@ fn engine_models(body: &Value, owner: &str) -> Option<Vec<String>> {
                     .is_none_or(|modalities| modalities.iter().any(|v| v == "text"))
         }))
     })
-}
-
-/// `^[\w.-]+\/\S+$` (ASCII word characters, as JavaScript's \w).
-pub fn opencode_id(line: &str) -> bool {
-    let Some((head, tail)) = line.split_once('/') else {
-        return false;
-    };
-    !head.is_empty()
-        && head
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-        && !tail.is_empty()
-        && !tail.chars().any(|c| c.is_whitespace())
 }
 
 /// Something a look asks, that can fail without saying anything about what is there.
@@ -702,14 +673,10 @@ impl DetectDeps for RealDeps {
     }
 
     async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
-        let profile = crate::catalog::Profile::Stored {
-            label: String::new(),
-            profile: p.clone(),
-        };
         // (The credential store may take its time.)
-        let (config, options) = (config.clone(), self.options.clone());
+        let (config, profile, options) = (config.clone(), p.clone(), self.options.clone());
         tokio::task::spawn_blocking(move || {
-            crate::catalog::profile_key(&config, &profile, &options)
+            crate::profiles::stored_key(&config, &profile, &options)
         })
         .await
         .unwrap_or_else(|e| Err(ConfigError::Invalid(e.to_string())))
