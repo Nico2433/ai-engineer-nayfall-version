@@ -19,7 +19,6 @@ local PATHS = 3 -- ways along the belts found a step
 local LAID = 40 -- entities' lanes linked a step
 
 local DX, DY = {[0] = 0, 1, 0, -1}, {[0] = -1, 0, 1, 0}
-local LANE = {"left", "right"}
 
 local function key(x, y) return x .. "," .. y end
 local function at_text(e) return "(" .. e.x .. "," .. e.y .. ")" end
