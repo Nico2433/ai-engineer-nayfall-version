@@ -151,6 +151,31 @@ function M.asked(rec)
   return (chain.find(rec, function(job) return not (job.auto or job.quiet or job.block or OWN[job.defense] or job.then_job) end))
 end
 
+-- Things it is to see to when idle, by the name of their list in `rec.defense`: added to what is on it.
+function M.owe(rec, name, what)
+  local d = rec.defense or {}
+  rec.defense = d
+  local on = d[name]
+  if not on then d[name] = what return end
+  if on.from and what.from then
+    for _, x in ipairs(what.from) do on.from[#on.from + 1] = x end
+    return
+  end
+  for k, v in pairs(what) do if on[k] == nil then on[k] = v end end
+end
+
+-- A cut isn't a try: what a job took off such a list when it began (`job.owed`, by the list's name) is on it again, but for what its steps
+-- have done (`step.owes`: the entry of `from` a step is for).
+local function give_back(rec, job)
+  for name, what in pairs(job.owed or {}) do
+    if what.from then
+      what.from = {}
+      for i = job.current and job.index or job.index + 1, #job.steps do what.from[#what.from + 1] = job.steps[i].owes end
+    end
+    if not what.from or what.from[1] then M.owe(rec, name, what) end
+  end
+end
+
 -- The one way everything the engineer is at ends (the job, what waits under or behind it, the held order unless `keep_held`): what each set
 -- on the world goes back, and a queued task goes back to the front of its queue, the queue paused when `stopped`.
 local function end_all(rec, stopped, keep_held)
@@ -158,6 +183,7 @@ local function end_all(rec, stopped, keep_held)
   if held then rec.held_order = nil end
   for _, job in ipairs(chain.jobs(rec)) do
     M.release(job)
+    if not stopped then give_back(rec, job) end
     -- (A hung block's job that didn't run to its end: the block reads it, and doesn't count the try.)
     if job.block then rec.last_end = {tick = game.tick, kind = job.kind, ok = false, block = job.block, cut = true} end
     if job.task and M.on_task_interrupted then M.on_task_interrupted(rec, job, stopped) end

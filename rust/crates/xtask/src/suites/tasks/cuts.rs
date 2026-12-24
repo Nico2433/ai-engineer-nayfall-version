@@ -4,11 +4,7 @@ use super::*;
 use crate::suites::util::{modj, modl};
 
 /// Rows that are wrong still: each goes with the change that puts it right.
-const KNOWN: &[&str] = &[
-    "a cut trip for what the kit put away is made later",
-    "a cut repair is taken up later",
-    CUT_PICKUP_ENDS,
-];
+const KNOWN: &[&str] = &[CUT_PICKUP_ENDS];
 const CUT_PICKUP_ENDS: &str = "a pick-up cut by an attack is no failed one";
 
 const ROWS: &str = r#"
@@ -233,7 +229,25 @@ row("a cut trip for what the kit put away is made later", function(rec, e)
   D.kit.tick(rec, e)
   if not (rec.job and rec.job.defense == "kit") then error("no trip: " .. at(rec)) end
   walk(rec)
-  return d.swapped ~= nil, d.swapped and "remembered" or "forgotten: 20 pipes stay in the chest"
+  return d.swapped ~= nil and #d.swapped.from == 1, d.swapped and "remembered" or "forgotten: 20 pipes stay in the chest"
+end)
+row("of a cut trip only what it hadn't fetched is left", function(rec, e)
+  put(rec, "wooden-chest", 9, 6).insert{name = "pipe", count = 20}
+  local pipe, belt = {item = "pipe", count = 20, x = 9.5, y = 6.5}, {item = "transport-belt", count = 5, x = 9.5, y = 6.5}
+  local d = {kit_on = true, swapped = {items = {pipe = 20}, from = {pipe, belt}, tick = game.tick - 2000}}
+  rec.defense = d
+  D.kit.tick(rec, e)
+  rec.job.index, rec.job.current = 1, nil
+  walk(rec)
+  return d.swapped ~= nil and #d.swapped.from == 1 and d.swapped.from[1].item == "transport-belt", d.swapped and serpent.line(d.swapped.from) or "nothing"
+end)
+row("'stop' during a repair isn't taken up again", function(rec)
+  local wall = put(rec, "stone-wall", 20, 6)
+  wall.health = 50
+  rec.defense = {kit_on = false, repairs = {[wall.unit_number] = wall}}
+  J.start(rec, "repair", {defense = "repair"})
+  tools.run(rec.id, "stop", {})
+  return rec.job == nil and rec.defense.repairs == nil
 end)
 row("a cut repair is taken up later", function(rec)
   local wall = put(rec, "stone-wall", 20, 6)
