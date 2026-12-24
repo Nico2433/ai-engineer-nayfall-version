@@ -224,21 +224,33 @@ pub(super) async fn c79_audit(server: &Server, _feed: &mut Feed) -> R<()> {
     tidy(server).await?;
     server
         .mod_lua(&format!(
-            "local e={E} local r=storage.engineers[0] e.teleport({{0,0}}) local j=mod('jobs').start(r,'steps',{{steps={{{{action='walk_to',x=60,y=0}},{{action='walk_to',x=61,y=0}}}},tolerant=true,describe='a slow ride'}}) \
-             j.watched=j.index j.watched_since=game.tick-20000 rcon.print(1)"
+            "local e={E} local r=storage.engineers[0] e.teleport({{0,0}}) mod('jobs').start(r,'steps',{{steps={{{{action='walk_to',x=60,y=0}},{{action='walk_to',x=61,y=0}}}},tolerant=true,describe='a slow ride'}}) rcon.print(1)"
         ))
         .await?;
-    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+    // (The watch is aged only once the first walk is the step under way: with none under way the whole job fails instead.)
+    wait_ticks(server, 30).await?;
+    let aged = modl(
+        server,
+        "local j=storage.engineers[0].job if j and j.current and j.index==1 then j.watched_since=game.tick-20000 rcon.print('aged') else rcon.print(serpent.line(j)) end",
+    )
+    .await?;
+    check_eq!("defense/c79-audit", aged.trim(), "aged", "the first walk is under way");
+    wait_ticks(server, 30).await?;
     let skipped = modj(
         server,
-        "local r=storage.engineers[0] local j=r.job rcon.print(helpers.table_to_json({skipped=j and j.skipped and #j.skipped or -1, alive=j~=nil}))",
+        "local j=storage.engineers[0].job rcon.print(helpers.table_to_json({alive=j~=nil, at=j and j.index, skipped=j and j.skipped}))",
     )
     .await?;
     println!("c79 audit, stuck step: {skipped}");
     check!(
         "defense/c79-audit",
-        skipped["skipped"].as_i64().unwrap_or(0) >= 1 || skipped["alive"] == false,
-        "a tolerant job skips the step that took over three minutes (or has ended without failing): {skipped}"
+        skipped["alive"] == true
+            && skipped["at"] == 2
+            && skipped["skipped"][0]["step"] == 1
+            && skipped["skipped"][0]["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("took over 3 minutes")),
+        "a tolerant job skips the step that took over three minutes and goes on with the next: {skipped}"
     );
     Ok(())
 }
