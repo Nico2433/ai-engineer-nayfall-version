@@ -112,7 +112,8 @@ end
 -- The owner's HAND_MAX rule for a ghost job: more than that of ore, coal or stone isn't hand-mined. When the
 -- items missing for all these ghosts take more and nothing in the base makes it, the drills for it come first
 -- (wait_for_drills, as give and insert do), then the job starts again by itself.
--- `keep` (a blueprint's job): {only = its ghosts, blueprint = its record} copied into the order that starts again after the drills.
+-- `keep` (a blueprint's job): {only = its ghosts, blueprint = its record, goal = the goal it builds for} copied into the order
+-- that starts again after the drills.
 function M.ghost_preflight(rec, list, center, radius, name, keep)
   local e = rec.entity
   local need, by_player = {}, {}
@@ -122,7 +123,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
     -- An entry with no `ghost` is a plain need.)
     local ghost = g.ghost
     -- (Ghosts left to the robots take nothing of the engineer's.)
-    if g.item and not g.robots and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost))) then
+    if g.item and not g.robots and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost, keep and keep.goal))) then
       buildable = buildable + 1
       if g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
     end
@@ -143,7 +144,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
   table.sort(starter, function(a, b) return a.ore < b.ore end)
   if #starter > 0 then
     local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = buildable}
-    if keep then order.only, order.blueprint = keep.only, keep.blueprint end
+    if keep then order.only, order.blueprint, order.goal = keep.only, keep.blueprint, keep.goal end
     local names = {}
     for _, s in ipairs(starter) do names[#names + 1] = s.ore end
     wait_for_drills(rec, "the ghosts take more " .. table.concat(names, " and ") .. " than is mined by hand (over " ..
@@ -229,13 +230,13 @@ local kind_ghosts = {
     end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
     local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
-      safe = {}, by_robots = {}, by_hand = args.by_hand, started = game.tick, blueprint = args.blueprint,
+      safe = {}, by_robots = {}, by_hand = args.by_hand, started = game.tick, blueprint = args.blueprint, goal = args.goal,
       robots_lack = lacking,
       describe = (args.blueprint and ("building blueprint '" .. args.blueprint.name .. "' (" .. #list .. " ghosts)")
         or ("building " .. #list .. " ghost" .. (#list == 1 and "" or "s"))) ..
         (lacking and ("; the construction robots lack " .. table.concat(lacking, ", ")) or "")}
     if not args.drills_ready then
-      local keep = args.only and {only = args.only, blueprint = args.blueprint} or nil
+      local keep = args.only and {only = args.only, blueprint = args.blueprint, goal = args.goal} or nil
       -- (With base_supply's setting on, the force's production is looked through before drills are
       -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
       if base_supply.on() and not base_supply.ready(rec) then
@@ -329,7 +330,7 @@ local kind_ghosts = {
         skip(g, job.cant[g.item .. "/" .. g.quality]); g = nil
       else
         -- (Reservations are asked live: a goal may have been planned there since the check.)
-        local reserved = M.ghost_reserved(rec, g.ghost)
+        local reserved = M.ghost_reserved(rec, g.ghost, job.goal)
         if reserved then skip(g, reserved.why); g = nil end
       end
       if g then break end

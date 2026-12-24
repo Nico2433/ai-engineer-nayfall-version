@@ -426,15 +426,17 @@ function P.init(M, shared)
   -- chunks under `foot`). Goal ids are per engineer: an id is only given for rec's own goal (the one it can cancel); a goal of the same
   -- owner's other engineer is named by that engineer, item and area; another owner's by nothing. When several overlap, the one rec has
   -- least say over comes first (cancelling its own wouldn't free the spot).
+  -- `own` (a goal id of rec's): the goal the ghost is being built for. A goal's own ground is never in its own way.
   -- Returns {key, goal = id|nil, item, engineer = number|nil, area = {x0, y0, x1, y1}|nil, why}.
-  function M.reservation(rec, surface, foot)
+  function M.reservation(rec, surface, foot, own)
+    local mine = own and (rec.id .. ":" .. own)
     local idx = M.layout_index(surface)
     local best, best_rank, best_box
     local cx0, cy0, cx1, cy1 = chunk_range(foot.left_top.x, foot.left_top.y, foot.right_bottom.x, foot.right_bottom.y)
     for cx = cx0, cx1 do
       for cy = cy0, cy1 do
         for _, e in ipairs(idx.boxes[cx .. "," .. cy] or {}) do
-          if site.overlaps(foot, e.box) then
+          if e.g ~= mine and site.overlaps(foot, e.box) then
             local id = tonumber(e.g:match("^(-?%d+):"))
             local other = storage.engineers and storage.engineers[id]
             local rank = id == rec.id and 3 or (other and other.owner == rec.owner) and 2 or 1
