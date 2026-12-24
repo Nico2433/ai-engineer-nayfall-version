@@ -209,6 +209,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/fluid_line_sites.lua` | Wells, and the sites tried |
 | `production/fluid_line_routes.lua` | Pipe routes, and publishing the plan |
 | `production/fluid_line_layout.lua` | Rows, branches, graphs of several machines |
+| `production/fluid_line_graph.lua` | The tiles a layout's next search keeps off |
 | `production/fluid_line_place.lua` | Its steps per tick, and placing it |
 | `production/fluid_line_outlets.lua` | Outlets, and what is wrong with a line |
 | `production/fluid_line_verify.lua` | Checking the live pipes; restoring parts |

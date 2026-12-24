@@ -74,6 +74,16 @@ function M.enabled_for(force, item)
   end
 end
 
+-- The item `force` can make that places an entity of `type`: the one of that very name (the base game's pipe is "pipe"), else the
+-- first by name. nil: none.
+function M.part(force, type)
+  local own = prototypes.item[type]
+  if own and own.place_result and own.place_result.type == type and M.enabled_for(force, type) then return type end
+  for _, name in ipairs(proto.placing(type)) do
+    if M.enabled_for(force, name) then return name end
+  end
+end
+
 -- What `name` means where a recipe is asked for: the recipe of that name, else (an item made only under other names) the one
 -- M.recipe_for picks. nil: neither.
 function M.named(e, name)

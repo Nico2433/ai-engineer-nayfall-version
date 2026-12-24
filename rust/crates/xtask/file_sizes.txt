@@ -1,6 +1,5 @@
 # Rust and Lua files still over 800 lines, with their size (checked by src/size.rs): it may only go down.
 847 mod/scripts/production/block_build.lua
-804 mod/scripts/production/fluid_line_layout.lua
 806 rust/crates/ai-engineer/src/commands_tests.rs
 1158 rust/crates/xtask/src/suites/block_bus.rs
 824 rust/crates/xtask/src/suites/corpse.rs

@@ -4,6 +4,7 @@
 local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local power = require("scripts.knowledge.power")
 local frame = require("scripts.core.frame")
@@ -215,7 +216,7 @@ function P.init(M, shared)
   local function find_supplied(rec, s, recipes, product, machines, h, cells_kit, goal, supply, fluid)
     local e = rec.entity
     local surface, force, n = e.surface, e.force, #recipes
-    local pipe = piped.pipe_item(force)
+    local pipe = handcraft.part(force, "pipe")
     if not pipe then return nil, "no pipe can be made here yet for the " .. fluid .. " of the " .. goal.item .. " machines" end
     local home = goal.site or s.home or e.position
     local avoid = keep_out(rec, s, h)
