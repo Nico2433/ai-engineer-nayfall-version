@@ -77,8 +77,20 @@ function M.standing(surface, force, name, p, radius)
   return surface.find_entities_filtered{name = name, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
 end
 
--- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): a building, research, a job or goal.
-function M.stir() storage.stir = (storage.stir or 0) + 1 end
+-- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): research, a job or goal; with
+-- `entity`, that building put up or gone, which only its own force's engineers on its surface look at (M.built_rev), a bit later.
+function M.stir(entity)
+  if not entity then storage.stir = (storage.stir or 0) + 1 return end
+  if not (entity.valid and entity.unit_number) then return end -- (a tree, a rock)
+  local key = entity.force.index .. "|" .. entity.surface.index
+  storage.built_revs = storage.built_revs or {}
+  storage.built_revs[key] = (storage.built_revs[key] or 0) + 1
+end
+
+function M.built_rev(force, surface)
+  local key = force.index .. "|" .. surface.index
+  return (storage.built_revs or {})[key] or 0
+end
 
 M.lab_takes = labs.lab_takes
 M.labs_for = labs.labs_for

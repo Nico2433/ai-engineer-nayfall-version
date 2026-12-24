@@ -1,10 +1,10 @@
 //! The audit's cases of "one owner" for the ground and its power: a pole supplies what its square overlaps, what makes
 //! a network powered, whose ground is taken.
-use super::case;
-use crate::R;
+use super::{HEAD, case, wanted};
 use crate::case::skip;
 use crate::server::Server;
-use crate::suites::util::wait_ticks;
+use crate::suites::util::{modl, wait_ticks};
+use crate::{R, check};
 
 /// An empty patch round the origin with the engineer in its corner; `coal(x0, y0, x1, y1)` lays coal on those tiles.
 const PATCH: &str = r#"e.teleport({-18, -18}) storage.goals = {}
@@ -244,4 +244,40 @@ async fn spare_power(server: &Server) -> R<()> {
         assert(got == 1, "300 kW on 120 kW of panels and an accumulator reads " .. tostring(got))"#,
     )
     .await
+}
+
+/// A build's list crafted by hand: an item one of the others is made of (a pipe, for a steam engine) is still in the pack when
+/// all of it is made, so the step that places it finds it.
+pub(super) async fn build_list(server: &Server) -> R<()> {
+    if !wanted("build_list") {
+        return Ok(());
+    }
+    let said = modl(
+        server,
+        &format!(
+            "{HEAD} mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() \
+             e.insert{{name = 'iron-plate', count = 100}} e.character_crafting_speed_modifier = 100 \
+             local _, why = mod('autopilot_acquire').get_items(rec, {{count = {{}}}}, {{{{'pipe', 1}}, {{'steam-engine', 1}}}}, 'test') \
+             rcon.print(why or (e.crafting_queue_size > 0 and 'ok' or 'nothing queued'))"
+        ),
+    )
+    .await?;
+    check!("audit", said.trim() == "ok", "build_list: {said}");
+    let held = server
+        .until("the list to be crafted", 60.0, async || {
+            let t = modl(
+                server,
+                &format!(
+                    "{HEAD} if e.crafting_queue_size > 0 or (rec.crafts and rec.crafts.list and #rec.crafts.list > 0) then rcon.print('') return end \
+                     rcon.print(e.get_item_count('pipe') .. ' pipe, ' .. e.get_item_count('steam-engine') .. ' engine')"
+                ),
+            )
+            .await?;
+            Ok((!t.trim().is_empty()).then_some(t))
+        })
+        .await?;
+    modl(server, &format!("{HEAD} e.character_crafting_speed_modifier = 0 rcon.print('')")).await?;
+    check!("audit", held.trim() == "1 pipe, 1 engine", "build_list: {held}");
+    println!("ok build_list");
+    Ok(())
 }
