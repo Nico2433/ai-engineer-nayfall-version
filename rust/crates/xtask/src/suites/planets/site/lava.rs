@@ -231,10 +231,8 @@ pub(crate) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
         tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
     check!(
         case,
-        now["status"] == "COMPLETE"
-            || now["waiting"].as_str().is_some_and(|t| !t.is_empty())
-            || !waited.is_empty(),
-        "the goal ran to measured packs, or says what it waits for ({now} {finished})"
+        now["status"] != "BLOCKED" && num(&now["made"]) >= 1.0,
+        "the goal makes its packs in the ice foundry and isn't blocked ({now}; first wait: {waited}; {finished})"
     );
     check!(
         case,
@@ -437,8 +435,8 @@ pub(crate) async fn check_far_lava(w: &World<'_>) -> R<String> {
     );
     check!(
         case,
-        num(&now["frozen"]) == 0.0,
-        "nothing built froze ({now})"
+        num(&now["frozen"]) == 0.0 && (num(&now["ice"]) >= 1.0 || now["placed"] != json!(true)),
+        "nothing built froze, and where the column is placed something is built ({now})"
     );
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
     Ok(format!("far lava ({moved}): {now}"))

@@ -516,7 +516,9 @@ pub(crate) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
         case,
         num(&now["carried"]) >= 1.0
             || now["status"] == "COMPLETE"
-            || now["all"].as_str().is_some_and(|t| t.contains(":seed:")),
+            || now["all"].as_str().is_some_and(|t| t
+                .split(" | ")
+                .any(|g| g.contains(":seed:") && !g.contains(":BLOCKED:"))),
         "the goal went on with the farm's bacteria, or waits on the seed goal built from them ({now}; waiting said: {waited})"
     );
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;

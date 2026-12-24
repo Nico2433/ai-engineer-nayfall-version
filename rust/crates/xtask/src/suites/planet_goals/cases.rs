@@ -191,7 +191,10 @@ fn past_first(p: &Value) -> Option<String> {
 
 fn recycling(g: &Got) -> Option<String> {
     let p = g.probe;
-    if truthy(&p["recycling"]) || (blocked_state(&p["state"]) && truthy(&p["reason"])) {
+    let why = s(&p["reason"]);
+    if truthy(&p["recycling"])
+        || (blocked_state(&p["state"]) && (why.contains("recycl") || why.contains("vault")))
+    {
         return None;
     }
     Some(format!(
