@@ -13,6 +13,7 @@ local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local rank = require("scripts.production.goals_rank")
 local balance = require("scripts.production.goals_balance")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
@@ -167,19 +168,14 @@ function P.init(M, shared)
   -- owner and goal order. The chests (M.output_spots) of goals that exist and aren't cancelled or blocked (a paused one's chest still holds its stock).
   function M.suppliers(surface, owner)
     local out = {}
-    local owners = {}
-    for o in pairs(storage.goals or {}) do if owner == nil or o == owner then owners[#owners + 1] = o end end
-    table.sort(owners)
-    for _, o in ipairs(owners) do
-      for _, goal in ipairs(storage.goals[o].list) do
-        if goal.surface == surface and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
-          local chests = M.output_spots(goal)
-          local item = goal.outpost and goal.outpost.chest and goal.outpost.product or goal.item
-          if #chests > 0 and item and goal.item ~= "mall" then
-            local list = out[item] or {}
-            list[#list + 1] = {engineer = o, goal = goal.id, chests = chests}
-            out[item] = list
-          end
+    for goal, o in ledger.each(surface) do
+      if (owner == nil or o == owner) and goal.status ~= "BLOCKED" then
+        local chests = M.output_spots(goal)
+        local item = goal.outpost and goal.outpost.chest and goal.outpost.product or goal.item
+        if #chests > 0 and item and goal.item ~= "mall" then
+          local list = out[item] or {}
+          list[#list + 1] = {engineer = o, goal = goal.id, chests = chests}
+          out[item] = list
         end
       end
     end

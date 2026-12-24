@@ -12,6 +12,7 @@
 -- is what hasn't been said yet, `goal.parts_out` when the goal last gave something.
 
 local util = require("scripts.core.util")
+local ledger = require("scripts.production.goals_ledger")
 
 local M = {}
 
@@ -198,23 +199,19 @@ end
 -- Binds what a save from before kept bound its own way (an outpost's units, a fluid line's, a farm's tower and chest).
 -- Columns and lines are bound when their parts are next looked at.
 function M.adopt_saved()
-  for owner, book in pairs(storage.goals or {}) do
+  for goal, owner in ledger.each() do
     -- (Everything those bound is a building of the engineer's: in its build list by unit number.)
     local built = storage.engineers[owner] and storage.engineers[owner].built or {}
-    for _, goal in ipairs(book.list) do
-      if goal.status ~= "CANCELLED" then
-        local units = {}
-        for _, u in pairs(goal.outpost and goal.outpost.units or {}) do units[#units + 1] = u end
-        for _, u in pairs(goal.fluid and goal.block and goal.block.fluid and goal.block.fluid.units or {}) do units[#units + 1] = u end
-        if goal.farm then units[#units + 1] = goal.farm.unit; units[#units + 1] = goal.farm.chest_unit end
-        for _, u in ipairs(units) do
-          local ent = built[u]
-          if ent then M.bind(owner, goal, ent) end
-        end
-        if goal.fluid then M.fluid_adopt(owner, goal, built) end
-        goal.parts_checked = nil
-      end
+    local units = {}
+    for _, u in pairs(goal.outpost and goal.outpost.units or {}) do units[#units + 1] = u end
+    for _, u in pairs(goal.fluid and goal.block and goal.block.fluid and goal.block.fluid.units or {}) do units[#units + 1] = u end
+    if goal.farm then units[#units + 1] = goal.farm.unit; units[#units + 1] = goal.farm.chest_unit end
+    for _, u in ipairs(units) do
+      local ent = built[u]
+      if ent then M.bind(owner, goal, ent) end
     end
+    if goal.fluid then M.fluid_adopt(owner, goal, built) end
+    goal.parts_checked = nil
   end
 end
 

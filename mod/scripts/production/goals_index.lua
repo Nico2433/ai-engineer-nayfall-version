@@ -545,8 +545,6 @@ function P.init(M, shared)
       end
     end
   end
-
-  shared.ledger = ledger.book
 end
 
 return P

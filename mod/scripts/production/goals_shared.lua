@@ -3,11 +3,11 @@
 -- {goal, need a minute}); its machines are fed from the maker's output chests. Part of goals (facade).
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local ledger = require("scripts.production.goals_ledger")
 
 local P = {}
 
 function P.init(M, shared)
-  local ledger = shared.ledger
 
   local function makes_it(g, item)
     return g.item == item and g.kind == "automate" and not (g.products or g.farm or g.recycle)
@@ -17,7 +17,7 @@ function P.init(M, shared)
   -- What of goal `id`'s output of `item` the others already count on, a minute.
   local function claimed(rec, id, item)
     local n = 0
-    for _, g in ipairs(ledger(rec.id).list) do
+    for _, g in ipairs(ledger.book(rec.id).list) do
       local c = g.status ~= "CANCELLED" and g.counts_on and g.counts_on[item]
       if c and c.goal == id then n = n + c.need end
     end
@@ -96,7 +96,7 @@ function P.init(M, shared)
   -- Why goal `id` can't be counted on for `item` any more, or nil.
   local function gone(rec, id, item)
     local e = rec.entity
-    for _, g in ipairs(ledger(rec.id).list) do
+    for _, g in ipairs(ledger.book(rec.id).list) do
       if g.id == id then
         if g.status == "CANCELLED" or g.item ~= item then break end
         if g.status == "BLOCKED" then
@@ -122,7 +122,7 @@ function P.init(M, shared)
         util.take(M.REPLAN_UNITS)
         goal.counts_on[item] = nil
         local maker
-        for _, g in ipairs(ledger(rec.id).list) do
+        for _, g in ipairs(ledger.book(rec.id).list) do
           if not maker and g.id ~= c.goal and g.surface == goal.surface and makes_it(g, item) and g.rate - claimed(rec, g.id, item) >= c.need * 0.999 then maker = g end
         end
         local now
