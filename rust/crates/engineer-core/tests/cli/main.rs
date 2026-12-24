@@ -5,8 +5,8 @@
 #[path = "../common/mod.rs"]
 mod common;
 use async_trait::async_trait;
-use common::TempDir;
 use common::fakes::*;
+use common::{TempDir, alive};
 use engineer_core::agent::*;
 use engineer_core::api::Signal;
 use engineer_core::cli::backends::*;
@@ -17,7 +17,6 @@ use engineer_core::cli::mcp::{McpResult, McpServer, Tools};
 use engineer_core::cli::proc::*;
 use engineer_core::cli::resolve::*;
 use engineer_core::config::CliKind;
-use engineer_core::fsx::pid_alive as alive;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

@@ -2,9 +2,9 @@
 //! dropped group or private directory never leaves anything behind.
 #![cfg(unix)]
 mod common;
-use common::TempDir;
+use common::{TempDir, alive};
 use engineer_core::cli::proc::*;
-use engineer_core::fsx::{ensure_private_dir, pid_alive as alive, verify_private_dir};
+use engineer_core::fsx::{ensure_private_dir, verify_private_dir};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -272,7 +272,7 @@ fn probe_scenarios_child() {
         .trim()
         .parse()
         .unwrap();
-    let still_running = alive(pid) && !is_zombie(pid);
+    let still_running = alive(pid);
     std::fs::write(
         dir.join("result"),
         format!("timed_out={timed_out}\nanswered={answered}\nheld_running={still_running}\n"),
@@ -330,7 +330,7 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         .collect();
     assert_eq!(ids.len(), 2);
     assert!(
-        wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p))),
+        wait_until(|| ids.iter().all(|p| !alive(*p))),
         "a process outlived the probe"
     );
     assert!(
@@ -341,13 +341,4 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         result.contains("held_running=true"),
         "the call waited for the held pipe's process: {result}"
     );
-}
-
-/// A killed child nobody has waited for yet still answers `kill 0`; this tells it from a live one.
-fn is_zombie(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
-        s.rsplit(')')
-            .next()
-            .is_some_and(|r| r.trim_start().starts_with('Z'))
-    })
 }

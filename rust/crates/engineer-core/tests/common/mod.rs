@@ -206,3 +206,13 @@ pub fn mode(path: &Path) -> u32 {
 pub fn latest() -> std::collections::HashSet<String> {
     ["observe", "inventory"].map(String::from).into()
 }
+
+/// Whether a process still runs. A killed child nobody has waited for yet still answers `kill 0`; it counts as gone.
+pub fn alive(pid: u32) -> bool {
+    let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+        s.rsplit(')')
+            .next()
+            .is_some_and(|r| r.trim_start().starts_with('Z'))
+    });
+    engineer_core::fsx::pid_alive(pid) && !zombie
+}
