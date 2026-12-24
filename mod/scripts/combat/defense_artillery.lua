@@ -261,13 +261,9 @@ local HOLD_TICKS, QUIET_TICKS, DEFENDED = 5 * 3600, 900, 25 -- the longest hold,
 -- The fewest loaded turrets that can hold a gun against `units` attackers.
 local LEAST, LEAST_BIG, BIG_UNITS = 2, 3, 40
 function M.turrets_to_hold(units) return units > BIG_UNITS and LEAST_BIG or LEAST end
--- Loaded turrets of ours within DEFENDED tiles of `at` (a battery that already has them isn't built round again).
+-- Turrets of ours that can fire within DEFENDED tiles of `at` (a battery that already has them isn't built round again).
 local function loaded_turrets_near(e, at)
-  local n = 0
-  for _, t in ipairs(e.surface.find_entities_filtered{position = at, radius = DEFENDED, force = e.force, type = "ammo-turret"}) do
-    if ammo_count(t) > 0 then n = n + 1 end
-  end
-  return n
+  return #arms.defenders(e.surface, e.force, at, DEFENDED)
 end
 M.loaded_turrets_near = loaded_turrets_near
 -- How many turrets could be had for the hold now (held, in the chests the owner gave, or craftable) and why none when none: with the ammo

@@ -245,6 +245,30 @@ function M.turret_ctx(force, proto, opts)
     room = opts.room or M.blast_room(proto, at, placed and M.neighbours(surface, force, at, (ap.range or 0) + 4, opts.self) or nil)}
 end
 
+-- The turrets that defend where they stand (artillery fires at the far side of the map, not at what comes).
+M.DEFENDER_TYPES = {"ammo-turret", "electric-turret", "fluid-turret"}
+-- Whether the turret `t` of DEFENDER_TYPES can fire now: ammo in it, or charge, or fluid.
+function M.can_fire(t)
+  if t.type == "ammo-turret" then
+    local inv = t.get_inventory(defines.inventory.turret_ammo)
+    return inv ~= nil and not inv.is_empty()
+  end
+  if t.type == "electric-turret" then return t.energy > 0 end
+  return t.get_fluid_count() > 0
+end
+-- The turrets of `force` (whoever built them) within `radius` of `at` that can fire: what "there are turrets there" means.
+-- `most`: stop at so many (1 asks whether there is any).
+function M.defenders(surface, force, at, radius, most)
+  local out = {}
+  for _, t in ipairs(surface.find_entities_filtered{position = at, radius = radius, force = force, type = M.DEFENDER_TYPES}) do
+    if M.can_fire(t) then
+      out[#out + 1] = t
+      if #out == most then break end
+    end
+  end
+  return out
+end
+
 -- Whether a gun of the engineer has nothing loaded though its pack holds ammo of its kind (it was kept out beside own buildings, or never put in).
 function M.slot_unloaded(e)
   local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()

@@ -117,5 +117,21 @@ pub(super) async fn bites(server: &Server) -> R<()> {
     )
     .await?;
     check_eq!("defense/bites", loaded.trim(), "32", "magazines for the wave");
+    // A powered laser turret and a loaded gun turret defend a spot, an empty gun turret doesn't.
+    server
+        .lua(
+            "local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{position={30,40},radius=20,force='player'}) do x.destroy() end \
+             s.create_entity{name='electric-energy-interface',position={30,46},force='player'} s.create_entity{name='substation',position={33,43},force='player'} \
+             s.create_entity{name='laser-turret',position={30,40},force='player'} s.create_entity{name='gun-turret',position={26,40},force='player'}.insert{name='firearm-magazine',count=5} \
+             s.create_entity{name='gun-turret',position={34,40},force='player'} rcon.print(1)",
+        )
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let cover = modl(
+        server,
+        "local e=storage.engineers[0].entity rcon.print(mod('defense').loaded_turrets_near(e,{x=30,y=40}))",
+    )
+    .await?;
+    check_eq!("defense/bites", cover.trim(), "2", "turrets that can defend");
     Ok(())
 }

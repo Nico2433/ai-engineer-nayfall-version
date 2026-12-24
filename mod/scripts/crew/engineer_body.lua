@@ -1,5 +1,6 @@
 -- The engineer's identity and body: lookups by id and owner, spawn, respawn, labels, halt and leaving a vehicle.
 local util = require("scripts.core.util")
+local arms = require("scripts.combat.arms")
 local crafts = require("scripts.job.crafts")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
@@ -217,7 +218,7 @@ function M.safe_respawn_spot(surface, force, spawn)
   local here = margin(spawn)
   if here >= 0 then return spawn, nil, here end
   local best, best_m, why
-  for _, t in ipairs(surface.find_entities_filtered{position = spawn, radius = 120, force = force, type = {"ammo-turret", "electric-turret", "fluid-turret"}}) do
+  for _, t in ipairs(arms.defenders(surface, force, spawn, 120)) do
     local m = margin(t.position)
     if m >= 0 and (not best_m or m > best_m) then best, best_m, why = t.position, m, "beside its turret" end
   end
