@@ -41,14 +41,15 @@ function P.init(M, shared)
   end
 
   -- The recipe a cell's machine is for. A furnace only has one while it smelts, so it's the recipe of the
-  -- column cell it stands in; any other furnace (the base's plate furnaces) has none.
-  function M.cell_recipe(rec, entity)
+  -- column cell it stands in; any other furnace (the base's plate furnaces) has none. (`cell`: M.cell_lookup's, for who asks of many.)
+  function M.cell_recipe(rec, entity, cell)
     if entity.type == "assembling-machine" and not smelter.is(entity) then
       local r = entity.get_recipe()
       return r and r.name
     end
     if not smelter.is(entity) then return nil end
     local p = entity.position
+    if cell then return cell(p) end
     for _, goal in ipairs(ledger(rec.id).list) do
       local b = goal.block
       for i in ipairs(b and b.machines or {}) do
@@ -88,27 +89,34 @@ function P.init(M, shared)
     return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
   end
 
-  -- Whether `entity` is one of `goal`'s own machines: it stands where one of its block's cells has its machine.
-  local function own_machine(goal, entity)
-    local b = goal.block
-    if not b or entity.surface.name ~= goal.surface then return false end
-    local p = entity.position
-    for i in ipairs(b.cells or {}) do
-      local at = M.machine_pos(b, i)
-      if math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then return true end
+  -- The engineer's machines; with `goal`, only its own: those that stand where one of its block's cells has its machine.
+  local function machines_of(rec, goal)
+    local out, spots = {}, {}
+    for i in ipairs(goal and goal.block and goal.block.cells or {}) do spots[i] = M.machine_pos(goal.block, i) end
+    if goal and #spots == 0 then return out end
+    local function own(entity)
+      local p = entity.position
+      for _, at in ipairs(spots) do
+        if math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then return entity.surface.name == goal.surface end
+      end
+      return false
     end
-    return false
-  end
-
-  -- The engineer's machines making `recipe`; with `goal`, only that goal's own (another's column of the same recipe is that goal's).
-  local function cells_of(rec, recipe, goal)
-    local out = {}
     -- (The survey's group: both types in rec.built's order.)
-    for _, entity in pairs((by_type.surveyed(rec))) do
-      if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace") and M.cell_recipe(rec, entity) == recipe
-          and (not goal or own_machine(goal, entity)) then
+    local surveyed, types = by_type.surveyed(rec)
+    for unit, entity in pairs(surveyed) do
+      if (types[unit] == "assembling-machine" or types[unit] == "furnace") and entity.valid and (not goal or own(entity)) then
         out[#out + 1] = entity
       end
+    end
+    return out
+  end
+
+  -- Those of them making `recipe` (another goal's column of the same recipe is that goal's). `among`: the goal's machines, for who
+  -- asks of several recipes at once. (The place comes before the recipe: what a furnace is for is found going through every goal's cells.)
+  local function cells_of(rec, recipe, goal, among)
+    local out, cell = {}, not goal and M.cell_lookup(rec)
+    for _, entity in ipairs(among or machines_of(rec, goal)) do
+      if M.cell_recipe(rec, entity, cell) == recipe then out[#out + 1] = entity end
     end
     return out
   end
@@ -118,12 +126,12 @@ function P.init(M, shared)
   -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
   -- doesn't make it go backwards).
   -- The goal's machines making `recipe`: a fluid line's own machine, else the cells of its own block.
-  local function goal_machines(rec, goal, recipe)
+  local function goal_machines(rec, goal, recipe, among)
     if goal.fluid then return fluid_line.machines(rec, goal) end
-    return cells_of(rec, recipe, goal)
+    return cells_of(rec, recipe, goal, among)
   end
 
-  local function sample(rec, goal)
+  local function sample(rec, goal, among)
     -- A line counts once it's built: a furnace the engineer smelted in by hand on its spot isn't the line.
     if goal.line and not (goal.block and goal.block.placed) then return end
     if goal.block and fluid_line.outlet_for(goal.block, goal.item) then
@@ -136,7 +144,7 @@ function P.init(M, shared)
       if pending then return end
       if gain and per > 0 then goal.made = goal.made + gain / per end
     else
-      for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
+      for _, m in ipairs(goal_machines(rec, goal, goal.recipe, among)) do
         local unit = tostring(m.unit_number)
         local now = m.products_finished
         local last = goal.units[unit]
@@ -249,6 +257,7 @@ function P.init(M, shared)
     for _, t in ipairs(goal.tasks) do by_id[t.id] = t end
     local short = {}
     for _, x in ipairs(M.supply_short(rec, goal)) do short[x.item] = true end
+    local own = not goal.fluid and machines_of(rec, goal) or nil -- (once for all its recipes)
     for _, t in ipairs(goal.tasks) do
       local before = t.status
       if t.kind == "RESEARCH" then
@@ -287,7 +296,7 @@ function P.init(M, shared)
         local waiting = false
         for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
         local powered = 0
-        for _, m in ipairs(cells_of(rec, t.target, goal)) do
+        for _, m in ipairs(cells_of(rec, t.target, goal, own)) do
           if M.hooked_up(m) then powered = powered + 1 end
         end
         t.built = powered
@@ -298,7 +307,7 @@ function P.init(M, shared)
         -- The mall: done once every item has come out of its machine.
         local made = 0
         for _, r in ipairs(goal.products) do
-          for _, m in ipairs(cells_of(rec, r, goal)) do
+          for _, m in ipairs(cells_of(rec, r, goal, own)) do
             if m.products_finished > 0 then made = made + 1; break end
           end
         end
@@ -309,7 +318,7 @@ function P.init(M, shared)
           t.status = not built and "BLOCKED" or (made >= #goal.products and "COMPLETE" or "VERIFYING")
         end
       elseif t.kind == "VERIFY" then
-        sample(rec, goal)
+        sample(rec, goal, own)
         local r = prototypes.recipe[goal.recipe]
         local rate = measured(goal, r and plan.makes(r, goal.item) or 1)
         t.measured = rate and round(rate) or nil
@@ -325,7 +334,7 @@ function P.init(M, shared)
             -- (A fluid line says what stops it: its diagnosis's code, the words beside it.)
             t.reason, t.detail = goal.fluid_problem:match("^([%u_]+): (.*)$")
           elseif built and rate and rate < VERIFY_SHARE * goal.rate then
-            for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
+            for _, m in ipairs(goal_machines(rec, goal, goal.recipe, own)) do
               local st = m.status
               if st == defines.entity_status.low_power or st == defines.entity_status.no_power then t.reason = "INSUFFICIENT_POWER"
               elseif st == defines.entity_status.no_fuel then t.reason = "NO_FUEL" end

@@ -1,7 +1,38 @@
 //! What the work done unasked may cost, and what an answer kept for later must not say.
-use super::case;
-use crate::R;
+use super::{HEAD, case};
 use crate::server::Server;
+use crate::suites::util::modl;
+use crate::{R, timing};
+
+/// `code` leaves a function `go`: called five times in a row, the least of them under `limit` ms.
+async fn timed(server: &Server, name: &str, limit: f64, code: &str) -> R<()> {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    if !only.is_empty() && only != name {
+        return Ok(());
+    }
+    timing::retrying(async || {
+        let out = modl(
+            server,
+            &format!(
+                "local go, clean local ok, err = pcall(function() {HEAD}{code} end) if not ok then rcon.print(tostring(err)) return end \
+                 for _ = 1, 5 do local p = helpers.create_profiler() go() p.stop() rcon.print({{'', p}}) end if clean then clean() end"
+            ),
+        )
+        .await?;
+        let times: Vec<f64> = out
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("Duration: "))
+            .filter_map(|l| l.trim_end_matches("ms").parse().ok())
+            .collect();
+        crate::check!("audit", times.len() == 5, "{name}: {out}");
+        let least = timing::best(name, &times).into_iter().fold(f64::MAX, f64::min);
+        println!("  {name}: {least:.2} ms (limit {limit})");
+        timing::check("audit", name, least < limit, format!("{name}: {least:.2} ms, limit {limit}"))
+    })
+    .await?;
+    println!("ok {name}");
+    Ok(())
+}
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     // A reading of one surface says nothing of the next: a ship has no pollution, the planet it lands on has.
@@ -19,6 +50,36 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(there and not here.off, "the reading of the surface before is used here")
         assert(P.status(rec, home) == here, "and this one's is kept")
         nest.destroy() game.delete_surface(other) rec.pollution = nil s.peaceful_mode = true"#,
+    )
+    .await?;
+
+    // Twenty goals looked at in one tick, with a hundred furnaces about.
+    timed(
+        server,
+        "goals_cost",
+        8.0,
+        r#"local list, made, was = {}, {}, rec.built
+        rec.built = {}
+        local function add(n, x, y) local m = put(n, x, y) made[#made + 1] = m rec.built[m.unit_number] = m return m end
+        for i = 0, 99 do add("stone-furnace", -50 + (i % 25) * 2, 30 + math.floor(i / 25) * 2) end
+        for g = 1, 20 do
+          local b = {cells = {}, machines = {}, recipes = {}, placed = true}
+          for i = 1, 6 do
+            b.cells[i] = {x = -48.5 + (g - 1) % 10 * 9, y = -50.5 + math.floor((g - 1) / 10) * 24 + i * 3}
+            b.machines[i], b.recipes[i] = i == 1 and "stone-furnace" or "assembling-machine-1", i == 1 and "iron-plate" or "iron-gear-wheel"
+          end
+          list[g] = {id = "g" .. g, kind = "automate", item = "iron-gear-wheel", recipe = "iron-gear-wheel", rate = 30, surface = s.name, origin = "PLAYER",
+            status = "ACTIVE", made = 0, units = {}, samples = {}, block = b, tasks = {
+            {id = g .. "/plate", kind = "BUILD", target = "iron-plate", count = 1, status = "AVAILABLE"},
+            {id = g .. "/build", kind = "BUILD", target = "iron-gear-wheel", count = 5, status = "AVAILABLE"},
+            {id = g .. "/verify", kind = "VERIFY", target = "iron-gear-wheel", status = "AVAILABLE"}}}
+          local at = G.machine_pos(b, 1) add("stone-furnace", at.x, at.y)
+        end
+        storage.goals = {[0] = {next = 21, list = list}}
+        go = function() for _, g in ipairs(list) do g.evaluated = nil G.evaluate(rec, g) end end
+        go()
+        for _, g in ipairs(list) do assert(g.tasks[1].status == "COMPLETE" and g.tasks[2].built == 0, "each goal counts its own furnace") end
+        clean = function() storage.goals = {} for _, m in ipairs(made) do m.destroy() end rec.built = was end"#,
     )
     .await
 }
