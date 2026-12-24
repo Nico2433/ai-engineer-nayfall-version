@@ -3,13 +3,12 @@
 //! powered once a pole connects to an energy interface. Then ore and coal fed into the trunk: plates come out on both of the bus's
 //! plate rows, and coal on its middle row. `SMELTER_FRAMES=all` for all eight frames; default east and one turned. (`RECIPE_FURNACES=1`: with
 //! furnaces whose recipe must be set, server.rs.)
-use super::util::num;
+use super::util::{num, wait_ticks};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check, check_eq};
 use serde_json::Value;
-use std::time::Duration;
 
 pub async fn run() -> R<()> {
     with_server("smelter", StartOptions::port(ports::SMELTER), body).await
@@ -89,7 +88,7 @@ async fn body(server: &Server) -> R<()> {
             "every inserter is powered"
         );
         server.lua("game.speed=20").await?;
-        tokio::time::sleep(Duration::from_secs(25)).await;
+        wait_ticks(server, 30000).await?;
         server.lua("game.speed=1").await?;
         let flow = parse(
             &server

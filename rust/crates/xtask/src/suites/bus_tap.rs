@@ -439,7 +439,7 @@ async fn meter(server: &Server) -> R<()> {
 }
 
 /// What a read of eight lines 300 tiles long costs, three times over.
-async fn cost(server: &Server) -> R<()> {
+async fn measure_cost(server: &Server) -> R<()> {
     let out = modl(
         server,
         &format!(
@@ -473,7 +473,7 @@ pub async fn run() -> R<()> {
                  local t = {} for x = -200, 200 do for y = -200, 200 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) rcon.print('{}')").await?;
             reading(server).await?;
             meter(server).await?;
-            cost(server).await?;
+            measure_cost(server).await?;
             for c in &CASES {
                 for dir in 0..4 {
                     tap(server, c, dir).await?;

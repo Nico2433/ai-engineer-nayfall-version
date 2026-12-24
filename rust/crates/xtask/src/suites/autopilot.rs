@@ -416,8 +416,8 @@ async fn body(server: &Server) -> R<()> {
     );
     check!(
         "autopilot/science",
-        max_gears > 0.0,
-        "gears are crafted in free time"
+        max_gears >= 50.0,
+        "a stock of gears is crafted in free time (most held: {max_gears})"
     );
     // The lab and its assembler stay out of the power plant's room to grow, on poles.
     check!(
@@ -666,13 +666,15 @@ async fn body(server: &Server) -> R<()> {
         "the planning flag is cleared after the call"
     );
     println!("recurring stone outlet with no stone in the pack: {recursion}");
-    // keep-busy's science scaling runs without a nil call (it once called a deleted helper): reconcile for a tech with no pack goal does
-    // nothing, and the autonomous total of a pack with no goal is 0.
+    // keep-busy's science scaling runs without a nil call (it once called a deleted helper), and reconcile for a tech whose pack no goal
+    // makes adds none.
     let reconcile = server
         .mod_lua(concat!(
             "local AP = mod('autopilot') ",
-            "local rec=storage.engineers[0] local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),game.forces.player.technologies[\"logistic-science-pack\"]) end) ",
-            "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or \"\",total=AP.autonomous_total(rec,\"no-such-pack\")}))",
+            "local rec=storage.engineers[0] local list=storage.goals[rec.id].list ",
+            "local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),game.forces.player.technologies[\"logistic-science-pack\"]) end) ",
+            "local before=#list if ok then ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),{name=\"fake-tech\",research_unit_energy=3600,research_unit_ingredients={{name=\"space-science-pack\",amount=1}}}) end) end ",
+            "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or \"\",added=#list-before}))",
         ))
         .await?;
     let reconcile: Value =
@@ -685,9 +687,9 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "autopilot/regressions",
-        reconcile["total"],
+        reconcile["added"],
         json!(0),
-        "no autonomous rate for a pack with no goal"
+        "reconcile_science adds no goal for a pack with no goal"
     );
     // Two packs the labs use that no goal can make here (both scale goals end up BLOCKED): however often reconcile runs, the goals added
     // stay bounded by the backoff (at most 6 tries a pack, each replacing the pending blocked goal). The marks are moved back in time

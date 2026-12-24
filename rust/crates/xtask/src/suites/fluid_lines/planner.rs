@@ -58,13 +58,7 @@ pub(super) async fn planner(cx: &Cx<'_>) -> R<String> {
     cx.lua(&tpl(l::PLANNER_7, &[("e2", &walls("true"))]))
         .await?;
     let solid = cx.plan(HOLDER, "walled solid", 400, "nil").await?;
-    check_match!(
-        &cx.id,
-        solid.end,
-        r"^END (done|NO_)",
-        "ended: {}",
-        solid.end
-    );
+    check_match!(&cx.id, solid.end, "^END done", "ended: {}", solid.end);
     // Impossible: everything within 400 tiles is reserved by someone else: every ring is read, and it says why.
     cx.lua(l::PLANNER_9).await?;
     let none = cx
