@@ -63,6 +63,8 @@ if ! rust/tools/xtask.sh suite-record; then
   (( SUITES )) && { echo "run them, or publish without them: --without-suites" >&2; exit 1; }
   echo "publishing without them (--without-suites)"
 fi
+# (Without the compiler `check` only says that the mod wasn't compiled: a release doesn't go out that way.)
+rust/tools/lua52.sh >/dev/null
 rust/tools/xtask.sh check
 
 # --- build -----------------------------------------------------------------------------------------------------------

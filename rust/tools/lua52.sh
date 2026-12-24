@@ -10,7 +10,7 @@ if [[ ! -x "$OUT/luac" ]]; then
   WORK="$(mktemp -d)"
   trap 'rm -rf -- "$WORK"' EXIT
   curl -fsSL -o "$WORK/lua.tar.gz" "https://www.lua.org/ftp/lua-$VERSION.tar.gz"
-  echo "$SHA256  $WORK/lua.tar.gz" | sha256sum -c - >/dev/null
+  echo "$SHA256  $WORK/lua.tar.gz" | sha256sum -c - >/dev/null || { echo "lua-$VERSION.tar.gz isn't the file whose SHA-256 is pinned here: nothing built" >&2; exit 1; }
   tar -xzf "$WORK/lua.tar.gz" -C "$WORK"
   cd "$WORK/lua-$VERSION/src"
   sources=()
