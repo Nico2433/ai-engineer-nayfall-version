@@ -118,7 +118,7 @@ pub fn check() -> R<()> {
             continue;
         };
         // (A file removed and not yet staged is still listed.)
-        if let Ok(text) = std::fs::read_to_string(repo.join(&path)) {
+        if let Ok(text) = crate::disk::text(&repo.join(&path)) {
             files.push((under.to_string(), text));
         }
     }
