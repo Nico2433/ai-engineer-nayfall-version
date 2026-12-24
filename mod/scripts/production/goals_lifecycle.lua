@@ -50,7 +50,8 @@ function P.init(M, shared)
       text = text .. "; " .. c.text
     end
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
-    finish(rec, goal, "BLOCKED", code .. ": " .. text)
+    M.blocked(goal, {{code = code, text = text}})
+    finish(rec, goal, "BLOCKED", goal.reason)
   end
 
   ---------------------------------------------------------------------------
@@ -95,7 +96,7 @@ function P.init(M, shared)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
     if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
-    goal.status, goal.paused_from, goal.reason, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil
+    goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
     M.touch(goal, id)
   end
 
@@ -150,11 +151,11 @@ function P.init(M, shared)
 
   -- Takes a goal blocked by failing jobs up again where it was, when its time has come. False when it hasn't.
   local function revive(goal)
-    if not (goal.status == "BLOCKED" and tostring(goal.reason):find("^EXECUTOR_ERROR")
+    if not (goal.status == "BLOCKED" and M.blocked_by(goal, "EXECUTOR_ERROR")
         and (goal.retries or 0) < RETRIES and game.tick - (goal.finished or 0) >= util.RETRY_TICKS) then return false end
     goal.retries = (goal.retries or 0) + 1
     goal.trace[#goal.trace + 1] = "trying again (" .. goal.retries .. " of " .. RETRIES .. ")"
-    goal.status, goal.reason, goal.evaluated = "ACTIVE", nil, nil
+    goal.status, goal.reason, goal.blockers, goal.evaluated = "ACTIVE", nil, nil, nil
     return true
   end
 
@@ -219,14 +220,14 @@ function P.init(M, shared)
   -- every engineer asks at once.
   M.REPLAN_UNITS = 16
 
-  local REPLAN_CODES = {"NO_FUEL", "NO_SOURCE", "NEEDS_IMPORT", "NOT_MADE", "NO_MATERIAL", "NO_INGREDIENT"}
+  -- What the world may change.
+  local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
   local function replannable(goal)
     if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost or goal.hung or goal.lost_outside then return false end
-    local reason = tostring(goal.reason or "")
-    if reason:find("NEEDS_SPACE_TRAVEL", 1, true) then return false end
-    for _, code in ipairs(REPLAN_CODES) do
-      if reason:find(code, 1, true) then return true end
+    -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
+    for _, b in ipairs(goal.blockers or {}) do
+      if REPLAN_CODES[b.code] or b.bring then return true end
     end
     return false
   end
@@ -246,7 +247,7 @@ function P.init(M, shared)
       if new.status == "BLOCKED" then
         new.status = "CANCELLED"
         M.touch(new, rec.id)
-        old.status, old.reason, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.ask_owner, new.awaits
+        old.status, old.reason, old.blockers, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.blockers, new.ask_owner, new.awaits
         old.outside, old.short_of = new.outside, new.short_of
         M.touch(old, rec.id)
         return
