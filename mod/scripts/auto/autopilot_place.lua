@@ -24,7 +24,7 @@ end
 
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
 -- build cut short carries on), once the items (and `extra`) are gathered and crafted. Returns the steps,
--- or nil and the action or why it waits while gathering. `works`: the holder of keep-busy's own works, when it is a step of its own; with
+-- or nil, the action or why it waits while gathering, nil and what it gathers ({{item, n}..}). `works`: the holder of keep-busy's own works, when it is a step of its own; with
 -- nothing to place because a player took out what is missing, `steps.out` says so.
 local function place_all(rec, w, places, extra, label, works)
   local e = rec.entity
@@ -45,7 +45,7 @@ local function place_all(rec, w, places, extra, label, works)
   for _, item in ipairs(order) do list[#list + 1] = {item, counts[item]} end
   for _, x in ipairs(extra or {}) do list[#list + 1] = x end
   local action, waiting, busy = get_items(rec, w, list, label)
-  if busy then return action, waiting end
+  if busy then return action, waiting, nil, list end
   return nil, nil, steps
 end
 

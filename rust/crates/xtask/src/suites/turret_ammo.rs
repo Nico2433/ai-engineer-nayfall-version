@@ -118,7 +118,7 @@ async fn cases(server: &Server) -> R<()> {
 async fn own_gun(server: &Server) -> R<()> {
     // `kinds`: the group to come. What it does, and what is being crafted.
     let ask = async |pack: &str, foes: &str| {
-        modl(server, &format!("local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.clear_items_inside() rec.auto.gun_smelting_till = nil \
+        modl(server, &format!("local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.clear_items_inside() rec.auto.gun_smelting_till, rec.auto.gun_crafting_till = nil, nil \
             local P, X, T, U = mod('pollution'), mod('defense_expect'), mod('threat'), mod('ammo_upgrade') local keep, wave, waits = P.threatened, X.wave, U.waits {pack} \
             local mult = T.shot_stats(e.force, mod('gun_proto').attack(e.get_inventory(defines.inventory.character_guns)[1].prototype), 't110-rifle-magazine').mult \
             P.threatened = function() return true, {{guards = {{}}}} end X.wave = function() return {{entries = {{{foes}}}}} end U.waits = function() end \
@@ -143,6 +143,25 @@ async fn own_gun(server: &Server) -> R<()> {
         plenty.trim(),
         "nil | nil |",
         "plain rounds that do are enough: better ones aren't made before the labs' packs"
+    );
+    // The plates carried are set aside for a build, and something destroyed is to be put back first: made on the way all the same.
+    let aside = modl(
+        server,
+        "local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.clear_items_inside() e.insert{name = 'submachine-gun', count = 1} e.insert{name = 'iron-plate', count = 100} \
+        rec.crafts = {build = {best = 100, items = {['iron-plate'] = 100}, key = 'transport-belt', label = 'x', list = {{'transport-belt', 90}}, till = game.tick + 3600}} rec.auto.gun_crafting_till = nil \
+        local P, X, U, D = mod('pollution'), mod('defense_expect'), mod('ammo_upgrade'), mod('autopilot_defend') local keep, wave, waits = P.threatened, X.wave, U.waits \
+        P.threatened = function() return true, {guards = {}} end X.wave = function() return {entries = {{name = 'small-biter', health = 15, weight = 8, resist = {}}}} end U.waits = function() return 'rebuilding' end \
+        local ok, err = pcall(mod('autopilot_decide').decide, rec, mod('autopilot').survey(rec), true) P.threatened, X.wave, U.waits = keep, wave, waits \
+        local n = 0 for _, c in ipairs(e.crafting_queue or {}) do if prototypes.item[c.recipe] and prototypes.item[c.recipe].type == 'ammo' then n = n + c.count end end \
+        while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 1000} end rec.crafts = nil rcon.print(ok and tostring(n) or err)",
+    )
+    .await?;
+    println!("own gun, plates set aside: {}", aside.trim());
+    check_eq!(
+        "turret-ammo/gun",
+        aside.trim(),
+        "10",
+        "an empty gun is filled from the pack before anything else is done"
     );
     // Plain rounds can't hurt what comes: better ones are needed, their steel smelted while the engineer does something else.
     let hard = ask(

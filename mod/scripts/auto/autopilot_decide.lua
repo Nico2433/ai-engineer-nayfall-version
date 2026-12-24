@@ -152,6 +152,7 @@ local function choose(rec, w, keep_busy, held)
   -- runs everywhere.)
   local nauvis = keep_busy and ap_core.on_nauvis(rec)
   if keep_busy then ap_core.bus_goal.offer(rec, ap_core.STALL_TICKS) end
+  if nauvis then gun_ammo(rec, w, true) end
   local function essential(a)
     if a then a.essential = true end
     return open(rec, a)
