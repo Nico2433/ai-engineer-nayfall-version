@@ -7,12 +7,12 @@ local marks = require("scripts.crew.marks")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
 local route = require("scripts.combat.vehicle_route")
+local arms = require("scripts.combat.arms")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local AMMO_LOW = defense_ammo.AMMO_LOW
-local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
 local unloaded_text = defense_arm.unloaded_text
@@ -21,13 +21,14 @@ local artillery_of = defense_artillery.artillery_of
 
 function M.status(rec)
   local e = rec.entity
-  local turrets = owned(rec, TURRET_TYPES)
+  local turrets = owned(rec, arms.DEFENDER_SET)
+  -- (`loaded`: it can fire now - ammo, charge or fluid. Ammo and `low` are the ammo turrets' alone.)
   local loaded, low, total = 0, 0, 0
   for _, t in ipairs(turrets) do
     local n = ammo_count(t)
     total = total + n
-    if n > 0 then loaded = loaded + 1 end
-    if n < AMMO_LOW then low = low + 1 end
+    if arms.can_fire(t) then loaded = loaded + 1 end
+    if t.type == "ammo-turret" and n < AMMO_LOW then low = low + 1 end
   end
   local d = rec.defense or {}
   local arty = artillery_of(e)
