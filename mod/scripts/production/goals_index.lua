@@ -36,10 +36,6 @@ function P.init(M, shared)
     return goal
   end
 
-  -- The areas goals take on the map, for anything else looking for room: each goal's block (column or line) and
-  -- each farm's planting area (from when its site is chosen: its tower may not stand yet). Cancelled ones aside
-  -- unless `cancelled` (their buildings stay: stash keeps out of them too).
-  -- With `surface` (a name), only that surface's goals'.
   -- The boxes of ground one goal holds: its column or fluid line, farm, outpost and hung block. The one reading of it, for the
   -- lists below and for the index.
   local function boxes_of(goal)
@@ -56,6 +52,10 @@ function P.init(M, shared)
     return out
   end
 
+  -- The areas goals take on the map, for anything else looking for room: each goal's block (column or line) and
+  -- each farm's planting area (from when its site is chosen: its tower may not stand yet). Cancelled ones aside
+  -- unless `cancelled` (their buildings stay: stash keeps out of them too).
+  -- With `surface` (a name), only that surface's goals'.
   local function add_areas(out, list, cancelled, surface)
     for _, goal in ipairs(list) do
       if (cancelled or goal.status ~= "CANCELLED") and (not surface or goal.surface == surface) then

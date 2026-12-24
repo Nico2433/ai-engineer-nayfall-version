@@ -14,7 +14,6 @@ function P.init(M, shared)
 
   local MAX_NET_PUMPS = 5 -- pump spots tried for a net of a machine already placed
 
-
   local SHORE_RADII = {16, 32, 64, 128, 256}
 
   local MACHINE_REACH = 8 -- tiles from the pump (each way) a machine's center may be
@@ -503,7 +502,6 @@ function P.init(M, shared)
   local inserter_toward = layout.inserter_toward
 
   local entity_of = layout.entity_of
-
 
   shared.BFS_ENGINE = BFS_ENGINE
   shared.BFS_ENGINE_ALL = BFS_ENGINE_ALL

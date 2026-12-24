@@ -54,7 +54,6 @@ function P.init(M, shared)
   -- The powered network's poles nearest `near` (knowledge/poles.lua), with what counts as its power here.
   local function network_poles(e, near) return poles.network(e, near) end
 
-
   -- The direction (0-3) whose inserter drops toward (vx, vy): east is (1, 0), south (0, 1).
   local function inserter_toward(vx, vy) return layout.inserter_toward(INSERTER, vx, vy) end
 
@@ -337,9 +336,6 @@ function P.init(M, shared)
     if ok and water > 0 then return false end
     return true
   end
-
-  -- Areas a new column must stay out of: the power plant's room and other goals' columns (with their growth
-  -- room), and the bus's area unless `without_bus` (columns on the bus go there).
 
   -- The steps that take `entities` down: inserters first, so they don't grab anything meanwhile, and a chest emptied before
   -- it's picked up.
