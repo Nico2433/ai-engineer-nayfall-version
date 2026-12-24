@@ -176,6 +176,9 @@ pub(super) async fn c79(server: &Server) -> R<()> {
     if sub("c79-audit") {
         c79_audit(server, &mut feed).await?;
     }
+    if sub("c79-line") {
+        fire_line(server).await?;
+    }
     Ok(())
 }
 
