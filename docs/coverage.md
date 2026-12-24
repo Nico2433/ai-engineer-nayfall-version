@@ -52,7 +52,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Keeps a machine column's part out once a person takes it (branch `next-place`): said once, paused if nothing more comes, back on by hand, kept across a load | Mining, deconstruction, `pick_up` | `production/parts.lua` | `parts-column`; `audit/part_*` | tested |
 | The same for an outpost's drills (branch `next-place`) | Mining | `production/parts.lua` | `outposts/owner` | tested |
 | The same for a fluid line's pipes (branch `next-place`) | Mining | `production/parts.lua` | `planet-goals`, `fluid-lines` removal cases | tested |
-| The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `production/parts.lua` | `planet-goals/belt-taken` (a drill: stays out, built again on resume), `planet-goals/farm-taken` (the tower: paused, goes on when put back), `fluid-lines/upgraded` and `concrete`; two players by name not yet | not proven |
+| The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `production/parts.lua` | `planet-goals/belt-taken` (a drill: stays out, built again on resume), `planet-goals/farm-taken` (the tower: paused, goes on when put back), `players/two-part` (another player takes it: the owner's app is told by whom), `fluid-lines/upgraded` and `concrete` | tested |
 | Says a goal's ore is used up, once, and plans it anew when asked again (some drills or all, built or being verified) | `goal add`, `mine_patch` | `production/mined_out.lua` | `outposts/mined*` (electric, paused, engineer away), `lines` (keep-busy); no case with a belt line | tested |
 
 ## Research
@@ -130,7 +130,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Sets loaded guards around an artillery gun | `defense artillery` | `combat/defense_artillery.lua` | `defense/artyhold`: at least three nearby | tested |
 | Shells a group and restores the guns' modes | `defense artillery`, `clear` | `combat/defense_volley.lua` | `defense/volley` within `artyhold` | tested |
 | Recovers its belongings after a safe death | Corpse recovery | `crew/corpse.lua` | `corpse/safe`: bricks back in inventory | tested |
-| Keeps the pins players put on it through a trip and a death | Pins | `crew/pins.lua` | No suite (it takes a player): checked on a copy of a two-player save, 2026-12-23, both players' pins back within 6 seconds of a trip to Lignumis and of a new body | by hand |
+| Keeps the pins players put on it through a trip and a death | Pins | `crew/pins.lua` | `players/pins`: two real players, a trip to another surface and a death (pins added by script: in the game only a click does) | tested |
 
 ## Vehicles
 
@@ -251,7 +251,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Updates from the published 0.2.79 app to 0.2.80 | Update and restart | `updater_appimage.rs` | [Roadmap](roadmap.md#app): needs the published release | not proven |
 | Leaves the in-game chat window closed when given a message | `/ai` | `net/bridge_chat.lua` | `game/ai-command`: simulated player, not a reply test | tested |
 | Colors the engineer's body, labels and chat | `/ai color` | `crew/roster.lua` | `roster/color`, `roster/chat-color` | tested |
-| Selects an engineer and model in the game window | Chat window | `ui/gui_window.lua`, `ui/gui_models.lua` | [Roadmap](roadmap.md#players-and-memory): real player interaction outstanding | not proven |
+| Selects an engineer and model in the game window | Chat window | `ui/gui_window.lua`, `ui/gui_models.lua` | `players/window`: the provider, model and engineer lists pressed with the mouse in a real client | tested |
 | Shows each engineer's state and model in the app | Desktop engineer rows | `ui/status.rs` (desktop) | `the_status_page_shows_each_engineers_state_and_model` (the rows as drawn, no real window); where the states come from: `each_engineer_reports_idle_busy_or_waiting_for_the_model_…` | tested |
 
 The three coding CLI cases check launch arguments or configuration, not a live session. The signed update cases use local fixtures, not a published release.
