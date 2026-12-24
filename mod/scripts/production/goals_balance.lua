@@ -178,15 +178,24 @@ function P.init(shared)
       e.rate = e.crafts * math.max(makes, 0)
     end
     -- What the recipes now take of fluids nothing in the plan makes: water for the refinery and the crackers, the crude oil: raws, resized.
+    -- (Fulgora's water is itself made, from ice: what its recipes make follows what is taken now, and they come into the plan for it.)
     made, used = totals()
-    local rawsets = {}
+    local rawsets, grown = {}, false
+    -- (What there is of a fluid the plan makes: a part of it may be raw, where its own recipe goes round to it again.)
+    local function had(f) return made[f] + ((ctx.raw["fluid:" .. f] or {}).rate or 0) end
     for f, u in pairs(used) do
-      if not made[f] then
+      local gap = u - (made[f] and had(f) or 0)
+      if not made[f] or not eset[f] and math.abs(gap) > 1e-6 * u then
         local key = "fluid:" .. f
-        if not ctx.raw[key] then expand(ctx, f, 0, {}, "fluid") end
-        rawsets[key] = u
         -- (What the added recipes need to have: the source of each raw fluid, its research and blockers.)
         local o = ctx.root(ctx, f, "fluid")
+        if o.recipe then
+          grown = true
+          expand(ctx, f, gap, {}, "fluid")
+        else
+          if not ctx.raw[key] then expand(ctx, f, 0, {}, "fluid") end
+          rawsets[key] = u
+        end
         append_unique(research, seen, o.research)
         local listed = {}
         for _, bl in ipairs(blockers) do listed[bl.code .. ":" .. bl.what] = true end
@@ -195,7 +204,17 @@ function P.init(shared)
         end
       end
     end
+    made, used = totals()
+    for key in pairs(rawsets) do rawsets[key] = used[ctx.raw[key].item] end -- (their recipes may take some of it too)
     for key, u in pairs(rawsets) do ctx.raw[key].rate = u end
+    -- (Those recipes make fluids of their own, or take some that was balanced already: refused, not solved a second time.)
+    for _, f in ipairs(grown and sorted.keys(made) or {}) do
+      if math.abs(had(f) - (used[f] or 0) - (f == goal_item and goal_rate or 0)) > 1e-6 * math.max(1, made[f]) then
+        blockers[#blockers + 1] = {code = "UNSUPPORTED_LOOP", what = f, text = "taking up the by-products needs a fluid that is itself made here, which upsets the balance of " ..
+          f .. ": that isn't built"}
+        return
+      end
+    end
     ctx.flows = {}
     local all = sorted.keys(fluids_in_plan())
     for _, f in ipairs(all) do ctx.flows[#ctx.flows + 1] = {fluid = f, made = made[f] or 0, used = used[f] or 0} end

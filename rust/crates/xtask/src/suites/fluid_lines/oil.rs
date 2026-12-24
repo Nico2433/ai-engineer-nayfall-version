@@ -1,6 +1,7 @@
 //! Tanks, wells and refinery chains.
 use super::*;
 use crate::check_match;
+use crate::timing;
 
 mod advanced;
 mod pumpjacks;
@@ -149,9 +150,19 @@ pub(super) async fn acid(cx: &Cx<'_>) -> R<String> {
     );
     // A burst of builds with thirty goals reserved: each event looks at the outlets in its own chunks; far ones cost next to
     // nothing and drop nothing, a near one does.
-    let raw = cx.lua(l::ACID_29).await?;
+    // (`STICK` ms: about what one of the two bursts takes on a quiet host.)
+    const STICK: f64 = 2.0;
+    let code = tpl(l::ACID_29, &[("YARD", &timing::yard(STICK))]);
+    let raw = cx.lua(&code).await?;
     let burst = parse(last_line(&raw))?;
-    let ms = numbers(r"Duration: ([\d.]+)ms", &raw);
+    let (yard, rest) = timing::yards(&raw);
+    let yard = yard.first().copied().unwrap_or(0.0);
+    let samples: Vec<_> = numbers(r"Duration: ([\d.]+)ms", &rest)
+        .into_iter()
+        .map(|t| (t, yard))
+        .collect();
+    let burst_key = format!("{} burst", cx.id);
+    let ms = timing::paced(&burst_key, STICK, &samples);
     let at = |i: usize| ms.get(i).copied().unwrap_or(f64::NAN);
     println!(
         "  burst: 300 far events {} ms, 300 near {} ms, {burst}",
@@ -163,19 +174,21 @@ pub(super) async fn acid(cx: &Cx<'_>) -> R<String> {
         burst["after_far"] == false && burst["after_near"] == true,
         "a far build drops nothing, a near one does: {burst}"
     );
-    check!(
+    timing::check(
         &cx.id,
+        &burst_key,
         at(0) < 15.0 && at(1) < 20.0,
-        "300 events with thirty goals stay cheap ({ms:?})"
-    );
+        format!("300 events with thirty goals stay cheap ({ms:?})"),
+    )?;
     // The free-port guard asks for the connection's tile, not for entity centers: a foreign tank whose body covers a free
     // connection tile of the machine (its center a tile away) stops the machine being put back there.
     let guard = cx.json(l::ACID_30).await?;
     println!("  guard: {}", cut(&guard.to_string(), 300));
     check!(
         &cx.id,
-        guard["placed"] == false
-            || (guard["ok"] == false && d(&guard["why"]).contains("connection")),
+        guard["placed"] == true
+            && guard["ok"] == false
+            && d(&guard["why"]).contains("another network stands at its connection"),
         "a foreign tank on a connection tile blocks the machine: {guard}"
     );
     Ok(format!(

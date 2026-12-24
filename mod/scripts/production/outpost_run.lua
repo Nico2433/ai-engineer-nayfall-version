@@ -341,7 +341,7 @@ function P.init(M, shared)
     return nil, why or (goal.status == "ACTIVE" and ("checking the " .. goal.item .. " outpost's output") or nil)
   end
 
-  -- For goals.describe: how the outpost is fed, in words.
+  -- How the outpost is fed, in words.
   function M.describe(goal)
     local O = goal.outpost
     if not O.places then return "an outpost on " .. O.resource .. " (being planned)" end
@@ -352,9 +352,6 @@ function P.init(M, shared)
       (O.operating and O.operating ~= "RUNNING" and ("; operating now: " .. O.operating) or "") .. (O.counting and ("; " .. O.counting) or "")
   end
 
-  goals.evaluate_outpost = M.evaluate
-
-  goals.describe_outpost = M.describe
 end
 
 return P
