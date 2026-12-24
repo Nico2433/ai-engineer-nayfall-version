@@ -187,7 +187,7 @@ local function hurt(rec, job)
   if e.health >= e.max_health * 0.35 then return false end
   job.flee_why = "I was getting badly hurt going in: better armor, artillery or a tank"
   -- (A hunt of loose units has no safe spot of a nest group's: one is found away from the hostiles near.)
-  job.safe = job.safe or safe_spot(rec, job)
+  job.safe = job.safe or safe_spot(rec)
   next_stage(job, "flee")
   return true
 end

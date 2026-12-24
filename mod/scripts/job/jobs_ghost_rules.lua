@@ -7,7 +7,6 @@ local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.production.site")
-local compat = require("scripts.compat.loader")
 local jobs_walking = require("scripts.job.jobs_walking")
 local check_safe = jobs_walking.check_safe
 local jobs_policy = require("scripts.job.jobs_policy")

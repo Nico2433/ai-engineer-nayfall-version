@@ -2,7 +2,6 @@
 
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
-local goals = require("scripts.production.goals")
 local claims = require("scripts.production.claims")
 local ap_core = require("scripts.auto.autopilot_core")
 local DRILL = ap_core.DRILL

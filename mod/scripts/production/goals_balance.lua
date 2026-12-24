@@ -4,7 +4,6 @@
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
-local plan = require("scripts.knowledge.plan")
 
 local P = {}
 
@@ -91,7 +90,7 @@ function P.init(shared)
       return set
     end
     for _ = 1, BALANCE_MAX + #names do
-      local m2, u2 = totals()
+      local m2 = totals()
       local todo
       local list = sorted.keys(m2)
       for _, f in ipairs(list) do
@@ -119,7 +118,7 @@ function P.init(shared)
       if not pick then no_outlet(todo) return end
       local r = g.recipe(pick)
       local first = r.products[1]
-      local entry = made_entry(ctx, pick, first.name, "fluid")
+      made_entry(ctx, pick, first.name, "fluid")
       added[#added + 1] = pick
       unknown[pick] = true
       if not g.enabled(pick) then
@@ -175,7 +174,6 @@ function P.init(shared)
     if bad then no_outlet(names[1]) return end
     for c, e in ipairs(cols) do
       e.crafts = math.max(0, x[c])
-      local first = (g.recipe(e.recipe).products[1])
       local makes = rates.yield(g.recipe(e.recipe), e.item, g.bonus and g.bonus(e.recipe) or 0)
       e.rate = e.crafts * math.max(makes, 0)
     end

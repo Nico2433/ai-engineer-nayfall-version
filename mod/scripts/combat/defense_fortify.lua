@@ -481,7 +481,7 @@ function M.fortify(rec, args)
   local others = {}
   for _, t in ipairs(existing) do others[#others + 1] = {x = t.position.x, y = t.position.y, r = util.body_radius(t.prototype)} end
   for _, sl in ipairs(slots) do others[#others + 1] = {x = sl.ideal.x, y = sl.ideal.y, r = util.body_radius(prototypes.entity[sl.kind.entity])} end
-  local function room_of(kind, only)
+  local function room_of(kind)
     local room
     for _, sl in ipairs(slots) do
       if sl.kind == kind then

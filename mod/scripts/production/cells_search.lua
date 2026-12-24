@@ -31,7 +31,6 @@ function P.init(M, shared)
   local off = shared.off
   local on_bus = shared.on_bus
   local parts_places = shared.parts_places
-  local pole_line = shared.pole_line
   local settle = shared.settle
   local toward = shared.toward
   local wire_reach = shared.wire_reach
@@ -218,7 +217,7 @@ function P.init(M, shared)
   -- chest of what else the supply makes. Stepped like the others.
   local function find_supplied(rec, s, recipes, product, machines, h, cells_kit, goal, supply, fluid)
     local e = rec.entity
-    local surface, force, n = e.surface, e.force, #recipes
+    local surface, force = e.surface, e.force
     local pipe = handcraft.part(force, "pipe")
     if not pipe then return nil, "no pipe can be made here yet for the " .. fluid .. " of the " .. goal.item .. " machines" end
     local home = goal.site or s.home or e.position
