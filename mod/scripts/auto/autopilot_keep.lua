@@ -120,6 +120,8 @@ function P.action(rec)
       action = ap_upkeep.maintenance(rec, w, true)
     end
     memory.keep_note(rec, o, not action and why or nil)
+    -- (One left a while after failing the same way gives the next order its turn.)
+    action = ap_core.open(rec, action)
     if action then return action end
   end
 end
@@ -131,9 +133,15 @@ function P.tick(busy)
     if rec.entity and rec.entity.valid and rec.memory and not rec.keep_held and not where.aboard(rec) and not busy(rec) then
       local action = P.action(rec)
       if action then
-        local ok, err = pcall(jobs.start, rec, action.kind, action.args)
-        if not ok then util.unexpected("job " .. action.kind, err) end
-        if ok and action.describe then rec.job.describe = action.describe end
+        -- (Its own job, not the model's: the end goes to autopilot's M.finished, which leaves what keeps failing a while.)
+        local whose = {what = action.describe, essential = true, origin = "PLAYER"}
+        local ok, err = pcall(jobs.start, rec, action.kind, action.args, whose)
+        if ok then
+          rec.job.describe = action.describe
+        else
+          util.unexpected("job " .. action.kind, err)
+          jobs.on_auto_finished(rec, {auto = whose, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err))
+        end
         return
       end
     end

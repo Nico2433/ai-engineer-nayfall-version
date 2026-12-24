@@ -48,7 +48,6 @@ M.first_engineer = event_queue.first_engineer
 M.engineer_order = event_queue.engineer_order
 M.engineer_ids = event_queue.engineer_ids
 
-M.may_talk = access.may_talk
 M.may_use = access.may_use
 M.default_model = access.default_model
 M.owns_app = access.owns_app

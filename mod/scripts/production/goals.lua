@@ -26,7 +26,6 @@ require("scripts.knowledge.imports")
 require("scripts.core.frame")
 require("scripts.production.site")
 require("scripts.production.salvage")
-require("scripts.auto.milestones")
 
 require("scripts.production.goals_graph").init(M, shared)
 require("scripts.production.goals_fixture").init(M, shared)

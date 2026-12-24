@@ -687,7 +687,6 @@ local function is_kit(name)
   return placed ~= nil and (placed.type == "ammo-turret" or placed.type == "electric-turret" or placed.type == "wall" or placed.type == "gate"
     or placed.type == "construction-robot" or placed.type == "logistic-robot")
 end
-M.is_kit = is_kit
 
 local ROBOTS_MAX = 100 -- the most construction robots fetched for a roboport's limit (two stacks)
 return {ROBOTS_MAX = ROBOTS_MAX, fill_ammo = fill_ammo, fill_guns = fill_guns, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, roles = roles, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}
