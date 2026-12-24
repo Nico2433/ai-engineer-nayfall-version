@@ -394,6 +394,8 @@ impl Cx<'_> {
     async fn plan(&self, holder: &str, what: &str, batches: u32, avoid: &str) -> R<Plan> {
         let mut samples: Vec<(f64, f64)> = vec![];
         let mut slow: Vec<(String, String)> = vec![];
+        // (Each timed call's position in the search, in call order.)
+        let mut at: Vec<String> = vec![];
         // (Vectors, not maps: ties keep the order they were first seen in.)
         let mut by_stage: Vec<(String, u32, f64)> = vec![];
         let mut growth: Vec<(String, u32, f64)> = vec![];
@@ -473,6 +475,7 @@ impl Cx<'_> {
                 }
             }
             for m in staged.captures_iter(&out) {
+                at.push(m[1].to_string());
                 if number(&m[2]) > 2.5 {
                     slow.push((m[1].to_string(), m[2].to_string()));
                 }
@@ -500,10 +503,10 @@ impl Cx<'_> {
             "{what}: the calls were timed ({} samples)",
             samples.len()
         );
-        // (Over the limit, the case runs again and these are each call's minimum: see `timing`.)
+        // (Over the limit, the case runs again and these are each call's minimum, matched by position: see `timing`.)
         let key = format!("{} {what}", self.id);
         let times = if env_set("PLAN_REPORT").is_none() && env_set("BATCH_LIMIT").is_none() {
-            timing::paced(&key, STICK, &samples)
+            timing::paced_at(&key, STICK, &at, &samples)
         } else {
             samples.iter().map(|x| x.0).collect()
         };

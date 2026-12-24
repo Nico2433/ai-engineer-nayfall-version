@@ -3,6 +3,7 @@
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
 mod cost;
 mod kinds;
+mod ladder;
 mod owners;
 mod parts;
 mod place;
@@ -19,8 +20,10 @@ use crate::{R, check};
 use std::sync::OnceLock;
 
 pub async fn run() -> R<()> {
+    let space_age = std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1");
     let options = StartOptions {
-        space_age: std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1"),
+        space_age,
+        fixture_mods: space_age.then(ladder::fixture).into_iter().collect(),
         ..StartOptions::port(ports::AUDIT)
     };
     let _ = ONLY.set(select("ONLY", CASES)?);
@@ -35,7 +38,7 @@ const CASES: &[&str] = &[
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
-    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks",
+    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
 ];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
@@ -560,6 +563,7 @@ async fn body(server: &Server) -> R<()> {
     stale(server).await?;
     built_farm(server).await?;
     refuel(server, &game).await?;
+    ladder::ladder(server).await?;
     Ok(())
 }
 

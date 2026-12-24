@@ -3,10 +3,6 @@ local core_proto = require("scripts.core.proto")
 
 local M = {}
 
--- The science packs in tier order, the one list of it.
-M.PACKS = {"automation-science-pack", "logistic-science-pack", "military-science-pack", "chemical-science-pack",
-  "production-science-pack", "utility-science-pack", "space-science-pack"}
-
 -- Whether lab prototype `proto` takes every science pack technology `tech` needs (any lab, without a `tech`).
 function M.lab_takes(proto, tech)
   local inputs = {}
@@ -56,6 +52,138 @@ function M.is_pack(name)
     end
   end
   return packs[name] == true
+end
+
+-- A technology that can be researched as a plain table (read once: each read of a prototype's field costs), else nil.
+local function research_node(t)
+  if not t.enabled or t.hidden then return nil end
+  local node = {units = 0, needs = {}, asks = {}}
+  if not t.research_trigger then
+    node.units = t.research_unit_count
+    for _, i in ipairs(t.research_unit_ingredients) do node.asks[#node.asks + 1] = i.name end
+  end
+  for need in pairs(t.prerequisites) do node.needs[#node.needs + 1] = need end
+  return node
+end
+
+-- The research units of technology `name` and of all it needs, how many technologies those are, and how many kinds of pack they ask for.
+local function reach_cost(tree, name)
+  local seen, stack, asked, units, count, kinds = {[name] = true}, {name}, {}, 0, 0, 0
+  while #stack > 0 do
+    local node = tree[table.remove(stack)]
+    if node then
+      count, units = count + 1, units + node.units
+      for _, pack in ipairs(node.asks) do
+        if not asked[pack] then asked[pack], kinds = true, kinds + 1 end
+      end
+      for _, need in ipairs(node.needs) do
+        if not seen[need] then seen[need], stack[#stack + 1] = true, need end
+      end
+    end
+  end
+  return {units, count, kinds}
+end
+
+-- Whether `a` comes before `b`: cheaper to reach, then fewer technologies, then fewer kinds of pack.
+local function cheaper(a, b)
+  for i = 1, 3 do
+    if a[i] ~= b[i] then return a[i] < b[i] end
+  end
+  return false
+end
+
+local ladder, build -- (from prototypes only: the same on every peer, however far along its build is)
+
+-- The packs already asked for on the way to technology `name`, worked out and kept for all it needs first (a stack of its own, so
+-- that a slice can stop anywhere); nil when the walk reached `stop` before this one was done.
+local function asked_before(name, stop)
+  local before, tree = build.before, build.tree
+  local todo = {name}
+  while #todo > 0 and build.walked < stop do
+    local top = todo[#todo]
+    local needs, waiting = tree[top] and tree[top].needs or {}, false
+    for _, need in ipairs(needs) do
+      if not before[need] then todo[#todo + 1], waiting = need, true end
+    end
+    if before[top] then
+      todo[#todo] = nil
+    elseif not waiting then
+      local packs = {}
+      for _, need in ipairs(needs) do
+        for pack in pairs(before[need]) do packs[pack], build.walked = true, build.walked + 1 end
+        for _, pack in ipairs(tree[need] and tree[need].asks or {}) do packs[pack] = true end
+      end
+      before[top], todo[#todo] = packs, nil
+    end
+    build.walked = build.walked + 1
+  end
+  return before[name]
+end
+
+-- Where technology `name` is one of the first on its branch to ask for a pack (a later one costs more than the one it needs), what it
+-- costs to reach is that pack's place, unless another branch gets there cheaper. False when the walk reached `stop` first.
+local function place_packs(name, stop)
+  local node, cost = build.tree[name], nil
+  if not (node and node.asks[1]) then return true end
+  local before = asked_before(name, stop)
+  if not before then return false end
+  for _, pack in ipairs(node.asks) do
+    if M.is_pack(pack) and not before[pack] then
+      if not cost then
+        cost = reach_cost(build.tree, name)
+        build.walked = build.walked + cost[2] * 2
+      end
+      if not build.costs[pack] then build.out[#build.out + 1] = pack end
+      if not build.costs[pack] or cheaper(cost, build.costs[pack]) then build.costs[pack] = cost end
+    end
+  end
+  return true
+end
+
+local function sorted_ladder()
+  local costs = build.costs
+  table.sort(build.out, function(a, b)
+    if cheaper(costs[a], costs[b]) then return true end
+    if cheaper(costs[b], costs[a]) then return false end
+    local x, y = prototypes.item[a].order, prototypes.item[b].order
+    if x ~= y then return x < y end
+    return a < b
+  end)
+  return build.out
+end
+
+-- One slice of the ladder's build (all of it without `budget`): whether it's complete. A slice reads half of `budget` technologies, or
+-- walks five times `budget` entries of what it has read. (knowledge/warm.lua builds it ahead.)
+function M.ladder_step(budget)
+  if ladder then return true end
+  if not build then
+    build = {names = {}, at = 1, tree = {}, before = {}, costs = {}, out = {}, walked = 0, reading = true}
+    for name in pairs(prototypes.technology) do build.names[#build.names + 1] = name end
+    if budget then return false end
+  end
+  if build.reading then
+    local last = budget and math.min(#build.names, build.at + math.ceil(budget / 2) - 1) or #build.names
+    for i = build.at, last do build.tree[build.names[i]] = research_node(prototypes.technology[build.names[i]]) end
+    build.at = last + 1
+    if last == #build.names then build.reading, build.at = false, 1 end
+    if budget then return false end
+  end
+  local stop = budget and build.walked + budget * 5 or math.huge
+  while build.at <= #build.names and build.walked < stop do
+    if not place_packs(build.names[build.at], stop) then break end
+    build.at, build.walked = build.at + 1, build.walked + 1
+  end
+  if build.at <= #build.names then return false end
+  ladder, build = sorted_ladder(), nil
+  return true
+end
+
+-- The science packs the labs take and research asks for, in the order the tech tree first asks for them: the one list of it. (Not by
+-- the technology that unlocks the recipe: mods have recipes open from the start that make a late pack, and labs that take ordinary
+-- items. Level ones go by their items' own sort order, and by name only where that too is the same.)
+function M.ladder()
+  while not M.ladder_step() do end
+  return ladder
 end
 
 -- Whether lab prototype `proto` takes item `name`.
