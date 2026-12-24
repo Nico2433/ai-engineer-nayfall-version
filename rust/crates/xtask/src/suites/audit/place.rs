@@ -455,3 +455,94 @@ pub(super) async fn not_here(server: &Server) -> R<()> {
     println!("ok not_here");
     Ok(())
 }
+
+/// Fails when a pole of the job `a` stands on one of its other parts.
+const APART: &str = r#"local function apart(a)
+      assert(a and a.kind == "steps", "no steps: " .. serpent.line(a))
+      for _, p in ipairs(a.args.steps) do
+        for _, q in ipairs(p.item == "small-electric-pole" and a.args.steps or {}) do
+          if q.action == "place" and q.item ~= p.item then
+            local proto = prototypes.item[q.item].place_result
+            local w, h = proto.tile_width, proto.tile_height
+            if q.direction == 1 or q.direction == 3 then w, h = h, w end -- (steps say 0-3)
+            assert(math.abs(p.x - q.x) >= (w + 1) / 2 or math.abs(p.y - q.y) >= (h + 1) / 2,
+              "a pole on the " .. q.item .. ": " .. serpent.line(a.args.steps))
+          end
+        end
+      end
+    end
+    "#;
+
+/// The pole line each planner lays keeps off what the same plan puts down (the line was laid before the parts stood, so
+/// nothing but the planner's own list kept it off them), and a drill whose furnace was moved out for a plan's part gets
+/// no furnace back there.
+pub(super) async fn plan_poles(server: &Server) -> R<()> {
+    // (Only the small pole: a better one would reach without a line.)
+    let rec = r#"for _, n in ipairs({"medium-electric-pole", "big-electric-pole", "substation"}) do f.recipes[n].enabled = false end
+        local was = rec.auto
+        rec.auto = {fails = {}, skip = {}, skipped = {}}
+        e.clear_items_inside()
+        "#;
+    // The coal mine: its line comes from a pole west of it, across the drill's own ground.
+    case(
+        server,
+        "mine_line",
+        &[PATCH, APART, rec, r#"coal(-2, -2, 2, 2)
+        f.technologies["electric-mining-drill"].researched = true
+        put("boiler", 10, 10)
+        put("small-electric-pole", 0.5, -12.5) put("electric-energy-interface", -1, -13)
+        put("wooden-chest", 2.5, -12.5) -- (the line's first way round is taken: the other turns where the drill goes)
+        rec.auto.mine_anchor = {x = 0.5, y = 0.5}
+        for _, n in ipairs({"electric-mining-drill", "wooden-chest", "small-electric-pole"}) do e.insert{name = n, count = 20} end
+        local ok, a, why = pcall(mod('autopilot_steam').coal_mine, rec, {engine = true, count = {}, poles = {}}, false)
+        rec.auto = was e.clear_items_inside()
+        assert(ok, a)
+        assert(a, "why: " .. tostring(why))
+        apart(a)"#].concat(),
+    )
+    .await?;
+    // A drill beside the coal belt, the same way.
+    case(
+        server,
+        "belt_line",
+        &[PATCH, rec, r#"coal(-2, 1, 2, 4)
+        put("small-electric-pole", 0.5, -12.5) put("electric-energy-interface", -1, -13)
+        put("wooden-chest", -1.5, -12.5) -- (the line's first way round is taken: the other turns where the drill goes)
+        local got = mod('autopilot').belt_drill_spot(e, {{position = {x = 0.5, y = 0.5}, direction = 1}}, "coal", nil, nil, nil, rec)
+        rec.auto = was
+        assert(got and #got.line > 0, "no drill with a line: " .. serpent.line(got))
+        for _, p in ipairs(got.line) do
+          assert(math.abs(p.x - got.drill.x) >= 2 or math.abs(p.y - got.drill.y) >= 2, "a pole on the drill: " .. serpent.line(got))
+        end"#].concat(),
+    )
+    .await?;
+    // The power plant's first step: the line to the first pole comes from the far side of its engine.
+    case(
+        server,
+        "plant_line",
+        &[PATCH, APART, rec, r#"rec.auto.plant = {offshore_pump = {direction = 0}, boiler = {position = {x = 0, y = -5.5}, direction = 1},
+          room = {left_top = {x = -12, y = -12}, right_bottom = {x = 12, y = 20}}, rows = {}}
+        put("small-electric-pole", -15.5, -6.5) put("electric-energy-interface", -17, -6)
+        for _, n in ipairs({"steam-engine", "small-electric-pole", "boiler", "inserter"}) do e.insert{name = n, count = 20} end
+        local ok, a, why = pcall(mod('autopilot_steam').more_power, rec, {engine = {status = 0}, count = {}, poles = {}}, 1, false)
+        rec.auto = was e.clear_items_inside()
+        assert(ok, a)
+        assert(a and a.kind == "steps", serpent.line({a, why}))
+        apart(a)"#].concat(),
+    )
+    .await?;
+    // The ore lines' batch took a burner drill's furnace out where its pole goes: the furnace doesn't go back there.
+    case(
+        server,
+        "planned_spot",
+        &[PATCH, rec, r#"local drill = s.create_entity{name = "burner-mining-drill", position = {0, 0}, direction = defines.direction.south, force = f}
+        rec.auto.ore_plan = {surface = s.name, places = {{"small-electric-pole", {position = {x = 0.5, y = 1.5}}}}}
+        e.insert{name = "stone-furnace", count = 1}
+        local ok, a = pcall(mod('autopilot_build').repair, rec, {count = {}, loop_drills = {}, loop_pairs = {}, broken = {},
+          unfed = {{drill = drill, ore = "iron-ore"}}})
+        rec.auto = was e.clear_items_inside()
+        assert(ok, a)
+        assert(a and a.kind == "pickup", "the furnace goes back on planned ground: " .. serpent.line(a))"#].concat(),
+    )
+    .await
+}

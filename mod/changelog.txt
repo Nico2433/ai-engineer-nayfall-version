@@ -9,6 +9,8 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: the engineer no longer lays a power pole where the drill, chest, belt or engine it is about to build goes.
+    - Fix: a burner furnace moved out for the ore lines is no longer put back where their power pole goes.
     - Fix: the engineer no longer goes out to fetch what only another planet's ruins give, such as copper cable; it makes it.
     - Fix: feeding machines no longer plans to put in parts that the crafting for another machine has just used up.
     - Fix: in keep-busy mode, a goal's job that keeps failing is left for a while, also when the goal's other jobs go through.

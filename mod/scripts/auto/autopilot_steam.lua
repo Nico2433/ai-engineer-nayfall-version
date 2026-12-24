@@ -280,14 +280,18 @@ local function more_power(rec, w, load, limited)
     for _, m in ipairs(s.pole_moves) do steps[#steps + 1] = {action = "pick_up", x = m.from.x, y = m.from.y} end
     return {kind = "steps", args = {steps = steps}, describe = "moving a pole out of the power plant's way", fix = "power"}
   end
-  local places = {}
+  local places, avoid = {}, {}
+  for _, part in ipairs(parts) do
+    local b = footprint(prototypes.item[part[1]].place_result.name, part[2], part[3] or NORTH)
+    avoid[#avoid + 1] = geometry.box(b[1][1], b[1][2], b[2][1], b[2][2])
+  end
   -- The step's first pole joins the network (the plant's own poles, or the line to the lab).
   for _, part in ipairs(parts) do
     if part[1] == POLE then
       local network = cells.network_poles(e, part[2])
       local line, item
       if network[1] then
-        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], {})
+        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], avoid)
       end
       for _, p in ipairs(line or {}) do places[#places + 1] = {item, {position = p}} end
       break
@@ -421,7 +425,10 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
               end
               local line, item
               if nearest then
-                line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), p, {room})
+                -- (Off the drill's own ground and the belts it makes the line longer by.)
+                local avoid = {drill_box, room}
+                for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
+                line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), p, avoid)
               end
               if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
             end
@@ -558,7 +565,11 @@ local function coal_mine(rec, w)
           if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
         end
         if nearest then
+          -- (The way there stays off the ground the mine's own drill and chest are about to take.)
+          local n = #avoid
+          avoid[n + 1], avoid[n + 2] = geometry.box_around(parts.drill, 1.5), geometry.box_around(parts.chest, 0.5)
           parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole, avoid)
+          avoid[n + 1], avoid[n + 2] = nil, nil
         end
         if parts.line then
           plan = parts

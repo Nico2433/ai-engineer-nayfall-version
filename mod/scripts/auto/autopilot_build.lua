@@ -1,5 +1,7 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
+local geometry = require("scripts.core.geometry")
+local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
 local crafts = require("scripts.job.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -173,7 +175,21 @@ local function repair(rec, w)
       else
         item, spot = FURNACE, jobs.feed_spot(drill, prototypes.entity[FURNACE])
       end
-      if not spot then
+      -- What the ore lines or the lab are about to put there has the ground: they moved the old furnace out for it,
+      -- so it doesn't go back and the drill comes out too.
+      local taken = false
+      if spot then
+        local box = geometry.box_around(spot, prototypes.item[item].place_result.tile_width / 2)
+        local planned = claims.planned({science_spot = s.science_spot, ore_plan = s.ore_plan, coal_line = s.coal_line,
+          skipped = s.skipped}, false, e.surface.name)
+        for _, a in ipairs(planned) do taken = taken or geometry.overlaps(box, a) end
+      end
+      if taken then
+        if can_pick(drill) then
+          return {kind = "pickup", args = {x = x, y = y}, describe = "picking up a drill whose ground the new layout needs",
+            fix = "pick:" .. drill.unit_number}
+        end
+      elseif not spot then
         s.fails[fix] = 2
       elseif e.get_item_count(item) > 0 or (not crafts.busy(rec) and handcraft.count(e, item) > 0) then
         -- A steps job waits for the crafting.
