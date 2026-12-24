@@ -9,8 +9,8 @@ local P = {}
 function P.init(M, shared)
   local ledger = shared.ledger
 
-  local function makes_it(g, item, surface)
-    return g.item == item and g.surface == surface and g.kind == "automate" and not (g.products or g.farm or g.recycle)
+  local function makes_it(g, item)
+    return g.item == item and g.kind == "automate" and not (g.products or g.farm or g.recycle)
       and (g.status == "ACTIVE" or g.status == "COMPLETE")
   end
 
@@ -27,7 +27,7 @@ function P.init(M, shared)
   -- For plan `p` of a goal for `item` (planned with `supplied`; `again` plans it with another such set): the plan counting on
   -- other goals' output where that is enough, what it was planned with, the claims, and a line for each part another goal makes.
   function M.share_parts(rec, item, p, supplied, again)
-    local surface, makers, said = rec.entity.surface.name, {}, {}
+    local makers, said = {}, {}
     local more = {}
     for k in pairs(supplied) do more[k] = true end -- (a set's copy: no order in it)
     -- (From the goal's own machines down: a part counted on takes its own parts out of the plan.)
@@ -35,8 +35,8 @@ function P.init(M, shared)
       local entry = p.recipes[i]
       local part = entry.item
       if part and part ~= item and not entry.fluid and not more[part] and prototypes.item[part] then
-        for _, g in ipairs(ledger(rec.id).list) do
-          if makes_it(g, part, surface) then
+        for _, g in ipairs(M.here(rec)) do
+          if makes_it(g, part) then
             local spare = g.rate - claimed(rec, g.id, part)
             if spare >= entry.rate * 0.999 then
               makers[part], more[part] = g.id, true
@@ -123,7 +123,7 @@ function P.init(M, shared)
         goal.counts_on[item] = nil
         local maker
         for _, g in ipairs(ledger(rec.id).list) do
-          if not maker and g.id ~= c.goal and makes_it(g, item, goal.surface) and g.rate - claimed(rec, g.id, item) >= c.need * 0.999 then maker = g end
+          if not maker and g.id ~= c.goal and g.surface == goal.surface and makes_it(g, item) and g.rate - claimed(rec, g.id, item) >= c.need * 0.999 then maker = g end
         end
         local now
         if not maker then
@@ -147,8 +147,8 @@ function P.init(M, shared)
     local e, out, wait = rec.entity, {}, nil
     for _, want in ipairs(list) do
       local c = counts[want[1]]
-      for _, g in ipairs(c and ledger(rec.id).list or {}) do
-        local b = g.id == c.goal and makes_it(g, want[1], e.surface.name) and g.block
+      for _, g in ipairs(c and M.here(rec) or {}) do
+        local b = g.id == c.goal and makes_it(g, want[1]) and g.block
         if b then
           local held = 0
           for _, chest in ipairs(chests_at(e, M.output_spots(g))) do out[#out + 1] = chest; held = held + chest.get_item_count(want[1]) end

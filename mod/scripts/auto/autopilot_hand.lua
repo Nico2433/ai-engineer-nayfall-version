@@ -132,7 +132,7 @@ function P.reclaimable(rec, item)
   local best, most
   for _, t in ipairs(fuel_types()) do -- (the unit number breaks ties: the order of these doesn't matter)
     for _, entity in pairs(by_type.of(rec, t)) do
-      if entity.valid and entity.surface == rec.entity.surface and not M.is_hand_machine(rec, entity) then
+      if entity.valid and not M.is_hand_machine(rec, entity) then
         local fi = entity.get_fuel_inventory()
         local n = fi and fi.get_item_count(item) or 0
         if n > 0 and (not best or n > most or (n == most and entity.unit_number < best.unit_number)) then best, most = entity, n end

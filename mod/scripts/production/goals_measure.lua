@@ -49,7 +49,7 @@ function P.init(M, shared)
     end
     if not smelter.is(entity) then return nil end
     local p = entity.position
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local b = goal.block
       for i in ipairs(b and b.machines or {}) do
         local at = M.machine_pos(b, i)
@@ -62,7 +62,7 @@ function P.init(M, shared)
   -- once. (The first goal's cell wins, as there.)
   function M.cell_lookup(rec)
     local at = {}
-    for _, goal in ipairs(ledger(rec.id).list) do
+    for _, goal in ipairs(M.here(rec)) do
       local b = goal.block
       for i in ipairs(b and b.machines or {}) do
         local p = M.machine_pos(b, i)
