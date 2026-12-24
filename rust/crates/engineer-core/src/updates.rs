@@ -1,6 +1,5 @@
-//! Updates, read-only for now: whether GitHub has a newer release of this repository than the running version. Nothing
-//! is downloaded or installed here; the updater (signed manifest, staged install, rollback) comes in milestone 7, and
-//! `apply` says so. Both front ends use this.
+//! Whether GitHub has a newer release of this repository than the running version. Nothing is downloaded or installed here
+//! (updater_appimage.rs does that). Both front ends use this.
 use serde_json::Value;
 use std::cmp::Ordering;
 
@@ -89,20 +88,4 @@ pub async fn fetch_latest(repo: &str) -> Result<Value, String> {
         return Err(format!("GitHub answered {}.", response.status().as_u16()));
     }
     response.json::<Value>().await.map_err(|e| e.to_string())
-}
-
-/// What `update apply` says until the updater exists.
-pub fn apply_message(info: Option<&UpdateInfo>) -> String {
-    let at = info
-        .filter(|i| !i.url.is_empty())
-        .map(|i| {
-            format!(
-                " Download {} from {} and replace the app by hand.",
-                i.latest, i.url
-            )
-        })
-        .unwrap_or_default();
-    format!(
-        "Installing updates from the app isn't built yet (the signed updater comes with the packaging milestone).{at}"
-    )
 }
