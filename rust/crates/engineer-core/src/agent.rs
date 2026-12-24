@@ -267,6 +267,21 @@ struct State {
     compaction: Compaction,
     /// The turns that didn't happen because an older save of the game was loaded after them (rewound.rs).
     rewound: Rewound,
+    asked: Asked,
+    jobs: JobMemory,
+    /// Goals the model added that nothing has reported on since, by id, with when.
+    fresh_goals: HashMap<String, Instant>,
+    cli_sessions: IndexMap<String, String>,
+    world: String,
+    facts: Option<WorldFacts>,
+    /// The poll's tools with nothing to do now, applied between turns (runner).
+    unavailable_now: Vec<String>,
+}
+
+/// What the players' requests leave open across turns. A Stop or a cleared chat replaces it whole.
+#[derive(Default)]
+struct Asked {
+    /// Items are to be handed over, and no give has run yet.
     hand_over: bool,
     /// The owner said something is now the engineer's, and no memory call has saved it yet.
     yours: bool,
@@ -279,18 +294,10 @@ struct State {
     /// The owner's request for action that nothing has closed yet (true: it asks to put something somewhere), so a
     /// silent reply to a later wake is nudged too.
     open_request: Option<bool>,
-    jobs: JobMemory,
-    /// Goals the model added that nothing has reported on since, by id, with when.
-    fresh_goals: HashMap<String, Instant>,
     /// The owner's latest message asks to cancel or stop.
     owner_cancels: bool,
     /// The owner's latest message asks to take everything (what `take` with all=true is for).
     owner_takes_all: bool,
-    cli_sessions: IndexMap<String, String>,
-    world: String,
-    facts: Option<WorldFacts>,
-    /// The poll's tools with nothing to do now, applied between turns (runner).
-    unavailable_now: Vec<String>,
 }
 
 /// Failed jobs across turns: a job fails in a later turn than the one that started it, so the per-turn memory of
@@ -442,16 +449,9 @@ impl Agent {
                 spoken_from: 0,
                 compaction: Compaction::default(),
                 rewound: Rewound::default(),
-                hand_over: false,
-                yours: false,
-                one_time: None,
-                automate: None,
-                defend: None,
-                open_request: None,
+                asked: Asked::default(),
                 jobs: JobMemory::default(),
                 fresh_goals: HashMap::new(),
-                owner_cancels: false,
-                owner_takes_all: false,
                 cli_sessions: IndexMap::new(),
                 world: String::new(),
                 facts: world.clone(),

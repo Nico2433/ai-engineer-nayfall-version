@@ -148,17 +148,17 @@ impl State {
     /// What the owner's words in `input` settle about later calls (lines of nobody, or of others, settle nothing).
     pub(super) fn heard(&mut self, input: &str) {
         if let Some(cancels) = owner_cancels(input) {
-            self.owner_cancels = cancels;
+            self.asked.owner_cancels = cancels;
         }
         if let Some(all) = owner_takes_all(input) {
-            self.owner_takes_all = all;
+            self.asked.owner_takes_all = all;
         }
     }
 
     /// `take` with all=true empties a chest: its own text says only when the owner explicitly asked. Qwen3.5-9B emptied a
     /// chest of armors, capsules and ammo it had no use for. Refused unless the owner's latest words ask for everything.
     pub(super) fn refused_take_all(&self, name: &str, input: &Value) -> Option<&'static str> {
-        (name == "take" && input["all"] == true && !self.owner_takes_all).then_some(TAKE_ALL)
+        (name == "take" && input["all"] == true && !self.asked.owner_takes_all).then_some(TAKE_ALL)
     }
 }
 

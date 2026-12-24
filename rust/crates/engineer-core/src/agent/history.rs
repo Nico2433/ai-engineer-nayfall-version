@@ -131,14 +131,9 @@ impl Agent {
             s.spoken_from = 0;
             s.compaction = Compaction::default();
             s.rewound.clear();
-            s.hand_over = false;
-            s.one_time = None;
-            s.automate = None;
-            s.open_request = None;
+            s.asked = Asked::default();
             s.jobs = JobMemory::default();
             s.fresh_goals.clear();
-            s.owner_cancels = false;
-            s.owner_takes_all = false;
             // The CLIs' own sessions, with their private homes, go with the conversation.
             match &s.cli {
                 Some(cli) => cli.forget(&self.key),
@@ -158,8 +153,7 @@ impl Agent {
     /// The owner pressed stop: nothing is left open.
     pub fn stopped(&self) {
         let mut s = self.st.borrow_mut();
-        s.open_request = None;
-        s.automate = None;
+        s.asked = Asked::default();
         s.jobs = JobMemory::default();
     }
 

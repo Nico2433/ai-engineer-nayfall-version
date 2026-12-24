@@ -709,3 +709,84 @@ async fn a_conversation_the_model_calls_too_long_is_shortened_and_asked_again() 
     })
     .await;
 }
+
+/// Anthropic: after a refusal, a request that still holds the refused message is refused again.
+#[tokio::test(flavor = "current_thread")]
+async fn a_message_the_model_refused_is_not_sent_again() {
+    local(async {
+        let r = rig(FakeApi::new(vec![
+            end("one"),
+            reply("refusal", vec![]),
+            end("three"),
+        ]));
+        let api = FakeApi::new(vec![end("one"), reply("refusal", vec![]), end("three")]);
+        let a = agent(api.clone(), &r.dir);
+        let hooks = TestHooks::new();
+        for words in ["FIRST-WORDS", "REFUSED-WORDS", "THIRD-WORDS"] {
+            let record = TurnRecord {
+                spoken: vec![format!("[Your owner says] {words}")],
+                ..Default::default()
+            };
+            let input = format!("[Your owner says] {words}");
+            a.run(&input, &hooks, &Signal::new(), record).await.unwrap();
+        }
+        let sent = api.request(2)["messages"].to_string();
+        assert!(sent.contains("FIRST-WORDS") && sent.contains("THIRD-WORDS"));
+        assert!(!sent.contains("REFUSED-WORDS"), "{sent}");
+        let file = std::fs::read_to_string(a.file()).unwrap();
+        assert!(file.contains("REFUSED-WORDS"), "the file keeps it");
+        // The same after a restart.
+        let again = agent(FakeApi::new(vec![]), &r.dir);
+        assert!(!again.request().to_string().contains("REFUSED-WORDS"));
+    })
+    .await;
+}
+
+/// Some servers give no ids: the app's own must never repeat in a conversation, or its calls and results pair wrongly.
+#[test]
+fn ids_the_app_gives_to_calls_never_repeat() {
+    let reply = json!({"choices": [{"message": {"content": null, "tool_calls": [
+        {"function": {"name": "observe", "arguments": "{}"}},
+        {"function": {"name": "inventory", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]});
+    let mut ids = std::collections::HashSet::new();
+    for _ in 0..3 {
+        let m = engineer_core::openai::from_chat(&reply).unwrap();
+        for block in m["content"].as_array().unwrap() {
+            assert!(
+                ids.insert(block["id"].as_str().unwrap().to_string()),
+                "{block}"
+            );
+        }
+    }
+    assert_eq!(ids.len(), 6);
+}
+
+/// Hours on hold (a model switch that waits, a model that doesn't answer): the newest events are kept and the rest counted.
+#[tokio::test(flavor = "current_thread")]
+async fn events_nobody_takes_are_kept_to_the_newest_and_the_rest_counted() {
+    local(async {
+        let api = FakeApi::new(vec![end("ok")]);
+        let r = rig(api.clone());
+        r.round().await.unwrap();
+        r.runner.hold(true);
+        for n in 0..200 {
+            r.game
+                .push("job_done", json!({"job": format!("job-{n:03}")}));
+            if n % 7 == 0 {
+                r.round().await.unwrap();
+            }
+        }
+        r.round().await.unwrap();
+        r.runner.hold(false);
+        r.game.push("message", json!({"text": "hi"}));
+        r.round().await.unwrap();
+        let sent = api.request(0)["messages"].to_string();
+        assert_eq!(sent.matches("job_done: ").count(), 40, "{sent}");
+        assert!(
+            sent.contains("job-199") && !sent.contains("job-159"),
+            "{sent}"
+        );
+        assert!(sent.contains("160 older events"), "{sent}");
+    })
+    .await;
+}

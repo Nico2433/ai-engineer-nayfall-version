@@ -151,7 +151,7 @@ pub fn from_chat(reply: &Value) -> Result<Value, ApiError> {
             .as_str()
             .filter(|i| !i.is_empty())
             .map(String::from)
-            .unwrap_or_else(|| format!("call_{}", content.len()));
+            .unwrap_or_else(|| format!("call_{}", uuid::Uuid::new_v4().simple()));
         content.push(
             json!({"type": "tool_use", "id": id, "name": call["function"]["name"], "input": input}),
         );

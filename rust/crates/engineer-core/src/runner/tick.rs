@@ -259,7 +259,7 @@ impl Runner {
                     let wake =
                         !(kind == "crafting_done" && poll.busy) && !RIDE_ALONG.contains(&kind);
                     let mut i = self.inner.borrow_mut();
-                    i.events.push(QueuedEvent {
+                    let event = QueuedEvent {
                         text: describe_event(item),
                         wake,
                         routine: kind == "job_done" || kind == "crafting_done",
@@ -271,18 +271,8 @@ impl Runner {
                                 item.data.clone()
                             },
                         ),
-                    });
-                    // Hours of keep-busy research between owner messages: only the latest few are news.
-                    let research: Vec<usize> = i
-                        .events
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, e)| e.text.starts_with("research_finished"))
-                        .map(|(n, _)| n)
-                        .collect();
-                    if research.len() > 3 {
-                        i.events.remove(research[0]);
-                    }
+                    };
+                    queue_event(&mut i.events, event);
                 }
             }
         }
@@ -427,8 +417,6 @@ impl Runner {
                     if waking && !i.paused_notice {
                         // Out of automatic turns: say so once instead of going quiet. The events wait for the next message.
                         i.paused_notice = true;
-                        let n = i.events.len();
-                        i.events = i.events.split_off(n.saturating_sub(20));
                         true
                     } else {
                         false

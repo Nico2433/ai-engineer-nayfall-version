@@ -53,6 +53,42 @@ impl QueuedEvent {
     }
 }
 
+/// Events kept while no turn takes them; the older ones are only counted.
+const EVENTS_KEPT: usize = 40;
+
+/// One more event in the queue.
+pub(super) fn queue_event(events: &mut Vec<QueuedEvent>, event: QueuedEvent) {
+    const LEFT_OUT: &str = "left_out: ";
+    events.push(event);
+    // Hours of keep-busy research between owner messages: only the latest few are news.
+    let research = |e: &QueuedEvent| e.text.starts_with("research_finished");
+    if events.iter().filter(|e| research(e)).count() > 3
+        && let Some(oldest) = events.iter().position(research)
+    {
+        events.remove(oldest);
+    }
+    let counted = events[0].text.strip_prefix(LEFT_OUT).map(|t| {
+        let n = t.split(' ').next().and_then(|n| n.parse::<usize>().ok());
+        n.unwrap_or(0)
+    });
+    let head = usize::from(counted.is_some());
+    let over = events.len().saturating_sub(EVENTS_KEPT + head);
+    if over == 0 {
+        return;
+    }
+    let wake = events[..head + over].iter().any(|e| e.wake);
+    let line = QueuedEvent {
+        text: format!(
+            "{LEFT_OUT}{} older events (nothing took them for a while; look before you rely on what came before)",
+            counted.unwrap_or(0) + over
+        ),
+        wake,
+        routine: false,
+        done: None,
+    };
+    events.splice(..head + over, [line]);
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Awaiting {
     pub(super) at: usize,

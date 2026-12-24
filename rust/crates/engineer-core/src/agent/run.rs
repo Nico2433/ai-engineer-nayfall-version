@@ -42,7 +42,9 @@ impl Agent {
                 if let Some(event) = done.or_else(|| line.strip_prefix("goal_blocked: ")) {
                     let goal_id = event.split_whitespace().next().unwrap_or("");
                     s.fresh_goals.remove(goal_id);
-                    let Some(a) = &mut s.automate else { continue };
+                    let Some(a) = &mut s.asked.automate else {
+                        continue;
+                    };
                     let ours = a.goals.iter().any(|g| g == goal_id);
                     a.goals.retain(|g| g != goal_id);
                     if done.is_some()
@@ -51,7 +53,7 @@ impl Agent {
                             .and_then(|(_, rest)| rest.split_once(')'))
                     {
                         if ours || a.target.covers(item) {
-                            s.automate = None;
+                            s.asked.automate = None;
                         } else if a.goals.is_empty() {
                             a.done_other = Some(item.to_string());
                         }
@@ -59,8 +61,8 @@ impl Agent {
                 }
             }
             // A finished give closes the request; an insert only one that asked for it (smelting inserts on the way).
-            if gave || (inserted && s.open_request == Some(true)) {
-                s.open_request = None;
+            if gave || (inserted && s.asked.open_request == Some(true)) {
+                s.asked.open_request = None;
             }
         }
         // The latest give that finished, from this turn's events or tool results.
@@ -70,27 +72,27 @@ impl Agent {
             .iter()
             .any(|l| l.starts_with("[Your owner says]") && gives_ownership(&strip_label(l)))
         {
-            self.st.borrow_mut().yours = true;
+            self.st.borrow_mut().asked.yours = true;
         }
         // An owner's "give me ..." stays open across turns until a give job runs.
         if !spoken.is_empty() && !greeting {
             if asks_for_items(input) {
-                self.st.borrow_mut().hand_over = true;
+                self.st.borrow_mut().asked.hand_over = true;
             } else if asks_for_action(input) {
-                self.st.borrow_mut().hand_over = false;
+                self.st.borrow_mut().asked.hand_over = false;
             }
             let count = one_time_count(input);
             if count.is_some() || asks_for_action(input) {
-                self.st.borrow_mut().one_time = count;
+                self.st.borrow_mut().asked.one_time = count;
             }
             if asks_to_defend(input) {
-                self.st.borrow_mut().defend = Some(0);
+                self.st.borrow_mut().asked.defend = Some(0);
             } else if asks_for_action(input) {
-                self.st.borrow_mut().defend = None;
+                self.st.borrow_mut().asked.defend = None;
             }
             let automate = automate_target(input);
             if automate.is_some() || asks_for_action(input) {
-                self.st.borrow_mut().automate = automate.map(Automate::new);
+                self.st.borrow_mut().asked.automate = automate.map(Automate::new);
             }
             if asks_for_action(input) {
                 let puts = spoken.iter().any(|l| {
@@ -100,7 +102,7 @@ impl Agent {
                     )
                     .is_match(&strip_label(l))
                 });
-                self.st.borrow_mut().open_request = Some(puts);
+                self.st.borrow_mut().asked.open_request = Some(puts);
             }
         }
         loop {
@@ -122,6 +124,9 @@ impl Agent {
                 Err(error) => {
                     if signal.aborted() {
                         return Ok(End::Done);
+                    }
+                    if error.kind() == FailureKind::Refused {
+                        self.leave_out();
                     }
                     if error.kind() == FailureKind::TooLong && !cut_down {
                         cut_down = true;
@@ -164,6 +169,7 @@ impl Agent {
                 ));
             }
             if message["stop_reason"] == "refusal" {
+                self.leave_out();
                 hooks.say("Sorry, I can't help with that one.", false).await;
                 return Ok(End::Done);
             }
@@ -219,7 +225,7 @@ impl Agent {
                     if is_local
                         && !self.no_think.get()
                         && !signal.aborted()
-                        && (unanswered || self.st.borrow().open_request.is_some())
+                        && (unanswered || self.st.borrow().asked.open_request.is_some())
                     {
                         self.no_think.set(true);
                         self.append(json!({"role": "user", "content": [{"type": "text", "text": CUT_NUDGE}]}))
@@ -244,9 +250,9 @@ impl Agent {
                 });
                 // A job is running and the reply says it will be left to finish: neither nudge applies.
                 let lets_finish = self.job_running.get() && lets_job_finish(&said);
-                let hand_over = self.st.borrow().hand_over;
+                let hand_over = self.st.borrow().asked.hand_over;
                 // Qwen3.5-9B automated an ingredient (lumber) and left the item asked for without a goal.
-                let missing_goal = match &self.st.borrow().automate {
+                let missing_goal = match &self.st.borrow().asked.automate {
                     Some(a) if a.goals.is_empty() && !said.contains('?') && !asks_owner(&said) => {
                         let wanted = a.target.name();
                         if let Some(done) = &a.done_other {
@@ -282,14 +288,14 @@ impl Agent {
                     Some(HAND_OVER_NUDGE.into())
                 } else if claims_inserted(&said) && !inserted {
                     Some(INSERT_NUDGE.into())
-                } else if self.st.borrow().yours && self.catalog.find("memory").is_some() {
-                    self.st.borrow_mut().yours = false;
+                } else if self.st.borrow().asked.yours && self.catalog.find("memory").is_some() {
+                    self.st.borrow_mut().asked.yours = false;
                     Some(YOURS_NUDGE.into())
                 } else if missing_goal.is_some() {
                     asks_goal = true;
                     missing_goal
                 } else if said.trim().is_empty()
-                    && (!spoken.is_empty() || self.st.borrow().open_request.is_some())
+                    && (!spoken.is_empty() || self.st.borrow().asked.open_request.is_some())
                     && !waking
                     && !self.job_running.get()
                 {
@@ -315,7 +321,7 @@ impl Agent {
                 {
                     nudged = true;
                     nudges += 1;
-                    if asks_goal && let Some(a) = &mut self.st.borrow_mut().automate {
+                    if asks_goal && let Some(a) = &mut self.st.borrow_mut().asked.automate {
                         // Said once; the request itself stays open.
                         a.done_other = None;
                         a.other = None;
@@ -328,7 +334,7 @@ impl Agent {
                 }
                 // Told the owner something with nothing left to wake it: the request is closed.
                 if !said.trim().is_empty() && !waking && !self.job_running.get() {
-                    self.st.borrow_mut().open_request = None;
+                    self.st.borrow_mut().asked.open_request = None;
                 }
                 return Ok(if message["stop_reason"] == "max_tokens" {
                     End::Cut
@@ -353,7 +359,7 @@ impl Agent {
                 // Qwen3.5-9B made things by hand for 36 calls instead of adding the goal, never replying so as to be
                 // nudged. Refused once, like the goal below.
                 if is_local && matches!(name, "craft" | "mine") {
-                    let refusal = match &mut self.st.borrow_mut().automate {
+                    let refusal = match &mut self.st.borrow_mut().asked.automate {
                         Some(a) if a.hand_refusals < MAX_HAND_REFUSALS => {
                             a.hand_refusals += 1;
                             let wanted = a.target.name();
@@ -370,7 +376,7 @@ impl Agent {
                 // Refused a few times while no goal for the request exists.
                 if is_local && (name == "place" || (name == "steps" && steps_by_hand(&tool_input)))
                 {
-                    let refusal = match &mut self.st.borrow_mut().automate {
+                    let refusal = match &mut self.st.borrow_mut().asked.automate {
                         Some(a) if !a.goal_tried && a.place_refusals < MAX_PLACE_REFUSALS => {
                             a.place_refusals += 1;
                             let wanted = a.target.name();
@@ -386,14 +392,14 @@ impl Agent {
                 // Qwen3.5-9B placed gun turrets one by one (three of five overlapped) and said they were set up, never calling
                 // fortify, which plans the ring, the ammo and the walls. Refused once while no fortify call has come.
                 if name == "fortify" {
-                    self.st.borrow_mut().defend = None;
+                    self.st.borrow_mut().asked.defend = None;
                 }
                 if is_local && defence_by_hand(name, &tool_input) {
                     let refused = {
                         let mut s = self.st.borrow_mut();
-                        match s.defend {
+                        match s.asked.defend {
                             Some(n) if n < 1 => {
-                                s.defend = Some(n + 1);
+                                s.asked.defend = Some(n + 1);
                                 true
                             }
                             _ => false,
@@ -410,6 +416,7 @@ impl Agent {
                     let refused = self
                         .st
                         .borrow_mut()
+                        .asked
                         .one_time
                         .take_if(|(_, wanted)| *wanted == item_name(item));
                     if let Some((count, wanted)) = refused {
@@ -427,8 +434,8 @@ impl Agent {
                             .fresh_goals
                             .remove(goal_id)
                             .is_some_and(|added| added.elapsed() < FRESH_GOAL);
-                        match &mut s.automate {
-                            _ if s.owner_cancels => None,
+                        match &mut s.asked.automate {
+                            _ if s.asked.owner_cancels => None,
                             Some(a) if a.goals.iter().any(|g| g == goal_id) => {
                                 (a.cancel_refusals < MAX_CANCEL_REFUSALS).then(|| {
                                     a.cancel_refusals += 1;
@@ -483,7 +490,7 @@ impl Agent {
                 let content_text = result["content"].as_str().unwrap_or("").to_string();
                 if name == "mine"
                     && is_error
-                    && self.st.borrow().hand_over
+                    && self.st.borrow().asked.hand_over
                     && rx!(r"^Not more than \d+ ").is_match(&content_text)
                     && tool_input["name"].is_string()
                 {
@@ -513,7 +520,7 @@ impl Agent {
                     {
                         gave = true;
                     }
-                    self.st.borrow_mut().hand_over = false;
+                    self.st.borrow_mut().asked.hand_over = false;
                 }
                 let is_error = result
                     .get("is_error")
@@ -558,13 +565,13 @@ impl Agent {
                         .unwrap_or_default();
                     let item = item_name(item);
                     let s = &mut *self.st.borrow_mut();
-                    if let Some(a) = &mut s.automate {
+                    if let Some(a) = &mut s.asked.automate {
                         let pack = matches!(a.target, Target::Pack) && goal["lab_input"] == true;
                         if pack || a.target.covers(&item) {
                             a.hand_refusals = MAX_HAND_REFUSALS;
                             a.goal_tried = true;
                             if !is_error && goal["status"] == "COMPLETE" {
-                                s.automate = None;
+                                s.asked.automate = None;
                             } else if !is_error && goal["status"] != "BLOCKED" {
                                 a.other = None;
                                 a.done_other = None;
@@ -578,7 +585,7 @@ impl Agent {
                 if name == "goal"
                     && !is_error
                     && tool_input["action"] == "cancel"
-                    && let Some(a) = &mut self.st.borrow_mut().automate
+                    && let Some(a) = &mut self.st.borrow_mut().asked.automate
                 {
                     a.goals.retain(|g| tool_input["id"] != g.as_str());
                 }
@@ -618,11 +625,11 @@ impl Agent {
                 // Tried, even if refused: its error says what's missing, and nudging it to retry would loop.
                 if gives {
                     let mut s = self.st.borrow_mut();
-                    s.hand_over = false;
-                    s.one_time = None;
+                    s.asked.hand_over = false;
+                    s.asked.one_time = None;
                 }
                 if name == "memory" && !is_error {
-                    self.st.borrow_mut().yours = false;
+                    self.st.borrow_mut().asked.yours = false;
                 }
                 let inserts = name == "insert"
                     || (name == "steps" && input_text.contains("\"action\":\"insert\""));
@@ -689,7 +696,7 @@ impl Agent {
                 && !job_started
                 && news.is_empty()
             {
-                self.st.borrow_mut().open_request = None;
+                self.st.borrow_mut().asked.open_request = None;
                 let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
                 hooks
                     .say(&format!("I'm stuck, so I stopped trying: {reason}"), false)

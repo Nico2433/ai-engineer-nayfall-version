@@ -64,6 +64,12 @@ impl Agent {
         })
     }
 
+    /// The model declined this turn: it isn't sent again.
+    pub(super) fn leave_out(&self) {
+        self.st.borrow_mut().rewound.declined();
+        let _ = self.save();
+    }
+
     /// The stamp of the turn the conversation's line of turns ends at, sent with every poll (rewound.rs).
     pub fn turn_stamp(&self) -> Option<i64> {
         self.st.borrow().rewound.stamp()

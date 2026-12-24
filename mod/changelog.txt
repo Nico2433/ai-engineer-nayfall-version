@@ -58,6 +58,9 @@ Version: 0.2.81
     - When its model can't answer (a used-up plan or credit, a wrong key, a server that is down, a talk that got too long), the engineer says what is wrong and what you can do, once, and goes on by itself when it can. A message from you makes it try at once.
     - Fix: a short failure of the model's service is tried again a few times before anything is said, whichever provider it is.
     - Fix: the window no longer tells you to restart with --setup: it names its own Model & keys.
+    - Fix: after the model declined one message, it no longer declines everything you write after it.
+    - Fix: some OpenAI-compatible servers made the engineer mix up the results of its own actions in a long conversation.
+    - Fix: after Stop or a cleared chat the engineer is no longer held to what was asked before.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

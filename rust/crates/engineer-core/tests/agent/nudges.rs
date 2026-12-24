@@ -652,3 +652,50 @@ async fn a_curly_apostrophe_counts_as_announcing_and_keep_filling_it_counts_as_a
     t.run("[Your owner says] you're not doing anything").await;
     assert_eq!(t.hooks.tool_names(), vec!["insert", "insert"]);
 }
+
+/// Stop and a cleared chat leave nothing of the request behind: a later wake isn't held to it.
+#[tokio::test(flavor = "current_thread")]
+async fn after_a_stop_or_a_clear_no_nudge_is_about_the_old_request() {
+    for clear in [false, true] {
+        for asked in [
+            "[Your owner says] give me 10 iron plates",
+            "[Your owner says] defend the mine at 10,10",
+            "[Your owner says] this chest is yours",
+            "[Your owner says] make 10 bricks",
+        ] {
+            let started = || {
+                reply(
+                    "tool_use",
+                    vec![call("t1", "walk_to", json!({"x": 5, "y": 5}))],
+                )
+            };
+            let after = vec![
+                call("t2", "place", json!({"item": "gun-turret", "x": 1, "y": 1})),
+                call(
+                    "t3",
+                    "goal",
+                    json!({"action": "add", "item": "stone-brick", "rate": 10}),
+                ),
+            ];
+            let t = local(
+                vec![
+                    started(),
+                    reply("tool_use", after),
+                    reply("end_turn", vec![text("Fine.")]),
+                ],
+                "qwen3:8b",
+            );
+            t.run(asked).await;
+            if clear {
+                t.agent.reset().unwrap();
+            } else {
+                t.agent.stopped();
+            }
+            t.run("[Game events]\nresearch_finished: steel").await;
+            let now = json!(t.agent.history()).to_string();
+            for old in ["[App]", "Your owner asked"] {
+                assert!(!now.contains(old), "{asked} (clear: {clear}): {now}");
+            }
+        }
+    }
+}
