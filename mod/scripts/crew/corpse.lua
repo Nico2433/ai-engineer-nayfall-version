@@ -65,7 +65,7 @@ function M.tick()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
-    if e and e.valid and not rec.job and not rec.corpse_forgotten and not locate.aboard(rec) and due(rec) then
+    if e and e.valid and not rec.job and not e.vehicle and not rec.corpse_forgotten and not locate.aboard(rec) and due(rec) then
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
       for i, c in ipairs(list) do
         if game.tick >= (c.next_check or 0) then

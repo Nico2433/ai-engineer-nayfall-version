@@ -228,9 +228,7 @@ pub(super) async fn marks(c: &Ctx<'_>) -> R<()> {
         .await?;
     check!(
         "game/pings",
-        other_force
-            .get("pings")
-            .is_none_or(|p| crate::case::falsy(p)),
+        other_force.get("pings").is_none_or(crate::case::falsy),
         "no pings after a force change ({other_force})"
     );
     // Cheats are refused unless the map setting allows them and the app's poll turns them on.

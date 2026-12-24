@@ -43,6 +43,13 @@ function M.occupant(v)
   if passenger and not autopilot(passenger) then return passenger end
 end
 
+-- Somebody who counts and sits in `v` beside `me`, or nil.
+function M.companion(v, me)
+  for _, x in pairs({v.get_driver(), v.get_passenger()}) do
+    if x ~= me and not autopilot(x) then return x end
+  end
+end
+
 -- The vehicle's name as the player knows it: a mod's hidden stand-in for one answers to the plain one.
 function M.name(v)
   local p = v.prototype

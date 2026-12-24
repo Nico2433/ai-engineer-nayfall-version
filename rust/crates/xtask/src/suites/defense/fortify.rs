@@ -96,7 +96,7 @@ pub(super) async fn fortify(server: &Server, feed: &mut Feed) -> R<()> {
         let d = w.as_f64().unwrap_or(0.0);
         check!(
             "defense/ring",
-            d >= 10.0 && d <= 15.5,
+            (10.0..=15.5).contains(&d),
             "a wall at {d:.1} tiles: outside the turrets, never past the radius plus the gap"
         );
     }
@@ -214,10 +214,10 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
             Ok((num(server, ammo).await? >= 10.0).then_some(()))
         })
         .await?;
-    // No ammo anywhere and no plates: the shortage is said once.
+    // No ammo but its own gun's part (which no turret gets) and no plates: the shortage is said once.
     server
         .lua(&format!(
-            "local e={E} e.clear_items_inside() e.insert{{name=\"submachine-gun\",count=1}} \
+            "local e={E} e.clear_items_inside() e.insert{{name=\"submachine-gun\",count=1}} e.insert{{name=\"firearm-magazine\",count=5}} \
              game.surfaces[1].find_entities_filtered{{type=\"ammo-turret\"}}[1].get_inventory(defines.inventory.turret_ammo).clear() rcon.print(1)"
         ))
         .await?;
@@ -241,7 +241,7 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
     // Iron plates: it crafts magazines and loads.
     server
         .lua(&format!(
-            "local e={E} e.insert{{name=\"iron-plate\",count=40}} rcon.print(1)"
+            "local e={E} e.insert{{name=\"iron-plate\",count=60}} rcon.print(1)"
         ))
         .await?;
     server
@@ -249,6 +249,13 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
             Ok((num(server, ammo).await? >= 10.0).then_some(()))
         })
         .await?;
+    let gun = format!("rcon.print({E}.get_inventory(defines.inventory.character_ammo)[1].count)");
+    check_eq!(
+        "defense/upkeep",
+        num(server, &gun).await?,
+        5.0,
+        "the gun has its part still"
+    );
     Ok(())
 }
 
@@ -463,10 +470,10 @@ pub(super) async fn outmatched(server: &Server) -> R<()> {
     // Target filters for support turrets (a siege): set to the worm, a turret ignores the biters in front of it and shoots the worm; cleared,
     // it shoots them.
     server
-        .mod_lua(&format!("local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
-             local t=s.create_entity{{name='gun-turret',position={{30,0}},force='player'}} t.insert{{name='piercing-rounds-magazine',count=40}} \
-             local w=s.create_entity{{name='small-worm-turret',position={{44,0}},force='enemy'}} w.destructible=true storage.worm=w storage.sturret=t \
-             storage.bait={{}} for i=1,3 do local u=s.create_entity{{name='small-biter',position={{38,-3+i*2}},force='enemy'}} u.disabled_by_script=true storage.bait[#storage.bait+1]=u end rcon.print(1)"))
+        .mod_lua("local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+             local t=s.create_entity{name='gun-turret',position={30,0},force='player'} t.insert{name='piercing-rounds-magazine',count=40} \
+             local w=s.create_entity{name='small-worm-turret',position={44,0},force='enemy'} w.destructible=true storage.worm=w storage.sturret=t \
+             storage.bait={} for i=1,3 do local u=s.create_entity{name='small-biter',position={38,-3+i*2},force='enemy'} u.disabled_by_script=true storage.bait[#storage.bait+1]=u end rcon.print(1)")
         .await.map(|r| println!("outmatched filter setup: {r}"))?;
     let set = modl(server, "local D=mod('defense') rcon.print(D.set_target_filter({storage.sturret},{'small-worm-turret'}))").await?;
     server.lua("game.speed=3 rcon.print(1)").await?;

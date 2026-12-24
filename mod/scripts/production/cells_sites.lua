@@ -9,6 +9,7 @@ local labs = require("scripts.core.labs")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local claims = require("scripts.production.claims")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -67,7 +68,7 @@ function P.init(M, shared)
   -- Whether the goal's own kit can build the long inserter a parts belt needs (a burner kit's own long one, else the vanilla one) now: a column is
   -- scored and laid out only with what its kit can really put up.
   local function can_long_kit(force, goal_kit)
-    local name = (goal_kit or goals.VANILLA_KIT).long
+    local name = (goal_kit or kits.VANILLA).long
     local r = name and handcraft.enabled_for(force, name)
     return r ~= nil and r.enabled == true
   end

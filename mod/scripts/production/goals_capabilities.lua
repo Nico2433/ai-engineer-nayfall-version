@@ -12,6 +12,7 @@ local piped = require("scripts.production.piped_column")
 local poles = require("scripts.knowledge.poles")
 local pipe_net = require("scripts.production.pipe_net")
 local block_facts = require("scripts.production.block_facts")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -68,10 +69,6 @@ function P.init(M, shared)
     return handcraft.enabled_for(force, item) ~= nil
   end
 
-  -- The parts a goal saved without a kit of its own was built with, and nothing else reads them: every goal now chooses (M.cell_kit).
-  local VANILLA_KIT = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest", long = "long-handed-inserter"}
-
-  M.VANILLA_KIT = VANILLA_KIT
 
   local CELL_SUPPLY = 2.5 -- tiles of supply a column's pole must give: its cell's machine, inserters and chest
 
@@ -186,8 +183,8 @@ function P.init(M, shared)
       return out
     end
     local function electric_kit()
-      return {inserter = best(arms(false, false)) or VANILLA_KIT.inserter, pole = best(poles_of()) or VANILLA_KIT.pole,
-        chest = best(chests()) or VANILLA_KIT.chest, long = best(arms(false, true)), sorter = best(arms(false, false, 2))}
+      return {inserter = best(arms(false, false)) or kits.VANILLA.inserter, pole = best(poles_of()) or kits.VANILLA.pole,
+        chest = best(chests()) or kits.VANILLA.chest, long = best(arms(false, true)), sorter = best(arms(false, false, 2))}
     end
     if electric_machines then return electric_kit() end
     local function burner_kit()
@@ -325,7 +322,6 @@ function P.init(M, shared)
     return tasks, blockers
   end
 
-  shared.VANILLA_KIT = VANILLA_KIT
   shared.electric = electric
   shared.kit_items = kit_items
   shared.obtainable = obtainable

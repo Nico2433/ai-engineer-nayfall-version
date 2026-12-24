@@ -310,8 +310,8 @@ function M.fortify(rec, args)
   -- What is held, and what the kit chests (and the ones the owner pointed at) hold: the turrets and their ammo are taken from them first
   -- when the pack lacks them, so none stands empty (`take` steps ahead of the places).
   local chests = (M.kit and M.kit.chests_near) and M.kit.chests_near(rec) or {}
-  local held = function(n) return main.get_item_count(n) + arms.count_in(chests, n) end
-  local packed = function(n) return main.get_item_count(n) end
+  local packed = function(n) return math.min(main.get_item_count(n), util.turret_spare(e, n)) end
+  local held = function(n) return packed(n) + arms.count_in(chests, n) end
   local takes, taken = {}, {}
   -- Take steps for `need` of an item beyond what the pack holds, from the chests in turn; counts what is already asked.
   local function take_for(item, need)

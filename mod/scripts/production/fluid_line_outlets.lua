@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local site = require("scripts.production.site")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -101,7 +102,7 @@ function P.init(M, shared)
     local srcname = up and up.machine.entity or F.pump.entity
     local m = find(surface, F.machine.entity, F.machine.position, e.force, F)
     local ins = find(surface, entity_of(F.inserter.item), F.inserter.position, e.force, F)
-    local chest = find(surface, entity_of(b.kit.chest), F.chest, e.force, F)
+    local chest = find(surface, entity_of(kits.of(b).chest), F.chest, e.force, F)
     local tank = F.outlet and find(surface, F.outlet.entity, F.outlet.position, e.force, F) or nil
     -- (A part the sweep saw is gone now, or changed hands since its slice: the sweep is no verdict: false.)
     if not (pump and m and ins and chest) or (F.outlet and not tank) then return false end
@@ -185,7 +186,7 @@ function P.init(M, shared)
     -- The input side: a chest that can't take its item (full of another: nothing is brought until it's cleared), a burner
     -- input inserter out of fuel.
     for _, inp in ipairs(F.inputs or {}) do
-      local c = find(surface, entity_of(b.kit.chest), inp.chest, e.force, F)
+      local c = find(surface, entity_of(kits.of(b).chest), inp.chest, e.force, F)
       local inv = c and c.get_inventory(defines.inventory.chest)
       if inv and inp.item and not inv.can_insert({name = inp.item, count = 1}) then
         return "INPUT_BLOCKED", "the input chest for " .. inp.item .. " at " .. at(inp.chest) .. " can't take any: it is full of something else; the engineer brings nothing until it's cleared"
@@ -203,7 +204,7 @@ function P.init(M, shared)
       if game.tick - F.item_starved_since >= M.STARVED_GRACE then
         local short = {}
         for _, inp in ipairs(F.inputs) do
-          local c = find(surface, entity_of(b.kit.chest), inp.chest, e.force, F)
+          local c = find(surface, entity_of(kits.of(b).chest), inp.chest, e.force, F)
           local n = c and c.get_item_count(inp.item) or 0
           if n < (inp.amount or 1) then short[#short + 1] = inp.item .. " (" .. n .. " in the chest at " .. at(inp.chest) .. ")" end
         end

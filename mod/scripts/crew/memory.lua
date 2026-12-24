@@ -400,6 +400,7 @@ function M.migrate()
     if rec and rec.memory then
       rec.memory.chests = rec.memory.chests or {}
       one_replace_order(rec.memory.entries)
+      M.prune(rec) -- (a vehicle or chest of a mod taken out is gone, and its text can't be made)
       changed(rec)
     end
   end

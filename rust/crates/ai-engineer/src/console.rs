@@ -26,12 +26,6 @@ pub async fn run(mut args: Vec<String>) {
     if args == ["run"] {
         args.clear();
     }
-    // The updater mode (started by `update apply` / `update rollback` / the window, from the staged or previous copy): waits for
-    // that process to end, then puts the new bundle in place. Not a command anyone types.
-    if let Some((pid, bundle, work, repair)) = engineer_core::updater::parse_switch_args(&args) {
-        let out = engineer_core::updater::run_switch(bundle, work, pid, repair);
-        std::process::exit(if out.is_ok() { 0 } else { 1 });
-    }
     crate::events::set_sink(Some(std::sync::Arc::new(crate::events::console_sink)));
     if cmd::is_command(&args) {
         let mut secret = |prompt: &str| -> Option<String> {

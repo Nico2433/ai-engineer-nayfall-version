@@ -7,6 +7,7 @@ local goals = require("scripts.production.goals")
 local fluid_line = require("scripts.production.fluid_line")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
+local kits = require("scripts.production.goal_kit")
 
 local P = {}
 
@@ -313,10 +314,10 @@ function P.init(M, shared)
       local avoid = {L.core}
       for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
       local why
-      chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid, O.kit.pole)
+      chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid, kits.of(O).pole)
       -- (A better pole that may take fewer: it's laid out and counted in a call of its own. `field` only says from the
       -- area that it may.)
-      local better = poles.field(poles.usable(e, rec), O.kit.pole, L.core.right_bottom.x - L.core.left_top.x,
+      local better = poles.field(poles.usable(e, rec), kits.of(O).pole, L.core.right_bottom.x - L.core.left_top.x,
         L.core.right_bottom.y - L.core.left_top.y)
       if better then
         S.chk = {L = L, chosen = chosen, why = why, better = better}
@@ -381,8 +382,8 @@ function P.init(M, shared)
   local function places_of(O, L)
     local out = {}
     local function add(pt) out[#out + 1] = {item_for(pt[1]), {position = pt[2], direction = pt[3]}} end
-    for _, p in ipairs(L.line) do out[#out + 1] = {p.item or O.kit.pole, {position = p}} end
-    for _, p in ipairs(L.poles) do out[#out + 1] = {p.item or O.kit.pole, {position = p}} end
+    for _, p in ipairs(L.line) do out[#out + 1] = {p.item or kits.of(O).pole, {position = p}} end
+    for _, p in ipairs(L.poles) do out[#out + 1] = {p.item or kits.of(O).pole, {position = p}} end
     local rank = {}
     for _, pt in ipairs(L.parts) do
       local t = prototypes.entity[pt[1]].type
@@ -418,7 +419,7 @@ function P.init(M, shared)
       end
     end
     -- Which of the places are the outlet chest and the fuel chests (their bound units are what keep and evaluate trust).
-    local cname = entity_of(O.kit.chest)
+    local cname = entity_of(kits.of(O).chest)
     O.fuel_idx = {}
     for i, pl in ipairs(O.places) do
       if entity_of(pl[1]) == cname then

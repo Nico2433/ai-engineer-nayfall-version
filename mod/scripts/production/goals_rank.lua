@@ -48,27 +48,42 @@ function M.offer(names, chosen, enabled)
   return out[1] and out or nil
 end
 
--- The first technology in `list` that opens a planet (and that planet): research behind space travel isn't a clear way.
+-- The planet technology `tech` opens, or false.
 local travel = {}
+local function opens(tech)
+  if travel[tech] == nil then
+    local place = false
+    local proto = prototypes.technology[tech]
+    for _, effect in ipairs(proto and proto.effects or {}) do
+      if effect.type == "unlock-space-location" then place = effect.space_location; break end
+    end
+    travel[tech] = place
+  end
+  return travel[tech]
+end
+
+-- The first technology in `list` that opens a planet (and that planet): research behind space travel isn't a clear way.
 function M.space_tech(list)
   for _, tech in ipairs(list) do
-    if travel[tech] == nil then
-      local place = false
-      local proto = prototypes.technology[tech]
-      for _, effect in ipairs(proto and proto.effects or {}) do
-        if effect.type == "unlock-space-location" then place = effect.space_location; break end
-      end
-      travel[tech] = place
-    end
-    if travel[tech] then return tech, travel[tech] end
+    if opens(tech) then return tech, opens(tech) end
   end
+end
+
+-- Whether some of `o`'s research opens a planet. A plan asks it of the same growing list again and again: kept on `o`, with how far it looked.
+function M.far(o)
+  local list = o.research
+  while not o.far and (o.far_at or 0) < #list do
+    o.far_at = (o.far_at or 0) + 1
+    o.far = opens(list[o.far_at]) and true or nil
+  end
+  return o.far
 end
 
 -- How much stands in a way: how many blockers (space travel alone counts as one), then what kind they are. An item's own
 -- recipe stopped only by the engineer's limit (`ours`, no space travel) is the one to say, not a renamed variant behind
 -- space travel. (A blocker given as `false` is one not written out yet, see goals_search's lower bound.)
 local function stops(o)
-  local far = M.space_tech(o.research)
+  local far = M.far(o)
   if not o.blockers[1] then
     if far then return 1, 1 end
     return 0, 0

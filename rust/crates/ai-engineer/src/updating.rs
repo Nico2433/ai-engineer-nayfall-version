@@ -1,16 +1,12 @@
-//! What both front ends do about updates, in one place: whether this copy can update itself, downloading and staging the
-//! latest release, the rollback, and the plain-words status. The checks and the switch are `engineer_core::updater`.
-use engineer_core::config::ConfigOptions;
-use engineer_core::updater::{self, Fetcher, InstallLayout};
+//! What both front ends say about updates, in one place: what a newer release is and how this copy gets it. Only a one-file
+//! install updates itself (`engineer_core::updater_appimage`).
 use engineer_core::updates::{self, UpdateInfo};
 use serde_json::Value;
 
 pub const NO_KEY: &str = "This build has no update key built in yet (the owner creates it, see docs/release.md), so installing updates from the app is refused. Download the release by hand.";
 
-/// How this copy is installed: Ok when it can update itself, else the reason it can't.
-pub fn layout(opts: &ConfigOptions) -> Result<InstallLayout, String> {
-    InstallLayout::detect(opts)
-}
+/// Said to a copy that isn't a one-file install (a folder of programs, say).
+pub const NOT_SINGLE: &str = "This kind of install no longer updates itself: download the single file from https://github.com/Nico2433/ai-engineer-nayfall-version/releases/latest";
 
 /// The latest release is newer than this app: what to offer.
 pub fn newer(release: &Value) -> Result<Option<UpdateInfo>, String> {
@@ -18,71 +14,25 @@ pub fn newer(release: &Value) -> Result<Option<UpdateInfo>, String> {
     Ok(i.newer.then_some(i))
 }
 
-/// Downloads, verifies and stages `release`; it installs when the app exits (or when the console command that asked ends).
-pub async fn stage_release<F: Fetcher>(
-    fetcher: &F,
-    layout: &InstallLayout,
-    key: &str,
-    release: &Value,
-    target: &str,
-) -> Result<String, String> {
-    if key.trim().is_empty() {
-        return Err(NO_KEY.into());
+/// Why `update apply` and its like do nothing here: the window updates a one-file install, nothing updates another.
+pub fn console_refusal() -> String {
+    match engineer_core::updater_appimage::running_single_file() {
+        Some((_, kind)) => format!(
+            "This copy is a single {}: it updates from the app window (Settings > App & updates), not from this command.",
+            kind.noun()
+        ),
+        None => NOT_SINGLE.into(),
     }
-    if newer(release)?.is_none() {
-        return Err("Already up to date.".into());
-    }
-    updater::stage(
-        fetcher,
-        key,
-        release,
-        updates::UPDATE_REPO,
-        layout,
-        engineer_core::VERSION,
-        target,
-    )
-    .await
 }
 
-/// Marks the previous bundle to come back when the app exits.
-pub fn rollback(layout: &InstallLayout) -> Result<String, String> {
-    updater::schedule_rollback(layout, updater::current_target())
-}
-
-/// The status page of `update status`, also the Settings line.
-pub fn status(layout: &Result<InstallLayout, String>) -> Vec<String> {
-    let mut v = vec![format!(
-        "version: {} ({})",
-        engineer_core::VERSION,
-        updater::current_target()
-    )];
-    match layout {
-        Err(why) => v.push(format!("self-update: off ({why})")),
-        Ok(l) => {
-            v.push(format!(
-                "self-update: on (installed in {})",
-                l.bundle.display()
-            ));
-            v.push(match l.previous_version() {
-                Some(p) => format!(
-                    "previous version kept: {p} (`ai-engineer update rollback` returns to it)"
-                ),
-                None => "previous version kept: none yet".into(),
-            });
-            if let Some(p) = l.pending() {
-                let what = match p.action {
-                    updater::Action::Update => "update",
-                    updater::Action::Rollback => "rollback",
-                };
-                v.push(format!("waiting to install: {what} {}", p.version));
-            }
-            if l.interrupted() {
-                v.push("an interrupted update was found: stop the app and run `ai-engineer update repair`".into());
-            }
-            if let Ok(t) = std::fs::read_to_string(l.work.join("last-result.txt")) {
-                v.push(format!("last switch: {}", t.trim()));
-            }
-        }
-    }
-    v
+/// The lines of `update status` after the policy.
+pub fn status() -> Vec<String> {
+    vec![
+        format!(
+            "version: {} ({})",
+            engineer_core::VERSION,
+            engineer_core::updater::current_target()
+        ),
+        format!("self-update: not from the console. {}", console_refusal()),
+    ]
 }

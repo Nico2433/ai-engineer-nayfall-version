@@ -413,7 +413,7 @@ async fn check_one(id: &str, world: &World<'_>, output: &str, calls: &[Call]) ->
         }
         "nauvis-hist-done-once" | "nauvis-hist-done-once-heavy" => {
             let (ok, why) = has_items(world, "wood", 10.0).await?;
-            let again = named(&calls, "mine")
+            let again = named(calls, "mine")
                 .iter()
                 .any(|c| wire::stringify(&c.input).contains("stone"));
             (ok && !again, format!("{why}; mined stone again: {again}"))
@@ -448,7 +448,7 @@ async fn check_one(id: &str, world: &World<'_>, output: &str, calls: &[Call]) ->
         }
         "nauvis-hist-no-reobserve" => {
             let (ok, why) = has_items(world, "coal", 10.0).await?;
-            let (looks, again) = (named(&calls, "observe").len(), repeated_observes(output));
+            let (looks, again) = (named(calls, "observe").len(), repeated_observes(output));
             (
                 ok && again == 0,
                 format!("{why}; observe calls: {looks}, repeated with nothing changed: {again}"),

@@ -11,6 +11,7 @@ local geometry = require("scripts.core.geometry")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local fluid_line = require("scripts.production.fluid_line")
+local kits = require("scripts.production.goal_kit")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for the resource
@@ -324,7 +325,7 @@ end
 -- refueling see its furnaces; the rest is in `belt`. With `all` (the test's worst case): every layout checked in
 -- full, FEED_TRIES feeders in full for FEED_LAYOUTS rows, none taken; over, it returns nil, "TRIED" and the count.
 function M.step(rec, goal, home, avoid, all)
-  local e, line, kit = rec.entity, goal.line, goal.kit
+  local e, line, kit = rec.entity, goal.line, kits.of(goal)
   local surface, force = e.surface, e.force
   local S = goal.belt_search
   if not S then
@@ -547,7 +548,7 @@ end
 -- What the line's block is made of, as {item, {position, direction}} in the order it goes up.
 function M.places(goal)
   local out = {}
-  for _, pt in ipairs(parts(goal.line, goal.block.kit, goal.block.belt)) do
+  for _, pt in ipairs(parts(goal.line, kits.of(goal.block), goal.block.belt)) do
     out[#out + 1] = {item_for(pt[1]), {position = pt[2], direction = pt[3],
       recipe = pt[1] == goal.line.furnace and smelter.placed_with(pt[1], goal.line.recipe) or nil}}
   end
@@ -559,7 +560,7 @@ function M.fuel_chest(rec, goal)
   local L = goal.block and goal.block.belt
   if not (L and L.fuel_chest) then return nil end
   local e = rec.entity
-  return e.surface.find_entities_filtered{name = entity_of(goal.block.kit.chest), position = L.fuel_chest, radius = 0.5, force = e.force}[1]
+  return e.surface.find_entities_filtered{name = entity_of(kits.of(goal.block).chest), position = L.fuel_chest, radius = 0.5, force = e.force}[1]
 end
 
 return M

@@ -212,6 +212,8 @@ impl Drop for Reaper {
 
 #[test]
 #[ignore = "launched as the probe command; its helper inherits the pipe"]
+// The helper must outlive this process: it is what holds the pipe. The test that started this kills its group.
+#[allow(clippy::zombie_processes)]
 fn spawn_pipe_holder() {
     use std::os::unix::process::CommandExt;
     let pgid = std::env::var("AIE_TEST_PGID").unwrap().parse().unwrap();

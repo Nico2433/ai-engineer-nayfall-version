@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes the current version (mod/info.json) once it is verified and pushed. It needs `cargo xtask check` to pass, and every
 # suite's last full run on this commit (`cargo xtask test <suite>` writes them down) to have passed or left itself out. Then it:
-#   1. builds the mod zip, the Linux bundle, the AppImage and the Windows program file (signed when MINISIGN_KEY is set);
+#   1. builds the mod zip, the AppImage and the Windows program file (signed when MINISIGN_KEY is set);
 #   2. checks that every binary embeds the same mod zip;
 #   3. creates the GitHub release v<version> with every file;
 #   4. uploads the mod to the Factorio mod portal (publishes it the first time).
@@ -83,7 +83,7 @@ fi
 python3 -I - "$MODZIP" <<'EOF'
 import glob, sys
 z = open(sys.argv[1], "rb").read()
-bins = (glob.glob("rust/dist/AppDir-x86_64/usr/bin/*") + glob.glob("rust/dist/bundle-*/ai-engineer*")
+bins = (glob.glob("rust/dist/AppDir-x86_64/usr/bin/*")
         + glob.glob("rust/dist/AI-Engineer-*-windows.exe"))
 bad = [b for b in bins if z not in open(b, "rb").read()]
 if not bins or bad:
@@ -92,7 +92,7 @@ print(f"{len(bins)} binaries embed {sys.argv[1]}")
 EOF
 
 # What people download: the AppImage (Linux; `cli` runs the console), the Windows program file (`cli` runs the console), the mod
-# zip, and their SHA-256 sums. The Linux tar.gz stays a local build product.
+# zip, and their SHA-256 sums.
 ASSETS=(rust/dist/AI-Engineer-"$VERSION"-x86_64.AppImage rust/dist/AI-Engineer-"$VERSION"-windows.exe "$MODZIP")
 for a in "${ASSETS[@]}"; do [[ -f "$a" ]] || { echo "missing $a" >&2; exit 1; }; done
 SUMS="rust/dist/SHA256SUMS.txt"
