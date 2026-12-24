@@ -111,7 +111,6 @@ local function supply_done(rec, job, ph)
   end
   return false
 end
-M.supply_done = supply_done
 
 -- What an errand reports: what it took and from where, and what changed on the way.
 local function supply_report(ph)

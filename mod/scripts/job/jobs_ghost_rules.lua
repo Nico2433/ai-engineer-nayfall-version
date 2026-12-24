@@ -26,7 +26,6 @@ local P = {}
 -- its turn comes (at most GHOST_CHECKS a tick), so a big blueprint never stalls a tick.
 
 local GHOST_TYPES = {"entity-ghost", "tile-ghost"}
-M.GHOST_TYPES = GHOST_TYPES
 
 local GHOST_WAIT = 2 * 60 * 60     -- waiting this long for an item with nothing to do about it: skip its ghosts
 
@@ -43,7 +42,7 @@ local GHOST_RETRY = 60             -- waiting (smelting, drills): look again thi
 local GHOST_CHECKS = 20            -- ghosts checked (and skipped) at most a tick
 
 -- Whether the engineer may build `ghost` for its owner: last_user nil (a script or planner mod's ghost, or
--- a player no longer in the save), the owner, or a player allowed to talk to this engineer (util.may_talk).
+-- a player no longer in the save), the owner, or a player allowed to talk to this engineer (access.may_talk).
 function M.ghost_allowed(rec, ghost, by_player)
   local user = ghost.last_user
   if not user then return true end

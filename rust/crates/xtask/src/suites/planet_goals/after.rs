@@ -726,14 +726,14 @@ async fn peat_drill_and_science_rate(world: &World<'_>) -> R<String> {
     // From one lab whatever the run reached: the others and the inserters feeding labs are taken away, so the growth below starts
     // from one lab.
     world
-        .lua(&on(concat!(
+        .lua(&(modlua("") + &on(concat!(
             r#"local s=game.surfaces[@S@] for _,i in pairs(s.find_entities_filtered{type="inserter",force="player"}) do local p,d=i.pickup_target,i.drop_target "#,
             r#"if (p and p.type=="lab") or (d and d.type=="lab") then i.destroy() end end "#,
             r#"local labs=s.find_entities_filtered{type="lab",force="player"} for k=2,#labs do labs[k].destroy() end "#,
             // (And the scale goals the earlier labs asked for: the ledger is the one-lab ledger, only the goals sized for the
             // first lab left.)
             r#"local list=storage.goals[0].list for k=#list,1,-1 do if list[k].tag and list[k].tag:find("^scale") then table.remove(list,k) end end rcon.print(#labs)"#,
-        )))
+        ))))
         .await?;
     one = read().await?;
     check_eq!(CASE, num(&one["labs"]), 1.0, "set up from one lab");

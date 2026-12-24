@@ -27,8 +27,6 @@ local ops = link.ops
 local PROTOCOL = link.PROTOCOL
 local owner_of, pairing_of = link.owner_of, link.pairing_of
 
-M.push_message = chat.push_message
-M.not_paired = chat.not_paired
 M.toggle_window = chat.toggle_window
 M.help = chat.help
 M.player_says = chat.player_says
@@ -43,8 +41,6 @@ M.owns_app = link.owns_app
 M.player_removed = link.player_removed
 M.pair = link.pair
 M.unpair = link.unpair
-M.choose_model = models.choose_model
-M.pick_model = models.pick_model
 M.model_said = models.model_said
 M.migrate_models = models.migrate_models
 

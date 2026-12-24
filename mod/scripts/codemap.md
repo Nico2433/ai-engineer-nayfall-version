@@ -118,7 +118,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `tool/tools_action.lua` | Walking, mining, placing, moving items, `travel`, `queue`, `steps`, `stop`, `remind_me` |
 | `tool/tools_combat.lua` | `defense`, `fortify`, `clear`, `drive`, `recover_corpse` |
 | `tool/tools_blueprint.lua` | `blueprint` |
-| `tool/tools_deconstruct.lua` | `deconstruct` (mark or cancel deconstruction for the force's robots; clear starts the `unmark` job) |
+| `tool/tools_deconstruct.lua` | `deconstruct` (mark or cancel deconstruction for the force's robots, leaving the chests `pick_up` would refuse; clear starts the `unmark` job) |
 | `job/kind_deconstruct.lua` | job kind `unmark`: takes down what is marked for deconstruction by hand (`jobs.marked_in`) |
 | `tool/tools_cheat.lua` | `cheat_items`, `run_lua` |
 | `tool/tools_advice.lua` | Advice on how to get what is missing |
@@ -171,6 +171,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `production/goals_index.lua` | The ground goals have reserved |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
+| `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
