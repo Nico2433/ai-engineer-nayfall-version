@@ -27,6 +27,16 @@ function M.count(e, recipe)
   return e.get_craftable_count(type(recipe) == "string" and M.named(e, recipe).name or recipe.name)
 end
 
+-- The same for one look at a pack that nothing changes meanwhile: each name is counted once (the game walks the recipe's tree
+-- each time, 0.07 ms in a big pack).
+function M.counter(e)
+  local known = {}
+  return function(name)
+    known[name] = known[name] or M.count(e, name)
+    return known[name]
+  end
+end
+
 -- How many of `item` one craft of `recipe` (a prototype or LuaRecipe) makes, on average.
 function M.makes(recipe, item)
   local n = 0

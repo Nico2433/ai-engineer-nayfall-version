@@ -53,6 +53,33 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // Ten seconds of choosing the gun in hand, one of its guns with nothing loaded and an enemy in reach: what could be crafted
+    // isn't asked. Who reports the roles does ask, and says what the empty gun is.
+    case(
+        server,
+        "gun_slot",
+        r#"local K, H = mod('kit'), mod('handcraft')
+        e.teleport({0, 0}) e.clear_items_inside()
+        local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+        guns.insert{name = "submachine-gun"} guns.insert{name = "rocket-launcher"}
+        ammo.insert{name = "firearm-magazine", count = 10} e.get_main_inventory().insert{name = "iron-plate", count = 200}
+        assert(not ammo[2].valid_for_read, "the launcher is empty")
+        local biter = s.create_entity{name = "small-biter", position = {8, 0}, force = "enemy"} biter.disabled_by_script = true
+        local count, asked = H.count, 0
+        H.count = function(...) asked = asked + 1 return count(...) end
+        e.selected_gun_index = 2
+        local ok, err = pcall(function() for _ = 1, 40 do K.select(rec) end end)
+        local shooting, list = asked, K.slot_roles(e)
+        H.count = count
+        local index, engaged = e.selected_gun_index, rec.engage and rec.engage.slot
+        biter.destroy() rec.engage = nil e.clear_items_inside()
+        assert(ok, err)
+        assert(shooting == 0, "asked what can be crafted " .. shooting .. " times in ten seconds")
+        assert(index == 1 and engaged == 1, "the loaded gun is in hand: " .. index .. ", " .. tostring(engaged))
+        assert(asked > 0 and #list == 2 and list[1].role == "general" and list[2].ammo == nil, serpent.line(list))"#,
+    )
+    .await?;
+
     // Twenty goals looked at in one tick, with a hundred furnaces about.
     timed(
         server,

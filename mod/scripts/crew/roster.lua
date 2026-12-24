@@ -229,7 +229,6 @@ function M.remove_engineer(id, forced)
     if rec[key] and rec[key].valid then rec[key].destroy() end
   end
   if e and e.valid then
-    if storage.slot_roles then storage.slot_roles[e.unit_number] = nil end -- (kit_roles' list for this body)
     e.destroy()
   end
   -- Its farms' wood arms stay in the world: switched back on while their goals can still be read.

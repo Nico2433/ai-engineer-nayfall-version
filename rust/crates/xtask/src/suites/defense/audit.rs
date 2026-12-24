@@ -140,16 +140,13 @@ async fn vehicles_stop_and_are_shared(server: &Server) -> R<()> {
         other.job = {kind = 'steps', aside_upkeep = {kind = 'ride', vehicle = spider}} local upkeep = route.free_for(rec, spider) other.job = nil \
         local was = spider.vehicle_automatic_targeting_parameters was.auto_target_without_gunner = true spider.vehicle_automatic_targeting_parameters = was \
         other.defense = {aim = {vehicle = spider, was = was}} spider.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = false, auto_target_without_gunner = false} \
-        local body = other.entity.unit_number storage.slot_roles = storage.slot_roles or {} storage.slot_roles[body] = {} \
         mod('roster').remove_engineer(771) \
-        local dies = mod('engineer').create(78, s, e.force, {x = 0, y = 24}, {1, 1, 1}, 'Dies', 781) local dead = dies.entity.unit_number storage.slot_roles[dead] = {} \
-        dies.entity.die() local forgot = storage.slot_roles[dead] == nil mod('roster').remove_engineer(781) \
         local restored = spider.vehicle_automatic_targeting_parameters.auto_target_without_gunner spider.destroy() \
-        rcon.print(helpers.table_to_json({stopped = stopped, free = free, taken = taken, own = own, planned = planned, upkeep = upkeep, restored = restored, gone = storage.engineers[771] == nil, pruned = storage.slot_roles[body] == nil, forgot = forgot}))").await?;
+        rcon.print(helpers.table_to_json({stopped = stopped, free = free, taken = taken, own = own, planned = planned, upkeep = upkeep, restored = restored, gone = storage.engineers[771] == nil}))").await?;
     check_eq!(
         case,
         r,
-        json!({"stopped":true,"free":true,"taken":false,"own":true,"planned":false,"upkeep":false,"restored":true,"gone":true,"pruned":true,"forgot":true}),
+        json!({"stopped":true,"free":true,"taken":false,"own":true,"planned":false,"upkeep":false,"restored":true,"gone":true}),
         "{r}"
     );
     Ok(())
