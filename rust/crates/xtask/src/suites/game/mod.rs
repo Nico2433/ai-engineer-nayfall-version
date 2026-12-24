@@ -64,7 +64,10 @@ impl Ctx<'_> {
     /// Waits for an event of one of `kinds` (time spent watching the test doesn't count: the game runs slower meanwhile). The cursor
     /// moves past each event looked at up to and including the one returned, as the TS does.
     pub async fn wait_for(&self, kinds: &[&str], timeout_ms: u64) -> R<Value> {
-        self.server
+        // (Only watching until the event comes: the game gets there sooner, in the same ticks.)
+        self.lua("game.speed = 10 rcon.print(1)").await?;
+        let event = self
+            .server
             .until_every(
                 &kinds.join("/"),
                 timeout_ms as f64 / 1000.0,
@@ -80,7 +83,9 @@ impl Ctx<'_> {
                     Ok(None)
                 },
             )
-            .await
+            .await;
+        self.lua("game.speed = 1 rcon.print(1)").await?;
+        event
     }
 
     pub async fn wait(&self, kinds: &[&str]) -> R<Value> {
