@@ -184,8 +184,6 @@ impl UpdatePolicy {
 pub struct AppSettings {
     #[serde(default)]
     pub updates: UpdatePolicy,
-    #[serde(default, rename = "startWithOs")]
-    pub start_with_os: bool,
     /// What another version keeps here.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,

@@ -134,7 +134,6 @@ fn the_apps_own_settings_default_and_round_trip() {
         load_app_settings(&o),
         AppSettings {
             updates: UpdatePolicy::Notify,
-            start_with_os: false,
             ..Default::default()
         }
     );
@@ -142,7 +141,6 @@ fn the_apps_own_settings_default_and_round_trip() {
         &o,
         &AppSettings {
             updates: UpdatePolicy::Off,
-            start_with_os: true,
             ..Default::default()
         },
     )
@@ -151,7 +149,6 @@ fn the_apps_own_settings_default_and_round_trip() {
         load_app_settings(&o),
         AppSettings {
             updates: UpdatePolicy::Off,
-            start_with_os: true,
             ..Default::default()
         }
     );

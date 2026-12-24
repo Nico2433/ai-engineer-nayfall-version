@@ -9,7 +9,6 @@ use engineer_core::profiles::{active_name, attach, detach, materialize};
 use engineer_core::settings::*;
 use engineer_core::setup::settings_from;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 /// A settings file read without touching any credential (none is read, nothing is migrated or written).
@@ -51,7 +50,6 @@ pub enum KeyState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Overview {
     pub configured: bool,
-    pub config_path: PathBuf,
     /// No model can be used yet: the first run, or an active Claude model without its key.
     pub needs_setup: bool,
     pub active_profile: String,
@@ -90,7 +88,6 @@ impl Overview {
     pub fn empty() -> Overview {
         Overview {
             configured: false,
-            config_path: PathBuf::new(),
             needs_setup: false,
             active_profile: String::new(),
             active_provider_id: String::new(),
@@ -147,7 +144,6 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     let app = load_app_settings(opts);
     let Some(config) = load_plain(opts)? else {
         return Ok(Overview {
-            config_path: config_path(opts)?,
             needs_setup: true,
             providers: group(&choices_found(&Config::default(), &env, found)),
             updates: app.updates,
@@ -236,7 +232,6 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     }
     Ok(Overview {
         configured: true,
-        config_path: config_path(opts)?,
         needs_setup,
         active_profile: active,
         active_provider_id: current.map(|c| c.provider.clone()).unwrap_or_default(),
