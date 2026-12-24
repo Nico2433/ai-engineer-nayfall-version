@@ -39,6 +39,7 @@ pub mod keep_fed;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
+pub mod long_run;
 pub mod memory;
 pub mod migration;
 pub mod migration_recent;
@@ -127,6 +128,7 @@ registry! {
     "planet-goals" => planet_goals,
     "lines-race" => lines_race,
     "bus-turned" => bus_turned,
+    "long-run" => long_run,
     "soak" => soak,
     "bus-proof" => bus_proof,
     "bus-ask" => bus_ask,
