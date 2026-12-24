@@ -127,25 +127,15 @@ local function add(s, m)
   s.queue[#s.queue + 1] = m
 end
 
+local function is_belt(b) return BELT[b.type] end
+
 -- Walks the belts from `start` one way, at most GAP tiles past the last one `visit` found something at; every belt
 -- walked is the group's.
 local function walk(s, start, next_of, visit)
-  if not (start and BELT[start.type]) then return end
-  local queue, head, seen = {{start, 0}}, 1, {[start.unit_number] = true}
-  while queue[head] do
-    local b, far = queue[head][1], queue[head][2]
-    head = head + 1
+  belts.walk(start, next_of, is_belt, function(b)
     s.belts[b.unit_number] = b
-    if visit(b) then far = 0 end
-    if far < GAP then
-      for _, n in ipairs(next_of(b)) do
-        if BELT[n.type] and not seen[n.unit_number] then
-          seen[n.unit_number] = true
-          queue[#queue + 1] = {n, far + 1}
-        end
-      end
-    end
-  end
+    return visit(b)
+  end, GAP)
 end
 
 -- What drops onto belt `b`: the makers, by inserter or themselves (drills).
@@ -311,10 +301,8 @@ function stages.sources(s)
     end
     if b.valid and not fed then
       -- (What the members that take off the belts from here on need from outside.)
-      local wanted, queue, head, seen = {}, {b}, 1, {[unit] = true}
-      while queue[head] do
-        local belt = queue[head]
-        head = head + 1
+      local wanted = {}
+      local queue = belts.walk(b, ahead, function(n) return s.belts[n.unit_number] end, function(belt)
         for _, link in ipairs(s.takes[belt.unit_number] or {}) do
           if link.to and link.to.valid and s.member[link.to.unit_number] then
             for name in pairs(ingredients(link.to)) do
@@ -322,10 +310,7 @@ function stages.sources(s)
             end
           end
         end
-        for _, n in ipairs(ahead(belt)) do
-          if s.belts[n.unit_number] and not seen[n.unit_number] then seen[n.unit_number] = true queue[#queue + 1] = n end
-        end
-      end
+      end)
       local names = sorted.keys(wanted)
       if names[1] then
         -- (What lies on each lane, from here on, says what comes on it: a belt may carry one thing on each.)

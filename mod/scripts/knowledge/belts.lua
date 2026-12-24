@@ -15,4 +15,27 @@ function M.behind(b)
   return b.belt_neighbours.inputs
 end
 
+-- The belts from `start` on, breadth first along `next_of` (M.ahead, M.behind or a caller's pick of them), as a list in the
+-- order met, `start` first. `pass(b)`: whether `b` is walked at all. With `gap`, no further than that many belts past the
+-- last one `visit(b)` said true of; with `most`, no more belts than that.
+function M.walk(start, next_of, pass, visit, gap, most)
+  if not (start and pass(start)) then return {} end
+  local out, far, seen = {start}, {0}, {[start.unit_number] = true}
+  local head = 1
+  while out[head] and head <= (most or math.huge) do
+    local b, n = out[head], far[head]
+    head = head + 1
+    if visit and visit(b) then n = 0 end
+    if not gap or n < gap then
+      for _, x in ipairs(next_of(b)) do
+        if pass(x) and not seen[x.unit_number] then
+          seen[x.unit_number] = true
+          out[#out + 1], far[#out + 1] = x, n + 1
+        end
+      end
+    end
+  end
+  return out
+end
+
 return M
