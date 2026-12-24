@@ -23,14 +23,16 @@ mod mined;
 mod output;
 mod ownership;
 mod support;
+mod waits;
 
 use layout::*;
 use mined::*;
 use output::*;
 use ownership::*;
 use support::*;
+use waits::*;
 /// The cases in the TS order, with their planet.
-const CASES: [(&str, &str); 25] = [
+const CASES: [(&str, &str); 26] = [
     ("diagonal", "nauvis"),
     ("half", "nauvis"),
     ("electric", "nauvis"),
@@ -45,6 +47,7 @@ const CASES: [(&str, &str); 25] = [
     ("fallback", "nauvis"),
     ("budget", "nauvis"),
     ("turnqueue", "nauvis"),
+    ("waits", "nauvis"),
     ("foreignchest", "nauvis"),
     ("conflict", "nauvis"),
     ("reserve", "nauvis"),
@@ -132,6 +135,7 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
                 "far" => Box::pin(far(w)).await,
                 "fallback" => Box::pin(fallback(w)).await,
                 "budget" => Box::pin(budget(w)).await,
+                "waits" => Box::pin(waits(w)).await,
                 "foreignchest" => Box::pin(foreignchest(w)).await,
                 "conflict" => Box::pin(conflict(w)).await,
                 "reserve" => Box::pin(reserve(w)).await,

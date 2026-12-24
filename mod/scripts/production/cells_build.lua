@@ -32,7 +32,6 @@ function P.init(M, shared)
   local can_long_kit = shared.can_long_kit
   local cell_tasks = shared.cell_tasks
   local find_column = shared.find_column
-  local keep_out = shared.keep_out
   local key = shared.key
   local kit = shared.kit
 
@@ -41,28 +40,12 @@ function P.init(M, shared)
   -- A belt line (goal.line.mode "belt", belt_line.lua): drills onto one belt, furnaces taking ore and fuel off it,
   -- the fuel from a chest at the belt's head.
   local function build_line(rec, w, goal, h)
-    local s, e = h.state(rec), rec.entity
-    local L = goal.line
+    local e, L = rec.entity, goal.line
     local belt = L.mode == "belt"
     if not goal.block then
-      local b, code, why
-      -- (A belt line's site is searched for over several calls, a bounded share each: belt_line.step.)
-      if belt then b, code, why = belt_line.step(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h))
-      else b, why = lines.place(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h)) end
-      if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
-      if not b then return nil, why, true, code end
-      goal.block = b goals.touch(goal, rec.id)
-      if belt then
-        local fuel_from = L.fuel_drills and (" from " .. L.fuel_drills .. " drills on the " .. L.fuel_resource .. " beside its head")
-          or " from a chest at its head that I keep filled"
-        h.tell(rec, "Building the " .. goal.item .. " belt line on the " .. L.resource .. (b.belt.fitted and " (fitted to the patch's shape)" or "") ..
-          ": " .. L.drills .. " " .. L.drill .. "s onto a " ..
-          L.belt .. ", " .. L.furnaces .. " " .. L.furnace .. "s taking the ore" .. (L.fuel and (" and " .. L.fuel .. " off it, the " .. L.fuel ..
-          fuel_from) or " off it") .. ".")
-      else
-        h.tell(rec, "Building the " .. goal.item .. " line on the " .. L.resource .. ": " .. L.units ..
-          " drill" .. (L.units > 1 and "s" or "") .. " feeding furnaces by themselves.")
-      end
+      -- (The site: cells_plan, a share now and every tick until it's found.)
+      local ok, why, stuck, code = M.plan_site(rec, goal, h)
+      if not ok then return nil, why, stuck, code end
     end
     -- Fuel for the burner inserters still to place, gathered with the parts: they're primed as they go up.
     local extra
@@ -173,17 +156,8 @@ function P.init(M, shared)
     local s, e = h.state(rec), rec.entity
     local home = goal.site or s.home or e.position
     if not goal.block then
-      -- (Stepped: a share of the search a tick, one goal at a time across owners; the claims are read when it starts and
-      -- again as the layout is published, and the block is kept in the same tick.)
-      local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
-      if code then return nil, why, true, code end
-      if not b then return nil, "planning the " .. goal.item .. " fluid line" end
-      goal.block = b goals.touch(goal, rec.id)
-      local F = b.fluid
-      h.tell(rec, "Building the " .. goal.item .. " fluid line: " .. (F.pump.entity:find("^[aeiou]") and "an " or "a ") .. F.pump.entity .. " on the " .. F.fluid .. " at " ..
-        serpent.line(util.pos(F.pump.position)) .. ", " .. #F.pipes .. " pipe" .. (#F.pipes == 1 and "" or "s") .. " to " .. (F.machine.entity:find("^[aeiou]") and "an " or "a ") ..
-        F.machine.entity .. " making " .. goal.item .. ", its output into a chest" ..
-        (b.row and #b.row > 0 and (", and " .. #b.row .. " more machine" .. (#b.row == 1 and "" or "s") .. " with their own outputs on the same header") or "") .. ".")
+      local ok, why, stuck, code = M.plan_site(rec, goal, h)
+      if not ok then return nil, why, stuck, code end
     end
     local b = goal.block
     local F = b.fluid
