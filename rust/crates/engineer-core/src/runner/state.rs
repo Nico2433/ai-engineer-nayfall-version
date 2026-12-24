@@ -56,6 +56,16 @@ impl QueuedEvent {
 /// Events kept while no turn takes them; the older ones are only counted.
 const EVENTS_KEPT: usize = 40;
 
+/// The words of a turn cut by the app, not by a player: the model is told and looks again.
+pub(super) fn cut_off_event(text: &str) -> QueuedEvent {
+    QueuedEvent {
+        text: text.into(),
+        wake: true,
+        routine: false,
+        done: None,
+    }
+}
+
 /// One more event in the queue.
 pub(super) fn queue_event(events: &mut Vec<QueuedEvent>, event: QueuedEvent) {
     const LEFT_OUT: &str = "left_out: ";
@@ -153,6 +163,9 @@ impl Runner {
         }
         if let Some(a) = &i.awaiting {
             m.insert("awaiting".into(), a.to_value());
+        }
+        if !i.unsaid.is_empty() {
+            m.insert("unsaid".into(), json!(i.unsaid));
         }
         if !messages.is_empty() || !events.is_empty() {
             m.insert("queued".into(), json!({"messages": messages, "events": events.iter().map(QueuedEvent::to_value).collect::<Vec<_>>(), "tick": i.last_tick}));

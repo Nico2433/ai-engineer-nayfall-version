@@ -356,3 +356,40 @@ async fn a_redirect_is_never_followed_the_second_origin_gets_no_request_and_no_k
     })
     .await;
 }
+
+/// Some servers leave `index` out: a call with an id or a name of its own is another call, a piece with neither goes on with the last.
+#[test]
+fn parallel_calls_without_an_index_stay_apart() {
+    let piece = |id: Value, name: Value, args: &str| {
+        chunk(
+            json!({"tool_calls": [{"id": id, "function": {"name": name, "arguments": args}}]}),
+            Value::Null,
+        )
+    };
+    let no = || Value::Null;
+    let by_id = [
+        piece(json!("a"), json!("mine"), "{\"name\":"),
+        piece(no(), no(), "\"coal\"}"),
+        piece(json!("b"), json!("observe"), "{}"),
+    ];
+    // (The id of the call repeated on each piece.)
+    let repeated = [
+        piece(json!("a"), json!("mine"), "{\"name\":"),
+        piece(json!("a"), no(), "\"coal\"}"),
+        piece(json!("b"), json!("observe"), "{}"),
+    ];
+    let by_name = [
+        piece(no(), json!("mine"), "{\"name\":\"coal\"}"),
+        piece(no(), json!("observe"), "{}"),
+    ];
+    for pieces in [by_id.concat(), repeated.concat(), by_name.concat()] {
+        let end = chunk(json!({}), json!("tool_calls"));
+        let stream = format!("{pieces}{end}data: [DONE]\n\n");
+        let r = run_stream(vec![stream.into_bytes()]).unwrap();
+        let calls: Vec<(&Value, &Value)> = (r["content"].as_array().unwrap().iter())
+            .map(|c| (&c["name"], &c["input"]))
+            .collect();
+        let want = (json!("mine"), json!({"name": "coal"}));
+        assert_eq!(calls, [(&want.0, &want.1), (&json!("observe"), &json!({}))]);
+    }
+}

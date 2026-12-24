@@ -168,6 +168,8 @@ struct Inner {
     pause: Option<Pause>,
     abort: Option<Signal>,
     last_status: Option<String>,
+    /// Replies the game couldn't take (out of reach for a moment), the newest few: said at the next round, by the next run too.
+    unsaid: Vec<String>,
     /// Lines noted for the chat window and not sent yet.
     notes: Vec<String>,
     paused_notice: bool,
@@ -256,6 +258,7 @@ impl Runner {
                 turn: None,
                 crashed: false,
                 pause: None,
+                unsaid: vec![],
                 abort: None,
                 last_status: None,
                 notes: vec![],
@@ -294,8 +297,37 @@ impl Runner {
         }
         let mut i = self.inner.borrow_mut();
         i.drop_queued();
+        i.unsaid.clear();
         i.auto_turns = 0;
         i.reset_pending = true;
+    }
+
+    /// Says something to the players: at once, or, when the game can't take it, at a later round, in its order.
+    async fn reply(&self, text: &str) {
+        const KEPT: usize = 5;
+        let waits = !self.inner.borrow().unsaid.is_empty();
+        if waits || self.game.say(text, false).await.is_err() {
+            let mut i = self.inner.borrow_mut();
+            i.unsaid.push(text.into());
+            let over = i.unsaid.len().saturating_sub(KEPT);
+            i.unsaid.drain(..over);
+        }
+    }
+
+    /// Says what waits (`reply`), as far as the game takes it.
+    async fn say_waiting(&self) {
+        loop {
+            let Some(text) = self.inner.borrow().unsaid.first().cloned() else {
+                return;
+            };
+            if self.game.say(&text, false).await.is_err() {
+                return;
+            }
+            let unsaid = &mut self.inner.borrow_mut().unsaid;
+            if unsaid.first() == Some(&text) {
+                unsaid.remove(0);
+            }
+        }
     }
 
     /// While held no new turn starts (a running one goes on to its end).

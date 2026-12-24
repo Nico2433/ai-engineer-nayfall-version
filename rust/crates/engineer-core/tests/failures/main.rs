@@ -4,6 +4,7 @@ mod common;
 #[path = "../common/http.rs"]
 mod http;
 mod model;
+mod reach;
 use common::TempDir;
 use common::fakes::*;
 use engineer_core::agent::*;

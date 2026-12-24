@@ -151,6 +151,9 @@ impl Runner {
                 i.name = saved["name"].as_str().map(String::from);
                 i.world_told = saved["world"].as_str().map(String::from);
                 i.owner_asked_last = saved["ownerAsked"] == true;
+                i.unsaid = (saved["unsaid"].as_array().into_iter().flatten())
+                    .filter_map(|t| t.as_str().map(String::from))
+                    .collect();
                 // Work taken past the cursor but not into the conversation before the stop, unless it's gone stale.
                 if let Some(q) = saved["queued"].as_object().filter(|q| {
                     let t = q.get("tick").and_then(Value::as_i64).unwrap_or(i64::MIN);
@@ -209,12 +212,7 @@ impl Runner {
             }
             let mut i = self.inner.borrow_mut();
             if self.agent.interrupted && i.auto_turns > 0 {
-                i.events.push(QueuedEvent {
-                    text: "app_restarted: the AI Engineer app restarted in the middle of your turn. Check where things stand and carry on.".into(),
-                    wake: true,
-                    routine: false,
-                    done: None,
-                });
+                i.events.push(cut_off_event("app_restarted: the AI Engineer app restarted in the middle of your turn. Check where things stand and carry on."));
             }
         }
         // The chat's clear generation is durable in the poll: a clear whose event was never seen (the stream overflowed, the app
@@ -230,17 +228,22 @@ impl Runner {
             }
             self.inner.borrow_mut().clear_gen = Some(g);
         }
-        // Events were dropped after the cursor (the engineer's stream is bounded): what is queued or running was made from a stream
-        // with a hole in it. It is dropped, and the engineer goes on from what the game still holds (these items, its view).
+        // Events were dropped after the cursor (the engineer's stream is bounded), a Stop perhaps among them: the running turn ends and
+        // the queued events go, and the engineer goes on from what the game still holds (these items, its view). What players said was
+        // read before the hole and stays: queued, or in the conversation of the turn that ends here.
         if poll.overflow {
             (self.log)(
                 "the game dropped events this engineer hadn't read: starting again from what is left",
             );
-            if let Some(a) = self.inner.borrow().abort.clone() {
-                a.abort();
-            }
             let mut i = self.inner.borrow_mut();
-            i.drop_queued();
+            i.events.clear();
+            if let Some(f) = &mut i.in_flight {
+                f.events.clear();
+            }
+            if let Some(a) = i.abort.clone() {
+                a.abort();
+                i.events.push(cut_off_event("events_lost: so much happened that the game dropped events, and your turn was cut off. Check where things stand and carry on with what you were asked last."));
+            }
             i.world_told = None;
         }
         for item in &items {
@@ -292,6 +295,7 @@ impl Runner {
                 }
             }
         }
+        self.say_waiting().await;
         // Keep-busy mode: tell the AI when it changes, on its next turn. The mod runs the build order itself.
         {
             let mut i = self.inner.borrow_mut();

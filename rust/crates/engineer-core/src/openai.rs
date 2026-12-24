@@ -214,10 +214,18 @@ impl ChatStream {
             }
         }
         for call in delta["tool_calls"].as_array().into_iter().flatten() {
-            let slot = self
-                .calls
-                .entry(call["index"].as_u64().unwrap_or(0))
-                .or_default();
+            // Some servers leave `index` out: an id or a name of its own begins another call, a piece with neither goes on with the last.
+            let index = call["index"].as_u64().unwrap_or_else(|| {
+                let Some((last, (id, name, _))) = self.calls.last_key_value() else {
+                    return 0;
+                };
+                let another = match call["id"].as_str().filter(|i| !i.is_empty()) {
+                    Some(own) => own != id,
+                    None => !name.is_empty() && call["function"]["name"].is_string(),
+                };
+                last + u64::from(another)
+            });
+            let slot = self.calls.entry(index).or_default();
             if let Some(id) = call["id"].as_str().filter(|i| !i.is_empty()) {
                 slot.0 = id.into();
             }

@@ -232,7 +232,11 @@ impl Hooks for RunnerHooks {
             if quiet { "  ..." } else { "engineer:" }
         ));
         self.runner.flush_notes();
-        let _ = self.runner.game.say(text, quiet).await;
+        if quiet {
+            let _ = self.runner.game.say(text, true).await;
+        } else {
+            self.runner.reply(text).await;
+        }
     }
 
     async fn tool(&self, name: &str, input: &Value) -> ToolOutcome {
@@ -416,7 +420,7 @@ impl Runner {
                     me.note(&format!("error: {error}"));
                 }
                 if let Some(words) = me.turn_failed(&error) {
-                    let _ = me.game.say(&words, false).await;
+                    me.reply(&words).await;
                 }
             } else if !abort.aborted() {
                 me.inner.borrow_mut().pause = None;

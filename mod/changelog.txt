@@ -67,6 +67,9 @@ Version: 0.2.81
     - A hosted model behind an OpenAI-compatible address (OpenRouter and the like) is no longer treated as a small local one: it isn't held back by rules made for those, and in keep-busy mode it finds itself something to do again when the build order is done.
     - Fix: a guest's request cut off halfway (the model failed after its first step) could be finished with the owner's rights when the owner wrote next. It keeps the guest's.
     - Fix: what the engineer is refused (emptying a chest nobody asked for, working on a mere "hello", placing turrets by hand when asked to defend) is refused inside a chain of steps and in its queue too.
+    - Fix: a reply given while the game was out of reach for a moment (a save, a reconnect) is said when it's back, instead of being lost.
+    - Fix: when so much happened that the game dropped events, what you had written is still answered.
+    - Fix: with some OpenAI-compatible servers, two actions asked for at once were mixed into one that failed.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

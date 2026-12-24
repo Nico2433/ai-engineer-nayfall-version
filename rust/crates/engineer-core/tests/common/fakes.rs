@@ -183,6 +183,10 @@ pub struct GameState {
     /// Whether each poll said the AI was in a turn.
     pub thinking: Vec<bool>,
     pub unanswered: Vec<bool>,
+    /// The next poll says events were dropped.
+    pub overflow: bool,
+    /// While set, nothing can be said in the game.
+    pub mute: bool,
     /// The turn stamp each poll sent, and what the save held for the next one (answered once).
     pub turns_sent: Vec<Option<i64>>,
     pub turn_held: Option<i64>,
@@ -364,11 +368,15 @@ impl Game for FakeGame {
             cheats_allowed: s.cheats_allowed,
             memory: s.memory.clone(),
             pairing: Some(s.pairing),
+            overflow: std::mem::take(&mut s.overflow),
             turn,
             ..Default::default()
         })
     }
     async fn say(&self, text: &str, progress: bool) -> Result<(), String> {
+        if self.s.borrow().mute {
+            return Err("RCON connection closed".into());
+        }
         self.s.borrow_mut().said.push((text.to_string(), progress));
         Ok(())
     }
