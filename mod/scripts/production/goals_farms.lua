@@ -184,18 +184,6 @@ function P.init(M, shared)
     return nil, why
   end
 
-  -- `goal`, its tasks set, takes its place as the newest of `book`.
-  local function add_goal(rec, book, goal)
-    book.next = book.next + 1
-    for _, t in ipairs(goal.tasks) do
-      t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
-      t.parent, t.status = goal.id, "AVAILABLE"
-    end
-    book.list[#book.list + 1] = goal
-    M.touch(goal, rec.id)
-    return goal, false
-  end
-
   -- A farm goal: one BUILD task (the tower, its inserter and chest) and a VERIFY task (the harvest reaches the chest).
   local function add_farm(rec, book, key, rate, origin, farm)
     local e = rec.entity
@@ -209,7 +197,7 @@ function P.init(M, shared)
       {kind = "BUILD", target = farm.tower, item = farm.product, rate = rate, count = 1, machine = farm.entity, executor = "farm"},
       {kind = "VERIFY", target = farm.product, rate = rate, farm = true},
     }
-    return add_goal(rec, book, goal)
+    return M.add_custom(rec, goal), false
   end
 
   -- The seeds (by name) whose plant gives `item`: from the prototypes alone, worked out once.
@@ -372,7 +360,7 @@ function P.init(M, shared)
       {kind = "BUILD", target = route.machine, item = item, rate = rate, count = 1, machine = route.machine, executor = sort and "sort" or "recycle", sci = sci ~= nil},
       {kind = "VERIFY", target = item, rate = rate, recycle = true},
     }
-    return add_goal(rec, book, goal)
+    return M.add_custom(rec, goal), false
   end
 
   -- A sorting-cell goal (salvage.lua) for `item` (copper plates, or red science packs with `sci`): blocked RATE_LIMIT before anything is
