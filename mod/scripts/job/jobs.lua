@@ -225,6 +225,8 @@ local function finish(rec, job, ok, result)
     if M.on_auto_finished then M.on_auto_finished(rec, job, ok, result) end
     return
   end
+  -- (A hung block's: no word to the model, its goal speaks for it; the block hears why one failed.)
+  if job.block then return M.on_block_job and M.on_block_job(job.block, rec.last_end.why) end
   -- defense.lua's jobs (upkeep: no word to the AI; fortify: its own record and the result it built): true when it said it all.
   if job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result) then return end
   if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end

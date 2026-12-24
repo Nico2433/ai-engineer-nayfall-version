@@ -13,12 +13,14 @@ use serde_json::{Value, json};
 pub(super) async fn cases(s: &Session, only: Option<&str>) -> R<()> {
     for name in [
         "another bus and a removed engineer",
+        "quiet jobs",
     ] {
         if only.is_none_or(|o| name.contains(o)) {
             println!("{name}");
             s.server(
                 StartOptions::port(ports::BLOCK_BUS),
                 async |server: &Server| match name {
+                    "quiet jobs" => quiet(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -91,6 +93,45 @@ async fn forgotten(server: &Server) -> R<()> {
         T,
         gone == json!({"blocks": 0, "ghosts": 0}),
         "a removed engineer's block and its ghosts are gone: {gone}"
+    );
+    Ok(())
+}
+
+/// A block's own jobs end without a word to the model (its goal speaks for it), and a failed one tells the block why.
+async fn quiet(server: &Server) -> R<()> {
+    stage(server).await?;
+    modj(server, "local u = mod('util') local emit = u.emit storage.woke = {} u.emit = function(id, kind, data) \
+        if kind == 'job_done' or kind == 'job_failed' then storage.woke[#storage.woke + 1] = kind .. ' ' .. tostring(data.job) end \
+        return emit(id, kind, data) end rcon.print('{}')").await?;
+    let (x, y) = mark(&CASES[0]);
+    let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "the taps in", |s| s["phase"] == json!("measure")).await?;
+    let woke = modj(
+        server,
+        "rcon.print(helpers.table_to_json({n = #storage.woke, first = storage.woke[1]}))",
+    )
+    .await?;
+    check!(
+        T,
+        woke["n"] == json!(0),
+        "no job of the block's wakes the model: {woke}"
+    );
+    // A walk into a pond, run as a block's job.
+    modj(server, "local t = {} for x = 50, 70 do for y = 50, 70 do if math.abs(x - 60) > 1 or math.abs(y - 60) > 1 then t[#t + 1] = {name = 'water', position = {x, y}} end end end \
+        game.surfaces[1].set_tiles(t) local rec = storage.engineers[storage.who] \
+        storage.blocks.list[999] = {id = 999, engineer = storage.who, phase = 'done', takes = {}} \
+        mod('jobs').start(rec, 'walk', {x = 60.5, y = 60.5}) rec.job.block = 999 rcon.print('{}')").await?;
+    let got = server
+        .until("the walk to end", 200.0, async || {
+            let v = modj(server, "local rec = storage.engineers[storage.who] rcon.print(helpers.table_to_json({busy = rec.job ~= nil and rec.job.block == 999, why = storage.blocks.list[999].job_error, n = #storage.woke}))").await?;
+            Ok((v["busy"] == json!(false)).then_some(v))
+        })
+        .await?;
+    check!(
+        T,
+        got["why"].is_string() && got["n"] == json!(0),
+        "the block learns why its job failed, and only the block: {got}"
     );
     Ok(())
 }

@@ -50,6 +50,12 @@ end
 
 local ordered, start_job = P.ordered, P.start_job
 
+-- How a job of block `id`'s ended (jobs.lua): why it failed, or nil.
+jobs.on_block_job = function(id, why)
+  local b = storage.blocks and storage.blocks.list[id]
+  if b then b.job_error = why end
+end
+
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.
 function P.build(b, rec)
   if ordered(rec) then return end -- ours, or an order that came in between: the ghosts wait
