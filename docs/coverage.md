@@ -252,7 +252,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Leaves the in-game chat window closed when given a message | `/ai` | `net/bridge_chat.lua` | `game/ai-command`: simulated player, not a reply test | tested |
 | Colors the engineer's body, labels and chat | `/ai color` | `crew/roster.lua` | `roster/color`, `roster/chat-color` | tested |
 | Selects an engineer and model in the game window | Chat window | `ui/gui_window.lua`, `ui/gui_models.lua` | [Roadmap](roadmap.md#players-and-memory): real player interaction outstanding | not proven |
-| Shows each engineer's state and model in the app | Desktop engineer rows | `ui.rs` (desktop) | [Roadmap](roadmap.md#players-and-memory): real player interaction outstanding | not proven |
+| Shows each engineer's state and model in the app | Desktop engineer rows | `ui/status.rs` (desktop) | `the_status_page_shows_each_engineers_state_and_model` (the rows as drawn, no real window); where the states come from: `each_engineer_reports_idle_busy_or_waiting_for_the_model_…` | tested |
 
 The three coding CLI cases check launch arguments or configuration, not a live session. The signed update cases use local fixtures, not a published release.
 

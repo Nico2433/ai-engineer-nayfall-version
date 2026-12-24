@@ -452,3 +452,30 @@ fn whatever_plays_has_its_cheats_switch_once() {
         assert_eq!(shown, 1, "{id}");
     }
 }
+
+#[test]
+fn the_status_page_shows_each_engineers_state_and_model() {
+    let c = open("engineers");
+    let texts: Vec<&str> = c.texts.iter().map(|(t, _)| t.as_str()).collect();
+    // A row reads: who, its state, its model, and what it is at while it isn't idle.
+    for row in [
+        &[
+            "#1 Nayfall's engineer (id 1)",
+            "busy",
+            "· qwen3:4b (default)",
+            "Mining gold-stromatolite near (44, 87)",
+        ][..],
+        &[
+            "#2 Beta (id 2)",
+            "waiting for the model",
+            "· Claude Sonnet",
+            "Placing a stone furnace",
+        ],
+        &["#3 Gamma (id 3)", "idle", "· qwen3:4b (default)"],
+    ] {
+        assert!(
+            texts.windows(row.len()).any(|w| w == row),
+            "no row {row:?} in {texts:?}"
+        );
+    }
+}
