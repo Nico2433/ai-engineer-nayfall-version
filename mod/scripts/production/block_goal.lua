@@ -243,17 +243,23 @@ function M.column(rec, goal, why, at)
   local id, created = goal.id, goal.created
   goals.cancel(rec.id, goal)
   goal.hung = nil
-  local ok, new = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER")
+  local ok, new, stood = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER")
   if not ok then util.unexpected("goal " .. goal.item, new) end
   if not ok then
     if not (type(new) == "table" and new.expected) then error(new, 0) end
     goal.status, goal.reason = "BLOCKED", "NO_SHAPE: " .. why
     return
   end
-  for i = #list, 1, -1 do
-    if list[i] == new and new ~= goal then table.remove(list, i) end
+  -- (A goal that stood makes it already: that one stays as it is, and this one stays cancelled, naming it.)
+  if stood then
+    goal.reason = "not hung from the bus: " .. why .. "; goal " .. new.id .. " makes it already"
+    goals.touch(goal, rec.id)
+    ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already.")
+    return
   end
-  if new == goal then return end
+  for i = #list, 1, -1 do
+    if list[i] == new then table.remove(list, i) end
+  end
   local status = new.status
   goals.cancel(rec.id, new)
   for k in pairs(goal) do goal[k] = nil end

@@ -17,12 +17,14 @@ mod check;
 mod load;
 mod models;
 mod parse;
+mod provider;
 mod save;
 mod slots;
 pub use check::*;
 pub use load::*;
 pub use models::*;
 pub use parse::*;
+pub use provider::*;
 pub use save::*;
 pub use slots::*;
 
@@ -244,7 +246,7 @@ pub struct StoredProfile {
     pub credential: Option<Binding>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CliKind {
     #[serde(rename = "claude-code")]
     ClaudeCode,

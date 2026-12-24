@@ -701,14 +701,13 @@ async fn body(server: &Server) -> R<()> {
             && label["marker"] == json!(true),
         "the name above its head and its map marker are back on the new planet: {label}"
     );
+    // (The mod's storage: the scenario's has no claims whatever the mod does.)
+    let claims = m(server, "local n = 0 for _ in pairs(storage.ship_claims or {}) do n = n + 1 end rcon.print(helpers.table_to_json({n = n}))").await?;
     check_eq!(
         T,
-        server
-            .lua("local n=0 for _ in pairs(storage.ship_claims or {}) do n=n+1 end rcon.print(n)")
-            .await
-            .is_ok(),
-        true,
-        "claims readable"
+        claims["n"],
+        json!(0),
+        "both trips done, no ship is still claimed"
     );
 
     // ---- A death on the platform during a trip: one death, nothing left on the ship, and it comes back on the planet the ship orbits.

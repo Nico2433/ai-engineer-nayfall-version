@@ -210,7 +210,6 @@ async fn spare_power(server: &Server) -> R<()> {
     let step = async |code: &str| -> R<()> {
         case(server, "spare_power", &[LOADS, code].concat()).await?;
         // (A network's statistics are of the last tick; an engine takes a few to start.)
-        // (The interface is refilled by hand after its starved step: what charges its buffer counts as drawn, until it is full.)
         wait_ticks(server, 90).await
     };
     step(&[
@@ -227,11 +226,22 @@ async fn spare_power(server: &Server) -> R<()> {
         iface.power_production = 200000 / 60"#)
     .await?;
     step(r#"assert(on(-12.5) == 1, "200 kW for a 300 kW radar reads " .. tostring(on(-12.5)))
-        iface.power_production = 50000000 / 60 iface.energy = iface.electric_buffer_size
+        iface.power_production = 50000000 / 60
         put("steam-engine", -14.5, 2.5) put("infinity-pipe", -14.5, 5.5).set_infinity_pipe_filter{name = "steam", percentage = 1, temperature = 165}"#)
     .await?;
+    // (Then the accumulator's network gets panels, by day, and the accumulator half its charge: it charges.)
     step(r#"local engine = s.find_entities_filtered{name = "steam-engine", position = {-14.5, 2.5}, radius = 1}[1]
         assert(engine.energy_generated_last_tick > 0, "the engine beside the interface generates")
-        assert(near(on(-12.5), 300 / 50900), "300 kW of a 900 kW engine and 50 MW reads " .. tostring(on(-12.5)))"#)
+        assert(near(on(-12.5), 300 / 50900), "300 kW of a 900 kW engine and 50 MW reads " .. tostring(on(-12.5)))
+        local a = s.find_entities_filtered{name = "accumulator", position = {10, -2}, radius = 1}[1] a.energy = a.electric_buffer_size / 2
+        put("solar-panel", 10.5, 2.5) put("solar-panel", 14.5, -2.5) storage.t_day, s.always_day = s.always_day, true"#)
+    .await?;
+    step(r#"assert(on(12.5) and on(12.5) < 0.05, "accumulators charging on spare sun read as load: " .. tostring(on(12.5)))
+        s.find_entities_filtered{name = "assembling-machine-1", position = {14.5, 2.5}, radius = 1}[1].destroy() put("radar", 14.5, 2.5)"#)
+    .await?;
+    step(
+        r#"local got = on(12.5) s.always_day, storage.t_day = storage.t_day, nil
+        assert(got == 1, "300 kW on 120 kW of panels and an accumulator reads " .. tostring(got))"#,
+    )
     .await
 }

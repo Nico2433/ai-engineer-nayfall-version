@@ -568,3 +568,77 @@ fn a_port_that_is_no_port_is_not_taken() {
     let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
     assert_eq!(config.rcon.unwrap().port, i64::from(RCON_PORT));
 }
+
+/// The menu as it is read, and each number's answer: a coding CLI is offered again at the number it was chosen by.
+#[test]
+fn the_menu_of_who_plays_reads_as_before_and_each_number_gives_its_cli() {
+    let menu = [
+        "\nWho should play your engineer?",
+        "  1. Claude, through your Anthropic API key (recommended)",
+        "  2. A local model on this computer, through Ollama or llama.cpp's llama-server (free, much less capable)",
+        "  3. Any OpenAI-compatible API (OpenAI, OpenRouter, llama.cpp, vLLM, LM Studio...)",
+        "  4. Claude Code, on your own login (no API key; it uses your subscription)",
+        "  5. Codex, on your own login (no API key)",
+        "  6. OpenCode, on your own login (no API key)",
+    ];
+    for (number, kind) in [
+        ("4", CliKind::ClaudeCode),
+        ("5", CliKind::Codex),
+        ("6", CliKind::OpenCode),
+    ] {
+        let fx = Fx::new();
+        // (OpenCode is also asked where its model comes from: a provider signed in to, and its name.)
+        let mut answers = vec![number];
+        if kind == CliKind::OpenCode {
+            answers.extend(["3", "a/b"]);
+        } else {
+            answers.push("");
+        }
+        answers.extend(["", "", "", "", "27015", "pw"]);
+        let (mut h, script) = host(&answers);
+        let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
+        let chosen = |c: &Config| {
+            let name = c.active_profile.clone().expect("a CLI profile");
+            let list = c.cli_profiles.clone().unwrap_or_default();
+            list.iter().find(|p| p.name == name).expect("named").backend
+        };
+        assert_eq!(chosen(&config), kind);
+        let said = script.lock().unwrap().said.clone();
+        assert!(said.windows(menu.len()).any(|w| w == menu), "{said:#?}");
+
+        // Enter keeps it.
+        let (mut h, script) = host(&["", "", "", "", "", "", "", ""]);
+        let again = run_setup(&mut h, Some(&config), &save_options(&fx)).unwrap();
+        assert_eq!(chosen(&again), kind);
+        let asked = script.lock().unwrap().questions[0].clone();
+        assert!(
+            asked.starts_with(&format!("Choose 1-6 [{number}]")),
+            "{asked}"
+        );
+    }
+}
+
+#[test]
+fn the_saved_provider_is_the_menus_default() {
+    for (provider, number) in [("anthropic", "1"), ("local", "2"), ("openai", "3")] {
+        let fx = Fx::new();
+        let block = |url: &str, model: &str| {
+            serde_json::from_value(
+                serde_json::json!({"url": url, "model": model, "context": 16384}),
+            )
+            .unwrap()
+        };
+        let saved = Config {
+            provider: Some(provider.into()),
+            api_key: KEY.into(),
+            local: Some(block("http://localhost:11434", "qwen3:4b")),
+            openai: Some(block("https://api.openai.com/v1", "gpt-a")),
+            ..Default::default()
+        };
+        let (mut h, script) = host(&["", "", "", "", "", "", "", "", "", "", "", "pw"]);
+        run_setup(&mut h, Some(&saved), &save_options(&fx)).unwrap();
+        let asked = script.lock().unwrap().questions[0].clone();
+        let expected = format!("Choose 1-6 [{number}]");
+        assert!(asked.starts_with(&expected), "{provider}: {asked}");
+    }
+}

@@ -230,7 +230,7 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
           e.teleport(storage.open_spot) e.health=health for n,c in pairs(items or {}) do e.insert{name=n,count=c} end end ";
     // The state read while it runs: its health, the job's kind, how far it is from the spot, whether it is covered.
     const READ: &str = "rcon.print(helpers.table_to_json({health=e.health/e.max_health, job=r.job and r.job.kind or '', way=math.sqrt((e.position.x-storage.open_spot.x)^2+(e.position.y-storage.open_spot.y)^2), \
-        covered=S.covered(s,e.position), up=#rods(), held=e.get_item_count('lightning-rod'), tick=game.tick}))";
+        covered=S.covered(s,e.position), making=e.crafting_queue_size, up=#rods(), held=e.get_item_count('lightning-rod'), tick=game.tick}))";
     let lua = async |code: &str| -> R<String> {
         Ok(server
             .mod_lua(&format!("{HEAD}{code}"))
@@ -279,6 +279,29 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
         wrong.push(format!(
             "hurt, it walks on past a rod in the open (seen {open} times), or never gets there: {}",
             last(&seen)
+        ));
+    }
+    // The same with the parts of a rod in hand: under the one that stands first, not made out in the storm.
+    lua(&format!("fresh(e.max_health*0.5, {{['copper-cable']=12,['steel-plate']=8,['stone-brick']=4}}) e.force.recipes['lightning-rod'].enabled=true \
+        s.create_entity{{name='lightning-rod',position={{storage.open_spot.x+25,storage.open_spot.y+8}},force='player'}} {walk} rcon.print(1)")).await?;
+    let seen = watch(9000.0).await?;
+    let open = seen
+        .iter()
+        .filter(|s| health(s) < 0.9 && s["covered"] == json!(false) && s["making"] != json!(0))
+        .count();
+    if open > 0 || !(far(&last(&seen)) > 85.0) {
+        wrong.push(format!(
+            "with cover in reach it stands in the open making a rod (seen {open} times): {}",
+            last(&seen)
+        ));
+    }
+    // With nothing in reach it makes one where it stands, and stays by it.
+    lua(&format!("fresh(e.max_health*0.5, {{['copper-cable']=12,['steel-plate']=8,['stone-brick']=4}}) {walk} rcon.print(1)")).await?;
+    let seen = watch(9000.0).await?;
+    let end = last(&seen);
+    if end["up"] != json!(1) || !(far(&end) > 85.0) {
+        wrong.push(format!(
+            "with nothing in reach and the parts in hand it makes no rod: {end}"
         ));
     }
     // Struck on its way with a rod in hand: it goes up, and it stays by it until healed.
@@ -335,6 +358,99 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
         "{} wrong:\n  {}",
         wrong.len(),
         wrong.join("\n  ")
+    );
+    Ok(())
+}
+
+/// A storm at work. A fresh goal sends it mining scrap; at night, every 300 ticks (too often to heal between) for a game
+/// minute, the game's lightning picks it, unless an attractor covers it and would take the strike. (A strike sent at the spot
+/// goes to the ruins about it, so it names the engineer.) With `combat/storm.lua` it lives; the same storm with that module
+/// silenced must kill it, or the case proves nothing.
+pub(super) async fn storm_work(server: &Server) -> R<()> {
+    let case = "defense/stormwork";
+    let w = planets::start_planet(server, "fulgora", Some("defense-stormwork")).await?;
+    w.watch_deaths().await?;
+    w.game
+        .tool_ok(
+            "goal",
+            json!({"item": "automation-science-pack", "per_minute": 1}),
+        )
+        .await?;
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let strikes = async |silenced: bool| -> R<(String, Vec<Value>)> {
+        // (Mining, in the open: where the goal sends it.)
+        server
+            .until("mining in the open", 300.0, async || {
+                let at = server
+                    .mod_lua("local r = storage.engineers[0] local e = r.entity rcon.print(r.job and r.job.kind == 'mine' and e.mining_state.mining and not mod('storm').covered(e.surface, e.position) and math.floor(e.position.x) .. ' ' .. math.floor(e.position.y) or '')")
+                    .await?;
+                let at = at.trim().to_string();
+                Ok((!at.is_empty()).then_some(at))
+            })
+            .await?;
+        if silenced {
+            server
+                .mod_lua("local S = mod('storm') S.struck = function() end S.tick = function() end storage.engineers[0].storm = {} rcon.print(1)")
+                .await?;
+        }
+        let at = w
+            .lua("local s = game.surfaces.fulgora s.daytime = 0.5 s.freeze_daytime = true storage.hits, storage.strikes = {}, 0 \
+                  script.on_nth_tick(300, function() local e = s.find_entities_filtered{type = 'character'}[1] \
+                    if not e or storage.strikes >= 12 then return end storage.strikes = storage.strikes + 1 \
+                    for _, a in pairs(s.find_entities_filtered{type = 'lightning-attractor', position = e.position, radius = 64}) do \
+                      if math.sqrt((a.position.x - e.position.x) ^ 2 + (a.position.y - e.position.y) ^ 2) <= a.prototype.get_attraction_range_elongation(a.quality) then return end end \
+                    s.create_entity{name = 'lightning', position = e.position, target = e} end) \
+                  local e = s.find_entities_filtered{type = 'character'}[1] rcon.print(game.tick .. ' at ' .. math.floor(e.position.x) .. ',' .. math.floor(e.position.y))")
+            .await?;
+        // (Until it is dead, or the last strike is well past.)
+        server
+            .until("the storm over", 120.0, async || {
+                let n = num_mod(
+                    server,
+                    "local e = storage.engineers[0].entity rcon.print(e and e.valid and 0 or 1)",
+                )
+                .await?;
+                let done = w.lua("rcon.print(storage.strikes)").await?;
+                Ok((n == 1.0 || done == "12").then_some(()))
+            })
+            .await?;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let now = server
+            .mod_lua("local r = storage.engineers[0] local e = r.entity if not (e and e.valid) then rcon.print('dead; storm ' .. helpers.table_to_json(r.storm or {})) return end rcon.print('health ' .. math.floor(e.health) .. ', at ' .. math.floor(e.position.x) .. ',' .. math.floor(e.position.y) .. ', ' .. (mod('storm').covered(e.surface, e.position) and 'covered' or 'in the open') .. ', job ' .. tostring(r.job and r.job.describe) .. '; storm ' .. helpers.table_to_json(r.storm or {}))")
+            .await?;
+        Ok((
+            format!("storm from tick {at}; then {}", now.trim()),
+            w.hits().await?,
+        ))
+    };
+    let told = |hits: &[Value]| {
+        let one = |h: &Value| {
+            format!(
+                "tick {} health {}{}{}",
+                h["tick"],
+                h["health"],
+                if h["walking"] == true { " walking" } else { "" },
+                if h["died"] == true { " DIED" } else { "" }
+            )
+        };
+        hits.iter().map(one).collect::<Vec<_>>().join("; ")
+    };
+    let died = |hits: &[Value]| hits.iter().any(|h| h["died"] == true);
+    let (end, hits) = strikes(false).await?;
+    println!("  with storm: {end}\n  its hits: {}", told(&hits));
+    check!(
+        case,
+        !died(&hits) && !hits.is_empty(),
+        "struck while at work, it lives ({end}; hits: {})",
+        told(&hits)
+    );
+    let (end, hits) = strikes(true).await?;
+    println!("  storm silenced: {end}\n  its hits: {}", told(&hits));
+    check!(
+        case,
+        died(&hits),
+        "the same storm kills one that does nothing about it ({end}; hits: {})",
+        told(&hits)
     );
     Ok(())
 }

@@ -247,11 +247,20 @@ end
 function stages.hunt(rec, job)
   local e = rec.entity
   local from = job.hunt_from
-  -- (Looked for every fifth tick; between, the ones seen that still live.)
+  -- (Looked for every fifth tick; between, the ones seen that still live. `after_hunt`: a sweep, only what keeps the engineer from
+  -- going for things (as far round it as kit.chased looks), then back to that stage.)
   local units = {}
   for _, u in ipairs(game.tick % 5 ~= 0 and job.hunt_seen or {}) do if u.valid then units[#units + 1] = u end end
-  if #units == 0 then units = loose(e, from, HUNT_RADIUS) end
+  if #units == 0 then
+    if job.after_hunt then units = loose(e, e.position, defense.kit.CHASE_RADIUS) else units = loose(e, from, HUNT_RADIUS) end
+  end
   job.hunt_seen = units
+  if job.after_hunt and #units == 0 then
+    cease(e)
+    job.stage, job.after_hunt, job.units_start, job.units_left, job.killed, job.move, job.biting, job.hunt_seen =
+      job.after_hunt, nil, nil, nil, nil, nil, nil, nil
+    return
+  end
   job.units_left = #units
   job.units_start = math.max(job.units_start or 0, #units)
   job.killed = job.units_start - #units
@@ -260,7 +269,7 @@ function stages.hunt(rec, job)
     return finish(job, nil, rec)
   end
   -- A survivor beside a nest we haven't taken on: evaluate it.
-  if game.tick % 60 == 0 then
+  if game.tick % 60 == 0 and not job.after_hunt then
     -- (One search for all of them: the nests not taken on, each read once; then who is within 40 tiles of one.)
     local known, strange = {}, {}
     for _, g in ipairs(job.groups) do for _, m in ipairs(g) do if m.valid then known[m.unit_number] = true end end end

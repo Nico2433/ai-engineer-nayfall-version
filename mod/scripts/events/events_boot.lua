@@ -12,6 +12,7 @@ local world = require("scripts.knowledge.world")
 local milestones = require("scripts.auto.milestones")
 local index = require("scripts.production.index")
 local tasks = require("scripts.job.tasks")
+local block_build = require("scripts.production.block_build")
 
 -- Who keeps names of items, ores, recipes, technologies or planets in the save. After a change of mods each says what becomes of its own that
 -- the game no longer has (core/gone.lua): the game raises on such a name wherever it is asked about, at every load. A module that starts
@@ -21,6 +22,7 @@ local KEEP_NAMES = {
   require("scripts.job.jobs"),
   require("scripts.job.crafts"),
   goals,
+  block_build, -- (after its goals)
   require("scripts.production.outside"),
   memory,
   require("scripts.crew.left_pack"),
@@ -39,6 +41,7 @@ kept.owners = {
   require("scripts.crew.ship"),
   parts,
   require("scripts.auto.autopilot"),
+  block_build, -- (before the goals it asks about)
   goals,
   memory,
   world,

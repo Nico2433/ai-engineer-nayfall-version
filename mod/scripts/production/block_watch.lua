@@ -1,0 +1,91 @@
+-- What a block's machines make and take (block_build.lua measures it), and the watch over a done block that stands in for
+-- hand-fed machines.
+local sorted = require("scripts.core.sorted")
+local gui = require("scripts.ui.gui")
+
+local W = {}
+
+local BACKED_UP = 3 -- items on a lane of a branch's last tile (it holds 4) that say more arrives than is taken
+W.GOOD = 0.9 -- of the planned rate, measured, that isn't called short
+-- A block that stands in for hand-fed machines is looked at every EVERY ticks. Under DRY of its measured rate for
+-- WATCHED_FOR it gives the item back; at GOOD of it again for as long, it takes over again.
+W.EVERY = 7200
+local WATCHED_FOR, DRY = 36000, 0.5
+
+-- The block's machines: what of its product they have made and what they have used of each bus item (b.takes); and, by item,
+-- whether its branches into the block stand unfilled now. A full one means the item arrives and something else holds the
+-- block; what the machines use can't say that, since a block that stops for one item stops using the others.
+function W.look(b, rec)
+  local made, used, dry, full = 0, {}, {}, {}
+  for _, t in ipairs(b.todo) do
+    local r = t.recipe and prototypes.recipe[t.recipe]
+    local m = r and rec.entity.surface.find_entity(t.name, t.position)
+    if m then
+      if t.recipe == b.product_recipe then
+        for _, p in ipairs(r.products) do
+          if p.name == b.goal then made = made + m.products_finished * (p.amount or 1) end
+        end
+      end
+      for _, i in ipairs(r.ingredients) do
+        if b.takes[i.name] then
+          used[i.name] = (used[i.name] or 0) + m.products_finished / (1 + m.productivity_bonus) * i.amount
+        end
+      end
+    end
+  end
+  for _, branch in ipairs(b.site.taps.branches) do
+    local belt = rec.entity.surface.find_entities_filtered{type = {"transport-belt", "underground-belt"}, position = branch.at}[1]
+    for lane, item in ipairs({branch.lanes.left, branch.lanes.right}) do
+      if belt and belt.get_transport_line(lane).get_item_count() >= BACKED_UP then full[item] = true else dry[item] = true end
+    end
+  end
+  for item in pairs(full) do dry[item] = nil end
+  return made, used, dry
+end
+
+-- Whether the block's product has nowhere to go.
+local function chest_full(b, surface)
+  for _, t in ipairs(b.todo) do
+    local chest = t.name == b.names.chest and surface.find_entity(t.name, t.position)
+    if chest then return not chest.get_inventory(defines.inventory.chest).can_insert{name = b.goal, count = 1} end
+  end
+  return false
+end
+
+-- One look at a done block that stands in for hand-fed machines: what it made since the last one.
+function W.watch(b, goal_of, released, measured)
+  local w = b.watch
+  w.next = game.tick + W.EVERY
+  local rec, goal = storage.engineers[b.engineer], goal_of(b)
+  if not (goal and goal.status == "COMPLETE" and rec and rec.entity and rec.entity.valid
+      and rec.entity.surface.index == b.bus.surface) then
+    w.tick, w.low, w.ok = nil, nil, nil
+    return
+  end
+  local made, _, dry = W.look(b, rec)
+  local last, before = w.tick, w.made
+  w.tick, w.made = game.tick, made
+  if not last then return end
+  local per_s = (made - before) * 60 / (game.tick - last)
+  local full = chest_full(b, rec.entity.surface)
+  -- (Between the two thresholds neither clock runs.)
+  w.low = not full and per_s < DRY * w.measured and (w.low or last) or nil
+  w.ok = (full or per_s >= W.GOOD * w.measured) and (w.ok or last) or nil
+  if not w.given and w.low and game.tick - w.low >= WATCHED_FOR then
+    w.given = true
+    released(rec, goal.id)
+    local short = sorted.keys(dry)
+    local why = short[1] and ("the bus no longer brings it enough " .. table.concat(short, " and ")) or "its machines stand still (power?)"
+    goal.hung.short = why
+    if w.told ~= why then
+      w.told = why
+      gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s. I feed my own machines again.",
+        b.goal, per_s, w.measured, why))
+    end
+  elseif w.given and w.ok and game.tick - w.ok >= WATCHED_FOR then
+    w.given, goal.hung.short = nil, nil
+    measured(rec, goal)
+  end
+end
+
+return W

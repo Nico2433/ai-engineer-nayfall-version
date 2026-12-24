@@ -276,14 +276,16 @@ async fn detect_treats_a_malformed_answer_as_transient_and_a_valid_empty_one_as_
     assert_eq!(
         t,
         [
-            "cli codex".to_string(),
-            "cli opencode".to_string(),
-            format!("endpoint local {LOCAL}")
+            Probe::Cli(CliKind::Codex),
+            Probe::Cli(CliKind::OpenCode),
+            Probe::Endpoint(format!("local {LOCAL}"))
         ],
         "{r:?}"
     );
     assert!(
-        !r.transient.iter().any(|x| x.contains("openai")),
+        !r.transient
+            .iter()
+            .any(|x| matches!(x, Probe::Endpoint(k) if k.contains("openai"))),
         "a valid empty list is an answer"
     );
 }

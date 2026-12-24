@@ -39,6 +39,22 @@ end
 local CHESTS = {container = true, ["logistic-container"] = true, ["linked-container"] = true, ["infinity-container"] = true,
   ["temporary-container"] = true, ["proxy-container"] = true}
 
+-- (A call from outside: a chest is only emptied of an item when asked with all=true.)
+local function check_count(args, target, where)
+  if not args.item or args.count or not CHESTS[target.type] then return end
+  -- (With the corrected call: small models resent theirs unchanged.)
+  local example = args.action and '{"action":"take","item":"%s","count":1,"x":%s,"y":%s}' or 'take{item="%s", count=1, x=%s, y=%s}'
+  util.fail((where or "") .. "take from a chest needs count: how many " .. args.item .. " (observe shows what it holds), e.g. " ..
+    string.format(example, args.item, tostring(args.x), tostring(args.y)))
+end
+
+-- The same when the call is sent, for one whose turn comes later (a step, a queued task): of a chest that stands there already.
+function M.check_take_count(rec, args, where)
+  if not args.item or args.count or type(args.x) ~= "number" or type(args.y) ~= "number" or M.line_at(rec, args) then return end
+  local ok, target = pcall(container_at, rec, args, true)
+  if ok then check_count(args, target, where) else util.unexpected("the chest to take from", target) end
+end
+
 local kind_take = {
   start = function(rec, args)
     local line, floor = M.line_at(rec, args)
@@ -49,13 +65,7 @@ local kind_take = {
     if args.expect_unit and target.unit_number ~= args.expect_unit then
       util.fail("The " .. target.name .. " at " .. serpent.line({args.x, args.y}) .. " isn't the one planned to take from")
     end
-    -- (A call from outside, tools.lua: a chest is only emptied of an item when asked with all=true.)
-    if args.external and args.item and not args.count and CHESTS[target.type] then
-      -- (With the corrected call: small models resent theirs unchanged.)
-      local example = args.action and '{"action":"take","item":"%s","count":1,"x":%s,"y":%s}' or 'take{item="%s", count=1, x=%s, y=%s}'
-      util.fail("take from a chest needs count: how many " .. args.item .. " (observe shows what it holds), e.g. " ..
-        string.format(example, args.item, tostring(args.x), tostring(args.y)))
-    end
+    if args.external then check_count(args, target) end
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,

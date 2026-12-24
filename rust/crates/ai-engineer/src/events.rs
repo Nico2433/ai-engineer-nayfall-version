@@ -19,7 +19,10 @@ pub enum Event {
         port: i64,
     },
     /// The game connection was lost (and will be tried again).
-    Disconnected(String),
+    Disconnected {
+        why: String,
+        no_mod: bool,
+    },
     /// The code to type in Factorio to pair.
     PairingCode(String),
     /// The game let this app go (in game, or the owner's Unpair): no engineers; a new code follows by itself.
