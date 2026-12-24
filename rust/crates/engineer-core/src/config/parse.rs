@@ -42,7 +42,7 @@ fn parse(raw: Value) -> Result<Parsed, String> {
         && !["anthropic", "local", "openai"].contains(&p)
     {
         return Err(format!(
-            "has the provider {p:?}, which this version of the app doesn't know (a newer one may)"
+            "has the provider {p:?}, which this version of the app doesn't know (a newer version of the app may have written it)"
         ));
     }
     Ok(Parsed { config, raw })

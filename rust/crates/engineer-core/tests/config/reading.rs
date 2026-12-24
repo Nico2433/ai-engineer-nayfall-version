@@ -489,3 +489,26 @@ fn a_mistake_in_config_json_is_said_with_its_place_and_is_never_no_settings() {
         assert!(load(&fx).unwrap().is_none(), "a missing one is");
     }
 }
+
+#[test]
+fn a_provider_this_version_does_not_know_is_never_saved_over() {
+    let fx = Fx::filled();
+    let mut c = migrated();
+    c["provider"] = json!("gemini");
+    let text = c.to_string();
+    std::fs::write(fx.config_file(), &text).unwrap();
+    let mut mine = Config {
+        provider: Some("anthropic".into()),
+        ..Default::default()
+    };
+    let save = SaveOptions {
+        config: fx.opts(),
+        ..Default::default()
+    };
+    let why = save_config(&mut mine, &save).unwrap_err().to_string();
+    let written = "a newer version of the app may have written it";
+    for said in ["gemini", &fx.config_file().display().to_string(), written] {
+        assert!(why.contains(said), "{said}: {why}");
+    }
+    assert_eq!(std::fs::read_to_string(fx.config_file()).unwrap(), text);
+}
