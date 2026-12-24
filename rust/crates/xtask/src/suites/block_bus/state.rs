@@ -238,6 +238,15 @@ async fn research(server: &Server) -> R<()> {
         gone == json!({"queue": "gun-turret"}),
         "its own is taken back, the player's stays: {gone}"
     );
+    // The turrets' jump: into an empty queue without their packs, never over another without them.
+    let jumps = modj(server, "local f = game.forces.player local rec = storage.engineers[storage.who] local R, t = mod('research_own'), f.technologies['solar-energy'] \
+        local function q() local out = {} for i, x in ipairs(f.research_queue) do out[i] = x.name end return table.concat(out, ',') end \
+        R.turrets_first(rec, t) local over = q() f.research_queue = {} R.turrets_first(rec, t) rcon.print(helpers.table_to_json({over = over, alone = q()}))").await?;
+    check!(
+        T,
+        jumps == json!({"over": "gun-turret", "alone": "solar-energy"}),
+        "turrets: {jumps}"
+    );
     Ok(())
 }
 

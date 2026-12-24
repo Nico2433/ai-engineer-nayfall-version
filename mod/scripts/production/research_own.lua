@@ -54,10 +54,11 @@ function R.queue(rec, tech)
 end
 
 -- The one that jumps the queue, a player's too (autopilot_defend says when): biters attacked, or pollution is reaching a
--- nest, and there is no turret. Only with its packs there, else it would hold everything up; what ran keeps its progress.
+-- nest, and there is no turret. Over another research only with its packs there, else it would hold everything up (into an
+-- empty queue it holds up nothing, and what makes packs works for what is queued). What ran keeps its progress.
 function R.turrets_first(rec, tech)
   local force = rec.entity.force
-  if missing(rec, tech) then return false end
+  if force.current_research and missing(rec, tech) then return false end
   local queue, was_queued = {tech.name}, false
   for _, other in ipairs(queue_of(force)) do
     if other == tech.name then was_queued = true else queue[#queue + 1] = other end
@@ -66,7 +67,7 @@ function R.turrets_first(rec, tech)
   if not (force.current_research and force.current_research.name == tech.name) then return false end
   if not was_queued then
     rec.own_research = rec.own_research or {}
-    rec.own_research[tech.name] = {surface = rec.entity.surface.index}
+    rec.own_research[tech.name] = {surface = rec.entity.surface.index, turrets = true}
   end
   return true
 end
@@ -92,7 +93,8 @@ function R.sweep(rec)
     elseif mine.surface == rec.entity.surface.index then
       local pack = missing(rec, tech)
       mine.since = pack and (mine.since or game.tick) or nil
-      if pack and game.tick - mine.since >= PATIENCE then
+      -- (The turrets' alone in the queue holds up nothing: out and straight in again otherwise.)
+      if pack and game.tick - mine.since >= PATIENCE and not (mine.turrets and #queue_of(force) == 1) then
         local rest = {}
         for _, other in ipairs(queue_of(force)) do
           if other ~= name then rest[#rest + 1] = other end
