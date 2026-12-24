@@ -253,7 +253,7 @@ fn an_openai_compatible_api_is_a_provider_with_its_models_and_a_key_that_belongs
     .unwrap();
     let mut found = Detection::default();
     found.endpoints.insert(
-        "openai https://openrouter.ai/api/v1".into(),
+        endpoint_key(Backend::Openai, "https://openrouter.ai/api/v1"),
         vec!["gpt-x".into(), "other/model".into()],
     );
     let o = overview(&fx.opts(), &found).unwrap();
@@ -487,7 +487,7 @@ fn the_overview_says_what_each_page_shows_and_never_a_secret() {
     // Detection adds models and tells why a CLI isn't offered.
     let mut found = Detection::default();
     found.endpoints.insert(
-        format!("local {LOCAL_URL}"),
+        endpoint_key(Backend::Local, LOCAL_URL),
         vec!["qwen3:4b".into(), "llama3".into()],
     );
     found.unavailable.insert(
@@ -741,7 +741,7 @@ fn choosing_a_model_edits_behaviour_and_the_overview_follows() {
     set_up(&fx);
     let mut found = Detection::default();
     found.endpoints.insert(
-        format!("local {LOCAL_URL}"),
+        endpoint_key(Backend::Local, LOCAL_URL),
         vec!["qwen3:4b".into(), "llama3".into()],
     );
     let src: std::rc::Rc<dyn engineer_core::detect::DetectionSource> =

@@ -214,10 +214,7 @@ pub const AUTOSTART_NAME: &str = "ai-engineer";
 
 /// Where this user's configuration lives (`XDG_CONFIG_HOME`, else `~/.config`), for Linux's autostart and service files.
 pub fn xdg_config_home(home: &Path, xdg: Option<&str>) -> PathBuf {
-    match xdg {
-        Some(x) if !x.is_empty() && Path::new(x).is_absolute() => PathBuf::from(x),
-        _ => home.join(".config"),
-    }
+    crate::paths::xdg_home(home, xdg, ".config")
 }
 
 /// Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped.

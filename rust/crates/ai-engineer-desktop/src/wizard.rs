@@ -6,11 +6,11 @@ use crate::openai::OpenaiForm;
 use crate::theme::*;
 use crate::ui::UiState;
 use crate::widgets::*;
-use ai_engineer::commands::{Brain, ServerInput, WizardInput, anthropic_key_shape};
+use ai_engineer::commands::{Brain, ServerInput, WizardInput};
 use eframe::egui::{self, Key, Margin, RichText, Stroke, Vec2};
 use engineer_core::config::{
-    Backend, CliKind, DEFAULT_HUMOR, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL, LOCAL_URL, LocalApi,
-    url_problem,
+    Backend, CliKind, HUMOR_LABELS, HUMOR_NAMES, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL, LOCAL_URL,
+    LocalApi, MODEL_KEYS, RCON_HOST, RCON_PORT, anthropic_key_shape, url_problem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,12 +48,13 @@ pub struct Wizard {
     pub error: Option<String>,
 }
 
-const CLAUDE_MODELS: [&str; 3] = ["sonnet", "haiku", "opus"];
-
 impl Wizard {
     pub fn new(view: &ViewState) -> Wizard {
         let o = &view.overview;
-        let (host, port) = o.game.clone().unwrap_or(("127.0.0.1".into(), 27015));
+        let (host, port) = o
+            .game
+            .clone()
+            .unwrap_or((RCON_HOST.into(), RCON_PORT.into()));
         let brain = if o.providers.iter().any(|p| {
             matches!(p.id.as_str(), "claude-code" | "codex" | "opencode")
                 && p.unavailable.is_none()
@@ -138,10 +139,7 @@ impl Wizard {
                     if self.model.trim().is_empty() {
                         return Some("Say which model the server runs.".into());
                     }
-                    if !self.context.trim().parse::<i64>().is_ok_and(|c| c >= 8192) {
-                        return Some("The context length is at least 8192 tokens.".into());
-                    }
-                    None
+                    context_field_problem(&self.context)
                 }
                 BrainKind::Openai => self.openai.problem(),
                 BrainKind::Cli => None,
@@ -169,7 +167,7 @@ impl Wizard {
         let brain = match self.brain {
             BrainKind::Claude => Brain::Claude {
                 key: self.claude_key.trim().into(),
-                model: CLAUDE_MODELS[self.claude_model].into(),
+                model: MODEL_KEYS[self.claude_model].into(),
             },
             BrainKind::Local => Brain::Server(ServerInput {
                 backend: Backend::Local,
@@ -520,7 +518,12 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
             );
             ui.add(field(&mut w.claude_key, "sk-ant-...", 360.0).password(true));
             label_small(ui, "Model");
-            segmented(ui, &mut w.claude_model, &["Sonnet", "Haiku", "Opus"]);
+            let names = MODEL_KEYS.map(capitalized);
+            segmented(
+                ui,
+                &mut w.claude_model,
+                &names.each_ref().map(String::as_str),
+            );
         }
         BrainKind::Openai => {
             let key = o
@@ -578,9 +581,8 @@ fn step_style(ui: &mut egui::Ui, w: &mut Wizard) {
             .strong(),
     );
     ui.label(muted("Its name is yours to give: in game, type /ai name <name> (it answers to it from its next turn). Here you choose its sense of humor."));
-    segmented(ui, &mut w.humor, &["None", "Dry", "Witty", "Banter"]);
-    ui.label(muted(engineer_core::config::HUMOR_LABELS[w.humor.min(3)]));
-    let _ = DEFAULT_HUMOR;
+    segmented(ui, &mut w.humor, &HUMOR_NAMES);
+    ui.label(muted(HUMOR_LABELS[w.humor.min(3)]));
 }
 
 fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
@@ -590,7 +592,7 @@ fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
     ));
     let brain = match w.brain {
         BrainKind::Local => format!("Local model {} at {}", w.model, w.url),
-        BrainKind::Claude => format!("Claude {}", CLAUDE_MODELS[w.claude_model]),
+        BrainKind::Claude => format!("Claude {}", MODEL_KEYS[w.claude_model]),
         BrainKind::Openai => format!(
             "OpenAI-compatible API: {} at {}",
             w.openai.model.trim(),
@@ -600,9 +602,6 @@ fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
     };
     ui.label(format!("Game: {}:{}", w.host, w.port));
     ui.label(format!("Engineer: {brain}"));
-    ui.label(format!(
-        "Humor: {}",
-        ["None", "Dry", "Witty", "Banter"][w.humor.min(3)]
-    ));
+    ui.label(format!("Humor: {}", HUMOR_NAMES[w.humor.min(3)]));
     let _ = view;
 }

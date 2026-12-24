@@ -2,6 +2,7 @@
 //! version is one the lock-down was tested with, whether the machine administrator's policy files exist (the app can't
 //! remove those), and, for OpenCode, whether the app-owned login exists. Also where the CLI runs: never under a folder
 //! that holds project configuration it would load.
+use super::auth::{auth_list_output, signed_in};
 use super::backends::{child_env, process_env};
 use crate::config::{CliKind, home_dir};
 use crate::setup::managed_settings;
@@ -397,25 +398,12 @@ pub fn project_config_here(dir: &Path) -> Option<PathBuf> {
     project_config_above(dir, &home, &|p: &Path| p.exists())
 }
 
-/// Whether the app-owned OpenCode login has a provider (`opencode auth list --format json`, run with its own home and
-/// database): the JSON on stdout only; anything else (a message, an error) is "no", never a guess.
+/// Whether the app-owned OpenCode login has a provider (its own home and database). A list that can't be read is "no",
+/// never a guess.
 pub fn opencode_logged_in(path: &Path, env: &BTreeMap<String, String>, cwd: &Path) -> bool {
-    match run_stdout(
-        path,
-        &["auth", "list", "--format", "json", "--standalone"],
-        env,
-        cwd,
-        Duration::from_secs(30),
-    ) {
-        Some((0, out)) => serde_json::from_str::<serde_json::Value>(out.trim())
-            .ok()
-            .and_then(|v| v.as_array().cloned())
-            .is_some_and(|a| {
-                a.iter()
-                    .any(|i| i["connections"].as_array().is_some_and(|c| !c.is_empty()))
-            }),
-        _ => false,
-    }
+    auth_list_output(path, env, cwd)
+        .and_then(|out| signed_in(&out))
+        .is_some_and(|providers| !providers.is_empty())
 }
 
 /// What OpenCode's app-owned sign-in gives: the providers signed in to (id, name) and the models of those providers that use
@@ -433,24 +421,9 @@ pub fn opencode_plan(
     env: &BTreeMap<String, String>,
     cwd: &Path,
 ) -> Option<OpenCodePlan> {
-    let listed = run_stdout(
-        path,
-        &["auth", "list", "--format", "json", "--standalone"],
-        env,
-        cwd,
-        Duration::from_secs(30),
-    )
-    .filter(|(c, _)| *c == 0)?
-    .1;
-    let items = serde_json::from_str::<serde_json::Value>(listed.trim()).ok()?;
-    let signed: Vec<(String, String)> = items
-        .as_array()?
-        .iter()
-        .filter(|i| i["connections"].as_array().is_some_and(|c| !c.is_empty()))
-        .filter_map(|i| {
-            let id = i["id"].as_str()?.to_string();
-            Some((id.clone(), i["name"].as_str().unwrap_or(&id).to_string()))
-        })
+    let signed: Vec<(String, String)> = signed_in(&auth_list_output(path, env, cwd)?)?
+        .into_iter()
+        .map(|p| (p.id, p.name))
         .collect();
     if signed.is_empty() {
         return Some(OpenCodePlan::default());

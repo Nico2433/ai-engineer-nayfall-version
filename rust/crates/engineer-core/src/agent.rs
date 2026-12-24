@@ -44,6 +44,11 @@ pub use request::local_output_tokens;
 use request::*;
 mod answer;
 mod cli_turn;
+mod guards;
+use guards::*;
+pub(crate) use guards::{
+    CHEATS_NOT_THE_OWNERS, GREETING_ONLY, NOT_ASKED_TO_SAVE, is_refusal, unknown_tool,
+};
 mod run;
 pub use answer::ANSWER_NUDGE;
 use answer::End;
@@ -163,9 +168,9 @@ impl Format {
 }
 
 pub fn format_of(provider: Option<&str>) -> Format {
-    match provider {
-        Some("local") | Some("openai") | Some("cli") => Format::Plain,
-        _ => Format::Claude,
+    match ProviderKind::of(provider) {
+        ProviderKind::Local | ProviderKind::Openai | ProviderKind::Cli => Format::Plain,
+        ProviderKind::Anthropic => Format::Claude,
     }
 }
 
@@ -321,26 +326,6 @@ impl JobMemory {
     }
 }
 
-/// A call as text with its object keys sorted, so the same arguments in another order are the same call.
-fn call_key(name: &str, input: &Value) -> String {
-    fn sorted(v: &Value) -> Value {
-        match v {
-            Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
-            Value::Object(o) => {
-                let mut keys: Vec<&String> = o.keys().collect();
-                keys.sort();
-                Value::Object(
-                    keys.iter()
-                        .map(|k| ((*k).clone(), sorted(&o[*k])))
-                        .collect(),
-                )
-            }
-            other => other.clone(),
-        }
-    }
-    format!("{name} {}", stringify_input(&sorted(input)))
-}
-
 pub struct Agent {
     st: RefCell<State>,
     file: PathBuf,
@@ -388,10 +373,20 @@ struct Prefix {
     thinking: Value,
 }
 
+/// The part of the system prompt every backend shares; what follows it differs between them.
+fn prompt_head(world: &str, humor: Option<i64>) -> String {
+    format!("{}{world}{}", SYSTEM_PROMPT.as_str(), personality(humor))
+}
+
+/// The system prompt of an API or CLI backend (a CLI adds its notes).
+fn system_prompt(world: &str, humor: Option<i64>, cheats: bool) -> String {
+    format!("{}{}", prompt_head(world, humor), local_options(cheats))
+}
+
 /// Identifies the system prompt (with the chosen personality) and tools. Thinking blocks are bound to the exact prompt
 /// and tools they were made with.
 pub fn prompt_fingerprint(humor: Option<i64>, catalog: &Catalog, world: &str) -> String {
-    let head = format!("{}{world}{}", SYSTEM_PROMPT.as_str(), personality(humor));
+    let head = prompt_head(world, humor);
     wire::digest16(&[
         &head,
         &wire::stringify(&Value::Array(catalog.claude_tools(false))),
@@ -409,10 +404,7 @@ impl Agent {
         cli: Option<Rc<dyn CliHandle>>,
     ) -> Result<Agent, String> {
         std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
-        let key: String = session
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
+        let key = crate::paths::file_safe(session);
         let file = directory.join(format!("{key}.json"));
         let mut agent = Agent {
             st: RefCell::new(State {
@@ -485,14 +477,7 @@ impl Agent {
     /// Only a small local model gets the filtered offer; Claude, the coding CLIs and OpenAI-compatible models always get it whole, so
     /// their prompt prefix never moves with the planet or a corpse.
     fn offered(&self) -> Catalog {
-        if self.provider().as_deref() == Some("local") {
-            self.catalog.hiding(&hidden_tools_now(
-                self.facts().as_ref(),
-                &self.st.borrow().unavailable_now,
-            ))
-        } else {
-            self.catalog.clone()
-        }
+        self.offered_for(&self.st.borrow())
     }
 
     /// The world notes as sent in the system prompt (for warming up a local model).
@@ -602,10 +587,9 @@ impl Agent {
     /// The model sent plain requests (no Anthropic extensions), when the owner chose one instead of Claude.
     pub fn local(&self) -> Option<LocalModel> {
         let s = self.st.borrow();
-        match s.config.provider.as_deref() {
-            Some("local") => s.config.local.clone(),
-            Some("openai") => s.config.openai.clone(),
-            _ => None,
+        match ProviderKind::of(s.config.provider.as_deref()).server()? {
+            Backend::Local => s.config.local.clone(),
+            Backend::Openai => s.config.openai.clone(),
         }
     }
 

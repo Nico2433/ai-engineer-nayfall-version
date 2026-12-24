@@ -95,14 +95,14 @@ pub(super) async fn shotgun(server: &Server) -> R<()> {
     server
         .lua("game.forces.player.friendly_fire=false rcon.print(1)")
         .await?;
-    let off = modl(server, held).await?;
+    let off = modl(server, guard).await?;
     server
         .lua("game.forces.player.friendly_fire=true rcon.print(1)")
         .await?;
     check_eq!(
-        "defense/c79-line",
+        "defense/line-of-fire",
         off.trim(),
-        "true true true",
+        "true true",
         "with friendly fire off a wall holds no shot"
     );
     server.lua("game.speed=5 rcon.print(1)").await?;
