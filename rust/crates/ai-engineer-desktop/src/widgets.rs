@@ -6,7 +6,7 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Margin, Response, RichText, Sense, Stroke, Ui, Vec2,
     WidgetInfo, WidgetType,
 };
-use engineer_core::config::{LocalApi, trim_url, url_problem};
+use engineer_core::config::{LocalApi, context_problem, trim_url, url_problem};
 
 pub fn local_api_picker(ui: &mut Ui, api: &mut Option<LocalApi>) {
     label_small(ui, "Server API");
@@ -185,7 +185,7 @@ pub fn context_note(ui: &mut Ui, context: &str, think: bool) {
         .trim()
         .parse::<i64>()
         .ok()
-        .filter(|c| *c >= 8192)
+        .filter(|c| context_problem(*c).is_none())
         .and_then(|c| engineer_core::room::form_warning(c, think))
     {
         ui.label(RichText::new(w).color(WARN).small());
@@ -566,4 +566,9 @@ pub fn log_line(ui: &mut Ui, line: &str) {
     }
     add(RichText::new(p.rest));
     ui.add(egui::Label::new(job).wrap());
+}
+
+/// What is wrong with a form's context field. (Text that isn't a number is below any minimum.)
+pub fn context_field_problem(context: &str) -> Option<String> {
+    context_problem(context.trim().parse().unwrap_or(0))
 }

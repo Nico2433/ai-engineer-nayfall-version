@@ -47,7 +47,7 @@ pub struct Detection {
 pub const MAX_PER_PROVIDER: usize = 60;
 
 /// What Claude Code's `--model` accepts as an alias.
-pub const CLAUDE_CODE_MODELS: [&str; 3] = ["sonnet", "opus", "haiku"];
+pub const CLAUDE_CODE_MODELS: [&str; 3] = [MODEL_KEYS[0], MODEL_KEYS[2], MODEL_KEYS[1]];
 
 /// The address a server's model list is asked at: `<base>/v1/models` (a base that already ends in /v1 isn't doubled).
 pub fn models_url(url: &str) -> String {

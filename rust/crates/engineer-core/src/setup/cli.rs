@@ -2,7 +2,7 @@
 use super::*;
 
 pub(super) fn ask_model(host: &mut dyn Host, previous: Option<&str>) -> String {
-    let keys: Vec<&str> = MODELS.iter().map(|m| m.0).collect();
+    let keys = MODEL_KEYS;
     let current = previous.unwrap_or(DEFAULT_MODEL);
     let start = keys
         .iter()
@@ -11,8 +11,8 @@ pub(super) fn ask_model(host: &mut dyn Host, previous: Option<&str>) -> String {
         .unwrap_or(0)
         .to_string();
     host.say("\nWhich Claude model should play? Everything the engineer does is paid for with your API key.");
-    for (i, m) in MODELS.iter().enumerate() {
-        host.say(&format!("  {}. {}", i + 1, m.2));
+    for (i, m) in MODEL_INFO.iter().enumerate() {
+        host.say(&format!("  {}. {}", i + 1, m.label));
     }
     let answer = ask(
         host,

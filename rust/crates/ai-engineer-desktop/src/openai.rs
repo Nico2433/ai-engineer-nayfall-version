@@ -1,13 +1,15 @@
 //! The form for an OpenAI-compatible API (OpenAI, OpenRouter, any `/v1` Chat Completions server), shared by the wizard's
 //! "brain" step and Model & keys: the address (with presets), the key (bound to the address, optional), the model (a list
 //! asked of the API with that key, or typed), the context length and the reasoning effort. The core's own checks decide what
-//! is acceptable (`url_problem`, the 8192-token floor); nothing is saved from here, the caller sends `input()`.
+//! is acceptable (`url_problem`, the least context); nothing is saved from here, the caller sends `input()`.
 use crate::model::*;
 use crate::theme::*;
 use crate::widgets::*;
 use ai_engineer::commands::{KeyState, ServerInput, ServerView};
 use eframe::egui::{self, RichText, Ui};
-use engineer_core::config::{Backend, OPENAI_CONTEXT, OPENAI_MODEL, OPENAI_URL, url_problem};
+use engineer_core::config::{
+    Backend, MIN_CONTEXT, OPENAI_CONTEXT, OPENAI_MODEL, OPENAI_URL, url_problem,
+};
 
 pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
 const EFFORTS: [&str; 4] = ["none", "low", "medium", "high"];
@@ -69,10 +71,7 @@ impl OpenaiForm {
         if self.model.trim().is_empty() {
             return Some("Say which model to use.".into());
         }
-        if !self.context.trim().parse::<i64>().is_ok_and(|c| c >= 8192) {
-            return Some("The context length is at least 8192 tokens.".into());
-        }
-        None
+        context_field_problem(&self.context)
     }
 
     pub fn input(&self) -> ServerInput {
@@ -262,7 +261,10 @@ impl OpenaiForm {
             None => true,
         };
         if show_more {
-            label_small(ui, "Context length (tokens, at least 8192)");
+            label_small(
+                ui,
+                &format!("Context length (tokens, at least {MIN_CONTEXT})"),
+            );
             ui.add(field(&mut self.context, "", 110.0));
             crate::widgets::context_note(ui, &self.context, false);
             label_small(ui, "Reasoning effort (none sends nothing)");

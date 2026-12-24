@@ -26,27 +26,17 @@ pub use parse::*;
 pub use save::*;
 pub use slots::*;
 
-pub const MODEL_KEYS: [&str; 3] = ["sonnet", "haiku", "opus"];
+/// The Claude models' short names, in the order of `MODEL_INFO`, the one table of them.
+pub const MODEL_KEYS: [&str; 3] = [MODEL_INFO[0].key, MODEL_INFO[1].key, MODEL_INFO[2].key];
 pub const DEFAULT_MODEL: &str = "sonnet";
 
-/// (key, id, label) of the Claude models; the first is the default. Prices come with the Claude adapter.
-pub const MODELS: [(&str, &str, &str); 3] = [
-    (
-        "sonnet",
-        "claude-sonnet-5-5",
-        "Claude Sonnet 5.5 (recommended)",
-    ),
-    (
-        "haiku",
-        "claude-haiku-5-5",
-        "Claude Haiku 5.5 (by far the cheapest, less capable)",
-    ),
-    (
-        "opus",
-        "claude-opus-5-5",
-        "Claude Opus 5.5 (smartest, about twice Sonnet's price)",
-    ),
-];
+/// The least context a server's model may be set up with, in tokens.
+pub const MIN_CONTEXT: i64 = 8192;
+
+/// Why `tokens` can't be a model's context, if it can't.
+pub fn context_problem(tokens: i64) -> Option<String> {
+    (tokens < MIN_CONTEXT).then(|| format!("The context length is at least {MIN_CONTEXT} tokens."))
+}
 
 pub fn is_effort(value: &str) -> bool {
     matches!(value, "low" | "medium" | "high")

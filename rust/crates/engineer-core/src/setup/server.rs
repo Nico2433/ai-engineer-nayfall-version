@@ -155,6 +155,7 @@ pub(super) fn ask_local(
         &format!("Context length the server runs the model with [{start_context}]: "),
         &start_context.to_string(),
     ));
+    let context = valid_context(host, context, start_context);
     explain(
         host,
         previous.is_none(),
@@ -175,7 +176,7 @@ pub(super) fn ask_local(
     )
     .to_lowercase()
     .starts_with('n');
-    if let Some(w) = crate::room::form_warning(valid_context(context, start_context), think) {
+    if let Some(w) = crate::room::form_warning(context, think) {
         host.say(&format!("\n{w}"));
     }
     explain(
@@ -193,17 +194,24 @@ pub(super) fn ask_local(
         url: Some(url),
         model: Some(model),
         api_key,
-        context: Some(valid_context(context, start_context)),
+        context: Some(context),
         think: Some(think),
         cheats: Some(cheats),
         ..Default::default()
     }
 }
 
-pub(super) fn valid_context(entered: Option<f64>, fallback: i64) -> i64 {
-    match entered {
-        Some(c) if c.fract() == 0.0 && c >= 8192.0 => c as i64,
-        _ => fallback,
+/// The context for the answer: one below the minimum is said so and the shown one kept.
+fn valid_context(host: &mut dyn Host, entered: Option<f64>, fallback: i64) -> i64 {
+    let Some(tokens) = entered.filter(|c| c.fract() == 0.0) else {
+        return fallback;
+    };
+    match context_problem(tokens as i64) {
+        Some(problem) => {
+            host.say(&format!("{problem} Keeping {fallback}."));
+            fallback
+        }
+        None => tokens as i64,
     }
 }
 
@@ -286,6 +294,7 @@ pub(super) fn ask_openai(
         &format!("Context length the model gets, in tokens [{start_context}]: "),
         &start_context.to_string(),
     ));
+    let context = valid_context(host, context, start_context);
     explain(
         host,
         previous.is_none_or(|p| p.cheats.is_none()),
@@ -294,10 +303,7 @@ pub(super) fn ask_openai(
             "when the map setting \"Allow cheats\" is on too.",
         ],
     );
-    if let Some(w) = crate::room::form_warning(
-        valid_context(context, start_context),
-        start.think.unwrap_or(false),
-    ) {
+    if let Some(w) = crate::room::form_warning(context, start.think.unwrap_or(false)) {
         host.say(&format!("\n{w}"));
     }
     let cheats = yes_no(host, "Offer cheats to the model?", start.cheats);
@@ -313,7 +319,7 @@ pub(super) fn ask_openai(
         url: Some(url),
         model: Some(model),
         api_key,
-        context: Some(valid_context(context, start_context)),
+        context: Some(context),
         think: start.think,
         cheats: Some(cheats),
         effort,

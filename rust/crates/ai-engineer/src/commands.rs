@@ -382,8 +382,8 @@ fn apply_server(
     if input.model.trim().is_empty() {
         return Err("Say which model.".into());
     }
-    if input.context < 8192 {
-        return Err("The engineer needs at least 8192 tokens of context.".into());
+    if let Some(problem) = context_problem(input.context) {
+        return Err(problem);
     }
     if let Some(e) = &input.effort
         && !is_effort(e)

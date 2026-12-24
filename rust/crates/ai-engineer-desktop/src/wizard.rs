@@ -10,7 +10,7 @@ use ai_engineer::commands::{Brain, ServerInput, WizardInput, anthropic_key_shape
 use eframe::egui::{self, Key, Margin, RichText, Stroke, Vec2};
 use engineer_core::config::{
     Backend, CliKind, DEFAULT_HUMOR, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL, LOCAL_URL, LocalApi,
-    url_problem,
+    MODEL_KEYS, url_problem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,8 +47,6 @@ pub struct Wizard {
     /// What the core said to the last attempt to finish.
     pub error: Option<String>,
 }
-
-const CLAUDE_MODELS: [&str; 3] = ["sonnet", "haiku", "opus"];
 
 impl Wizard {
     pub fn new(view: &ViewState) -> Wizard {
@@ -138,10 +136,7 @@ impl Wizard {
                     if self.model.trim().is_empty() {
                         return Some("Say which model the server runs.".into());
                     }
-                    if !self.context.trim().parse::<i64>().is_ok_and(|c| c >= 8192) {
-                        return Some("The context length is at least 8192 tokens.".into());
-                    }
-                    None
+                    context_field_problem(&self.context)
                 }
                 BrainKind::Openai => self.openai.problem(),
                 BrainKind::Cli => None,
@@ -169,7 +164,7 @@ impl Wizard {
         let brain = match self.brain {
             BrainKind::Claude => Brain::Claude {
                 key: self.claude_key.trim().into(),
-                model: CLAUDE_MODELS[self.claude_model].into(),
+                model: MODEL_KEYS[self.claude_model].into(),
             },
             BrainKind::Local => Brain::Server(ServerInput {
                 backend: Backend::Local,
@@ -520,7 +515,12 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
             );
             ui.add(field(&mut w.claude_key, "sk-ant-...", 360.0).password(true));
             label_small(ui, "Model");
-            segmented(ui, &mut w.claude_model, &["Sonnet", "Haiku", "Opus"]);
+            let names = MODEL_KEYS.map(capitalized);
+            segmented(
+                ui,
+                &mut w.claude_model,
+                &names.each_ref().map(String::as_str),
+            );
         }
         BrainKind::Openai => {
             let key = o
@@ -590,7 +590,7 @@ fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
     ));
     let brain = match w.brain {
         BrainKind::Local => format!("Local model {} at {}", w.model, w.url),
-        BrainKind::Claude => format!("Claude {}", CLAUDE_MODELS[w.claude_model]),
+        BrainKind::Claude => format!("Claude {}", MODEL_KEYS[w.claude_model]),
         BrainKind::Openai => format!(
             "OpenAI-compatible API: {} at {}",
             w.openai.model.trim(),
@@ -605,4 +605,15 @@ fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
         ["None", "Dry", "Witty", "Banter"][w.humor.min(3)]
     ));
     let _ = view;
+}
+
+/// "sonnet" as a button says it.
+fn capitalized(key: &str) -> String {
+    let mut letters = key.chars();
+    letters
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .chain(letters)
+        .collect()
 }
