@@ -381,9 +381,10 @@ pub(super) async fn chased(server: &Server) -> R<()> {
         .await?;
     let (closest, health) = run_from(server, &biters).await?;
     println!("to the standing turret: closest {closest:.1} tiles (started 18), health {health:.0}");
+    // (How near it is when the last biter dies varies: 11.7 to 14.6 seen. One that doesn't head for the turret stays at 18.)
     check!(
         "defense/chased",
-        closest <= 14.5,
+        closest <= 16.0,
         "it heads for its loaded turret (18 away): closest {closest:.1}"
     );
     check!("defense/chased", health > 0.0, "and survives");
