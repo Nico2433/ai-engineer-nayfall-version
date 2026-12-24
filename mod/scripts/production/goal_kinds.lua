@@ -8,10 +8,18 @@
 --   fuel_at(goal, p, assembler) whether a chest (or the assembler) at p is its own fuel's, besides its belt's
 --   reserves(goal, area, spot) says what nobody takes from, besides its block's: area(box, chests_may_be_used), spot(position)
 --   holds(goal)                a cancelled one stays in the ledger
+--   drop(goal)                 throws away its search, once cancelled
+--   release(goal)              leaves what stands of it working by itself: it is paused, blocked, cancelled or its engineer gone
+-- and these, true where it isn't as with a plain goal:
+--   unsupplied                 its machines aren't given what the base supplies
+--   tells_fed                  its view always says itself how it is fed: never "by hand" for want of a word
+--   keeps_output               no other goal counts on what it makes
+--   measures_itself            the last task's measured rate isn't its output's
+--   not_again                  blocked, it isn't planned again by itself
 local M = {}
 
 -- In this order: of a goal with two (only another mod's items make `line` + `fluid` or `products` + `fluid`), the first.
-local ORDER = {"farm", "outpost", "hung", "recycle", "products", "fluid", "line"}
+local ORDER = {"farm", "outpost", "hung", "recycle", "products", "line", "fluid"}
 
 local PLAIN = {}
 local KINDS = {}
@@ -27,6 +35,12 @@ function M.of(goal)
     if goal[name] then return KINDS[name] end
   end
   return PLAIN
+end
+
+-- What stands of `goal` is left working by itself (the kind's `release`).
+function M.release(goal)
+  local release = M.of(goal).release
+  if release then release(goal) end
 end
 
 return M

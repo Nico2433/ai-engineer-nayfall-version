@@ -1910,7 +1910,6 @@
     "farm_inserted": "function",
     "farm_item": "function",
     "farm_plan": "function",
-    "farm_release": "function",
     "farm_stock": "function",
     "farm_supplies": "function",
     "farmed_items": "function",

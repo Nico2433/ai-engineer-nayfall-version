@@ -19,6 +19,7 @@ local ap_core = require("scripts.auto.autopilot_core")
 local M = {}
 
 goal_kinds.add("hung", {
+  unsupplied = true, tells_fed = true, not_again = true,
   -- (Its ground and its taps' tiles.)
   boxes = function(goal, out)
     for _, box in ipairs(goal.hung.boxes or {}) do out[#out + 1] = box end
@@ -74,10 +75,9 @@ local function create(rec, item, at, rate, origin)
   return goal
 end
 
--- A goal of keep-busy's whose machines the engineer feeds by hand: no block, outpost, farm, recycler or belts of its own.
+-- A goal of keep-busy's whose machines the engineer feeds by hand.
 local function hand_fed(g)
-  return g.origin == "AUTONOMOUS" and g.kind == "automate" and not (g.hung or g.line or g.outpost or g.farm or g.recycle or
-    g.products or (g.block and g.block.bus) or goals.is_supply(g))
+  return g.origin == "AUTONOMOUS" and goals.takes_supply(g) and not (g.block and g.block.bus)
 end
 
 -- Whether what stands for `item` here rules a block of keep-busy's out: any goal but its own hand-fed ones (one cancelled

@@ -9,6 +9,8 @@ local frame = require("scripts.core.frame")
 local by_type = require("scripts.core.built")
 
 local mined_out = require("scripts.production.mined_out")
+local goal_kinds = require("scripts.production.goal_kinds")
+
 local P = {}
 
 function P.init(M, shared)
@@ -217,7 +219,7 @@ function P.init(M, shared)
   local function finish(rec, goal, status, text)
     goal.status, goal.reason = status, text
     goal.finished = game.tick
-    if goal.farm and status ~= "COMPLETE" and M.farm_release then M.farm_release(goal) end
+    if status ~= "COMPLETE" then goal_kinds.release(goal) end
     if M.on_change then M.on_change(rec, goal, text) end
   end
 
