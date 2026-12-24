@@ -14,6 +14,7 @@
 --   holds(goal)                a cancelled one stays in the ledger
 --   drop(goal)                 throws away its search, once cancelled
 --   release(goal)              leaves what stands of it working by itself: it is paused, blocked, cancelled or its engineer gone
+--   again(rec, goal, goals)    a blocked one: whether what it was blocked for is there now, so that it goes on as it stands
 -- and these, true where it isn't as with a plain goal:
 --   unsupplied                 its machines aren't given what the base supplies
 --   tells_fed                  its view always says itself how it is fed: never "by hand" for want of a word

@@ -6,6 +6,8 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local ledger = require("scripts.production.goals_ledger")
 local goal_kinds = require("scripts.production.goal_kinds")
+local reach = require("scripts.knowledge.reach")
+local locate = require("scripts.core.where")
 
 local P = {}
 
@@ -14,7 +16,6 @@ function P.init(M, shared)
   local cells_of = shared.cells_of
   local finish = shared.finish
 
-  -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
   -- What an ACTIVE goal's decision waits for when it has no job (`why`, as the cells' decision words it): kept on the goal, with the tick it
   -- began, so its status says "waiting: <what>" and not nothing at all. Cleared when it has a job (or is no longer active), and for the
   -- one-minute measure of its output. A wait that can't end by itself (a material nothing here can make or reach any more) for
@@ -44,6 +45,15 @@ function P.init(M, shared)
     end
   end
 
+  -- What a goal stops for, its engineer's step for it (`id`: the engineer's) stops with: M.block, M.cancel and M.pause
+  -- end it here, and nobody who calls them does. (M.cancel_job: jobs.cancel, events_wiring.)
+  local function end_work(id, goal)
+    local rec = storage.engineers[id]
+    local auto = rec and rec.job and rec.job.auto
+    if auto and (auto.goal_id or auto.for_goal) == goal.id then M.cancel_job(rec) end
+  end
+
+  -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
   function M.block(rec, goal, code, text)
     -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
     local c = rec.fuel_cycle
@@ -51,8 +61,10 @@ function P.init(M, shared)
       text = text .. "; " .. c.text
     end
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
-    M.blocked(goal, {{code = code, text = text}})
+    local short = rec.unlock_short
+    M.blocked(goal, {{code = code, text = text, item = code == "NO_INGREDIENT" and short and short.tick == game.tick and short.item or nil}})
     finish(rec, goal, "BLOCKED", goal.reason)
+    end_work(rec.id, goal)
   end
 
   ---------------------------------------------------------------------------
@@ -116,12 +128,14 @@ function P.init(M, shared)
     M.touch(goal, id)
     goal_kinds.release(goal)
     if M.parts_forget then M.parts_forget(goal) end
+    end_work(id, goal)
   end
 
   -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower.
-  function M.pause(goal, status)
+  function M.pause(id, goal, status)
     goal.paused_from, goal.status = goal.status, status or "PAUSED"
     goal_kinds.release(goal)
+    end_work(id, goal)
   end
 
   -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
@@ -129,7 +143,7 @@ function P.init(M, shared)
     for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.origin == "AUTONOMOUS" then
         if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-          M.pause(goal)
+          M.pause(rec.id, goal)
         elseif on and goal.status == "PAUSED" and not goal.superseded then
           goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
         end
@@ -141,7 +155,7 @@ function P.init(M, shared)
   function M.pause_all(rec)
     for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
-        M.pause(goal)
+        M.pause(rec.id, goal)
       end
     end
   end
@@ -223,13 +237,42 @@ function P.init(M, shared)
   -- every engineer asks at once.
   M.REPLAN_UNITS = 16
 
+  -- Whether `item` can be had as things are: from the world around `center` (home without it), a farm's chest, or what is in hand.
+  -- `ctx`: an empty table kept between asks of one decision.
+  function M.can_have(rec, item, center, ctx)
+    local e = rec.entity
+    center, ctx = center or locate.home(rec), ctx or {}
+    ctx.world = ctx.world or reach.context(e.force, e.surface, center)
+    ctx.world.farmed = ctx.world.farmed or M.farmed_items(rec)
+    if reach.makeable(ctx.world, item) then return true end
+    -- (What is in hand is asked only once the world has said no.)
+    if not ctx.hand then
+      ctx.hand = reach.context(e.force, e.surface, center)
+      ctx.hand.farmed, ctx.hand.held = ctx.world.farmed, M.outside.holdings(rec)
+    end
+    return reach.makeable(ctx.hand, item)
+  end
+
+  -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
+  function M.take_again(rec, goal)
+    local again = goal_kinds.of(goal).again
+    if not again or goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name or not again(rec, goal, M) then return false end
+    M.take_up(rec.id, goal)
+    goal.awaits, goal.seen_outside = nil, nil
+    goal.trace[#goal.trace + 1] = "taken up again: what it was blocked for is there"
+    if M.on_unblocked then M.on_unblocked(rec, goal) end
+    return true
+  end
+
   -- What the world may change.
   local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
-  local function replannable(goal)
+  local function replannable(rec, goal)
     if goal.status ~= "BLOCKED" or goal_kinds.of(goal).not_again or goal.lost_outside then return false end
     -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
     for _, b in ipairs(goal.blockers or {}) do
+      -- (Blocked for want of an item that still can't be had, `b.item`: planned again it would only be refused again.)
+      if b.item and not M.can_have(rec, b.item) then return false end
       if REPLAN_CODES[b.code] or b.bring then return true end
     end
     return false
@@ -384,8 +427,9 @@ function P.init(M, shared)
       local goal = book.list[book.replan_cursor]
       -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
       if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
+      M.take_again(rec, goal)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
-      if replannable(goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
+      if replannable(rec, goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1

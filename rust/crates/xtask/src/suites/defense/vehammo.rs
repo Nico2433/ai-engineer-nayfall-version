@@ -5,6 +5,14 @@ mod on_foot;
 use from_vehicle::fight;
 use on_foot::{SETUPS, foot_cost, foot_fight};
 
+/// The fights on foot the estimate refuses with the kit they give; every other one is fought.
+const MAY_REFUSE: [&str; 4] = [
+    "foot-big-shield",
+    "foot-nest",
+    "foot-two-medium",
+    "foot-behemoth",
+];
+
 /// What `VA` takes: the vehicle cases and the fights on foot.
 fn names() -> Vec<&'static str> {
     let vehicles = [
@@ -279,6 +287,13 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
                 f.name,
                 out.to_string().chars().take(160).collect::<String>()
             );
+            // (Only the fights too hard for this kit may be refused: a refusal of any other is the fight not fought.)
+            check!(
+                "defense/vehammo",
+                real >= 0.0 || MAY_REFUSE.contains(&f.name),
+                "{}: the fight was fought, not refused: {m}",
+                f.name
+            );
             if f.name == "foot-behemoth" {
                 check!(
                     "defense/vehammo",
@@ -324,8 +339,13 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             .await?;
             check!(
                 "defense/vehammo",
-                f.home <= 25.0 && f.seated < 0.5 && f.beside <= 10.0,
-                "tank {what}: it is back where it started with the engineer out beside it (vehicle {:.0} tiles from there, engineer {:.0} from it, seated {}): {}",
+                f.refused.is_empty() && f.home <= 25.0 && f.seated < 0.5 && f.beside <= 10.0,
+                "tank {what}{}: the clear ran, it is back where it started with the engineer out beside it (vehicle {:.0} tiles from there, engineer {:.0} from it, seated {}): {}",
+                if f.refused.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (refused: {})", f.refused)
+                },
                 f.home,
                 f.beside,
                 f.seated,

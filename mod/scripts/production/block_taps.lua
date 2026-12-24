@@ -52,11 +52,7 @@ local function fed(surface, bus, point, dir, item)
   -- (`via`: which of the belts into the join each one was reached through.)
   local via, on = {[head.unit_number] = head}, nil
   local queue = belts.walk(head, function(e)
-    -- (Every way in, what side-loads an underground exit too.)
-    local back = e.belt_neighbours.inputs
-    if e.type == "underground-belt" and e.belt_to_ground_type == "output" and e.underground_belt_neighbour then
-      back[#back + 1] = e.underground_belt_neighbour
-    end
+    local back = belts.behind(e)
     for _, from in ipairs(back) do via[from.unit_number] = via[from.unit_number] or (e == head and from or via[e.unit_number]) end
     return back
   end, function() return true end, function(e)
@@ -117,7 +113,7 @@ local function take_back(b, rec)
     if s.op == "replace" and not surface.find_entity(s.old.name, s.old.position or s.position) then
       now = {op = "place", name = s.name, position = s.position, dir = s.dir}
     end
-    if not done(surface, s) and not apply(rec, now) then table.insert(left, 1, s) end
+    if not block_parts.in_hole(b, s) and not done(surface, s) and not apply(rec, now) then table.insert(left, 1, s) end
   end
   b.undo = left[1] and left or nil
   return #left
@@ -217,6 +213,7 @@ function T.taps(b, rec)
     if walking == false then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" .. (b.job_error and (": " .. b.job_error) or "")) end
     local why = tap(b, rec, plan)
     if why then return blocked(b, "the block stands, the taps don't go in: " .. why) end
+    block_parts.bind_taps(b, rec, plan.steps)
   end
   b.phase, b.waiting, b.finished = goal_of(b) and "measure" or "done", nil, game.tick
   doing(b, "measuring what it gives" .. (#lines == 0 and " (you connected it to the bus yourself)" or ""))

@@ -119,7 +119,7 @@ tools.goal = function(rec, args)
   local goal = goals.get(rec.id, args.id)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
   if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-    goals.pause(goal)
+    goals.pause(rec.id, goal)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, a goal a part was taken out of: only an explicit resume, or asking again, puts it back.)
     goals.asked_again(rec.id, goal)
@@ -141,16 +141,14 @@ tools.goal = function(rec, args)
   elseif action == "cancel" then
     -- (`owner_cancelled`: keep-busy never adds a goal for this item here again; a new goal asked for ends that.)
     goal.owner_cancelled = true
+    if goal.hung then block_build.cancel(goal) end -- (first: it reads which parts a player took, which cancel forgets)
     goals.cancel(rec.id, goal)
-    if goal.hung then block_build.cancel(goal) end
     supply_goals.release(rec)
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)
   end
   if action ~= "status" then util.stir() end
-  local auto = rec.job and rec.job.auto
-  local stops = action == "cancel" or action == "pause"
-  if action ~= "status" and auto and (auto.goal_id == goal.id or (stops and auto.for_goal == goal.id)) then jobs.cancel(rec) end
+  if action ~= "status" and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
   local d = goals.describe(goal, action == "status", rec)
   -- (What the engineer is at for this goal now, a wait on its crafting included.)
   if rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then d.engineer_now = jobs.describe(rec).doing end

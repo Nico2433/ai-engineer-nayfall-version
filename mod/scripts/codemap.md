@@ -177,7 +177,7 @@ To add a job kind:
 To add a goal kind (say `kiln`), with an engine of its own:
 
 1. `production/goal_kinds.lua`: `kiln` in `ORDER`, before `line` and `fluid`. Its header lists every answer. (`check`, forgotten: "goal kind `kiln` has no place in goal_kinds.lua's ORDER"; the game doesn't load either.)
-2. `production/kiln.lua`, the engine: it makes the goal, `goals.add_custom(rec, {kind = "kiln", item, rate, origin, root_origin, status = "ACTIVE", created, surface, force, trace, tasks, kiln = {...}})`, and at its end says its answers, `goal_kinds.add("kiln", {...})`. `decide`, `measure`, `view` and `task` are its work and its words; `boxes`, `fuel_at` and `reserves` its ground; `holds` if it stays in the ledger once cancelled; `drop` for a search it keeps on the goal, `release` for what it must not leave stopped. Then the flags, each true only where it isn't as with a plain goal. (`check`, forgotten: "`kiln` is in ORDER and no engine says its answers".)
+2. `production/kiln.lua`, the engine: it makes the goal, `goals.add_custom(rec, {kind = "kiln", item, rate, origin, root_origin, status = "ACTIVE", created, surface, force, trace, tasks, kiln = {...}})`, and at its end says its answers, `goal_kinds.add("kiln", {...})`. `decide`, `measure`, `view` and `task` are its work and its words; `boxes`, `fuel_at` and `reserves` its ground; `holds` if it stays in the ledger once cancelled; `drop` for a search it keeps on the goal, `release` for what it must not leave stopped, `again` for a blocked one that can go on once what it lacked is there. Then the flags, each true only where it isn't as with a plain goal. (`check`, forgotten: "`kiln` is in ORDER and no engine says its answers".)
 3. `control.lua` requires the engine, so that every load has it. (`check` doesn't see this one: the first goal of the kind would be taken for a plain one.)
 4. This file: a line for the engine. (`check`, forgotten: the file isn't listed.)
 5. What starts it: the tool, or `auto/`. (Nothing says so when forgotten: no such goal is ever made.)
@@ -205,7 +205,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
-| `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again |
+| `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again, cancelled, paused: blocking, cancelling and pausing end the engineer's step for the goal |
 | `production/goals_measure.lua` | Measuring the rate |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
 | `production/goals_shared.lua` | A part another goal already makes: what is spare of it, and the chests it comes from |
