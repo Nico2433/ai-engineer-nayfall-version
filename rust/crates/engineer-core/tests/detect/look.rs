@@ -726,10 +726,7 @@ async fn detect_marks_what_failed_without_saying_anything_apart_from_what_is_abs
         "{result:?}"
     );
     assert!(
-        !result
-            .transient
-            .iter()
-            .any(|t| *t == Probe::Cli(CliKind::OpenCode)),
+        !result.transient.contains(&Probe::Cli(CliKind::OpenCode)),
         "an empty list that was answered is no failure"
     );
     assert!(result.cli["opencode"].is_empty());

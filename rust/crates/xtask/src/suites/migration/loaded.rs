@@ -15,7 +15,7 @@ pub(super) async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value
     let after = snapshot(server).await?;
     same_static(before, &after, "load")?;
     let identity = async || -> R<Value> {
-        Ok(serde_json::from_str(&modl(server, IDENTITY).await?).map_err(|e| e.to_string())?)
+        serde_json::from_str(&modl(server, IDENTITY).await?).map_err(|e| e.to_string())
     };
     if !ctx.load_old {
         check_eq!(
@@ -372,10 +372,10 @@ pub(super) async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value
     );
     // Owner isolation survives: A's tool sees A's engineer.
     let where_is = async |o: i64| -> R<Value> {
-        Ok(serde_json::from_str(
+        serde_json::from_str(
             &modl(server, &format!("local r for _, x in pairs(storage.engineers) do if x.owner == {o} then r = x end end rcon.print(helpers.table_to_json({{x = r.entity.position.x, y = r.entity.position.y}}))")).await?,
         )
-        .map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
     };
     let near = |p: &Value, q: &Value| {
         ((num(&p["x"]) - num(&q["x"])).powi(2) + (num(&p["y"]) - num(&q["y"])).powi(2)).sqrt()

@@ -157,12 +157,12 @@ pub fn cgroup_limits(
     let mut readable = false;
     loop {
         for (file, slot) in [("memory.max", &mut mem), ("memory.swap.max", &mut swap)] {
-            if slot.is_none() {
-                if let Ok(t) = std::fs::read_to_string(dir.join(file)) {
-                    readable = true;
-                    if let Ok(n) = t.trim().parse::<u64>() {
-                        *slot = Some(n);
-                    }
+            if slot.is_none()
+                && let Ok(t) = std::fs::read_to_string(dir.join(file))
+            {
+                readable = true;
+                if let Ok(n) = t.trim().parse::<u64>() {
+                    *slot = Some(n);
                 }
             }
         }
