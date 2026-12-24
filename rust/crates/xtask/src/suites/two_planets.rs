@@ -29,8 +29,8 @@ const HEAD: &str = r#"local G, A, S, B = mod('goals'), mod('autopilot'), mod('sh
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 18] = [
-    "home", "goal_left_behind", "goal_told", "task_told", "pack_left", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
+const CASES: [&str; 19] = [
+    "home", "goal_left_behind", "goal_told", "task_told", "pack_left", "nothing_left", "pollution", "full_chest", "next_pack", "radar", "same_place", "remembered", "drills_restarted",
     "back", "older_index", "home_mended", "lists", "surface_gone", "cost",
 ];
 
@@ -212,6 +212,17 @@ async fn landed(c: &Cases<'_>) -> R<()> {
         go(nauvis) mine(0, "on the other planet") go(old) mine(10, "back there") c.remove_item{name = mag, count = 24} mine(6, "somebody took the most") c.insert{name = mag, count = 40} mine(6, "and put others in")
         c.destroy() c = there(old, "steel-chest", 6.5, 6.5) c.insert{name = mag, count = 50} mine(6, "in the chest that took its place") L.taken(rec, c, mag, 4) mine(2, "less what it took")
         c.destroy() mine(0, "gone with its chest") assert(rec.pack_left == nil, "and forgotten")"#,
+    )
+    .await?;
+
+    // Keep-busy with nothing left says so once for each reason: not again after every research, but again when its owner turns it on anew.
+    c.run(
+        "nothing_left",
+        r#"forget() go(nauvis) storage.milestones = {} local MS = mod("milestones") local r = MS.record(0, nauvis)
+        local function said(why) storage.events = {} A.settle(rec, r, "nothing_left", why) for _, x in ipairs(storage.events) do if x.kind == "keep_busy_done" then return true end end return false end
+        assert(said("nothing left (left: a)"), "said once") for i = 1, 3 do r.woken = nil assert(not said("nothing left (left: a)"), "the same again, after research " .. i) end
+        r.woken = nil assert(said("nothing left (left: b)"), "another reason is news") MS.forget(0, true) assert(said("nothing left (left: b)"), "turned on anew, it is asked for")
+        storage.milestones, storage.events = nil, {}"#,
     )
     .await?;
 
