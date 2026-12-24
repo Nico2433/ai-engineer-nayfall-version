@@ -1,4 +1,5 @@
 -- Storage set-up, on_init and on_configuration_changed (split out of control.lua; each event is registered once, in one file: a later registration replaces the earlier).
+local parts = require("scripts.production.parts")
 local warm = require("scripts.knowledge.warm")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
@@ -71,4 +72,5 @@ script.on_configuration_changed(function()
     engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(rec)
     if rec.auto then rec.auto.opening = nil end -- (mods changed: whether the fixed opening can be built here is asked again)
   end
+  parts.adopt_saved() -- (after the goals' own migrations)
 end)

@@ -7,6 +7,7 @@ Version: 0.2.81
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
     - Drive or fight with several spidertrons at once.
   Changes:
+    - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
     - Fix: an order with a number out of range or an unexpected extra is now held to what the tool takes, and the AI is told what was changed.
     - "Deconstruct there" with no new ping no longer clears around the engineer: it says where your earlier ping was. A blueprint goes to your earlier ping.
     - Fix: positions the engineer tells you are the real ones, written one way.

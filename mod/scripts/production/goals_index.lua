@@ -8,6 +8,8 @@ local containers = require("scripts.core.containers")
 local fluid_line = require("scripts.production.fluid_line")
 local site = require("scripts.production.site")
 
+local parts = require("scripts.production.parts")
+
 local P = {}
 
 function P.init(M, shared)
@@ -93,8 +95,6 @@ function P.init(M, shared)
     return out
   end
 
-  -- A building a player or robot mined: when it's a part of a goal's fluid line, recorded as removed by the owner
-  -- (fluid_line.part_removed), so it isn't put back (control.lua's mined handler).
   -- Whether `entity` is a belt line's fuel chest (any goal's, any origin, not cancelled): nothing takes from it but
   -- the line (jobs' give and collecting, other goals' stock).
   -- Also a farm's seed loop: its fuel chests, and its assembler (the seeds there are the tower's).
@@ -508,9 +508,50 @@ function P.init(M, shared)
     for _, goal in ipairs(ledger(rec.id).list) do
       local b = goal.block
       if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
-        for _, F in ipairs(fluid_line.fluids(b)) do fluid_line.bound(F, b.kit, entity) end
+        for _, F in ipairs(fluid_line.fluids(b)) do
+          if fluid_line.bound(F, b.kit, entity) then parts.bind(rec.id, goal, entity) end
+        end
       end
     end
+  end
+
+  -- parts.lua tells the line what a player took out: its own record (`F.removed`, what its repairs and diagnosis
+  -- read) follows.
+  function M.part_taken(goal, part)
+    local b = goal.block
+    local F = b and b.fluid
+    if not F then return end
+    F.removed = F.removed or {}
+    local key = fluid_line.part_key(part.name, part)
+    F.removed[key] = true
+    if F.units then F.units[key] = nil end
+    goal.evaluated = nil
+  end
+
+  -- A save from before: every building of the engineer's on a spot of a line is that line's part, whether or not the
+  -- line bound it then.
+  function M.parts_adopt(owner, goal, built)
+    local b = goal.block
+    if not (b and b.fluid) then return end
+    for _, entity in pairs(built) do
+      if entity.valid and entity.surface.name == goal.surface then
+        for _, F in ipairs(fluid_line.fluids(b)) do
+          if fluid_line.part_spot(F, b.kit, {name = entity.name, position = entity.position}) then parts.bind(owner, goal, entity) end
+        end
+      end
+    end
+  end
+
+  -- Whether the line still counts the part where `entity` stands as removed (what a player put there didn't pass
+  -- fluid_line.restored's safety test).
+  function M.part_refused(goal, entity)
+    local F = goal.block and goal.block.fluid
+    return F and F.removed and F.removed[fluid_line.part_key(entity.name, entity.position)] == true or false
+  end
+
+  function M.parts_restored(goal)
+    local F = goal.block and goal.block.fluid
+    for k in pairs(F and F.removed or {}) do F.removed[k] = nil end
   end
 
   -- Right before the engineer creates a part of a fluid line (jobs' place, `guard` carried by the place step): the goal is
@@ -603,20 +644,6 @@ function P.init(M, shared)
         local b = goal.block
         for _, F in ipairs(b and b.fluid and fluid_line.fluids(b) or {}) do
           if F.outlet and type(F.outlet.last) ~= "table" then F.outlet.last, F.outlet.dirty = nil, true end
-        end
-      end
-    end
-  end
-
-  function M.part_removed(entity)
-    if not (entity and entity.valid) then return end
-    for _, book in pairs(storage.goals or {}) do
-      for _, goal in ipairs(book.list) do
-        local b = goal.block
-        if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
-          for _, F in ipairs(fluid_line.fluids(b)) do
-            if fluid_line.part_removed(F, b.kit, entity) then goal.evaluated = nil end
-          end
         end
       end
     end

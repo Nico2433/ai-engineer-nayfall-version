@@ -130,7 +130,7 @@ function P.init(M, shared)
     for _, goal in ipairs(book.list) do
       if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"
           and (goal.item == item or (seed_of and not (recipe or seed_made) and goal.farm.plant == seed_of.name)) then
-        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
+        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
         if origin == "PLAYER" then goal.origin = "PLAYER" end
         return goal, true
       end
@@ -139,7 +139,7 @@ function P.init(M, shared)
       -- A blocked goal is planned again: the world may have changed since.
       if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
       if goal.key == key and goal.status ~= "CANCELLED" then
-        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
+        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
         if origin == "PLAYER" then goal.origin = "PLAYER" end
         return goal, true
       end
@@ -160,7 +160,7 @@ function P.init(M, shared)
           replaced[#replaced + 1] = goal
         elseif goal.status == "BLOCKED" then M.cancel(rec.id, goal)
         else
-          if goal.status == "PAUSED" then M.take_up(rec.id, goal) end
+          M.asked_again(rec.id, goal)
           goal.origin = "PLAYER"
           return goal, true
         end
@@ -431,7 +431,7 @@ function P.init(M, shared)
     for _, goal in ipairs(book.list) do
       if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
       if goal.key == key and goal.status ~= "CANCELLED" then
-        if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
+        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
         if origin == "PLAYER" then goal.origin = "PLAYER" end
         return goal, true
       end

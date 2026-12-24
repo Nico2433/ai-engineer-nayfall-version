@@ -295,6 +295,16 @@ fn shore_outside_owner(shown: &str, line: &str) -> bool {
             .contains(".fluid_source_offset")
 }
 
+/// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that).
+fn parts_outside_owner(shown: &str, line: &str) -> bool {
+    shown != "mod/scripts/production/parts.lua"
+        && line
+            .split("--")
+            .next()
+            .unwrap_or("")
+            .contains(", \"PAUSED_BY_OWNER\"")
+}
+
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
 /// as a use, so nothing live is ever named.
 fn unused_local_functions(text: &str) -> Vec<(usize, String)> {
@@ -493,6 +503,12 @@ pub fn mod_rules() -> R<()> {
             if shore_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: where an offshore pump goes is fluid_line.pump_step's",
+                    i + 1
+                ));
+            }
+            if parts_outside_owner(&shown, line) {
+                bad.push(format!(
+                    "{shown}:{}: what a player takes out of a goal is parts.lua's",
                     i + 1
                 ));
             }

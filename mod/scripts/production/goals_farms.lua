@@ -295,7 +295,7 @@ function P.init(M, shared)
           if F.seed ~= seed then
             util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
           end
-          if goal.status == "PAUSED" and origin == "PLAYER" then M.take_up(rec.id, goal) end
+          if origin == "PLAYER" then M.asked_again(rec.id, goal) end
           return goal, true
         end
       end
