@@ -250,7 +250,7 @@ pub async fn lua_num(server: &Server, code: &str) -> R<f64> {
 /// forgot shows, on the list of core/kept.lua or not. Numbers have to be large ones that nothing else can be.
 pub const LUA_LEFT: &str = r#"local function left(...) local want, seen, out = {...}, {}, {}
  local function names(v) for _, x in ipairs(want) do if v == x then return true end
-   if type(v) == "string" and ("|" .. v:gsub("[:/#]", "|") .. "|"):find("|" .. x .. "|", 1, true) then return true end end return false end
+   if type(v) == "string" and ("|" .. v:gsub("[:/# ]", "|") .. "|"):find("|" .. x .. "|", 1, true) then return true end end return false end
  local function walk(t, path) if seen[t] then return end seen[t] = true for k, v in pairs(t) do
    local at = path .. "." .. (type(k) == "userdata" and "?" or tostring(k))
    if names(k) or type(v) ~= "table" and names(v) then out[#out + 1] = at elseif type(v) == "table" then walk(v, at) end end end
@@ -290,18 +290,4 @@ pub const LUA_OBJ: &str = concat!(
     "local sf = g('surface') if sf then n = n .. ' on ' .. sf.name end return n end ",
 );
 
-/// What a Factorio log says when a script died or a mod didn't load.
-const ERRORS: [&str; 5] = [
-    "Error while running event",
-    "stack traceback",
-    "non-recoverable error",
-    "Failed to load mod",
-    "Error when running interface function",
-];
-
-pub fn errors_in(log: &str) -> Vec<String> {
-    log.lines()
-        .filter(|l| ERRORS.iter().any(|e| l.contains(e)))
-        .map(str::to_string)
-        .collect()
-}
+pub use crate::server::errors_in;

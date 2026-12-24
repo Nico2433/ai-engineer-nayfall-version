@@ -85,16 +85,6 @@ async fn survey(server: &Server, minutes: f64, off: bool) -> R<()> {
         local n = e.surface.count_entities_filtered{force = e.force, type = {'transport-belt', 'underground-belt', 'splitter'}, position = e.force.get_spawn_position(e.surface), radius = 96} prof.stop() \
         helpers.write_file('proof_count.txt', {'', n, ' belts counted in ', prof}) rcon.print('{}')").await?;
     println!("{}", server.script_output("proof_count.txt").trim());
-    let unexpected: Vec<String> = server
-        .log()
-        .lines()
-        .filter(|l| l.contains("raised an unexpected error"))
-        .map(str::to_string)
-        .collect();
-    println!("unexpected errors in the log: {}", unexpected.len());
-    for l in unexpected.iter().take(5) {
-        println!("  {l}");
-    }
     let mut jobs: Vec<(&String, f64)> = after["jobs"]
         .as_object()
         .into_iter()

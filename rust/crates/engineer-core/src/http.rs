@@ -1,4 +1,6 @@
 //! The HTTP client the model backends share (reqwest on rustls with the `ring` provider).
+use crate::api::ApiError;
+use std::future::Future;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -42,4 +44,51 @@ pub fn client_idle(limit: Duration) -> reqwest::Client {
 /// The same client under another name, for call sites that must say they rely on there being no redirects.
 pub fn no_redirect_client() -> reqwest::Client {
     client()
+}
+
+/// How often a request that failed for a moment is sent, and how long after the first failure.
+#[derive(Clone, Copy, Debug)]
+pub struct Retry {
+    pub tries: u32,
+    pub first: Duration,
+}
+
+impl Default for Retry {
+    fn default() -> Retry {
+        Retry {
+            tries: 4,
+            first: Duration::from_millis(500),
+        }
+    }
+}
+
+impl Retry {
+    pub const ONCE: Retry = Retry {
+        tries: 1,
+        first: Duration::ZERO,
+    };
+}
+
+/// The longest wait inside a turn; a server that asks for more ends it (the runner waits, runner/pause.rs).
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
+
+/// Sends a model request, again when the failure may pass in a moment: after 0.5, 2 and 8 seconds, or when the server says.
+pub async fn send_again<T, F: Future<Output = Result<T, ApiError>>>(
+    retry: Retry,
+    mut attempt: impl FnMut() -> F,
+) -> Result<T, ApiError> {
+    let mut pause = retry.first;
+    for _ in 1..retry.tries {
+        let failed = match attempt().await {
+            Err(ApiError::Failed(f)) if f.again => f,
+            done => return done,
+        };
+        let wait = failed.wait.unwrap_or(pause);
+        if wait > LONGEST_WAIT {
+            return Err(ApiError::Failed(failed));
+        }
+        tokio::time::sleep(wait).await;
+        pause *= 4;
+    }
+    attempt().await
 }

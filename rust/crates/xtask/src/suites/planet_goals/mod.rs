@@ -6,7 +6,7 @@ mod after;
 mod belt;
 mod cases;
 
-use crate::case::{ensure, falsy, number};
+use crate::case::{ensure, falsy, filter, number};
 use crate::harness::{Session, with_session};
 use crate::planets::{self, World};
 use crate::server::Server;
@@ -58,13 +58,6 @@ async fn sleep_ms(ms: u64) {
 async fn lua_json(world: &World<'_>, code: &str) -> R<Value> {
     let text = world.lua(code).await?;
     serde_json::from_str(&text).map_err(|e| format!("not JSON ({e}): {}", cut(&text, 300)))
-}
-
-fn env_list(name: &str) -> Option<Vec<String>> {
-    std::env::var(name)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(|v| v.split(',').map(|x| x.trim().to_string()).collect())
 }
 
 struct Limits {
@@ -123,6 +116,17 @@ impl Counts {
     }
 }
 
+/// `of` without repeats, in the order first seen.
+fn distinct<'a>(of: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut out: Vec<&str> = vec![];
+    for x in of {
+        if !out.contains(&x) {
+            out.push(x);
+        }
+    }
+    out
+}
+
 pub async fn run() -> R<()> {
     let limits = Limits {
         speed: env_num("SPEED", 20.0),
@@ -146,16 +150,16 @@ pub async fn run() -> R<()> {
             ));
         }
     }
-    let items = env_list("ITEM");
-    let rates: Option<Vec<f64>> = env_list("RATE").map(|l| l.iter().map(|r| number(r)).collect());
-    let runs: Vec<Run> = cases::runs()
+    let every = cases::runs();
+    let rates: Vec<String> = every.iter().map(|r| r.per_minute.to_string()).collect();
+    let items = filter("ITEM", &distinct(every.iter().map(|r| r.item)))?;
+    let rate = filter("RATE", &distinct(rates.iter().map(String::as_str)))?;
+    let runs: Vec<Run> = every
         .into_iter()
         .filter(|r| {
             names.iter().any(|n| n == r.planet)
-                && items.as_ref().is_none_or(|l| l.iter().any(|i| i == r.item))
-                && rates
-                    .as_ref()
-                    .is_none_or(|l| l.contains(&(r.per_minute as f64)))
+                && items.picks(r.item)
+                && rate.picks(&r.per_minute.to_string())
         })
         .collect();
     with_session(SUITE, async |session: &Session| {

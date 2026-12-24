@@ -253,6 +253,13 @@ All for the next version (owner). From the app's log, the conversation file and 
 - (open) **After shelling.** Check `outmatched` before `clear_job` sends `stages.hunt` outside turret cover. Once in about 50 runs it walked 50 tiles out and died to 17 small biters. Wait under cover or report survivors.
 - (open) Continue turret creep with spares when all deployed turrets are destroyed.
 - (blocked on the game API) Empty cars and tanks can't fire by remote. `shooting_state` needs a character and their guns don't fire on their own (`defense`, `CASE=remote-engine`).
+- (measured, left as it is) **One `arm` a minute can cost about 5 ms in one tick** when nothing is within 150 tiles: the search for the nearest group within 800 (2.2 ms, then remembered for a minute) on top of the arming itself (3.1 ms at the minimum on the owner's game, 226 mods).
+- (designed, not built) **`defense arm` with `upgrade=true`**: the best kit that can be had now (armor, guns, ammo, grid, robots, repair, healing, spare turrets), found by a small model from "upgrade your kit" or "equip yourself better"; plain `arm` stays cheap and says in one line that an upgrade exists.
+  - One job: take from the chests first, then craft ingredients-first in one queue, put on, stow what was replaced; it only plans (`combat/arm_upgrade.lua`), and takes and crafts through `craft_gather` and `crafts`.
+  - Takes only what the engineer may and respects what builds and goals set aside; what is unfinished stays in the pack; under attack it is set aside once and resumes.
+  - Before starting, one line says what it makes and uses and how long; it asks nothing it can decide. It ends saying what changed and what is missing, and why.
+  - Never a worse swap by the numbers `arm` uses; quality counts; equipment fitted in a grid is not lost when the armor changes. The grid comes from `plan_grid`.
+- (open) **A second roboport.** Both robot limits and charging pads add up: fit as many as the robots kept and the grid's power call for, after measuring in game what two add. Extra generators only if something draws more than there is.
 - (open) Test water-only vehicles and forward-only guns.
 - (open) Feed turrets by belt or inserter. Run trains with artillery wagons, not just fire guns already in range.
 - (open) Test clearing nests beyond Nauvis, Lignumis and Gleba.

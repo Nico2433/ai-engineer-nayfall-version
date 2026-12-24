@@ -45,7 +45,7 @@ function P.hand_machine(rec, recipe)
   if furnace and util.crafted_by(recipe, furnace.crafting_categories) then return FURNACE end
   -- (Kept for the tick, as belt_makeable: asked for each recipe of an item many times in a decision.)
   if M.machine_tick ~= game.tick then M.machine_tick, M.machine_cache = game.tick, {} end
-  local key = rec.id .. "|" .. e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
+  local key = rec.id .. "|" .. e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name -- (no key of the save)
   if M.machine_cache[key] ~= nil then return M.machine_cache[key] or nil end
   local found = false
   -- (Items in and out only: a fluid recipe isn't something to feed by hand.)

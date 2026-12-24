@@ -203,10 +203,10 @@ fn status_only_reads_and_repair_and_rollback_refuse_while_the_app_runs() {
         "status didn't schedule anything"
     );
     // While a copy of the app answers on the port, rollback and repair do nothing.
-    let port = 47990;
-    let Claim::Held(_guard) = claim_instance_with(port, None) else {
-        panic!("the test port is taken")
+    let Claim::Held(guard) = claim_instance_with(0, None) else {
+        panic!("any port can be claimed")
     };
+    let port = guard.port();
     let busy = Hooks {
         layout: Some(Ok(layout.clone())),
         port,

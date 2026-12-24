@@ -10,6 +10,7 @@ local kind_craft = {
   start = function(rec, args)
     local e = rec.entity
     -- Collecting may have come up short (the base ran dry): as many as it can, and the give says how many.
+    crafts.unslot(e, args.recipe, args.count)
     local count = math.min(args.count, handcraft.count(e, args.recipe))
     if count == 0 then
       util.fail("Can't hand-craft " .. args.count .. " " .. args.recipe .. " from what's in the inventory")

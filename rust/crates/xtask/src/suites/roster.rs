@@ -4,6 +4,7 @@
 //! remove / assign / select controls and /ai's commands are the same handlers (roster.command, roster.gui_action), exercised here
 //! through test ops.
 use super::util::{PRELUDE, listy, modj, modl, num, tpl, und, undefined};
+use crate::case::filter;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -149,7 +150,7 @@ async fn body(server: &Server) -> R<()> {
             "local t={} for x=-60,59 do for y=-60,59 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) rcon.print('ok')",
         ))
         .await?;
-    if std::env::var("CASE").is_ok_and(|v| v == "gone") {
+    if filter("CASE", &["gone"])?.names("gone") {
         return gone::gone(server).await;
     }
     // Anna (3) and Bob (7) own an app and an engineer each; Cy (9) and Dee (11) have no app.

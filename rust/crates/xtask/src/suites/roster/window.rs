@@ -371,10 +371,10 @@ pub(super) async fn window(server: &Server, two: i64) -> R<()> {
     );
     modl(
         server,
-        "local R = mod('roster') R.rescue_chest = R._rescue rcon.print('ok')",
+        // (It is nobody's by now, and tried again now and then.)
+        "local R = mod('roster') R.rescue_chest = R._rescue R.sweep() rcon.print('ok')",
     )
     .await?;
-    raw_ok(server, "test_player_removed", json!({"index": 15})).await?;
     let rescued = j(
         server,
         concat!(

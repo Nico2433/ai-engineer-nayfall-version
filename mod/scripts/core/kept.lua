@@ -22,11 +22,15 @@ M.KEYS = {
   app_pairing = {"net/bridge_app", always = true}, -- by app: its pairing's generation, new on every pairing
   apps = {"net/bridge_app", always = true}, -- by app: its owner's player index
   arm_priority = {"combat/kit_roles", "body"},
+  arm_far = {"combat/defense_arm", "surface force"},
   attack_counts = {"combat/defense_attack"},
+  ["attack_counts.at"] = {"combat/defense_attack", "surface:force:*"},
   base_supply = {"production/base_supply", mods = true},
-  ["base_supply.far_look"] = {"production/base_supply_view", "engineer"},
+  ["base_supply.cells"] = {"production/base_supply_view", "surface|force"},
+  ["base_supply.far_look"] = {"production/base_supply_view", "engineer", "surface|*"},
   ["base_supply.far_told"] = {"production/base_supply_view", "engineer"},
   ["base_supply.res_sigs"] = {"production/base_supply", "surface"},
+  ["base_supply.scans"] = {"production/base_supply_view", "surface|force"},
   blocks = {"production/block_build"},
   blueprint_snap_off = {"job/blueprint_place", "player"},
   bus_refused = {"production/block_goal", "force_name|surface_name|*"},
@@ -95,6 +99,7 @@ M.KEYS = {
   own_rev = {"job/jobs_machines"},
   own_tags = {"crew/marks", "engineer"},
   pads = {"production/base_supply_pads", mods = true},
+  ["pads.lists"] = {"production/base_supply_pads", "surface|force"},
   pair_fails = {"net/bridge_app", "player"},
   pairing = {"net/bridge_app", always = true}, -- by code: {app, tick}
   pairing_seq = {"net/bridge_app"},
@@ -139,7 +144,7 @@ M.owners = {}
 
 -- Whether `value` names what goes by `pattern`: `ids` is {kind = id}. Second, with `to`, the value it gets instead.
 local function match(value, pattern, ids, to)
-  local sep = pattern:match("[|:/]")
+  local sep = pattern:match("[|:/ ]")
   if not sep then
     local id = ids[pattern]
     if id == nil then return false end
@@ -148,7 +153,7 @@ local function match(value, pattern, ids, to)
   end
   if type(value) ~= "string" then return false end
   local hit, at, out = false, 1, {}
-  for kind in pattern:gmatch("[^|:/]+") do
+  for kind in pattern:gmatch("[^|:/ ]+") do
     if at > #value then return false end
     local stop = value:find(sep, at, true) or #value + 1
     local part = value:sub(at, stop - 1)

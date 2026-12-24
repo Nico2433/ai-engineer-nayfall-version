@@ -112,6 +112,24 @@ local function lacking(rec, item, n, ctx)
   if #short > 0 then return table.concat(short, ", ") end
 end
 
+-- The raw things a whole bill ({[item] = n}) takes that neither the pack, those chests nor this surface gives, in one go
+-- ("12 wood, coal"): for saying it before a build starts. Nil when nothing.
+function M.bill_lacks(rec, bill)
+  local e, to_hand = rec.entity, M.to_hand(rec)
+  local want = {}
+  for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
+  local x = handcraft.expand(e, want, {depth = 9, stock = function(name, used)
+    if used then return end
+    return to_hand(name)
+  end})
+  local ctx = reach.context(e.force, e.surface, home_of(rec))
+  local short = {}
+  for _, name in ipairs(sorted.keys(x.raw)) do
+    if not reach.makeable(ctx, name) then short[#short + 1] = math.ceil(x.raw[name]) .. " " .. name end
+  end
+  if #short > 0 then return table.concat(short, ", ") end
+end
+
 -- `n` of `item` (normal quality) can't be had here: why (an import names who can bring it), else nil.
 local function ghost_unobtainable(rec, item, n, ctx)
   local note = M.import_note and M.import_note(rec, item, n)

@@ -1,6 +1,7 @@
 //! Who writes what the mod keeps in the save (a part of `check`). `mod/scripts/core/kept.lua` lists every key of `storage` with its owner,
 //! the one file that writes it, and what it is kept by; a key that isn't there fails, and so does a write from another file. The writes
 //! outside that stand already are in `writers.txt`, which may only shrink. The engineers' goals are only read through their owner too.
+//! A key made of a surface's index has to be on the list as one: the index is given again, and what it names goes with the surface.
 //! And an engineer's job, with the order held back for a refuelling trip, is set in `job/jobs.lua` alone.
 use crate::{R, server::root};
 use std::collections::BTreeMap;
@@ -9,6 +10,87 @@ const KEPT: &str = "core/kept";
 const LIST: &str = "rust/crates/xtask/writers.txt";
 /// The key whose reads count as writes do.
 const OWN_READS: &str = "goals";
+
+/// On a line that makes a text or a key of a surface's index which is in no table of the save.
+const NOT_SAVED: &str = "(no key of the save)";
+
+/// What the list says things are kept by: (owner, each level of it).
+fn levels(text: &str) -> Vec<(String, Vec<String>)> {
+    crate::js_regex!(r#"(?m)^  (?:\["[^"]+"\]|\w+) = \{"([^"]+)"([^}]*)\}"#)
+        .captures_iter(text)
+        .map(|c| {
+            let by = crate::js_regex!(r#""([^"]+)""#).captures_iter(&c[2]);
+            (c[1].to_string(), by.map(|x| x[1].to_string()).collect())
+        })
+        .collect()
+}
+
+/// The keys a line makes of a surface's index, as the list writes them ("surface|force", "force|surface|*"). Seen where the key is put
+/// together or used, not where it comes out of a function.
+fn by_surface(line: &str) -> Vec<String> {
+    let line = code(line);
+    let mut made: Vec<String> = crate::js_regex!(r"\[(?:[\w.]+\.)?surface[._]index\]")
+        .find_iter(line)
+        .map(|_| "surface".to_string())
+        .collect();
+    // (Texts, names and calls with ` .. ` between them.)
+    let joined = crate::js_regex!(
+        r#"(?:"[^"]*"|[\w.]+(?:\([^()]*\))?|\()(?:\s+\.\.\s+(?:"[^"]*"|[\w.]+(?:\([^()]*\))?|\())+"#
+    );
+    for text in joined.find_iter(line) {
+        let terms: Vec<&str> = text.as_str().split(" .. ").map(str::trim).collect();
+        // (Two numbers handed over by those names, as in sally.lua; a surface alone is its name.)
+        let numbers = terms.contains(&"surface") && terms.contains(&"force");
+        let mut shape = String::new();
+        for t in &terms {
+            let last = t.rsplit('.').nth(1).unwrap_or("");
+            let index = t.ends_with(".index");
+            match *t {
+                _ if index && last == "surface" => shape += "surface",
+                _ if index && last == "force" => shape += "force",
+                "surface_index" => shape += "surface",
+                "surface" | "force" if numbers => shape += t,
+                "\"|\"" | "\":\"" | "\"/\"" | "\" \"" => shape += t.trim_matches('"'),
+                _ => {
+                    shape += "*";
+                    if shape.contains("surface") {
+                        break; // (the last level stands for all the rest)
+                    }
+                }
+            }
+        }
+        if shape.contains("surface") {
+            made.push(shape);
+        }
+    }
+    made
+}
+
+/// The keys made of a surface's index that the list doesn't have as such, for the file or one that is a part of it (`x` and `x_view`).
+fn unlisted_surfaces(files: &[(String, String)], levels: &[(String, Vec<String>)]) -> Vec<String> {
+    let mut bad = vec![];
+    for (file, text) in files.iter().filter(|(f, _)| f != KEPT) {
+        for (i, line) in text
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| !l.contains(NOT_SAVED))
+        {
+            for shape in by_surface(line) {
+                let part = format!("{file}_");
+                let has = |(owner, by): &(String, Vec<String>)| {
+                    (owner == file || owner.starts_with(&part)) && by.contains(&shape)
+                };
+                if !levels.iter().any(has) {
+                    bad.push(format!(
+                        "mod/scripts/{file}.lua:{}: a key made of a surface's index that {KEPT}.lua doesn't have as \"{shape}\": say there what the table is kept by, or `-- {NOT_SAVED}` on the line if it is never saved",
+                        i + 1
+                    ));
+                }
+            }
+        }
+    }
+    bad
+}
 
 /// The list's keys: {key: (owner, whether it is dropped by the list itself on a change of mods)}.
 fn keys(text: &str) -> BTreeMap<String, (String, bool)> {
@@ -171,9 +253,11 @@ pub fn check() -> R<()> {
         }
     }
     let kept = files.iter().find(|(f, _)| f == KEPT);
-    let keys = keys(kept.map_or("", |(_, text)| text));
+    let list = kept.map_or("", |(_, text)| text);
+    let keys = keys(list);
     let text = std::fs::read_to_string(repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
-    let bad = problems(&files, &keys, &listed(&text)?);
+    let mut bad = problems(&files, &keys, &listed(&text)?);
+    bad.extend(unlisted_surfaces(&files, &levels(list)));
     if !bad.is_empty() {
         return Err(format!(
             "who writes what is saved: {} problem(s)\n  {}",
@@ -252,6 +336,39 @@ mod tests {
         );
         assert!(found(&files, "2 pings ui/gui\n1 goals ui/gui\n")[0].contains("lower"));
         assert!(found(&owners(), "1 pings ui/gui\n")[0].contains("take it out"));
+    }
+
+    #[test]
+    fn a_key_made_of_a_surfaces_index_has_to_be_listed_as_one() {
+        for (line, want) in [
+            (
+                r#"local key = e.surface.index .. " " .. e.force.index"#,
+                vec!["surface force"],
+            ),
+            (
+                r#"local key = e.force.index .. "|" .. e.surface.index .. "|" .. item"#,
+                vec!["force|surface|*"],
+            ),
+            (
+                r#"return surface .. ":" .. force .. ":" .. math.floor(p.x / 2) .. ":" .. x"#,
+                vec!["surface:force:*"],
+            ),
+            (r#"local key = surface .. "|" .. item"#, vec![]),
+            ("local last = d.sigs[surface.index]", vec!["surface"]),
+            ("by[surface_index] = nil", vec!["surface"]),
+            ("local at = {e.surface.index, 1}", vec![]),
+        ] {
+            assert_eq!(by_surface(line), want, "{line}");
+        }
+        let levels = levels(
+            "  arm = {\"combat/arm_far\", \"surface force\"}, -- (x)\n  b = {\"job/b\", mods = true},\n",
+        );
+        let line = "local key = e.surface.index .. \" \" .. e.force.index";
+        let bad = |name: &str, line: &str| unlisted_surfaces(&[file(name, line)], &levels).len();
+        assert_eq!(bad("combat/arm_far", line), 0);
+        assert_eq!(bad("combat/arm", line), 0, "a part of it has the table");
+        assert_eq!(bad("job/b", line), 1);
+        assert_eq!(bad("job/b", &format!("{line} -- {NOT_SAVED}")), 0);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! along, queue_done at the end), a failing task pauses the queue, a direct job puts the running task back at the front, stop
 //! pauses the queue, and tasks can be moved and cancelled.
 use super::util::{Feed, flat, int, list};
+use crate::case::filter;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -77,7 +78,7 @@ async fn body(server: &Server) -> R<()> {
     server.lua(&flat(120, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    if std::env::var("CASE").is_ok_and(|v| v == "chain") {
+    if filter("CASE", &["chain"])?.names("chain") {
         return chain(server).await;
     }
 

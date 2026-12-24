@@ -395,9 +395,10 @@ impl ConfigError {
         ConfigError::Credential {
             slot,
             message: format!(
-                "Couldn't get the {} ({why}). Unlock your system's keyring (credential store), set {} for this run, or start the app with --setup to enter it again.",
+                "Couldn't get the {} ({why}). Unlock your system's keyring (credential store), set {} for this run, or enter it again {where_}.",
                 slot.label(),
-                slot.env_var()
+                slot.env_var(),
+                where_ = crate::failure::Front::current().settings()
             ),
         }
     }

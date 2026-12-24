@@ -472,6 +472,44 @@ pub async fn run(server: &Server) -> R<()> {
     )
     .await?;
     said("ven otra vez", 183).await?;
+    // The app still holds the guest's words (a model switch, a model that doesn't answer): the owner speaking doesn't take them over.
+    let waiting = async |thinking: bool, unanswered: bool| -> R<Value> {
+        let seen = lua(server, "local m = 0 for _, e in ipairs(storage.events) do m = math.max(m, e.id) end rcon.print(helpers.table_to_json({m = m}))").await?;
+        raw_ok(
+            server,
+            "test_say",
+            json!({"as": 181, "text": "sigue", "window": 191}),
+        )
+        .await?;
+        let mut poll = json!({"engineer": 191, "after": seen["m"].as_i64().unwrap_or(0), "cheats": false, "thinking": thinking, "build_after": 0});
+        if unanswered {
+            poll["unanswered"] = json!(true);
+        }
+        app.call("poll", poll).await?;
+        lua(server, "local _, state = mod('access').asking(storage.engineers[191]) rcon.print(helpers.table_to_json({i = storage.engineers[191].speaker and storage.engineers[191].speaker.index, state = state}))").await
+    };
+    let held = waiting(false, true).await?;
+    check!(
+        T,
+        held["i"] == json!(183) && held["state"] == json!("guest"),
+        "the guest's words still wait: they are who asks, {held}"
+    );
+    // (A poll with no new event keeps them too, and so does the running turn's: the owner's words are held for the next one.)
+    let held = waiting(true, false).await?;
+    check!(T, held["i"] == json!(183), "mid-turn: {held}");
+    let held = waiting(false, true).await?;
+    check!(
+        T,
+        held["i"] == json!(183),
+        "the next turn, still waiting: {held}"
+    );
+    let owner = waiting(false, false).await?;
+    check!(
+        T,
+        owner["state"] == json!("owner"),
+        "nothing of the guest's waits: the owner again, {owner}"
+    );
+    said("ven otra vez", 183).await?;
     // give with no name goes to the guest who asked, decided at the start and kept in the job, whatever the speaker does later.
     let g = lua(
         server,

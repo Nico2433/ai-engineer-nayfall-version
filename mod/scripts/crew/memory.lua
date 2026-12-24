@@ -74,11 +74,11 @@ function M.forget_player(index)
   end
 end
 
--- The orders of guests that count now (the cheats are refused while one stands), each {id, by}.
+-- The orders and notes of guests that count now (the cheats are refused while one stands), each {id, kind, by}.
 function M.guest_orders(rec)
   local out = {}
   for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
-    if e.kind == "order" and e.by and M.followed(rec, e) then out[#out + 1] = {id = e.id, by = e.by, text = e.text} end
+    if e.by and M.followed(rec, e) then out[#out + 1] = {id = e.id, kind = e.kind, by = e.by} end
   end
   return out
 end
@@ -466,7 +466,7 @@ function M.resolve_place(rec, name)
   return {x = found.x, y = found.y}
 end
 
--- An order of the owner's or a note of the engineer's. A note about `subject` (or the spot its text names)
+-- An order or a note (`by`: the guest who asked, nil for the owner and the engineer itself). A note about `subject` (or the spot its text names)
 -- replaces the earlier one about it.
 -- `keep` {what = "labs" | "fuel" | "both", x, y, r}: a standing order to keep the machines round the point fed (auto/autopilot_keep.lua).
 function M.add(rec, kind, text, subject, replace, by, keep)

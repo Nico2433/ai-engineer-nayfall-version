@@ -90,6 +90,13 @@ for i, name in ipairs(names) do
   put("outside.arrivals", on.index .. "|1", {coal = {{tick = game.tick, n = 1000}}})
   put("outside.handed", on.index .. "|1", {coal = true})
   put("had_here", "1|" .. on.index .. "|coal", {stamp = "", had = true})
+  put("arm_far", on.index .. " 1", {tick = game.tick, at = false})
+  put("attack_counts.at", on.index .. ":1:0:0", {tick = game.tick, count = 1})
+  storage.attack_counts.n = storage.attack_counts.n or 0
+  put("sally", on.index .. ":1:0:0", {key = on.index .. ":1:0:0", first = game.tick, last = game.tick, position = {x = 1, y = 1}, what = "x", surface = on.index, force = 1})
+  put("base_supply", "scans", (storage.base_supply or {}).scans or {})
+  put("base_supply.cells", on.index .. "|1", {x = {}})
+  put("base_supply.res_sigs", on.index, {})
 end
 local lost = game.create_force("gone-team")
 local goal = G.add(rec, "pipe", 30, "PLAYER")
@@ -126,6 +133,11 @@ end
 for name, index in pairs({gone = was.gone, cleared = was.cleared}) do
   for _, key in ipairs({"arrivals", "handed"}) do if storage.outside[key][index .. "|1"] then out.left[#out.left + 1] = key .. " of " .. name end end
   if (storage.had_here or {})["1|" .. index .. "|coal"] then out.left[#out.left + 1] = "had_here of " .. name end
+  local supply = storage.base_supply or {}
+  for key, t in pairs({arm_far = storage.arm_far or {}, attack_counts = (storage.attack_counts or {}).at or {}, sally = storage.sally or {}, cells = supply.cells or {}}) do
+    for at in pairs(t) do if at:match("^%d+") == tostring(index) then out.left[#out.left + 1] = key .. " of " .. name end end
+  end
+  if (supply.res_sigs or {})[index] then out.left[#out.left + 1] = "res_sigs of " .. name end
   if name == "gone" and (storage.ground or {})[index] then out.left[#out.left + 1] = "ground of " .. name end
 end
 if (storage.research_rev or {})[was.team] then out.left[#out.left + 1] = "research_rev" end

@@ -21,6 +21,7 @@
 //! The state is read through `snap()` below, which understands both storage shapes (an engineer's key is its `id` when it has one,
 //! else its owner), so the same assertions hold before and after the migration.
 use super::util::{Feed, LUA_OWN_GOALS, PRELUDE, list, listy, num, und, undefined};
+use crate::case::filter;
 use crate::cleanup::remove_scratch;
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
@@ -78,7 +79,7 @@ pub async fn run() -> R<()> {
     let checked = std::cell::RefCell::new(None);
     with_session("migration", async |s: &Session| {
         gone::run(s).await?;
-        if std::env::var("CASE").is_ok_and(|v| v == "gone") {
+        if filter("CASE", &["gone"])?.names("gone") {
             return Ok(());
         }
         // (Everything that touches disk or git is under the shared lock: the old mod's cache, the saves.)

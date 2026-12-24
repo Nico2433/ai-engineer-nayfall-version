@@ -58,7 +58,7 @@ function P.route(rec)
   if not ap_core.on_nauvis(rec) then return "general" end
   local s, e = state(rec), rec.entity
   if s.past_opening then return "general" end
-  local stamp = e.surface.index .. "|" .. M.milestones.research_rev(e.force)
+  local stamp = e.surface.index .. "|" .. M.milestones.research_rev(e.force) -- (no key of the save)
   local opening = s.opening
   if not opening or opening.stamp ~= stamp then
     if not (s.ore_plan or s.lines_work) and past_start(e.force) then

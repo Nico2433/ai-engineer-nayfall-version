@@ -504,7 +504,7 @@ function M.current(rec, center, goal_list)
   end
   table.sort(names)
   -- (The place is the key, so the current target carries over a change of goals; the goals move the revision.)
-  local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y)
+  local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y) -- (no key of the save)
   local rev = M.research_rev(force) .. "/" .. world.rev(force, surface) .. "|" .. table.concat(names, ",")
   return M.next(cache_of(rec.id), key, rev, game.tick, automated,
     {force = force.index, surface = surface.index, center = {x = center.x, y = center.y}, sliced = true},

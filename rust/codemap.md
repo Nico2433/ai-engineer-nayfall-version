@@ -20,6 +20,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `runner/tick.rs` | One poll: what is new in the game and whether a turn starts |
 | `runner/turn.rs` | A turn: its input, what its hooks do, how it ends |
 | `runner/state.rs` | What is kept across restarts: queued, awaited and in-flight work |
+| `runner/pause.rs` | The wait after a turn that failed: longer each time, said once |
 | `runner/models.rs` | The models as the app and the game know them: the switcher and what is published |
 | `agent.rs` | The conversation's state and settings: what an agent is |
 | `agent/run.rs` | One turn over an API: its tool rounds |
@@ -41,9 +42,10 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `game.rs` | The `/aie` protocol: `PROTOCOL`, `RconGame` (the app's calls), `ScopedGame` (an engineer's) |
 | `rcon.rs` | The RCON client |
 | `api.rs` | What a model backend has to do |
+| `failure.rs` | Why a model didn't answer: the kinds, how each provider's errors are read, their words |
 | `anthropic.rs` | Claude, and local servers with the Messages API |
 | `openai.rs` | Chat Completions servers |
-| `http.rs` | The HTTP client: no redirects |
+| `http.rs` | The HTTP client: no redirects, and the one retry |
 | `inference.rs` | One fair queue per local server |
 | `catalog.rs` | Model choices, switching, live settings reload and OpenCode's local limits |
 | `catalog/backend.rs` | A profile made into the backend that runs, and made active |
@@ -89,7 +91,8 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `updater_appimage.rs` | Signed updates of the AppImage and the Windows file |
 | `updater_fs.rs` | What the updater trusts on disk |
 | `cli/mod.rs` | Coding CLIs as the engineer ([docs/coding-clis.md](../docs/coding-clis.md)) |
-| `cli/backends.rs` | Each CLI's flags and output |
+| `cli/backends.rs` | Each CLI's flags |
+| `cli/events.rs` | Each CLI's output: words, tools, how it ended and why |
 | `cli/driver.rs` | One turn through a CLI, silence warnings and timeouts, Codex's private model catalog with direct tools |
 | `cli/driver/activity.rs` | What a run is doing: the game's tools wrapped so silence can be told from work |
 | `cli/driver/homes.rs` | The private homes of the coding CLIs, their logins and Codex's model catalog |
