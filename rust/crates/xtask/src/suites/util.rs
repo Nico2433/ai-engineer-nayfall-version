@@ -135,6 +135,24 @@ impl Feed {
     }
 }
 
+/// The game's tick.
+pub async fn tick(server: &Server) -> R<i64> {
+    let t = server.lua("rcon.print(game.tick)").await?;
+    t.trim().parse().map_err(|_| format!("no tick: {t}"))
+}
+
+/// Waits until the game has run `n` more ticks. A wait a test means in game time is this, never a sleep: a busy PC runs the game
+/// slower than its speed asks. The wall clock only guards against a hung game (a quarter of normal speed, and a minute).
+pub async fn wait_ticks(server: &Server, n: i64) -> R<()> {
+    let until = tick(server).await? + n;
+    let wall = 60.0 + n as f64 / 15.0;
+    server
+        .until(&format!("{n} game ticks"), wall, async || {
+            Ok((tick(server).await? >= until).then_some(()))
+        })
+        .await
+}
+
 /// The flat empty ground the tests that walk use: grass everywhere in the box, no enemies.
 pub fn flat(half: i32, always_day: bool) -> String {
     format!(
