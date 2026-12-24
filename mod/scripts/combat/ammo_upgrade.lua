@@ -35,19 +35,21 @@ end
 local function takes(rec, recipe, times)
   return gather.plan(rec, recipe, times, true)
 end
--- The best ammo of `ctx.cats` that beats `than` and can be had: held, or `count` of it crafted by hand from the pack and what may be
+-- The best ammo of `ctx.cats` that beats `than` and can be had: held (`held(name)`: enough of it for what it is wanted for; any at all
+-- by default), or `count` of it crafted by hand from the pack and what may be
 -- fetched for it. Returns its name, and for one to craft the recipe and how many crafts.
-function M.better_ammo(rec, ctx, than, count)
+function M.better_ammo(rec, ctx, than, count, held)
   local e, short_of = rec.entity, {}
+  held = held or function(n) return e.get_item_count(n) > 0 end
   while true do
     local name = best(ctx, than, function(n)
       if short_of[n] then return 0 end
-      if e.get_item_count(n) > 0 then return 1 end
+      if held(n) then return 1 end
       local r = handcraft.enabled_for(e.force, n)
       return r and handcraft.can(e, r) and 1 or 0
     end)
     if not name then return nil end
-    if e.get_item_count(name) > 0 then return name end
+    if held(name) then return name end
     local recipe = handcraft.enabled_for(e.force, name)
     local times = math.ceil(count / math.max(handcraft.makes(recipe, name), 1))
     local _, short, scanning = takes(rec, recipe, times)
@@ -101,7 +103,9 @@ function M.upgrade(rec, e, all)
     return
   end
   if not weakest then return end
-  local name, recipe, times = M.better_ammo(rec, weakest, weakest.loaded, math.min(holding[weakest.loaded] * defense_ammo.AMMO_FILL, MOST) + keep)
+  -- (A few rounds, too few to hand a turret, are not "held": more are made.)
+  local name, recipe, times = M.better_ammo(rec, weakest, weakest.loaded, math.min(holding[weakest.loaded] * defense_ammo.AMMO_FILL, MOST) + keep,
+    function(n) return spare(e, n, keep) >= defense_ammo.AMMO_LOW end)
   if not recipe then return end
   local fetch = takes(rec, recipe, times)
   d.next_better = game.tick + MADE

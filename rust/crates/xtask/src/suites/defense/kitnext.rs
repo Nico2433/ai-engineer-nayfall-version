@@ -144,6 +144,7 @@ pub(super) async fn turret_ammo(server: &Server) -> R<()> {
              local function own(c) r.built[c.unit_number]=c return c end \
              local c=own(s.create_entity{{name='steel-chest',position={{4.5,0.5}},force='player'}}) \
              for _,n in ipairs({{'iron-plate','copper-plate','steel-plate'}}) do c.insert{{name=n,count=400}} end \
+             e.insert{{name='piercing-rounds-magazine',count=5}} \
              storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=own(s.create_entity{{name='gun-turret',position=p,force='player'}}) t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end rcon.print(1)"
         ),
     )
