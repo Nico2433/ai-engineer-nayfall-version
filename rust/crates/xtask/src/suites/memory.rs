@@ -1,5 +1,6 @@
 //! Real-game test of the engineer's memory (mod/scripts/crew/memory.lua, replace.lua): designated chests, named places, orders and notes,
-//! its vehicles (`memory/vehicles.rs`), the upkeep that drops or flags what's gone, and all of it through a save and a load.
+//! its vehicles (`memory/vehicles.rs`), keep-fed orders (`memory/fed.rs`), the upkeep that drops or flags what's gone, and all of it through a save and a load.
+mod fed;
 mod vehicles;
 
 use crate::R;
@@ -453,6 +454,7 @@ async fn first(server: &Server) -> R<String> {
     )
     .await?;
     vehicles::by_name(server, &app).await?;
+    fed::alone(server, &app).await?;
     memory(&app, json!({"action": "order", "text": "if your car breaks, make a new one", "name": "my car", "replace": "same"})).await?;
     lua(
         server,
