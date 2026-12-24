@@ -189,7 +189,6 @@ Version: 0.2.81
     - A goal whose by-product has nowhere to go (lithium's chlorine in Krastorio) says before anything is built how little it gives and when it stops, and names that as the reason once it does.
     - Fix: a fluid line that takes items (coal for plastic) takes them from your chest of them; it could miss the chest and mine by hand while the machine waited.
     - Fix: a chain of fluid machines that backs up now names what holds it back, such as a full chest at the last machine, not just that the refinery's output is full.
-
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026
