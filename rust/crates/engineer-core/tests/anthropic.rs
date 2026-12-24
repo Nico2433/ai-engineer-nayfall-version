@@ -3,7 +3,9 @@ mod common;
 use common::fakes::*;
 use common::http::*;
 use engineer_core::anthropic::*;
-use engineer_core::api::{ApiError, MessagesApi, Signal};
+use engineer_core::api::{ApiError, Failure, MessagesApi, Signal};
+use engineer_core::failure::FailureKind;
+use engineer_core::http::Retry;
 use serde_json::{Value, json};
 
 fn ev(kind: &str, data: Value) -> String {
@@ -102,7 +104,7 @@ fn an_error_event_a_bad_tool_input_and_a_missing_start_are_errors() {
         )
     );
     assert!(
-        matches!(decode(&[err.as_bytes()]).unwrap_err(), ApiError::Authentication(m) if m == "bad key")
+        matches!(decode(&[err.as_bytes()]).unwrap_err(), ApiError::Failed(f) if f.kind == FailureKind::Key && f.message == "bad key")
     );
     let overloaded = ev(
         "error",
@@ -110,7 +112,10 @@ fn an_error_event_a_bad_tool_input_and_a_missing_start_are_errors() {
     );
     assert!(matches!(
         decode(&[overloaded.as_bytes()]).unwrap_err(),
-        ApiError::Status(500, _)
+        ApiError::Failed(Failure {
+            kind: FailureKind::Unreachable,
+            ..
+        })
     ));
     let bad = [
         ev("message_start", json!({"type": "message_start", "message": {"content": []}})),
@@ -121,7 +126,7 @@ fn an_error_event_a_bad_tool_input_and_a_missing_start_are_errors() {
     .concat();
     // A tool call that isn't JSON is retried by the agent: not an API error.
     let e = decode(&[bad.as_bytes()]).unwrap_err();
-    assert!(!e.is_api() && e.to_string().contains("valid JSON"));
+    assert!(matches!(e, ApiError::Other(_)) && e.to_string().contains("valid JSON"));
     assert!(decode(&[b"event: ping\ndata: {\"type\":\"ping\"}\n\n"]).is_err());
 }
 
@@ -174,14 +179,14 @@ async fn http_errors_map_to_api_errors_and_a_server_error_is_retried_once() {
         assert_eq!(server.seen.borrow().len(), 2);
         let denied = serve(vec![Reply::json(401, &json!({"error": {"message": "nope"}}).to_string())]).await;
         let e = AnthropicApi::local(&denied.url, None).create(&request(), &Signal::new()).await.unwrap_err();
-        assert!(matches!(e, ApiError::Authentication(_)));
+        assert_eq!(e.kind(), FailureKind::Key);
         assert_eq!(denied.seen.borrow().len(), 1); // not retried
         let missing = serve(vec![Reply::json(404, "{}")]).await;
-        assert!(matches!(AnthropicApi::local(&missing.url, None).create(&request(), &Signal::new()).await.unwrap_err(), ApiError::NotFound(_)));
+        assert_eq!(AnthropicApi::local(&missing.url, None).create(&request(), &Signal::new()).await.unwrap_err().kind(), FailureKind::Model);
         let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://127.0.0.1:{}", gone.local_addr().unwrap().port());
         drop(gone);
-        assert!(matches!(AnthropicApi::local(&url, None).create(&request(), &Signal::new()).await.unwrap_err(), ApiError::Connection(_)));
+        assert_eq!(AnthropicApi::local(&url, None).create(&request(), &Signal::new()).await.unwrap_err().kind(), FailureKind::Unreachable);
     })
     .await;
 }
@@ -206,7 +211,7 @@ async fn aborting_stops_the_request() {
         });
         let started = std::time::Instant::now();
         let e = api.create(&request(), &signal).await.unwrap_err();
-        assert!(!e.is_api());
+        assert!(matches!(e, ApiError::Other(_)));
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
     })
     .await;
@@ -263,11 +268,11 @@ async fn a_redirect_is_never_followed_the_second_origin_gets_no_request_and_no_k
             let api = AnthropicApi {
                 base_url: server.url.clone(),
                 api_key: "TEST-key".into(),
-                max_retries: 0,
+                retry: Retry::ONCE,
                 timeout: std::time::Duration::from_secs(5),
             };
             let e = api.create(&request(), &Signal::new()).await.unwrap_err();
-            assert!(matches!(e, ApiError::Status(s, _) if s == status), "{e:?}");
+            assert_eq!(e.status(), Some(status), "{e:?}");
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         assert_eq!(hits.get(), 0, "a redirect was followed");
@@ -331,23 +336,20 @@ async fn the_time_limit_is_on_silence_not_on_the_whole_reply() {
         let url = dripping(head, chunks, std::time::Duration::from_millis(150)).await;
         let mut api = AnthropicApi::local(&url, None);
         api.timeout = idle;
-        api.max_retries = 0;
+        api.retry = Retry::ONCE;
         api.create(&request(), &Signal::new()).await.unwrap();
         // Silent for the limit: an error, not a turn that hangs for ever.
         let url = dripping("", vec![], std::time::Duration::ZERO).await;
         let mut api = AnthropicApi::local(&url, None);
         api.timeout = idle;
-        api.max_retries = 0;
+        api.retry = Retry::ONCE;
         let e = api.create(&request(), &Signal::new()).await.unwrap_err();
-        assert!(
-            matches!(e, ApiError::Connection(_) | ApiError::Other(_)),
-            "{e:?}"
-        );
+        assert_eq!(e.kind(), FailureKind::Unreachable, "{e:?}");
         let url = dripping("", vec![], std::time::Duration::ZERO).await;
         let mut api = engineer_core::openai::OpenAiApi::new(&url, None, None);
         api.timeout = idle;
         let e = api.create(&request(), &Signal::new()).await.unwrap_err();
-        assert!(matches!(e, ApiError::Connection(_)), "{e:?}");
+        assert_eq!(e.kind(), FailureKind::Unreachable, "{e:?}");
     })
     .await;
 }

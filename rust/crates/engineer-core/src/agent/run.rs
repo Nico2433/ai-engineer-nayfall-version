@@ -16,6 +16,8 @@ impl Agent {
         let mut json_retries = 0;
         let mut nudged = false;
         let mut cut_retried = false;
+        // The request made shorter after the model called it too long: tried once a turn.
+        let (mut shorter, mut cut_down) = (None, false);
         self.no_think.set(false);
         let mut nudges = 0;
         // This turn's calls that worked and failed, and how often one was repeated anyway.
@@ -40,7 +42,9 @@ impl Agent {
                 if let Some(event) = done.or_else(|| line.strip_prefix("goal_blocked: ")) {
                     let goal_id = event.split_whitespace().next().unwrap_or("");
                     s.fresh_goals.remove(goal_id);
-                    let Some(a) = &mut s.automate else { continue };
+                    let Some(a) = &mut s.asked.automate else {
+                        continue;
+                    };
                     let ours = a.goals.iter().any(|g| g == goal_id);
                     a.goals.retain(|g| g != goal_id);
                     if done.is_some()
@@ -49,7 +53,7 @@ impl Agent {
                             .and_then(|(_, rest)| rest.split_once(')'))
                     {
                         if ours || a.target.covers(item) {
-                            s.automate = None;
+                            s.asked.automate = None;
                         } else if a.goals.is_empty() {
                             a.done_other = Some(item.to_string());
                         }
@@ -57,8 +61,8 @@ impl Agent {
                 }
             }
             // A finished give closes the request; an insert only one that asked for it (smelting inserts on the way).
-            if gave || (inserted && s.open_request == Some(true)) {
-                s.open_request = None;
+            if gave || (inserted && s.asked.open_request == Some(true)) {
+                s.asked.open_request = None;
             }
         }
         // The latest give that finished, from this turn's events or tool results.
@@ -68,27 +72,27 @@ impl Agent {
             .iter()
             .any(|l| l.starts_with("[Your owner says]") && gives_ownership(&strip_label(l)))
         {
-            self.st.borrow_mut().yours = true;
+            self.st.borrow_mut().asked.yours = true;
         }
         // An owner's "give me ..." stays open across turns until a give job runs.
         if !spoken.is_empty() && !greeting {
             if asks_for_items(input) {
-                self.st.borrow_mut().hand_over = true;
+                self.st.borrow_mut().asked.hand_over = true;
             } else if asks_for_action(input) {
-                self.st.borrow_mut().hand_over = false;
+                self.st.borrow_mut().asked.hand_over = false;
             }
             let count = one_time_count(input);
             if count.is_some() || asks_for_action(input) {
-                self.st.borrow_mut().one_time = count;
+                self.st.borrow_mut().asked.one_time = count;
             }
             if asks_to_defend(input) {
-                self.st.borrow_mut().defend = Some(0);
+                self.st.borrow_mut().asked.defend = Some(0);
             } else if asks_for_action(input) {
-                self.st.borrow_mut().defend = None;
+                self.st.borrow_mut().asked.defend = None;
             }
             let automate = automate_target(input);
             if automate.is_some() || asks_for_action(input) {
-                self.st.borrow_mut().automate = automate.map(Automate::new);
+                self.st.borrow_mut().asked.automate = automate.map(Automate::new);
             }
             if asks_for_action(input) {
                 let puts = spoken.iter().any(|l| {
@@ -98,7 +102,7 @@ impl Agent {
                     )
                     .is_match(&strip_label(l))
                 });
-                self.st.borrow_mut().open_request = Some(puts);
+                self.st.borrow_mut().asked.open_request = Some(puts);
             }
         }
         loop {
@@ -106,7 +110,7 @@ impl Agent {
                 return Ok(End::Done);
             }
             let started = std::time::Instant::now();
-            let request = self.request();
+            let request = shorter.take().unwrap_or_else(|| self.request());
             if let Some(line) = self.take_shortened() {
                 hooks.log(&line);
             }
@@ -121,8 +125,18 @@ impl Agent {
                     if signal.aborted() {
                         return Ok(End::Done);
                     }
+                    if error.kind() == FailureKind::Refused {
+                        self.leave_out();
+                    }
+                    if error.kind() == FailureKind::TooLong && !cut_down {
+                        cut_down = true;
+                        shorter = self.shorter(&request);
+                        if shorter.is_some() {
+                            continue;
+                        }
+                    }
                     // A tool input that isn't valid JSON rejects the stream before anything was appended.
-                    let retry = !error.is_api() && {
+                    let retry = matches!(error, ApiError::Other(_)) && {
                         json_retries += 1;
                         json_retries - 1 < 2
                     };
@@ -138,8 +152,8 @@ impl Agent {
             }
             let usage_tokens = message["usage"]["output_tokens"].as_u64().unwrap_or(0);
             hooks.timing(started.elapsed().as_secs_f64(), usage_tokens);
-            let is_local = self.local().is_some();
-            if is_local {
+            let (plain, small) = (self.plain_model().is_some(), self.small_model());
+            if plain {
                 let content: Vec<Value> =
                     message["content"].as_array().cloned().unwrap_or_default();
                 message["content"] = Value::Array(text_tool_call(
@@ -155,6 +169,7 @@ impl Agent {
                 ));
             }
             if message["stop_reason"] == "refusal" {
+                self.leave_out();
                 hooks.say("Sorry, I can't help with that one.", false).await;
                 return Ok(End::Done);
             }
@@ -164,7 +179,7 @@ impl Agent {
                 .then(|| content.last().filter(|b| b["type"] == "tool_use"))
                 .flatten()
                 .map(|b| b["id"].clone());
-            let (content, ignored) = limit_tool_calls(&content, is_local.then_some(MAX_TOOL_CALLS));
+            let (content, ignored) = limit_tool_calls(&content, small.then_some(MAX_TOOL_CALLS));
             let cut_id = cut_id.filter(|id| {
                 content
                     .iter()
@@ -181,7 +196,7 @@ impl Agent {
             for block in &content {
                 // A local model's thinking is its full raw reasoning, far too long for the chat window.
                 if block["type"] == "thinking"
-                    && !is_local
+                    && !plain
                     && let Some(t) = block["thinking"]
                         .as_str()
                         .map(str::trim)
@@ -200,17 +215,17 @@ impl Agent {
                     .any(|b| text_of(b).is_some_and(|t| !t.trim().is_empty()));
                 if !spoke && message["stop_reason"] == "max_tokens" {
                     // Qwen3.5-9B once spent all its output on reasoning: try once more, shorter.
-                    if is_local && !cut_retried && !signal.aborted() {
+                    if plain && !cut_retried && !signal.aborted() {
                         cut_retried = true;
                         self.append(json!({"role": "user", "content": [{"type": "text", "text": CUT_NUDGE}]}))
                             .map_err(other)?;
                         continue;
                     }
                     // Cut again with the owner's request still open: one more try with thinking off for this request.
-                    if is_local
+                    if plain
                         && !self.no_think.get()
                         && !signal.aborted()
-                        && (unanswered || self.st.borrow().open_request.is_some())
+                        && (unanswered || self.st.borrow().asked.open_request.is_some())
                     {
                         self.no_think.set(true);
                         self.append(json!({"role": "user", "content": [{"type": "text", "text": CUT_NUDGE}]}))
@@ -235,9 +250,9 @@ impl Agent {
                 });
                 // A job is running and the reply says it will be left to finish: neither nudge applies.
                 let lets_finish = self.job_running.get() && lets_job_finish(&said);
-                let hand_over = self.st.borrow().hand_over;
+                let hand_over = self.st.borrow().asked.hand_over;
                 // Qwen3.5-9B automated an ingredient (lumber) and left the item asked for without a goal.
-                let missing_goal = match &self.st.borrow().automate {
+                let missing_goal = match &self.st.borrow().asked.automate {
                     Some(a) if a.goals.is_empty() && !said.contains('?') && !asks_owner(&said) => {
                         let wanted = a.target.name();
                         if let Some(done) = &a.done_other {
@@ -273,14 +288,14 @@ impl Agent {
                     Some(HAND_OVER_NUDGE.into())
                 } else if claims_inserted(&said) && !inserted {
                     Some(INSERT_NUDGE.into())
-                } else if self.st.borrow().yours && self.catalog.find("memory").is_some() {
-                    self.st.borrow_mut().yours = false;
+                } else if self.st.borrow().asked.yours && self.catalog.find("memory").is_some() {
+                    self.st.borrow_mut().asked.yours = false;
                     Some(YOURS_NUDGE.into())
                 } else if missing_goal.is_some() {
                     asks_goal = true;
                     missing_goal
                 } else if said.trim().is_empty()
-                    && (!spoken.is_empty() || self.st.borrow().open_request.is_some())
+                    && (!spoken.is_empty() || self.st.borrow().asked.open_request.is_some())
                     && !waking
                     && !self.job_running.get()
                 {
@@ -298,7 +313,7 @@ impl Agent {
                     None
                 };
                 // One nudge per reply streak without a tool call, a few per turn.
-                if is_local
+                if small
                     && !nudged
                     && nudges < MAX_NUDGES
                     && !signal.aborted()
@@ -306,7 +321,7 @@ impl Agent {
                 {
                     nudged = true;
                     nudges += 1;
-                    if asks_goal && let Some(a) = &mut self.st.borrow_mut().automate {
+                    if asks_goal && let Some(a) = &mut self.st.borrow_mut().asked.automate {
                         // Said once; the request itself stays open.
                         a.done_other = None;
                         a.other = None;
@@ -319,7 +334,7 @@ impl Agent {
                 }
                 // Told the owner something with nothing left to wake it: the request is closed.
                 if !said.trim().is_empty() && !waking && !self.job_running.get() {
-                    self.st.borrow_mut().open_request = None;
+                    self.st.borrow_mut().asked.open_request = None;
                 }
                 return Ok(if message["stop_reason"] == "max_tokens" {
                     End::Cut
@@ -343,8 +358,8 @@ impl Agent {
                 }
                 // Qwen3.5-9B made things by hand for 36 calls instead of adding the goal, never replying so as to be
                 // nudged. Refused once, like the goal below.
-                if is_local && matches!(name, "craft" | "mine") {
-                    let refusal = match &mut self.st.borrow_mut().automate {
+                if small && matches!(name, "craft" | "mine") {
+                    let refusal = match &mut self.st.borrow_mut().asked.automate {
                         Some(a) if a.hand_refusals < MAX_HAND_REFUSALS => {
                             a.hand_refusals += 1;
                             let wanted = a.target.name();
@@ -359,9 +374,8 @@ impl Agent {
                 }
                 // Qwen3.5-9B hand-placed a foundry away from the lava, then crafted boilers, never adding the goal.
                 // Refused a few times while no goal for the request exists.
-                if is_local && (name == "place" || (name == "steps" && steps_by_hand(&tool_input)))
-                {
-                    let refusal = match &mut self.st.borrow_mut().automate {
+                if small && builds_by_hand(name, &tool_input) {
+                    let refusal = match &mut self.st.borrow_mut().asked.automate {
                         Some(a) if !a.goal_tried && a.place_refusals < MAX_PLACE_REFUSALS => {
                             a.place_refusals += 1;
                             let wanted = a.target.name();
@@ -377,14 +391,14 @@ impl Agent {
                 // Qwen3.5-9B placed gun turrets one by one (three of five overlapped) and said they were set up, never calling
                 // fortify, which plans the ring, the ammo and the walls. Refused once while no fortify call has come.
                 if name == "fortify" {
-                    self.st.borrow_mut().defend = None;
+                    self.st.borrow_mut().asked.defend = None;
                 }
-                if is_local && defence_by_hand(name, &tool_input) {
+                if small && defence_by_hand(name, &tool_input) {
                     let refused = {
                         let mut s = self.st.borrow_mut();
-                        match s.defend {
+                        match s.asked.defend {
                             Some(n) if n < 1 => {
-                                s.defend = Some(n + 1);
+                                s.asked.defend = Some(n + 1);
                                 true
                             }
                             _ => false,
@@ -397,10 +411,11 @@ impl Agent {
                 }
                 // Small local models automate "make me 10 bricks" instead of making them. Refused once, and kept out of
                 // `failed` so that insisting goes through.
-                if is_local && let Some(item) = goal_add_item(name, &tool_input) {
+                if small && let Some(item) = goal_add_item(name, &tool_input) {
                     let refused = self
                         .st
                         .borrow_mut()
+                        .asked
                         .one_time
                         .take_if(|(_, wanted)| *wanted == item_name(item));
                     if let Some((count, wanted)) = refused {
@@ -410,7 +425,7 @@ impl Agent {
                 }
                 // Qwen3.5-9B cancelled its goal 30 seconds after adding it, and added it again. Refused once per goal; the
                 // goal the owner asked for, a few times.
-                if is_local && name == "goal" && tool_input["action"] == "cancel" {
+                if small && name == "goal" && tool_input["action"] == "cancel" {
                     let refusal = {
                         let s = &mut *self.st.borrow_mut();
                         let goal_id = tool_input["id"].as_str().unwrap_or("");
@@ -418,8 +433,8 @@ impl Agent {
                             .fresh_goals
                             .remove(goal_id)
                             .is_some_and(|added| added.elapsed() < FRESH_GOAL);
-                        match &mut s.automate {
-                            _ if s.owner_cancels => None,
+                        match &mut s.asked.automate {
+                            _ if s.asked.owner_cancels => None,
                             Some(a) if a.goals.iter().any(|g| g == goal_id) => {
                                 (a.cancel_refusals < MAX_CANCEL_REFUSALS).then(|| {
                                     a.cancel_refusals += 1;
@@ -449,7 +464,7 @@ impl Agent {
                 // Small local models resend a failed job unchanged every time its job_failed wakes them. Capable models
                 // don't, and may know the game changed, so they're left alone.
                 let job_key = call_key(name, &tool_input);
-                if is_local && is_job {
+                if small && is_job {
                     let mut s = self.st.borrow_mut();
                     let before = s.jobs.failed.iter().find(|(k, _)| *k == job_key);
                     if let Some(reason) = before.map(|(_, r)| r.clone()) {
@@ -474,7 +489,7 @@ impl Agent {
                 let content_text = result["content"].as_str().unwrap_or("").to_string();
                 if name == "mine"
                     && is_error
-                    && self.st.borrow().hand_over
+                    && self.st.borrow().asked.hand_over
                     && rx!(r"^Not more than \d+ ").is_match(&content_text)
                     && tool_input["name"].is_string()
                 {
@@ -504,7 +519,7 @@ impl Agent {
                     {
                         gave = true;
                     }
-                    self.st.borrow_mut().hand_over = false;
+                    self.st.borrow_mut().asked.hand_over = false;
                 }
                 let is_error = result
                     .get("is_error")
@@ -536,7 +551,7 @@ impl Agent {
                         s.jobs.running = Some(job_key);
                         s.jobs.refused = 0;
                     } else if !is_error
-                        && !LOOKUPS.contains(&name)
+                        && !self.catalog.reads.contains(name)
                         && (name != "goal" || starts_goal(&tool_input))
                     {
                         s.jobs.changed();
@@ -549,13 +564,13 @@ impl Agent {
                         .unwrap_or_default();
                     let item = item_name(item);
                     let s = &mut *self.st.borrow_mut();
-                    if let Some(a) = &mut s.automate {
+                    if let Some(a) = &mut s.asked.automate {
                         let pack = matches!(a.target, Target::Pack) && goal["lab_input"] == true;
                         if pack || a.target.covers(&item) {
                             a.hand_refusals = MAX_HAND_REFUSALS;
                             a.goal_tried = true;
                             if !is_error && goal["status"] == "COMPLETE" {
-                                s.automate = None;
+                                s.asked.automate = None;
                             } else if !is_error && goal["status"] != "BLOCKED" {
                                 a.other = None;
                                 a.done_other = None;
@@ -569,7 +584,7 @@ impl Agent {
                 if name == "goal"
                     && !is_error
                     && tool_input["action"] == "cancel"
-                    && let Some(a) = &mut self.st.borrow_mut().automate
+                    && let Some(a) = &mut self.st.borrow_mut().asked.automate
                 {
                     a.goals.retain(|g| tool_input["id"] != g.as_str());
                 }
@@ -600,24 +615,25 @@ impl Agent {
                 if started {
                     job_started = true;
                 }
-                let input_text = stringify_input(&tool_input);
-                let gives = name == "give"
-                    || (name == "steps" && input_text.contains("\"action\":\"give\""));
+                // (What is only queued hasn't happened.)
+                let runs = |wanted: &str| {
+                    let calls = calls_in(name, &tool_input);
+                    name != "queue" && calls.iter().any(|(n, _)| *n == wanted)
+                };
+                let gives = runs("give");
                 if gives && !is_error {
                     gave = true;
                 }
                 // Tried, even if refused: its error says what's missing, and nudging it to retry would loop.
                 if gives {
                     let mut s = self.st.borrow_mut();
-                    s.hand_over = false;
-                    s.one_time = None;
+                    s.asked.hand_over = false;
+                    s.asked.one_time = None;
                 }
                 if name == "memory" && !is_error {
-                    self.st.borrow_mut().yours = false;
+                    self.st.borrow_mut().asked.yours = false;
                 }
-                let inserts = name == "insert"
-                    || (name == "steps" && input_text.contains("\"action\":\"insert\""));
-                if inserts && !is_error {
+                if runs("insert") && !is_error {
                     inserted = true;
                 }
                 if let Some(text) = result["content"].as_str() {
@@ -664,8 +680,14 @@ impl Agent {
             if ignored > 0 {
                 results.push(json!({"type": "text", "text": format!("[App] {ignored} of your tool calls in that reply were ignored (repeats, or more than {MAX_TOOL_CALLS}): one job at a time, one call per step.")}));
             }
-            self.append(json!({"role": "user", "content": results}))
-                .map_err(other)?;
+            if let Err(e) = self.append(json!({"role": "user", "content": results})) {
+                let mut s = self.st.borrow_mut();
+                let heard = s.spoken.len() - news.len();
+                s.spoken.truncate(heard);
+                drop(s);
+                hooks.give_back(news);
+                return Err(other(e));
+            }
             // A started job ends the turn: the job's event wakes the AI.
             if job_started && news.is_empty() {
                 return Ok(End::Done);
@@ -674,7 +696,7 @@ impl Agent {
                 && !job_started
                 && news.is_empty()
             {
-                self.st.borrow_mut().open_request = None;
+                self.st.borrow_mut().asked.open_request = None;
                 let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
                 hooks
                     .say(&format!("I'm stuck, so I stopped trying: {reason}"), false)
@@ -687,11 +709,17 @@ impl Agent {
             }
             // A local model's turn is sent whole, except for the looks a newer one replaced: one that has filled most of its
             // context has those shortened in one batch (what is sent is what is counted), and ends only if that isn't enough.
-            if let Some(local) = self.local() {
+            if let Some(local) = self.plain_model() {
                 let limit = (self.local_budget(&local) as f64 * 0.8) as i64;
                 let (mut used, batch) = {
                     let s = self.st.borrow();
-                    compaction::in_turn(&s.messages, s.compaction, turn_start, limit)
+                    compaction::in_turn(
+                        &s.messages,
+                        s.compaction,
+                        turn_start,
+                        limit,
+                        &self.catalog.latest,
+                    )
                 };
                 if let Some(b) = batch.filter(|b| b.after <= limit) {
                     self.st.borrow_mut().compaction = b.state;

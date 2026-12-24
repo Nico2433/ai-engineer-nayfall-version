@@ -27,9 +27,16 @@ impl Session {
         let cleanup = Cleanup::new();
         self.cleanups.lock().unwrap().push(cleanup.clone());
         let server = Server::start(options, &cleanup).await?;
+        crate::case::server_started();
         let result = match AssertUnwindSafe(body(&server)).catch_unwind().await {
             Ok(r) => r,
             Err(p) => Err(format!("panicked: {}", panic_text(&p))),
+        };
+        // An error in the game's log fails the run as a failed check does (its tail is shown and the world kept).
+        let result = match (result, server.faults().await) {
+            (r, Ok(())) => r,
+            (Ok(()), Err(f)) => Err(f),
+            (Err(e), Err(f)) => Err(format!("{e}\n{f}")),
         };
         if let Err(e) = &result {
             eprintln!("{}", server.log_tail(3000));

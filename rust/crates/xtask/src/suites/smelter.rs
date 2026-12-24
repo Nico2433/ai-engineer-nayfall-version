@@ -22,7 +22,8 @@ fn parse(raw: &str) -> R<Value> {
 }
 
 async fn body(server: &Server) -> R<()> {
-    let frames: Vec<(i64, bool)> = if std::env::var("SMELTER_FRAMES").is_ok_and(|v| v == "all") {
+    let all = crate::case::filter("SMELTER_FRAMES", &["all"])?.names("all");
+    let frames: Vec<(i64, bool)> = if all {
         (0..4).flat_map(|d| [(d, false), (d, true)]).collect()
     } else {
         vec![(1, false), (2, true)]

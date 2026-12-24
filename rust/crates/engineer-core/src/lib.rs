@@ -9,6 +9,7 @@ pub mod compaction;
 pub mod config;
 pub mod credentials;
 pub mod detect;
+pub mod failure;
 pub mod fsx;
 pub mod game;
 pub mod handoff;

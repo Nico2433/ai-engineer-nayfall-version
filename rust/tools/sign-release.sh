@@ -2,7 +2,8 @@
 # Signs a DRAFT release made by CI (.github/workflows/release.yml) and publishes it. CI runs this very script in its `sign` job
 # (an approval-gated environment holds the key); run it on your own PC as the manual fallback, with the key on your disk. Steps:
 #   1. refuse unless the tag is the version in mod/info.json on origin/main, the release exists as a draft and has no .minisig yet;
-#   2. download the draft's files into a private temp dir and check them: only the expected ones are there, and SHA256SUMS.txt;
+#   2. download the draft's files into a private temp dir and check them: only the expected ones are there, SHA256SUMS.txt is the one
+#      the build made (SUMS_SHA256: the draft can be changed by whoever may write to the repository) and the files match it;
 #   3. sign the AppImage and the Windows .exe (minisign asks for the key's password each time),
 #      then check the signatures with the public key built into the app (UPDATE_PUBLIC_KEY);
 #   4. upload the .minisig files and publish the release (`gh release edit --draft=false`), which (done by your own login) starts .github/workflows/portal.yml.
@@ -17,6 +18,8 @@
 #       NO_FETCH=1     don't `git fetch` (CI checks out the whole history and the tag); origin/main and the tag must be there already
 #       PRERELEASE=1   append ` pre` to the AppImage/exe trusted comment (stable installs refuse it)
 #       REPO           default Nico2433/ai-engineer-nayfall-version
+#       SUMS_SHA256    sha256 of the build's SHA256SUMS.txt. CI passes it from the `release` job and refuses without it; by hand,
+#                      without it, the script prints the draft's for you to compare
 #       GH             the gh program (default gh)
 set -Eeuo pipefail
 
@@ -28,7 +31,7 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY=1 ;;
     --yes|-y) YES=1 ;;
-    -h|--help) sed -n 2,18p "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n 2,23p "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) die "unknown option $arg" ;;
     *) [[ -z "$TAG" ]] || die "one tag only"; TAG="$arg" ;;
   esac
@@ -88,6 +91,18 @@ for f in "${FILES[@]}"; do [[ -f "$WORK/$f" ]] || die "the draft has no $f"; don
 for f in "$WORK"/*; do
   [[ " ${FILES[*]} " == *" $(basename "$f") "* ]] || die "the draft has a file that isn't part of a release: $(basename "$f") (docs/release.md)"
 done
+
+sums="$(sha256sum "$WORK/SHA256SUMS.txt" | cut -d' ' -f1)"
+if [[ -n "${SUMS_SHA256:-}" ]]; then
+  [[ "$sums" == "$SUMS_SHA256" ]] \
+    || die "the draft's SHA256SUMS.txt ($sums) isn't the one the build made ($SUMS_SHA256): the draft was changed. Nothing was signed."
+elif [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+  die "no SUMS_SHA256 from the release job: only the draft vouches for its files. Nothing was signed."
+else
+  say "this draft's SHA256SUMS.txt has the sha256 $sums"
+  printf '    Before you type the key password, compare it with the one the build printed: the tag'\''s run of release.yml, job release,\n'
+  printf '    step "Release files, SHA256SUMS.txt and notes" (also in the run'\''s summary). Different: stop, the draft was changed.\n'
+fi
 
 say "SHA256SUMS.txt"
 (cd "$WORK" && sha256sum --strict -c SHA256SUMS.txt)

@@ -288,11 +288,7 @@ async fn a_cli_that_shows_nothing_is_said_to_wait_in_the_log_then_stopped_long_b
         );
         assert!(!e.fresh, "no start over");
         // One clear sentence for the game; the detail stays in the log.
-        assert!(
-            e.chat
-                .as_deref()
-                .is_some_and(|c| c.contains("stopped answering"))
-        );
+        assert_eq!(e.kind, engineer_core::failure::FailureKind::Unreachable);
         // The log says it waits (about once per notice, not on every look), and what the model's waiting cost is told once.
         let logs = game.logs.borrow().clone();
         assert!((1..=3).contains(&logs.len()), "{logs:?}");

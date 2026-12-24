@@ -52,6 +52,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | The same for an outpost's drills (branch `next-place`) | Mining | `production/parts.lua` | `outposts/owner` | tested |
 | The same for a fluid line's pipes (branch `next-place`) | Mining | `production/parts.lua` | `planet-goals`, `fluid-lines` removal cases | tested |
 | The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `production/parts.lua` | no case with a built one; a hung block doesn't call it yet | not proven |
+| Says a goal's ore is used up, once, and plans it anew when asked again (some drills or all, built or being verified) | `goal add`, `mine_patch` | `production/mined_out.lua` | `outposts/mined`, `lines`; no case with an electric outpost or a belt line | tested |
 
 ## Research
 
@@ -182,7 +183,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Lets a guest stop autopilot and tells the owner who did it | `/ai stop` | `net/bridge_chat.lua` | `roster/guest`: event, switch and chat | tested |
 | Lets a guest send it on a trip and notifies the owner | `travel` | `job/kind_travel.lua` | `travel/part_two`: guest trip | tested |
 | Recalls the asker's ping, not another player's | Request points | `crew/marks.lua` | `travel/part_two`: three speakers | tested |
-| Refuses cheats while a guest's standing order counts | Allow cheats | `tool/tools_cheat.lua` | `travel/part_two`: `cheat_items` refused | tested |
+| Refuses cheats while a guest's standing order or note counts | Allow cheats | `tool/tools_cheat.lua` | `travel/part_two` (order), `game/notes` (note): `cheat_items` refused | tested |
 | Follows a moving engineer and keeps a gap | `follow_me` | `job/kind_walk.lua` | `roster/follow` | tested |
 | Keeps a delivery addressed to the guest who asked | `give` | `job/kind_give.lua` | `roster/follow`: recipient retained, not delivery completion | tested |
 | Keeps different speakers' messages and permissions together | Shared chat | `net/bridge_ops.lua` | [Roadmap](roadmap.md#players-and-memory): overlapping turns can mix them | partial |

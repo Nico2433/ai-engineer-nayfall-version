@@ -78,6 +78,23 @@ pub fn startup_matches(got: &str, want: &StartupValue) -> bool {
     }
 }
 
+/// The reply to `sent`, as an error when the game refused to run it (`Cannot execute command. Error: …`, on a line of its own
+/// after anything the command had already printed).
+fn lua_reply(sent: &str, reply: String) -> R<String> {
+    if !reply
+        .lines()
+        .any(|l| l.starts_with("Cannot execute command"))
+    {
+        return Ok(reply);
+    }
+    let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    Err(format!(
+        "Lua error: {} (sent: {})",
+        cut(reply.trim_end(), 600),
+        cut(sent.lines().next().unwrap_or_default(), 200)
+    ))
+}
+
 /// Polls `check` until it gives something, for up to `seconds` of waiting that doesn't count the time `watched` grew meanwhile.
 pub async fn poll_until<T>(
     what: &str,
@@ -155,6 +172,8 @@ pub struct Server {
     owned: Arc<Owned>,
     watch: Arc<StdMutex<WatchState>>,
     stopped: Arc<AtomicBool>,
+    /// The game's having ended by itself is already reported.
+    ended: AtomicBool,
     cleanup: Cleanup,
     password: String,
 }
@@ -186,6 +205,33 @@ impl Server {
         self.log.get()
     }
 
+    /// A case provokes an error in the game on purpose: the log lines holding `text` don't fail the run, all others still do.
+    pub fn expect_fault(&self, text: &str) {
+        self.log.expect_fault(text);
+    }
+
+    /// The last look at the game: `Err` carries what its log has gone wrong with since the last look, and says when it had
+    /// ended by itself. An error of the ticks after a case's last call is a failure too.
+    pub async fn faults(&self) -> R<()> {
+        if !self.owned.has_exited() {
+            // (A round trip after a moment: the game has run past the last call when it answers.)
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let look = self.command_raw("/sc rcon.print(game.tick)");
+            let _ = tokio::time::timeout(Duration::from_secs(5), look).await;
+        }
+        let ended = self.owned.has_exited() && !self.ended.swap(true, Ordering::SeqCst);
+        let mut found: Vec<String> = ended
+            .then(|| "the game had ended by itself before the run did".to_string())
+            .into_iter()
+            .collect();
+        found.extend(self.log.take_faults());
+        if found.is_empty() {
+            Ok(())
+        } else {
+            Err(found.join("\n"))
+        }
+    }
+
     /// What the game wrote with `helpers.write_file` to `name`, empty when it wrote nothing.
     pub fn script_output(&self, name: &str) -> String {
         std::fs::read_to_string(self.root.join("script-output").join(name)).unwrap_or_default()
@@ -195,8 +241,14 @@ impl Server {
         self.log.tail(n)
     }
 
-    /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed.
+    /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed. A Lua error in it
+    /// is an `Err`: a setup or probe that failed must not pass for one that ran.
     pub async fn command(&self, text: &str) -> R<String> {
+        lua_reply(text, self.command_raw(text).await?)
+    }
+
+    /// `command` with the reply handed back whatever it says (a case that reads an error's text).
+    pub async fn command_raw(&self, text: &str) -> R<String> {
         let text = warmed(with_mod_prelude(text));
         let text = text.as_str();
         self.rcon.lock().await.command(text).await.map_err(|e| e.0)
@@ -355,11 +407,15 @@ impl Server {
     pub async fn stop(self) -> R<()> {
         self.stopped.store(true, Ordering::SeqCst);
         self.cleanup.abort_tasks().await; // (the watcher: aborted and joined before the connection closes)
-        self.rcon.lock().await.close();
         let mut errors = vec![];
+        errors.extend(self.faults().await.err());
+        self.rcon.lock().await.close();
         if let Err(e) = self.owned.terminate(Duration::from_secs(15)).await {
             errors.push(e);
         }
+        // (The pipes close with the group: read to their end, for what the game said last.)
+        self.log.drained(Duration::from_secs(2)).await;
+        errors.extend(self.log.take_faults());
         if let Err(e) = self.cleanup.finish().await {
             errors.push(e);
         }
