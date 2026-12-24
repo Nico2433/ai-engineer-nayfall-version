@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 pub(super) async fn cases(s: &Session, only: Option<&str>) -> R<()> {
     for name in [
         "another bus and a removed engineer",
+        "a tap that fails",
+        "a tap that raises",
         "quiet jobs",
     ] {
         if only.is_none_or(|o| name.contains(o)) {
@@ -20,6 +22,8 @@ pub(super) async fn cases(s: &Session, only: Option<&str>) -> R<()> {
             s.server(
                 StartOptions::port(ports::BLOCK_BUS),
                 async |server: &Server| match name {
+                    "a tap that fails" => tap(server, false).await,
+                    "a tap that raises" => tap(server, true).await,
                     "quiet jobs" => quiet(server).await,
                     _ => forgotten(server).await,
                 },
@@ -132,6 +136,63 @@ async fn quiet(server: &Server) -> R<()> {
         T,
         got["why"].is_string() && got["n"] == json!(0),
         "the block learns why its job failed, and only the block: {got}"
+    );
+    Ok(())
+}
+
+/// The third step of the taps isn't placed (and nothing after it, so it can't be taken back either), or raises.
+async fn tap(server: &Server, raises: bool) -> R<()> {
+    stage(server).await?;
+    modj(server, "local e = storage.engineers[storage.who].entity e.remove_item{name = 'splitter', count = 100} rcon.print('{}')").await?;
+    let (x, y) = mark(&CASES[0]);
+    let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "the taps' parts asked for", |s| {
+        s["waiting"]
+            .as_str()
+            .is_some_and(|w| w.starts_with("the taps need"))
+    })
+    .await?;
+    let fails = if raises {
+        "if n == 2 then error('a step that raises') end"
+    } else {
+        "if n >= 3 then return nil end"
+    };
+    modj(server, &format!("local S = mod('build_site') S.real = S.place local n = 0 \
+        S.place = function(...) n = n + 1 {fails} return S.real(...) end \
+        storage.engineers[storage.who].entity.insert{{name = 'splitter', count = 2}} rcon.print('{{}}')")).await?;
+    server
+        .until("the block blocked", 200.0, async || {
+            let v = modj(server, "rcon.print(helpers.table_to_json({phase = mod('block_build').get(storage.block).phase}))").await?;
+            Ok((v["phase"] == json!("blocked")).then_some(()))
+        })
+        .await?;
+    let said = goal(server, json!({"action": "status", "id": added["id"]})).await?;
+    println!("  {}", said["reason"]);
+    check!(
+        T,
+        raises || said.to_string().contains("couldn't be taken back"),
+        "what stays on the lines is said: {said}"
+    );
+    modj(server, "local S = mod('build_site') S.place = S.real local e = storage.engineers[storage.who].entity \
+        e.insert{name = 'splitter', count = 2} e.insert{name = 'underground-belt', count = 40} e.insert{name = 'transport-belt', count = 40} rcon.print('{}')").await?;
+    goal(server, json!({"action": "resume", "id": added["id"]})).await?;
+    let ended = server
+        .until("the goal to end", 400.0, async || {
+            let v = goal(server, json!({"action": "status", "id": added["id"]})).await?;
+            Ok((v["status"] != json!("ACTIVE")).then_some(v))
+        })
+        .await?;
+    check!(
+        T,
+        ended["status"] == json!("COMPLETE"),
+        "resumed, the taps go in: {ended}"
+    );
+    let splitters = modj(server, "rcon.print(helpers.table_to_json({n = game.surfaces[1].count_entities_filtered{type = 'splitter'}}))").await?;
+    check!(
+        T,
+        splitters["n"] == json!(2),
+        "one splitter a line: {splitters}"
     );
     Ok(())
 }
