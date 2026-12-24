@@ -196,6 +196,74 @@ fn check_comment(
     Ok(())
 }
 
+/// `file` with `suffix` added to its name.
+fn beside(file: &Path, suffix: &str) -> PathBuf {
+    let mut name = file.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
+/// The version in a release file's name.
+pub fn release_version(file: &Path) -> Option<[u64; 3]> {
+    let name = file.file_name()?.to_str()?.strip_prefix("AI-Engineer-")?;
+    strict_version(name.split_once('-')?.0)
+}
+
+/// Whether `file` is release `version`, as the signature kept beside it says.
+fn verified(
+    kind: SingleFile,
+    key: &minisign_verify::PublicKey,
+    file: &Path,
+    version: &str,
+    current: &str,
+) -> bool {
+    let signature = beside(file, ".minisig");
+    let plain = |p: &Path, max: u64| {
+        std::fs::symlink_metadata(p).is_ok_and(|m| !is_link(&m) && m.is_file() && m.len() <= max)
+    };
+    if !plain(file, MAX_FILE) || !plain(&signature, MAX_SIGNATURE) {
+        return false;
+    }
+    let (Ok(text), Ok(bytes)) = (std::fs::read_to_string(signature), std::fs::read(file)) else {
+        return false;
+    };
+    minisign_verify::Signature::decode(&text).is_ok_and(|s| {
+        key.verify(&bytes, &s, false).is_ok()
+            && check_comment(kind, s.trusted_comment(), version, current).is_ok()
+    })
+}
+
+/// The newer file saved beside `running` that a start should hand over to (the owner left updates on automatic). Each
+/// one is handed over to once: if it doesn't work, the old file stays the way back.
+pub fn saved_for_start(
+    kind: SingleFile,
+    public_key: &str,
+    running: &Path,
+    current: &str,
+) -> Option<PathBuf> {
+    let key = minisign_verify::PublicKey::from_base64(public_key.trim()).ok()?;
+    let now = strict_version(current)?;
+    let mut newer: Vec<[u64; 3]> = std::fs::read_dir(running.parent()?)
+        .ok()?
+        .flatten()
+        .filter_map(|e| release_version(&e.path()))
+        .filter(|v| *v > now)
+        .collect();
+    newer.sort();
+    for [a, b, c] in newer.into_iter().rev() {
+        let version = format!("{a}.{b}.{c}");
+        let file = destination(kind, running, &version).ok()?;
+        if verified(kind, &key, &file, &version, current) {
+            let tried = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(beside(&file, ".tried"));
+            return tried.is_ok().then_some(file);
+        }
+    }
+    None
+}
+
 /// Downloads, verifies and saves the release's AppImage next to `running`; returns its version and path.
 pub async fn install_appimage<F: Fetcher>(
     fetcher: &F,
@@ -249,14 +317,18 @@ pub async fn install_single<F: Fetcher>(
         return Err("The release isn't newer than this app: not installing it.".into());
     }
     let target = destination(kind, running, &version)?;
+    // Downloaded at an earlier start: not fetched again.
+    if verified(kind, &pk, &target, &version, current) {
+        return Ok((version, target));
+    }
     let name = kind.asset(&version);
-    let sig = fetcher
+    let signature = fetcher
         .get(
             &asset_url(release, &format!("{name}.minisig"), repo)?,
             MAX_SIGNATURE,
         )
         .await?;
-    let sig = minisign_verify::Signature::decode(&String::from_utf8_lossy(&sig))
+    let sig = minisign_verify::Signature::decode(&String::from_utf8_lossy(&signature))
         .map_err(|_| format!("The {}'s signature can't be read.", kind.noun()))?;
     let bytes = fetcher
         .get(&asset_url(release, &name, repo)?, MAX_FILE)
@@ -286,6 +358,7 @@ pub async fn install_single<F: Fetcher>(
         ));
     }
     fsx::write_atomic(&target, &bytes, Mode::PrivateExec)?;
+    fsx::write_atomic(&beside(&target, ".minisig"), &signature, Mode::Private)?;
     Ok((version, target))
 }
 
