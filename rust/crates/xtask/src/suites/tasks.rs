@@ -16,7 +16,7 @@ mod ending;
 mod shut_in;
 mod waiting;
 use chain::chain;
-use chests::{big_blocker, empty_take, fed_furnace, long_craft, store_all};
+use chests::{big_blocker, empty_take, fed_furnace, inside, long_craft, store_all};
 use ending::{line, over_build_order, stopped};
 use shut_in::{pipe_rings, placed, shore, shut_in};
 use waiting::{by_a_tower, goal_parts, obstructed, waits_on_crafts};
@@ -78,8 +78,12 @@ async fn body(server: &Server) -> R<()> {
     server.lua(&flat(120, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    if filter("CASE", &["chain"])?.names("chain") {
+    let only = filter("CASE", &["chain", "inside"])?;
+    if only.names("chain") {
         return chain(server).await;
+    }
+    if only.names("inside") {
+        return inside(server, &mut feed).await;
     }
 
     // 1. Three walks run one after another; only queue_done would wake the AI.
@@ -233,6 +237,7 @@ async fn body(server: &Server) -> R<()> {
     long_craft(server, &mut feed).await?;
     empty_take(server, &mut feed).await?;
     store_all(server, &mut feed).await?;
+    inside(server, &mut feed).await?;
     obstructed(server, &mut feed).await?;
     big_blocker(server, &mut feed).await?;
     shore(server, &mut feed).await?;

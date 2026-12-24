@@ -41,6 +41,9 @@ local walk = clear_walk.walk
 -- again after; MAKES times a job at most, so it ends, and never with enemies on it (as `arm`: no trip with them behind). Returns what is being made; or nil, and why it can't be where that was tried.
 local MAKES = 3
 local function gather(rec, job, lacks)
+  -- (The MAKES, and the sweeps, are of those that brought nothing: a nest or worm down since the last make, and they count anew.)
+  local standing_now = #alive(job.all or {})
+  if job.made_left and standing_now < job.made_left then job.gathered, job.swept, job.made_left = nil, nil, nil end
   if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
     or defense.kit.chased(rec) then return nil end
   local steps, raw, scanning = jobs.plan_gather(rec, lacks)
@@ -53,7 +56,7 @@ local function gather(rec, job, lacks)
   local wanted = {}
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
-  job.gathered, job.kind = (job.gathered or 0) + 1, "clear"
+  job.gathered, job.made_left, job.kind = (job.gathered or 0) + 1, standing_now, "clear"
   jobs.start(rec, "steps", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
   return making
 end
@@ -75,6 +78,14 @@ function stages.pick(rec, job)
     -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
     local making, no = gather(rec, job, lacks)
     if making then return end
+    -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
+    if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
+      job.swept = (job.swept or 0) + 1
+      -- (No turret is left standing loaded behind it: picked up first, and this is judged again.)
+      if #standing(job) > 0 then next_stage(job, "recover") return end
+      job.stage, job.since, job.current, job.hunt_from, job.after_hunt, job.hunt_seen = "hunt", game.tick, nil, rec.entity.position, "pick", nil
+      return
+    end
     return finish(job, no and (why .. " - " .. no) or why)
   end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
