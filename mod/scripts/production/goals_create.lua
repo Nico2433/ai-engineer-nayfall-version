@@ -13,7 +13,11 @@ local salvage = require("scripts.production.salvage")
 
 local mined_out = require("scripts.production.mined_out")
 local ledger = require("scripts.production.goals_ledger")
+local goal_kinds = require("scripts.production.goal_kinds")
 local P = {}
+
+-- (Keep-busy's mall: many products, one goal.)
+goal_kinds.add("products", {unsupplied = true, keeps_output = true, measures_itself = true, not_again = true})
 
 function P.init(M, shared)
   local DEFAULT_RATE = shared.DEFAULT_RATE

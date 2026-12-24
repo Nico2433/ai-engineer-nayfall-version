@@ -3,7 +3,6 @@
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local handcraft = require("scripts.core.handcraft")
-local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
@@ -49,7 +48,7 @@ end
 function M.better(rec, args)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local guns = e.get_inventory(defines.inventory.character_guns)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   local base = stored(rec, e)
   local open
@@ -99,7 +98,7 @@ function M.better(rec, args)
     end
   end
 
-  local enemies = threat.enemies(e.surface, e.force, M.arm_target(rec, args), 150)
+  local enemies = threat.enemies(e.surface, e.force, M.arm_target(rec, args), threat.ARMING)
   local incoming = threat.incoming(enemies)
   local function armor_score(name) return defense_arm.armor_value(name, incoming) end
   local armor = worn.valid_for_read and armor_score(worn.name) or -1

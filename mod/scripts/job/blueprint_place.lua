@@ -4,7 +4,6 @@
 -- player, so `last_user` is nil and `jobs.ghost_allowed` lets the engineer build them); the job `ghosts` (kind_ghosts.lua) then
 -- builds exactly those (`only`), fetching the materials. Nothing here writes a record or marks anything for deconstruction.
 local util = require("scripts.core.util")
-local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")

@@ -9,9 +9,16 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
-    - Fix: the engineer queues research by itself only when its science packs are there, and takes it out again when one is gone for good, so a research it can't feed no longer stands in front of yours.
+    - Fix: the engineer no longer goes out to fetch what only another planet's ruins give, such as copper cable; it makes it.
+    - Fix: feeding machines no longer plans to put in parts that the crafting for another machine has just used up.
+    - Fix: in keep-busy mode, a goal's job that keeps failing is left for a while, also when the goal's other jobs go through.
+    - Fix: crafting for a build no longer uses up a part it still has to place (a pipe taken by the steam engine made after it).
+    - Fix: in keep-busy mode, a power pole on the way to a new electric drill is no longer put where the drill goes.
     - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
     - A gun with nothing in it: what it sees and a hunt it has to give up now both say which gun and why.
+    - Fix: the engineer queues research by itself only when its science packs are there, and takes it out again when one is gone for good, so a research it can't feed no longer stands in front of yours.
+    - Fix: arming and topping up load the same amount into a gun; arming could leave a whole stack where less is meant.
+    - In keep-busy mode, what the engineer gave up on is tried again after half an hour (later each time, up to two hours), one thing at a time, without telling you the same failure again.
     - Fix: when you repeat a guest's standing order, it becomes yours and stays when the guest loses access.
     - Fix: when a surface is deleted or cleared, the goals and queued tasks there end with the reason and you are told once; when one is renamed, its goals, home and plans follow. When teams are merged or you change yours, the engineer's goals go with it.
     - Fix: right after arming it no longer empties a chest of gear it has no use for when that is one step of a list or a queued task. Tell it you want everything and it takes it.
@@ -28,11 +35,16 @@ Version: 0.2.81
     - Fix: power from a generator built as an electric energy interface (some mods') no longer reads as all in use, which stopped it adding electric drills and furnaces.
     - Fix: a solar base no longer reads as all in use while its accumulators charge.
     - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.
+    - Fix: on autopilot, belts, drills, poles and power machines that biters destroy are now put back, power and fuel first. The ore lines, the coal belt and the power plant stayed broken for good. What you take out of them yourself stays out, and it says so once.
+    - Fix: turrets no longer go up on the ground planned for the coal belt, which then was given up.
+    - Fix: a lab, science or coal belt plan whose spot was taken meanwhile is planned again instead of tried three times and skipped.
+    - Autopilot no longer stands still because pollution is near an enemy nest. Gun turrets go up on that side first, and while they stand loaded and nothing is being lost it builds on. New drills and machines wait only while that side has no loaded turret, or for five minutes after buildings were lost. The start of the base is never held back. (Setting "Keep pollution away from nests"; off, nothing changes.)
     - Fix: in the window, a provider with a single model couldn't be chosen.
     - Fix: help and world showed nothing in a window on another player's engineer when you had one of your own.
     - Fix: hurt while lightning strikes, the engineer goes under cover and stays there until it is healed, instead of walking back out into the storm. Where lightning strikes it carries a rod or two as soon as it can make them.
     - Fix: keep-busy says that nothing is left to do once, and again only when the reason changes or you turn it on anew.
     - Fix: a place you named is no longer shown as gone because a goal near it was cancelled, as long as something of yours stands there.
+    - Fix: feeding a goal's machines by hand, the engineer brings what they need in a trip or two when it lies ready in the base, instead of walking for three plates at a time. The first products come sooner.
     - Fix: Ctrl+Shift+E opens or closes the window only; it no longer opens the game's prototype explorer too.
     - Fix: a note it takes on a guest's request is marked as theirs, keeps the cheats shut like their standing order, and is set aside when they may no longer talk to it.
     - Fix: it reads the words of a map tag only from itself and from players who may talk to it. Others' tags are just an icon and a place to it.
@@ -62,6 +74,7 @@ Version: 0.2.81
     - Fix: a finished block that lacks splitters or underground belts for the bus goes and gets them, and says so (it stood there unconnected, without a word).
     - Fix: with mods that give an item several recipes, it crafts the parts one by one when the game can't chain them (it stood still with everything in hand).
     - Fix: with some mods' ammo it stood beside a biter without firing whenever a belt, an inserter or a robot of yours was near the line of fire.
+    - Fix: planning a goal froze the game for seconds with big mod packs, up to 16 for a late science pack; it is now under one.
     - Fix: looking for a place for a lab by the power poles of a packed base could freeze the game for seconds.
     - Fix: choosing the gun to hold made the game stutter several times a second when the engineer carried a lot.
     - Fix: outposts count what a bulk inserter really moves, and a full-size outpost takes no more drills than its belt carries.

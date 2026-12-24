@@ -531,7 +531,7 @@ end
 -- fight tops up between shots (defense_upkeep), and the last step of fill_guns.
 local function fill_ammo(rec, e, t)
   local seen
-  t = t or {ammo = 100}
+  t = t or defense.kit.targets(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
@@ -542,7 +542,7 @@ local function fill_ammo(rec, e, t)
       arms.unload_unsafe(e, slot, main, e.position)
       local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
         enemies = function()
-          seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), 150)
+          seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
           return seen
         end}
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
@@ -559,7 +559,7 @@ end
 M.fill_ammo = fill_ammo
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
 local function fill_guns(rec, e, t)
-  t = t or {ammo = 100}
+  t = t or defense.kit.targets(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local r = roles(e)

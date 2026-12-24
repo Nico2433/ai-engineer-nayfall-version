@@ -86,7 +86,7 @@ end
 
 ---------------------------------------------------------------------------
 
-local function next_goal(rec, w, limited)
+local function next_goal(rec, w)
   local s = state(rec)
   local base = true
   -- Burner coal drills are done with once the coal belt runs (repair picks them up).
@@ -108,8 +108,6 @@ local function next_goal(rec, w, limited)
     s.base_done = true
     tell(rec, "The base is up: no more hand mining, coal and stone come from the drills now.")
   end
-  -- No more drills while pollution is held back from the nests.
-  if limited then return nil end
   local best, best_r
   for _, goal in ipairs(GROWTH) do
     local r = met(goal) and 1 or (w.count[key(goal)] or 0) / goal.target
@@ -141,7 +139,7 @@ local function later_steps(rec, w)
       local action, why, stuck = run_step(rec, w, goal)
       if stuck then
         s.skipped[goal.count] = true
-        tell(rec, "Skipping the " .. goal.label .. ": " .. why .. ".")
+        ap_core.tell_once(rec, goal.count, "Skipping the " .. goal.label .. ": " .. why .. ".")
       end
       -- Without the assemblers, research carries on with hand-crafted packs (or gears).
       if not (stuck and optional) then return action, why end
@@ -149,12 +147,14 @@ local function later_steps(rec, w)
   end
   local action, why = research(rec, w)
   if action or why then return action, why end
+  -- (Running: what is built is known by the works, its plan claims no ground any more.)
+  if (w.count.coal_belt or 0) > 0 and s.coal_line then s.coal_line.done = true end
   if (w.count.coal_belt or 0) == 0 and not s.skipped.coal_belt then
     local stuck
     action, why, stuck = coal_belt(rec, w)
     if not stuck then return action, why end
     s.skipped.coal_belt = true
-    tell(rec, "Skipping the " .. COAL_BELT.label .. ": " .. why .. ".")
+    ap_core.tell_once(rec, "coal_belt", "Skipping the " .. COAL_BELT.label .. ": " .. why .. ".")
   end
   return nil, nil, true
 end

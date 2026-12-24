@@ -235,7 +235,7 @@ local function next_growth(rec, s, plan, have)
             describe = "adding two furnaces to the " .. ore .. " column: its plates are used as fast as they're made"}
         end
         s.grow_blocked["column:" .. ore] = true
-        tell(rec, "The " .. ore .. " smelting column is as long as its room allows: more plates need another column.")
+        ap_core.tell_once(rec, "column:" .. ore, "The " .. ore .. " smelting column is as long as its room allows: more plates need another column.")
       elseif c.starved / c.n >= STARVED then
         -- Short of ore with the drills it should need (thin ore, say): one more.
         s.want_drills[ore] = (s.want_drills[ore] or 0) + 1
@@ -266,7 +266,7 @@ function P.grow_smelting(rec, w, limited)
   if s.growing and (s.fails.grow or 0) >= MAX_FAILS then
     if s.growing.kind == "column" then s.grow_blocked["column:" .. s.growing.ore] = true
     else s.field_retry_at[s.growing.ore] = game.tick + 3 * FIELD_RETRY end
-    tell(rec, "Gave up " .. s.growing.describe .. ".")
+    ap_core.tell_once(rec, "grow:" .. s.growing.ore, "Gave up " .. s.growing.describe .. ".")
     s.growing, s.fails.grow = nil, nil
   end
   s.growing = s.growing or next_growth(rec, s, plan, have)
@@ -274,7 +274,7 @@ function P.grow_smelting(rec, w, limited)
   if not job then return nil end
   local load = power_load(e, s.home or e.position)
   if not load or load > MAX_LOAD then return nil, "growing the smelting area: waiting for spare power" end
-  local action, waiting, steps = place_all(rec, w, job.places, nil, "smelting area")
+  local action, waiting, steps = place_all(rec, w, job.places, nil, "smelting area", s.works)
   if not steps then return action, waiting end
   if #steps > 0 then
     local partial = #steps > 20

@@ -47,7 +47,7 @@ local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
 local TURRET_TECH = "gun-turret"
-local TURRET_COVER, ATTACK_MEMORY = 15, 60 * 60 * 60
+local TURRET_COVER, ATTACK_MEMORY = pollution.COVER, 60 * 60 * 60
 -- New turrets go up as soon as they can, with this many magazines each; the upkeep fills them up afterwards.
 local AMMO_START, AMMO_BATCH = 2, 10
 -- Rounds carried for the engineer's own gun while pollution nears a nest.
@@ -63,6 +63,7 @@ function P.attacked(entity)
     if s and rec.entity and rec.entity.valid and entity.force == rec.entity.force and entity.surface == rec.entity.surface
       and util.distance(entity.position, s.home or rec.entity.position) < 200 then
       s.attacks = s.attacks or {}
+      if entity.type ~= "character" then s.lost_at = game.tick end
       -- (Each engineer's own record: an attack already noted for one never skips the others.)
       local known
       for _, a in ipairs(s.attacks) do
@@ -85,6 +86,7 @@ local function turret_spot(e, proto, near, planned, rec)
   local cx, cy = math.floor(near.x) + shift, math.floor(near.y) + shift
   local round = geometry.box_around(near, 12 + wide)
   local taken = rec and claims.round(claims.keep_out(rec, {without_plan = true}), round) or {}
+  for _, box in ipairs(rec and claims.waiting(e.surface.name) or {}) do taken[#taken + 1] = box end
   local function free(p)
     if not claims.free(taken, geometry.box_around(p, half)) then return false end
     for x = math.floor(p.x - half), math.ceil(p.x + half) - 1 do
@@ -108,12 +110,11 @@ local function no_room(rec, at)
   tell(rec, "There's no room for gun turrets near " .. serpent.line(util.pos(at)) .. ": the ground there is taken or built on.")
 end
 
--- The tiles of the ore lines' parts while they're still to be built ("x,y"). (On M: this file is at Lua's
+-- The tiles of the planned parts still to be built (claims.unbuilt) ("x,y"). (On M: this file is at Lua's
 -- limit of local names.)
 function P.planned_tiles(s)
   local out = {}
-  local plan = s.ore_plan
-  for _, pl in ipairs(plan and not plan.done and plan.places or {}) do
+  for _, pl in ipairs(claims.unbuilt(s)) do
     local box = footprint(prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction or NORTH)
     for x = math.floor(box[1][1] + 0.05), math.ceil(box[2][1] - 0.05) - 1 do
       for y = math.floor(box[1][2] + 0.05), math.ceil(box[2][2] - 0.05) - 1 do out[x .. "," .. y] = true end
@@ -172,8 +173,7 @@ local function defend(rec, w)
   -- Turrets where we were attacked.
   for i = #(s.attacks or {}), 1, -1 do
     local a = s.attacks[i]
-    local covered = #arms.defenders(e.surface, force, a.position, TURRET_COVER, 1) > 0
-    if covered or game.tick - a.tick > ATTACK_MEMORY then
+    if pollution.guarded(rec, a.position) or game.tick - a.tick > ATTACK_MEMORY then
       table.remove(s.attacks, i)
     elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
       -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
@@ -189,7 +189,7 @@ local function defend(rec, w)
   -- Pollution nearing a nest: turrets by our buildings on that side, before any attack.
   for _, guard in ipairs(threatened and game.tick >= (s.guard_retry or 0) and p.guards or {}) do
     local a, b
-    if #arms.defenders(e.surface, force, guard, TURRET_COVER, 1) == 0 then
+    if not pollution.guarded(rec, guard) then
       a, b = turret_spot(e, proto, guard, M.planned_tiles(s), rec)
       if not a then no_room(rec, guard) end
     end
@@ -256,7 +256,7 @@ local function radar(rec, w)
     end
     if not spot then
       s.skipped.radar = true
-      tell(rec, "There's no room for a radar by a power pole in the middle of the base.")
+      ap_core.tell_once(rec, "radar", "There's no room for a radar by a power pole in the middle of the base.")
       return nil
     end
     s.radar_spot = spot

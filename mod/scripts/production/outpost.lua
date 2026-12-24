@@ -31,9 +31,30 @@ require("scripts.knowledge.plan")
 require("scripts.production.fluid_line")
 require("scripts.knowledge.imports")
 require("scripts.job.jobs")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 require("scripts.production.outpost_search").init(M, shared)
 require("scripts.production.outpost_site").init(M, shared)
 require("scripts.production.outpost_run").init(M, shared)
+
+-- (It reserves nothing, on purpose: its chest is a source like any other.)
+goal_kinds.add("outpost", {
+  unsupplied = true, tells_fed = true, measures_itself = true, not_again = true,
+  drop = function(goal)
+    local O = goal.outpost
+    O.search, O.slist, O.sj, O.sbest, O.sd = nil, nil, nil, nil, nil
+  end,
+  -- (Its parts' box, and each pole of its connecting line on its own.)
+  boxes = function(goal, out)
+    for _, box in ipairs(goal.outpost.boxes or {}) do out[#out + 1] = box end
+  end,
+  -- (Its burner lanes' chests.)
+  fuel_at = function(goal, p, assembler)
+    for _, c in ipairs(not assembler and goal.outpost.fuel_chests or {}) do
+      if math.abs(c.x - p.x) < 0.1 and math.abs(c.y - p.y) < 0.1 then return true end
+    end
+  end,
+  holds = function() return true end,
+})
 
 return M

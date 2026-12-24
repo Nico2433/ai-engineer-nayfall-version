@@ -31,9 +31,11 @@ M.site = require("scripts.production.site")
 M.built = require("scripts.core.built")
 M.milestones = require("scripts.auto.milestones")
 M.unlock = require("scripts.auto.unlock")
+M.parts = require("scripts.production.parts")
 M.salvage = require("scripts.production.salvage")
 M.base = require("scripts.production.base_supply")
 local P_core = require("scripts.auto.autopilot_core")
+local again = require("scripts.auto.autopilot_again")
 local DRILL = P_core.DRILL
 local FURNACE = P_core.FURNACE
 local id = P_core.id
@@ -109,6 +111,7 @@ local turrets_first = P_defend.turrets_first
 P_defend.init(M)
 M.attacked = P_defend.attacked
 M.planned_tiles = P_defend.planned_tiles
+M.rebuild = require("scripts.auto.autopilot_rebuild")
 local P_helpers = require("scripts.auto.autopilot_helpers")
 P_helpers.init(M)
 M.H = P_helpers.H
@@ -241,6 +244,7 @@ local function run(eid, rec, keep_busy)
     if P_core.on_nauvis(rec) then
       pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
       turrets_first(rec)
+      M.rebuild.news(rec)
     end
     -- (The engineer reveals the map around it as it goes: chart.lua, whatever keep-busy does.)
     if vanilla then
@@ -322,7 +326,8 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
-  if not (info.goal_id or info.goal) and (ok or not tostring(result):find("still growing", 1, true)) then
+  -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
+  if not info.goal and (ok or not tostring(result):find("still growing", 1, true)) then
     P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
   end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
@@ -390,13 +395,13 @@ function M.finished(rec, job, ok, result)
   if info.spot then s.skip[info.spot.x .. "," .. info.spot.y] = true end
   if info.fix then
     s.fails[info.fix] = (s.fails[info.fix] or 0) + 1
-    if s.fails[info.fix] == MAX_FAILS then tell(rec, "Giving up on " .. job.describe .. " after " .. MAX_FAILS .. " failed tries: " .. reason) end
+    if s.fails[info.fix] == MAX_FAILS then P_core.tell_once(rec, info.fix, "Giving up on " .. job.describe .. " after " .. MAX_FAILS .. " failed tries: " .. reason) end
   end
   if info.goal then
     s.fails[info.goal] = (s.fails[info.goal] or 0) + 1
     if s.fails[info.goal] >= MAX_FAILS then
       s.skipped[info.goal] = true
-      tell(rec, "Skipping the " .. info.label .. " after " .. MAX_FAILS .. " failed tries: " .. reason)
+      P_core.tell_once(rec, info.goal, "Skipping the " .. info.label .. " after " .. MAX_FAILS .. " failed tries: " .. reason)
     end
   end
   -- Failures in a row wait longer each time (up to a minute), so something impossible doesn't spin.
@@ -453,6 +458,7 @@ function M.tick()
     if work and game.tick - work.tick >= M.COAL_STALE then rec.auto.coal_work = nil end
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
+    if keep_busy and rec.auto then again.again(rec.auto, MAX_FAILS, M.FUEL_DRILL_TRIES) end
     if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid
         and not M.looking(rec) then
       local ok, err = pcall(run, eid, rec, keep_busy)
@@ -472,9 +478,11 @@ function M.reset(rec, on)
   local s = state(rec)
   s.tries, s.aside = nil, nil
   s.fails, s.skip, s.skipped, s.pause_until, s.complete, s.streak, s.status = {}, {}, {}, nil, nil, 0, nil
+  s.again, s.said, s.again_at, s.again_check = nil, nil, nil, nil
   s.idle = nil
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end
+  if on and s.works then M.parts.restore(s.works) end
   if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end
   -- Nothing restarts drills paused for pollution while it's off.
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
@@ -495,7 +503,7 @@ function M.active(eid, rec)
   local st = M.keep_busy_state(eid, rec)
   if st then return st == "working" or st == "waiting" end
   -- Holding back for pollution is work too: the AI isn't woken to build more.
-  if rec.entity and rec.entity.valid and pollution.limited(rec, where.home(rec)) then return true end
+  if rec.entity and rec.entity.valid and pollution.hold(rec, where.home(rec)) then return true end
   return not (rec.auto and rec.auto.complete) or rec.auto.researching_more == true
 end
 

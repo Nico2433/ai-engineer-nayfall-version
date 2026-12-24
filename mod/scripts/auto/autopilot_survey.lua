@@ -239,7 +239,7 @@ local function survey(rec)
     if not fed[furnace.unit_number] then w.orphans[#w.orphans + 1] = furnace end
   end
   -- Follow each drill's output round: back to itself means a loop (of that many drills).
-  for unit, link in pairs(links) do
+  for _, link in pairs(links) do
     local cur, len = link.target, 1
     while cur and cur ~= link.drill and len <= 8 do
       local nxt = cur.unit_number and links[cur.unit_number]

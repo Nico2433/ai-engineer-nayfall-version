@@ -16,7 +16,6 @@ local key_of = ap_survey.key_of
 local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
-local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local wire_reach = ap_claims.wire_reach
 local P = {}
@@ -94,6 +93,46 @@ local function pole_swap(e, old, avoid)
   return best
 end
 
+-- Whether `other` is the engineer's to move out of a planned part's way (clear_way).
+local KEEP = {boiler = true, generator = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, lab = true,
+  ["assembling-machine"] = true, radar = true, ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, inserter = true}
+local function movable(rec, other)
+  return (rec.built or {})[other.unit_number] and not other.last_user and (not KEEP[other.type] or smelter.is(other))
+end
+
+-- The building that has the spot of `part` ({item, position, direction}) and stays there, or nil. (Not who or what only passes by.)
+local PASSES = {unit = true, ["spider-unit"] = true, ["segmented-unit"] = true, segment = true, car = true, ["spider-vehicle"] = true,
+  ["combat-robot"] = true, ["construction-robot"] = true, ["logistic-robot"] = true}
+function P.taken(rec, part)
+  local _, _, blockers = part_fits(rec.entity.surface, rec.entity.force, part)
+  for _, other in ipairs(blockers or {}) do
+    if other.unit_number and not PASSES[other.type] and not movable(rec, other) then return other end
+  end
+end
+
+-- `steps` with what is in their way moved first (clear_way), at most a steps job's 20, and whether that is all of them; or nil and what
+-- stays where a part should go: the plan of step `key` is out of date and is to be made anew. Third, whether that has been done
+-- REPLANS times in a row for nothing: given up for now.
+local REPLANS = 3
+function P.cleared(rec, steps, places, key)
+  local n, s = #steps, ap_core.state(rec)
+  s.replans = s.replans or {}
+  for i = n, 21, -1 do steps[i] = nil end
+  for _, step in ipairs(steps) do
+    local other = step.action == "place" and P.taken(rec, {step.item, {x = step.x, y = step.y}, step.direction})
+    if other then
+      local times = (s.replans[key] or 0) + 1
+      s.replans[key] = times <= REPLANS and times or nil
+      return nil, "a " .. other.name .. " stands where its " .. step.item .. " goes", times > REPLANS
+    end
+  end
+  s.replans[key] = nil
+  steps = P.clear_way(rec, steps, places)
+  local all = n <= 20 and #steps <= 20
+  for i = #steps, 21, -1 do steps[i] = nil end
+  return steps, all
+end
+
 -- Place steps with what of the engineer's is in each part's way moved first, right before that part (so
 -- drills and furnaces it replaces keep working till then): picked up, and a pole only after a bypass pole
 -- that keeps powering what it did (pole_swap) is up, so nothing loses power; with no spot for one it's
@@ -105,8 +144,6 @@ function P.clear_way(rec, steps, places)
   -- (The plan's own parts, built already, stay.)
   local own = {}
   for _, pl in ipairs(places) do own[prototypes.item[pl[1]].place_result.name .. "@" .. key_of(pl[2].position)] = true end
-  local KEEP = {boiler = true, generator = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, lab = true,
-    ["assembling-machine"] = true, radar = true, ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, inserter = true}
   local function box_of(step)
     local name = prototypes.item[step.item].place_result.name
     return footprint(name, {x = step.x, y = step.y}, step.direction or NORTH), name
@@ -126,8 +163,7 @@ function P.clear_way(rec, steps, places)
       -- (No force filter: `invert` would turn that round too. rec.built says what's ours.)
       for _, other in ipairs(surface.find_entities_filtered{area = area, type = PASSABLE, invert = true}) do
         local id = other.unit_number
-        local ours = id and (rec.built or {})[id] and not other.last_user
-        if ours and not seen[id] and (not KEEP[other.type] or smelter.is(other)) and not own[other.name .. "@" .. key_of(other.position)]
+        if id and not seen[id] and movable(rec, other) and not own[other.name .. "@" .. key_of(other.position)]
           and not (other.name == name and util.distance(other.position, step) < 0.1) then
           seen[id] = true
           if other.type == "electric-pole" then

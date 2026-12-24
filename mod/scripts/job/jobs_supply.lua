@@ -54,8 +54,8 @@ local function supply_errand(rec, item, target, opts)
     trip = chest and chest.unit_number == from.unit and {entity = chest, unit = from.unit, kind = "chest"} or nil}
 end
 
--- Advances the errand `ph` of `job` (which walks); true once it's over: enough held, nothing more to be had
--- here, the trips used up, the setting turned off, or what it's for gone. What changed is in `ph.changed`.
+-- Advances the errand `ph` of `job` (which walks); true once it's over: enough held, no room for more, nothing more to be
+-- had here, the trips used up, the setting turned off, or what it's for gone. What changed is in `ph.changed`.
 local function supply_done(rec, job, ph)
   local e = rec.entity
   if not base_supply.on() then
@@ -64,6 +64,11 @@ local function supply_done(rec, job, ph)
   end
   local need = ph.target - e.get_item_count(ph.item)
   if need <= 0 or ph.trips >= ph.max then return true end
+  local main = e.get_main_inventory()
+  if main and main.get_insertable_count({name = ph.item, quality = ph.quality}) == 0 then
+    ph.changed = "no room in the inventory for " .. ph.item
+    return true
+  end
   if not ph.trip then
     local src, status = base_supply.find(rec, ph.item, ph.quality, need, ph.skip)
     if status == "scanning" then
@@ -84,7 +89,16 @@ local function supply_done(rec, job, ph)
     ph.trip, ph.skip[src.unit], ph.changed = nil, true, "a source was removed"
     return false
   end
-  if not approach(rec, job, src.entity.position, e.reach_distance - 0.5) then return false end
+  local ok, there = pcall(approach, rec, job, src.entity.position, e.reach_distance - 0.5)
+  if not ok then
+    -- (With something in the pack already, the errand ends with that; empty-handed it fails.)
+    if ph.taken == 0 then error(there, 0) end
+    util.unexpected("walking to a source", there)
+    ph.trip, job.walk, ph.changed = nil, nil, type(there) == "table" and there.message or tostring(there)
+    engineer.halt(rec)
+    return true
+  end
+  if not there then return false end
   -- What the errand is for, checked again on arrival: the ghost still there and allowed, plates not saved up.
   local stop
   if ph.ghost and not (ph.ghost.valid and M.ghost_allowed(rec, ph.ghost)) then

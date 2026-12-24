@@ -6,6 +6,7 @@ local sorted = require("scripts.core.sorted")
 local triggers = require("scripts.job.triggers")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
+local pollution = require("scripts.auto.pollution")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_decide = require("scripts.auto.autopilot_decide")
@@ -249,6 +250,8 @@ function P.carry_out(rec, w, intent)
     local rev = (storage.milestones and storage.milestones[rec.id] or {}).rev
     s.replanned = s.replanned or {}
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
+      local hold = pollution.hold(rec, M.search_center(rec))
+      if hold then return nil, pollution.HOLDING .. hold end
       s.replanned[intent.pack] = rev
       local rate = M.autonomous_rate(rec, w, tech, intent.pack)
       local hung = ap_core.bus_goal.auto(rec, intent.pack, rate, M.STALL_TICKS)
@@ -502,7 +505,7 @@ local function stalled(rec, intent)
   t.seen = game.tick
   local progress = intent.kind == "research" and rec.entity.force.research_progress or nil
   if crafts.busy(rec) or progress ~= t.progress then t.since, t.progress = game.tick, progress end
-  if (intent.ready_at or 0) > game.tick or #M.milestones.open_intents(rec.id) < 2 then t.since = game.tick end
+  if (intent.ready_at or 0) > game.tick or pollution.hold(rec, M.search_center(rec)) or #M.milestones.open_intents(rec.id) < 2 then t.since = game.tick end
   return game.tick - t.since >= M.STALL_TICKS
 end
 
@@ -513,6 +516,8 @@ function P.pursue(rec, w, r, intent, goal_why)
   r.ordinal = M.milestones.ordinal(goals.here(rec), e.surface.name)
   r.next_check = intent.ready_at
   local act, why, give_up, code, ask = M.carry_out(rec, w, intent)
+  local held = act and pollution.held(rec, act)
+  if held then act, why = nil, held end
   r.progress = M.progress_of(rec, intent)
   -- (What the owner brought got it going: said once, and the milestone moved on.)
   local done = M.milestones.after(r, intent.key, ask, function(item) return M.held(rec, item) end)

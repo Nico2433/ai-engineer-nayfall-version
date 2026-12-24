@@ -11,8 +11,6 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
-local power = require("scripts.knowledge.power")
-local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local claims = require("scripts.production.claims")
 local bus = require("scripts.production.bus")
@@ -514,8 +512,8 @@ local function ore_lines(rec, w, limited)
       .. serpent.line(plan.site) .. ". Gathering what they need first.")
   end
   if not plan.done then
-    if limited then return nil, "ore lines: holding back while pollution is near a nest" end
-    local action, waiting, steps = place_all(rec, w, plan.places, nil, "ore lines")
+    if limited then return nil, "ore lines wait: " .. limited end
+    local action, waiting, steps = place_all(rec, w, plan.places, nil, "ore lines", s.works)
     if not steps then return action, waiting end
     -- What of the engineer's is in a part's way is moved right before that part goes in (M.clear_way).
     steps = M.clear_way(rec, steps, plan.places)

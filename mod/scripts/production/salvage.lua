@@ -21,6 +21,7 @@ local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local reach = require("scripts.knowledge.reach")
 local by_type = require("scripts.core.built")
+local goal_kinds = require("scripts.production.goal_kinds")
 local M = {}
 
 M.BATCH = 50      -- hand-recycled at a time
@@ -497,5 +498,11 @@ function M.advance(rec, w, intent, h, unlock)
   if #steps > 0 then return h.route(rec, steps, "putting science into the lab") end
   return nil, lab.energy > 0 and ("researching " .. tech.name) or ("waiting for the " .. intent.recycle.power .. " to power the lab")
 end
+
+-- (Kept in the ledger from when it has its place: something of it stands there.)
+goal_kinds.add("recycle", {
+  unsupplied = true, tells_fed = true, keeps_output = true, measures_itself = true,
+  holds = function(goal) return goal.recycle.at end,
+})
 
 return M

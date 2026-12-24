@@ -12,6 +12,7 @@ local sources = require("scripts.knowledge.sources")
 local base_supply = require("scripts.production.base_supply")
 local lines = require("scripts.production.lines")
 local ledger = require("scripts.production.goals_ledger")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local P = {}
 
@@ -29,7 +30,7 @@ function P.init(M, shared)
   -- Whether `g` is given what the base supplies (the engineer or the bus carries it to its machines): a line or an
   -- outpost makes its own, and a supply goal asks for none.
   function M.takes_supply(g)
-    return g.kind == "automate" and not (g.line or g.outpost or g.hung or g.farm or g.recycle or g.products or M.is_supply(g))
+    return g.kind == "automate" and not (goal_kinds.of(g).unsupplied or M.is_supply(g))
   end
 
   -- The mined thing `item` comes from and how much of it one item takes: itself, or the ore it is smelted from. Nil when no

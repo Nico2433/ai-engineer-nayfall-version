@@ -365,7 +365,8 @@ async fn hurt_in_the_open(server: &Server) -> R<()> {
 /// A storm at work. A fresh goal sends it mining scrap; at night, every 300 ticks (too often to heal between) for a game
 /// minute, the game's lightning picks it, unless an attractor covers it and would take the strike. (A strike sent at the spot
 /// goes to the ruins about it, so it names the engineer.) With `combat/storm.lua` it lives; the same storm with that module
-/// silenced must kill it, or the case proves nothing.
+/// silenced must kill it, or the case proves nothing. Then the attractors round it go before each strike too: it could wander under
+/// one (a rod of the first round, a ruin), be passed over and heal there.
 pub(super) async fn storm_work(server: &Server) -> R<()> {
     let case = "defense/stormwork";
     let w = planets::start_planet(server, "fulgora", Some("defense-stormwork")).await?;
@@ -392,13 +393,15 @@ pub(super) async fn storm_work(server: &Server) -> R<()> {
             server
                 .mod_lua("local S = mod('storm') S.struck = function() end S.tick = function() end storage.engineers[0].storm = {} rcon.print(1)")
                 .await?;
+            w.lua("storage.bare = true rcon.print(1)").await?;
         }
         let at = w
             .lua("local s = game.surfaces.fulgora s.daytime = 0.5 s.freeze_daytime = true storage.hits, storage.strikes = {}, 0 \
                   script.on_nth_tick(300, function() local e = s.find_entities_filtered{type = 'character'}[1] \
                     if not e or storage.strikes >= 12 then return end storage.strikes = storage.strikes + 1 \
                     for _, a in pairs(s.find_entities_filtered{type = 'lightning-attractor', position = e.position, radius = 64}) do \
-                      if math.sqrt((a.position.x - e.position.x) ^ 2 + (a.position.y - e.position.y) ^ 2) <= a.prototype.get_attraction_range_elongation(a.quality) then return end end \
+                      if storage.bare then a.destroy() else \
+                      if math.sqrt((a.position.x - e.position.x) ^ 2 + (a.position.y - e.position.y) ^ 2) <= a.prototype.get_attraction_range_elongation(a.quality) then return end end end \
                     s.create_entity{name = 'lightning', position = e.position, target = e} end) \
                   local e = s.find_entities_filtered{type = 'character'}[1] rcon.print(game.tick .. ' at ' .. math.floor(e.position.x) .. ',' .. math.floor(e.position.y))")
             .await?;

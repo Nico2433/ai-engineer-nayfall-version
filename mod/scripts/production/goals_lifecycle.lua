@@ -5,6 +5,7 @@
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local ledger = require("scripts.production.goals_ledger")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local P = {}
 
@@ -113,14 +114,14 @@ function P.init(M, shared)
     goal.status = "CANCELLED"
     if replaced then goal.replaced = true end
     M.touch(goal, id)
-    if goal.farm and M.farm_release then M.farm_release(goal) end
+    goal_kinds.release(goal)
     if M.parts_forget then M.parts_forget(goal) end
   end
 
   -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower.
   function M.pause(goal, status)
     goal.paused_from, goal.status = goal.status, status or "PAUSED"
-    if goal.farm and M.farm_release then M.farm_release(goal) end
+    goal_kinds.release(goal)
   end
 
   -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
@@ -226,7 +227,7 @@ function P.init(M, shared)
   local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
 
   local function replannable(goal)
-    if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost or goal.hung or goal.lost_outside then return false end
+    if goal.status ~= "BLOCKED" or goal_kinds.of(goal).not_again or goal.lost_outside then return false end
     -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
     for _, b in ipairs(goal.blockers or {}) do
       if REPLAN_CODES[b.code] or b.bring then return true end
@@ -286,7 +287,7 @@ function P.init(M, shared)
 
   -- Nothing of the goal's layout is kept: what stands of it, if anything, stays on the map.
   local function let_go(goal)
-    if goal.farm and M.farm_release then M.farm_release(goal) end
+    goal_kinds.release(goal)
     if M.parts_forget then M.parts_forget(goal) end
     for _, key in ipairs({"block", "farm", "outpost", "line", "fluid", "kit", "recycle", "recipe", "add_recipe", "alternatives", "harvests", "awaits", "short_of", "outside",
         "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting"}) do goal[key] = nil end
@@ -345,8 +346,9 @@ function P.init(M, shared)
     end
     for i = #book.list, 1, -1 do
       local goal = book.list[i]
-      if goal.status == "CANCELLED" and not (goal.owner_cancelled or goal.replaced or goal.tag or goal.add_tag or goal.block or goal.farm or goal.outpost or goal.hung
-          or (goal.recycle and goal.recycle.at) or named[goal.id]) then
+      local holds = goal_kinds.of(goal).holds
+      if goal.status == "CANCELLED" and not (goal.owner_cancelled or goal.replaced or goal.tag or goal.add_tag or goal.block or named[goal.id]
+          or (holds and holds(goal))) then
         goal.cancelled_at = goal.cancelled_at or game.tick
         if game.tick - goal.cancelled_at >= M.PRUNE_TICKS then
           M.touch(goal, rec.id)

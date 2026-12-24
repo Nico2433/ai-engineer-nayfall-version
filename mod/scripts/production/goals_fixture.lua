@@ -31,6 +31,10 @@ function P.init(M, shared)
     return {seen = {}, count = {}, recipe = {}, tech = {}, reach = {}, reach_fuel = {}, reach_hand = {}, fuel = {}, nets = {}, one = {}}
   end
 
+  -- What graphs take from the prototypes alone, kept for the load and only read: the names of the recipes making an item ("item:" or
+  -- "fluid:" and its name), and a recipe's {ingredients, products, energy, fluid (whether it has any)}.
+  local producers_of, facts_of = {}, {}
+
   -- `pins` (a job's, with sources.pinned set to them while the graph is used): the graph answers from them, so one built again from the
   -- same pins says the same.
   function M.game_graph(force, surface, center, at_hand, pins)
@@ -113,7 +117,6 @@ function P.init(M, shared)
     end
     ctx.unpowered, hctx.unpowered = unpowered, unpowered
     -- (Recipes making it as that kind: an item and a fluid may share a name.)
-    local producers_of = {}
     g.producers = function(item, kind)
       local want = kind == "fluid" and "fluid" or "item"
       local pkey = want .. ":" .. item
@@ -144,13 +147,15 @@ function P.init(M, shared)
     g.recipe = function(name)
       if recipes_of[name] then return recipes_of[name] end
       local r = prototypes.recipe[name]
-      local fluid = false
-      for _, x in ipairs(r.ingredients) do if x.type == "fluid" then fluid = true end end
-      for _, x in ipairs(r.products) do if x.type == "fluid" then fluid = true end end
+      local facts = facts_of[name]
+      if not facts then
+        facts = {ingredients = r.ingredients, products = r.products, energy = r.energy, fluid = plan.recipe_fluids(r) ~= nil}
+        facts_of[name] = facts
+      end
       -- Of several categories, the one whose machine plan.recipe_machine picks (the first with a buildable
       -- machine, else the first with any machine, in the recipe's order).
       local _, category = plan.recipe_machine(ctx, r)
-      recipes_of[name] = {name = name, ingredients = r.ingredients, products = r.products, category = category, energy = r.energy, fluid = fluid}
+      recipes_of[name] = {name = name, ingredients = facts.ingredients, products = facts.products, category = category, energy = facts.energy, fluid = facts.fluid}
       return recipes_of[name]
     end
     -- (Kept for the graph's life, like g.recipe: asked for every recipe of every item a plan weighs, and a plan changes neither.)
@@ -182,10 +187,11 @@ function P.init(M, shared)
       end
       return c[1], c[2]
     end
+    local passable = {}
     g.unlocks = function(name)
       local out = {}
       for _, t in ipairs(util.unlockers(name)) do
-        if tech_state(t) == 2 and techs.can_open(force.technologies[t]) then out[#out + 1] = t end
+        if techs.can_open(t, tech_state, passable) then out[#out + 1] = t end
       end
       return out
     end

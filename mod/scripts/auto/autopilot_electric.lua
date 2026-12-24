@@ -80,13 +80,31 @@ local function epair_spot(rec, w, pair)
       for _, pole in ipairs(network) do
         if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
       end
+      -- (The way there stays off the ground the pair's own drill and chest or furnace are about to take.)
+      local n = #avoid
+      avoid[n + 1] = geometry.box_around(parts.drill, 1.5)
+      avoid[n + 2] = geometry.box_around(parts.chest or parts.furnace, parts.chest and 0.5 or 1)
       local line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole, avoid)
+      avoid[n + 1], avoid[n + 2] = nil, nil
       if line then
         parts.line, parts.line_item = line, item
         return parts
       end
     end
   end
+end
+
+-- place_all's answer for an electric pair `plan` (epair_spot's), its furnace's coal among the steps.
+local function epair_build(rec, w, plan, label)
+  local places = {}
+  for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
+  places[#places + 1] = {POLE, {position = plan.pole}}
+  places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
+  if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
+  else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
+  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, label)
+  if steps and plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
+  return action, waiting, steps
 end
 
 -- How much of what the power near `home` can produce is drawn (power.load); nil when nothing there produces.
@@ -114,20 +132,14 @@ ap_build.build_electric = function(rec, w, goal)
   end
   local plan = epair_spot(rec, w, {drill = anchor, ore = goal.ore, kind = goal.kind})
   if not plan then return nil, "there's no room for an electric drill on " .. goal.ore .. " near the others", true end
-  local places = {}
-  for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
-  places[#places + 1] = {POLE, {position = plan.pole}}
-  places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
-  if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
-  else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
-  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, goal.label)
+  local action, waiting, steps = epair_build(rec, w, plan, goal.label)
   if not steps then return action, waiting end
-  if plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
   return {kind = "steps", args = {steps = steps}, describe = "building an electric " .. goal.label, goal = goal, spot = plan.drill}
 end
 
 function P.init(facade) M = facade end
 P.epair_spot = epair_spot
+P.epair_build = epair_build
 P.power_load = power_load
 P.MAX_LOAD = MAX_LOAD
 P.GROW_LOAD = GROW_LOAD
