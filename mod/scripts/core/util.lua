@@ -53,6 +53,7 @@ M.owned_selected = access.owned_selected
 M.find_player = access.find_player
 M.find_engineer = access.find_engineer
 M.asking = access.asking
+M.owner_since = access.owner_since
 M.asker_name = access.asker_name
 M.people_text = access.people_text
 

@@ -98,6 +98,48 @@ local function apply(rec, s)
   return placed ~= nil
 end
 
+-- Whether the ground is already as the step `s` leaves it (a step of a tap that broke off may never have been done).
+local function done(surface, s)
+  local there = surface.find_entity(s.name, s.position)
+  if s.op == "remove" then return there == nil end
+  return there ~= nil and there.direction == s.dir * 4
+end
+
+-- Takes back what b.undo holds, the last first, keeping what couldn't be. How many stay.
+local function take_back(b, rec)
+  local surface, left = rec.entity.surface, {}
+  for i = #b.undo, 1, -1 do
+    local s = b.undo[i]
+    local now = s
+    -- (Half done before, what it was to replace already mined: only the placing is left.)
+    if s.op == "replace" and not surface.find_entity(s.old.name, s.old.position or s.position) then
+      now = {op = "place", name = s.name, position = s.position, dir = s.dir}
+    end
+    if not done(surface, s) and not apply(rec, now) then table.insert(left, 1, s) end
+  end
+  b.undo = left[1] and left or nil
+  return #left
+end
+
+local function stuck(n) return n .. " of the taps' steps couldn't be taken back: look at the lines at the taps" end
+
+-- Nil when the engineer reaches all of `steps` from here. Else true with the walk there started, or false when that was tried
+-- too often; and the middle of them.
+local function approach(b, rec, steps)
+  local e = rec.entity
+  local far, x, y = 0, 0, 0
+  for _, s in ipairs(steps) do
+    far = math.max(far, util.distance(e.position, s.position))
+    x, y = x + s.position.x, y + s.position.y
+  end
+  if far <= e.build_distance then return nil end
+  local middle = {x = x / #steps, y = y / #steps}
+  b.tries = b.tries + 1
+  if b.tries > TRIES then return false, middle end
+  start_job(b, rec, "walk", {x = middle.x, y = middle.y})
+  return true, middle
+end
+
 -- All the taps, now. Nil, or why they aren't there (and the lines are as they were).
 local function tap(b, rec, plan)
   b.undo = {}
@@ -120,9 +162,9 @@ local function tap(b, rec, plan)
     end
   end
   if why then
-    for i = #b.undo, 1, -1 do apply(rec, b.undo[i]) end
+    local n = take_back(b, rec)
+    if n > 0 then why = why .. "; " .. stuck(n) end
   end
-  if why then b.undo = nil end
   return why
 end
 
@@ -130,6 +172,14 @@ function T.taps(b, rec)
   if ordered(rec) then return end
   local e = rec.entity
   local site = b.site
+  -- (A tap that broke off left steps done: taken back before the lines are read.)
+  if b.undo then
+    local walking, middle = approach(b, rec, b.undo)
+    if walking then return end
+    if walking == false then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached: " .. stuck(#b.undo)) end
+    local n = take_back(b, rec)
+    if n > 0 then return blocked(b, "the block stands, the taps don't go in: " .. stuck(n)) end
+  end
   -- (A branch already fed is left as it stands.)
   local lines, at, hand = {}, {}, {}
   for k, branch in ipairs(site.taps.branches) do
@@ -159,16 +209,9 @@ function T.taps(b, rec)
   if block_parts.taps_parts(b, rec, plan) then return end
   if #lines > 0 then
     -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
-    local x, y, n = 0, 0, 0
-    for _, s in ipairs(plan.steps) do x, y, n = x + s.position.x, y + s.position.y, n + 1 end
-    local middle = {x = x / n, y = y / n}
-    local far = 0
-    for _, s in ipairs(plan.steps) do far = math.max(far, util.distance(e.position, s.position)) end
-    if far > e.build_distance then
-      b.tries = b.tries + 1
-      if b.tries > TRIES then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" .. (b.job_error and (": " .. b.job_error) or "")) end
-      return start_job(b, rec, "walk", {x = middle.x, y = middle.y})
-    end
+    local walking, middle = approach(b, rec, plan.steps)
+    if walking then return end
+    if walking == false then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" .. (b.job_error and (": " .. b.job_error) or "")) end
     local why = tap(b, rec, plan)
     if why then return blocked(b, "the block stands, the taps don't go in: " .. why) end
   end
@@ -186,24 +229,12 @@ function T.cancel(b, rec)
   if rec.job and rec.job.block == b.id and rec.job.kind == "ghosts" then jobs.cancel(rec) end
   if not undo then b.phase = "cancelled" return end
   if ordered(rec) then return end
-  local e = rec.entity
-  local far, x, y = 0, 0, 0
-  for _, s in ipairs(undo) do
-    far = math.max(far, util.distance(e.position, s.position))
-    x, y = x + s.position.x, y + s.position.y
-  end
-  if far > e.build_distance then
-    local middle = {x = x / #undo, y = y / #undo}
-    b.tries = b.tries + 1
-    if b.tries > TRIES then b.phase, b.why = "cancelled", "the taps couldn't be reached to take them out" return end
-    return start_job(b, rec, "walk", {x = middle.x, y = middle.y})
-  end
-  local left = 0
-  for i = #undo, 1, -1 do
-    if not apply(rec, undo[i]) then left = left + 1 end
-  end
+  local walking = approach(b, rec, undo)
+  if walking then return end
+  if walking == false then b.phase, b.why = "cancelled", "the taps couldn't be reached to take them out" return end
+  local n = take_back(b, rec)
   b.undo, b.phase = nil, "cancelled"
-  if left > 0 then b.why = left .. " of the taps' steps couldn't be taken back: look at the lines at the taps" end
+  if n > 0 then b.why = stuck(n) end
   gui.note(rec.id, b.goal .. ": the taps are out" .. (b.why and (", but " .. b.why) or ", the lines are whole again"))
 end
 

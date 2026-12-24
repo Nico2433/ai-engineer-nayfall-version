@@ -11,6 +11,7 @@
 -- It yields to the AI: it only acts while the engineer has no other job and the AI isn't in a turn, so
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
@@ -527,11 +528,11 @@ end
 local function order_fuel(ore, kind, count, fuel_item)
   local drill, coal = prototypes.entity[DRILL], prototypes.item[fuel_item].fuel_value
   local resource = prototypes.entity[ore]
-  local per_ore = drill.energy_usage * 60 * ((resource and resource.mineable_properties.mining_time) or 1) / drill.mining_speed
+  local per_ore = rates.burner_watts(drill) * ((resource and resource.mineable_properties.mining_time) or 1) / drill.mining_speed
   local fuel = {drill = math.min(math.ceil(count * per_ore / coal) + 1, 50), furnace = 0}
   if kind == "pair" then
     local furnace = prototypes.entity[FURNACE]
-    local per_plate = furnace.energy_usage * 60 * 3.2 / furnace.get_crafting_speed()
+    local per_plate = rates.burner_watts(furnace) * 3.2 / furnace.get_crafting_speed()
     fuel.furnace = math.min(math.ceil(count * per_plate / coal) + 1, 50)
   end
   return fuel

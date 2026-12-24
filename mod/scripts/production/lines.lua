@@ -7,6 +7,8 @@
 --
 -- The block it makes is shaped like a cell column's (cells, machines, recipes), so goals.cells_of, the
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
+local techs = require("scripts.knowledge.tech")
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
@@ -53,8 +55,8 @@ function M.size(spec, target)
   local ore = crafts * spec.amount
   local per_drill = spec.mining_speed / spec.mining_time * spec.per_mine * (1 + (spec.productivity or 0))
   -- (A hair under a whole number is that number: 60/min of plates is exactly 4 burner drills.)
-  local drills = math.max(1, math.ceil(ore / per_drill - 1e-9))
-  local furnaces = math.max(1, math.ceil(crafts * spec.energy / spec.crafting_speed - 1e-9))
+  local drills = rates.count(ore / per_drill)
+  local furnaces = rates.count(crafts * spec.energy / spec.crafting_speed)
   return {crafts = crafts, ore = ore, per_drill = per_drill, drills = drills, furnaces = furnaces}
 end
 
@@ -96,29 +98,18 @@ local function pick_belt(force, ctx, need, held)
       "and the fuel isn't built yet; ask for less", need, best), nil, best
   end
   -- (The research unlocking one, by name: the same answer every time.)
-  local tech
-  for recipe in pairs(locked) do -- (the smallest name of all: the order doesn't matter)
-    for _, name in ipairs(util.unlockers(recipe)) do
-      local t = force.technologies[name]
-      if t.enabled and not t.researched and (not tech or name < tech) then tech = name end
-    end
+  local names = {}
+  for recipe in pairs(locked) do -- (the order doesn't matter: techs.best picks by its own)
+    for _, name in ipairs(util.unlockers(recipe)) do names[#names + 1] = name end
   end
+  local tech = techs.best(force, names)
   return nil, "a belt line needs a transport belt, and none can be made here yet" ..
-    (tech and ("; research " .. tech .. ", then ask again") or ""), "NO_BELT"
+    (tech and ("; research " .. techs.text(tech) .. ", then ask again") or ""), "NO_BELT"
 end
 
 M.pick_belt = pick_belt
 
--- Watts of fuel a burner entity prototype burns at full use (0 for none; the API gives joules a tick).
-local function max_use(proto)
-  if not proto then return 0 end
-  local use = proto.energy_usage
-  if not use or use == 0 then
-    local ok, v = pcall(function() return proto.get_max_energy_usage() end)
-    use = ok and v or 0
-  end
-  return use * 60 / ((proto.burner_prototype and proto.burner_prototype.effectivity) or 1)
-end
+local max_use = rates.burner_watts
 
 -- Joules a burner inserter uses for one item moved: its full use over one swing out and back (one turn).
 local function per_swing(proto)
@@ -187,9 +178,8 @@ local function fuel_drills(force, ctx, fuel, fuel_min)
   if not res or res.mineable_properties.required_fluid or not reach.present(ctx, res.name) or not sources.feeds_drills(res.name, fuel) then return nil end
   local name = burner_drill(ctx, force, res.resource_category)
   if not name then return nil end
-  local props, per_mine = res.mineable_properties, sources.yield(res.name, fuel)
   local proto = prototypes.entity[name]
-  local gross = (proto.mining_speed or 0.25) / (props.mining_time or 1) * per_mine * (1 + (force.mining_drill_productivity_bonus or 0)) * 60
+  local gross = rates.drill(proto, res, fuel, force.mining_drill_productivity_bonus) * 60
   local f = prototypes.item[fuel]
   local own = max_use(proto) * 60 / f.fuel_value
   if gross <= own then return nil end
@@ -294,7 +284,7 @@ function M.plan(force, surface, center, entry, rate, fuel, inserter)
   local props = resource.mineable_properties
   local per_mine = sources.yield(resource.name, ingredient.name)
   if per_mine <= 0 then per_mine = 1 end
-  local made = plan.makes(recipe, entry.item)
+  local made = rates.yield(recipe, entry.item, rates.bonus(force, recipe.name, furnace))
   local spec = {mining_speed = prototypes.entity[drill].mining_speed or 0.25, mining_time = props.mining_time or 1,
     per_mine = per_mine, productivity = force.mining_drill_productivity_bonus or 0, amount = ingredient.amount, made = made,
     energy = recipe.energy, crafting_speed = plan.crafting_speed(furnace)}

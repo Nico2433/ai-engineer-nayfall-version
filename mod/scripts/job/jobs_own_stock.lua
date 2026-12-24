@@ -12,6 +12,7 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local short_note = jobs_policy.short_note
 local jobs_machines = require("scripts.job.jobs_machines")
 local WAIT_TICKS, fed_by_drill, keep_waiting, making, take_out, takeable = jobs_machines.WAIT_TICKS, jobs_machines.fed_by_drill, jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.take_out, jobs_machines.takeable
+local short_input = jobs_machines.short_input
 local jobs_supply = require("scripts.job.jobs_supply")
 local by_type = require("scripts.core.built")
 local SUPPLY_RADIUS, SUPPLY_SCAN_TICKS, owned, siblings, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.SUPPLY_SCAN_TICKS, jobs_supply.owned, jobs_supply.siblings, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
@@ -219,8 +220,11 @@ local function collected(rec, job, target)
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
       if not job.no_wait and keep_waiting(job, m, job.item, share) then return false end
       job.collected = (job.collected or 0) + take_out(e, m, job.item, math.min(need, takeable(m, job.item)))
-      local cause = target > e.get_item_count(job.item) and smelter.cause(m)
-      if cause then job.stopped = "the " .. m.name .. " at " .. geometry.short_text(m.position) .. " " .. cause end
+      local short = target > e.get_item_count(job.item)
+      -- (What a furnace is short of says more than its status, as in kind_take.)
+      local lacks = short and short_input(m, job.item)
+      local cause = short and not lacks and smelter.cause(m)
+      if lacks or cause then job.stopped = "the " .. m.name .. " at " .. geometry.short_text(m.position) .. (lacks and (": " .. lacks) or (" " .. cause)) end
       if not job.no_wait and target > e.get_item_count(job.item) and (making(m, job.item) or fed_by_drill(m, job.item)) then
         job.again = job.again or {}
         job.again[#job.again + 1] = m

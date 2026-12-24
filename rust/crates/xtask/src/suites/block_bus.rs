@@ -4,6 +4,7 @@
 //! furnaces far to one side, one engineer who builds the block by hand. Measured: the science that reaches the chests, the
 //! side it stands on, and every line still carrying to its end.
 mod room;
+mod state;
 mod taps;
 
 use room::sited;
@@ -920,94 +921,57 @@ async fn keep_busy(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
+const OTHERS: [&str; 10] = [
+    "walled",
+    "plant room",
+    "shapes",
+    "unnamed",
+    "a starved line, pointed at",
+    "a starved line, no place named",
+    "planned",
+    "two blocks, room above",
+    "two blocks, no room above",
+    "keep-busy",
+];
+
 pub async fn run() -> R<()> {
+    let names: Vec<&str> = CASES
+        .iter()
+        .map(|c| c.name)
+        .chain(taps::NAMES)
+        .chain(state::NAMES)
+        .chain(OTHERS)
+        .collect();
+    let only = crate::case::filter_part("BLOCK_BUS_CASE", &names)?;
     with_session(T, async |s: &Session| {
-        let only = std::env::var("BLOCK_BUS_CASE").ok();
-        for case in CASES
-            .iter()
-            .filter(|c| only.as_deref().is_none_or(|o| c.name.contains(o)))
-        {
-            println!("{}", case.name);
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| built(server, case).await,
-            )
-            .await?;
-        }
-        taps::cases(s, only.as_deref()).await?;
-        if only.as_deref().is_none_or(|o| "walled".contains(o)) {
-            println!("south walled off");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| room::walled(server).await,
-            )
-            .await?;
-        }
-        if only.as_deref().is_none_or(|o| "plant room".contains(o)) {
-            println!("the engineer's own plant room");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| room::plant_room(server).await,
-            )
-            .await?;
-        }
-        if only.as_deref().is_none_or(|o| "shapes".contains(o)) {
-            println!("what the reader makes of other shapes");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| shapes(server).await,
-            )
-            .await?;
-        }
-        if only.as_deref().is_none_or(|o| "unnamed".contains(o)) {
-            println!("no place named");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| unnamed(server).await,
-            )
-            .await?;
-        }
-        for (name, named) in [
-            ("a starved line, pointed at", true),
-            ("a starved line, no place named", false),
-        ] {
-            if only.as_deref().is_none_or(|o| name.contains(o)) {
-                println!("{name}");
-                s.server(
-                    StartOptions::port(ports::BLOCK_BUS),
-                    async |server: &Server| starved(server, named).await,
-                )
-                .await?;
+        let at = || StartOptions::port(ports::BLOCK_BUS);
+        for case in &CASES {
+            if only.take(case.name) {
+                println!("{}", case.name);
+                s.server(at(), async |server: &Server| built(server, case).await)
+                    .await?;
             }
         }
-        if only.as_deref().is_none_or(|o| "planned".contains(o)) {
-            println!("off the bus, in the planner");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| planned(server).await,
-            )
-            .await?;
-        }
-        for (name, near_start) in [
-            ("two blocks, room above", false),
-            ("two blocks, no room above", true),
-        ] {
-            if only.as_deref().is_none_or(|o| name.contains(o)) {
+        taps::cases(s, &only).await?;
+        state::cases(s, &only).await?;
+        for name in OTHERS {
+            if only.take(name) {
                 println!("{name}");
-                s.server(
-                    StartOptions::port(ports::BLOCK_BUS),
-                    async |server: &Server| pair(server, near_start).await,
-                )
+                s.server(at(), async |server: &Server| match name {
+                    "walled" => room::walled(server).await,
+                    "plant room" => room::plant_room(server).await,
+                    "shapes" => shapes(server).await,
+                    "unnamed" => unnamed(server).await,
+                    "a starved line, pointed at" => starved(server, true).await,
+                    "a starved line, no place named" => starved(server, false).await,
+                    "planned" => planned(server).await,
+                    "two blocks, room above" => pair(server, false).await,
+                    "two blocks, no room above" => pair(server, true).await,
+                    _ => keep_busy(server).await,
+                })
                 .await?;
             }
-        }
-        if only.as_deref().is_none_or(|o| "keep-busy".contains(o)) {
-            println!("keep-busy");
-            s.server(
-                StartOptions::port(ports::BLOCK_BUS),
-                async |server: &Server| keep_busy(server).await,
-            )
-            .await?;
         }
         println!("Block bus test passed.");
         Ok(())

@@ -15,7 +15,7 @@ One lane a row; no two rows own the same file.
 | Lane | One owner for | What goes wrong today |
 |---|---|---|
 | Ground and power (`next-place`) | does this pole supply that (pl A2); what makes a network powered, and is any spare (pl A3-4, wo A2-3, pn P13); whose ground is this (pl A1, wo A1); where a pump goes (pl A7) | a drill or inserter counts as powered by a pole that doesn't reach it; solar or fusion alone is "no power"; plans over each other's ground |
-| Rates and recipes (`next-rates`) | what a craft gives (re A2, A4, A11, pn P1, st A12); machines for a rate, with productivity (re A1, A10); a drill's rate, with research (re A3, pn P17); which technology opens a recipe (re A5, pn P2-3, P19); which recipe makes an item (re A8-9, pn P5-6); fuel used and which fuel (re A6, pn P4, P16, st A2-3, A13); packs the labs use (re A7) | goals ask for 3 machines where blocks ask for 2; more drills than needed; the status names one technology and the goal researches another |
+| Rates and recipes (`next-rates`) | done but for the other lanes' sites: what a craft gives, productivity and fuel in blocks, the bus, jobs, tools and combat (below) | blocks drop modules and research from what a standing machine makes |
 | Words (`next-words`) | what is left for files outside it: the older ping said by the tools that take (`marks.pointed`, `marks.older_text`: take, pick up, which vehicle) and the two margins (`marks.names(rec, thing, marks.VEHICLE_MARGIN or POINT_MARGIN)`); positions written by hand in `auto/`, `job/`, `production/`, `combat/`, `events/` (`geometry.short_text`) | with only an earlier ping, `take` doesn't say where it was; one place reads differently from line to line |
 | What a threat is (`next-threat`) | what an enemy's attack hits for (co A1); how far a gun reaches with its ammo (co A4); rounds to kill (co A7); a turret's ammo (co A8); a turret that can defend (co A6); the better gun (co A9); radii and windows with names (co A12-15) | a medium spitter weighs less than a small biter; a tank stands closer than its shells need; laser turrets don't count as cover |
 | Fights (`fight-next`) | rounds at hand (co A3, st A1); turrets a fight takes (co A5, st A5); do I come through on foot (co A2, A10); leaving a vehicle (mo A1); time in a worm's reach, faster than us (mo A2-3) | a fight taken with half the ammo; `arm` fetches 3 turrets and `clear` asks for 6 |
@@ -33,6 +33,17 @@ Settled in Doing:
 - Which chests may be named (st A4, A7, A9): `jobs_chests.may_name` for a search that only names one (`supply.stocked`, the line's chest hint); `allowed_chests` without an item when the quality matters; takes in order are `containers.take_from`. `combat/arm_better.stored` still has its own filter (combat lane); `from_drills`, `get_coal` and the autopilot's fetch differ on purpose.
 - A goal's output chests (pl A17, pn P11): `goals.output_spots`; `supply_for` and the gathering filter their own way (`item_sources` takes only product and harvest chests, on purpose).
 - Pausing and asking again (pn P9-10): `goals.pause`, `take_up`, `cancel`. The places that reuse, take up or plan anew a goal asked again differ on purpose; an owner-paused outpost waits for a resume.
+
+#### Rates and recipes: where each rule lives
+
+- What a craft gives: `core/proto.average` (expected, with a productivity bonus), `core/handcraft` (`sure`, `ore_for`).
+- A drill's and a well's rate, productivity of recipe and machine, a standing machine's, burner fuel, rounding machines up: `core/rates`. A standing machine's `productivity_bonus` leaves the recipe's research out (measured): use `rates.standing_bonus`. Goals that stand keep their machine counts.
+- Which technology opens a recipe and the first on the way: `knowledge/tech`.
+- The smelt that gives most: `sources.best_smelt`; an item's recipe: `plan.recipe_for`, `handcraft.enabled_for`; surface conditions: `core/proto.surface_ok`.
+- Science packs a research takes: `core/labs.packs` and `drain`.
+- What the engineer holds is a source until used up (pack, chests, machines): `outside.holdings`, given to reach as `ctx.held`.
+
+Still to call them: blocks (`block_facts`, `group_read`: `rates.yield` with `rates.standing_bonus`; `block_build.look`, `bus_budget`: the same bonus); jobs (`jobs_making`, `kind_ghosts`: `handcraft.ore_for` or `makes`; `jobs_machines`: `core/proto.average`); tools (`tools_recipes`, `tools_advice`: `proto.average`, `knowledge/tech`); combat (`defense_ammo`, `defense_arm`: `knowledge/tech`, `handcraft`).
 
 ### Wave 2: when wave 1 is joined
 

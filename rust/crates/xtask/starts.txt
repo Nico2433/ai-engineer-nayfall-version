@@ -5,5 +5,3 @@
 2 combat/clear_job
 1 combat/defense_artillery
 2 combat/vehicle
-# Started by the engineer itself: the model is woken for nothing.
-1 production/block_parts

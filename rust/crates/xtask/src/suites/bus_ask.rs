@@ -169,7 +169,7 @@ pub async fn run() -> R<()> {
         std::env::var_os("OWNER_SAVE").map(PathBuf::from),
         std::env::var_os("OWNER_MODS").map(PathBuf::from),
     ) else {
-        println!("OWNER_SAVE and OWNER_MODS aren't set: skipped.");
+        crate::case::skip("bus-ask", "OWNER_SAVE and OWNER_MODS aren't set");
         return Ok(());
     };
     with_session(T, async |s: &Session| {

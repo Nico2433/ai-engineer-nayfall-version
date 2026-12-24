@@ -1,6 +1,7 @@
 -- Co-products of fluid recipes in a plan: what a recipe makes beside the fluid asked for gets a consumer, the
 -- recipes' crafts solved so every fluid balances, or the goal is refused. Part of goals_graph (M.resolve calls it):
 -- init(shared) returns balance_coproducts.
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
@@ -175,7 +176,7 @@ function P.init(shared)
     for c, e in ipairs(cols) do
       e.crafts = math.max(0, x[c])
       local first = (g.recipe(e.recipe).products[1])
-      local makes = plan.makes(g.recipe(e.recipe), e.item)
+      local makes = rates.yield(g.recipe(e.recipe), e.item, g.bonus and g.bonus(e.recipe) or 0)
       e.rate = e.crafts * math.max(makes, 0)
     end
     -- What the recipes now take of fluids nothing in the plan makes: water for the refinery and the crackers, the crude oil: raws, resized.

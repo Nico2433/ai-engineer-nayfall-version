@@ -1,6 +1,7 @@
 -- Building a goal's cells: belt lines, fluid lines and the column itself.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
@@ -503,7 +504,7 @@ function P.init(M, shared)
       local t, asked = goal.tasks[i], full.tasks[i].rate
       local r, proto = prototypes.recipe[t.target], prototypes.entity[t.machine]
       if not (r and proto and asked and asked > 0) then return 1 end
-      return count * plan.crafting_speed(proto) * 60 / r.energy * plan.makes(r, t.item) / asked
+      return count * plan.crafting_speed(proto) * 60 / r.energy * rates.yield(r, t.item, rates.bonus(goal.force, t.target, proto)) / asked
     end
     local drop, best
     for i, t in ipairs(goal.tasks) do

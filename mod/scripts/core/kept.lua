@@ -113,6 +113,7 @@ M.KEYS = {
   pollution_read = {"auto/pollution"}, -- the tick one was read: one a tick
   pings = {"crew/marks", "engineer", "#index=player,surface=surface_name"},
   placed_pings = {"crew/marks", "#id=engineer,surface=surface_name"},
+  put_at = {"core/inventory"}, -- (the last put into a machine or chest: outside.holdings walks them again)
   readings = {"production/group_judge", "engineer", mods = true},
   remove_armed = {"crew/roster", "player"},
   request_points = {"crew/marks", "engineer"},

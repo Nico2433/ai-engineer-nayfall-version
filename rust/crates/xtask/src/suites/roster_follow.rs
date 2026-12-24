@@ -509,6 +509,38 @@ pub async fn run(server: &Server) -> R<()> {
         owner["state"] == json!("owner"),
         "nothing of the guest's waits: the owner again, {owner}"
     );
+
+    // ---- Taking everything just after an arming waits for the owner's word: one written after it, in the turn that answers it.
+    said("ármate", 181).await?;
+    lua(
+        server,
+        "local rec = storage.engineers[191] rec.defense = rec.defense or {} rec.defense.arm_done = game.tick \
+         local c = rec.entity.surface.create_entity{name = 'steel-chest', position = {40.5, 0.5}, force = rec.entity.force} c.insert{name = 'heavy-armor', count = 5} rcon.print('{}')",
+    )
+    .await?;
+    let all = json!({"x": 40.5, "y": 0.5, "all": true});
+    let ask = "ask your owner if they want everything";
+    refused(server, 191, "take", all.clone(), ask).await?;
+    said("cógelo todo", 183).await?;
+    refused(server, 191, "take", all.clone(), ask).await?;
+    said("sí, todo", 181).await?;
+    ok_call(server, 191, "take", all.clone()).await?;
+    ok_call(server, 191, "stop", json!({})).await?;
+    said("cógelo todo", 183).await?;
+    refused(server, 191, "take", all.clone(), ask).await?;
+    // (Armed again: that answer was for the time before.)
+    said("sí, todo", 181).await?;
+    lua(
+        server,
+        "storage.engineers[191].defense.arm_done = game.tick rcon.print('{}')",
+    )
+    .await?;
+    refused(server, 191, "take", all, ask).await?;
+    lua(
+        server,
+        "local rec = storage.engineers[191] rec.defense.arm_done = nil rec.entity.surface.find_entities_filtered{name = 'steel-chest', position = {40.5, 0.5}, radius = 1}[1].destroy() rcon.print('{}')",
+    )
+    .await?;
     said("ven otra vez", 183).await?;
     // give with no name goes to the guest who asked, decided at the start and kept in the job, whatever the speaker does later.
     let g = lua(

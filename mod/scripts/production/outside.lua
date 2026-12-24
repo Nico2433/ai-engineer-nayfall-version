@@ -1,6 +1,8 @@
 -- What is there from outside on an engineer's surface, the one owner of it: what of an item stands where it may be taken (carried,
 -- its own and given chests, the force's production and landing pads), and what keeps coming to a pad from a platform, measured from
 -- the pods that landed, never promised. Nothing here starts a shipment.
+local by_type = require("scripts.core.built")
+local core_proto = require("scripts.core.proto")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
@@ -142,6 +144,48 @@ function M.have(rec, item)
   return n, locked
 end
 
+-- What the engineer has in hand, for reach's `ctx.held`: carried, or in a chest, furnace or crafting machine of its own (ore
+-- being smelted). What it carries is read every time; the rest is a walk over its machines (ms in a big base), so it is made
+-- only when asked, and kept until something is put into a machine or chest (core/inventory) or, as long as a "can't be had"
+-- answer stands, the goals' retry: 5 minutes.
+local HELD_TICKS = 5 * 60 * 60
+local CRAFTER = {defines.inventory.crafter_input, defines.inventory.crafter_output}
+local HOLDERS = {furnace = CRAFTER, ["assembling-machine"] = CRAFTER, container = {defines.inventory.chest},
+  ["logistic-container"] = {defines.inventory.chest}}
+
+local function held_now(rec, surface)
+  local set = {}
+  for type, inventories in pairs(HOLDERS) do
+    for _, m in pairs(by_type.of(rec, type)) do
+      if m.valid and m.surface == surface then
+        -- (A craft under way has taken its ore out of the slot: what it makes is what is in hand.)
+        local recipe = inventories == CRAFTER and m.is_crafting() and m.get_recipe()
+        for _, p in ipairs(recipe and recipe.products or {}) do set[p.name] = true end
+        for _, id in ipairs(inventories) do
+          local inv = m.get_inventory(id)
+          if inv and not inv.is_empty() then
+            for _, stack in ipairs(inv.get_contents()) do set[stack.name] = true end
+          end
+        end
+      end
+    end
+  end
+  return {set = set, surface = surface.index, tick = game.tick}
+end
+
+function M.holdings(rec)
+  return function(item)
+    local e = rec.entity
+    if e.get_item_count(item) > 0 then return true end
+    local kept = rec.held_stock
+    if not (kept and kept.surface == e.surface.index and game.tick - kept.tick < HELD_TICKS and kept.tick > (storage.put_at or -1)) then
+      kept = held_now(rec, e.surface)
+      rec.held_stock = kept
+    end
+    return kept.set[item] == true
+  end
+end
+
 -- What planning counts of `item` here: {have, rate, locked}.
 function M.look(rec, item)
   local have, locked = M.have(rec, item)
@@ -235,7 +279,7 @@ end
 local function per_craft(goal)
   local n = 0
   for _, x in ipairs(prototypes.recipe[goal.recipe] and prototypes.recipe[goal.recipe].products or {}) do
-    if x.name == goal.item then n = n + (x.amount or 1) end
+    if x.name == goal.item then n = n + core_proto.average(x) end
   end
   return n > 0 and n or 1
 end
