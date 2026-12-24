@@ -10,7 +10,7 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 9] = [
+pub(super) const NAMES: [&str; 10] = [
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
@@ -20,6 +20,7 @@ pub(super) const NAMES: [&str; 9] = [
     "one graph, one answer",
     "parts awaited",
     "stands in for a blocked one",
+    "a finished block's parts",
 ];
 
 /// Each of them in a world of its own, those `only` picks.
@@ -38,6 +39,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "one graph, one answer" => pinned(server).await,
                     "parts awaited" => awaited(server).await,
                     "stands in for a blocked one" => blocked_one(server).await,
+                    "a finished block's parts" => finished_parts(server).await,
                     _ => forgotten(server).await,
                 },
             )
@@ -317,6 +319,47 @@ async fn blocked_one(server: &Server) -> R<()> {
         got == json!({"n": 1, "under": "PAUSED", "back": "BLOCKED"}),
         "a blocked goal stood in for: {got}"
     );
+    Ok(())
+}
+
+/// A done block's machines are its goal's parts: one destroyed is built again with its recipe; one a player took out stays
+/// out, the goal goes on, and a resume wants it back.
+async fn finished_parts(server: &Server) -> R<()> {
+    stage(server).await?;
+    let (x, y) = mark(&CASES[0]);
+    let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "done", |s| s["phase"] == json!("done")).await?;
+    // Two machines of one recipe: the first is destroyed, the second taken out as events_build.lua does it.
+    modj(server, "local b = mod('block_build').get(storage.block) storage.two = {} for _, t in ipairs(b.todo) do \
+          if t.recipe and t.recipe == (storage.two[1] or t).recipe and #storage.two < 2 then storage.two[#storage.two + 1] = t end end \
+        local function at(t) return game.surfaces[1].find_entity(t.name, t.position) end at(storage.two[1]).die() \
+        local m = at(storage.two[2]) mod('parts').taken(m.unit_number) m.destroy() rcon.print('{}')").await?;
+    let state = "local function at(t) local m = game.surfaces[1].find_entity(t.name, t.position) return m and m.get_recipe() and m.get_recipe().name == t.recipe or false end \
+        local g = mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id) \
+        rcon.print(helpers.table_to_json({died = at(storage.two[1]), taken = at(storage.two[2]), status = g.status, id = g.id}))";
+    server
+        .until(
+            "the destroyed machine to be built again",
+            120.0,
+            async || Ok((modj(server, state).await?["died"] == json!(true)).then_some(())),
+        )
+        .await?;
+    later(server, 3600).await?;
+    let got = modj(server, state).await?;
+    check!(
+        T,
+        got["taken"] == json!(false) && got["status"] == json!("COMPLETE"),
+        "what a player took out stays out, the goal goes on: {got}"
+    );
+    goal(server, json!({"action": "resume", "id": got["id"]})).await?;
+    server
+        .until(
+            "the taken machine to be built on resume",
+            120.0,
+            async || Ok((modj(server, state).await?["taken"] == json!(true)).then_some(())),
+        )
+        .await?;
     Ok(())
 }
 
