@@ -9,6 +9,7 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: science goals you cancelled in 0.2.79 or before stay cancelled after the update.
     - Fix: a queued task you stop, cancel or replace while the engineer is fighting, fetching its gear or refuelling really stops, and nothing stays marked as running. If the engineer dies, its task waits at the front of the paused queue and you are told what was left undone.
     - Fix: a save no longer stops with an error when a mod was removed whose items, ores or planet the engineer had to do with. It says what it can't do any more and goes on with the rest.
     - What you take out of its work yourself now stays out: it says once what is gone and goes on with the rest, and pauses the goal only when nothing comes of it. Ask for it again or resume the goal to have it back. What enemies destroy is still rebuilt.

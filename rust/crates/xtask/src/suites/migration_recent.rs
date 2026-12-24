@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 const CASE: &str = "migration/recent";
 /// (engineer id, the app that drives it): Alpha and Beta are the test owner's, Gamma owner 7's.
 const WHO: [(i64, &str); 3] = [(0, "mig-a"), (3, "mig-a"), (9, "mig-b")];
+const CANCELLED: [&str; 2] = ["automation-science-pack", "logistic-science-pack"];
 /// Keys that may differ between two looks at the same thing.
 const VOLATILE: [&str; 5] = ["tick", "age", "ago", "seconds_ago", "minutes_ago"];
 
@@ -168,6 +169,14 @@ async fn build(server: &Server, save: &Path) -> R<Value> {
         .await?;
     server.lua("game.speed=1 rcon.print(1)").await?;
 
+    // Two science goals of Beta's that its owner cancelled: keep-busy leaves those packs alone (`left_alone`).
+    for pack in CANCELLED {
+        let goal = tool(&a, 3, "goal", json!({"item": pack, "per_minute": 5})).await?;
+        let id = if goal["id"].is_null() { &goal["goal"] } else { &goal["id"] };
+        tool(&a, 3, "goal", json!({"action": "cancel", "id": id})).await?;
+        check_eq!(CASE, goal_status(server, 3, pack).await?, "CANCELLED", "{pack}: {goal}");
+    }
+
     // Alpha's memory: chests by role, a vehicle, a place, an order.
     lua(
         server,
@@ -289,6 +298,17 @@ async fn build(server: &Server, save: &Path) -> R<Value> {
     Ok(before)
 }
 
+/// Keep-busy never plans a pack whose goal the owner cancelled, also when an older release (without the mark) did the cancelling.
+async fn left_alone(server: &Server) -> R<()> {
+    let next = lua(
+        server,
+        "rcon.print(tostring((mod('goals').next_autonomous(storage.engineers[3], false, false))))",
+    )
+    .await?;
+    check!(CASE, !CANCELLED.contains(&next.as_str()), "keep-busy would plan the cancelled {next} again");
+    Ok(())
+}
+
 async fn check_loaded(server: &Server, before: &Value, save: &Path) -> R<Value> {
     let (a, b) = (server.game("mig-a"), server.game("mig-b"));
     server.lua("rcon.print(1)").await?;
@@ -297,6 +317,7 @@ async fn check_loaded(server: &Server, before: &Value, save: &Path) -> R<Value> 
     if let Some(what) = lost(before, &after, "") {
         return Err(format!("[{CASE}] the loaded save says otherwise at {what}"));
     }
+    left_alone(server).await?;
     check!(
         CASE,
         a.hello().await?["paired"] == json!(true) && b.hello().await?["paired"] == json!(true),

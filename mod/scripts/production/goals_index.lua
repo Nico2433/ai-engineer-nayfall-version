@@ -638,11 +638,14 @@ function P.init(M, shared)
   end
 
   -- A save from before this version: the index is dropped (made again, stepped), and a baseline of the old shape (a number) is dropped
-  -- with the tanks marked as needing a new one.
-  function M.migrate()
+  -- with the tanks marked as needing a new one. `from`: the version it was saved with. Until 0.2.79 keep-busy left alone what the owner had
+  -- cancelled a goal for, by who had asked for it: the mark it goes by since is put on those.
+  function M.migrate(from)
     storage.layout_index = nil
+    local unmarked = from and helpers.compare_versions(from, "0.2.80") < 0
     for _, book in pairs(storage.goals or {}) do
       for _, goal in ipairs(book.list) do
+        if unmarked and goal.status == "CANCELLED" and goal.origin == "PLAYER" and not goal.replaced then goal.owner_cancelled = true end
         local b = goal.block
         for _, F in ipairs(b and b.fluid and fluid_line.fluids(b) or {}) do
           if F.outlet and type(F.outlet.last) ~= "table" then F.outlet.last, F.outlet.dirty = nil, true end

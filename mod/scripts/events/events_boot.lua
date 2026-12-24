@@ -62,14 +62,15 @@ script.on_init(function()
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
   index.list_ground()
 end)
-script.on_configuration_changed(function()
+script.on_configuration_changed(function(data)
+  local own = data.mod_changes[script.mod_name]
   storage.had_here, storage.had_open = nil, nil -- (what can be had, asked again)
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   bridge.migrate_models() -- (the app's active model is its default now)
   engineer.migrate() -- first: the GUI and goal migrations and everything after address engineers by id
   gui.migrate()
-  goals.migrate()
+  goals.migrate(own and own.old_version)
   tasks.migrate()
   memory.migrate() -- (the [Memory] text lists several chests of a role on one line)
   -- Prototypes may have changed: cached world facts and fuels are worked out again.
