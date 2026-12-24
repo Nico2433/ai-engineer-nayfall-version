@@ -6,6 +6,8 @@
 local sorted = require("scripts.core.sorted")
 local group = require("scripts.core.group")
 local F = require("scripts.production.block_facts")
+local belts = require("scripts.knowledge.belts")
+local ahead, behind = belts.ahead, belts.behind
 
 local M = {}
 
@@ -123,22 +125,6 @@ local function add(s, m)
   s.member[m.unit_number] = true
   s.members[#s.members + 1] = m
   s.queue[#s.queue + 1] = m
-end
-
-local function ahead(b)
-  if b.type == "underground-belt" and b.belt_to_ground_type == "input" then
-    local out = b.underground_belt_neighbour
-    return {out}
-  end
-  return b.belt_neighbours.outputs
-end
-
-local function behind(b)
-  if b.type == "underground-belt" and b.belt_to_ground_type == "output" then
-    local from = b.underground_belt_neighbour
-    return {from}
-  end
-  return b.belt_neighbours.inputs
 end
 
 -- Walks the belts from `start` one way, at most GAP tiles past the last one `visit` found something at; every belt
