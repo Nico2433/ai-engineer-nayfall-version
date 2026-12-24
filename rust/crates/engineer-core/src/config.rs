@@ -61,6 +61,9 @@ pub const HUMOR_LABELS: [&str; 4] = [
 pub const DEFAULT_HUMOR: i64 = 2;
 
 /// Claude's API: its key is only ever sent here.
+/// Where Factorio's RCON is looked for until told otherwise.
+pub const RCON_HOST: &str = "127.0.0.1";
+pub const RCON_PORT: u16 = 27015;
 pub const ANTHROPIC_ENDPOINT: &str = "https://api.anthropic.com";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

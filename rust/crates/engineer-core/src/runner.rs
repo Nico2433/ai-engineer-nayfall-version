@@ -144,6 +144,17 @@ struct Inner {
     build_seen: Option<i64>,
 }
 
+impl Inner {
+    /// Forgets what is queued, running or waited for.
+    fn drop_queued(&mut self) {
+        self.messages.clear();
+        self.events.clear();
+        self.in_flight = None;
+        self.awaiting = None;
+        self.resume_pending = false;
+    }
+}
+
 pub type Log = Rc<dyn Fn(&str)>;
 
 #[derive(Default)]
@@ -242,11 +253,7 @@ impl Runner {
             a.abort();
         }
         let mut i = self.inner.borrow_mut();
-        i.messages.clear();
-        i.events.clear();
-        i.in_flight = None;
-        i.awaiting = None;
-        i.resume_pending = false;
+        i.drop_queued();
         i.auto_turns = 0;
         i.reset_pending = true;
     }
@@ -421,11 +428,7 @@ impl Runner {
         }
         {
             let mut i = self.inner.borrow_mut();
-            i.messages.clear();
-            i.events.clear();
-            i.in_flight = None;
-            i.awaiting = None;
-            i.resume_pending = false;
+            i.drop_queued();
             i.auto_turns = 0;
         }
         self.agent.stopped();

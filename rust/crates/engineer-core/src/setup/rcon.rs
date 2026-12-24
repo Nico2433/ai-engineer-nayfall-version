@@ -113,7 +113,7 @@ pub(super) fn ask_rcon(
         }
         let rcon = RconSettings {
             host: "127.0.0.1".into(),
-            port: 27015,
+            port: RCON_PORT.into(),
             password: Secret::new(uuid::Uuid::new_v4().to_string().replace('-', "")),
         };
         match enable_rcon_in_ini(path, ini, &rcon) {
@@ -131,7 +131,7 @@ pub(super) fn ask_rcon(
     }
     let start = previous.cloned().unwrap_or(RconSettings {
         host: "127.0.0.1".into(),
-        port: 27015,
+        port: RCON_PORT.into(),
         password: Secret::default(),
     });
     host.say("\nEnter your RCON details (for a server: its --rcon-port and --rcon-password).");

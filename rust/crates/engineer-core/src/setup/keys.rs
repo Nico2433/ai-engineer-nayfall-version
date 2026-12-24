@@ -230,7 +230,6 @@ pub(super) fn ask_api_key(
             "Tip: make it in a workspace with a spend limit, just for this app.\n",
         ],
     );
-    let shape = regex::Regex::new(r"^sk-ant-[A-Za-z0-9_-]{20,}$").unwrap();
     loop {
         // The saved key was checked when it was entered, so keeping it needs no request.
         let (choice, now) = ask_key(
@@ -250,7 +249,7 @@ pub(super) fn ask_api_key(
                 continue;
             }
             KeyChoice::Value(key) => {
-                if !shape.is_match(key.expose()) {
+                if !anthropic_key_shape(key.expose()) {
                     host.say(
                         "That doesn't look like an Anthropic API key (they start with sk-ant-).",
                     );

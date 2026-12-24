@@ -227,14 +227,10 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
     // CLI profiles are known first.
     let wanted = options.slots.clone().unwrap_or_else(|| {
         let mut probe = parsed.config.clone();
-        probe.cli_profiles = Some(
-            parsed
-                .raw_cli
-                .as_ref()
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|v| check_cli_profile(v).ok()).collect())
-                .unwrap_or_default(),
-        );
+        probe.cli_profiles = Some(valid_cli_profiles(
+            parsed.raw_cli.as_ref(),
+            &mut HashSet::new(),
+        ));
         wanted_slots(&probe)
     });
     if wanted.contains(&Slot::Rcon) && parsed.config.rcon.is_none() {
@@ -250,12 +246,14 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
     if !options.read_only {
         parsed.config.profiles = Some(valid_profiles(parsed.raw_profiles.as_ref()));
         let (rp, rc) = (parsed.raw_profiles.clone(), parsed.raw_cli.clone());
-        parsed.config.cli_profiles = Some(
-            rc.as_ref()
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|v| check_cli_profile(v).ok()).collect())
-                .unwrap_or_default(),
-        );
+        let mut taken = parsed
+            .config
+            .profiles
+            .iter()
+            .flatten()
+            .map(|p| p.name.clone())
+            .collect();
+        parsed.config.cli_profiles = Some(valid_cli_profiles(rc.as_ref(), &mut taken));
         migrate(
             &creds,
             &mut parsed.config,

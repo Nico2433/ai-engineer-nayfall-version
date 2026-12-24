@@ -189,11 +189,7 @@ impl Runner {
                 a.abort();
             }
             let mut i = self.inner.borrow_mut();
-            i.messages.clear();
-            i.events.clear();
-            i.in_flight = None;
-            i.awaiting = None;
-            i.resume_pending = false;
+            i.drop_queued();
             i.world_told = None;
         }
         for item in &items {

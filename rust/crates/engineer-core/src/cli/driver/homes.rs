@@ -100,10 +100,7 @@ pub fn cli_root() -> Result<PathBuf, String> {
 }
 
 pub(super) fn key_of(conversation: &str) -> String {
-    let k: String = conversation
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
+    let k = crate::paths::file_safe(conversation);
     if k.is_empty() { "chat".into() } else { k }
 }
 

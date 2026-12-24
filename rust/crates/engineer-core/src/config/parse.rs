@@ -83,16 +83,7 @@ pub(super) fn normalize(p: &mut Parsed, options: &ConfigOptions) {
         options.warn(&format!("{problem}. It's left out until config.json is fixed; settings can't be saved until then."));
     }
     let mut cli_names: HashSet<String> = names.into_iter().collect();
-    let clis: Vec<CliProfile> = p
-        .raw_cli
-        .as_ref()
-        .and_then(Value::as_array)
-        .map(|a| a.as_slice())
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(|v| check_cli_profile(v).ok())
-        .filter(|c| cli_names.insert(c.name.clone()))
-        .collect();
+    let clis = valid_cli_profiles(p.raw_cli.as_ref(), &mut cli_names);
     config.cli_profiles = (!clis.is_empty()).then_some(clis);
 }
 
@@ -221,4 +212,17 @@ pub fn ensure_usable(config: &mut Config, options: &ConfigOptions) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// The saved coding CLI profiles that hold up, a name used once only (and not one of `taken`).
+pub(super) fn valid_cli_profiles(
+    raw: Option<&Value>,
+    taken: &mut HashSet<String>,
+) -> Vec<CliProfile> {
+    let saved = raw.and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    saved
+        .iter()
+        .filter_map(|v| check_cli_profile(v).ok())
+        .filter(|c| taken.insert(c.name.clone()))
+        .collect()
 }

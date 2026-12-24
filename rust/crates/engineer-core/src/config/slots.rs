@@ -35,6 +35,16 @@ pub fn endpoint_key(backend: Backend, url: &str) -> String {
     format!("{} {}", backend.as_str(), server_identity(url))
 }
 
+/// Whether `key` looks like an Anthropic API key: `sk-ant-` and at least 20 more characters.
+pub fn anthropic_key_shape(key: &str) -> bool {
+    key.strip_prefix("sk-ant-").is_some_and(|rest| {
+        rest.len() >= 20
+            && rest
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    })
+}
+
 /// An address fit for messages: no user name, password, query or fragment.
 pub fn redact_url(url: &str) -> String {
     if !URL_SCHEME.is_match(url) {
@@ -148,7 +158,7 @@ pub fn default_endpoint(slot: Slot) -> String {
         Slot::Anthropic => ANTHROPIC_ENDPOINT.into(),
         Slot::Local => trim_url(LOCAL_URL),
         Slot::Openai => trim_url(OPENAI_URL),
-        Slot::Rcon => "127.0.0.1:27015".into(),
+        Slot::Rcon => format!("{RCON_HOST}:{RCON_PORT}"),
     }
 }
 
@@ -162,13 +172,43 @@ pub fn cli_active(config: &Config) -> Option<&CliProfile> {
         .find(|p| &p.name == name)
 }
 
+/// Which kind of model `provider` names in the settings. Anything unnamed or unknown is Claude.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderKind {
+    Anthropic,
+    Local,
+    Openai,
+    Cli,
+}
+
+impl ProviderKind {
+    pub fn of(name: Option<&str>) -> ProviderKind {
+        match name {
+            Some("local") => ProviderKind::Local,
+            Some("openai") => ProviderKind::Openai,
+            Some("cli") => ProviderKind::Cli,
+            _ => ProviderKind::Anthropic,
+        }
+    }
+
+    /// The server backend, for a model reached at an address.
+    pub fn server(self) -> Option<Backend> {
+        match self {
+            ProviderKind::Local => Some(Backend::Local),
+            ProviderKind::Openai => Some(Backend::Openai),
+            ProviderKind::Anthropic | ProviderKind::Cli => None,
+        }
+    }
+
+    /// The slot its key is in (a coding CLI has its own login: the Claude slot is what's left).
+    pub fn slot(self) -> Slot {
+        self.server().map_or(Slot::Anthropic, Backend::slot)
+    }
+}
+
 /// The slot the active backend's key is in.
 pub fn active_slot(config: &Config) -> Slot {
-    match config.provider.as_deref() {
-        Some("local") => Slot::Local,
-        Some("openai") => Slot::Openai,
-        _ => Slot::Anthropic,
-    }
+    ProviderKind::of(config.provider.as_deref()).slot()
 }
 
 pub(super) fn wanted_slots(config: &Config) -> Vec<Slot> {

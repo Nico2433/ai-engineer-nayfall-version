@@ -200,11 +200,7 @@ pub fn run_setup(
     let cli = cli_kind.map(|k| ask_cli(host, k, previous.as_ref()));
     // The chosen backend's key, read only now if it was inactive.
     if let (Some(prev), Some(p), None) = (previous.as_mut(), provider.as_deref(), cli_kind) {
-        let slot = match p {
-            "local" => Slot::Local,
-            "openai" => Slot::Openai,
-            _ => Slot::Anthropic,
-        };
+        let slot = crate::config::ProviderKind::of(Some(p)).slot();
         if secret_of(prev, slot).is_none() {
             let v = resolve_credential(prev, slot, &options.config).value;
             set_secret(prev, slot, v);

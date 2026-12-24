@@ -343,16 +343,6 @@ pub fn set_key(
     ))
 }
 
-/// The shape of an Anthropic key (`sk-ant-` and at least 20 more characters).
-pub fn anthropic_key_shape(key: &str) -> bool {
-    key.strip_prefix("sk-ant-").is_some_and(|rest| {
-        rest.len() >= 20
-            && rest
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    })
-}
-
 /// A local or OpenAI-compatible server and the model on it, to use.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerInput {

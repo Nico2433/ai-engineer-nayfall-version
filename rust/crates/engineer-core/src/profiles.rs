@@ -271,8 +271,9 @@ pub fn materialize(config: &mut Config) {
 }
 
 pub fn is_claude(config: &Config) -> bool {
-    config.provider.as_deref() != Some("local")
-        && config.provider.as_deref() != Some("openai")
+    ProviderKind::of(config.provider.as_deref())
+        .server()
+        .is_none()
         && cli_active(config).is_none()
 }
 
@@ -284,11 +285,8 @@ pub fn active_name(config: &Config) -> String {
     if is_claude(config) {
         return claude_name(&config.model);
     }
-    let backend = if config.provider.as_deref() == Some("local") {
-        Backend::Local
-    } else {
-        Backend::Openai
-    };
+    let provider = ProviderKind::of(config.provider.as_deref());
+    let backend = provider.server().unwrap_or(Backend::Openai);
     let block = legacy_block(config, backend);
     let mut copy = config.clone();
     materialize(&mut copy);

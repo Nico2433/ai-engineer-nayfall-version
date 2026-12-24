@@ -5,6 +5,8 @@
 use engineer_core::cli::auth::{self, auth_list_output};
 use engineer_core::cli::resolve::which;
 use engineer_core::detect::RealDeps;
+#[cfg(unix)]
+use engineer_core::fsx::{self, Mode};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -205,12 +207,13 @@ pub fn open_terminal(opencode: &str, h: &Home, args: &[&str]) -> Result<String, 
     }
     #[cfg(not(windows))]
     {
-        use std::os::unix::fs::PermissionsExt;
         let script = h.home.join("sign-in.sh");
-        std::fs::write(&script, script_text(opencode, h, args))
-            .map_err(|e| format!("Couldn't prepare the sign-in: {e}"))?;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| e.to_string())?;
+        fsx::write_atomic(
+            &script,
+            script_text(opencode, h, args).as_bytes(),
+            Mode::PrivateExec,
+        )
+        .map_err(|e| format!("Couldn't prepare the sign-in: {e}"))?;
         let path = std::env::var("PATH").unwrap_or_default();
         let preferred = std::env::var("TERMINAL").ok();
         let Some(cmd) = terminal_command(&path, preferred.as_deref(), &script) else {

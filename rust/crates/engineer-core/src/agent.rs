@@ -168,9 +168,9 @@ impl Format {
 }
 
 pub fn format_of(provider: Option<&str>) -> Format {
-    match provider {
-        Some("local") | Some("openai") | Some("cli") => Format::Plain,
-        _ => Format::Claude,
+    match ProviderKind::of(provider) {
+        ProviderKind::Local | ProviderKind::Openai | ProviderKind::Cli => Format::Plain,
+        ProviderKind::Anthropic => Format::Claude,
     }
 }
 
@@ -404,10 +404,7 @@ impl Agent {
         cli: Option<Rc<dyn CliHandle>>,
     ) -> Result<Agent, String> {
         std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
-        let key: String = session
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
+        let key = crate::paths::file_safe(session);
         let file = directory.join(format!("{key}.json"));
         let mut agent = Agent {
             st: RefCell::new(State {
@@ -590,10 +587,9 @@ impl Agent {
     /// The model sent plain requests (no Anthropic extensions), when the owner chose one instead of Claude.
     pub fn local(&self) -> Option<LocalModel> {
         let s = self.st.borrow();
-        match s.config.provider.as_deref() {
-            Some("local") => s.config.local.clone(),
-            Some("openai") => s.config.openai.clone(),
-            _ => None,
+        match ProviderKind::of(s.config.provider.as_deref()).server()? {
+            Backend::Local => s.config.local.clone(),
+            Backend::Openai => s.config.openai.clone(),
         }
     }
 

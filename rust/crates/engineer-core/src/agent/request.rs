@@ -8,10 +8,9 @@ pub fn local_output_tokens(context: i64, think: bool) -> i64 {
 
 /// The context a local or OpenAI-compatible profile declares (None for any other backend or when it isn't set).
 pub(super) fn context_of(config: &AgentConfig) -> Option<i64> {
-    match config.provider.as_deref() {
-        Some("local") => config.local.as_ref(),
-        Some("openai") => config.openai.as_ref(),
-        _ => None,
+    match ProviderKind::of(config.provider.as_deref()).server()? {
+        Backend::Local => config.local.as_ref(),
+        Backend::Openai => config.openai.as_ref(),
     }?
     .context
 }

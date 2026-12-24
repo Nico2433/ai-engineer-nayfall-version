@@ -6,11 +6,11 @@ use crate::openai::OpenaiForm;
 use crate::theme::*;
 use crate::ui::UiState;
 use crate::widgets::*;
-use ai_engineer::commands::{Brain, ServerInput, WizardInput, anthropic_key_shape};
+use ai_engineer::commands::{Brain, ServerInput, WizardInput};
 use eframe::egui::{self, Key, Margin, RichText, Stroke, Vec2};
 use engineer_core::config::{
     Backend, CliKind, DEFAULT_HUMOR, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL, LOCAL_URL, LocalApi,
-    MODEL_KEYS, url_problem,
+    MODEL_KEYS, RCON_HOST, RCON_PORT, anthropic_key_shape, url_problem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,7 +51,10 @@ pub struct Wizard {
 impl Wizard {
     pub fn new(view: &ViewState) -> Wizard {
         let o = &view.overview;
-        let (host, port) = o.game.clone().unwrap_or(("127.0.0.1".into(), 27015));
+        let (host, port) = o
+            .game
+            .clone()
+            .unwrap_or((RCON_HOST.into(), RCON_PORT.into()));
         let brain = if o.providers.iter().any(|p| {
             matches!(p.id.as_str(), "claude-code" | "codex" | "opencode")
                 && p.unavailable.is_none()

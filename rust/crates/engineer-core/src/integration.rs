@@ -4,6 +4,7 @@
 //! these files the taskbar shows a generic icon. Nothing here is needed on Windows (the exe carries its icon).
 //! `$APPIMAGE` (set by an AppImage's runtime) wins over the running binary's path, which is inside a temporary mount.
 use crate::config::ConfigOptions;
+use crate::fsx::{self, Mode};
 use std::path::{Path, PathBuf};
 
 pub const APP_ID: &str = "ai-engineer";
@@ -41,10 +42,7 @@ const PNGS: [(u32, &[u8]); 7] = [
 
 /// `XDG_DATA_HOME` when it is absolute, else `~/.local/share`.
 pub fn xdg_data_home(home: &Path, xdg: Option<&str>) -> PathBuf {
-    match xdg {
-        Some(x) if !x.is_empty() && Path::new(x).is_absolute() => PathBuf::from(x),
-        _ => home.join(".local").join("share"),
-    }
+    crate::paths::xdg_home(home, xdg, ".local/share")
 }
 
 /// The launcher's text for the desktop program at `exe`.
@@ -84,7 +82,7 @@ fn put(path: &Path, bytes: &[u8]) -> Result<bool, String> {
         return Ok(false);
     }
     std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(path, bytes).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+    fsx::write_atomic(path, bytes, Mode::Public).map_err(|e| format!("Couldn't write {e}"))?;
     Ok(true)
 }
 
@@ -241,7 +239,7 @@ pub fn integrate(options: &ConfigOptions, on: bool) -> Result<String, String> {
     } else {
         let had = remove(&dh)?;
         let dir = options.dir(true)?;
-        let _ = std::fs::write(dir.join("no-desktop-integration"), "");
+        let _ = fsx::write_atomic(&dir.join("no-desktop-integration"), b"", Mode::Public);
         if options.os_home.is_none() {
             refresh_caches(&dh);
         }
