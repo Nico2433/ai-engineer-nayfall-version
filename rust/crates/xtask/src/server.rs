@@ -69,6 +69,26 @@ pub fn free_ports(port: u16) -> R<u16> {
     Err(format!("No free port pair from {port}"))
 }
 
+/// A port pair held for this user's harnesses until it is dropped or its process ends.
+pub struct PortPair {
+    pub port: u16,
+    _lock: std::fs::File,
+}
+
+/// The first pair from `from` that no harness holds and nothing has bound. The game binds well after the pair is looked at, so
+/// looking alone (`free_ports`) gives starts that begin together the same pairs, and they collide again on each retry.
+pub fn claim_ports(from: u16) -> R<PortPair> {
+    for port in (from..from.saturating_add(200)).step_by(2) {
+        let Some(_lock) = crate::limits::try_shared_lock(&format!("ports/{port}"))? else {
+            continue;
+        };
+        if free_ports(port).is_ok_and(|free| free == port) {
+            return Ok(PortPair { port, _lock });
+        }
+    }
+    Err(format!("No free port pair from {from}"))
+}
+
 /// Whether the game's value of a startup setting is what was asked (numbers compared as numbers).
 pub fn startup_matches(got: &str, want: &StartupValue) -> bool {
     match want {
@@ -169,6 +189,8 @@ impl StartOptions {
 pub struct Server {
     root: PathBuf,
     pub port: u16,
+    /// Holds `port` and `port - 1` while the server lives.
+    _ports: PortPair,
     rcon: Arc<Mutex<Rcon>>,
     log: Arc<Log>,
     owned: Arc<Owned>,
