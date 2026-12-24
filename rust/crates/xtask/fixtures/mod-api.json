@@ -40,6 +40,7 @@
     "own_near": "function",
     "pick": "function",
     "powered": "function",
+    "range_with": "function",
     "proto_categories": "function",
     "rank": "function",
     "slot_unloaded": "function",

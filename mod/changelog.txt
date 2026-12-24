@@ -4,6 +4,7 @@ Version: 0.2.81
     - Automate an item from a standing main bus: ask for it at (or ping) the bus and the engineer builds a block of machines beside it, fed by the lines, and taps them last. The block only gets what the lines have over, so nothing further down the bus gets less. It says what to add when a line has too little. Items a block can't make yet (and vanilla red science) are built as before. Cancelling takes the taps out.
   Changes:
     - Fix: it now counts the full damage of spitters and worms, the acid they leave included, when picking targets and armor.
+    - Fix: from a vehicle it fires as far as its shells carry.
     - Fix: outposts count what a bulk inserter really moves (it was taken for a plain one), and a full-size outpost takes no more drills than its belt carries.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80

@@ -135,6 +135,13 @@ function M.gun_rank(name)
   return gun_ranks[name]
 end
 
+-- How far a gun or turret with `ap` reaches with `ammo_name` in it (nil: none): a shell may carry it farther than the weapon's own
+-- range (the ammo's range modifier). Every reach asked of a loaded weapon is this.
+function M.range_with(ap, ammo_name)
+  local range = ap and ap.range or 0
+  return ammo_name and range * (threat.ammo(ammo_name).range_mod or 1) or range
+end
+
 -- Of the guns (a LuaInventory of them), the slot of the one that takes `ammo_name` and reaches farthest with it (the first on a tie),
 -- and that reach.
 function M.launcher(guns, ammo_name)
@@ -145,7 +152,7 @@ function M.launcher(guns, ammo_name)
     if guns[i].valid_for_read then
       local ap = gunproto.attack(guns[i].prototype)
       if M.categories(ap)[cat] then
-        local r = (ap.range or 0) * (threat.ammo(ammo_name).range_mod or 1)
+        local r = M.range_with(ap, ammo_name)
         if not pick_range or r > pick_range then pick, pick_range = i, r end
       end
     end
@@ -248,7 +255,8 @@ function M.turret_unsafe_ammo(t)
   for i = 1, #inv do if inv[i].valid_for_read and threat.blast(inv[i].name) > 0 then blasts = true break end end
   if not blasts then return nil end
   local ap = attack_of(t.prototype)
-  local room = M.blast_room(t.prototype, t.position, M.neighbours(t.surface, t.force, t.position, (ap and ap.range or 0) + 4, t))
+  local loaded = inv[1] and inv[1].valid_for_read and inv[1].name or nil
+  local room = M.blast_room(t.prototype, t.position, M.neighbours(t.surface, t.force, t.position, M.range_with(ap, loaded) + 4, t))
   for i = 1, #inv do
     if inv[i].valid_for_read and too_wide(inv[i].name, room) then return {ammo = inv[i].name, room = room, slot = i} end
   end
@@ -503,7 +511,7 @@ local function turret_value(force, e, proto, held_of, expect)
     end
   end
   if best_v <= 0 then return nil end
-  local range = (ap.range or 0) * (best_ammo and threat.ammo(best_ammo).range_mod or 1)
+  local range = M.range_with(ap, best_ammo)
   local worm = 0
   for _, en in ipairs(enemies) do if (en.range or 0) > 5 and en.weight > 0 then worm = math.max(worm, en.range) end end
   -- (For the creep plan (`expect.reach_first`) a turret the worms out-range can't be placed and left to fire, whatever it does in damage: the

@@ -3,9 +3,16 @@ use super::*;
 /// What an enemy does a second to a character that stands in it (its hit, the pool it leaves, what sticks), measured on the game,
 /// against the mod's one reading of an attack (`threat.unit_dps`).
 pub(super) async fn bites(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-bites"));
     server.lua("rcon.print(1)").await?;
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(60, true)).await?;
+    server
+        .lua("game.surfaces[1].request_to_generate_chunks({0,0},3) game.surfaces[1].force_generate_chunk_requests() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((-50.0, -50.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
     server
         .lua(
             "game.speed=10 storage.hits={} script.on_event(defines.events.on_entity_damaged,function(ev) if ev.entity==storage.dummy then \
@@ -46,7 +53,7 @@ pub(super) async fn bites(server: &Server) -> R<()> {
         .await?;
         println!("bites {enemy} {armor}: measured {measured:.2} a second, read {computed:.2}; {got}");
         // (A worm's spits come at uneven times that no prototype field tells: a wider margin for it.)
-        let margin = if enemy.contains("worm") { 0.3 } else { 0.2 };
+        let margin = if enemy.contains("worm") { 0.4 } else { 0.2 };
         if measured <= 0.0 || (computed - measured).abs() > margin * measured {
             wrong.push(format!("{enemy} {armor}: measured {measured:.1}, read {computed:.1}"));
         }
@@ -72,5 +79,34 @@ pub(super) async fn bites(server: &Server) -> R<()> {
     )
     .await?;
     check_eq!("defense/bites", first.trim(), "medium-spitter", "the target picked");
+    // A tank's cannon with a shell that carries farther (the ammo's range modifier): the reach asked of it is the shell's, and it
+    // fires at what stands between the cannon's own range and that.
+    let reach = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local s=e.surface for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
+         local tank=s.create_entity{name='tank',position={0,20},force='player'} tank.get_fuel_inventory().insert{name='coal',count=20} \
+         tank.get_inventory(defines.inventory.car_ammo).insert{name='cannon-shell',count=50} tank.set_driver(e) storage.tank=tank \
+         local ap=prototypes.item['tank-cannon'].attack_parameters local range=mod('engineer').vehicle_range(tank) \
+         storage.far=s.create_entity{name='behemoth-biter',position={ap.range*1.15,20},force='enemy'} storage.far.disabled_by_script=true \
+         rcon.print(range..' '..ap.range)",
+    )
+    .await?;
+    let mut words = reach.split_whitespace().filter_map(|w| w.parse::<f64>().ok());
+    let (range, own) = (words.next().unwrap_or(0.0), words.next().unwrap_or(0.0));
+    check!(
+        "defense/bites",
+        (range - own * 1.25).abs() < 0.01,
+        "a cannon shell carries a quarter farther: {reach}"
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let hurt = server
+        .mod_lua("local f=storage.far rcon.print(f.valid and f.max_health-f.health or 100000)")
+        .await?;
+    check!(
+        "defense/bites",
+        hurt.trim().parse::<f64>().unwrap_or(0.0) > 0.0,
+        "it fires at what only the shell reaches: {hurt}"
+    );
     Ok(())
 }

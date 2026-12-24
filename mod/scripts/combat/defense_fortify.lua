@@ -138,7 +138,7 @@ local function size_shape(c)
   local solved, layers_short
   if expected.n > 0 and wall_proto then solved, layers_short = defense_expect.solve(expected, wall_proto, dps, 3, k_max) end
   local front_need = solved and solved.turrets or (expected.n > 0 and k_max or 2)
-  local reach_t = math.max((turret_ap and turret_ap.range or 18) - 1, 4)
+  local reach_t = math.max((turret_ap and arms.range_with(turret_ap, best_ammo) or 18) - 1, 4)
   front_need = math.max(front_need, math.min(defense_expect.stop_shelled(e.force, expected, turret_ap, best_ammo, turret_entity, reach_t), k_max, want or k_max))
   local layers = args.layers and math.floor(math.min(math.max(args.layers, 1), defense_expect.MAX_LAYERS))
     or (solved and solved.layers) or ((expected.n > 0 and wall_proto) and defense_expect.MAX_LAYERS or 1)
