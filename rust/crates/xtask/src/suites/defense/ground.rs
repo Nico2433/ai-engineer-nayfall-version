@@ -85,6 +85,32 @@ pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
         "no room outside the planned ground: turrets {turrets:?}, said: {started}"
     );
 
+    // A ring mostly on planned ground: what fits outside it wouldn't hold, so the rest stand on it, and it says so. The ones with a
+    // spot outside stay there.
+    let most = [-6, -30, 30, 30];
+    cleared(server, "{'gun-turret',8},{'firearm-magazine',200}", most).await?;
+    let done = feed.count("job_done") + feed.count("job_failed");
+    let started = tool(
+        feed,
+        "fortify",
+        json!({"x": 0, "y": 0, "radius": 10, "turrets": 8, "walls": false}),
+    )
+    .await?;
+    feed.until(server, "the fortify job", 240.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    let turrets = standing(server, "'ammo-turret'", most).await?;
+    check!(
+        "defense/ground",
+        turrets.1 >= 4
+            && turrets.1 > turrets.0
+            && started["note"]
+                .as_str()
+                .is_some_and(|n| n.contains("planned")),
+        "a ring mostly on planned ground: turrets {turrets:?}, said: {started}"
+    );
+
     // Turrets dropped in a fight and left there: off the goal's ground; all claimed, dropped all the same.
     for (claim, want) in [([1, -20, 20, 20], 0), (all, 2)] {
         cleared(server, "{'gun-turret',2},{'firearm-magazine',40}", claim).await?;
