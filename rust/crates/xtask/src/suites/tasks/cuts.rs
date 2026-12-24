@@ -4,7 +4,7 @@ use super::*;
 use crate::suites::util::{modj, modl};
 
 /// Rows that are wrong still: each goes with the change that puts it right.
-const KNOWN: &[&str] = &[CUT_PICKUP_ENDS];
+const KNOWN: &[&str] = &[];
 const CUT_PICKUP_ENDS: &str = "a pick-up cut by an attack is no failed one";
 
 const ROWS: &str = r#"
@@ -257,6 +257,38 @@ row("a cut repair is taken up later", function(rec)
   walk(rec)
   local r = rec.defense.repairs
   return r ~= nil and r[wall.unit_number] == wall, r and "remembered" or "forgotten: the wall stays damaged"
+end)
+-- As if `n` ticks had gone by since: all it noted is that much older.
+local function later(job, n)
+  for k, v in pairs(job) do
+    if type(v) == "table" then later(v, n) elseif type(v) == "number" and v >= game.tick - 1000 and k ~= "count" then job[k] = v - n end
+  end
+end
+local function cut_long(rec, job)
+  rec.job = job
+  under(rec)
+  later(job, 50000)
+  J.abandon(rec)
+end
+row("a clear cut for long has the time it had left", function(rec)
+  local job = {kind = "clear", describe = "clearing", stage = "pick", since = game.tick - 200, progress = game.tick - 100}
+  cut_long(rec, job)
+  return job.since == game.tick - 200 and job.progress == game.tick - 100, "since " .. (game.tick - job.since) .. ", progress " .. (game.tick - job.progress)
+end)
+row("a building job cut for long has the time it had left", function(rec)
+  local job = {kind = "ghosts", describe = "building", started = game.tick - 200, since = game.tick - 100}
+  cut_long(rec, job)
+  return job.started == game.tick - 200 and job.since == nil, "started " .. (game.tick - job.started) .. " ago"
+end)
+row("a tree being taken down is no failed one after a cut", function(rec)
+  local job = {kind = "unmark", describe = "taking down", skip = {}, current = {kind = "pickup", name = "tree-01", since = game.tick - 100}}
+  cut_long(rec, job)
+  return job.current.since == nil, "since " .. (game.tick - (job.current.since or game.tick))
+end)
+row("ore being mined isn't given up on after a cut", function(rec)
+  local job = {kind = "mine", describe = "mining", arg = "iron-ore", wanted = 5, stalled_since = game.tick - 50}
+  cut_long(rec, job)
+  return job.stalled_since == nil, "stalled " .. (game.tick - (job.stalled_since or game.tick))
 end)
 for _, whose in ipairs({"auto", "block"}) do
   row("a queued step over " .. (whose == "auto" and "keep-busy's job" or "a hung block's job"), function(rec)

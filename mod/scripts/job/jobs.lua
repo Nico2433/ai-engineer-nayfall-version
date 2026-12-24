@@ -87,7 +87,10 @@ end
 function M.over(rec, tag, job, place)
   local under = rec.job
   M.log(rec, tag, under or job)
-  if under then M.stop_moving(under) end
+  if under then
+    M.stop_moving(under)
+    under.waits_from = game.tick
+  end
   job[place or "aside"] = under
   engineer.halt(rec)
   rec.job = job
@@ -111,6 +114,7 @@ end
 
 -- The order it is at is held while a refuelling trip for it runs, and taken back at the trip's end (returned, when there still is one).
 function M.hold_order(rec)
+  rec.job.waits_from = game.tick
   rec.job, rec.held_order = nil, rec.job
 end
 function M.take_back(rec)
@@ -153,10 +157,9 @@ end
 
 -- Things it is to see to when idle, by the name of their list in `rec.defense`: added to what is on it.
 function M.owe(rec, name, what)
-  local d = rec.defense or {}
-  rec.defense = d
-  local on = d[name]
-  if not on then d[name] = what return end
+  rec.defense = rec.defense or {}
+  local on = rec.defense[name]
+  if not on then rec.defense[name] = what return end
   if on.from and what.from then
     for _, x in ipairs(what.from) do on.from[#on.from + 1] = x end
     return
@@ -215,6 +218,7 @@ function M.start(rec, kind, args, whose, waiting)
   end_all(rec, false, auto ~= nil)
   engineer.halt(rec)
   job.then_job = waiting
+  if waiting then waiting.waits_from = game.tick end
   job.kind, job.block, job.begun = kind, block, game.tick
   if auto then
     job.auto = auto
@@ -233,7 +237,7 @@ function M.start_after(rec, kind, args)
   if not arming then return M.start(rec, kind, args) end
   local ok, job = pcall(kinds[kind].start, rec, args)
   if not ok then error(job, 0) end
-  job.kind = kind
+  job.kind, job.waits_from = kind, game.tick
   arming.then_job = job
   return {started = job.describe, after = arming.describe, note = "Armed first (" .. arming.describe .. " is still running): " ..
     job.describe .. " begins once it's done. Don't repeat the order."}
@@ -325,21 +329,40 @@ function M.fail_waiting(rec, job, reason)
   else util.emit(rec.id, "job_failed", {job = job.describe or "the job that waited", reason = reason}) end
 end
 
--- Picks up a job that was set aside (an order, for autopilot's refueling trip): its walks start over from
--- where the engineer is now, and the trip doesn't count as a machine or step stalling.
+-- The clocks of a job: the fields of it, and of its steps, that hold a tick something is counted from. A cut isn't a try, so none of them
+-- counts the time a job waited: "again", what is being waited for is waited for anew (the field is set when it is next looked at); "now", the
+-- same for one that must be there; "on", the whole of it has a limit, and the time away is not in it; "left", it holds whatever the job did
+-- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
+local CLOCKS = {
+  since = "again", scan_from = "again", scan_since = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
+  blocked_since = "again", hatch = "again",
+  progress_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
+  last_shot = "now",
+  started = "on", began = "on", collect_since = "on", round_at = "on",
+  tick = "left", checked = "left", best_tick = "left", released = "left", away = "left", robots_since = "left", created = "left",
+}
+-- (A fight's are all of the second kind: the time a group, a siege or a look round may take.)
+local FIGHT_CLOCKS = {progress = true, fell_at = true, guard_since = true, quiet_since = true, home_since = true, clearing = true, linger = true,
+  reload_since = true}
+-- (Jobs of their own, and whose it is.)
+local NOT_ITS = {aside = true, aside_upkeep = true, then_job = true, auto = true}
+
+-- Picks up a job that was set aside: its walks start over from where the engineer is now, and its clocks don't count the time it waited.
 function M.resume(rec, job)
-  local seen = {}
+  local seen, fight = {}, job.kind == "clear"
+  local away = game.tick - (job.waits_from or game.tick)
+  job.waits_from = nil
   local function reset(t)
     if seen[t] then return end
     seen[t] = true
     t.walk = nil
-    -- (Waits on the base being looked through start again too: the trip took the engineer elsewhere.)
-    t.scan_from = nil
-    if t.item and t.target and t.since then t.since = nil end
-    if t.progress_at then t.progress_at = game.tick end
-    if t.watched_since then t.watched_since = game.tick end
-    for _, v in pairs(t) do
-      if type(v) == "table" then reset(v) end
+    for k, v in pairs(t) do
+      local how = CLOCKS[k]
+      if type(v) == "table" then
+        if not NOT_ITS[k] then reset(v) end
+      elseif type(v) ~= "number" or how == "left" then -- (no tick, or none a cut changes)
+      elseif how == "on" or fight and (how or FIGHT_CLOCKS[k]) then t[k] = v + away
+      elseif how then t[k] = how == "now" and game.tick or nil end
     end
   end
   reset(job)
