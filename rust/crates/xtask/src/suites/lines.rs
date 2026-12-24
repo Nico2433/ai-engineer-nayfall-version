@@ -63,6 +63,44 @@ async fn body(server: &Server) -> R<()> {
             ))
             .await?;
         check_eq!("lines/bus", moved.trim(), "stays nil", "a line fed by its own drills isn't moved to the bus");
+        // Its ore used up: it says so once, keeps no rate from before, and asked for again is planned anew. A paused drill
+        // is not mined out.
+        let id = added.result["id"].clone();
+        server
+            .until_every("the line measured", 600.0, Duration::from_secs(2), async || {
+                let s = game.tool("goal", json!({"action":"status","id":id})).await?.result;
+                Ok((s["status"] == "COMPLETE").then_some(()))
+            })
+            .await?;
+        let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
+        let paused = server
+            .mod_lua("local d = game.surfaces[1].find_entities_filtered{name='burner-mining-drill'}[1] d.disabled_by_script = true local g = mod('goals').runnable(storage.engineers[0], false) local n = 0 for _, x in ipairs(g) do if x.line then n = (mod('mined_out').look(game.surfaces[1], x)) end end d.disabled_by_script = false rcon.print(n)")
+            .await?;
+        check_eq!("lines/mined", paused.trim(), "0", "a paused drill isn't mined out");
+        server
+            .lua("for _,d in pairs(game.surfaces[1].find_entities_filtered{name='burner-mining-drill'}) do local p=d.position for _,r in pairs(game.surfaces[1].find_entities_filtered{type='resource',area={{p.x-0.9,p.y-0.9},{p.x+0.9,p.y+0.9}}}) do r.amount=1 end end rcon.print(1)")
+            .await?;
+        let mut said = Vec::new();
+        for _ in 0..30 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let p = game.poll(after).await?;
+            for item in p["items"].as_array().into_iter().flatten() {
+                after = after.max(item["id"].as_i64().unwrap_or(0));
+                let text = item["data"]["result"].as_str().unwrap_or("");
+                if text.starts_with("MINED_OUT") {
+                    said.push(text.to_string());
+                }
+            }
+        }
+        let dry = game.tool("goal", json!({"action":"status","id":id})).await?.result;
+        check!(
+            "lines/mined",
+            dry["operating"] == "MINED_OUT" && dry["verified"].is_null() && dry["measured_per_second"].is_null(),
+            "the line says its ore is gone: {dry}"
+        );
+        check!("lines/mined", said.len() == 1, "said once: {said:?}");
+        let again = game.tool("goal", json!({"item": "iron-plate", "per_minute": 10})).await?;
+        check!("lines/mined", again.ok && again.result["id"] != id, "planned again: {} {}", again.result, again.error);
         println!("Lines test passed.");
         Ok(())
     }

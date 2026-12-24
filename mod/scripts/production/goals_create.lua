@@ -11,6 +11,7 @@ local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local salvage = require("scripts.production.salvage")
 
+local mined_out = require("scripts.production.mined_out")
 local P = {}
 
 function P.init(M, shared)
@@ -109,10 +110,10 @@ function P.init(M, shared)
   function M.planned_now(id) return ((storage.goals or {})[id] or {}).planned_at == game.tick end
 
   -- The goal of `book` with `key` that stands, asked for again (the owner's asking makes it theirs); a blocked one is
-  -- cancelled, to be planned again: the world may have changed since.
+  -- cancelled, to be planned again: the world may have changed since. So is one whose ore is used up.
   local function standing(rec, book, key, origin)
     for _, goal in ipairs(book.list) do
-      if goal.key == key and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
+      if goal.key == key and goal.status ~= "CANCELLED" and (goal.status == "BLOCKED" or mined_out.gone(goal)) then M.cancel(rec.id, goal) end
       if goal.key == key and goal.status ~= "CANCELLED" then
         if origin == "PLAYER" then M.asked_again(rec.id, goal); goal.origin = "PLAYER" end
         return goal
@@ -163,7 +164,7 @@ function P.init(M, shared)
             end
           end
           replaced[#replaced + 1] = goal
-        elseif goal.status == "BLOCKED" then M.cancel(rec.id, goal)
+        elseif goal.status == "BLOCKED" or mined_out.gone(goal) then M.cancel(rec.id, goal)
         else
           M.asked_again(rec.id, goal)
           goal.origin = "PLAYER"

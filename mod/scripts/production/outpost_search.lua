@@ -19,6 +19,7 @@ local fluid_line = require("scripts.production.fluid_line")
 local imports = require("scripts.knowledge.imports")
 local rings = require("scripts.core.rings")
 
+local mined_out = require("scripts.production.mined_out")
 local P = {}
 
 function P.init(M, shared)
@@ -142,12 +143,13 @@ function P.init(M, shared)
     local mode = args.drills and ("d" .. args.drills) or args.whole and "whole" or string.format("r%.3f", args.rate_s)
     local key_ = "mine:" .. res.name .. ":" .. surface.name .. ":" .. (args.x and (math.floor(args.x) .. "," .. math.floor(args.y)) or "-") .. ":" .. mode
     for _, goal in ipairs(goals.list(rec.id)) do
-      if goal.key == key_ and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
+      local again = goal.key == key_ and goal.status ~= "CANCELLED" and (goal.status == "BLOCKED" or mined_out.gone(goal))
+      if goal.key == key_ and goal.status ~= "CANCELLED" and not again then
         goals.asked_again(rec.id, goal)
         return goal, true
       end
-      -- (A blocked one is planned again: the world may have changed.)
-      if goal.key == key_ and goal.status == "BLOCKED" then goals.cancel(rec.id, goal) end
+      -- (A blocked one is planned again, and one whose ore is used up: the world may have changed.)
+      if again then goals.cancel(rec.id, goal) end
     end
     local props = res.mineable_properties
     local product = props and props.products and props.products[1]

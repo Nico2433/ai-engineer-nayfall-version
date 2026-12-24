@@ -19,16 +19,18 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 mod layout;
+mod mined;
 mod output;
 mod ownership;
 mod support;
 
 use layout::*;
+use mined::*;
 use output::*;
 use ownership::*;
 use support::*;
 /// The cases in the TS order, with their planet.
-const CASES: [(&str, &str); 18] = [
+const CASES: [(&str, &str); 19] = [
     ("diagonal", "nauvis"),
     ("half", "nauvis"),
     ("electric", "nauvis"),
@@ -46,6 +48,7 @@ const CASES: [(&str, &str); 18] = [
     ("conflict", "nauvis"),
     ("reserve", "nauvis"),
     ("owner", "nauvis"),
+    ("mined", "nauvis"),
     ("scrap", "fulgora"),
 ];
 const PORT: u16 = ports::OUTPOSTS;
@@ -134,6 +137,7 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
                 "conflict" => Box::pin(conflict(w)).await,
                 "reserve" => Box::pin(reserve(w)).await,
                 "owner" => Box::pin(owner(w)).await,
+                "mined" => Box::pin(mined(w)).await,
                 "scrap" => Box::pin(scrap(w)).await,
                 other => Err(format!("no outposts case {other}")),
             }?;
