@@ -202,7 +202,13 @@ async fn body(server: &Server) -> R<()> {
     // More than the base has, asked before the look is done: it crafts what it can and says what ran out, or with
     // nothing to craft from says nothing near has more, nor do a few chests farther off. (The chest is emptied after the first of them.)
     for (label, wood, spot, said_so) in [
-        ("part", 8, "{35,-30}", "short of wood"),
+        (
+            "part",
+            8,
+            "{35,-30}",
+            // (The far chest holds wood, but not the 392: it isn't walked to for part of them.)
+            "Crafted 4 of 200, short 392 wood: nothing near has more, nor do a few chests farther off",
+        ),
         (
             "some",
             8,
@@ -223,8 +229,10 @@ async fn body(server: &Server) -> R<()> {
             "game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).clear_items_inside() "
         };
         server
-            .lua(&format!("{ready}{emptied}rec.entity.remove_item{{name='wood',count=8-{wood}}} storage.events={{}} rec.entity.teleport({spot}) rcon.print(1)"))
+            .lua(&format!("{ready}{emptied}if {wood}<8 then rec.entity.remove_item{{name='wood',count=8-{wood}}} end storage.events={{}} rec.entity.teleport({spot}) rcon.print(1)"))
             .await?;
+        let held = "rcon.print(game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).get_item_count('wood'))";
+        let before = server.lua(held).await?;
         game.tool_ok("craft", json!({"recipe":"wooden-chest","count":200}))
             .await?;
         let ended = "__ai-engineer-nayfall__ local r=storage.engineers[0] rcon.print(tostring(r.job==nil)..' '..serpent.line(storage.events))";
@@ -240,6 +248,12 @@ async fn body(server: &Server) -> R<()> {
             "far-stock/craft",
             said.starts_with("true") && said.contains(said_so),
             "short of more than the base has ({label}), expected \"{said_so}\": {said}"
+        );
+        check_eq!(
+            "far-stock/craft",
+            server.lua(held).await?,
+            before,
+            "{label}: what the far chest holds is left there"
         );
     }
     craft_while_looking(server, &game, ready).await?;
