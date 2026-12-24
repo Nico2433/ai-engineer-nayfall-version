@@ -360,22 +360,28 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
     let outpost = d(&mp.result["id"]);
     // Everything paused: the engineer does nothing between our calls.
     cx.lua(l::COMBINED_8).await?;
-    let mut times = vec![];
+    let mut samples = vec![];
     let mut parts: Vec<(f64, String)> = vec![];
     let mut state = String::new();
     let tick = re(
         r"tick (\d+): .*?Duration: ([\d.]+)ms.*?fluid .*?Duration: ([\d.]+)ms.*?outpost .*?Duration: ([\d.]+)ms.*?diag .*?Duration: ([\d.]+)ms",
     );
     let said = re("all planned|waiting");
+    // (About what one of these ticks takes on a quiet host.)
+    const STICK: f64 = 2.0;
     for _ in 0..80 {
         if state.contains("all planned") {
             break;
         }
         let out = cx
-            .lua(&tpl(l::COMBINED_9, &[("outpost", &outpost)]))
+            .lua(&tpl(
+                l::COMBINED_9,
+                &[("outpost", &outpost), ("YARD", &timing::yard(STICK))],
+            ))
             .await?;
+        let stick = timing::yards(&out).0.first().copied().unwrap_or(STICK);
         for m in tick.captures_iter(&out) {
-            times.push(number(&m[2]));
+            samples.push((number(&m[2]), stick));
             parts.push((
                 number(&m[2]),
                 format!(
@@ -403,7 +409,7 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
             .join("; ")
     );
     let key = format!("{} whole tick", cx.id);
-    let ordered = sorted(&timing::best(&key, &times));
+    let ordered = sorted(&timing::paced(&key, STICK, &samples));
     check!(
         &cx.id,
         ordered.len() >= 2,
@@ -417,13 +423,13 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
         .await?;
     println!(
         "  {} ticks; worst {worst:.2} ms, second {second:.2}, p95 {p95:.2}; {res}",
-        times.len()
+        samples.len()
     );
     check!(
         &cx.id,
-        times.len() >= 100,
+        samples.len() >= 100,
         "the ticks were timed ({})",
-        times.len()
+        samples.len()
     );
     check!(
         &cx.id,
@@ -441,7 +447,7 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
     )?;
     Ok(format!(
         "{} ticks of three planning lines, two diagnosed lines and an outpost together: worst {worst:.2} ms, second {second:.2}, p95 {p95:.2} (outpost {}, {} lines planned)",
-        times.len(),
+        samples.len(),
         d(&res["outpost"]),
         d(&res["planned"])
     ))

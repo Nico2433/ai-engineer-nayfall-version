@@ -294,14 +294,14 @@ pub fn check() -> R<()> {
             continue;
         };
         // (A file removed and not yet staged is still listed.)
-        if let Ok(text) = std::fs::read_to_string(repo.join(&path)) {
+        if let Ok(text) = crate::disk::text(&repo.join(&path)) {
             files.push((name.to_string(), text));
         }
     }
     let kept = files.iter().find(|(f, _)| f == KEPT);
     let list = kept.map_or("", |(_, text)| text);
     let keys = keys(list);
-    let text = std::fs::read_to_string(repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
+    let text = crate::disk::text(&repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
     let mut bad = problems(&files, &keys, &listed(&text)?);
     bad.extend(unlisted_surfaces(&files, &levels(list)));
     if !bad.is_empty() {

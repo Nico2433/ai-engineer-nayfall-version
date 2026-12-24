@@ -391,7 +391,7 @@ impl Cx<'_> {
 
     /// Runs `drive` batches until the goal (a Lua expression) is planned or failed; times every call.
     async fn plan(&self, holder: &str, what: &str, batches: u32, avoid: &str) -> R<Plan> {
-        let mut times: Vec<f64> = vec![];
+        let mut samples: Vec<(f64, f64)> = vec![];
         let mut slow: Vec<(String, String)> = vec![];
         // (Vectors, not maps: ties keep the order they were first seen in.)
         let mut by_stage: Vec<(String, u32, f64)> = vec![];
@@ -415,12 +415,14 @@ impl Cx<'_> {
                 .join(", ");
             format!("rcon.print(\"gc mode \" .. tostring(pcall(collectgarbage, {args}))) ")
         });
+        // (About what one planning call takes on a quiet host.)
+        const STICK: f64 = 2.0;
         let code = tpl(
             l::PLANWITH_1,
             &[
                 ("e2", &if debug { "true" } else { "nil" }),
                 ("e3", &gc_mode),
-                ("setup", &""),
+                ("setup", &timing::yard(STICK)),
                 ("holder", &holder),
                 ("avoidFn", &avoid),
             ],
@@ -449,7 +451,7 @@ impl Cx<'_> {
                     }
                 }
             }
-            times.extend(numbers(r"\]: Duration: ([\d.]+)ms", &out));
+            samples.extend(timing::sections(&out, "call ").into_iter().flatten());
             for m in sample.captures_iter(&out) {
                 let (from, to): (i64, i64) = (number(&m[3]) as i64, number(&m[4]) as i64);
                 let drop = to < from;
@@ -493,16 +495,16 @@ impl Cx<'_> {
         );
         check!(
             &self.id,
-            times.len() >= 3,
+            samples.len() >= 3,
             "{what}: the calls were timed ({} samples)",
-            times.len()
+            samples.len()
         );
         // (Over the limit, the case runs again and these are each call's minimum: see `timing`.)
         let key = format!("{} {what}", self.id);
         let times = if env_set("PLAN_REPORT").is_none() && env_set("BATCH_LIMIT").is_none() {
-            timing::best(&key, &times)
+            timing::paced(&key, STICK, &samples)
         } else {
-            times
+            samples.iter().map(|x| x.0).collect()
         };
         let worst = max(&times);
         growth.sort_by(|a, b| b.2.total_cmp(&a.2));
