@@ -9,8 +9,8 @@ use crate::widgets::*;
 use ai_engineer::commands::{Brain, ServerInput, WizardInput};
 use eframe::egui::{self, Key, Margin, RichText, Stroke, Vec2};
 use engineer_core::config::{
-    Backend, CliKind, HUMOR_LABELS, HUMOR_NAMES, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL, LOCAL_URL,
-    LocalApi, MODEL_KEYS, RCON_HOST, RCON_PORT, anthropic_key_shape, url_problem,
+    Backend, CLI_KINDS, CliKind, HUMOR_LABELS, HUMOR_NAMES, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL,
+    LOCAL_URL, LocalApi, MODEL_KEYS, RCON_HOST, RCON_PORT, anthropic_key_shape, url_problem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,9 +56,7 @@ impl Wizard {
             .clone()
             .unwrap_or((RCON_HOST.into(), RCON_PORT.into()));
         let brain = if o.providers.iter().any(|p| {
-            matches!(p.id.as_str(), "claude-code" | "codex" | "opencode")
-                && p.unavailable.is_none()
-                && !p.models.is_empty()
+            CliKind::parse(&p.id).is_some() && p.unavailable.is_none() && !p.models.is_empty()
         }) && !o
             .providers
             .iter()
@@ -153,10 +151,6 @@ impl Wizard {
         self.openai.got_models(result);
     }
 
-    pub fn cli_kinds() -> [CliKind; 3] {
-        [CliKind::ClaudeCode, CliKind::Codex, CliKind::OpenCode]
-    }
-
     /// The answers as the core takes them.
     pub fn input(&self) -> Result<WizardInput, String> {
         for step in 0..3 {
@@ -181,7 +175,7 @@ impl Wizard {
             }),
             BrainKind::Openai => Brain::Server(self.openai.input()),
             BrainKind::Cli => Brain::Cli {
-                kind: Self::cli_kinds()[self.cli_kind],
+                kind: CLI_KINDS[self.cli_kind],
                 model: Some(self.cli_model.trim().to_string()).filter(|m| !m.is_empty()),
             },
         };
@@ -547,9 +541,9 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
             label_small(ui, "Program");
             egui::ComboBox::from_id_salt("wiz-cli")
                 .width(260.0)
-                .selected_text(Wizard::cli_kinds()[w.cli_kind].label())
+                .selected_text(CLI_KINDS[w.cli_kind].label())
                 .show_ui(ui, |ui| {
-                    for (i, k) in Wizard::cli_kinds().iter().enumerate() {
+                    for (i, k) in CLI_KINDS.iter().enumerate() {
                         if ui
                             .selectable_label(w.cli_kind == i, k.label())
                             .hand()
@@ -563,7 +557,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
                 .hand();
             label_small(
                 ui,
-                if Wizard::cli_kinds()[w.cli_kind] == CliKind::OpenCode {
+                if CLI_KINDS[w.cli_kind] == CliKind::OpenCode {
                     "Model (provider/model)"
                 } else {
                     "Model (empty: the program's own default)"
@@ -598,7 +592,7 @@ fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
             w.openai.model.trim(),
             w.openai.trimmed_url()
         ),
-        BrainKind::Cli => format!("{} (coding CLI)", Wizard::cli_kinds()[w.cli_kind].label()),
+        BrainKind::Cli => format!("{} (coding CLI)", CLI_KINDS[w.cli_kind].label()),
     };
     ui.label(format!("Game: {}:{}", w.host, w.port));
     ui.label(format!("Engineer: {brain}"));

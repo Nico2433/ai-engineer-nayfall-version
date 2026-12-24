@@ -98,6 +98,7 @@ impl Persist {
                 self.view.error = Some(Banner {
                     time: "now".into(),
                     text: e,
+                    no_mod: false,
                 })
             }
             Update::Stopped => self.view.stopped(),

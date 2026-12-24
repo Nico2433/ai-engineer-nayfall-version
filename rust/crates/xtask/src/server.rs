@@ -283,7 +283,12 @@ impl Server {
     pub async fn command_raw(&self, text: &str) -> R<String> {
         let text = warmed(with_mod_prelude(text));
         let text = text.as_str();
-        self.rcon.lock().await.command(text).await.map_err(|e| e.0)
+        self.rcon
+            .lock()
+            .await
+            .command(text)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     /// `/sc <code>`: Lua in the game's own scenario context.
@@ -415,7 +420,7 @@ impl Server {
     /// A second RCON connection to this server (what the production client of an app-facing suite owns).
     pub async fn connect_rcon(&self) -> R<Rcon> {
         let mut r = Rcon::new(RconOptions::new("127.0.0.1", self.port, &self.password));
-        r.connect().await.map_err(|e| e.0)?;
+        r.connect().await.map_err(|e| e.to_string())?;
         Ok(r)
     }
 

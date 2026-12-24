@@ -3,7 +3,7 @@ local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
-local goals = require("scripts.production.goals")
+local ledger = require("scripts.production.goals_ledger")
 local base_supply = require("scripts.production.base_supply")
 local memory = require("scripts.crew.memory")
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -35,7 +35,7 @@ for _, t in ipairs(OWN_TYPE_LIST) do OWN_TYPES[t] = true end
 local function own_ok(rec, m, res)
   local e = rec.entity
   return m.valid and owned(rec, m) and OWN_TYPES[m.type] and m.force == e.force and m.surface == e.surface
-    and not goals.fuel_chest(m) and (containers.is_chest(m.type) or not base_supply.reserved(m, res))
+    and not ledger.fuel_chest(m) and (containers.is_chest(m.type) or not base_supply.reserved(m, res))
 end
 
 -- (base_supply on) The engineer's own sources near it (rec.built within SUPPLY_RADIUS that own_ok): one pass
@@ -129,7 +129,7 @@ local function machines_with(rec, item, radius, exclude)
   for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, force = e.force,
       type = OWN_TYPE_LIST}) do
     -- (Never a belt line's fuel chest: it's the line's.)
-    if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not goals.fuel_chest(m)
+    if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not ledger.fuel_chest(m)
       and not siblings(rec, m) and not (exclude and m.unit_number == exclude) and memory.role_of(rec, m) ~= "kit" then
       found[#found + 1] = m
     end

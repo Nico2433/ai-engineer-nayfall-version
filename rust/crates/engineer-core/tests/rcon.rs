@@ -82,9 +82,12 @@ async fn a_wrong_password_is_rejected_and_the_connection_dropped() {
     let port = server("right", |id, _| vec![encode(id, 0, "x")]).await;
     let mut r = rcon(port, "wrong", 2000);
     let e = r.connect().await.unwrap_err();
-    assert_eq!(e.0, "Factorio rejected the RCON password");
+    assert!(matches!(e, engineer_core::rcon::RconError::Password), "{e}");
     assert!(!r.connected());
-    assert_eq!(r.command("x").await.unwrap_err().0, "RCON is not connected");
+    assert_eq!(
+        r.command("x").await.unwrap_err().to_string(),
+        "RCON is not connected"
+    );
 }
 
 #[tokio::test]
@@ -135,7 +138,7 @@ async fn a_command_that_gets_no_answer_times_out_and_the_late_reply_is_ignored()
     let mut r = rcon(port, "pw", 150);
     r.connect().await.unwrap();
     assert_eq!(
-        r.command("one").await.unwrap_err().0,
+        r.command("one").await.unwrap_err().to_string(),
         "Factorio didn't answer in time"
     );
     assert!(r.connected());
@@ -156,7 +159,7 @@ async fn the_server_closing_mid_command_is_an_error_and_disconnects() {
     let mut r = rcon(port, "pw", 2000);
     r.connect().await.unwrap();
     assert_eq!(
-        r.command("x").await.unwrap_err().0,
+        r.command("x").await.unwrap_err().to_string(),
         "Factorio closed the RCON connection"
     );
     assert!(!r.connected());
@@ -205,7 +208,10 @@ async fn a_frame_the_server_announces_over_the_cap_or_under_the_minimum_closes_t
         let mut r = rcon(port, "pw", 2000);
         r.connect().await.unwrap();
         let err = r.command("x").await.unwrap_err();
-        assert!(err.0.contains("isn't valid"), "{announced}: {}", err.0);
+        assert!(
+            err.to_string().contains("isn't valid"),
+            "{announced}: {err}"
+        );
         assert!(!r.connected(), "{announced}");
     }
 }
@@ -270,7 +276,7 @@ async fn a_patient_command_outlasts_a_stall_that_times_out_a_plain_one() {
     r.connect().await.unwrap();
     assert_eq!(r.command_patiently("poll").await.unwrap(), "poll");
     assert_eq!(
-        r.command("tool").await.unwrap_err().0,
+        r.command("tool").await.unwrap_err().to_string(),
         "Factorio didn't answer in time"
     );
 }

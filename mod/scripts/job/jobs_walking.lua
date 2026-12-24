@@ -17,6 +17,7 @@ local REPATHS = 2         -- path requests before giving up / teleporting
 -- Its own robots: a careful player lets the personal construction robots dock before going far, or they chase it and run dry.
 
 local ROBOT_WAIT = 15 * 60 -- longest it waits for them
+local ROBOT_LOOK = 30 -- ticks between looks meanwhile: in a base's network each lists all its roboports and robots
 
 -- The personal roboport's construction radius and whether ITS robots are out, or nil without a personal roboport. Its cell stands alone in its
 -- network, or joins a base roboport network when near one: then the network's totals include the base's robots, so only deployed robots that
@@ -40,6 +41,7 @@ end
 -- ROBOT_WAIT. `holder` (a job) keeps the clock and says why in `describe`. The one rule for walks, vehicles and rocket trips.
 local function wait_for_robots(rec, holder, dest)
   local e = rec.entity
+  if holder.robots_since and game.tick < (holder.robots_look or 0) then return true end
   local radius, out = personal_robots(e)
   if not radius or (dest and util.distance(e.position, dest) <= radius) then return false end
   if out and game.tick - (holder.robots_since or game.tick) < ROBOT_WAIT then
@@ -47,6 +49,7 @@ local function wait_for_robots(rec, holder, dest)
       holder.robots_since, holder.describe_was = game.tick, holder.describe
       holder.describe = "waiting for my robots to come back"
     end
+    holder.robots_look = game.tick + ROBOT_LOOK
     e.walking_state = {walking = false}
     return true
   end

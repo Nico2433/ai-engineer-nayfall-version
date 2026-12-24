@@ -467,6 +467,14 @@ pub async fn run() -> R<()> {
                 .server(planets::options("fulgora", ports::DEFENSE_LOADOUT)?, storm)
                 .await?;
         }
+        if wanted("stormwork") {
+            session
+                .server(
+                    planets::options("fulgora", ports::DEFENSE_LOADOUT)?,
+                    storm_work,
+                )
+                .await?;
+        }
         if wanted("lignumis") {
             session
                 .server(
@@ -489,7 +497,7 @@ const CASES: &[&str] = &[
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
     "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "arms", "armchests",
-    "discharge", "keepwait", "fights", "gleba", "storm", "lignumis",
+    "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",

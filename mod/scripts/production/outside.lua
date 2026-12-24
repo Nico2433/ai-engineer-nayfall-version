@@ -337,7 +337,7 @@ local function parts_of(rec, goal, p, need)
   end
   -- (A gap between piped machines each, and the longest run to the line they join.)
   if piped_machines > 0 then add(handcraft.part(e.force, "pipe"), piped_machines + piped.RUN) end
-  if kit.pole and #goals.power_sources(e.surface, e.force, e.position) == 0 then
+  if kit.pole and not goals.has_power(e.surface, e.force, e.position) then
     for _, item in ipairs(steam.PLANT) do add(item, 1) end
   end
   local avail = {}

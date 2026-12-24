@@ -610,16 +610,19 @@ async fn body(server: &Server) -> R<()> {
         "build order crafting doesn't wake the AI"
     );
     // Regression: the third hand-mined stone asks for a stone drill into a chest, whose own furnace/drill materials ask for stone again.
-    // With nothing in the inventory and no stone outlet standing, planning it must not recurse (build -> get_items -> acquire ->
-    // recurring_outlet -> build): the call returns, builds the outlet or falls back to mining, and the planning flag is cleared.
+    // With no stone outlet standing and all it takes in the pack but the stone, planning it must not recurse (build -> get_items ->
+    // acquire stone -> recurring_outlet -> build): the call returns the outlet's job and the planning flag is cleared. As before the
+    // coal belt runs: the electric outlet built after it needs no stone, so it can't recurse.
     let recursion = server
         .mod_lua(concat!(
-            "for _,d in pairs(game.surfaces[1].find_entities_filtered{name=\"burner-mining-drill\"}) do local t=d.drop_target ",
+            "for _,d in pairs(game.surfaces[1].find_entities_filtered{type=\"mining-drill\"}) do local t=d.drop_target ",
             "if t and t.type==\"container\" then t.destroy() d.destroy() end end ",
-            "local ch=game.surfaces[1].find_entities_filtered{type=\"character\"}[1] ch.clear_items_inside() ",
+            "local ch=game.surfaces[1].find_entities_filtered{type=\"character\"}[1] ",
+            "while ch.crafting_queue_size>0 do ch.cancel_crafting{index=1,count=1000} end ch.clear_items_inside() ",
+            "for _,n in ipairs({\"iron-plate\",\"iron-gear-wheel\",\"wood\",\"coal\"}) do ch.insert{name=n,count=50} end ",
             "local AP = mod('autopilot') ",
-            "local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.auto.hand_mined={stone=3} rec.auto.outlet_planning=nil ",
-            "local ok,res=pcall(function() return AP.recurring_outlet(rec,AP.survey(rec),\"stone\",5) end) ",
+            "local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.crafts=nil rec.auto.hand_mined={stone=3} rec.auto.outlet_planning=nil rec.auto.outlet_fails=nil rec.auto.skipped={} ",
+            "local ok,res=pcall(function() local w=AP.survey(rec) w.count.coal_belt=nil return AP.recurring_outlet(rec,w,\"stone\",5) end) ",
             "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(res):sub(1,200) or \"\",kind=type(res)==\"table\" and (res.describe or res.kind) or \"nil\",planning=rec.auto.outlet_planning==true}))",
         ))
         .await?;
@@ -628,8 +631,18 @@ async fn body(server: &Server) -> R<()> {
     check!(
         "autopilot/regressions",
         recursion["ok"] == json!(true),
-        "planning the stone outlet with an empty inventory didn't blow the stack: {}",
+        "planning the stone outlet with no stone in the pack didn't blow the stack: {}",
         recursion["err"]
+    );
+    // (The planner was entered: with no outlet left and three hand-mines, what it answers is the outlet's own job.)
+    check!(
+        "autopilot/regressions",
+        recursion["kind"].as_str().is_some_and(|k| {
+            k.starts_with("recurring stone by hand")
+                && k.matches("recurring stone by hand").count() == 1
+                && k.ends_with("stone")
+        }),
+        "the stone outlet was planned, and not from inside its own planning: {recursion}"
     );
     check_eq!(
         "autopilot/regressions",
@@ -637,7 +650,7 @@ async fn body(server: &Server) -> R<()> {
         json!(false),
         "the planning flag is cleared after the call"
     );
-    println!("recurring stone outlet with an empty inventory: {recursion}");
+    println!("recurring stone outlet with no stone in the pack: {recursion}");
     // keep-busy's science scaling runs without a nil call (it once called a deleted helper): reconcile for a tech with no pack goal does
     // nothing, and the autonomous total of a pack with no goal is 0.
     let reconcile = server
