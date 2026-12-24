@@ -184,7 +184,7 @@ local function progress(rec, w)
     end
   end
   local built = {}
-  for _, ore in ipairs({"iron-ore", "copper-ore", "coal", "stone"}) do
+  for _, ore in ipairs(M.sources.START_ORES) do
     local d = drills[ore] or {burner = 0, electric = 0}
     built[#built + 1] = ore .. " " .. d.burner .. " burner/" .. d.electric .. " electric"
   end

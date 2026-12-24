@@ -70,6 +70,14 @@ pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(Stri
         ))
         .await?;
     let (st, dy) = (&p["static"], &p["dynamic"]);
+    // (Tile fluids and nature near home, which the profile is worked out from.)
+    let near = parse(
+        &w.lua(&tpl(
+            r##"__ai-engineer-nayfall__ local F = mod('world_facts') local s = game.surfaces["@S@"] local c = {x = @X@, y = @Y@} rcon.print(helpers.table_to_json({fluids = F.fluids_near(s, c), nature = F.nature(s, c)}))"##,
+            &[("S", &w.surface), ("X", &c["x"]), ("Y", &c["y"])],
+        ))
+        .await?,
+    )?;
     let want_unavailable: Vec<Value> = if falsy(&st["patches"]) {
         vec![json!("mine_patch")]
     } else {
@@ -139,17 +147,17 @@ pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(Stri
             check_eq!(case, tile_fluid[t], *fl, "static: {t} gives {fl}");
         }
         // Near home: each tile's fluid as the game has it; the facts (a wider square) count at least as many.
-        for fl in arr(&dy["fluids"]) {
+        for fl in arr(&near["fluids"]) {
             for (t, n) in fl["tiles"].as_object().into_iter().flatten() {
                 check_eq!(case, f["tiles"][t]["fluid"], fl["fluid"], "{t} gives {}", fl["fluid"]);
                 check!(case, f64_of(n) > 0.0 && f64_of(n) <= f64_of(&f["tiles"][t]["n"]), "{t}: {n} tiles (facts {})", f["tiles"][t]["n"]);
             }
         }
         let static_fluids: Vec<Value> = arr(&st["fluids"]).iter().map(|x| x["fluid"].clone()).collect();
-        let near_fluids: Vec<Value> = arr(&dy["fluids"]).iter().map(|x| x["fluid"].clone()).collect();
-        let tiles_of = |fluid: &str| -> Value { arr(&dy["fluids"]).into_iter().find(|x| x["fluid"] == fluid).map(|x| x["tiles"].clone()).unwrap_or(json!({})) };
+        let near_fluids: Vec<Value> = arr(&near["fluids"]).iter().map(|x| x["fluid"].clone()).collect();
+        let tiles_of = |fluid: &str| -> Value { arr(&near["fluids"]).into_iter().find(|x| x["fluid"] == fluid).map(|x| x["tiles"].clone()).unwrap_or(json!({})) };
         // Nature near home: each kind is near spawn in the facts and gives what the game says; the static kinds too, where present.
-        for k in arr(&dy["nature"]) {
+        for k in arr(&near["nature"]) {
             let n = k["name"].as_str().unwrap_or("");
             check!(case, !falsy(&f["nature"][n]), "{n} near spawn");
             let gives: Vec<String> = strs(&k["gives"]);
@@ -164,7 +172,6 @@ pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(Stri
                 check!(case, has(&f["nature"][n]["products"], &g), "static: {n} gives {gives:?}");
             }
         }
-        check!(case, arr(&dy["nature"]).len() <= 8, "nature: 8 kinds at most");
         let spoil = |item: &str| arr(&st["spoils"]).into_iter().find(|x| x["item"] == item);
         let fuels = arr(&dy["fuels"]);
         let wood = fuels.iter().find(|x| x["name"] == "wood");
@@ -220,8 +227,7 @@ pub(super) async fn check_world(name: &str, w: &World<'_>, f: &Value) -> R<(Stri
                 } else {
                     // (Not forced: the horizon decides. Say why, for the owner.)
                     println!(
-                        "  NOTE: Lignumis imports no iron-plate. Packs needed: {}; makeable: {}; imports: {}; research: {}",
-                        dy["science_packs_needed"],
+                        "  NOTE: Lignumis imports no iron-plate. Makeable: {}; imports: {}; research: {}",
                         dy["makeable"],
                         json!(imports),
                         json!(research)
