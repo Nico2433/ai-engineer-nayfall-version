@@ -169,7 +169,8 @@ function P.reconcile_science(rec, w, tech)
       local want = M.autonomous_rate(rec, w, tech, pack)
       local needed = want - M.autonomous_total(rec, pack)
       -- (Nothing of the goal itself built: sized again whole, never a small line beside one that isn't there yet.)
-      local whole = not base.block
+      -- (A blocked one goes the way below: it is tried again on the backoff.)
+      local whole = not base.block and base.status == "ACTIVE"
       if needed > 0 and not final and (whole or pending or n < M.SCALE_MAX) then
         local key = surface .. "|" .. pack
         local mark = type(s.science_sized[key]) == "table" and s.science_sized[key] or {}
