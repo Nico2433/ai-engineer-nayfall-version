@@ -30,6 +30,13 @@ pub(super) fn spoken_lines(input: &str) -> Vec<&str> {
     input.split('\n').filter(|l| is_speaker_line(l)).collect()
 }
 
+/// Whether the input holds a line a guest said.
+pub(crate) fn guests_words(input: &str) -> bool {
+    spoken_lines(input)
+        .iter()
+        .any(|l| l.starts_with("[Player "))
+}
+
 pub(super) fn strip_label(line: &str) -> String {
     straight(&rx!(r"^\[[^\]]+\]").replace(line, ""))
 }

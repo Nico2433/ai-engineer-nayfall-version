@@ -1,7 +1,22 @@
 //! One poll: what is new in the game and whether a turn starts.
 use super::*;
+use crate::agent::guests_words;
 
 impl Runner {
+    /// Whether a guest's words still wait for their answer: queued (a model switch holds them), saved by the run before this one, or left
+    /// at the conversation's end by a turn that was cut off. The mod keeps that guest as who is asking, so the owner's next message
+    /// doesn't put them under the owner's rights.
+    fn guest_waits(&self, saved: Option<&Value>) -> bool {
+        let saved = saved.and_then(|s| s["queued"]["messages"].as_array());
+        self.inner.borrow().messages.iter().any(|m| guests_words(m))
+            || saved
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .any(guests_words)
+            || self.agent.guest_unanswered()
+    }
+
     pub async fn tick(self: &Rc<Self>) -> Result<(), String> {
         self.flush_notes();
         if self.inner.borrow().closed {
@@ -24,6 +39,7 @@ impl Runner {
             thinking,
             build_after: build_seen,
             turn,
+            unanswered: self.guest_waits(saved.as_ref()),
         };
         let sent = self.agent.turn_stamp();
         let mut poll = self.game.poll(after, ask(sent)).await?;
