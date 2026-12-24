@@ -95,6 +95,7 @@ function M.get(id) return store().list[id] end
 function M.cancel(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b or b.phase == "cancelled" then return end
+  block_parts.keep_holes(b, goal)
   b.phase, b.tries, b.tried = "cancel", 0, nil
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
   local rec = storage.engineers[b.engineer]
@@ -725,11 +726,14 @@ function M.tick()
   end
   for _, id in ipairs(sorted.keys(all.list)) do
     local b = all.list[id]
-    if b.phase == "done" and b.todo and game.tick % 60 == 0 then
+    if (b.phase == "done" or b.phase == "measure") and b.todo and game.tick % 60 == 0 then
       local rec, goal = storage.engineers[b.engineer], goal_of(b)
-      if goal and goal.lost and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and rec and rec.entity
+      if goal and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and rec and rec.entity
           and rec.entity.valid and rec.entity.surface.name == goal.surface then
-        local ok, err = pcall(block_parts.mend, b, rec, goal)
+        local ok, err = pcall(function()
+          if b.tap_parts then block_parts.taps_news(b, rec, goal) end
+          if goal.lost then block_parts.mend(b, rec, goal) end
+        end)
         if not ok then
           goal.lost = nil
           util.unexpected("building the " .. b.goal .. " block's parts again", err)

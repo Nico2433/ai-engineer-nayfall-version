@@ -84,6 +84,32 @@ end
 
 -- An offshore pump at the water nearest home, piped inland to a boiler and steam engine where there's room
 -- to add more later (right by the water when there's no such room), the boiler fueled.
+-- What a plant's pipes keep off: the fluid lines' blocks, a tile round (a steam pipe beside a line's would join the two), of every engineer's
+-- goals on this surface, and everything the others have planned, not just this one's.
+local function fluid_claims(rec)
+  local e, out = rec.entity, {}
+  for _, id in ipairs(util.engineer_order()) do
+    for _, goal in ipairs(goals.list(id)) do
+      local a = goal.status ~= "CANCELLED" and goal.surface == e.surface.name and goal.block and goal.block.fluid and goal.block.area
+      if a then
+        out[#out + 1] = {left_top = {x = a.left_top.x - 1, y = a.left_top.y - 1},
+          right_bottom = {x = a.right_bottom.x + 1, y = a.right_bottom.y + 1}}
+      end
+    end
+  end
+  for _, box in ipairs(claims.keep_out(rec, {without_plan = true, without_plant = true})) do out[#out + 1] = box end
+  return out
+end
+
+-- One step of looking for the first plant's shore; the pump's spots once it's over (kept until the plant is planned). Asked by `run` too,
+-- from the moment the base is up: a step a decision, between refueling trips, it took minutes with the plant's parts in the pack.
+function P.shore(rec)
+  local s, e = state(rec), rec.entity
+  s.pump_spots = s.pump_spots or fluid_line.pump_step(s, "pump_search", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = s.home,
+    avoid = not s.pump_search and fluid_claims(rec) or nil})
+  return s.pump_spots
+end
+
 local function steam(rec, w)
   local s, e = state(rec), rec.entity
   local items = P.PLANT
@@ -95,23 +121,10 @@ local function steam(rec, w)
   local spot = s.plant
   if not (spot and (util.standing(e.surface, e.force, "boiler", spot.boiler.position)
       or can_place(e.surface, e.force, "boiler", spot.boiler.position, spot.boiler.direction))) then
-    -- (Out of fluid lines' blocks, a tile round: a steam pipe beside a line's would join the two.)
-    -- (Every engineer's fluid goals on this surface, and everything the others have planned, not just this one's.)
-    local fluid_areas = {}
-    for _, id in ipairs(util.engineer_order()) do
-      for _, goal in ipairs(goals.list(id)) do
-        local a = goal.status ~= "CANCELLED" and goal.surface == e.surface.name and goal.block and goal.block.fluid and goal.block.area
-        if a then
-          fluid_areas[#fluid_areas + 1] = {left_top = {x = a.left_top.x - 1, y = a.left_top.y - 1},
-            right_bottom = {x = a.right_bottom.x + 1, y = a.right_bottom.y + 1}}
-        end
-      end
-    end
-    for _, box in ipairs(claims.keep_out(rec, {without_plan = true, without_plant = true})) do fluid_areas[#fluid_areas + 1] = box end
-    local pumps = fluid_line.pump_step(s, "pump_search", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = s.home,
-      avoid = fluid_areas})
+    local pumps = P.shore(rec)
     if not pumps then return nil, "steam power: looking for a shore for the offshore pump" end
-    spot = power.plant(e.surface, e.force, pumps, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
+    s.pump_spots = nil
+    spot = power.plant(e.surface, e.force, pumps, s.home, (unlocked(e.force, {"pipe"})), fluid_claims(rec))
     if spot then spot.surface = e.surface.name end -- (no room: spot is nil and the check below says so)
     s.plant = spot
     goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
@@ -278,14 +291,18 @@ local function more_power(rec, w, load, limited)
     for _, m in ipairs(s.pole_moves) do steps[#steps + 1] = {action = "pick_up", x = m.from.x, y = m.from.y} end
     return {kind = "steps", args = {steps = steps}, describe = "moving a pole out of the power plant's way", fix = "power"}
   end
-  local places = {}
+  local places, avoid = {}, {}
+  for _, part in ipairs(parts) do
+    local b = footprint(prototypes.item[part[1]].place_result.name, part[2], part[3] or NORTH)
+    avoid[#avoid + 1] = geometry.box(b[1][1], b[1][2], b[2][1], b[2][2])
+  end
   -- The step's first pole joins the network (the plant's own poles, or the line to the lab).
   for _, part in ipairs(parts) do
     if part[1] == POLE then
       local network = cells.network_poles(e, part[2])
       local line, item
       if network[1] then
-        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], {})
+        line, item = poles.way(e, poles.usable(e, rec), POLE, network[1].position, network[1].prototype.get_max_wire_distance(), part[2], avoid)
       end
       for _, p in ipairs(line or {}) do places[#places + 1] = {item, {position = p}} end
       break
@@ -412,7 +429,10 @@ function P.belt_drill_spot(e, belts, ore, room, extend, removable, rec)
               end
               local line, item
               if nearest then
-                line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), p, {room})
+                -- (Off the drill's own ground and the belts it makes the line longer by.)
+                local avoid = {drill_box, room}
+                for j = 1, b.new do table.insert(avoid, 2, box_at(added[j].position, 0.5)) end
+                line, item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), p, avoid)
               end
               if line then return {drill = c, dir = dir, pole = p, line = line, line_item = item, belts = new_belts(b.new)} end
             end
@@ -543,7 +563,11 @@ local function coal_mine(rec, w)
           if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
         end
         if nearest then
+          -- (The way there stays off the ground the mine's own drill and chest are about to take.)
+          local n = #avoid
+          avoid[n + 1], avoid[n + 2] = geometry.box_around(parts.drill, 1.5), geometry.box_around(parts.chest, 0.5)
           parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, nearest.prototype.get_max_wire_distance(), parts.pole, avoid)
+          avoid[n + 1], avoid[n + 2] = nil, nil
         end
         if parts.line then
           plan = parts

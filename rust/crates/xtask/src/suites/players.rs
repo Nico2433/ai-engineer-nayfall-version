@@ -532,6 +532,25 @@ async fn world(server: &Server, ann: &mut Client, id: i64) -> R<()> {
         "(function() local p = storage.test_goal.parts['2,0'] local f = game.surfaces[1].find_entity('stone-furnace', {2, 0}) return f ~= nil and not p.removed and p.unit == f.unit_number end)()",
     )
     .await?;
+    // A splitter of a hung block's taps: a player's hand takes it out of the goal, and nothing waits on it giving something.
+    modl(
+        server,
+        &format!(
+            "game.get_player({}).cursor_stack.clear() local e = game.surfaces[1].create_entity{{name = 'splitter', position = {{4.5, 1}}, direction = defines.direction.east, force = 'player'}} \
+             storage.tap_goal = {{id = 'aie-tap', item = 'splitter', surface = 'nauvis', status = 'COMPLETE', parts = {{}}, hung = {{boxes = {{}}}}}} \
+             mod('parts').bind({id}, storage.tap_goal, e) rcon.print(1)",
+            ann.index
+        ),
+    )
+    .await?;
+    let (sx, sy) = pixel(4.5, 0.5);
+    ann.click(sx, sy, 3, 3.0).await?;
+    wait(
+        server,
+        "the mined splitter to be out of the hung goal",
+        "(function() local p = storage.tap_goal.parts['4,1'] return p.removed == true and storage.tap_goal.parts_out == nil end)()",
+    )
+    .await?;
     // (The furnaces left in hand would be turned instead of the belt.)
     server
         .lua(&format!(

@@ -447,7 +447,7 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
         tokio::time::sleep(std::time::Duration::from_secs(6)).await;
         let plain = server.lua(&format!("local e={E} rcon.print(math.floor(e.position.x)..' flying='..tostring(e.is_flying))")).await?;
         println!("loadout flight control, no armor: {}", plain.trim());
-        let path = server.lua(&format!("local s=game.surfaces[1] local e={E} e.teleport({{200,200}}) e.get_inventory(defines.inventory.character_armor).insert{{name='{armor}'}} local p=prototypes.entity.character rcon.print('layers '..serpent.line(p.collision_mask)..' flying '..serpent.line(p.flying_collision_mask))")).await?;
+        let path = server.lua(&format!("local s=game.surfaces[1] local e={E} e.teleport({{200,200}}) e.remove_item{{name='power-armor-mk2',count=10}} e.get_inventory(defines.inventory.character_armor)[1].set_stack{{name='{armor}'}} local p=prototypes.entity.character rcon.print('layers '..serpent.line(p.collision_mask)..' flying '..serpent.line(p.flying_collision_mask))")).await?;
         println!("loadout flight masks: {}", path.trim());
         // walk_to over the lake: planned with the flying mask in the charged mech armor, refused (no path) without it.
         server
@@ -455,6 +455,10 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
             .await?;
         let done = feed.count("job_done");
         let failed = feed.count("job_failed");
+        // (Where it was on the way: a ground path round the lake ends at the same place.)
+        server
+            .lua(&format!("storage.over=false script.on_nth_tick(2,function() local p=({E}).position if p.x>=207 and p.x<=226 and p.y>=191 and p.y<=210 then storage.over=true end end) rcon.print(1)"))
+            .await?;
         let flown = feed
             .game
             .tool("walk_to", json!({"x": 240, "y": 200}))
@@ -466,10 +470,20 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
             .await?;
         }
         let x = num(server, &format!("local e={E} rcon.print(e.position.x)")).await?;
+        let over = server
+            .lua("script.on_nth_tick(2,nil) rcon.print(tostring(storage.over))")
+            .await?;
+        let worn = server
+            .lua(&format!("local a=({E}).get_inventory(defines.inventory.character_armor)[1] rcon.print(a.valid_for_read and a.name or 'none')"))
+            .await?;
         check!(
             "defense/loadout",
-            flown.ok && feed.count("job_done") > done && x > 235.0,
-            "in the charged mech armor walk_to goes over the lake: ok {} x {x} {}",
+            flown.ok
+                && feed.count("job_done") > done
+                && x > 235.0
+                && over.trim() == "true"
+                && worn.trim() == armor,
+            "in the charged mech armor walk_to goes over the lake: ok {} x {x}, over the water {over}, wearing {worn} {}",
             flown.ok,
             flown.error
         );

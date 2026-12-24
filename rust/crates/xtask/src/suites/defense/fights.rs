@@ -311,6 +311,30 @@ async fn kite_trace_run(server: &Server, enemy: &str, count: i32, bonus: f64) ->
     Ok(())
 }
 
+/// Lets `biters` loose and watches until they are dead (30 s at most): how close to `storage.refuge` it came, and its health.
+async fn run_from(server: &Server, biters: &str) -> R<(f64, f64)> {
+    server.lua(biters).await?;
+    let mut closest: f64 = 1e9;
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let d = num(server, &format!("local e={E} local t=storage.refuge rcon.print(t.valid and math.sqrt((e.position.x-t.position.x)^2+(e.position.y-t.position.y)^2) or -1)")).await?;
+        if d >= 0.0 {
+            closest = closest.min(d);
+        }
+        if num(
+            server,
+            "rcon.print(#game.surfaces[1].find_entities_filtered{name='medium-biter'})",
+        )
+        .await?
+            == 0.0
+        {
+            break;
+        }
+    }
+    let health = num(server, &format!("local e={E} rcon.print(e.health)")).await?;
+    Ok((closest, health))
+}
+
 /// Against small biters, faster than the engineer on foot: it doesn't run circles. It puts down the turrets it carries, or goes to
 /// the loaded one standing near, and lives.
 pub(super) async fn chased(server: &Server) -> R<()> {
@@ -348,31 +372,14 @@ pub(super) async fn chased(server: &Server) -> R<()> {
     );
 
     stage(server, at, SMG).await?;
+    // (The turret stands north: biters come from the east, so running straight away from them does not lead to it.)
     server
-        .lua("local s=game.surfaces[1] local t=s.create_entity{name='gun-turret',position={-168,-150},force='player'} t.insert{name='firearm-magazine',count=40} storage.refuge=t rcon.print(1)")
+        .lua("local s=game.surfaces[1] local t=s.create_entity{name='gun-turret',position={-150,-168},force='player'} t.insert{name='firearm-magazine',count=40} storage.refuge=t rcon.print(1)")
         .await?;
     server
-        .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-168,-150},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
+        .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-150,-168},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
         .await?;
-    server.lua(&biters).await?;
-    let mut closest: f64 = 1e9;
-    for _ in 0..60 {
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        let d = num(server, &format!("local e={E} local t=storage.refuge rcon.print(t.valid and math.sqrt((e.position.x-t.position.x)^2+(e.position.y-t.position.y)^2) or -1)")).await?;
-        if d >= 0.0 {
-            closest = closest.min(d);
-        }
-        if num(
-            server,
-            "rcon.print(#game.surfaces[1].find_entities_filtered{name='medium-biter'})",
-        )
-        .await?
-            == 0.0
-        {
-            break;
-        }
-    }
-    let health = num(server, &format!("local e={E} rcon.print(e.health)")).await?;
+    let (closest, health) = run_from(server, &biters).await?;
     println!("to the standing turret: closest {closest:.1} tiles (started 18), health {health:.0}");
     check!(
         "defense/chased",
@@ -380,6 +387,21 @@ pub(super) async fn chased(server: &Server) -> R<()> {
         "it heads for its loaded turret (18 away): closest {closest:.1}"
     );
     check!("defense/chased", health > 0.0, "and survives");
+
+    // (The same turret with nothing to fire is no refuge.)
+    stage(server, at, SMG).await?;
+    server
+        .lua("local s=game.surfaces[1] storage.refuge=s.create_entity{name='gun-turret',position={-150,-168},force='player'} rcon.print(1)")
+        .await?;
+    server
+        .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-150,-168},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
+        .await?;
+    let (closest, _) = run_from(server, &biters).await?;
+    check!(
+        "defense/chased",
+        (17.0..1e8).contains(&closest),
+        "an empty turret off to the side isn't run to (18 away): closest {closest:.1}"
+    );
     server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())
 }
@@ -470,7 +492,7 @@ pub(super) async fn fights(server: &Server) -> R<()> {
     println!("fights speeds (engineer, medium biter): {}", speeds.trim());
     stage(server, at, &format!("{SMG},{{'slowdown-capsule',6}}")).await?;
     server
-        .mod_lua("local s=game.surfaces[1] local t=s.create_entity{name='gun-turret',position={-168,-150},force='player'} t.insert{name='piercing-rounds-magazine',count=20} storage.refuge=t local r=storage.engineers[0] r.built=r.built or {} r.built[t.unit_number]=t rcon.print(1)")
+        .mod_lua("local s=game.surfaces[1] local t=s.create_entity{name='gun-turret',position={-150,-168},force='player'} t.insert{name='piercing-rounds-magazine',count=20} storage.refuge=t local r=storage.engineers[0] r.built=r.built or {} r.built[t.unit_number]=t rcon.print(1)")
         .await?;
     num_mod(server, &group(8, 20)).await?;
     let sticker_ticks = number(&modl(

@@ -7,6 +7,8 @@ auto/autopilot_core.sally_holds combat/sally
 core/handcraft.had_here knowledge/reach
 core/util.tower_ok production/site
 core/util.warm_ok production/site
+combat/ammo_upgrade.tell auto/autopilot_upkeep
+combat/ammo_upgrade.waits auto/autopilot_upkeep
 crew/engineer.armor_help combat/defense_arm
 crew/engineer.engaged combat/defense_reaction
 crew/engineer.select_gun combat/kit_roles
@@ -47,13 +49,13 @@ job/tasks.run_tool tool/tools
 knowledge/poles.stock auto/autopilot_acquire
 knowledge/sources.cold_budget knowledge/reach knowledge/world_profile production/block_plan production/goals_capabilities
 knowledge/sources.pinned production/block_plan production/goals_graph
+production/goals.cancel_job events/events_wiring
 production/goals.how_to_get tool/tools_advice
 production/goals.on_change auto/autopilot
 production/goals.on_unblocked auto/autopilot
 production/goals.parts_forget events/events_wiring
 production/goals.parts_removed events/events_wiring
 production/goals.parts_restore events/events_wiring
-production/parts.cancel_job events/events_wiring
 production/parts.fluid_adopt events/events_wiring
 production/parts.fluid_refuses events/events_wiring
 production/parts.fluid_restore events/events_wiring

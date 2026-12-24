@@ -11,7 +11,7 @@ local parts = require("scripts.production.parts")
 -- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined); a tower the
 -- engineer builds for one is bound to it (farm.placed).
 jobs.on_placed = function(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) parts.placed(rec, entity) replace.placed(rec, entity) end
-parts.goals, parts.cancel_job, goals.parts_forget = goals, jobs.cancel, parts.forget
+parts.goals, goals.cancel_job, goals.parts_forget = goals, jobs.cancel, parts.forget
 parts.fluid_refuses, parts.fluid_taken, parts.fluid_restore = goals.part_refused, goals.part_taken, goals.parts_restored
 parts.fluid_adopt = goals.parts_adopt
 goals.parts_restore, goals.parts_removed = parts.restore, parts.removed

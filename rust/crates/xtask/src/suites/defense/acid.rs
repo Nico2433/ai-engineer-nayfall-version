@@ -71,15 +71,17 @@ pub(super) async fn acid_fight(
         left: 0.0,
     };
     let (mut last, mut health): (Option<(f64, f64)>, f64) = (None, 250.0);
+    // (Sampled by game time: a busy PC runs fewer ticks to the second.)
+    let began = tick(server).await?;
     for n in 0..seconds * 2 {
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        wait_ticks(server, 30).await?;
         if refill > 0 && n < seconds * 3 / 2 {
             server.lua(&spawn(&refill.to_string())).await?;
         }
         let r = server
             .lua_json(&format!(
                 "local e={E} if not (e and e.valid) then rcon.print('{{}}') return end local s=e.surface \
-                 rcon.print(helpers.table_to_json({{x=e.position.x,y=e.position.y,h=e.health,slow=(e.stickers~=nil and #e.stickers>0),\
+                 rcon.print(helpers.table_to_json({{t=game.tick,x=e.position.x,y=e.position.y,h=e.health,slow=(e.stickers~=nil and #e.stickers>0),\
                  fire=#s.find_entities_filtered{{type='fire',position=e.position,radius=1.2}},left=#s.find_entities_filtered{{name='{enemy}',position=e.position,radius=45}}}}))"
             ))
             .await?;
@@ -88,7 +90,7 @@ pub(super) async fn acid_fight(
             break;
         }
         let f = |k: &str| r[k].as_f64().unwrap_or(0.0);
-        a.alive_for += 0.5;
+        a.alive_for = (f("t") - began as f64) / 60.0;
         a.damage += (health - f("h")).max(0.0);
         health = f("h");
         a.left = f("left");
@@ -154,9 +156,10 @@ pub(super) async fn acid(server: &Server) -> R<()> {
     );
     check!(
         "defense/acid",
-        many.alive_for >= 12.0,
-        "seven big spitters: alive {} s",
-        many.alive_for
+        many.alive_for >= 12.0 && many.damage < 250.0,
+        "seven big spitters: alive {} s, damage {} (under 250: it lives)",
+        many.alive_for,
+        many.damage
     );
     Ok(())
 }

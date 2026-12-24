@@ -112,7 +112,7 @@ async fn one(name: &str, server: &Server, seconds: f64) -> R<()> {
     let read = w.server.mod_lua(&code("read")).await?;
     let rows: Value =
         serde_json::from_str(read.trim()).map_err(|e| format!("not JSON ({e}): {read}"))?;
-    let mut bad = vec![];
+    let (mut bad, mut compared) = (vec![], 0);
     println!(
         "  {:<22} {:<22} {:<28} {:>7} {:>5} {:>7} {:>6} {:>5}",
         "thing", "case", "source", "heating", "ours", "frozen", "build", "temp"
@@ -136,8 +136,15 @@ async fn one(name: &str, server: &Server, seconds: f64) -> R<()> {
             s("err")
         );
         if r["err"].is_string() {
+            bad.push(format!(
+                "{} {} errored: {}",
+                s("thing"),
+                s("label"),
+                s("err")
+            ));
             continue;
         }
+        compared += 1;
         // Agreement: warm by ours exactly when the engine doesn't freeze it; the planners (can_build) follow ours.
         if r["ours"] == r["frozen"] || r["build"] != r["ours"] {
             bad.push(format!(
@@ -182,10 +189,14 @@ async fn one(name: &str, server: &Server, seconds: f64) -> R<()> {
         }
     }
     let _ = facts;
+    // (Every planet here makes 26 rows or more: far fewer would leave the agreement nearly unasked.)
+    if compared < 25 {
+        bad.push(format!("only {compared} rows were compared"));
+    }
     check!(
         &case,
         bad.is_empty(),
-        "ours and the engine disagree on {} rows: {}",
+        "ours and the engine disagree, or a row could not be compared ({}): {}",
         bad.len(),
         bad.join("; ")
     );
