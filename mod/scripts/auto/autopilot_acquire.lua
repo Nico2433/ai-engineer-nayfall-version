@@ -15,7 +15,7 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
 local poles = require("scripts.knowledge.poles")
-local jobs_supply = require("scripts.job.jobs_supply")
+local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
@@ -119,7 +119,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
       local x, y = f.position.x, f.position.y
       return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = {
         {action = "insert", item = fuel_item, count = 5, x = x, y = y},
-        {action = "insert", item = goal.ore, count = math.min(math.max(wanted, 10), 50), x = x, y = y},
+        {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
       }}}
     end
   end
@@ -129,7 +129,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, spot = p, args = {steps = {
     {action = "place", item = FURNACE, x = x, y = y},
     {action = "insert", item = fuel_item, count = 5, x = x, y = y},
-    {action = "insert", item = goal.ore, count = math.min(math.max(wanted, 10), 50), x = x, y = y},
+    {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
   }}}
 end
 
@@ -347,7 +347,7 @@ function P.looking(rec)
     return false
   end
   rec.base_look = rec.base_look or game.tick
-  return game.tick - rec.base_look <= jobs_supply.SUPPLY_SCAN_TICKS
+  return not base_ready(rec, rec.base_look)
 end
 
 -- How long what a trip takes stays the job's (the trip), and how long after all of it is in the pack (the job's steps
@@ -425,7 +425,7 @@ local function get_items(rec, w, list, label, opts)
       for _, name in ipairs(sorted.keys(raw)) do
         local recipe = M.smelt_recipe(rec, name, 0, true)
         if recipe then
-          want[#want + 1] = {recipe.ingredients[1].name, math.ceil(raw[name] / M.makes(recipe, name)) * recipe.ingredients[1].amount}
+          want[#want + 1] = {handcraft.ore_for(recipe, name, raw[name])}
         end
       end
       if not next(want) then break end

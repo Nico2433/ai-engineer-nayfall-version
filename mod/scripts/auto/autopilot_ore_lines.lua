@@ -507,7 +507,7 @@ local function ore_lines(rec, w, limited)
         tell(rec, "Can't lay out ore lines yet (" .. tostring(why) .. "): keeping the drill and furnace pairs, trying again in a few minutes.")
       end
       s.skipped.ore_lines, s.lines_why = true, tostring(why)
-      s.lines_retry_at = game.tick + 5 * 3600
+      s.lines_retry_at = game.tick + util.RETRY_TICKS
       s.lines_tried_ug = unlocked(e.force, {"underground-belt"})
       s.lines_failures = (s.lines_failures or 0) + 1
       return nil

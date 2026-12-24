@@ -249,6 +249,7 @@ All for the next version (owner). From the app's log, the conversation file and 
 
 ## App
 
+- (done for 0.2.81, owner 2026-12-23) **A person's turn never ends in silence.** After tools with no words and nothing started (job or goal), the model is asked once more with no tool to call, else the app says one line itself; the log says how each turn ended and that it was stopped. Open: the mod's `stop` event should carry who stopped and how (`{by, via}`), which the app already logs.
 - (blocked until 0.2.80 is published) Try a signed self-update from 0.2.79.
 - (open) **Turn end for `craft`.** The app's one-job guard doesn't recognize a fetch-and-craft job. A craft queued directly from inventory still needs no job.
 - (open) A new message still waits for a silent coding CLI's turn to end. Stop cuts it short. Review the [silence limits](coding-clis.md) in play.

@@ -42,8 +42,11 @@ mod history;
 mod request;
 pub use request::local_output_tokens;
 use request::*;
+mod answer;
 mod cli_turn;
 mod run;
+pub use answer::ANSWER_NUDGE;
+use answer::End;
 use cli_turn::*;
 
 /// Compiles a regex written with JavaScript's ASCII `\b`, `\w`, `\d`.

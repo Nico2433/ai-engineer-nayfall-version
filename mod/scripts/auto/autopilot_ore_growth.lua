@@ -48,7 +48,7 @@ function P.init(facade, constants) M, LINE_COAL_DRILLS = facade, constants.LINE_
 
 local EVERY, SAMPLES = 600, 30 -- every 10 seconds, decided over 5 minutes
 local BUSY, STARVED, BACKED_UP = 0.85, 0.3, 0.1
-local FIELD_RETRY = 5 * 60 * 60
+local FIELD_RETRY = util.RETRY_TICKS
 local S = defines.entity_status
 local ORES = {"iron-ore", "copper-ore"}
 

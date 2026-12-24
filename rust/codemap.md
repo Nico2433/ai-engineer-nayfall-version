@@ -22,6 +22,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `runner/models.rs` | The models as the app and the game know them: the switcher and what is published |
 | `agent.rs` | The conversation's state and settings: what an agent is |
 | `agent/run.rs` | One turn over an API: its tool rounds |
+| `agent/answer.rs` | A person's turn never ends in silence, on either path; how each turn ended, for the log |
 | `agent/cli_turn.rs` | One turn through a coding CLI, and the running of any tool call |
 | `agent/request.rs` | What goes to the model; a local model's window and warm-up |
 | `agent/history.rs` | The conversation on disk and across models: load, save, hand-off, switch, repair |

@@ -104,6 +104,12 @@ end
 -- where burner leech is on (Lignumis) takes fuel out of its furnace and can drop some into the output chest.
 M.PRIME_FUEL = 5
 
+-- What failed or found nothing is tried again this much later (five minutes): one name for it.
+M.RETRY_TICKS = 5 * 60 * 60
+
+-- Ticks of real mining of one tree, rock or item after which it is given up, or taken by the instant mine_entity.
+M.DIG_TICKS = 20 * 60
+
 -- Whether `name` can go at p facing dir (0-3) once the trees and rocks there are chopped (the place job
 -- does that first, like a player would). Trees never make a spot unusable: in a forest every spot has some.
 -- `removable` (unit numbers as keys) is what gets picked up first, so it doesn't count either. Nor inside an

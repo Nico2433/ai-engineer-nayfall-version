@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local handcraft = require("scripts.core.handcraft")
 local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -14,6 +15,7 @@ local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local collected, machines_with = jobs_own_stock.collected, jobs_own_stock.machines_with
 local jobs_making = require("scripts.job.jobs_making")
 local BIG_DRILLS, BIG_ORDER, drill_fed, smelted_from, start_making, wait_for_drills = jobs_making.BIG_DRILLS, jobs_making.BIG_ORDER, jobs_making.drill_fed, jobs_making.smelted_from, jobs_making.start_making, jobs_making.wait_for_drills
+local in_store = jobs_making.in_store
 
 local P = {}
 
@@ -64,13 +66,7 @@ function M.give_plan(rec, job, args)
     local short = args.count and have < args.count
     -- A big order of plates or ore that too few drills make: planned (drills first), not collected now.
     local e = rec.entity
-    -- (Only where drills could make it here: a patch of it, or of the ore it's smelted from, near home.)
-    local big = short and not args.drills_ready and not args.made and args.count - have > BIG_ORDER
-      and drill_fed(e, args.item) < BIG_DRILLS
-    if big then
-      local r = smelted_from(rec, args.item)
-      big = from_patch(r and r.ingredients[1].name or args.item, rec)
-    end
+    local big = short and not args.made and M.big_order(rec, args.item, args.count - have, args.drills_ready)
     -- (After the stock stage, the engineer's own buildings have been collected from already.)
     local collect = short and not big and not job.stocked and machines_with(rec, args.item) or {}
     local to, _, why = person(rec, player, true)
@@ -96,11 +92,13 @@ function M.give_plan(rec, job, args)
 end
 
 -- Whether `short` more of `item` is a big order too few drills make, where drills could make it (a patch of
--- it, or of the ore it's smelted from, near home): drills first, as give_plan decides.
+-- it, or of the ore it's smelted from, near home) and the ore for it isn't in store: drills first.
 function M.big_order(rec, item, short, drills_ready)
   if drills_ready or short <= BIG_ORDER or drill_fed(rec.entity, item) >= BIG_DRILLS then return false end
   local r = smelted_from(rec, item)
-  return from_patch(r and r.ingredients[1].name or item, rec) and true or false
+  if not r then return from_patch(item, rec) and true or false end
+  local ore, ore_n = handcraft.ore_for(r.prototype, item, short)
+  return in_store(rec, ore) < ore_n and from_patch(ore, rec) and true or false
 end
 
 -- Give's delivery: collecting and making first, then handing it over.

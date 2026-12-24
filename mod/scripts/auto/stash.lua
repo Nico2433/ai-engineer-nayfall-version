@@ -92,7 +92,7 @@ function M.decide(rec, w, h, avoid)
   if e.get_main_inventory().count_empty_stacks() >= MIN_FREE and not s.stashing then return nil end
   -- Failing over and over (no room for a chest, say): left for 5 minutes.
   if (s.fails.stash or 0) >= 3 then
-    s.stash_retry = s.stash_retry or game.tick + 5 * 3600
+    s.stash_retry = s.stash_retry or game.tick + util.RETRY_TICKS
     if game.tick < s.stash_retry then return nil end
     s.fails.stash, s.stash_retry = nil, nil
   end

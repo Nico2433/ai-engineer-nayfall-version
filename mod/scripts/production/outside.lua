@@ -11,6 +11,7 @@ local steam = require("scripts.auto.autopilot_steam")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.production.base_supply")
 local supply_given = require("scripts.production.supply_given")
+local supply = require("scripts.production.supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local ap_core = require("scripts.auto.autopilot_core")
 local M = {}
@@ -143,6 +144,20 @@ function M.locked_text(item, locked)
   return "the " .. item .. " is in the landing pad at " .. geometry.short_text(locked) .. "; may I take it? (turn on Use force production, or hand it to me)"
 end
 
+-- What an ask for `item` adds when a chest planning doesn't count holds some: the owner decides about a stock. `per_minute`:
+-- what is needed, when it is a rate. "" when there is none.
+function M.far_note(rec, item, per_minute)
+  local far = prototypes.item[item] and supply.stocked(rec, item)
+  if not far then return "" end
+  local lasts = ""
+  if per_minute and per_minute > 0 then
+    local minutes = math.floor(far.n / per_minute)
+    lasts = ", enough for " .. (minutes < 1 and "under a minute" or ("about " .. minutes .. (minutes == 1 and " minute" or " minutes"))) .. " of this"
+  end
+  return " (" .. far.n .. " " .. item .. " in the chest at " .. geometry.short_text(far) .. (far.more and ", more in other chests" or "") ..
+    ": a stock, not a supply" .. lasts .. ")"
+end
+
 -- Asked once: again only after the pad had none of it.
 function M.ask_take(rec, item, locked)
   local asked = data().asked
@@ -205,6 +220,7 @@ end
 function M.on_graph(rec, g)
   g.outside = function(item) return M.look(rec, item) end
   g.brought_fuel = function(proto) return M.brought_fuel(rec, proto) end
+  g.far_note = function(item, per_minute) return M.far_note(rec, item, per_minute) end
 end
 
 local function per_craft(goal)
@@ -344,7 +360,7 @@ function M.planned(rec, goal, p)
   goal.trace[#goal.trace + 1] = goal.outside.text
   if not short then return nil end
   goal.short_of = {[short.item] = short.least}
-  return {code = "NEEDS_IMPORT", what = short.item, item = short.item, text = refusal(short)}
+  return {code = "NEEDS_IMPORT", what = short.item, item = short.item, text = refusal(short) .. M.far_note(rec, short.item)}
 end
 
 -- Which of what a sustained line stands on has stopped coming, and why, or nil.
@@ -404,7 +420,7 @@ local function yielded(rec, goal)
   end
   local short = claims and weigh(rec, goal)
   if not (short and short.who) then return false end
-  goals.block(rec, goal, "NEEDS_IMPORT", refusal(short))
+  goals.block(rec, goal, "NEEDS_IMPORT", refusal(short) .. M.far_note(rec, short.item))
   goal.awaits, goal.short_of = {short.item}, {[short.item] = short.least}
   goal.lost_outside = built(goal) and true or nil
   goals.touch(goal, rec.id)
@@ -416,7 +432,7 @@ local function standing(rec, goal)
   local item, why
   if goal.outside.sustained then item, why = lost(rec, goal) end
   if item then
-    local text = item .. " no longer comes: " .. why
+    local text = item .. " no longer comes: " .. why .. M.far_note(rec, item)
     goals.block(rec, goal, "NEEDS_IMPORT", text)
     goal.lost_outside, goal.awaits, goal.seen_outside = true, {item}, M.have(rec, item) > 0 or nil
     goal.outside.sustained = nil

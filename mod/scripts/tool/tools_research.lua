@@ -124,7 +124,8 @@ tools.plan = function(rec, args)
       return nil
     end
     local planets = chk.import(item)
-    if planets then return "can't be made on " .. chk.planet .. ": ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")" end
+    if planets then return "can't be made on " .. chk.planet .. ": ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")" ..
+      goals.outside.far_note(rec, item) end
     local other
     for _, s in ipairs(sources.of(item)) do
       -- (A patch near home: drills, as the plan says.)

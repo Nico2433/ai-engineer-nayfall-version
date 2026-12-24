@@ -205,7 +205,7 @@ function P.init(M, shared)
   -- For burner `proto` nothing here fuels: the fuel to ask the owner for, as goals do (NEEDS_IMPORT of a fuel:
   -- "needs coal, which can't be made on fulgora: ask your owner to bring 14 (found on nauvis)", with the
   -- research hint), or nil when no other planet gives one either.
-  function M.fuel_ask(proto, surface, force, center)
+  function M.fuel_ask(proto, surface, force, center, rec)
     local burner = reach.burner(proto)
     if not (burner and burner.fuel_categories) then return nil end
     local g = M.game_graph(force, surface, center)
@@ -213,7 +213,8 @@ function P.init(M, shared)
     local fuel = g.fuel_import({name = proto.name, categories = cats, energy = proto.energy_usage or 0})
     if not fuel then return nil end
     return imports.ask_text(fuel.item, g.planet or "this planet", fuel.per_machine, fuel.planets) ..
-      (fuel.hint and ("; or " .. fuel.hint) or "")
+      (fuel.hint and ("; or " .. fuel.hint) or "") ..
+      (rec and M.outside.far_note(rec, fuel.item) or "")
   end
 
   -- Whether any of the goal's machines needs an electric network (burner furnaces and assemblers don't), or,

@@ -814,7 +814,8 @@ async fn a_turn_logs_one_line_when_it_shortens_the_conversation_and_tells_the_ow
         )
         .await
         .unwrap();
-    let logs = hooks.logs.borrow().clone();
+    let mut logs = hooks.logs.borrow().clone();
+    assert_eq!(logs.pop().as_deref(), Some("turn ended: words"));
     assert_eq!(logs.len(), 1, "{logs:?}");
     assert!(logs[0].starts_with("conversation shortened: "));
     assert!(hooks.said_texts().iter().all(|t| !t.contains("shortened")));

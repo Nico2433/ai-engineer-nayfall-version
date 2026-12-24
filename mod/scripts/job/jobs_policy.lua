@@ -38,7 +38,7 @@ function M.fuel_note(rec, entity, how)
   local e = rec.entity
   local fuel = goals.burner_fuel(entity.prototype, e.surface, e.force, home_of(rec))
   if fuel then return how == "to run" and ("It needs fuel (" .. fuel .. ") to run") or ("insert " .. fuel .. " too") end
-  local ask = goals.fuel_ask(entity.prototype, e.surface, e.force, home_of(rec))
+  local ask = goals.fuel_ask(entity.prototype, e.surface, e.force, home_of(rec), rec)
   return (how == "to run" and "It needs fuel to run, and " or "") .. "nothing here burns in it yet" ..
     (ask and ("; it " .. ask) or "")
 end
