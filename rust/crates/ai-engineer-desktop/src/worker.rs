@@ -82,6 +82,8 @@ pub struct Worker {
     stops: Cell<u32>,
     /// The settings are changed one save at a time, in the order asked.
     saving: tokio::sync::Mutex<()>,
+    /// The log as the window has it.
+    logs: Cell<Option<applog::Stamp>>,
     /// What is being done now, the latest last (the window shows that one).
     doing: RefCell<Vec<Rc<str>>>,
     su: RefCell<crate::model::SelfUpdate>,
@@ -193,6 +195,7 @@ async fn run(
         run: Default::default(),
         stops: Cell::new(0),
         saving: Default::default(),
+        logs: Cell::new(None),
         doing: Default::default(),
         commands: RefCell::new(None),
         su: RefCell::new(Default::default()),
@@ -337,8 +340,12 @@ impl Worker {
         self.send(Update::Found(chips));
     }
 
+    /// The log's last lines, when it has new ones.
     fn push_logs(&self) {
-        self.send(Update::Logs(applog::tail(&self.opts, 200)));
+        let now = applog::stamp(&self.opts);
+        if now != self.logs.replace(now) {
+            self.send(Update::Logs(applog::tail(&self.opts, 200)));
+        }
     }
 
     fn push_all(&self) {
@@ -410,7 +417,11 @@ impl Worker {
             return;
         }
         let config = match loaded {
-            Ok(Some(c)) => c,
+            // (They may have been put right by hand since the window last read them.)
+            Ok(Some(c)) => {
+                self.push_overview();
+                c
+            }
             Ok(None) => {
                 return self.send(Update::Error(
                     "There are no settings yet: run the setup first.".into(),
@@ -513,6 +524,8 @@ fn open_folder(dir: &std::path::Path) {
         .spawn();
 }
 
+#[cfg(test)]
+mod action_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]

@@ -86,6 +86,13 @@ impl Rig {
         .await;
     }
 
+    /// How many updates like this one came.
+    pub(super) fn count(&self, like: impl Fn(&Update) -> bool) -> usize {
+        let mut seen = self.seen.borrow_mut();
+        seen.extend(self.updates.try_iter());
+        seen.iter().filter(|u| like(u)).count()
+    }
+
     pub(super) fn forget(&self) {
         self.seen.borrow_mut().clear();
     }
@@ -203,4 +210,24 @@ async fn a_bug_in_the_session_stops_the_run_and_says_so_and_start_works_again() 
     rig.game
         .until("polled", |g| !g.asked("poll").is_empty())
         .await;
+}
+
+#[tokio::test]
+async fn the_log_is_sent_when_it_changed_and_not_every_two_seconds() {
+    let rig = rig();
+    rig.told("the first look", |u| matches!(u, Update::OpenCode(_)))
+        .await;
+    rig.told("the log", |u| matches!(u, Update::Logs(_))).await;
+    // (What came last of the start is sent by the next look.)
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let sent = || rig.count(|u| matches!(u, Update::Logs(_)));
+    let before = sent();
+    tokio::time::sleep(Duration::from_millis(4500)).await;
+    assert_eq!(sent(), before);
+    events::log("something new");
+    rig.told(
+        "the new line",
+        |u| matches!(u, Update::Logs(l) if l.last().is_some_and(|l| l.contains("something new"))),
+    )
+    .await;
 }

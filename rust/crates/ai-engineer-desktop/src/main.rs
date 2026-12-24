@@ -191,6 +191,13 @@ impl Persist {
     }
 }
 
+/// What the window shows before the core's first answer (which says so when the settings can't be read).
+fn first_view(opts: &ConfigOptions) -> ViewState {
+    let overview = ai_engineer::commands::overview(opts, &Default::default())
+        .unwrap_or_else(|_| ai_engineer::commands::Overview::empty());
+    ViewState::new(engineer_core::VERSION, overview)
+}
+
 /// `ai-engineer stop` ends the window as the tray's Quit does.
 fn quit_when_asked(guard: &InstanceGuard, shared: Arc<tray::Shared>) {
     guard.on_stop(move || {
@@ -433,9 +440,7 @@ fn main() -> eframe::Result {
                     None => {
                         let (tx, rx) = worker::spawn(cc.egui_ctx.clone(), opts.clone());
                         let tray_handle = tray::start(shared.clone(), &cc.egui_ctx);
-                        let overview = ai_engineer::commands::overview(&opts, &Default::default())
-                            .unwrap_or_else(|_| fixtures::empty_overview());
-                        let mut view = ViewState::new(engineer_core::VERSION, overview);
+                        let mut view = first_view(&opts);
                         view.tray_host = tray_host;
                         (view, ui::UiState::new(), Some(tx), Some(rx), tray_handle)
                     }

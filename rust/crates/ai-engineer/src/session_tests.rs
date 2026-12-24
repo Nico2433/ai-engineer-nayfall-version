@@ -257,8 +257,8 @@ fn the_sessions_model_list_includes_what_the_detection_found() {
     let providers: Vec<String> = shell
         .profiles
         .choices()
-        .into_iter()
-        .map(|c| c.provider)
+        .iter()
+        .map(|c| c.provider.clone())
         .collect();
     for want in ["local", "claude-code", "codex"] {
         assert!(

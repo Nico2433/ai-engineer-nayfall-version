@@ -85,6 +85,31 @@ pub struct ServerView {
     pub effort: Option<String>,
 }
 
+impl Overview {
+    /// What is shown while nothing is known of the settings.
+    pub fn empty() -> Overview {
+        Overview {
+            configured: false,
+            config_path: PathBuf::new(),
+            needs_setup: false,
+            active_profile: String::new(),
+            active_provider_id: String::new(),
+            active_provider: String::new(),
+            active_model: String::new(),
+            providers: vec![],
+            keys: vec![],
+            game: None,
+            manner: Manner::new("medium", Some(DEFAULT_HUMOR)),
+            cheats: None,
+            think: None,
+            server: None,
+            openai: None,
+            updates: UpdatePolicy::default(),
+            start_with_os: false,
+        }
+    }
+}
+
 fn key_state(config: &Config, slot: Slot, env: &Env) -> KeyState {
     match config.credentials.as_ref().and_then(|c| c.get(&slot)) {
         Some(b) if b.source == Source::Saved => KeyState::Saved,
@@ -122,23 +147,12 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
     let app = load_app_settings(opts);
     let Some(config) = load_plain(opts)? else {
         return Ok(Overview {
-            configured: false,
             config_path: config_path(opts)?,
             needs_setup: true,
-            active_profile: String::new(),
-            active_provider_id: String::new(),
-            active_provider: String::new(),
-            active_model: String::new(),
             providers: group(&choices_found(&Config::default(), &env, found)),
-            keys: vec![],
-            game: None,
-            manner: Manner::new("medium", Some(DEFAULT_HUMOR)),
-            cheats: None,
-            think: None,
-            server: None,
-            openai: None,
             updates: app.updates,
             start_with_os: start_with_os_state(opts) == Autostart::Enabled,
+            ..Overview::empty()
         });
     };
     let list = choices_found(&config, &env, found);

@@ -13,6 +13,8 @@ pub struct Profiles {
     /// from the game's text. A name the game was shown stays switchable for a while when a look at the machine no longer lists it,
     /// after the profile is checked again (`find_shown`).
     pub(super) shown: RefCell<HashMap<String, (Profile, u64)>>,
+    /// The list `choices` last made, with the settings and the detection it was made from.
+    pub(super) listed: RefCell<Option<Listed>>,
     /// Rounds of `choices` so far (the age of what `shown` holds).
     pub(super) round: std::cell::Cell<u64>,
     /// The exact profile each `prepare_sync` used, for the `commit_sync` of that backend: a switch is prepared and committed as
@@ -25,6 +27,8 @@ pub struct Profiles {
     /// The merge changed something (the active profile may have moved).
     pub(super) changed_active: std::cell::Cell<bool>,
 }
+
+type Listed = (Config, Rc<Detection>, Rc<Vec<Choice>>);
 
 /// The most profiles remembered.
 pub(super) const SHOWN_MAX: usize = 600;
@@ -71,6 +75,7 @@ impl Profiles {
             options,
             found,
             shown: RefCell::new(HashMap::new()),
+            listed: RefCell::new(None),
             round: std::cell::Cell::new(0),
             pinned: RefCell::new(HashMap::new()),
             unreported: RefCell::new(vec![]),
@@ -88,15 +93,16 @@ impl Profiles {
         let mut out = saved;
         out.extend(
             self.choices()
-                .into_iter()
+                .iter()
                 .filter(|c| !names.contains(c.profile.name()))
-                .map(|c| c.profile),
+                .map(|c| c.profile.clone()),
         );
         out
     }
 
-    /// Every model grouped by provider: the saved profiles and the detected ones not saved yet.
-    pub fn choices(&self) -> Vec<Choice> {
+    /// Every model grouped by provider: the saved profiles and the detected ones not saved yet. (Asked twice a second while the
+    /// app plays: made again only when the settings or the detection changed.)
+    pub fn choices(&self) -> Rc<Vec<Choice>> {
         let found = match &self.found {
             Some(f) => {
                 f.maybe_refresh();
@@ -104,7 +110,14 @@ impl Profiles {
             }
             None => Rc::new(Detection::default()),
         };
-        let list = choices_found(&self.config.borrow(), &self.options.env(), &found);
+        if let Some((config, seen, list)) = &*self.listed.borrow()
+            && Rc::ptr_eq(seen, &found)
+            && *config == *self.config.borrow()
+        {
+            return list.clone();
+        }
+        let config = self.config.borrow().clone();
+        let list = Rc::new(choices_found(&config, &self.options.env(), &found));
         {
             let round = self.round.get() + 1;
             self.round.set(round);
@@ -129,10 +142,11 @@ impl Profiles {
                     shown.remove(&name);
                 }
             }
-            for c in &list {
+            for c in list.iter() {
                 shown.insert(c.profile.name().to_string(), (c.profile.clone(), round));
             }
         }
+        *self.listed.borrow_mut() = Some((config, found, list.clone()));
         list
     }
 
