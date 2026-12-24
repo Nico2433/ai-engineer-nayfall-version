@@ -31,7 +31,7 @@ const PORT: u16 = ports::FLUID_LINES;
 const HOLDER: &str = "storage.test_goals[1]";
 
 /// (name, planet, optional), in the TS order.
-const CASES: [(&str, &str, bool); 34] = [
+const CASES: [(&str, &str, bool); 35] = [
     ("planner", "nauvis", false),
     ("wrongbox", "nauvis", false),
     ("upgraded", "nauvis", false),
