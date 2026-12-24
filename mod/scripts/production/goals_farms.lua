@@ -126,8 +126,17 @@ function P.init(M, shared)
     for k in pairs(supplies.held) do have.held[k] = true end
     for k in pairs(supplies.chest) do have.chest[k] = true end
     local powered = #power_sources(e.surface, e.force, home) > 0
+    -- (A part whose raw is only in hand counts too: asked apart, `rctx` has already said no without it.)
+    local in_hand
     local function obtainable_part(name)
-      return have.held[name] or have.chest[name] or (obtainable(e.force, name) and reach.makeable(rctx, name))
+      if have.held[name] or have.chest[name] then return true end
+      if not obtainable(e.force, name) then return false end
+      if reach.makeable(rctx, name) then return true end
+      if not in_hand then
+        in_hand = reach.context(e.force, e.surface, home)
+        in_hand.held = M.outside.holdings(rec)
+      end
+      return reach.makeable(in_hand, name)
     end
     local function how(name)
       local text = M.how_to_get and M.how_to_get(rec, name)

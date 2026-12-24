@@ -325,6 +325,8 @@ local function answer_item(ctx, item)
   if sources.hand_near(ctx.surface, item, ctx.center) then return true end
   -- (`ctx.farmed`: items a farm goal of the engineer's gives, set by the caller that knows its goals: a harvest chest is a source.)
   if ctx.farmed and ctx.farmed[item] then return true end
+  -- (`ctx.held(item)`, set the same way: what is in hand is a source until it is used up (outside.holdings).)
+  if ctx.held and ctx.held(item) then return true end
   for _, s in ipairs(sources.of(item)) do
     if s.hand then
       -- (hand_near looked for the entity itself; here only an earlier stage of it.)

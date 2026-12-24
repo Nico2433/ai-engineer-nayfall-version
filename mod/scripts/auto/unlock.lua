@@ -104,7 +104,7 @@ local function craft(rec, w, tech, trigger, h)
     -- (An ingredient this surface can't give now, and too few held: given up on, not waited for.)
     if e.get_item_count(i.name) < i.amount * times then
       ctx = ctx or reach.context(e.force, e.surface, h.search_center(rec))
-      ctx.farmed = goals.farmed_items(rec)
+      ctx.farmed, ctx.held = goals.farmed_items(rec), goals.outside.holdings(rec)
       if not reach.makeable(ctx, i.name) then
         return nil, recipe.name .. " needs " .. i.name .. ", which can't be had here now (" .. tech.name .. ")", "NO_INGREDIENT"
       end

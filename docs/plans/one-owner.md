@@ -41,6 +41,7 @@ Settled in Doing:
 - Which technology opens a recipe and the first on the way: `knowledge/tech`.
 - The smelt that gives most: `sources.best_smelt`; an item's recipe: `plan.recipe_for`, `handcraft.enabled_for`; surface conditions: `core/proto.surface_ok`.
 - Science packs a research takes: `core/labs.packs` and `drain`.
+- What the engineer holds is a source until used up (pack, chests, machines): `outside.holdings`, given to reach as `ctx.held`.
 
 Still to call them: blocks (`block_facts`, `group_read`: `rates.yield` with `rates.standing_bonus`; `block_build.look`, `bus_budget`: the same bonus); jobs (`jobs_making`, `kind_ghosts`: `handcraft.ore_for` or `makes`; `jobs_machines`: `core/proto.average`); tools (`tools_recipes`, `tools_advice`: `proto.average`, `knowledge/tech`); combat (`defense_ammo`, `defense_arm`: `knowledge/tech`, `handcraft`).
 

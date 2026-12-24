@@ -14,6 +14,7 @@ Version: 0.2.81
     - Fix: it counts productivity (research, modules, built-in) when it plans machines and inputs, and in what it says they make. Goals already set keep their machines.
     - Fix: it no longer tells you to research a disabled or hidden technology, or one behind a disabled one, and the status, the plan and goals name the same one.
     - Fix: science pack counts include lab productivity, biolabs' slower pack use and lab speed research.
+    - Fix: it counts what it holds (pack, chests, machines) when it judges whether something can still be had, instead of giving up with the raw in hand.
     - Fix: on foot it counts shields properly, so it no longer backs away from groups it can get through.
     - Fix: it brings enough turrets and magazines for a siege's front line.
     - Fix: after a clear, a spidertron it left no longer keeps walking with nobody in it.
@@ -55,6 +56,7 @@ Version: 0.2.81
     - Fix: after a long talk was summed up, the app's own refusals were remembered as things the game refused.
     - Setup says when the context length typed is too small, instead of quietly keeping the default.
     - Setup only offers programs a run will accept, and opencode status lists only providers you are signed in to.
+    - Fix: a goal whose last wild plants are cut adds the farm instead of blocking for the missing ingredient.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

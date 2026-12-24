@@ -134,6 +134,29 @@ function M.have(rec, item)
   return n, locked
 end
 
+-- What the engineer has in hand: carried, in the chests it takes from, or in a machine of its own (ore being smelted). A
+-- function of an item name, looked up once, for reach's `ctx.held`.
+function M.holdings(rec)
+  local set
+  return function(item)
+    if not set then
+      set = {}
+      local e = rec.entity
+      local function add(holder)
+        if not (holder.valid and holder.surface == e.surface) then return end
+        for i = 1, holder.get_max_inventory_index() do
+          local inv = holder.get_inventory(i)
+          for _, stack in ipairs(inv and inv.get_contents() or {}) do set[stack.name] = true end
+        end
+      end
+      add(e)
+      for _, c in ipairs(stock_chests(rec).list) do add(c) end
+      for _, m in pairs(rec.built or {}) do add(m) end -- (a set: the order doesn't matter)
+    end
+    return set[item] == true
+  end
+end
+
 -- What planning counts of `item` here: {have, rate, locked}.
 function M.look(rec, item)
   local have, locked = M.have(rec, item)

@@ -194,5 +194,22 @@ async fn body(server: &Server) -> R<()> {
         said.contains("No technology left") && !said.contains("automation-2"),
         "a plan behind a disabled technology: {said}"
     );
+
+    // What is in hand is a source until it is used up: far from every patch, holding ore, a lab can still be crafted to unlock a
+    // technology (it was given up as "can't be had here now").
+    let held = server
+        .mod_lua(
+            "local rec = storage.engineers[0] local e = rec.entity for _, n in ipairs({'iron-ore', 'copper-ore', 'stone', 'coal', 'wood'}) do e.insert{name = n, count = 50} end \
+             local asked local h = {smelt_recipe = function() return nil end, search_center = function() return {x = 200000, y = 200000} end, \
+               get_items = function() asked = true return nil, 'getting', true end, craft = function() asked = true end} \
+             local t = e.force.technologies['automation-science-pack'] t.researched = false for _, r in ipairs({'lab', 'electronic-circuit', 'copper-cable', 'transport-belt', 'iron-gear-wheel'}) do e.force.recipes[r].enabled = true end \
+             local _, why, code = mod('unlock').advance(rec, {}, t, h) rcon.print(tostring(code) .. ' ' .. tostring(asked) .. ' ' .. tostring(why))",
+        )
+        .await?;
+    check!(
+        "goals-rates/held-is-a-source",
+        held.trim().starts_with("nil true"),
+        "a craft whose raw is only in hand: {held}"
+    );
     Ok(())
 }
