@@ -185,8 +185,9 @@ To add a job kind:
 | `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
+| `production/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers: its ground, its fuel chests, what it reserves, whether it is kept once cancelled. Each engine adds its own; requires nothing |
 | `production/goals_index.lua` | The ground goals have reserved, by chunk: boxes, fluid claims, pairs' lanes, outlets |
-| `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` alone |
+| `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/parts.lua` | The parts of goals: bound, taken out by a player, lost, and what a build leaves out |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
