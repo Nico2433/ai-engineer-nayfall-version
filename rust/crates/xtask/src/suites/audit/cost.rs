@@ -72,9 +72,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         storage.had_budget = nil
         storage.had_here.p = {tick = game.tick, surface = s.index, items = {}}
         storage.had_open["p|stone"] = {place = "p", rev = 0, item = "stone", force = f.index, surface = s.index, at = {x = 16, y = 16}}
-        local makeable = R.makeable
-        R.makeable = function() error("raised by the test") end
-        local ok, err = pcall(R.had_tick) R.makeable = makeable
+        local context = R.context
+        R.context = function() error("raised by the test") end
+        local ok, err = pcall(R.had_tick) R.context = context
         assert(ok, "a question that raises stops the tick: " .. tostring(err))
         assert(not storage.had_open["p|stone"] and storage.had_here.p.items.stone.had == false, "it ends there, with a no")
         storage.had_here.p.tick = game.tick - 601

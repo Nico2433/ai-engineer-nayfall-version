@@ -421,7 +421,7 @@ local function look(q)
   end
   local before = sources.cold_budget
   sources.cold_budget = budget
-  local ok, had = pcall(M.makeable, M.context(game.forces[q.force], game.surfaces[q.surface], q.at), q.item)
+  local ok, had = pcall(function() return M.makeable(M.context(game.forces[q.force], game.surfaces[q.surface], q.at), q.item) end)
   sources.cold_budget = before
   if not ok and had == sources.YIELD then
     storage.had_open[q.place .. "|" .. q.item] = q
