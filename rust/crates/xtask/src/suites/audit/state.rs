@@ -4,6 +4,7 @@ use crate::R;
 use crate::server::Server;
 
 pub(super) async fn state(server: &Server) -> R<()> {
+    server.expect_fault("boom on purpose");
     // One goal that raises is blocked with the reason; the one behind it gets its turn. An item whose planning raised is passed over.
     case(
         server,
@@ -13,7 +14,7 @@ pub(super) async fn state(server: &Server) -> R<()> {
         local a, b = G.add(rec, "iron-gear-wheel", 30, "PLAYER"), G.add(rec, "copper-cable", 30, "PLAYER")
         assert(a.status == "ACTIVE" and b.status == "ACTIVE", a.status .. " " .. b.status)
         local decide = cells.decide
-        cells.decide = function(_, _, goal) if goal == a then error("boom") end return {kind = "walk", args = {x = 1, y = 1}, describe = "for the other"} end
+        cells.decide = function(_, _, goal) if goal == a then error("boom on purpose") end return {kind = "walk", args = {x = 1, y = 1}, describe = "for the other"} end
         local ok, action = pcall(D.decide, rec, mod('auto.autopilot_survey').survey(rec), false)
         cells.decide = decide
         assert(ok, "the error went up: " .. tostring(type(action) == "table" and action.message or action))
@@ -39,7 +40,7 @@ pub(super) async fn state(server: &Server) -> R<()> {
         G.add(rec, "iron-gear-wheel", 30, "PLAYER")
         rec.auto, rec.job, rec.crafting = nil, nil, nil
         local watch = cells.watch_piped
-        cells.watch_piped = function() error("boom") end
+        cells.watch_piped = function() error("boom on purpose") end
         local ok2, err2 = pcall(A.tick)
         cells.watch_piped = watch
         assert(ok2, tostring(err2))
