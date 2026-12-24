@@ -1,4 +1,5 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local kept = require("scripts.core.kept")
 local parts = require("scripts.production.parts")
 local util = require("scripts.core.util")
 local crafts = require("scripts.job.crafts")
@@ -48,12 +49,10 @@ script.on_event(defines.events.on_entity_died, function(event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.entity == entity then
-      local dropped = rec.job
-      jobs.release(dropped)
-      rec.job, rec.died_on = nil, entity.surface.name
+      local dropped = jobs.lost(rec)
+      rec.died_on = entity.surface.name
       crafts.reset(rec)
-      if storage.slot_roles then storage.slot_roles[entity.unit_number] = nil end -- (kit_roles' list for this body)
-      if storage.arm_priority then storage.arm_priority[entity.unit_number] = nil end -- (and what it armed against)
+      kept.forget_body(entity.unit_number)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
       local cause = event.cause and event.cause.valid and event.cause.name or nil
@@ -62,7 +61,7 @@ script.on_event(defines.events.on_entity_died, function(event)
       local joined = deaths.record(rec, entity.position, cause)
       -- The job it was on ended with it, unfinished: said as a failure, so nobody takes it for done (a model told its owner "the nests
       -- are cleared" the moment after the engineer died on the way to them).
-      if not joined and dropped and dropped.describe and not dropped.auto and not dropped.quiet then
+      if dropped then
         local left
         if dropped.kind == "clear" and dropped.all then
           local alive = 0
@@ -71,7 +70,8 @@ script.on_event(defines.events.on_entity_died, function(event)
         end
         util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer died" .. (cause and (" (killed by " .. cause .. ")") or "") ..
           " at " .. serpent.line(util.pos(entity.position)) .. " and the job ended with it, unfinished: nothing it was doing is done" ..
-          (left and (" (" .. left .. ")") or "") .. ". Do not report it as done."})
+          (left and (" (" .. left .. ")") or "") .. ". Do not report it as done." ..
+          (dropped.task and " Its queued task waits at the front of the queue, which is paused." or "")})
       end
       if not joined then
         util.emit(rec.id, "engineer_died", {position = util.pos(entity.position), cause = cause,

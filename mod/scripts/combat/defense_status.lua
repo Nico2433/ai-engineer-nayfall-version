@@ -187,7 +187,7 @@ local function beside_vehicle(rec, sub)
     return jobs.kinds.walk.tick(rec, sub.current)
   end)
   if not ok and type(done) == "table" and done.pending then error(done, 0) end
-  if not ok then util.unexpected("walk to the vehicle", done) end
+  if not ok then util.unexpected("walking to the vehicle to equip it", done) end
   sub.beside = not ok or done ~= nil
   return sub.beside
 end

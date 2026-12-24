@@ -8,7 +8,6 @@ local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
-local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.combat.threat")
 local M = require("scripts.combat.defense_shared")
@@ -40,10 +39,8 @@ function M.ride_hit(vehicle, event)
     local e = rec.entity
     local kind = rec.job and rec.job.kind
     if e and e.valid and driver == e and not (kind == "evade" or kind == "drive" or kind == "clear") then
-      local aside = rec.job
-      jobs.log(rec, "evade-vehicle", aside)
-      rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside,
-        describe = "the " .. route.name(vehicle) .. " is under attack: driving off"}
+      jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
+        describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
       local guns = containers.ammo_of(vehicle)
       util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
         position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
@@ -101,10 +98,8 @@ function M.engineer_hit(character, event)
       local hostile = hostile_near(e, 32)
       local now = stance(rec, hostile)
       if breaks_off then
-        local aside = jobs.set_aside(rec, "evade")
-        rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now,
-          describe = "under attack by " .. d.hit.attacker .. ": " .. now}
-        engineer.halt(rec)
+        jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now,
+          describe = "under attack by " .. d.hit.attacker .. ": " .. now})
       end
       if game.tick - (d.hit_told or -HIT_TOLD) >= HIT_TOLD then
         d.hit_told = game.tick
@@ -162,9 +157,8 @@ jobs.on_fall_back = function(rec)
   rec.fall_back = nil
   if rec.job or rec.entity.vehicle then return end
   rec.defense = rec.defense or {}
-  rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating", keep = "retreating",
-    describe = "falling back: " .. tostring(why)}
-  engineer.halt(rec)
+  jobs.over(rec, "fall-back", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating", keep = "retreating",
+    describe = "falling back: " .. tostring(why)})
 end
 -- What observe says while it lasts.
 function M.attack_state(rec)
@@ -268,7 +262,7 @@ local function repairs(rec, e)
   if not (d and d.repairs and next(d.repairs)) then return end
   if not crafts.free_hands(rec) then return end
   if d.low or game.tick < (d.next_repair or 0) then return end
-  local ok, err = pcall(jobs.start, rec, "repair", {})
+  local ok, err = pcall(jobs.start, rec, "repair", {defense = "repair"})
   if not ok then util.unexpected("job repair", err) end
   if not ok then d.next_repair = game.tick + 1800 end
 end
@@ -298,9 +292,9 @@ end
 function M.restore_aim(rec)
   local aim = rec.defense and rec.defense.aim
   if not aim then return end
-  rec.defense.aim = nil
+  -- (Forgotten once it is put back: tried again by the next upkeep.)
   local ok, err = pcall(spider_aim.put_back, aim.vehicle, aim.was, aim)
-  if not ok then util.unexpected("putting a vehicle's aim back", err) end
+  if ok then rec.defense.aim = nil else util.unexpected("putting back a spidertron's aim", err) end
 end
 jobs.restore_aim = M.restore_aim -- (roster.lua, when an engineer is removed: it can't require defense)
 local function set_aim(rec, v, on)

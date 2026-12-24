@@ -119,7 +119,8 @@ local kind_insert = {
       local current = target.get_recipe()
       if (not current or current.name ~= args.recipe) and smelter.may_set(rec, target) and target.get_output_inventory().is_empty()
           and target.get_inventory(defines.inventory.crafter_input).is_empty() and not target.is_crafting() then
-        pcall(target.set_recipe, args.recipe)
+        local ok, err = pcall(target.set_recipe, args.recipe)
+        if not ok then util.fail("The " .. target.name .. " can't be set to " .. tostring(args.recipe) .. ": " .. util.words(err)) end
       end
     end
     local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, swap = args.swap, describe = "putting " .. args.item .. " into " .. target.name}

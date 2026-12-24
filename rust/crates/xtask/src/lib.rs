@@ -11,6 +11,7 @@ pub mod eval;
 pub mod fake;
 pub mod game;
 pub mod harness;
+mod kept;
 pub mod layers;
 pub mod limits;
 mod lua_fields;

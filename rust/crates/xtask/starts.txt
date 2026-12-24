@@ -5,8 +5,5 @@
 2 combat/clear_job
 1 combat/defense_artillery
 2 combat/vehicle
-# Its job says it itself (`repair` starts with defense = "repair"), so nobody is woken: only the call doesn't show it.
-1 combat/defense_vehicle
 # Started by the engineer itself: the model is woken for nothing.
-1 combat/clear_stages
 1 production/block_parts

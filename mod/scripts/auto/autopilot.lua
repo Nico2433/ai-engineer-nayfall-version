@@ -12,6 +12,7 @@
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
 local util = require("scripts.core.util")
+local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 require("scripts.job.triggers")
@@ -283,9 +284,7 @@ local function run(eid, rec, keep_busy)
   local w = survey(rec)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
-  M.deciding = rec
-  local action, why = decide(rec, w, keep_busy)
-  M.deciding = nil
+  local action, why = util.during(M, "deciding", rec, decide, rec, w, keep_busy)
   if not action then
     if why and not why:find("%d") then note(rec, why) end
     s.status = why
@@ -319,12 +318,8 @@ function M.finished(rec, job, ok, result)
   end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then
-    local held = rec.held_order
-    rec.held_order = nil
-    if held and not rec.job then
-      M.resumed(s, held, job, ok)
-      jobs.resume(rec, held)
-    end
+    local held = jobs.take_back(rec)
+    if held then M.resumed(s, held, job, ok) end
     return
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.
@@ -401,10 +396,38 @@ function M.finished(rec, job, ok, result)
 end
 jobs.on_auto_finished = M.finished
 
+-- After a change of mods: of what it remembers of a base (per planet), the parts that name something gone: found, planned or counted anew.
+function M.forget_missing()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local states = {rec.auto}
+    for _, state in pairs(rec.auto_by_surface or {}) do states[#states + 1] = state end
+    for _, state in ipairs(states) do
+      gone.drop_naming(state)
+      gone.drop_keys(state.hand_mined)
+      gone.drop_keys(state.fetched and state.fetched.items)
+    end
+    rec.starved, rec.fuel_cycle, rec.farm_tried, rec.farm_why, rec.seed_tried, rec.supply_tried = nil, nil, nil, nil, nil, nil
+  end
+end
+
 -- Goals tell the owner when they're done or blocked; the owner's own goals also wake the AI to report.
 goals.on_change = function(rec, goal, text)
   tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. ".")
   goals.news(rec.id, goal, text, goal.status == "COMPLETE")
+end
+
+-- A surface was deleted or cleared: each engineer says once which of its goals end with it (the goals end them right after).
+function M.forget_surface(_, name)
+  for _, id in ipairs(util.engineer_order()) do
+    local items = {}
+    for _, goal in ipairs(goals.list(id)) do
+      if goal.surface == name and goal.status ~= "CANCELLED" then items[#items + 1] = goal.item .. " (" .. goal.id .. ")" end
+    end
+    if #items > 0 then
+      tell(storage.engineers[id], name .. " isn't there any more, with everything on it. My goals there ended: " .. table.concat(items, ", ") .. ".")
+    end
+  end
 end
 
 goals.on_unblocked = function(rec, goal)
@@ -426,9 +449,9 @@ function M.tick()
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then
         local s = state(rec)
-        s.status = "error: " .. (type(err) == "table" and tostring(err.message) or tostring(err))
+        s.status = "error: " .. util.words(err)
         s.pause_until = game.tick + 600
-        log("AI Engineer build order: " .. s.status)
+        util.unexpected("the build order", err)
       end
     end
   end
@@ -567,7 +590,7 @@ function M.start_order(rec, st)
   st.order.args.drills_ready = true -- (so it collects from them instead of asking for more)
   local ok, err = pcall(jobs.start, rec, st.order.kind, st.order.args)
   if not ok then util.unexpected("job " .. st.order.kind, err) end
-  if ok and st.task and rec.job then rec.job.task = st.task end
+  if ok and st.task and rec.job then jobs.give_task(rec, st.task) end
   if not ok then M.order_failed(rec, st, type(err) == "table" and err.message or tostring(err)) end
 end
 

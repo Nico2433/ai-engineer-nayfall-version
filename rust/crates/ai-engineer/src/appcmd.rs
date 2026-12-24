@@ -7,7 +7,7 @@ use engineer_core::applog;
 use engineer_core::config::*;
 use engineer_core::game::{RconGame, new_pairing_code, protocol_mismatch};
 use engineer_core::instance;
-use engineer_core::rcon::{Rcon, RconOptions};
+use engineer_core::rcon::Rcon;
 use engineer_core::settings::*;
 use engineer_core::updater;
 use engineer_core::updates;
@@ -530,11 +530,10 @@ async fn connect_game(opts: &ConfigOptions) -> Result<RconGame, Out> {
     let Some(r) = &config.rcon else {
         return Err(fail("No RCON settings. Run --setup."));
     };
-    let mut rcon = Rcon::new(RconOptions::new(
-        &r.host,
-        r.port as u16,
-        r.password.expose(),
-    ));
+    let mut rcon = match r.options() {
+        Ok(options) => Rcon::new(options),
+        Err(e) => return Err(fail(e)),
+    };
     if let Err(e) = rcon.connect().await {
         return Err(fail(format!("RCON: {e}")));
     }

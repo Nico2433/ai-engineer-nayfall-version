@@ -5,7 +5,6 @@ local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local jobs_policy = require("scripts.job.jobs_policy")
-local engineer = require("scripts.crew.engineer")
 local crafts = require("scripts.job.crafts")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.combat.arms")
@@ -129,15 +128,12 @@ end
 
 local function go(rec, s, n)
   local e = rec.entity
-  local aside = rec.job and jobs.set_aside(rec, "sally")
   local job = clear_walk.hunt_job(s.position, n)
   -- (`defense = "evade"`: when it ends, what was set aside goes on. `urgent`: its robots being out doesn't hold it.)
-  job.defense, job.aside, job.sally, job.sally_what, job.urgent, job.stage = "evade", aside, s.key, s.what, true, "sally_arm"
+  job.defense, job.sally, job.sally_what, job.urgent, job.stage = "evade", s.key, s.what, true, "sally_arm"
   job.describe = "hunting " .. n .. " biters at the " .. s.what .. " " .. serpent.line(util.pos(s.position))
   job.kind = "clear"
-  rec.job = job
-  engineer.halt(rec)
-  jobs.log(rec, "sally", job)
+  jobs.over(rec, "sally", job)
   s.went, s.by, s.job, s.done = game.tick, rec.id, job, nil
   announce(rec, job)
   return e
@@ -161,11 +157,7 @@ end
 
 -- The hunt there is over without being fought: what was set aside for it goes on.
 local function abandon(s)
-  local rec = storage.engineers[s.by]
-  rec.job = nil
-  if not (rec.entity and rec.entity.valid) then return end
-  engineer.halt(rec)
-  if s.job.aside then jobs.resume(rec, s.job.aside) end
+  jobs.abandon(storage.engineers[s.by])
 end
 
 -- One place a pass: the due one with most at stake; the others wait for the next.

@@ -1,5 +1,5 @@
 -- Settings, research, surfaces, forces and the owner dying (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
-local parts = require("scripts.production.parts")
+local kept = require("scripts.core.kept")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local autopilot = require("scripts.auto.autopilot")
@@ -10,10 +10,8 @@ local base_supply = require("scripts.production.base_supply")
 local outside = require("scripts.production.outside")
 script.on_event(defines.events.on_cargo_pod_finished_descending, outside.landed)
 local gui = require("scripts.ui.gui")
-local ship = require("scripts.crew.ship")
 local memory = require("scripts.crew.memory")
 local index = require("scripts.production.index")
-local built = require("scripts.core.built")
 
 -- Using the base switched off: its cache and scans go at once. (Switched on, an order still collecting the
 -- old way keeps only the engineer's own buildings from then on: jobs' `collected`.)
@@ -37,7 +35,7 @@ script.on_event(defines.events.on_research_finished, function(event)
   autopilot.milestones.research_changed(research.force) -- (keep-busy's requests and skips look again)
   farm.research_changed(research.force) -- (farms without a seed loop ask again)
   goals.research_changed(research.force) -- (blocked goals are planned again)
-  storage.fuel_for = {}
+  kept.changed("research")
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.entity and rec.entity.valid and rec.entity.force == research.force then
@@ -49,22 +47,15 @@ end)
 script.on_event(defines.events.on_research_reversed, function(event)
   world.stale(event.research.force)
   autopilot.milestones.research_changed(event.research.force)
-  storage.fuel_for = {}
+  kept.changed("research")
 end)
 
--- A deleted or cleared surface's cached world facts go (its map is gone or new).
-script.on_event(defines.events.on_pre_surface_deleted, function(event)
+-- A deleted or cleared surface: what was kept for it goes (its map is gone or new).
+script.on_event({defines.events.on_pre_surface_deleted, defines.events.on_surface_cleared}, function(event)
   local surface = game.get_surface(event.surface_index)
-  if surface then ship.forget_surface(surface.name); parts.forget_surface(surface.name) end -- (what the engineers kept per surface)
+  if surface then kept.forget_surface(event.surface_index, surface.name) end
 end)
-script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
-  world.forget_surface(event.surface_index)
-  for _, rec in pairs(storage.engineers) do built.forget_surface(rec, event.surface_index) end
-  index.forget_surface(event.surface_index)
-  autopilot.milestones.forget_surface(event.surface_index)
-  storage.fuel_for = {}
-  storage.fuel_items = {} -- (by surface name, gone with the surface; the rest are worked out again)
-end)
+script.on_event(defines.events.on_surface_renamed, function(event) kept.rename_surface(event.old_name, event.new_name) end)
 
 -- The regions `find` looks through (production/index.lua).
 script.on_event(defines.events.on_surface_created, function(event)
@@ -75,14 +66,16 @@ script.on_event(defines.events.on_chunk_generated, function(event)
 end)
 
 -- A force merged into another or reset: what it can make changed.
+local function other_research(force)
+  world.stale(force)
+  autopilot.milestones.research_changed(force)
+  kept.changed("research")
+end
 script.on_event(defines.events.on_forces_merged, function(event)
-  world.stale(event.destination)
-  storage.fuel_for = {}
+  kept.merge_force(event.source_index, event.source_name, event.destination.name)
+  other_research(event.destination)
 end)
-script.on_event(defines.events.on_force_reset, function(event)
-  world.stale(event.force)
-  storage.fuel_for = {}
-end)
+script.on_event(defines.events.on_force_reset, function(event) other_research(event.force) end)
 
 script.on_event(defines.events.on_player_died, function(event)
   -- (Told to each engineer the dead player owns.)
