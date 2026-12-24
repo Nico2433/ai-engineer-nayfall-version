@@ -18,13 +18,13 @@ pub(crate) async fn check_soak(w: &World<'_>) -> R<String> {
     let state = format!(
         r##"{ai}local o = {{}} for _, x in ipairs(storage.goals[0].list) do o[#o + 1] = x.id .. ":" .. x.item .. ":" .. x.status .. ":" .. (x.waiting and x.waiting.text or x.reason or ""):sub(1, 110) end local made = 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-ice-foundry"}}) do local r = m.get_recipe() if r and r.name == "automation-science-pack" then made = made + m.products_finished end end local log = rec.auto and rec.auto.log or {{}} rcon.print(helpers.table_to_json({{min = math.floor(game.tick / 3600), made = made, goals = table.concat(o, " | "), job = rec.job and rec.job.describe or "-", news = log[#log] and log[#log].text or "", coal = e.get_item_count("coal"), wood_trees = #e.surface.find_entities_filtered{{name = "wood-rock-tree"}}, burners = (function() local t = {{}} for _, m in pairs(rec.built or {{}}) do if m.valid then local fi = m.get_fuel_inventory() if fi then local ci = m.get_inventory(defines.inventory.crafter_input) local co = m.get_output_inventory() local function c(i) local r = {{}} if i then for _, v in pairs(i.get_contents()) do r[#r + 1] = v.name .. "x" .. v.count end end return table.concat(r, "+") end t[#t + 1] = m.name .. "=" .. fi.get_item_count() .. " [in " .. c(ci) .. " out " .. c(co) .. " " .. (m.status and tostring(m.status) or "?") .. " " .. string.format("%.0f,%.0f", m.position.x, m.position.y) .. "]" end end end return table.concat(t, ",") end)(), streak = rec.auto and rec.auto.streak or 0, pause = rec.auto and rec.auto.pause_until or 0, tick = game.tick, held = (function() local c = {{}} for k, v in pairs(e.get_main_inventory().get_contents()) do c[#c + 1] = v.name .. "=" .. v.count end table.sort(c) return table.concat(c, ",") end)(), cubes = e.get_item_count("obsidiax-obsidian-cube"), crafting = e.crafting_queue_size}}))"##
     );
-    w.lua("game.speed = 10 rcon.print(1)").await?;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
     let mut slowest = 0;
     let start = Instant::now();
     let mut last = String::new();
     let mut now = parse(&w.lua(&state).await?)?;
     while num(&now["min"]) < 40.0 && num(&now["made"]) < 20.0 && start.elapsed().as_secs() < 1500 {
-        sleep(Duration::from_millis(1500)).await;
+        sleep(Duration::from_millis(500)).await;
         let t = Instant::now();
         now = parse(&w.lua(&state).await?)?;
         let ms = t.elapsed().as_millis();
@@ -84,11 +84,11 @@ pub(crate) async fn check_no_coal(w: &World<'_>) -> R<String> {
     let log = format!(
         r##"{ai}local t = {{}} for _, l in ipairs(rec.auto and rec.auto.log or {{}}) do t[#t + 1] = l.text end rcon.print(table.concat(t, "\n"))"##
     );
-    w.lua("game.speed = 10 rcon.print(1)").await?;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
     let budget = GameWait::start(w, 5).await?;
     let mut text = String::new();
     while budget.left(w).await? {
-        sleep(Duration::from_millis(1500)).await;
+        sleep(Duration::from_millis(500)).await;
         text = w.lua(&log).await?;
         if text.contains("No coal is left") {
             break;
@@ -170,12 +170,12 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
         r##"{ai}f.technologies["obsidiax-welcome"].researched = true rcon.print(1)"##
     ))
     .await?;
-    w.lua("game.speed = 10 rcon.print(1)").await?;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
     // (Under the periodic re-plan's five minutes: the research is what plans it again.)
     let budget = GameWait::start(w, 1).await?;
     let mut now = parse(&w.lua(&state).await?)?;
     while now["status"] == "BLOCKED" && budget.left(w).await? {
-        sleep(Duration::from_millis(500)).await;
+        sleep(Duration::from_millis(166)).await;
         now = parse(&w.lua(&state).await?)?;
     }
     let took = budget.done(w, case).await?;
@@ -198,10 +198,10 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
         "a heating tower is blocked by the trip alone ({was})"
     );
     w.lua(&format!(
-        r##"{ai}f.technologies["automation"].researched = true game.speed = 10 rcon.print(1)"##
+        r##"{ai}f.technologies["automation"].researched = true game.speed = 30 rcon.print(1)"##
     ))
     .await?;
-    sleep(Duration::from_secs(2)).await;
+    sleep(Duration::from_millis(666)).await;
     w.lua("game.speed = 1 rcon.print(1)").await?;
     check_eq!(case, w.lua(&refused).await?, was, "it stays refused");
     tool(w, "goal", json!({"action": "cancel", "id": far})).await?;
@@ -270,11 +270,11 @@ pub(crate) async fn check_burner_science(w: &World<'_>) -> R<String> {
     let state = format!(
         r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local o = {{status = g.status, reason = g.reason or "", foundries = 0, frozen = 0, made = 0, job = rec.job and rec.job.describe or ""}} local b = g.block for _, m in ipairs(b and e.surface.find_entities_filtered{{name = "obsidiax-ice-foundry", area = b.area}} or {{}}) do o.foundries = o.foundries + 1 if m.frozen then o.frozen = o.frozen + 1 end local rc = m.get_recipe() if rc and rc.name == "automation-science-pack" then o.made = o.made + m.products_finished end end rcon.print(helpers.table_to_json(o))"##
     );
-    w.lua("game.speed = 10 rcon.print(1)").await?;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
     let budget = GameWait::start(w, 5).await?;
     let mut now = parse(&w.lua(&state).await?)?;
     while num(&now["made"]) < 1.0 && now["status"] != "BLOCKED" && budget.left(w).await? {
-        sleep(Duration::from_millis(500)).await;
+        sleep(Duration::from_millis(166)).await;
         now = parse(&w.lua(&state).await?)?;
     }
     budget.done(w, case).await?;
