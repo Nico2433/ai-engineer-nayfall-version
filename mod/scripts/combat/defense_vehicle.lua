@@ -93,11 +93,14 @@ function M.engineer_hit(character, event)
       local source = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
       d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
         position = source and util.pos(source.position) or nil}
-      local hostile = hostile_near(e, 32)
-      local now = stance(rec, hostile)
       -- (Driving, it keeps driving: the vehicle is its way out.)
       if rec.job and rec.job.kind == "clear" then return end
-      if not (rec.job and rec.job.kind == "evade") and not e.vehicle then
+      local breaks_off = not (rec.job and rec.job.kind == "evade") and not e.vehicle
+      -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
+      if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
+      local hostile = hostile_near(e, 32)
+      local now = stance(rec, hostile)
+      if breaks_off then
         local aside = jobs.set_aside(rec, "evade")
         rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now,
           describe = "under attack by " .. d.hit.attacker .. ": " .. now}

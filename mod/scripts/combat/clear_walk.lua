@@ -119,11 +119,19 @@ local function path_threat(rec, job, path, dashing)
     from = to
   end
   local others = {}
-  for _, t in ipairs(targets(e, e.position, far + 50)) do if not mine[t.unit_number] then others[#others + 1] = t end end
+  -- (Each nest and worm read once, not for every point of the way.)
+  local here = e.position
+  for _, t in ipairs(targets(e, here, far + 50)) do
+    if not mine[t.unit_number] then
+      local at = t.position
+      others[#others + 1] = {entity = t, position = at, reach = reach_of(t) + 2, from_here = util.distance(here, at) - 4}
+    end
+  end
   for _, p in ipairs(points) do
-    for _, t in ipairs(others) do
-      local d = util.distance(p, t.position)
-      if d < reach_of(t) + 2 and d < util.distance(e.position, t.position) - 4 then
+    for _, o in ipairs(others) do
+      local d = util.distance(p, o.position)
+      if d < o.reach and d < o.from_here then
+        local t = o.entity
         return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first", t
       end
     end

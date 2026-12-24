@@ -247,7 +247,11 @@ end
 function stages.hunt(rec, job)
   local e = rec.entity
   local from = job.hunt_from
-  local units = loose(e, from, HUNT_RADIUS)
+  -- (Looked for every fifth tick; between, the ones seen that still live.)
+  local units = {}
+  for _, u in ipairs(game.tick % 5 ~= 0 and job.hunt_seen or {}) do if u.valid then units[#units + 1] = u end end
+  if #units == 0 then units = loose(e, from, HUNT_RADIUS) end
+  job.hunt_seen = units
   job.units_left = #units
   job.units_start = math.max(job.units_start or 0, #units)
   job.killed = job.units_start - #units
@@ -257,13 +261,16 @@ function stages.hunt(rec, job)
   end
   -- A survivor beside a nest we haven't taken on: evaluate it.
   if game.tick % 60 == 0 then
-    for _, u in ipairs(units) do
-      local near = targets(e, u.position, 40, false)
-      local fresh = {}
-      for _, t in ipairs(near) do
-        local known = false
-        for _, g in ipairs(job.groups) do for _, m in ipairs(g) do if m == t then known = true end end end
-        if not known then fresh[#fresh + 1] = t end
+    -- (One search for all of them: the nests not taken on, each read once; then who is within 40 tiles of one.)
+    local known, strange = {}, {}
+    for _, g in ipairs(job.groups) do for _, m in ipairs(g) do if m.valid then known[m.unit_number] = true end end end
+    for _, t in ipairs(targets(e, from, HUNT_RADIUS + 40, false)) do
+      if not known[t.unit_number] then strange[#strange + 1] = {entity = t, position = t.position, reach = 40 + util.body_radius(t.prototype)} end
+    end
+    for _, u in ipairs(#strange > 0 and units or {}) do
+      local at, fresh = u.position, {}
+      for _, t in ipairs(strange) do
+        if util.distance(at, t.position) <= t.reach then fresh[#fresh + 1] = t.entity end
       end
       if #fresh > 0 then
         local group = groups(fresh, u.position)[1]
@@ -317,11 +324,16 @@ local HURT = 0.6
 local function roamer_alarm(rec, job)
   local e = rec.entity
   if e.vehicle then return nil end
-  local near = {}
+  local near, nests = {}, nil
   for _, u in ipairs(roamers(e, e.position, ROAMER_SEEN)) do
-    local theirs = job.first ~= nil and util.distance(job.first, u.position) < 60
-    for _, t in ipairs(job.all or {}) do
-      if t.valid and util.distance(t.position, u.position) < 40 then theirs = true break end
+    if not nests then
+      nests = {}
+      for _, t in ipairs(job.all or {}) do if t.valid then nests[#nests + 1] = t.position end end
+    end
+    local at = u.position
+    local theirs = job.first ~= nil and util.distance(job.first, at) < 60
+    for _, p in ipairs(nests) do
+      if theirs or util.distance(p, at) < 40 then theirs = true break end
     end
     if not theirs then near[#near + 1] = u end
   end
