@@ -174,7 +174,12 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "22 tiles off, what the last view holds: {off}"
     );
     cmd(r###"storage.goals = storage.goals or {} storage.goals[42] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-plate", block = {area = {left_top = {x = 222, y = -2}, right_bottom = {x = 228, y = 4}}}}}} storage.base_supply.res = nil rcon.print(1)"###).await?;
-    check!("game/base", warm(c,&format!(r###"local f, why = B.find(rec, "iron-plate", "normal", {}) rcon.print(why or helpers.table_to_json(f and {{x = f.x, y = f.y, avail = f.avail}} or {{none = true}}))"###,200),50).await? == json!({"x":249.5,"y":-7.5,"avail":35}), "{}", "another engineer's goal area is reserved");
+    let other = warm(c,&format!(r###"local f, why = B.find(rec, "iron-plate", "normal", {}) rcon.print(why or helpers.table_to_json(f and {{x = f.x, y = f.y, avail = f.avail}} or {{none = true}}))"###,200),50).await?;
+    check!(
+        "game/base",
+        other == json!({"x":249.5,"y":-7.5,"avail":35}),
+        "another engineer's goal area is reserved: {other}"
+    );
     cmd(r###"J.start(rec, "supply", {item = "iron-plate", count = 10}) rcon.print(1)"###).await?;
     let trip = c.wait_for(&["job_done", "job_failed"], 60000).await?;
     println!("{} {}", "supply:", trip["data"].to_string());
@@ -187,8 +192,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/base",
         trip["data"]["result"]["taken"] == 10,
-        "{}",
-        "test-game.ts:171"
+        "the supply job takes 10: {}",
+        trip["data"]
     );
     check_match!(
         "game/base",
@@ -196,8 +201,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
             .as_str()
             .ok_or("expected text")?,
         r###"^Took 10 iron-plate from the output chest at \(249\.5,-7\.5\); 30 remain$"###,
-        "{}",
-        "test-game.ts:172"
+        "the receipt names the chest and the 30 left: {}",
+        trip["data"]
     );
     cmd(r###"J.start(rec, "steps", {steps = {{action = "collect", item = "iron-plate", count = 60}}}) rcon.print(1)"###).await?;
     let many = c.wait_for(&["job_done", "job_failed"], 90000).await?;
@@ -214,21 +219,22 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "game/base",
         got["note"].as_str().ok_or("expected text")?,
         "Only 31 of the 60",
-        "{}",
-        "test-game.ts:181"
+        "the note says only 31 of the 60 were there: {}",
+        got
     );
     check!(
         "game/base",
         got["receipts"].as_array().ok_or("expected an array")?.len() == 3,
-        "{}",
-        "test-game.ts:182"
+        "a receipt from each of three chests: {}",
+        got
     );
+    let counts = parse(&cmd(COUNTS).await?)?;
     check!(
         "game/base",
-        parse(&cmd(COUNTS).await?)?
+        counts
             == json!({"CA":5,"CB":5,"D1":100,"D2":100,"R":100,"CL":100,"CG":100,"CT":0,"CB2":0,"belt":1}),
-        "{}",
-        "floors kept, decoys untouched"
+        "floors kept, decoys untouched: {}",
+        counts
     );
     cmd(r###"T.CA.insert{name = "iron-plate", count = 50} B.forget(T.CA) rcon.print(1)"###).await?;
     let rewired = warm(c,r###"local f, why = B.find(rec, "iron-plate", "normal", 10) if why then rcon.print(why) return end local v = s.create_entity{name = "inserter", position = {250.5, -7.5}, direction = 12, force = "player"} if math.floor(v.pickup_position.x) ~= 249 then v.destroy() v = s.create_entity{name = "inserter", position = {250.5, -7.5}, direction = 4, force = "player"} end e.teleport({248.5, -6.5}) local r, w = B.withdraw(rec, f, "iron-plate", "normal", 10) v.destroy() rcon.print(helpers.table_to_json({x = f.x, taken = r and r.taken or 0, why = w, left = T.CA.get_item_count("iron-plate")}))"###,50).await?;
@@ -243,15 +249,15 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/base",
         switched["taken"] == 0,
-        "{}",
-        "test-game.ts:196"
+        "with the force production setting off nothing is taken: {}",
+        switched
     );
     check_match!(
         "game/base",
         switched["why"].as_str().ok_or("expected text")?,
         "turned off",
-        "{}",
-        "test-game.ts:197"
+        "and it says the setting is turned off: {}",
+        switched
     );
     cmd(r###"e.teleport({240.5, 0.5}) J.start(rec, "supply", {item = "iron-plate", count = 10}) rcon.print(1)"###).await?;
     sleep(Duration::from_millis(300)).await;
@@ -343,14 +349,15 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "game/base",
         into_c_a["data"]["result"]["from_base"]["receipts"]
             == json!(["Took 3 iron-plate from the output chest at (235.5,6.5); 5 remain"]),
-        "test-game.ts:237: {}",
+        "the insert takes 3 plates from the other chest, 5 remain: {}",
         into_c_a["data"]["result"]["from_base"]
     );
+    let counts = parse(&cmd(COUNTS).await?)?;
     check!(
         "game/base",
-        parse(&cmd(COUNTS).await?)?["CA"] == 65,
-        "{}",
-        "the destination only gained"
+        counts["CA"] == 65,
+        "the destination chest only gained (65): {}",
+        counts
     );
     cmd(&format!("{}{}",home,r###"T.CA.remove_item{name = "iron-plate", count = 52} e.remove_item{name = "iron-plate", count = 100000} B.forget(T.CA) rcon.print(1)"###)).await?;
     let partial = warm(c,&format!("{}{}",STEPS,r###"local st, w = J.make_steps(rec, "iron-plate", 12) rcon.print(helpers.table_to_json(st or {why = w}))"###),50).await?;
@@ -358,22 +365,24 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/base",
         partial[0] == json!({"action":"collect","item":"iron-plate","count":8}),
-        "{}",
-        "the base's 8 first"
+        "the base's 8 plates are collected first: {}",
+        partial
     );
     let ps = array(&partial)?;
     check!(
         "game/base",
         ps.iter()
             .any(|s| s["action"] == "insert" && s["item"] == "iron-ore" && s["count"] == 4),
-        "only 4 smelted"
+        "only the 4 missing plates are smelted: {}",
+        partial
     );
     check!(
         "game/base",
         ps.iter()
             .find(|s| s["action"] != "collect")
             .is_some_and(|s| s["action"] == "place"),
-        "a furnace of its own"
+        "after collecting, it places a furnace of its own: {}",
+        partial
     );
 
     check!(
@@ -382,7 +391,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
             .any(|s| [(250, -10), (236, 4), (244, -1), (226, 0), (255, 17)]
                 .iter()
                 .any(|&(x, y)| s["x"] == x && s["y"] == y)),
-        "never a furnace it doesn't own"
+        "never a furnace it doesn't own: {}",
+        partial
     );
 
     let burner = warm(c,&format!("{}{}",STEPS,r###"local st, w = J.make_steps(rec, "burner-inserter", e.get_item_count("burner-inserter") + 1) rcon.print(helpers.table_to_json(st or {why = w}))"###),50).await?;
@@ -392,14 +402,16 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         array(&burner)?
             .iter()
             .any(|s| s["action"] == "collect" && s["item"] == "iron-gear-wheel" && s["count"] == 1),
-        "the gear from the base"
+        "the gear is taken from the base: {}",
+        burner
     );
     check!(
         "game/base",
         array(&burner)?
             .iter()
             .any(|s| s["action"] == "craft" && s["recipe"] == "burner-inserter"),
-        "burner inserter craft"
+        "the burner inserter is crafted: {}",
+        burner
     );
 
     let ghost_list = r###"local l = {} for i = 1, 5 do l[i] = {item = "stone-furnace", quality = "normal", per = 1} end "###;
@@ -408,8 +420,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/base",
         stocked == json!({"ok":true}),
-        "{}",
-        "no drills for stocked furnaces"
+        "no drills while the base has the furnaces: {}",
+        stocked
     );
     cmd(r###"T.CA.remove_item{name = "stone-furnace", count = 10} B.forget(T.CA) rcon.print(1)"###)
         .await?;
@@ -417,35 +429,35 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/base",
         unstocked == json!({"ok":false,"pending":true}),
-        "{}",
-        "with none, drills first"
+        "with none in the base, drills first: {}",
+        unstocked
     );
     let starter_out = warm(c,&format!("{}{}",STEPS,r###"for x = 209, 213 do for y = 29, 33 do s.create_entity{name = "stone", position = {x + 0.5, y + 0.5}, amount = 500} end end local d = s.create_entity{name = "burner-mining-drill", position = {211, 31}, direction = 8, force = "player"} local c = s.create_entity{name = "wooden-chest", position = d.drop_position, force = "player"} rec.built[d.unit_number] = d rec.built[c.unit_number] = c T.drill = d rec.own_view = nil local a = J.make_steps(rec, "stone", 60, nil, true) local b1, w1, o1 = J.make_steps(rec, "stone", 60) d.destroy() local b2, w2, o2 = J.make_steps(rec, "stone", 60, nil, true) rcon.print(helpers.table_to_json({own = a and a[1], ores = o1 and #o1 or 0, after = b2 and "plan" or w2, again = o2 and #o2 or 0}))"###),50).await?;
     println!("{} {}", "starter output:", starter_out.to_string());
     check!(
         "game/base",
         starter_out["own"] == json!({"action":"collect","item":"stone","count":60,"wait":true}),
-        "{}",
-        "collects (waiting) from its own drill's chest"
+        "it collects (waiting) from its own drill's chest: {}",
+        starter_out
     );
     check!(
         "game/base",
         starter_out["ores"] == 1,
-        "{}",
-        "not ready: drills first"
+        "not ready yet: drills first: {}",
+        starter_out
     );
     check_match!(
         "game/base",
         starter_out["after"].as_str().ok_or("expected text")?,
         "drills built for it",
-        "{}",
-        "test-game.ts:277"
+        "after its own drill is gone, drills are built for it: {}",
+        starter_out
     );
     check!(
         "game/base",
         starter_out["again"] == 0,
-        "{}",
-        "never the same drills again"
+        "the same drills aren't asked for again: {}",
+        starter_out
     );
     c.tool(
         "insert",
@@ -467,8 +479,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
             .as_str()
             .ok_or("expected text")?,
         "^Not started yet",
-        "{}",
-        "test-game.ts:285"
+        "the insert is answered as not started yet: {}",
+        handoff["data"]
     );
     let queued = c.game.tool("queue",json!({"tool":"insert","args":json!({"x":230.5,"y":-10.5,"item":"stone","count":60}),"title":"stone into the chest"})).await?;
     check!("game/base", queued.ok, "queue: {}", queued.error);
