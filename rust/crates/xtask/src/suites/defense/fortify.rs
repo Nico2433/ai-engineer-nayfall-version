@@ -96,7 +96,7 @@ pub(super) async fn fortify(server: &Server, feed: &mut Feed) -> R<()> {
         let d = w.as_f64().unwrap_or(0.0);
         check!(
             "defense/ring",
-            d >= 10.0 && d <= 15.5,
+            (10.0..=15.5).contains(&d),
             "a wall at {d:.1} tiles: outside the turrets, never past the radius plus the gap"
         );
     }
@@ -470,10 +470,10 @@ pub(super) async fn outmatched(server: &Server) -> R<()> {
     // Target filters for support turrets (a siege): set to the worm, a turret ignores the biters in front of it and shoots the worm; cleared,
     // it shoots them.
     server
-        .mod_lua(&format!("local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
-             local t=s.create_entity{{name='gun-turret',position={{30,0}},force='player'}} t.insert{{name='piercing-rounds-magazine',count=40}} \
-             local w=s.create_entity{{name='small-worm-turret',position={{44,0}},force='enemy'}} w.destructible=true storage.worm=w storage.sturret=t \
-             storage.bait={{}} for i=1,3 do local u=s.create_entity{{name='small-biter',position={{38,-3+i*2}},force='enemy'}} u.disabled_by_script=true storage.bait[#storage.bait+1]=u end rcon.print(1)"))
+        .mod_lua("local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+             local t=s.create_entity{name='gun-turret',position={30,0},force='player'} t.insert{name='piercing-rounds-magazine',count=40} \
+             local w=s.create_entity{name='small-worm-turret',position={44,0},force='enemy'} w.destructible=true storage.worm=w storage.sturret=t \
+             storage.bait={} for i=1,3 do local u=s.create_entity{name='small-biter',position={38,-3+i*2},force='enemy'} u.disabled_by_script=true storage.bait[#storage.bait+1]=u end rcon.print(1)")
         .await.map(|r| println!("outmatched filter setup: {r}"))?;
     let set = modl(server, "local D=mod('defense') rcon.print(D.set_target_filter({storage.sturret},{'small-worm-turret'}))").await?;
     server.lua("game.speed=3 rcon.print(1)").await?;

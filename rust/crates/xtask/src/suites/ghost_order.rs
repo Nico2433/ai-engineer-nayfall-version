@@ -55,7 +55,7 @@ async fn build(server: &Server) -> R<Value> {
             if not seen.done and game.surfaces[1].count_entities_filtered{type = 'entity-ghost'} == 0 then seen.done = game.tick - start end end) \
         local ok, err = pcall(mod('jobs').start, storage.engineers[storage.who], 'ghosts', {x = 0, y = 0, radius = 64}) \
         rcon.print(helpers.table_to_json({refused = not ok and serpent.line(err) or nil}))").await.and_then(|v| match v["refused"].as_str() {
-            Some(why) => Err(format!("the job was refused: {why}").into()),
+            Some(why) => Err(format!("the job was refused: {why}")),
             None => Ok(()),
         })?;
     modj(server, "game.speed = 10 rcon.print('{}')").await?;

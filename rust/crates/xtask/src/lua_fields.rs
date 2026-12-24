@@ -486,14 +486,12 @@ fn tables(tree: &Mod) -> Tables {
             }
             if let Some((path, after)) = require_at(t, i)
                 && modules.contains_key(&path)
+                && is(t, after, ".")
+                && let Some(field) = name(t, after + 1)
+                && assigned(t, after + 2)
             {
-                if is(t, after, ".")
-                    && let Some(field) = name(t, after + 1)
-                    && assigned(t, after + 2)
-                {
-                    let other = tree.table_of(&path).to_string();
-                    tables.fields.entry(other).or_default().insert(field.into());
-                }
+                let other = tree.table_of(&path).to_string();
+                tables.fields.entry(other).or_default().insert(field.into());
             }
         }
         // `return {a = …, b = …}` at the end of a file.
