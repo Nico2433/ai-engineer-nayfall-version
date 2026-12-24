@@ -31,7 +31,7 @@ pub fn server_identity(url: &str) -> String {
 }
 
 /// Which server of which backend: one entry in the list of choices and in what a look found.
-pub(crate) fn endpoint_key(backend: Backend, url: &str) -> String {
+pub fn endpoint_key(backend: Backend, url: &str) -> String {
     format!("{} {}", backend.as_str(), server_identity(url))
 }
 
