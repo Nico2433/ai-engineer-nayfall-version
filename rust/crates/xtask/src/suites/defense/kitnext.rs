@@ -410,7 +410,7 @@ pub(super) async fn gun_overkill(server: &Server) -> R<()> {
         &format!(
             "local r=storage.engineers[0] local e={E} e.clear_items_inside() for i=1,3 do e.get_inventory(defines.inventory.character_guns)[i].clear() end \
              e.insert{{name='rocket-launcher'}} e.insert{{name='rocket',count=30}} e.insert{{name='submachine-gun'}} e.insert{{name='piercing-rounds-magazine',count=30}} \
-             e.surface.create_entity{{name='small-biter',position={{60.5,0.5}},force='enemy'}}.active=false rcon.print(1)"
+             e.surface.create_entity{{name='small-biter',position={{60.5,0.5}},force='enemy'}}.disabled_by_script=true rcon.print(1)"
         ),
     )
     .await?;

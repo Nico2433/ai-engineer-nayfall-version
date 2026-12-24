@@ -15,15 +15,18 @@ local P = {}
 local MAX_TARGETS = 2000
 local SKIP_TYPES = {character = true, ["entity-ghost"] = true, ["tile-ghost"] = true, resource = true, cliff = true, ["character-corpse"] = true}
 
+local function key(name, p) return name .. "@" .. p.x .. "," .. p.y end
+
 -- What is marked for deconstruction in `area` ({{x1,y1},{x2,y2}}) on the engineer's surface, of its force or the neutral one (trees, rocks),
--- nearest the engineer first (ties by position, so the order is the same on every peer).
+-- nearest the engineer first (ties by position, so the order is the same on every peer). Third, the same with each one's place and key.
 function M.marked_in(rec, area)
   local e = rec.entity
   local from = e.position
   local list = {}
   for _, t in ipairs(e.surface.find_entities_filtered{area = area, force = {e.force, "neutral"}, to_be_deconstructed = true}) do
     if t ~= e and not SKIP_TYPES[t.type] and t.minable then
-      list[#list + 1] = {entity = t, d = util.distance(from, t.position), x = t.position.x, y = t.position.y}
+      local p = t.position
+      list[#list + 1] = {entity = t, d = util.distance(from, p), x = p.x, y = p.y, key = key(t.name, p)}
     end
   end
   table.sort(list, function(a, b)
@@ -31,12 +34,37 @@ function M.marked_in(rec, area)
     if a.x ~= b.x then return a.x < b.x end
     return a.y < b.y
   end)
-  local out = {}
-  for i = 1, math.min(#list, MAX_TARGETS) do out[i] = list[i].entity end
-  return out, #list
+  local out, places = {}, {}
+  for i = 1, math.min(#list, MAX_TARGETS) do
+    local t = list[i]
+    out[i], places[i] = t.entity, {entity = t.entity, x = t.x, y = t.y, key = t.key}
+  end
+  return out, #list, places
 end
 
-local function key(t) return t.name .. "@" .. t.position.x .. "," .. t.position.y end
+-- The nearest target that is still marked, or nil. Chosen by the places kept with them: the game is asked about that one only, and about the
+-- others only when it turns out to be gone or unmarked.
+local function next_target(e, job)
+  local at = e.position
+  local function nearest(standing)
+    local best, best_d
+    for _, t in ipairs(job.targets) do
+      if not job.skip[t.key] then
+        local dx, dy = t.x - at.x, t.y - at.y
+        local d = dx * dx + dy * dy
+        if (not best_d or d < best_d) and (not standing or standing(t)) then best, best_d = t, d end
+      end
+    end
+    return best
+  end
+  local function standing(t)
+    if not t.entity.valid then job.skip[t.key] = true return false end
+    return t.entity.to_be_deconstructed()
+  end
+  local best = nearest()
+  if best and not standing(best) then best = nearest(standing) end
+  return best
+end
 
 local function counted(map)
   local out = {}
@@ -47,7 +75,7 @@ end
 
 local function result(rec, job)
   local left = 0
-  for _, t in ipairs(job.todo) do if t.valid and t.to_be_deconstructed() then left = left + 1 end end
+  for _, t in ipairs(job.targets) do if t.entity.valid and t.entity.to_be_deconstructed() then left = left + 1 end end
   local why = {}
   for _, s in ipairs(job.skipped) do why[s.name .. ": " .. s.why] = (why[s.name .. ": " .. s.why] or 0) + 1 end
   local skipped = {}
@@ -61,19 +89,28 @@ end
 -- (The target being worked on is `job.current`: path_finished looks for a walk's path request there.)
 local kind_unmark = {
   start = function(rec, args)
-    local todo, n = M.marked_in(rec, args.area)
-    if #todo == 0 then util.fail("Nothing is marked for deconstruction there") end
-    return {todo = todo, removed = {}, total = 0, skipped = {}, skip = {}, describe = "taking down " .. n .. " things marked for deconstruction",
+    local _, n, targets = M.marked_in(rec, args.area)
+    if n == 0 then util.fail("Nothing is marked for deconstruction there") end
+    return {targets = targets, removed = {}, total = 0, skipped = {}, skip = {}, describe = "taking down " .. n .. " things marked for deconstruction",
       start_held = kind_mine.held(rec.entity)}
   end,
   tick = function(rec, job)
     local e = rec.entity
+    -- (A job saved by an earlier version holds the things alone.)
+    if job.todo then
+      job.targets = {}
+      for _, t in ipairs(job.todo) do
+        if t.valid then job.targets[#job.targets + 1] = {entity = t, x = t.position.x, y = t.position.y, key = key(t.name, t.position)} end
+      end
+      job.todo = nil
+    end
     local cur = job.current
     if cur then
       local target = cur.target
       if not target.valid or not target.to_be_deconstructed() then
         -- (Gone: mined by us, or by a robot; unmarked meanwhile: nothing to do.)
         if not target.valid then
+          job.skip[cur.key] = true
           parts.taken(cur.unit) -- (marked, and taken down on somebody's order: a goal's part is taken out)
           job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
           job.total = job.total + 1
@@ -114,19 +151,13 @@ local kind_unmark = {
       end
       return nil
     end
-    -- The next: the one nearest now that is still marked.
-    local best, best_d
-    for _, t in ipairs(job.todo) do
-      if t.valid and t.to_be_deconstructed() and not job.skip[key(t)] then
-        local d = util.distance(e.position, t.position)
-        if not best_d or d < best_d then best, best_d = t, d end
-      end
-    end
-    if not best then
+    local nxt = next_target(e, job)
+    if not nxt then
       engineer.halt(rec)
       return result(rec, job)
     end
-    job.current = {target = best, name = best.name, unit = best.unit_number, key = key(best), describe = "picking up " .. best.name}
+    local t = nxt.entity
+    job.current = {target = t, name = t.name, unit = t.unit_number, key = nxt.key, describe = "picking up " .. t.name}
     return nil
   end,
 }

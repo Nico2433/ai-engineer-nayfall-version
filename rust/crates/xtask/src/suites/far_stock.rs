@@ -139,7 +139,13 @@ async fn body(server: &Server) -> R<()> {
     // More than the base has, asked before the look is done: it crafts what it can and says what ran out, or with
     // nothing to craft from says nothing near has more, nor do a few chests farther off. (The chest is emptied after the first of them.)
     for (label, wood, spot, said_so) in [
-        ("part", 8, "{35,-30}", "short of wood"),
+        // (The chest still holds about half, which doesn't cover what is short, so it stays.)
+        (
+            "part",
+            8,
+            "{35,-30}",
+            "Crafted 4 of 200, short 392 wood: nothing near has more, nor do a few chests farther off",
+        ),
         (
             "some",
             8,
@@ -159,8 +165,13 @@ async fn body(server: &Server) -> R<()> {
         } else {
             "game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).clear_items_inside() "
         };
+        // (The game refuses to remove none, and the rest of the line wouldn't run.)
+        let drop = match 8 - wood {
+            0 => String::new(),
+            n => format!("rec.entity.remove_item{{name='wood',count={n}}} "),
+        };
         server
-            .lua(&format!("{ready}{emptied}rec.entity.remove_item{{name='wood',count=8-{wood}}} storage.events={{}} rec.entity.teleport({spot}) rcon.print(1)"))
+            .lua(&format!("{ready}{emptied}{drop}storage.events={{}} rec.entity.teleport({spot}) rcon.print(1)"))
             .await?;
         game.tool_ok("craft", json!({"recipe":"wooden-chest","count":200}))
             .await?;

@@ -1,8 +1,8 @@
 //! `cargo xtask`: see the library for what it is.
 use std::process::ExitCode;
-use xtask::{R, check, commands, fake, limits, modzip, prune, suites};
+use xtask::{R, check, commands, fake, limits, modzip, prune, suite_record, suites};
 
-const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | check-mod | list | prune\n  test <suite>\n  diag <base|lines|red|spot|joblog> <save> …\n  smoke-app | eval planets\n  mod-api [--write|--check|--keys]\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
+const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | check-mod | list | prune\n  test <suite>\n  suite-record\n  diag <base|lines|red|spot|joblog> <save> …\n  smoke-app | eval planets\n  mod-api [--write|--check|--keys]\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -23,8 +23,10 @@ fn main() -> ExitCode {
         ["check-version"] => check::version(),
         ["check-mod"] => check::mod_rules()
             .and_then(|()| xtask::size::check())
+            .and_then(|()| xtask::layers::check())
             .and_then(|()| xtask::docs::check()),
         ["prune"] => Ok(()),
+        ["suite-record"] => suite_record::check(),
         ["list"] => {
             commands::list();
             Ok(())

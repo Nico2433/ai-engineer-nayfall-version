@@ -283,7 +283,7 @@ impl Catalog {
                     return Some(format!("{key} must be true or false"));
                 }
             }
-            kind => {
+            kind @ ("number" | "integer") => {
                 let Some(n) = value.as_f64().filter(|f| f.is_finite()) else {
                     return Some(format!("{key} must be a number"));
                 };
@@ -305,6 +305,8 @@ impl Catalog {
                     return Some(format!("{key} is too large"));
                 }
             }
+            // No type, or one the app doesn't know: the mod checks it.
+            _ => {}
         }
         None
     }

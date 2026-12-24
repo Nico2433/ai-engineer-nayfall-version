@@ -322,6 +322,10 @@ impl CliDriver {
         let dir = PrivateDir::new().map_err(|e| io("the run's private folder", e))?;
         let result = self.run_in(run, session, &mcp, &dir).await;
         dir.remove();
+        // What the CLI unpacked to run (OpenCode: about 22 MB) isn't kept with the conversation's home.
+        if let Ok(root) = self.root() {
+            empty_temporary(&run.conversation, self.kind, &root);
+        }
         result
     }
 

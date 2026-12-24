@@ -104,6 +104,8 @@ struct Tally {
     ran: Vec<String>,
     servers: usize,
     skipped: Vec<(String, String)>,
+    /// A selector named what to run.
+    narrowed: bool,
 }
 
 static TALLY: Mutex<Tally> = Mutex::new(Tally {
@@ -111,6 +113,7 @@ static TALLY: Mutex<Tally> = Mutex::new(Tally {
     ran: Vec::new(),
     servers: 0,
     skipped: Vec::new(),
+    narrowed: false,
 });
 
 fn tally() -> std::sync::MutexGuard<'static, Tally> {
@@ -204,6 +207,7 @@ fn pick(var: &str, value: &str, names: &[&str], part: bool) -> R<Selection> {
         }
         out.extend(found.into_iter().map(|n| n.to_string()));
     }
+    tally().narrowed = true;
     Ok(Selection(Some(out)))
 }
 
@@ -264,25 +268,33 @@ fn verdict(suite: &str, t: &Tally) -> Verdict {
 }
 
 /// The end of a suite's run, after everything it started is closed: its last line, and whether what returned `Ok` really tried
-/// anything. Exits with `SKIPPED` when all it did was leave things out.
-pub fn conclude(suite: &str, result: R<()>) -> R<()> {
+/// anything. Exits with `SKIPPED` when all it did was leave things out. Written down against the commit `at` (suite_record.rs).
+pub fn conclude(suite: &str, at: &str, result: R<()>) -> R<()> {
     let found = verdict(suite, &tally());
+    let narrowed = tally().narrowed;
+    let record = |code| crate::suite_record::add(suite, at, code, narrowed);
     match (result, found) {
         (Ok(()), Verdict::Passed(line)) => {
             if let Some(line) = line {
                 println!("{line}");
             }
+            record(0);
             Ok(())
         }
         (Ok(()), Verdict::Skipped(line)) => {
             println!("{line}");
+            record(SKIPPED);
             std::process::exit(SKIPPED)
         }
-        (Ok(()), Verdict::Nothing(e)) => Err(e),
+        (Ok(()), Verdict::Nothing(e)) => {
+            record(1);
+            Err(e)
+        }
         (Err(e), _) => {
             for (what, why) in &tally().skipped {
                 println!("skipped: {what} ({why})");
             }
+            record(1);
             Err(e)
         }
     }

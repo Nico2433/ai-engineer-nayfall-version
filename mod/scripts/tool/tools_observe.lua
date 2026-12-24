@@ -89,7 +89,7 @@ local function ghost_summary(rec, found)
   local by, others, need, allowed = {}, 0, {}, {}
   local blocked, groups = {}, {}
   for _, g in ipairs(found) do
-    -- (util.may_talk once per player: a blueprint's ghosts mostly share one.)
+    -- (access.may_talk once per player: a blueprint's ghosts mostly share one.)
     local user = g.last_user
     local ok = user == nil
     if user then
