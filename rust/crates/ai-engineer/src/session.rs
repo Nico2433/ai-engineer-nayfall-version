@@ -13,7 +13,7 @@ use engineer_core::detect::DetectionSource;
 use engineer_core::failure::Front;
 use engineer_core::game::{Bridge, RconGame, is_not_paired, new_pairing_code, protocol_mismatch};
 use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
-use engineer_core::rcon::{Rcon, stale_listener, waiting_line};
+use engineer_core::rcon::{Rcon, RconError, stale_listener, waiting_line};
 use engineer_core::runner::{Backend, ProfileSwitcher};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -352,7 +352,7 @@ async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
                 return Ok(rcon);
             }
             Err(e) => {
-                if e.0.to_lowercase().contains("password") {
+                if let RconError::Password = e {
                     return Err(Ended::Fatal(format!(
                         "Factorio rejected the RCON password. Enter the right one {}.",
                         Front::current().game_settings()
@@ -530,13 +530,13 @@ pub async fn run_until_fatal(
             }
             Err(Ended::Lost(e)) => {
                 let again = no_mod;
-                no_mod = e.contains(engineer_core::game::NO_MOD);
+                no_mod = engineer_core::game::is_no_mod(&e);
                 if no_mod && !again {
                     log(&format!("Connected, but {e}."));
                 } else if !no_mod {
                     log(&format!("Lost the game connection: {e}"));
                 }
-                emit(Event::Disconnected(e));
+                emit(Event::Disconnected { why: e, no_mod });
                 let pause = tokio::time::sleep(Duration::from_secs(if no_mod { 5 } else { 2 }));
                 tokio::select! { () = pause => {} () = shell.stop_asked.cancelled() => {} }
             }

@@ -181,6 +181,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             v.error = Some(Banner {
                 time: "11:42".into(),
                 text: "The model server didn't answer. Retrying every 5 s.".into(),
+                no_mod: false,
             });
         }
         "activity" => ui.activity_open = true,

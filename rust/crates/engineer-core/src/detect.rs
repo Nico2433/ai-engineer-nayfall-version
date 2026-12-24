@@ -42,7 +42,7 @@ pub struct Detection {
     pub keyless: Vec<String>,
     /// Probes that failed for a reason that says nothing about what is there (a server that timed out or was busy, a program that
     /// didn't answer): "endpoint <backend> <address>" and "cli <kind>". Absent, refused and empty answers are not in it.
-    pub transient: Vec<String>,
+    pub transient: Vec<Probe>,
 }
 
 /// What Claude Code's `--model` accepts as an alias.
@@ -157,7 +157,7 @@ pub trait DetectDeps {
     fn which(&self, command: &str) -> Result<Option<String>, String>;
     /// Runs a program (own home, short timeout) and returns its output, or None when it failed.
     async fn run(&self, path: &str, args: &[&str], kind: CliKind) -> Option<String>;
-    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String>;
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, FetchError>;
     /// A stored profile's key: Err(Credential) when the settings expect one that can't be read.
     async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError>;
     fn exists(&self, path: &str) -> bool {
@@ -209,9 +209,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
         let output = deps.run(&path, &["--version"], kind).await;
         if output.is_none() {
             // It was there but didn't answer (slow, busy, killed): not the same as an old version.
-            found
-                .transient
-                .push(format!("cli {kind}", kind = kind.as_str()));
+            found.transient.push(Probe::Cli(kind));
             continue;
         }
         let verdict = version_verdict(kind, output.as_deref().and_then(parse_version));
@@ -238,7 +236,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
                     Some(ids) => ids,
                     // Nothing came, or it wasn't Codex's catalog: not "no models".
                     None => {
-                        found.transient.push(format!("cli {}", kind.as_str()));
+                        found.transient.push(Probe::Cli(kind));
                         vec![]
                     }
                 }
@@ -246,16 +244,16 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             CliKind::OpenCode => {
                 let listed = deps.run(&path, &["models", "--standalone"], kind).await;
                 if listed.is_none() {
-                    found.transient.push(format!("cli {}", kind.as_str()));
+                    found.transient.push(Probe::Cli(kind));
                 }
                 let text = listed.unwrap_or_default();
                 let ids: Vec<String> = crate::opencode_model::parse_models(&text);
                 // Text that holds no model at all is an empty list only when it is empty; a message in its place is a failure.
                 if ids.is_empty()
                     && !text.trim().is_empty()
-                    && !found.transient.contains(&format!("cli {}", kind.as_str()))
+                    && !found.transient.contains(&Probe::Cli(kind))
                 {
-                    found.transient.push(format!("cli {}", kind.as_str()));
+                    found.transient.push(Probe::Cli(kind));
                 }
                 ids
             }
@@ -298,7 +296,7 @@ async fn ask_server(
             Ok(body) => body,
             // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
             Err(e) => {
-                transient |= transient_failure(&e);
+                transient |= transient_failure(e);
                 continue;
             }
         };
@@ -331,7 +329,7 @@ async fn ask_server(
     if keyless {
         found.keyless.push(key.into());
     } else if transient {
-        found.transient.push(format!("endpoint {key}"));
+        found.transient.push(Probe::Endpoint(key.into()));
     }
 }
 
@@ -361,6 +359,14 @@ pub fn opencode_id(line: &str) -> bool {
         && !tail.chars().any(|c| c.is_whitespace())
 }
 
+/// Something a look asks, that can fail without saying anything about what is there.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Probe {
+    Cli(CliKind),
+    /// A server, by its backend and address.
+    Endpoint(String),
+}
+
 /// Where the catalog gets its detection from (`Profiles`); `maybe_refresh` starts a look in the background if one is due.
 pub trait DetectionSource {
     fn snapshot(&self) -> Rc<Detection>;
@@ -380,12 +386,21 @@ impl DetectionSource for Detection {
     }
 }
 
-/// A failure that says nothing about what is there: no HTTP status at all (a timeout, a refused connection, an answer that
-/// wasn't JSON), a server error, a timeout status or a rate limit. Any other status (401, 403, 404…) is the server's answer.
-pub fn transient_failure(error: &str) -> bool {
-    match error.trim().parse::<u16>() {
-        Ok(status) => status >= 500 || status == 408 || status == 429,
-        Err(_) => true,
+/// Why a server's model list didn't come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchError {
+    /// The server's HTTP status.
+    Status(u16),
+    /// None at all: a timeout, a refused connection, or an answer that wasn't JSON.
+    NoAnswer,
+}
+
+/// A failure that says nothing about what is there: no answer, a server error, a timeout status or a rate limit. Any other
+/// status (401, 403, 404…) is the server's answer.
+pub fn transient_failure(error: FetchError) -> bool {
+    match error {
+        FetchError::Status(status) => status >= 500 || status == 408 || status == 429,
+        FetchError::NoAnswer => true,
     }
 }
 
@@ -394,7 +409,7 @@ pub const MAX_STALE_LOOKS: u32 = 3;
 pub const MAX_STALE_MS: u64 = 30 * 60 * 1000;
 
 /// Where each failing probe stands: how many looks in a row it has failed and when the first of them was (ms).
-pub type Misses = BTreeMap<String, (u32, u64)>;
+pub type Misses = BTreeMap<Probe, (u32, u64)>;
 
 /// A probe that failed for a reason that says nothing (`Detection::transient`) keeps what the last look found, for at most
 /// `MAX_STALE_LOOKS` looks in a row and `MAX_STALE_MS`; after that the models are gone like any that isn't there. A program or server
@@ -406,21 +421,19 @@ pub fn merge_probes(
     misses: &mut Misses,
     at_ms: u64,
 ) -> Detection {
-    let failing: Vec<String> = now.transient.clone();
+    let failing = now.transient.clone();
     misses.retain(|k, _| failing.contains(k));
     for key in &failing {
-        let kept_data = if let Some(k) = key.strip_prefix("endpoint ") {
-            before
-                .endpoints
-                .get(k)
-                .filter(|_| !now.endpoints.contains_key(k))
-                .is_some()
-        } else if let Some(k) = key.strip_prefix("cli ") {
-            before.cli.get(k).is_some_and(|m| !m.is_empty())
-                && now.cli.get(k).is_none_or(|m| m.is_empty())
-                && !now.unavailable.contains_key(k)
-        } else {
-            false
+        let kept_data = match key {
+            Probe::Endpoint(k) => {
+                before.endpoints.contains_key(k) && !now.endpoints.contains_key(k)
+            }
+            Probe::Cli(kind) => {
+                let k = kind.as_str();
+                before.cli.get(k).is_some_and(|m| !m.is_empty())
+                    && now.cli.get(k).is_none_or(|m| m.is_empty())
+                    && !now.unavailable.contains_key(k)
+            }
         };
         if !kept_data {
             misses.remove(key);
@@ -432,20 +445,23 @@ pub fn merge_probes(
         if n > MAX_STALE_LOOKS || at_ms.saturating_sub(first) > MAX_STALE_MS {
             continue; // (too long: gone)
         }
-        if let Some(k) = key.strip_prefix("endpoint ") {
-            if let Some(models) = before.endpoints.get(k) {
-                now.endpoints.insert(k.to_string(), models.clone());
-                if let Some(address) = before.asked.get(k) {
-                    now.asked.insert(k.to_string(), address.clone());
-                }
-                if let Some(label) = before.local_engines.get(k) {
-                    now.local_engines.insert(k.to_string(), label);
+        match key {
+            Probe::Endpoint(k) => {
+                if let Some(models) = before.endpoints.get(k) {
+                    now.endpoints.insert(k.clone(), models.clone());
+                    if let Some(address) = before.asked.get(k) {
+                        now.asked.insert(k.clone(), address.clone());
+                    }
+                    if let Some(label) = before.local_engines.get(k) {
+                        now.local_engines.insert(k.clone(), label);
+                    }
                 }
             }
-        } else if let Some(k) = key.strip_prefix("cli ")
-            && let Some(models) = before.cli.get(k)
-        {
-            now.cli.insert(k.to_string(), models.clone());
+            Probe::Cli(kind) => {
+                if let Some(models) = before.cli.get(kind.as_str()) {
+                    now.cli.insert(kind.as_str().into(), models.clone());
+                }
+            }
         }
     }
     now
@@ -663,17 +679,20 @@ impl DetectDeps for RealDeps {
         }
     }
 
-    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String> {
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, FetchError> {
         let client = crate::http::no_redirect_client();
         let mut req = client.get(url).timeout(Duration::from_secs(8));
         if let Some(k) = key {
             req = req.header("authorization", format!("Bearer {k}"));
         }
-        let response = req.send().await.map_err(|e| e.without_url().to_string())?;
+        let response = req.send().await.map_err(|_| FetchError::NoAnswer)?;
         if !response.status().is_success() {
-            return Err(response.status().as_u16().to_string());
+            return Err(FetchError::Status(response.status().as_u16()));
         }
-        response.json::<Value>().await.map_err(|e| e.to_string())
+        response
+            .json::<Value>()
+            .await
+            .map_err(|_| FetchError::NoAnswer)
     }
 
     async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
