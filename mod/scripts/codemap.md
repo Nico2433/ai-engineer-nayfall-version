@@ -197,6 +197,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/piped_column.lua` | A column of machines powered by a piped fluid, joined to the force's own net |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
 | `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
+| `production/goal_kit.lua` | The one place a saved goal's kit is read, with the parts of goals saved without one |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
 | `production/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, and where it isn't as a plain goal. Each engine adds its own; requires nothing |

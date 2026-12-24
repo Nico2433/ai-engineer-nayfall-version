@@ -383,10 +383,7 @@ async fn check_loaded(server: &Server, before: &Value, save: &Path) -> R<Value> 
             Ok((goal_status(server, 0, "electronic-circuit").await? == "COMPLETE").then_some(()))
         })
         .await?;
-    // (Goals saved without a kit of their own, as older versions left them: the parts they were built with are still read.)
-    server
-        .mod_lua("for _,book in pairs(storage.goals) do for _,g in ipairs(book.list or {}) do g.kit=nil if g.block then g.block.kit=nil end end end rcon.print(1)")
-        .await?;
+    crate::suites::util::without_kits(server, CASE).await?;
     // Ten game minutes of keep-busy.
     let tick = async || -> R<u64> {
         let t = lua(server, "rcon.print(game.tick)").await?;
