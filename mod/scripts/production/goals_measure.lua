@@ -15,7 +15,6 @@ function P.init(M, shared)
   local EVAL_TICKS = shared.EVAL_TICKS
   local VERIFY_SHARE = shared.VERIFY_SHARE
   local VERIFY_TICKS = shared.VERIFY_TICKS
-  local power_sources = shared.power_sources
   local round = shared.round
 
   ---------------------------------------------------------------------------
@@ -264,7 +263,7 @@ function P.init(M, shared)
         local tech = force.technologies[t.target]
         t.status = tech and tech.researched and "COMPLETE" or "AVAILABLE"
       elseif t.kind == "POWER" then
-        t.status = #power_sources(surface, force, e.position) > 0 and "COMPLETE" or "AVAILABLE"
+        t.status = M.has_power(surface, force, e.position) and "COMPLETE" or "AVAILABLE"
       elseif t.kind == "SUPPLY" then
         -- Informational (hand-gathering covers a shortfall): complete when it's made without the engineer's hands, or is
         -- little enough to fetch by hand (goals_supply.lua).

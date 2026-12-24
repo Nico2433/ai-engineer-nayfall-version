@@ -196,7 +196,15 @@ jobs.kinds.equip = {
   tick = function(rec, sub)
     if not beside_vehicle(rec, sub) then return nil end
     local step, job = sub.step, rec.job
-    local report = equip_all(rec, step.args)
+    -- (Equipping, then the report and what goes back in the next tick: together they took 100 ms in a big base.)
+    if not sub.report then
+      local quick = copies.shallow(step.args)
+      quick.tell = nil
+      sub.report = equip_all(rec, quick)
+      return nil
+    end
+    local report = sub.report
+    report.better = step.args.tell and M.better(rec, step.args) or nil
     job.arm_report = report
     local ride = step.wants.vehicle
     if ride and ride.entity and ride.entity.valid and util.distance(rec.entity.position, ride.entity.position) <= defense_equipment.REACH then

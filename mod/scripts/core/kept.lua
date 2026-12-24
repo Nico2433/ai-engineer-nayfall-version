@@ -34,6 +34,7 @@ M.KEYS = {
   blocks = {"production/block_build"},
   blueprint_snap_off = {"job/blueprint_place", "player"},
   bus_refused = {"production/block_goal", "force_name|surface_name|*"},
+  built_revs = {"core/util", "force|surface"}, -- moves with every building put up or gone
   cams = {"ui/director", "player", always = true}, -- {body, ...} while /ai-cam follows an engineer
   chat_follow = {"ui/gui_state", "player"},
   chat_guest = {"crew/roster", "player", "=engineer"}, -- the shared engineer a guest's window shows
@@ -125,7 +126,7 @@ M.KEYS = {
   seq = {"core/event_queue", always = 0},
   session = {"events/events_boot"},
   ship_claims = {"crew/ship"}, -- by platform index: {station, holders, ...}
-  slot_roles = {"combat/kit_roles", "body", mods = true},
+  slot_roles = {"combat/kit_roles", mods = true}, -- (0.2.80's: nothing reads it any more)
   sources_counts = {"knowledge/sources", "surface_name|*"},
   sources_refresh = {"knowledge/sources"},
   sources_seen = {"knowledge/sources", "surface_name|*"},

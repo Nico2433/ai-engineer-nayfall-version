@@ -7,8 +7,9 @@ use engineer_core::agent::*;
 use engineer_core::api::{ApiError, MessagesApi, Signal};
 use engineer_core::catalog::{Profile, create_backend};
 use engineer_core::config::{Config, LocalModel, check_profile};
-use engineer_core::failure::{FailureKind, Front, friendly};
+use engineer_core::failure::{FailureKind, Front};
 use engineer_core::openai::*;
+use engineer_core::runner::friendly;
 use serde_json::{Value, json};
 use std::rc::Rc;
 

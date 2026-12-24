@@ -67,6 +67,9 @@ fn main() {
     };
     let env = |k: &str| std::env::var(k).ok();
     let mode = env("FAKE_MODE").unwrap_or_else(|| "observe".into());
+    if mode == "sleep" {
+        sleep_long();
+    }
     let mut prompt = String::new();
     let _ = std::io::stdin().read_to_string(&mut prompt);
     let session = flag("--resume")
@@ -157,8 +160,8 @@ fn main() {
     }
     if mode == "hang" {
         // A helper of its own that would outlive it: the whole group has to go.
-        let helper = std::process::Command::new("sleep")
-            .arg("300")
+        let helper = std::process::Command::new(std::env::current_exe().unwrap())
+            .env("FAKE_MODE", "sleep")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
