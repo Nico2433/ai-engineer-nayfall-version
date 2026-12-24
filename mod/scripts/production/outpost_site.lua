@@ -469,7 +469,7 @@ function P.init(M, shared)
         if not ok then return nil, code, why end
         return nil
       end
-      ok, code, why = kit_stage(rec, goal, C)
+      ok, code, why = kit_stage(rec, goal)
       if ok == "again" or ok == "more" then return nil end
       if not ok then return nil, code, why end
       goal.rate = O.expect_s * 60

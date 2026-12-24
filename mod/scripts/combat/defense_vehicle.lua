@@ -198,10 +198,10 @@ end
 -- of durability for every that much health (a player's own rate couldn't be measured). Packs are crafted when none is held and the recipe allows. A vehicle that someone took
 -- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
-  start = function(rec, args)
+  start = function(rec)
     local d = rec.defense or {}
     local queue = {}
-    for unit, ent in pairs(d.repairs or {}) do
+    for _, ent in pairs(d.repairs or {}) do
       if ent.valid and ent.health < ent.max_health then queue[#queue + 1] = ent end
     end
     table.sort(queue, function(a, b) return a.unit_number < b.unit_number end)
@@ -257,7 +257,7 @@ jobs.kinds.repair = {
   end,
 }
 -- Idle with damaged buildings of ours remembered: repairs them (ammo first: the upkeep goes before).
-local function repairs(rec, e)
+local function repairs(rec)
   local d = rec.defense
   if not (d and d.repairs and next(d.repairs)) then return end
   if not crafts.free_hands(rec) then return end
@@ -327,7 +327,7 @@ end
 local function near_enemies(e, v)
   local near
   return function()
-    near = near or threat.enemies(e.surface, e.force, v.position, 150)
+    near = near or threat.enemies(e.surface, e.force, v.position, threat.ARMING)
     return near
   end
 end

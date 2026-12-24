@@ -8,6 +8,7 @@ local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local marks = require("scripts.crew.marks")
 local goals = require("scripts.production.goals")
+local goal_kinds = require("scripts.production.goal_kinds")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
 local block_build = require("scripts.production.block_build")
@@ -16,6 +17,18 @@ local milestones = require("scripts.auto.milestones")
 local ap_core = require("scripts.auto.autopilot_core")
 
 local M = {}
+
+goal_kinds.add("hung", {
+  -- (Its ground and its taps' tiles.)
+  boxes = function(goal, out)
+    for _, box in ipairs(goal.hung.boxes or {}) do out[#out + 1] = box end
+  end,
+  -- (Its output chest is a source.)
+  reserves = function(goal, area)
+    for _, box in ipairs(goal.hung.boxes or {}) do area(box, true) end
+  end,
+  holds = function() return true end,
+})
 
 local NEAR = 8 -- tiles from a bus's outer lines that still mean that bus
 local RATE_AGAIN = 15 * 3600 -- ticks before keep-busy asks again after the lines had too little to spare

@@ -1,10 +1,11 @@
--- The ledger of goals: whose they are, where they stand and the ground they hold. It requires `core/` alone, so whoever only asks about
--- goals already there needs nothing of how they are planned (goals.lua hands its functions on). The one file that reads
+-- The ledger of goals: whose they are, where they stand and the ground they hold. It requires `core/` and goal_kinds alone, so whoever
+-- only asks about goals already there needs nothing of how they are planned (goals.lua hands its functions on). The one file that reads
 -- `storage.goals`, {[engineer id] = {next = n, list = {goal, ...}}}. Goal ids (g1, ...) are the engineer's own.
 
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local M = {}
 
@@ -66,7 +67,7 @@ function M.get(owner, id)
   end
 end
 
--- The boxes of ground one goal holds: its column or fluid line, farm, outpost and hung block. The one reading of it, for the
+-- The boxes of ground one goal holds: its column's or fluid line's, and what its kind has besides. The one reading of it, for the
 -- lists below and for the index.
 function M.boxes_of(goal)
   local out = {}
@@ -74,11 +75,8 @@ function M.boxes_of(goal)
   if goal.block and goal.block.boxes then
     for _, box in ipairs(goal.block.boxes) do out[#out + 1] = box end
   elseif goal.block and goal.block.area then out[#out + 1] = goal.block.area end
-  if goal.farm and goal.farm.area then out[#out + 1] = goal.farm.area end
-  -- (An outpost: its parts' box, and each pole of its connecting line on its own.)
-  for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do out[#out + 1] = box end
-  -- (A block hung from a bus: its ground and its taps' tiles.)
-  for _, box in ipairs(goal.hung and goal.hung.boxes or {}) do out[#out + 1] = box end
+  local boxes = goal_kinds.of(goal).boxes
+  if boxes then boxes(goal, out) end
   return out
 end
 
@@ -123,32 +121,19 @@ function M.areas_on(surface, cancelled)
 end
 
 -- Whether `entity` is a belt line's fuel chest (any goal's, any origin, not cancelled): nothing takes from it but
--- the line (jobs' give and collecting, other goals' stock).
--- Also a farm's seed loop: its fuel chests, and its assembler (the seeds there are the tower's).
+-- the line (jobs' give and collecting, other goals' stock). Its kind may have more of them, and an assembler (`fuel_at`).
 function M.fuel_chest(entity)
   if not (entity and entity.valid and (containers.is_chest(entity.type)
       or entity.type == "assembling-machine")) then return false end
   local p, surface = entity.position, entity.surface.name -- (read once: asked of every goal of every engineer)
-  -- (An assembler is only ever a seed loop's: no belt or outpost chests to look through for one.)
   local assembler = entity.type == "assembling-machine"
   for _, book in pairs(storage.goals or {}) do
     for _, goal in ipairs(book.list) do
-      local loop = goal.status ~= "CANCELLED" and goal.surface == surface and goal.farm and goal.farm.loop
-      for _, part in ipairs(loop and loop.parts or {}) do
-        if (part.role == "assembler" or (not assembler and part.fuel))
-            and math.abs(part.position.x - p.x) < 0.1 and math.abs(part.position.y - p.y) < 0.1 then
-          return true
-        end
-      end
-      local L = not assembler and goal.status ~= "CANCELLED" and goal.block and goal.block.belt
-      local at = L and L.fuel_chest
-      if at and goal.surface == surface and math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return true end
-      -- (A mining outpost's burner lanes' chests.)
-      local chests = not assembler and goal.outpost and goal.outpost.fuel_chests
-      if chests and goal.status ~= "CANCELLED" and goal.surface == surface then
-        for _, c in ipairs(chests) do
-          if math.abs(c.x - p.x) < 0.1 and math.abs(c.y - p.y) < 0.1 then return true end
-        end
+      if goal.status ~= "CANCELLED" and goal.surface == surface then
+        local at = not assembler and goal.block and goal.block.belt and goal.block.belt.fuel_chest
+        if at and math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return true end
+        local fuel_at = goal_kinds.of(goal).fuel_at
+        if fuel_at and fuel_at(goal, p, assembler) then return true end
       end
     end
   end

@@ -9,7 +9,6 @@ local ap_core = require("scripts.auto.autopilot_core")
 local poles = require("scripts.knowledge.poles")
 local claims = require("scripts.production.claims")
 local POLE = ap_core.POLE
-local state = ap_core.state
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 

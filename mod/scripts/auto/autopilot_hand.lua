@@ -155,11 +155,11 @@ function P.fuel_sitting(rec, item)
   return #out > 0 and (" (" .. item .. " sits in machines that aren't the engineer's own, left alone: " .. table.concat(out, ", ") .. ")") or ""
 end
 
--- The fuel `proto` (a hand-fed machine) is started with to smelt `recipe`, that doesn't wait on the machine itself: one its burner takes
+-- The fuel `proto` (a hand-fed machine) is started with, that doesn't wait on the machine itself: one its burner takes
 -- that is held or in a starter chest, else one got another way (mined, or smelted in a machine other than this one: Obsidiax's cubes
 -- come out of the foundry that burns them, so they never are). Nil and the text of the cycle when there's none (kept in `rec.fuel_cycle`).
 -- Kept for the tick.
-function P.machine_fuel(rec, proto, recipe)
+function P.machine_fuel(rec, proto)
   local e = rec.entity
   if M.fuel_tick ~= game.tick then M.fuel_tick, M.fuel_cache, M.fuel_busy = game.tick, {}, {} end
   local key = rec.id .. "|" .. e.force.index .. "|" .. proto.name
@@ -234,7 +234,7 @@ function P.smelt_recipe(rec, item, depth, any)
     local machine = r and r.enabled and not r.hidden and M.hand_machine(rec, r.prototype)
     -- (A machine that burns what its own recipes give needs another fuel for the first batch, or one standing already with fuel in it;
     -- else the stone furnace's recipe, if there is one, is what is smelted.)
-    if machine and machine ~= FURNACE and not M.running_machine(rec, machine) and not M.machine_fuel(rec, prototypes.entity[machine], r) then
+    if machine and machine ~= FURNACE and not M.running_machine(rec, machine) and not M.machine_fuel(rec, prototypes.entity[machine]) then
       machine = nil
     end
     if machine then
@@ -445,7 +445,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   local item = proto.items_to_place_this[1].name
   local fuel_item, cycle
   if by_recipe then
-    fuel_item, cycle = M.machine_fuel(rec, proto, recipe)
+    fuel_item, cycle = M.machine_fuel(rec, proto)
     -- (One of ours standing with fuel in it is refuelled from what comes out of it: the cubes held.)
     if not fuel_item and M.running_machine(rec, machine) then
       fuel_item = goals.burner_fuel(proto, e.surface, e.force, M.search_center(rec))
@@ -556,7 +556,7 @@ function P.obtain(rec, w, item, count)
     if from then return from end
     -- (An owned drill into a chest that works makes it: waited for, never mined beside; a recurring ask gets one.)
     if M.outlet_productive(rec, item) then return nil, "waiting for " .. item .. " from the drill" end
-    return M.recurring_outlet(rec, w, item, count - held) or M.mine_near(rec, item, count - held)
+    return M.recurring_outlet(rec, w, item) or M.mine_near(rec, item, count - held)
   end
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, 1, true) then

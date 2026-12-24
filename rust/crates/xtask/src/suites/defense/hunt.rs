@@ -25,6 +25,20 @@ async fn hunting(server: &Server, swarm: u32, from: u32, extra: &str) -> R<()> {
     Ok(())
 }
 
+/// The engineer at the middle, armed, waiting after a shelling, with 5 biters that stand 10 tiles off.
+async fn guarding(server: &Server) -> R<()> {
+    hunting(server, 0, 10, "").await?;
+    server
+        .mod_lua(
+            "local r=storage.engineers[0] local s=game.surfaces[1] mod('jobs').cancel(r) r.entity.teleport({0,0}) \
+             for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
+             for i=1,5 do local u=s.create_entity{name='small-biter',position={10,i-3},force='enemy'} u.disabled_by_script=true end \
+             mod('jobs').start(r,'clear',{stage='guard',guard_since=game.tick,quiet_since=game.tick,group={},groups={},all={},total=0,spawners=0,methods={},placed=0,recovered=0,lost=0,ammo_used=0,flares=1,describe='waiting by the guns'}) rcon.print(1)",
+        )
+        .await?;
+    Ok(())
+}
+
 /// The engineer's health and the swarm left, after `ticks`.
 async fn after(server: &Server, ticks: u64) -> R<(f64, f64, f64)> {
     let start = num_mod(server, "rcon.print(game.tick)").await?;
@@ -67,6 +81,14 @@ pub(super) async fn hunt(server: &Server) -> R<()> {
         case,
         health > 0.0 && x < 12.0,
         "90 small biters on the way, turrets behind: health {health}, at x {x}, {left} left"
+    );
+    // Waiting by the guns after the shells: with a gun in hand and biters in its range, it fires too.
+    guarding(server).await?;
+    let (health, left, _) = after(server, 300).await?;
+    check!(
+        case,
+        left == 0.0 && health > 200.0,
+        "5 biters in the gun's range while it waits by the guns: {left} left, health {health}"
     );
     // With nothing to load the gun with, it says which gun has nothing and why.
     server

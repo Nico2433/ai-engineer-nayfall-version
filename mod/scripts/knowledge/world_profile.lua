@@ -7,8 +7,8 @@ local sources = require("scripts.knowledge.sources")
 local staged = require("scripts.core.staged")
 local imports = require("scripts.knowledge.imports")
 local F = require("scripts.knowledge.world_facts")
-local IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, KIND_MAX, PLANTING_MAX, WALK_DEPTH, NONE, KINDS, get, sorted_keys, cap, plain, names_of, protos, placed, static_facts, resources, fluids_near, nature, fuels, frontier =
-  F.IMPORTS_MAX, F.MATERIALS_MAX, F.RESEARCH_MAX, F.KIND_MAX, F.PLANTING_MAX, F.WALK_DEPTH, F.NONE, F.KINDS, F.get, F.sorted_keys, F.cap, F.plain, F.names_of, F.protos, F.placed, F.static_facts, F.resources, F.fluids_near, F.nature, F.fuels, F.frontier
+local IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, KIND_MAX, PLANTING_MAX, WALK_DEPTH, NONE, KINDS, sorted_keys, cap, plain, names_of, protos, placed, static_facts, resources, fluids_near, nature, fuels, frontier =
+  F.IMPORTS_MAX, F.MATERIALS_MAX, F.RESEARCH_MAX, F.KIND_MAX, F.PLANTING_MAX, F.WALK_DEPTH, F.NONE, F.KINDS, F.sorted_keys, F.cap, F.plain, F.names_of, F.protos, F.placed, F.static_facts, F.resources, F.fluids_near, F.nature, F.fuels, F.frontier
 local M = {}
 
 local native, origins, fluid_origins = imports.native, imports.origins, imports.fluid_origins
@@ -378,7 +378,7 @@ local STEPS = {}
 STEPS[1] = function(job, force, surface, center) job.raw = resources(surface, center) end
 STEPS[2] = function(job, force, surface, center) job.kinds = nature(surface, center) end
 STEPS[3] = function(job, force, surface, center) job.fluids = fluids_here(surface, center) end
-STEPS[4] = function(job, force, surface, center)
+STEPS[4] = function(job, force, surface)
   job.here, job.fluid_near = native_here(surface, job.raw, job.kinds, job.fluids)
   job.raw, job.kinds, job.fluids = nil, nil, nil
 end
