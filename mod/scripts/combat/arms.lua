@@ -336,6 +336,32 @@ function M.value(name, ctx)
   return M.rank(name)
 end
 
+-- What the gun item `gun` does a second for `force` against `enemies` (threat entries; none: against nothing in particular) with
+-- `ammo` in it, or with the best ammo there is for it: the one answer to "which gun is better", for arming, the roles and a gun seen
+-- in a chest. Resistances and research are counted as the game applies them, and a shot is worth no more than what it hits has left
+-- (a rocket on a small biter). Who has the ammo, and how much, is the caller's to weigh. 0: nothing goes into it.
+function M.gun_value(force, gun, enemies, ammo)
+  local ap = attack_of(prototypes.item[gun])
+  if not ap then return 0 end
+  local function with_ammo(name)
+    local st, info = threat.shot_stats(force, ap, name), threat.ammo(name)
+    if not (enemies and #enemies > 0) then return threat.per_shot(info, {}, st.mult) * st.rate + threat.over_time(info, {}, st.mult) end
+    local hp, time = 0, 0
+    for _, en in ipairs(enemies) do
+      local dps = math.min(threat.per_shot(info, en.resist, st.mult), en.health) * st.rate + threat.over_time(info, en.resist, st.mult)
+      local w = en.weight * en.health
+      hp, time = hp + w, time + w / math.max(dps, 0.01)
+    end
+    return hp / math.max(time, 1e-9)
+  end
+  if ammo then return with_ammo(ammo) end
+  local cats, best = M.categories(ap), 0
+  for _, x in ipairs(M.ammo_list()) do
+    if cats[x.category] then best = math.max(best, with_ammo(x.name)) end
+  end
+  return best
+end
+
 local function counter(ctx)
   if ctx.count then return ctx.count end
   local holder = ctx.holder

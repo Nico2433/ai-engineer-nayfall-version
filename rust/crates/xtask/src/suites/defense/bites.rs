@@ -133,5 +133,14 @@ pub(super) async fn bites(server: &Server) -> R<()> {
     )
     .await?;
     check_eq!("defense/bites", cover.trim(), "2", "turrets that can defend");
+    // Which gun is better is one figure: a submachine gun with piercing magazines does 36 a second to a medium biter (8 - 4, less 10%,
+    // ten times a second), and a rocket does a small biter no more than it has.
+    let guns = modl(
+        server,
+        "local T,A=mod('threat'),mod('arms') local f=storage.engineers[0].entity.force local m={T.entry(prototypes.entity['medium-biter'],1)} local s={T.entry(prototypes.entity['small-biter'],1)} \
+         rcon.print(string.format('%.1f %.1f', A.gun_value(f,'submachine-gun',m,'piercing-rounds-magazine'), A.gun_value(f,'rocket-launcher',s,'rocket')))",
+    )
+    .await?;
+    check_eq!("defense/bites", guns.trim(), "36.0 15.0", "gun values");
     Ok(())
 }

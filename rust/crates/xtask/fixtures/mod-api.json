@@ -32,6 +32,7 @@
     "electric_turret_items": "function",
     "engage_distance": "function",
     "gun_rank": "function",
+    "gun_value": "function",
     "hand_guns": "function",
     "in_chests": "function",
     "item_for": "function",
