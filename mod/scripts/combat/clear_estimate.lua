@@ -144,6 +144,8 @@ local fleet_guns, wreck_limit = clear_vehicle.fleet_guns, clear_vehicle.wreck_li
 -- `explicit`: the owner asked for it on foot - then it goes unless the estimate is hopeless (more than it can take), else only when
 -- the damage stays under 60% of what it can take. `tune.foot_fudge` (2.5): measured fights (defense vehammo foot-*) against the prediction - lone medium and big worms cost
 -- 2.0-2.3 times the ideal-shooting figure, every other set-up less.
+-- `threat.unit_dps(proto, resist, true)` with no factor is no replacement. Predicted with the factor / with that figure / taken:
+-- medium worm 211 / 310 (refused) / 196; the same with a shield 230 / 296 / 42; big worm with a shield 703 / 2477 / refused.
 local TUNE = clear_vehicle.tune -- (one table with the vehicle plan's: wreck_limit)
 TUNE.foot_fudge = 2.5 -- (the test sets 1.0 to measure the model alone; `vehammo` foot-*)
 local function foot_plan(rec, group, explicit)
