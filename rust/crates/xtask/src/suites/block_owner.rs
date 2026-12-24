@@ -110,7 +110,7 @@ fn ticks(server: &Server, from: usize) {
 
 /// Ground for a refused block, taken from this copy of the save: of the places beside its bus from the mark on, on either
 /// side, the one with the fewest buildings, never water or an earlier block of ours. A chest with anything in it (one held the
-/// world's steel) is moved out of the ground with its contents, away from belts and inserters, not taken. Resources stay. `none`: no place
+/// world's steel) has its contents put in a chest of the engineer's own by its home, given to it: nothing is lost. Resources stay. `none`: no place
 /// with at most 60 buildings, so nothing is taken.
 const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod('geometry'), mod('bus_read'), mod('block_build') local b = B.get(storage.block) local bus, block = b.bus, b.block \
     local s = game.surfaces.nauvis local ours = {} for _, o in pairs(storage.blocks.list) do for _, list in ipairs({o.todo or {}, o.tap_parts or {}}) do for _, t in ipairs(list) do \
@@ -128,12 +128,14 @@ const MAKE_ROOM: &str = "local frame, geometry, bus_read, B = mod('frame'), mod(
     if not best then rcon.print(helpers.table_to_json({none = true})) return end \
     local taken, moved = {}, {} local lt, rb = best.box.left_top, best.box.right_bottom \
     for _, x in ipairs(best.found) do if x.valid and (x.type == 'container' or x.type == 'logistic-container') and not x.get_inventory(defines.inventory.chest).is_empty() then \
-      local from, to = x.position, nil \
-      for r = 1, 60 do for dx = -r, r do for dy = -r, r do if not to and math.max(math.abs(dx), math.abs(dy)) == r then local p = {x = from.x + dx, y = from.y + dy} \
-        if (p.x < lt.x - 1 or p.x > rb.x + 1 or p.y < lt.y - 1 or p.y > rb.y + 1) and s.can_place_entity{name = x.name, position = p, force = x.force} \
+      local rec = storage.engineers[storage.survey] local home, to = mod('locate').home(rec), nil \
+      for r = 2, 40 do for dx = -r, r do for dy = -r, r do if not to and math.max(math.abs(dx), math.abs(dy)) == r then local p = {x = math.floor(home.x) + dx + 0.5, y = math.floor(home.y) + dy + 0.5} \
+        if (p.x < lt.x - 1 or p.x > rb.x + 1 or p.y < lt.y - 1 or p.y > rb.y + 1) and s.can_place_entity{name = 'steel-chest', position = p, force = x.force} \
             and s.count_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = {'transport-belt', 'underground-belt', 'splitter', 'inserter'}} == 0 then to = p end end end end if to then break end end \
-      local user = x.last_user assert(to and x.teleport(to), 'no place to move the ' .. x.name .. ' to') if user then x.last_user = user end \
-      moved[#moved + 1] = x.name .. ' ' .. from.x .. ',' .. from.y .. ' -> ' .. x.position.x .. ',' .. x.position.y .. ' with ' .. serpent.line(x.get_inventory(defines.inventory.chest).get_contents()) \
+      local c = s.create_entity{name = 'steel-chest', position = assert(to, 'no place for a chest near home'), force = x.force} rec.built[c.unit_number] = c mod('memory').designate(rec, c, 'storage') \
+      for _, k in ipairs(x.get_inventory(defines.inventory.chest).get_contents()) do local n = c.insert{name = k.name, count = k.count, quality = k.quality} assert(n == k.count, 'the chest is too small') end \
+      moved[#moved + 1] = x.name .. ' ' .. x.position.x .. ',' .. x.position.y .. ' -> a chest of the engineer\'s own by home at ' .. to.x .. ',' .. to.y .. ' with ' .. serpent.line(c.get_inventory(defines.inventory.chest).get_contents()) \
+      x.destroy{raise_destroy = true} \
     elseif x.valid then taken[x.name] = (taken[x.name] or 0) + 1 x.destroy{raise_destroy = true} end end \
     local g = mod('goals').get(storage.survey, storage.goal) if B.resume(g) then mod('goals').take_up(storage.survey, g) end \
     rcon.print(helpers.table_to_json({side = bus_read.side_name(bus, best.side), along = best.along, buildings = best.buildings, box = best.box, taken = taken, moved = moved}))";
@@ -205,6 +207,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     if end["phase"] == serde_json::json!("blocked") {
         println!("short of: {}", modj(server, SHORT).await?);
     }
+    println!("told the player:\n{}", server.script_output("notes.txt"));
     check!(
         T,
         end["phase"] == serde_json::json!("measure") || end["phase"] == serde_json::json!("done"),
@@ -283,6 +286,7 @@ pub async fn run() -> R<()> {
                 storage.old = game.surfaces.nauvis.find_entities_filtered{type = {'assembling-machine', 'furnace'}, force = rec.entity.force} game.speed = 20 rcon.print('{}')").await?;
             modj(server, "local B = mod('block_build') local run = B.tick B.tick = function() local b = storage.block and B.get(storage.block) local phase = b and b.phase \
                 local prof = helpers.create_profiler() run() prof.stop() if phase and phase ~= 'done' then helpers.write_file('ticks.txt', {'', phase, ' ', prof, '\\n'}, true) end end rcon.print('{}')").await?;
+            modj(server, "local gui = mod('gui') local note = gui.note gui.note = function(id, text, ...) helpers.write_file('notes.txt', game.tick .. ' ' .. text .. '\\n', true) return note(id, text, ...) end rcon.print('{}')").await?;
             let befores: &[i32] = if std::env::var_os("OWNER_QUICK").is_some() { &[] } else { &[1, 2] };
             for again in befores {
                 println!("\nthe machines that stand, crafts a minute, before ({again}): {}", takers(server, 14400).await?);
