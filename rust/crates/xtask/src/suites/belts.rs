@@ -70,6 +70,19 @@ const SIDE: &str = concat!(
     r#"for _, m in ipairs(r.members or {}) do members[#members + 1] = m.position.x .. "," .. m.position.y end table.sort(members) rcon.print(table.concat(members, " "))"#,
 );
 
+/// A burner drill of the engineer's dropping onto each kind of belt: fed by a belt it is, none of them feeds nothing.
+const DRILLS: &str = concat!(
+    r#"local V, B = mod("autopilot_survey"), mod("built") local rec = storage.engineers[0] local s = game.surfaces["aie-belts"] local out = {} assert(rec.entity.teleport({0, 75}, s)) "#,
+    r#"for i, on in ipairs({"transport-belt", "underground-belt", "splitter"}) do local x = 20 + 6 * i "#,
+    r#"for dx = -1, 1 do for dy = -1, 1 do s.create_entity{name = "iron-ore", position = {x + dx + 0.5, 80 + dy + 0.5}, amount = 1000} end end "#,
+    r#"local d = s.create_entity{name = "burner-mining-drill", position = {x, 80}, direction = defines.direction.north, force = "player"} local p = d.drop_position "#,
+    r#"local spot = {math.floor(p.x) + (on == "splitter" and 0 or 0.5), math.floor(p.y) + 0.5} "#,
+    r#"local b = assert(s.create_entity{name = on, position = spot, direction = defines.direction[on == "splitter" and "north" or "east"], force = "player"}) B.add(rec, d) "#,
+    r#"local w = V.survey(rec) local unfed, fuelled = false, false for _, u in ipairs(w.unfed) do unfed = unfed or u.drill == d end for _, e in ipairs(w.burners) do fuelled = fuelled or e == d end "#,
+    r#"out[#out + 1] = on .. (unfed and " unfed" or "") .. (fuelled and " fuelled" or "") B.remove(rec, d.unit_number) d.destroy() b.destroy() end "#,
+    r#"rcon.print(table.concat(out, "; "))"#,
+);
+
 const LINE: &str = concat!(
     r#"local G, B, key = mod("autopilot_ore_growth"), mod("built"), mod("autopilot_survey").key_of local rec = storage.engineers[0] local s = game.surfaces["aie-belts"] local out = {} assert(rec.entity.teleport({0, 75}, s)) "#,
     r#"for _, y in ipairs({41.5, 51.5, 61.5}) do local d = assert(s.find_entity("electric-mining-drill", {1.5, y})) B.add(rec, d) "#,
@@ -116,6 +129,13 @@ async fn body(server: &Server) -> R<()> {
         side.trim(),
         "0.5,73.5 6.5,67.5",
         "what side-loads an underground exit feeds the belt"
+    );
+    let drills = server.mod_lua(DRILLS).await?;
+    check_eq!(
+        "belts/drills",
+        drills.trim(),
+        "transport-belt fuelled; underground-belt fuelled; splitter fuelled",
+        "a drill on any belt is fuelled and isn't taken for one that feeds nothing"
     );
     let line = server.mod_lua(LINE).await?;
     println!("line:\n{line}");

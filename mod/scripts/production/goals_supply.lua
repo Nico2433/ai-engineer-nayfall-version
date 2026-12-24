@@ -90,8 +90,7 @@ function P.init(M, shared)
             if p.type == "item" then
               local n = p.rate * 60
               if to and crafting(to) then add(drilled, to.unit_number, n)
-              elseif to or x.surface.count_entities_filtered{position = x.drop_position, radius = 0.3,
-                  type = {"transport-belt", "underground-belt", "splitter"}, limit = 1} > 0 then
+              elseif to or util.drop_belt(x) then
                 add(made, p.name, n)
               end
               if to and to.type == "container" then filled[to.unit_number] = true end
