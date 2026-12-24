@@ -641,8 +641,11 @@ async fn run_case(cx: &Cx<'_>, name: &str) -> R<Done> {
 /// One case: its server, and the second one a save/load case asks for after the first is stopped.
 async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
     let mut done = None;
+    let mut options = planets::options(planet, PORT)?;
+    // (row-many has an agricultural tower built: Space Age's.)
+    options.space_age |= name == "row-many";
     session
-        .server(planets::options(planet, PORT)?, async |server: &Server| {
+        .server(options, async |server: &Server| {
             let cx = Cx {
                 w: start_planet(server, planet, None).await?,
                 id: format!("fluid-lines/{name}"),

@@ -338,18 +338,13 @@ pub(in super::super::super) async fn row_many(cx: &Cx<'_>) -> R<String> {
         "at most the cap is read in a tick: {cap}"
     );
     // A tower built by a script (or a revive, or a robot: the same handler) moves the revision of its surface.
-    let towers = cx.lua(l::ROW_MANY_6).await?;
-    if towers.trim() == "none" {
-        println!("  (no agricultural tower in this mod set: the handler is not exercised here)");
-    } else {
-        let tv = parse(last_line(&towers))?;
-        println!("  tower built (raise_built): {tv}");
-        check!(
-            &cx.id,
-            !truthy(&tv["made"]) || truthy(&tv["moved"]),
-            "a tower raised built moves the surface's revision"
-        );
-    }
+    let tower = cx.json(l::ROW_MANY_6).await?;
+    println!("  tower built (raise_built): {tower}");
+    check!(
+        &cx.id,
+        truthy(&tower["made"]) && truthy(&tower["moved"]),
+        "a tower raised built moves the surface's revision: {tower}"
+    );
     let r = cx
         .plan(
             HOLDER,
