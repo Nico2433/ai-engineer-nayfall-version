@@ -524,6 +524,9 @@ async fn body(server: &Server) -> R<()> {
     if wanted("vehicle") {
         vehicle(server, &mut feed).await?;
     }
+    if wanted("ridehit") {
+        ride_hit(server, &mut feed).await?;
+    }
     if wanted("attacked") {
         attacked(server, &mut feed).await?;
         one_sided(server).await?;
