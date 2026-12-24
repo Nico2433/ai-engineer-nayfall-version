@@ -266,12 +266,14 @@ async fn body(server: &Server) -> R<()> {
     );
 
     // And its machines are fed from the maker's chest; with that empty and the maker built, it waits rather than making them.
-    let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local at={x=math.floor(e.position.x)+0.5,y=math.floor(e.position.y)+4.5} local chest=s.find_entity('wooden-chest',at) or assert(s.create_entity{name='wooden-chest',position=at,force=f}) chest.get_inventory(defines.inventory.chest).clear() maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} ";
+    let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local at={x=math.floor(e.position.x)+0.5,y=math.floor(e.position.y)+4.5} local chest=s.find_entity('wooden-chest',at) or assert(s.create_entity{name='wooden-chest',position=at,force=f}) chest.get_inventory(defines.inventory.chest).clear() local was=maker.block maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} ";
     let ask = "local a,why=mod('autopilot_acquire').get_items(rec,{},{{'electronic-circuit',5}},'inserter machines',{counted=user.counts_on}) rcon.print(helpers.table_to_json({a=a and a.args and a.args.steps,why=why}))";
+    // (The made-up block is gone again in the same command: a tick would take it for a built one.)
+    let back = " maker.block=was";
     let full = w
         .server
         .lua_json(&format!(
-            "{PRE}{feed}chest.insert{{name='electronic-circuit',count=9}} {ask}"
+            "{PRE}{feed}chest.insert{{name='electronic-circuit',count=9}} {ask}{back}"
         ))
         .await?;
     check!(
@@ -279,7 +281,10 @@ async fn body(server: &Server) -> R<()> {
         full["a"][0]["action"] == "take" && full["a"][0]["item"] == "electronic-circuit",
         "{full}"
     );
-    let empty = w.server.lua_json(&format!("{PRE}{feed}{ask}")).await?;
+    let empty = w
+        .server
+        .lua_json(&format!("{PRE}{feed}{ask}{back}"))
+        .await?;
     check!(
         "imports/wait",
         empty["why"]
