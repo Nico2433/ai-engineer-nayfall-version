@@ -2,7 +2,7 @@
 -- the pure rules are core/handcraft.lua). Callers `order` a craft and ask `busy`, `pending`, `waiting` or `queued`.
 -- One order at a time is in the game's queue; the rest wait in `rec.crafts.list`, the higher priority first, then by arrival.
 -- `rec.crafts` (nil = empty) = {list = {{id, recipe, count, by, quiet}}, now = {id, by, quiet, count}, tell = a `crafting_done`
--- is owed, held = {by, tick}, reserved}. `rec.crafting`: a craft that isn't the autopilot's own runs, or a request waits (the
+-- is owed, held = {by, tick}, reserved, short = {[id] = {recipe, count, quiet, tick}}}. `rec.crafting`: a craft that isn't the autopilot's own runs, or a request waits (the
 -- autopilot and its refuel trips stand back; background orders still waiting don't hold them).
 -- held: set by `stop crafting`; while held the automatic kinds (kit, upkeep, autopilot) are refused, a request (the owner's or
 -- the AI's own craft/build order) is not. A new owner message or the autopilot being switched on resumes.
@@ -14,6 +14,7 @@ local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local triggers = require("scripts.job.triggers")
 local gone = require("scripts.core.gone")
+local sorted = require("scripts.core.sorted")
 local gui = require("scripts.ui.gui")
 local M = {}
 local HOLD = 3 * 60 * 60
@@ -214,6 +215,23 @@ function M.for_builds(gather)
   end
 end
 
+-- What the job in hand has still to put in or hand over, {[item] = n}: not spare from when it is carried or made until it is in.
+-- (An automatic craft that waited behind an insert's own gears took them the moment they were made.)
+local function on_the_way(rec)
+  local out, job = {}, rec.job
+  local function add(kind, item, n)
+    if (kind == "insert" or kind == "give") and type(item) == "string" and n and n > 0 then out[item] = (out[item] or 0) + n end
+  end
+  if job and job.kind == "steps" then
+    local now = job.current
+    if now then add(now.kind, now.item, (now.count or 0) - (now.done or 0)) end
+    for i = job.index + 1, #job.steps do add(job.steps[i].action, job.steps[i].item, job.steps[i].count) end
+  elseif job then
+    add(job.kind, job.item, (job.count or 0) - (job.done or 0))
+  end
+  return out
+end
+
 -- How many of `item` the engineer holds that no other task has reserved (`task`'s own reservation counts as free to it).
 function M.free(rec, item, task)
   local held = rec.entity.get_item_count(item)
@@ -221,12 +239,12 @@ function M.free(rec, item, task)
     if t ~= task then held = held - (v.items[item] or 0) end
   end
   local h = set_aside(rec)
-  return math.max(0, held - (h and h.items[item] or 0))
+  return math.max(0, held - (h and h.items[item] or 0) - (on_the_way(rec)[item] or 0))
 end
 
 -- Whether a part of `count` crafts of `recipe` that it carries is set aside for something else.
 local function spoken_for(rec, recipe, count)
-  if not (live(rec) or set_aside(rec)) then return false end
+  if not (live(rec) or set_aside(rec) or next(on_the_way(rec))) then return false end
   -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)
   local e, parts = rec.entity, {}
   for _, i in ipairs(prototypes.recipe[recipe].ingredients) do
@@ -317,6 +335,51 @@ local function start(rec, order)
   return started
 end
 
+-- The ingredients of `count` crafts of `recipe` that aren't in the pack, for a sentence.
+local function missing(rec, recipe, count)
+  local out = {}
+  for _, i in ipairs(handcraft.named(rec.entity, recipe).ingredients) do
+    if i.type == "item" and rec.entity.get_item_count(i.name) < i.amount * count then out[#out + 1] = i.name end
+  end
+  return #out > 0 and table.concat(out, ", ") or "ingredients"
+end
+
+-- `left` crafts of a request's order will never be made: kept for whoever ordered it (M.shortfall, or the next `crafting_done`),
+-- so that no order that is gone is taken for one that is made. (An automatic order is just dropped: it is decided anew.)
+local function fell_short(rec, order, recipe, left)
+  if order.by ~= "request" or left <= 0 then return end
+  rec.crafts = rec.crafts or {}
+  rec.crafts.short = rec.crafts.short or {}
+  rec.crafts.short[order.id] = {recipe = recipe, count = left, quiet = order.quiet, short_of = missing(rec, recipe, left), tick = game.tick}
+end
+
+-- What order `id` didn't make, {recipe, count, short_of}, taken once; nil when it made all.
+function M.shortfall(rec, id)
+  local c = rec.crafts
+  local s = c and c.short and c.short[id]
+  if s then
+    c.short[id] = nil
+    if not next(c.short) then c.short = nil end
+    tidy(rec)
+  end
+  return s
+end
+
+-- The shortfalls of orders somebody is told about at their end, as a `note`; the old ones nobody read are let go.
+local function told_short(rec)
+  local c, out = rec.crafts, {}
+  local ids = sorted.keys(c and c.short or {})
+  for _, id in ipairs(ids) do
+    local s = c.short[id]
+    if not s.quiet then
+      out[#out + 1] = s.count .. " " .. s.recipe .. " (short of " .. s.short_of .. ")"
+      c.short[id] = nil
+    end
+  end
+  if c and c.short and not next(c.short) then c.short = nil end
+  return out[1] and ("Not made: " .. table.concat(out, ", ") .. ".") or nil
+end
+
 -- Starts the next order when the game's queue is empty. One that can't make anything any more ends here.
 local function advance(rec)
   settle(rec)
@@ -328,6 +391,8 @@ local function advance(rec)
     end
     local order = table.remove(c.list, best)
     local started = start(rec, order)
+    -- (One that waited: whoever ordered it was told it was queued.)
+    if order.waited then fell_short(rec, order, order.recipe, order.count - started) end
     -- (Releasing a reservation may have dropped the empty table.)
     if started > 0 then
       rec.crafts = rec.crafts or {}
@@ -443,7 +508,7 @@ local function interrupt(rec)
   cancel_entries(rec)
   c.list = c.list or {}
   for i, o in ipairs(left) do
-    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build})
+    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build, waited = true})
   end
   c.now = nil
 end
@@ -481,6 +546,7 @@ function M.order(rec, args)
     started = c.now.count
   elseif M.waiting(rec, id) then
     started = count
+    order.waited = true
   end
   if started > 0 and not quiet then
     rec.crafts = rec.crafts or {}
@@ -561,12 +627,15 @@ function M.tick(rec)
   let_go(rec)
   sync(rec)
   local c = rec.crafts
+  for id, s in pairs(c and c.short or {}) do
+    if game.tick - s.tick > TTL then M.shortfall(rec, id) end
+  end
   if c and c.tell then
     local loud = c.now and not c.now.quiet
     for _, o in ipairs(c.list or {}) do loud = loud or not o.quiet end
     if not loud then
       c.tell = nil
-      util.emit(rec.id, "crafting_done", {inventory = util.contents(e.get_main_inventory()), unlocked = rec.unlocked})
+      util.emit(rec.id, "crafting_done", {inventory = util.contents(e.get_main_inventory()), unlocked = rec.unlocked, note = told_short(rec)})
       rec.unlocked = nil
     end
   end
@@ -628,8 +697,18 @@ end
 -- Cancels queue entry `index` of the game's queue, or everything for "all", the waiting orders too. Returns how many entries
 -- and orders were cancelled. With no room the ingredients spill on the ground.
 function M.cancel(rec, index)
-  local cancelled = cancel_entries(rec, index ~= "all" and index or nil)
   local c = rec.crafts
+  if index == "all" and c then
+    local now = c.now
+    if now and rec.entity and rec.entity.valid and rec.entity.crafting_queue_size > 0 then
+      for _, q in ipairs(rec.entity.crafting_queue) do
+        if not q.prerequisite then fell_short(rec, now, q.recipe, q.count) end
+      end
+    end
+    for _, o in ipairs(c.list or {}) do fell_short(rec, o, o.recipe, o.count) end
+  end
+  local cancelled = cancel_entries(rec, index ~= "all" and index or nil)
+  c = rec.crafts
   if index == "all" and c then
     cancelled = cancelled + #(c.list or {})
     c.list, c.now = nil, nil
@@ -685,7 +764,7 @@ end
 -- The character is gone (death, a new body, a platform trip): its queue went with it, the waiting orders go too.
 function M.reset(rec)
   if rec.crafts then
-    rec.crafts.list, rec.crafts.now, rec.crafts.tell, rec.crafts.build = nil, nil, nil, nil
+    rec.crafts.list, rec.crafts.now, rec.crafts.tell, rec.crafts.build, rec.crafts.short = nil, nil, nil, nil, nil
     tidy(rec)
   end
   rec.crafting, rec.queued = false, nil

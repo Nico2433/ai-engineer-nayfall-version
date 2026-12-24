@@ -391,6 +391,8 @@ function P.init(M, shared)
     end
     table.sort(harvests)
     goal.harvests = #harvests > 0 and harvests or nil
+    -- (Its by-product has nowhere to go: held to what it can give.)
+    if p.short then goal.rate, goal.capped, goal.held_back = p.short.rate, p.short.text, p.short.stopped end
     book.next = book.next + 1
     local tasks, more = tasks_for(goal, p)
     goal.tasks = tasks
@@ -437,9 +439,15 @@ function P.init(M, shared)
     local short = M.outside and M.outside.planned(rec, goal, p)
     if short then blockers[#blockers + 1] = short end
     -- (The best part there is may still take something this surface doesn't give. A locked one is said by its research.)
-    local here = M.had_here(e.force, g.rctx)
+    -- (What this goal counts on from elsewhere or already asks to be brought, and what is held, make parts too: Lignumis's inserters
+    -- are made of the plates on the pad. A part asked for beside them would be waited for though nobody brings it.)
+    local asked = {}
+    for _, b in ipairs(blockers) do
+      if b.code == "NEEDS_IMPORT" and b.item then asked[b.item] = true end
+    end
+    local here = M.had_here(e.force, g.rctx, function(item) return asked[item] or (goal.outside and goal.outside.need[item]) ~= nil or has(item) end)
     for _, part in ipairs(kit_items(kit)) do
-      if handcraft.enabled_for(e.force, part) and not has(part) and not here(part) then
+      if handcraft.enabled_for(e.force, part) and not here(part) then
         local planets = g.elsewhere(part)
         blockers[#blockers + 1] = {code = "NEEDS_IMPORT", what = part, item = part, planets = planets, text = imports.ask_text(part, g.planet, "some", planets)}
       end

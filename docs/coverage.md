@@ -159,7 +159,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Loads or empties a wooden rocket's hold when pointed at it | `insert`, `take` | `job/jobs_chests.lua` | `travel/lignumis`: unnamed refused, named accepted | tested |
 | Rides a one-way wooden rocket to Nauvis with what fits; needs storage for overflow | `travel` | `job/travel_ride.lua` | `travel/lignumis`: refusal, reload, scripted arrival | tested |
 | Builds and readies a rocket when none is available | `travel` | `job/kind_travel.lua` | [Roadmap](roadmap.md#next-after-0280): needs a ready silo | not there |
-| Travels alongside a human passenger | `travel` | `crew/ship.lua` | [Roadmap](roadmap.md#players-and-memory): engineers aboard, no player trial | not proven |
+| Travels alongside a human passenger | `travel` | `crew/ship.lua` | [Roadmap](roadmap.md#players-and-memory): engineers aboard only; no case with a real player has run (it needs a `players` client, and that suite starts without Space Age) | not proven |
 
 ## Planets and mod packs
 

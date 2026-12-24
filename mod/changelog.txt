@@ -11,9 +11,16 @@ Version: 0.2.81
   Changes:
     - Fix: resuming a goal with a part you had taken out of a finished column or belt line now rebuilds it at once, not up to ten minutes later.
     - Fix: upgrading a chest, inserter or machine of a fluid line yourself no longer stops the line as if you had taken the part away.
+    - Fix: productivity from research and modules is counted when the engineer reads or watches a block of machines.
+    - Fix: taking from a furnace with productivity no longer leaves the extra plates behind.
+    - Fix: the engineer no longer says to research a technology that can't be researched.
+    - Fix: a recipe with a chance product says how much it gives on average, not one.
+    - Fix: a craft that couldn't start when its turn came was reported as crafted; the job now says what it is short of, and you are told.
+    - Fix: items the engineer was making or carrying for a machine or for you could be used up by an automatic craft before they got there.
     - A copy of the app that runs from a folder no longer updates itself: download the single file (AppImage or .exe) from the releases page. The AppImage and the Windows file update as before.
     - Fix: on planets without wood, or with mods that take the wooden chest or small pole away, goals pick an inserter, chest and pole that can be had there, and say which part to bring when none can.
     - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
+    - Fix: a save loads again after a mod is taken out whose vehicle or chest the engineer remembered.
     - Fix: a machine that waits for parts from one that has stopped making them gets them from the engineer after a few minutes.
     - Fix: a stone drill that couldn't be planned yet is planned later, not given up.
     - Fix: the engineer no longer lays a power pole where the drill, chest, belt or engine it is about to build goes.
@@ -178,6 +185,7 @@ Version: 0.2.81
     - The model list is there sooner, most of all on Windows: the servers are asked at the same time, not one after the other.
     - Fix: with big mod packs, asking for some items (rocket fuel, light or heavy oil, tungsten plates and others) failed with an error instead of a plan.
     - Fix: plans with oil and its by-products could ask for more crude oil or water than they use, and for the wrong amount of what else those recipes take.
+    - A goal whose by-product has nowhere to go (lithium's chlorine in Krastorio) says before anything is built how little it gives and when it stops, and names that as the reason once it does.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

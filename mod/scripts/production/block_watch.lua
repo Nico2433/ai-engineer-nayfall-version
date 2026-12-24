@@ -1,5 +1,6 @@
 -- What a block's machines make and take (block_build.lua measures it), and the watch over a done block that stands in for
 -- hand-fed machines.
+local rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
 local gui = require("scripts.ui.gui")
 
@@ -22,13 +23,12 @@ function W.look(b, rec)
     local m = r and rec.entity.surface.find_entity(t.name, t.position)
     if m then
       if t.recipe == b.product_recipe then
-        for _, p in ipairs(r.products) do
-          if p.name == b.goal then made = made + m.products_finished * (p.amount or 1) end
-        end
+        made = made + m.products_finished * rates.yield(r, b.goal)
       end
       for _, i in ipairs(r.ingredients) do
         if b.takes[i.name] then
-          used[i.name] = (used[i.name] or 0) + m.products_finished / (1 + m.productivity_bonus) * i.amount
+          local bonus = rates.standing_bonus(m, m.force.recipes[t.recipe])
+          used[i.name] = (used[i.name] or 0) + m.products_finished / (1 + bonus) * i.amount
         end
       end
     end
