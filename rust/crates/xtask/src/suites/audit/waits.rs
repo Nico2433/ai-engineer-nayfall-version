@@ -140,7 +140,18 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         r#"local cells, h, goal = mod('cells'), mod('autopilot_helpers').H, storage.t_goal
         local cable = s.find_entities_filtered{name = "assembling-machine-1", position = {0.5, 0.5}, radius = 0.5}[1]
         local circuit = s.find_entities_filtered{name = "assembling-machine-1", position = {0.5, 4.5}, radius = 0.5}[1]
-        local function ask() return cells.feed(rec, mod('autopilot_survey').survey(rec), goal, h) end
+        -- (What can be had around here is looked for one search a tick, and all of this is one tick: the searches are run as
+        -- events_ticks runs them, until the answer is kept. One never kept stays unanswered past the limit.)
+        local looks = 0
+        local function ask()
+          while true do
+            local a, why = cells.feed(rec, mod('autopilot_survey').survey(rec), goal, h)
+            if a or not (why and why:find("seeing what can be had here", 1, true)) or looks >= 200 then return a, why end
+            looks = looks + 1
+            storage.had_budget = nil
+            mod('reach').had_tick()
+          end
+        end
         local function age()
           goal.starved = {[circuit.unit_number] = {tick = game.tick - 3600, finished = circuit.products_finished}}
           for _, x in pairs(rec.auto.waits or {}) do x.since = x.since - 4 * 3600 end
@@ -179,6 +190,7 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
           e.insert{name = "copper-cable", count = n}
         end
         assert(brought and brought > 0, "the cable never reaches the circuit machine: " .. serpent.line({a, why, e.get_item_count("copper-cable")}))
+        if looks > 0 then log("starved_maker: " .. looks .. " looks before what can be had was known") end
         rec.auto, rec.built, storage.goals, storage.t_goal = storage.t_was, storage.t_built, {}, nil
         mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()"#,
     )
