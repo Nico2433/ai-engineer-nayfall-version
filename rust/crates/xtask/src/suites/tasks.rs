@@ -1396,10 +1396,21 @@ async fn over_build_order(server: &Server, feed: &mut Feed) -> R<()> {
     let own = server
         .mod_lua("local _, rec = next(storage.engineers) mod('jobs').start(rec, 'walk', {x = 100, y = 0}, {label = 'its own'}) rcon.print(tostring(rec.job.auto ~= nil))")
         .await?;
-    check_eq!("tasks/over-own-setup", own.trim(), "true", "the build order's job");
+    check_eq!(
+        "tasks/over-own-setup",
+        own.trim(),
+        "true",
+        "the build order's job"
+    );
     walk(feed, 0, 10, "over its own").await?;
-    feed.until(server, "the task over the build order's walk", 10.0, started("over its own"))
+    feed.until(
+        server,
+        "the task over the build order's walk",
+        10.0,
+        started("over its own"),
+    )
+    .await?;
+    feed.until(server, "that task", 30.0, done("over its own"))
         .await?;
-    feed.until(server, "that task", 30.0, done("over its own")).await?;
     Ok(())
 }

@@ -27,7 +27,12 @@ const BUILT: &str = concat!(
 pub(super) async fn cases(server: &Server) -> R<()> {
     server.game("test-app").tool("stop", json!({})).await?;
     let got: Value = server.lua_json(SETUP).await?;
-    check_eq!("far-stock/quality", got, json!({"bill": "held"}), "the bill");
+    check_eq!(
+        "far-stock/quality",
+        got,
+        json!({"bill": "held"}),
+        "the bill"
+    );
     let mut built = server.lua(BUILT).await?;
     for _ in 0..30 {
         if built.trim() == "3" {
@@ -36,6 +41,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
         built = server.lua(BUILT).await?;
     }
-    check_eq!("far-stock/quality", built.trim(), "3", "built from the chest");
+    check_eq!(
+        "far-stock/quality",
+        built.trim(),
+        "3",
+        "built from the chest"
+    );
     Ok(())
 }

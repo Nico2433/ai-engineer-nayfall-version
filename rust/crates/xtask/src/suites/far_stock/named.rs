@@ -23,6 +23,11 @@ const NAMED: &str = concat!(
 pub(super) async fn cases(server: &Server) -> R<()> {
     server.game("test-app").tool("stop", json!({})).await?;
     let got: Value = server.lua_json(NAMED).await?;
-    check_eq!("far-stock/named", got, json!({"n": 100, "more": false, "line": 1}), "the chest named, the line's chests");
+    check_eq!(
+        "far-stock/named",
+        got,
+        json!({"n": 100, "more": false, "line": 1}),
+        "the chest named, the line's chests"
+    );
     Ok(())
 }

@@ -61,10 +61,15 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     let asked = game
         .tool("craft", json!({"recipe":"electronic-circuit","count":10}))
         .await?;
-    println!("craft from ore: {} {} {}", asked.ok, asked.result, asked.error);
+    println!(
+        "craft from ore: {} {} {}",
+        asked.ok, asked.result, asked.error
+    );
     check!("far-stock/ore", asked.ok, "one job: {}", asked.error);
     let made = "__ai-engineer-nayfall__ local r=storage.engineers[0] rcon.print(r.entity.get_item_count('electronic-circuit')..' '..tostring(r.job==nil)..' '..serpent.line(storage.events))";
-    server.lua("__ai-engineer-nayfall__ storage.events={} rcon.print(1)").await?;
+    server
+        .lua("__ai-engineer-nayfall__ storage.events={} rcon.print(1)")
+        .await?;
     let mut said = server.lua(made).await?;
     for _ in 0..90 {
         if said.starts_with("10 true") {
@@ -73,9 +78,18 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
         said = server.lua(made).await?;
     }
-    check!("far-stock/ore", said.starts_with("10 true"), "ten circuits: {said}");
+    check!(
+        "far-stock/ore",
+        said.starts_with("10 true"),
+        "ten circuits: {said}"
+    );
     game.tool("stop", json!({})).await?;
     let two = server.lua_json(&format!("{SETUP}{TWO_PLATES}")).await?;
-    check_eq!("far-stock/ore", two, json!({"ore": 2}), "ore for two plates");
+    check_eq!(
+        "far-stock/ore",
+        two,
+        json!({"ore": 2}),
+        "ore for two plates"
+    );
     Ok(())
 }
