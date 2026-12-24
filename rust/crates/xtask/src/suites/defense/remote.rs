@@ -337,7 +337,7 @@ pub(super) async fn remote(server: &Server) -> R<()> {
     check!(
         "defense/remote",
         r.as_ref()
-            .is_err_and(|m| m.contains("in it") || m.contains("driving")),
+            .is_err_and(|m| m.contains("is taken: a character sits in it")),
         "an occupied tank is refused: {r:?}"
     );
     server
