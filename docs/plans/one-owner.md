@@ -15,11 +15,21 @@ One lane a row; no two rows own the same file.
 | Lane | One owner for | What goes wrong today |
 |---|---|---|
 | Ground and power (`next-place`) | does this pole supply that (pl A2); what makes a network powered, and is any spare (pl A3-4, wo A2-3, pn P13); whose ground is this (pl A1, wo A1); where a pump goes (pl A7) | a drill or inserter counts as powered by a pole that doesn't reach it; solar or fusion alone is "no power"; plans over each other's ground |
-| Rates and recipes (`next-rates`) | what a craft gives (re A2, A4, A11, pn P1, st A12); machines for a rate, with productivity (re A1, A10); a drill's rate, with research (re A3, pn P17); which technology opens a recipe (re A5, pn P2-3, P19); which recipe makes an item (re A8-9, pn P5-6); fuel used and which fuel (re A6, pn P4, P16, st A2-3, A13); packs the labs use (re A7) | goals ask for 3 machines where blocks ask for 2; more drills than needed; the status names one technology and the goal researches another |
+| Rates and recipes (`next-rates`) | done but for the other lanes' sites: what a craft gives, productivity and fuel in blocks, the bus, jobs, tools and combat (below) | blocks drop modules and research from what a standing machine makes |
 | Doing (`next-doing`) | from an item down to its ore, stock counted (pn P14-15); a machine that stopped (pn clocks a); waiting for the look at the base (pn P21); is it free for work (pn P20); a goal's output chests (pl A17, pn P11); which chests may be named (st A4, A7, A9); pausing and asking again (pn P9-10) | `craft` fails with the ore in a chest where `give` doesn't; one furnace is given up after 20 s, 30 s or 5 min |
 | Words (`next-words`) | what an event carries (pe A1); what an argument may be, unknown ones dropped (pe A2); which ping "there" is and what it names (pe A3, mo A4); a goal's news (pe A4); a position in words (mo A19) | "hit you at undefined, you are unarmed"; a call may set flags of the mod's own; one ping means a chest to one tool and not to the next |
 | Fighting (`fight-next`, `kit-next`) | rounds at hand (st A1); turrets for a fight (st A5); how much is loaded (st A6); leaving a vehicle (mo A1); time in a worm's reach (mo A2); faster than us (mo A3); the combat part's own | a fight taken with half the ammo; `arm` fetches 3 turrets and `clear` asks for 6 |
 | App (`next-app`) | the files over 800 lines, then: one model server, one refusal of `take all`, one list of models, one parser of sign-ins | two engineers on one local model at once; a coding CLI may empty a chest |
+
+#### Rates and recipes: where each rule lives
+
+- What a craft gives: `core/proto.average` (expected, with a productivity bonus), `core/handcraft` (`sure`, `crafts_for`).
+- A drill's and a well's rate, productivity of recipe and machine, a standing machine's, burner fuel, rounding machines up: `core/rates`. A standing machine's `productivity_bonus` leaves the recipe's research out (measured): use `rates.standing_bonus`. Goals that stand keep their machine counts.
+- Which technology opens a recipe and the first on the way: `knowledge/tech`.
+- The smelt that gives most: `sources.best_smelt`; an item's recipe: `plan.recipe_for`, `handcraft.enabled_for`; surface conditions: `core/proto.surface_ok`.
+- Science packs a research takes: `core/labs.packs` and `drain`.
+
+Still to call them: blocks (`block_facts`, `group_read`: `rates.yield` with `rates.standing_bonus`; `block_build.look`, `bus_budget`: the same bonus); jobs (`jobs_making`, `kind_ghosts`: `handcraft.crafts_for`; `jobs_machines`: `core/proto.average`); tools (`tools_recipes`, `tools_advice`: `proto.average`, `knowledge/tech`); combat (`defense_ammo`, `defense_arm`: `knowledge/tech`, `handcraft`).
 
 ### Wave 2: when wave 1 is joined
 

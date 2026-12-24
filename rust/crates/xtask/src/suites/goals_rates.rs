@@ -139,7 +139,10 @@ async fn body(server: &Server) -> R<()> {
 
     // With the research 600 gears a minute take 400 crafts, not 600: 7 assemblers of speed 0.5 (60 crafts a minute each), not 10.
     let planned = game
-        .tool("plan", json!({"goal": "iron-gear-wheel", "per_minute": 600}))
+        .tool(
+            "plan",
+            json!({"goal": "iron-gear-wheel", "per_minute": 600}),
+        )
         .await?
         .result
         .to_string();
@@ -180,7 +183,10 @@ async fn body(server: &Server) -> R<()> {
         .mod_lua("game.forces.player.technologies['electronics'].enabled = false rcon.print(1)")
         .await?;
     let locked = game
-        .tool("plan", json!({"goal": "assembling-machine-2", "per_minute": 10}))
+        .tool(
+            "plan",
+            json!({"goal": "assembling-machine-2", "per_minute": 10}),
+        )
         .await?;
     let said = format!("{} {}", locked.result, locked.error);
     check!(

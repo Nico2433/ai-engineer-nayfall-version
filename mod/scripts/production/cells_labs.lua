@@ -298,7 +298,7 @@ function P.init(M, shared)
     end
     if not amount or unit <= 0 then return nil end
     local lab = M.lab_group(w, tech)[1]
-    return math.max(1, math.ceil(60 * M.group_speed(rec, w, tech) / unit * amount * labs.drain(lab and lab.prototype) - 1e-9))
+    return math.max(1, math.ceil(60 * M.group_speed(rec, w, tech) / unit * amount * core_labs.drain(lab and lab.prototype) - 1e-9))
   end
 
   -- Labs one gap (one tile) apart in a row or a column pass packs on by an inserter in the gap (inserters take packs out of a lab into the
