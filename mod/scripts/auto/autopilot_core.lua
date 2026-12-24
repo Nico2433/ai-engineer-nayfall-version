@@ -74,6 +74,16 @@ local function tell(rec, text)
   if player then gui.log(rec.id, rec.name or "Engineer", text, true) end
 end
 
+-- The same failure said once: again only when the reason is another (what was given up is tried again after a while).
+local function tell_once(rec, key, text)
+  local s = state(rec)
+  s.said = s.said or {}
+  if s.said[key] == text then return end
+  s.said[key] = text
+  tell(rec, text)
+end
+P.tell_once = tell_once
+
 P.DRILL = DRILL
 P.CHEST = CHEST
 P.FURNACE = FURNACE

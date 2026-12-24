@@ -140,7 +140,7 @@ local function later_steps(rec, w)
       local action, why, stuck = run_step(rec, w, goal)
       if stuck then
         s.skipped[goal.count] = true
-        tell(rec, "Skipping the " .. goal.label .. ": " .. why .. ".")
+        ap_core.tell_once(rec, goal.count, "Skipping the " .. goal.label .. ": " .. why .. ".")
       end
       -- Without the assemblers, research carries on with hand-crafted packs (or gears).
       if not (stuck and optional) then return action, why end
@@ -153,7 +153,7 @@ local function later_steps(rec, w)
     action, why, stuck = coal_belt(rec, w)
     if not stuck then return action, why end
     s.skipped.coal_belt = true
-    tell(rec, "Skipping the " .. COAL_BELT.label .. ": " .. why .. ".")
+    ap_core.tell_once(rec, "coal_belt", "Skipping the " .. COAL_BELT.label .. ": " .. why .. ".")
   end
   return nil, nil, true
 end

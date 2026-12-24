@@ -281,3 +281,46 @@ pub(super) async fn build_list(server: &Server) -> R<()> {
     println!("ok build_list");
     Ok(())
 }
+
+/// What keep-busy gave up on is tried again: a drill's upgrade that failed twice with something in the way is built half
+/// an hour after, not at once, one thing at a time, and the same failure isn't told a second time.
+pub(super) async fn given_up(server: &Server) -> R<()> {
+    if !wanted("given_up") {
+        return Ok(());
+    }
+    let said = modl(
+        server,
+        &format!(
+            "{HEAD}{PATCH} local ok, err = pcall(function() \
+             local A = mod('autopilot') mod('jobs').stop(rec) e.clear_items_inside() rec.built = {{}} rec.auto = nil e.teleport({{0, 6}}) \
+             for x = -8, 8 do for y = -8, 4 do s.create_entity{{name = 'stone', position = {{x + 0.5, y + 0.5}}, amount = 5000}} end end \
+             local drill = put('burner-mining-drill', 0, 0) drill.direction = defines.direction.south \
+             local chest = put('wooden-chest', drill.drop_position.x, drill.drop_position.y) rec.built[drill.unit_number], rec.built[chest.unit_number] = drill, chest \
+             put('small-electric-pole', 10.5, 0.5) put('electric-energy-interface', 13, 0) \
+             for n, c in pairs({{['electric-mining-drill'] = 1, ['wooden-chest'] = 1, ['small-electric-pole'] = 9}}) do e.insert{{name = n, count = c}} end \
+             local U = mod('autopilot_steam').upgrade local a = assert(U(rec, A.survey(rec)), 'no upgrade planned') \
+             local function fail(why) for _ = 1, 2 do A.finished(rec, {{auto = {{fix = a.fix, upgrade = 'stone', what = a.describe}}, describe = a.describe}}, false, why) end end \
+             local st = rec.auto local function later() local found, again = pcall(mod, 'autopilot_again') if not found then return end \
+               st.again_check, st.again_at = 0, 0 for _, x in pairs(st.again or {{}}) do if x.due then x.due = game.tick end end again.again(st, 3, A.FUEL_DRILL_TRIES) end \
+             fail('something is in the way') assert(not U(rec, A.survey(rec)), 'still tried') \
+             st.skipped.radar = true local found, again = pcall(mod, 'autopilot_again') if found then again.again(st, 3, A.FUEL_DRILL_TRIES) end \
+             assert(not U(rec, A.survey(rec)), 'tried again at once') \
+             later() local left = (st.skipped.radar and 1 or 0) + ((st.fails[a.fix] or 0) >= 2 and 1 or 0) assert(left == 1, 'taken up at once: ' .. (2 - left)) \
+             later() assert(not st.skipped.radar and not st.fails[a.fix], 'never tried again') \
+             st.news = nil fail('something is in the way') assert(not tostring(st.news):find('^Giving up'), 'said again: ' .. tostring(st.news)) \
+             st.again_check = 0 later() st.news = nil fail('the chest is gone') assert(tostring(st.news):find('^Giving up'), 'another reason is not said: ' .. tostring(st.news)) later() \
+             a = assert(U(rec, A.survey(rec)), 'no upgrade after the wait') mod('jobs').start(rec, a.kind, a.args, {{}}) end) \
+             rcon.print(ok and 'ok' or tostring(err))"
+        ),
+    )
+    .await?;
+    check!("audit", said.trim() == "ok", "given_up: {said}");
+    server
+        .until("the electric drill to stand", 90.0, async || {
+            let n = modl(server, &format!("{HEAD} rcon.print(s.count_entities_filtered{{name = 'electric-mining-drill'}})")).await?;
+            Ok((n.trim() == "1").then_some(()))
+        })
+        .await?;
+    println!("ok given_up");
+    Ok(())
+}
