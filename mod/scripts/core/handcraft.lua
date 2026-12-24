@@ -146,6 +146,38 @@ function M.about(seconds)
   return "about " .. math.ceil(seconds / 60) .. " min"
 end
 
+-- `list` with what others on it are made of last. What is held or crafted of such an item first is taken by their crafts (the game
+-- takes what is in the pack): a steam engine took the pipe made before it, and the step placing that pipe found none.
+local function consumers_first(e, list, limit)
+  if #list < 2 then return list end
+  local below = {} -- (per listed item: how many others on the list are made of it, directly or further up)
+  for _, item in ipairs(list) do
+    local seen = {}
+    local function walk(name, depth)
+      local recipe = e.force.recipes[name]
+      if depth >= limit or not (recipe and M.by_hand(recipe, e.prototype.crafting_categories)) then return end
+      for _, i in ipairs(recipe.ingredients) do
+        if i.type == "item" and not seen[i.name] then
+          seen[i.name] = true
+          walk(i.name, depth + 1)
+        end
+      end
+    end
+    walk(item[1], 0)
+    for name in pairs(seen) do
+      if name ~= item[1] then below[name] = (below[name] or 0) + 1 end
+    end
+  end
+  local out, at = {}, {}
+  for i, item in ipairs(list) do out[i], at[item] = item, i end
+  table.sort(out, function(a, b)
+    local x, y = below[a[1]] or 0, below[b[1]] or 0
+    if x ~= y then return x < y end
+    return at[a] < at[b]
+  end)
+  return out
+end
+
 -- (For planning what to gather: get_craftable_count says how many can be made, not what is missing.)
 -- What `list` ({{item, n}, ...}) takes, walked down the hand recipes (M.recipe_for): held first (surplus of a craft counts too), then
 -- `opts.stock`, then crafted, else raw. Returns {raw = {[item] = n}, crafts = {{recipe, times, depth, other}, ...} (ingredients before
@@ -198,7 +230,7 @@ function M.expand(e, list, opts)
     -- (`other`: not the item's own recipe, so the game wouldn't pick it for an intermediate: it is queued by itself.)
     out.crafts[#out.crafts + 1] = {recipe.name, times, depth, other = recipe.name ~= name or nil}
   end
-  for _, item in ipairs(list) do need(item[1], item[2], opts.at or 0) end
+  for _, item in ipairs(consumers_first(e, list, limit)) do need(item[1], item[2], opts.at or 0) end
   return out
 end
 

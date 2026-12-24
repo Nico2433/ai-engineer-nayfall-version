@@ -719,7 +719,7 @@ async fn keep_busy(server: &Server) -> R<()> {
     later(server, 3600).await?;
     // What keep-busy feeds by hand (red and green), and a goal of the owner's.
     modj(server, "local rec = storage.engineers[storage.who] storage.hand = {} for _, x in ipairs({{'automation-science-pack', 'AUTONOMOUS'}, {'logistic-science-pack', 'AUTONOMOUS'}, {'copper-cable', 'PLAYER'}}) do \
-        local g = mod('goals').add_custom(rec, {kind = 'automate', item = x[1], rate = 60, origin = x[2], surface = 'nauvis', force = 'player', key = 'test:' .. x[1], status = 'ACTIVE', trace = {}, created = game.tick, samples = {}, units = {}, made = 0, block = {placed = true}, tasks = {{kind = 'VERIFY', target = x[1], rate = 60}}}) \
+        local g = mod('goals').add(rec, x[1], 60, x[2]) \
         storage.hand[#storage.hand + 1] = g.id end rcon.print('{}')").await?;
     let ids = modj(server, "rcon.print(helpers.table_to_json(storage.hand))").await?;
     let hand = |n: usize| ids[n].as_str().unwrap_or("").to_string();
@@ -913,11 +913,10 @@ async fn keep_busy(server: &Server) -> R<()> {
     );
     // Cancelled with keep-busy on: what it stood in for is fed again.
     modj(server, "for _, g in ipairs(mod('goals').list(storage.who)) do if g.hung and g.status == 'COMPLETE' then mod('block_build').cancel(g) end end rcon.print('{}')").await?;
-    check!(
-        T,
-        of(&modj(server, LEDGER).await?, &hand(0))["status"] == json!("ACTIVE"),
-        "the block cancelled: fed again"
-    );
+    // (A goal built and verified comes back COMPLETE, which is fed like an ACTIVE one.)
+    let back = of(&modj(server, LEDGER).await?, &hand(0))["status"].clone();
+    let fed = back == json!("ACTIVE") || back == json!("COMPLETE");
+    check!(T, fed, "the block cancelled: fed again: {back}");
     Ok(())
 }
 

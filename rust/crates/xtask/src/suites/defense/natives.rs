@@ -151,6 +151,7 @@ pub(super) async fn storm(server: &Server) -> R<()> {
         1.0,
         "one rod used, no more while covered"
     );
+    hurt_in_the_open(server).await?;
     // Real night lightning for a long while beside its own rod: the rod takes it.
     server
         .mod_lua("local r=storage.engineers[0] r.storm={} r.entity.health=r.entity.max_health game.speed=60 rcon.print(1)")
@@ -220,10 +221,152 @@ pub(super) async fn storm(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// At night, away from every attractor (`storm`'s spot): hurt, it takes cover until healed, whatever it was doing; healthy, it goes on.
+/// Leaves the place as it was found: no rod but the one it had put up, health full.
+async fn hurt_in_the_open(server: &Server) -> R<()> {
+    const HEAD: &str = "local s=game.surfaces['fulgora'] local r=storage.engineers[0] local e=r.entity local S=mod('storm') \
+        local function rods() return s.find_entities_filtered{name='lightning-rod'} end \
+        local function fresh(health, items) mod('jobs').cancel(r) r.job,r.storm,r.defense=nil,nil,nil for _,a in pairs(rods()) do a.destroy() end e.clear_items_inside() \
+          e.teleport(storage.open_spot) e.health=health for n,c in pairs(items or {}) do e.insert{name=n,count=c} end end ";
+    // The state read while it runs: its health, the job's kind, how far it is from the spot, whether it is covered.
+    const READ: &str = "rcon.print(helpers.table_to_json({health=e.health/e.max_health, job=r.job and r.job.kind or '', way=math.sqrt((e.position.x-storage.open_spot.x)^2+(e.position.y-storage.open_spot.y)^2), \
+        covered=S.covered(s,e.position), making=e.crafting_queue_size, up=#rods(), held=e.get_item_count('lightning-rod'), tick=game.tick}))";
+    let lua = async |code: &str| -> R<String> {
+        Ok(server
+            .mod_lua(&format!("{HEAD}{code}"))
+            .await?
+            .trim()
+            .to_string())
+    };
+    // (Open ground, 90 tiles of it to walk over, no ruin to go under for far around. By day, so no bolt but the ones asked for falls, and the engineer told that they do.)
+    lua("storage.test_spot={x=e.position.x,y=e.position.y} storage.open_spot={x=e.position.x,y=e.position.y} local p=storage.open_spot \
+         for _,x in pairs(s.find_entities_filtered{area={{p.x-12,p.y-12},{p.x+100,p.y+12}}}) do if x.type~='character' then x.destroy() end end \
+         for _,x in pairs(s.find_entities_filtered{position=p,radius=250,type='lightning-attractor'}) do x.destroy() end \
+         local t={} for x=-12,100 do for y=-12,12 do t[#t+1]={name='fulgoran-rock',position={math.floor(p.x)+x,math.floor(p.y)+y}} end end s.set_tiles(t) game.speed=5 s.daytime=0 S.real=S.strikes S.strikes=function() return true end rcon.print(1)")
+        .await?;
+    let walk = "local o=storage.open_spot mod('jobs').start(r,'walk',{x=o.x+90,y=o.y}) ";
+    let mut wrong: Vec<String> = vec![];
+    // What it is doing, read until the walk is over or `ticks` have passed.
+    let watch = async |ticks: f64| -> R<Vec<serde_json::Value>> {
+        let mut seen: Vec<serde_json::Value> = vec![];
+        loop {
+            let now: serde_json::Value =
+                serde_json::from_str(&lua(READ).await?).map_err(|e| e.to_string())?;
+            let tick = now["tick"].as_f64().unwrap_or(0.0);
+            let from = seen
+                .first()
+                .map_or(tick, |f| f["tick"].as_f64().unwrap_or(0.0));
+            let over = now["job"] == json!("") || tick - from > ticks;
+            seen.push(now);
+            if over {
+                return Ok(seen);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    };
+    let far = |s: &serde_json::Value| s["way"].as_f64().unwrap_or(0.0);
+    let health = |s: &serde_json::Value| s["health"].as_f64().unwrap_or(0.0);
+    let last = |s: &[serde_json::Value]| s.last().cloned().unwrap_or_default();
+
+    // Hurt by whatever, with a rod 25 tiles off its way: under it until healed, then on to where it was going.
+    lua(&format!("fresh(e.max_health*0.5) s.create_entity{{name='lightning-rod',position={{storage.open_spot.x+25,storage.open_spot.y+8}},force='player'}} {walk} rcon.print(1)")).await?;
+    let seen = watch(9000.0).await?;
+    let open = seen
+        .iter()
+        .filter(|s| health(s) < 0.8 && s["covered"] == json!(false) && far(s) > 45.0)
+        .count();
+    if open > 0 || !(far(&last(&seen)) > 85.0) {
+        wrong.push(format!(
+            "hurt, it walks on past a rod in the open (seen {open} times), or never gets there: {}",
+            last(&seen)
+        ));
+    }
+    // The same with the parts of a rod in hand: under the one that stands first, not made out in the storm.
+    lua(&format!("fresh(e.max_health*0.5, {{['copper-cable']=12,['steel-plate']=8,['stone-brick']=4}}) e.force.recipes['lightning-rod'].enabled=true \
+        s.create_entity{{name='lightning-rod',position={{storage.open_spot.x+25,storage.open_spot.y+8}},force='player'}} {walk} rcon.print(1)")).await?;
+    let seen = watch(9000.0).await?;
+    let open = seen
+        .iter()
+        .filter(|s| health(s) < 0.9 && s["covered"] == json!(false) && s["making"] != json!(0))
+        .count();
+    if open > 0 || !(far(&last(&seen)) > 85.0) {
+        wrong.push(format!(
+            "with cover in reach it stands in the open making a rod (seen {open} times): {}",
+            last(&seen)
+        ));
+    }
+    // With nothing in reach it makes one where it stands, and stays by it.
+    lua(&format!("fresh(e.max_health*0.5, {{['copper-cable']=12,['steel-plate']=8,['stone-brick']=4}}) {walk} rcon.print(1)")).await?;
+    let seen = watch(9000.0).await?;
+    let end = last(&seen);
+    if end["up"] != json!(1) || !(far(&end) > 85.0) {
+        wrong.push(format!(
+            "with nothing in reach and the parts in hand it makes no rod: {end}"
+        ));
+    }
+    // Struck on its way with a rod in hand: it goes up, and it stays by it until healed.
+    lua(&format!("fresh(e.max_health, {{['lightning-rod']=1}}) {walk} e.health=e.max_health*0.5 S.struck(e) rcon.print(1)")).await?;
+    let seen = watch(9000.0).await?;
+    let open = seen
+        .iter()
+        .filter(|s| health(s) < 0.8 && s["covered"] == json!(false))
+        .count();
+    let end = last(&seen);
+    if open > 1 || end["up"] != json!(1) || !(far(&end) > 85.0) {
+        wrong.push(format!(
+            "struck with a rod in hand, it puts it up and walks away from it hurt (seen {open} times): {end}"
+        ));
+    }
+    // Hurt with nothing to go under in reach: it doesn't walk on, and goes on healed.
+    lua(&format!("fresh(e.max_health*0.5) {walk} rcon.print(1)")).await?;
+    let seen = watch(9000.0).await?;
+    let open = seen
+        .iter()
+        .filter(|s| health(s) < 0.8 && far(s) > 45.0)
+        .count();
+    if open > 0 || !(far(&last(&seen)) > 85.0) {
+        wrong.push(format!(
+            "hurt with no cover in reach it walks on (seen {open} times): {}",
+            last(&seen)
+        ));
+    }
+    // Healthy, it works on all night.
+    lua(&format!("fresh(e.max_health) {walk} rcon.print(1)")).await?;
+    let seen = watch(3000.0).await?;
+    if seen.iter().any(|s| s["job"] == json!("shelter")) || !(far(&last(&seen)) > 85.0) {
+        wrong.push(format!("healthy, it stops for the night: {}", last(&seen)));
+    }
+    // The kit has its rods as soon as they can be made, also before any turret can and with the collector (a machine's work) researched.
+    lua("S.strikes,S.real=S.real,nil fresh(e.max_health, {['copper-cable']=36,['steel-plate']=24,['stone-brick']=12}) for _,n in ipairs({'lightning-rod','lightning-collector'}) do e.force.recipes[n].enabled=true end rcon.print(1)").await?;
+    let made = server
+        .until("a rod for the kit", 40.0, async || {
+            let now: serde_json::Value =
+                serde_json::from_str(&lua(READ).await?).map_err(|e| e.to_string())?;
+            Ok((now["held"].as_i64() >= Some(2)).then_some(()))
+        })
+        .await;
+    if made.is_err() {
+        wrong.push(format!(
+            "no rods for the kit with the materials in hand: {}",
+            lua(READ).await?
+        ));
+    }
+    lua("s.daytime=0.5 fresh(e.max_health,{['lightning-rod']=2}) game.speed=1 S.put_rod(r) rcon.print(1)").await?;
+    check!(
+        "defense/storm",
+        wrong.is_empty(),
+        "{} wrong:\n  {}",
+        wrong.len(),
+        wrong.join("\n  ")
+    );
+    Ok(())
+}
+
 /// A storm at work. A fresh goal sends it mining scrap; at night, every 300 ticks (too often to heal between) for a game
 /// minute, the game's lightning picks it, unless an attractor covers it and would take the strike. (A strike sent at the spot
 /// goes to the ruins about it, so it names the engineer.) With `combat/storm.lua` it lives; the same storm with that module
-/// silenced must kill it, or the case proves nothing.
+/// silenced must kill it, or the case proves nothing. Then the attractors round it go before each strike too: it could wander under
+/// one (a rod of the first round, a ruin), be passed over and heal there.
 pub(super) async fn storm_work(server: &Server) -> R<()> {
     let case = "defense/stormwork";
     let w = planets::start_planet(server, "fulgora", Some("defense-stormwork")).await?;
@@ -250,13 +393,15 @@ pub(super) async fn storm_work(server: &Server) -> R<()> {
             server
                 .mod_lua("local S = mod('storm') S.struck = function() end S.tick = function() end storage.engineers[0].storm = {} rcon.print(1)")
                 .await?;
+            w.lua("storage.bare = true rcon.print(1)").await?;
         }
         let at = w
             .lua("local s = game.surfaces.fulgora s.daytime = 0.5 s.freeze_daytime = true storage.hits, storage.strikes = {}, 0 \
                   script.on_nth_tick(300, function() local e = s.find_entities_filtered{type = 'character'}[1] \
                     if not e or storage.strikes >= 12 then return end storage.strikes = storage.strikes + 1 \
                     for _, a in pairs(s.find_entities_filtered{type = 'lightning-attractor', position = e.position, radius = 64}) do \
-                      if math.sqrt((a.position.x - e.position.x) ^ 2 + (a.position.y - e.position.y) ^ 2) <= a.prototype.get_attraction_range_elongation(a.quality) then return end end \
+                      if storage.bare then a.destroy() else \
+                      if math.sqrt((a.position.x - e.position.x) ^ 2 + (a.position.y - e.position.y) ^ 2) <= a.prototype.get_attraction_range_elongation(a.quality) then return end end end \
                     s.create_entity{name = 'lightning', position = e.position, target = e} end) \
                   local e = s.find_entities_filtered{type = 'character'}[1] rcon.print(game.tick .. ' at ' .. math.floor(e.position.x) .. ',' .. math.floor(e.position.y))")
             .await?;

@@ -24,6 +24,7 @@
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local ledger = require("scripts.production.goals_ledger")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local M = {}
 
@@ -257,10 +258,9 @@ local function bounds(a)
   return lt.x or lt[1], lt.y or lt[2], rb.x or rb[1], rb.y or rb[2]
 end
 
--- Every owner's goals on this surface (not cancelled): their areas, farms' harvest chests and belt lines'
--- fuel chests (as goals.fuel_chest reads them), as plain bounds and points; of a block hung from a bus, its
--- ground but not its output chest (`chests`: goals don't share that one as they do a column's). An outpost's
--- chest is a source like any other, so its ground isn't here, on purpose. Worked out once a tick per
+-- Every owner's goals on this surface (not cancelled): their blocks' areas, belt lines' fuel chests and what each
+-- kind reserves besides (goal_kinds), as plain bounds and points. `chests`: the area's ground, but not its
+-- output chest (goals don't share that one as they do a column's). Worked out once a tick per
 -- surface (storage.base_supply.res); `fresh`: read now (the final check before anything is taken), and the
 -- memo with it.
 function M.reservations(surface, fresh)
@@ -279,16 +279,12 @@ function M.reservations(surface, fresh)
   end
   for goal in ledger.each() do
     if not goal.surface or goal.surface == name then
-      local block, farm = goal.block, goal.farm
+      local block, reserves = goal.block, goal_kinds.of(goal).reserves
       if block then
         area(block.area)
         spot(block.belt and block.belt.fuel_chest)
       end
-      if farm then
-        area(farm.area)
-        spot(farm.site and farm.site.chest)
-      end
-      for _, box in ipairs(goal.hung and goal.hung.boxes or {}) do area(box, true) end
+      if reserves then reserves(goal, area, spot) end
     end
   end
   -- (A number that changes with them: views made under other reservations are made again.)

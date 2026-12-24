@@ -1,9 +1,9 @@
 //! The green science case (`ONLY=goals-green`): the owner's goal goes all the way by itself, and its rate holds after.
 use super::game_minutes;
-use crate::R;
 use crate::game::Game;
 use crate::server::Server;
 use crate::suites::util::tool;
+use crate::{R, check};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ pub(super) async fn green(server: &Server) -> R<()> {
         .lua("game.surfaces[1].peaceful_mode=true for _,e in pairs(game.surfaces[1].find_entities_filtered{force=\"enemy\"}) do e.destroy() end")
         .await?;
     game.test_spawn(None, None, None).await?;
-    server
+    let rung = server
         .lua(concat!(
             "__ai-engineer-nayfall__ local f=game.forces.player for _,n in pairs({\"electronics\",\"steam-power\",\"automation-science-pack\",\"automation\"}) do f.technologies[n].researched=true end ",
             "local G = mod('goals') ",
@@ -28,10 +28,15 @@ pub(super) async fn green(server: &Server) -> R<()> {
             "for _,k in ipairs(g.tasks or {}) do k.status=\"COMPLETE\" if k.kind==\"VERIFY\" then k.measured=m end end end ",
             // (A technology the owner started meanwhile, as the eval's model does: the goal's own research waits behind it.)
             "f.add_research(\"electric-mining-drill\") ",
-            "rcon.print(tostring(ok)..\" \"..tostring(g.id or g))",
+            "rcon.print(tostring(ok)..\" \"..tostring(ok and g.status)..\" \"..tostring(ok and g.id or g))",
         ))
-        .await
-        .map(|r| println!("rung 1 goal: {r}"))?;
+        .await?;
+    println!("rung 1 goal: {rung}");
+    check!(
+        "goals/green",
+        rung.starts_with("true COMPLETE "),
+        "the red science goal of rung 1 is set up and complete: {rung}"
+    );
     let goal = tool(
         &game,
         "goal",
@@ -103,9 +108,16 @@ pub(super) async fn green(server: &Server) -> R<()> {
 /// The share of the looks so far that found the engineer refuelling or fetching coal.
 async fn fuel_share(server: &Server) -> R<f64> {
     let r = server
-        .lua("__ai-engineer-nayfall__ rcon.print(storage.t_fuel[1] / math.max(storage.t_fuel[2], 1))")
+        .lua("__ai-engineer-nayfall__ rcon.print(storage.t_fuel[1] .. ' ' .. storage.t_fuel[2])")
         .await?;
-    Ok(crate::case::number(&r))
+    let (on_fuel, looks) = r.trim().split_once(' ').unwrap_or_default();
+    let looks = crate::case::number(looks);
+    check!(
+        "goals/green",
+        looks >= 60.0,
+        "the fuel-time sampler looked at the engineer: {r}"
+    );
+    Ok(crate::case::number(on_fuel) / looks)
 }
 
 /// The green science research: 1 once done, else its progress.
@@ -116,10 +128,21 @@ async fn research(server: &Server) -> R<f64> {
     Ok(crate::case::number(&r))
 }
 
+/// Green packs made so far, by the game's own count, and the tick.
+async fn made(server: &Server) -> R<(f64, f64)> {
+    let r = server
+        .lua("rcon.print(game.forces.player.get_item_production_statistics(game.surfaces[1]).get_input_count('logistic-science-pack') .. ' ' .. game.tick)")
+        .await?;
+    let (packs, tick) = r.trim().split_once(' ').unwrap_or_default();
+    Ok((crate::case::number(packs), crate::case::number(tick)))
+}
+
 /// One good minute can be a stock running through: the goal's output, measured a minute apart five times after it
-/// completed, has to average what completing takes (0.8 of 0.167 a second).
+/// completed, has to average what completing takes (0.8 of 0.167 a second), by the mod's meter and by the packs the game
+/// counts as made over the same minutes.
 async fn held(server: &Server, game: &Game, id: &Value, from: f64) -> R<()> {
     let mut rates = Vec::new();
+    let (before, start) = made(server).await?;
     while rates.len() < 5 {
         tokio::time::sleep(Duration::from_millis(500)).await;
         if game_minutes(server).await? < from + rates.len() as f64 + 1.0 {
@@ -135,5 +158,13 @@ async fn held(server: &Server, game: &Game, id: &Value, from: f64) -> R<()> {
             "[goals/green] the rate didn't hold after completing: {rates:?}, mean {mean:.3}"
         ));
     }
+    let (after, end) = made(server).await?;
+    let counted = (after - before) / ((end - start) / 60.0);
+    println!("green science the game counted over those minutes: {counted:.3} a second");
+    check!(
+        "goals/green",
+        counted >= 0.8 * 0.167,
+        "the packs made bear the meter out: {counted:.3} a second"
+    );
     Ok(())
 }

@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local plan = require("scripts.knowledge.plan")
 local rank = require("scripts.production.goals_rank")
 local ledger = require("scripts.production.goals_ledger")
+local goal_kinds = require("scripts.production.goal_kinds")
 
 local P = {}
 
@@ -144,7 +145,7 @@ function P.init(M, shared)
       d.collected, d.target_count = R.collected, R.count
       d.why_by_hand = nil
     end
-    if last and last.kind == "VERIFY" and last.measured and not (goal.outpost or goal.farm or goal.products or goal.recycle) then
+    if last and last.kind == "VERIFY" and last.measured and not goal_kinds.of(goal).measures_itself then
       d.measured_per_second = per_s(last.measured)
       if goal.status == "COMPLETE" then d.verified = verified_text(goal, last.measured, d.fed) end
     end
@@ -196,7 +197,7 @@ function P.init(M, shared)
   -- come off their belt. `on_bus`: the engineer has a main bus this goal's machines may stand beside.
   function M.say_by_hand(d, goal, on_bus)
     if goal.kind == "automate" and goal.status == "ACTIVE" and (not d.fed or d.fed == BY_HAND)
-        and not (goal.line or goal.fluid or goal.farm or goal.outpost or goal.hung or on_bus) then
+        and not (goal_kinds.of(goal).tells_fed or on_bus) then
       d.fed = "by hand (the engineer carries the inputs from the base's chests; goals can't take from a belt yet)"
     end
   end

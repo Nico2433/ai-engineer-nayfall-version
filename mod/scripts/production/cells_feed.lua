@@ -298,12 +298,16 @@ function P.init(M, shared)
       -- Nothing on hand to bring: gather the base's materials, or wait for the cells upstream.
       if #gather > 0 then
         -- A trip's worth at a time: gathering waits until all of it is ready in the furnaces. Before the
-        -- goal's machines have made anything, only a few crafts' worth, so the first output comes early.
+        -- goal's machines have made anything, only a few crafts' worth, so the first output comes early. What lies
+        -- ready in the chests and the base's production is brought for the whole need at once.
+        local ready = h.to_hand(rec)
         for _, x in ipairs(gather) do
           -- (On top of what is carried but set aside: get_items counts that as held.)
-          x[2] = math.min(x[2], made_any and 50 or first[x[1]] or 50) + e.get_item_count(x[1]) - crafts_queue.free(rec, x[1])
+          x[2] = math.max(math.min(x[2], made_any and 50 or first[x[1]] or 50), math.min(x[2], ready(x[1]))) + e.get_item_count(x[1]) - crafts_queue.free(rec, x[1])
         end
         local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines", {counted = goal.counts_on})
+        -- (One round of the sources, not a walk there and back for the three plates each furnace holds.)
+        if action and action.kind == "supply" and action.args.all then action.args.count, action.args.trips = action.args.all, nil end
         if busy then return action, waiting end
       end
       return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"

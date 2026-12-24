@@ -16,7 +16,6 @@ local key_of = ap_survey.key_of
 local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
-local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local wire_reach = ap_claims.wire_reach
 local P = {}

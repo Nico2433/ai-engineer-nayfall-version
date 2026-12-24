@@ -232,8 +232,6 @@ function P.init(M, shared)
     if out then out.disabled_by_script = false end
   end
 
-  goals.farm_release = M.release
-
   -- Whether a tower with nothing growing and no seed or wood on the way needs seeds put in by hand.
   local function loop_starved(surface, F, tower)
     local output = tower.get_inventory(defines.inventory.agricultural_tower_output)

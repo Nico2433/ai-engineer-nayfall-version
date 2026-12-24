@@ -202,7 +202,7 @@ local function acquire(rec, w, raw)
     if got > 0 then return route(rec, todo, "collecting stone") end
     -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
     if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
-    local outlet = M.recurring_outlet(rec, w, "stone", raw.stone)
+    local outlet = M.recurring_outlet(rec, w, "stone")
     if outlet then return outlet end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
