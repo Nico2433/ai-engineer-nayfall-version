@@ -35,7 +35,6 @@ local ap_electric = require("scripts.auto.autopilot_electric")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
 local footprint = ap_footprint.footprint
 local CHEST = ap_core.CHEST
-local FURNACE = ap_core.FURNACE
 local poles = require("scripts.knowledge.poles")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -62,6 +61,7 @@ local SIDES = ap_claims.SIDES
 local inserter_toward = ap_science.inserter_toward
 local MIN_COAL = ap_coal.MIN_COAL
 local epair_spot = ap_electric.epair_spot
+local epair_build = ap_electric.epair_build
 local power_load = ap_electric.power_load
 local MAX_LOAD = ap_electric.MAX_LOAD
 local GROW_LOAD = ap_electric.GROW_LOAD
@@ -323,15 +323,8 @@ local function upgrade(rec, w)
         end
       end
       if plan then
-        local places = {}
-        for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
-        places[#places + 1] = {POLE, {position = plan.pole}}
-        places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
-        if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
-        else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
-        local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, "electric drill on " .. pair.ore)
+        local action, waiting, steps = epair_build(rec, w, plan, "electric drill on " .. pair.ore)
         if not steps then return action, waiting end
-        if plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
         local dx, dy = xy(pair.drill)
         steps[#steps + 1] = {action = "pick_up", x = dx, y = dy}
         local out = pair.furnace or pair.chest

@@ -90,6 +90,19 @@ local function epair_spot(rec, w, pair)
 end
 
 -- How much of what the power near `home` can produce is drawn (power.load); nil when nothing there produces.
+-- place_all's answer for an electric pair `plan` (epair_spot's), its furnace's coal among the steps.
+local function epair_build(rec, w, plan, label)
+  local places = {}
+  for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
+  places[#places + 1] = {POLE, {position = plan.pole}}
+  places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
+  if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
+  else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
+  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, label)
+  if steps and plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
+  return action, waiting, steps
+end
+
 local function power_load(e, home) return power.load(e.surface, e.force, home) end
 
 -- More drills only while the engines have room for them (each electric drill takes 90 kW).
@@ -114,20 +127,14 @@ ap_build.build_electric = function(rec, w, goal)
   end
   local plan = epair_spot(rec, w, {drill = anchor, ore = goal.ore, kind = goal.kind})
   if not plan then return nil, "there's no room for an electric drill on " .. goal.ore .. " near the others", true end
-  local places = {}
-  for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
-  places[#places + 1] = {POLE, {position = plan.pole}}
-  places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
-  if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
-  else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
-  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, goal.label)
+  local action, waiting, steps = epair_build(rec, w, plan, goal.label)
   if not steps then return action, waiting end
-  if plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
   return {kind = "steps", args = {steps = steps}, describe = "building an electric " .. goal.label, goal = goal, spot = plan.drill}
 end
 
 function P.init(facade) M = facade end
 P.epair_spot = epair_spot
+P.epair_build = epair_build
 P.power_load = power_load
 P.MAX_LOAD = MAX_LOAD
 P.GROW_LOAD = GROW_LOAD

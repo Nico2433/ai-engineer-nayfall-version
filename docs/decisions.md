@@ -65,6 +65,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 
 ## Project
 
+- **No shared core for the stepped site searches** (2026-12-24): a caller of `site_search.lua` was to write three things (candidates, verdict, score). A draft made blocks 18 lines longer (215 to 233), and an earlier one blocks and outposts together 11: each keeps refusal wording and bookkeeping of its own. Reopen for a fourth search that needs just those three.
 - **The test harness is `cargo xtask` against a real headless Factorio** (owner, 2026-12-07). Test-only operations work only in a world whose first test operation came before any player joined, so the owner can join and watch one.
 - **Three branches** (owner, 2026-12-20): `main` is what is published, `development` the next version, `experimental` what is being tried. Until then work went from branches of its own straight to `main`.
 - **Documents live in this repository, in English** (2026-11-28).
