@@ -10,6 +10,7 @@ local memory = require("scripts.crew.memory")
 local world = require("scripts.knowledge.world")
 local milestones = require("scripts.auto.milestones")
 local index = require("scripts.production.index")
+local tasks = require("scripts.job.tasks")
 
 -- Who keeps names of items, ores, recipes, technologies or planets in the save. After a change of mods each says what becomes of its own that
 -- the game no longer has (core/gone.lua): the game raises on such a name wherever it is asked about, at every load. A module that starts
@@ -69,6 +70,7 @@ script.on_configuration_changed(function()
   engineer.migrate() -- first: the GUI and goal migrations and everything after address engineers by id
   gui.migrate()
   goals.migrate()
+  tasks.migrate()
   memory.migrate() -- (the [Memory] text lists several chests of a role on one line)
   -- Prototypes may have changed: cached world facts and fuels are worked out again.
   world.reset()

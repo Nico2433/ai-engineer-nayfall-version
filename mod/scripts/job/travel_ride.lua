@@ -15,6 +15,7 @@ local compat = require("scripts.compat.loader")
 local sources = require("scripts.knowledge.sources")
 local marks = require("scripts.crew.marks")
 local gui = require("scripts.ui.gui")
+local chain = require("scripts.core.job_chain")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach, wait_for_robots = jobs_walking.approach, jobs_walking.wait_for_robots
 
@@ -28,11 +29,7 @@ local function hold_of(rocket) return rocket.hold.get_inventory(defines.inventor
 local function claimed(rec, silo)
   for _, id in ipairs(util.engineer_order()) do
     local r = storage.engineers[id]
-    if r ~= rec then
-      for _, job in pairs({r.job, r.held_order}) do
-        if job.ride_silo == silo then return true end
-      end
-    end
+    if r ~= rec and chain.find(r, function(job) return job.ride_silo == silo end) then return true end
   end
   return false
 end

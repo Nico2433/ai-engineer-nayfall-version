@@ -88,21 +88,12 @@ function M.act(engineer_id, action, id)
   if action == "pause" then q.paused = true
   elseif action == "resume" then q.paused = nil
   elseif action == "clear" then
-    for _, t in ipairs(q.list) do
-      if t.status == "queued" then t.status = "cancelled" end
-    end
     local rec = storage.engineers[engineer_id]
-    if rec and rec.job and rec.job.task then
-      local running = find(q, rec.job.task)
-      if running then running.status = "cancelled" end
-      rec.job.task = nil -- (cancelled above: no interruption bookkeeping)
-      jobs.cancel(rec)
-    end
-    -- (A task whose order waits for its drills: cancelled with it.)
-    if rec and rec.starter and rec.starter.task then
-      local waiting = find(q, rec.starter.task)
-      if waiting then waiting.status = "cancelled" end
-      rec.starter = nil
+    for _, t in ipairs(q.list) do
+      if open(t) then
+        t.status = "cancelled"
+        if rec then jobs.drop_task(rec, t.id) end
+      end
     end
   else
     local t, i = find(q, tonumber(id))
@@ -110,13 +101,8 @@ function M.act(engineer_id, action, id)
     if action == "cancel" then
       if not open(t) then util.fail("Task " .. t.id .. " is already " .. t.status) end
       local rec = storage.engineers[engineer_id]
-      if t.status == "running" and rec and rec.job and rec.job.task == t.id then
-        rec.job.task = nil
-        jobs.cancel(rec)
-      elseif t.status == "running" and rec and rec.starter and rec.starter.task == t.id then
-        rec.starter = nil -- (its order waiting for the drills goes with it)
-      end
       t.status = "cancelled"
+      if rec then jobs.drop_task(rec, t.id) end
     elseif action == "up" or action == "down" or action == "now" then
       if t.status ~= "queued" then util.fail("Only a queued task can move") end
       table.remove(q.list, i)
@@ -148,7 +134,7 @@ function M.tick()
           rec.task_asker = nil
           if ok and rec.job and rec.job ~= before then
             t.status = "running"
-            rec.job.task = t.id
+            jobs.give_task(rec, t.id)
             util.emit(eid, "task_started", {id = t.id, title = t.title})
           elseif not ok and type(err) == "table" and err.pending and rec.starter then
             -- Drills first (jobs' wait_for_drills): the task runs on with the order, which keeps its id and
@@ -173,30 +159,55 @@ function M.tick()
   end
 end
 
--- `stop` said while the engineer is dead: the task it was on (still "running", its job gone with the body) goes back to the front,
--- and the queue pauses, so nothing of it starts after the respawn. Returns that task's title, if there was one.
+-- Puts task `t` (number `i`) back at the front of the queue, to be started again.
+local function put_back(q, t, i)
+  t.status = "queued"
+  table.remove(q.list, i)
+  table.insert(q.list, 1, t)
+end
+
+-- `stop` said while the engineer is dead: the queue pauses, so nothing of it starts after the respawn. Returns the title of the task that
+-- would have, if there is one.
 function M.stopped_while_dead(id)
-  local q, title = queue_of(id), nil
-  for i, t in ipairs(q.list) do
-    if t.status == "running" then
-      t.status, title = "queued", t.title
-      table.remove(q.list, i)
-      table.insert(q.list, 1, t)
-      break
+  local q = queue_of(id)
+  M.settle(id)
+  for _, t in ipairs(q.list) do
+    if t.status == "queued" then
+      q.paused = true
+      M.changed(id)
+      return t.title
     end
   end
-  for _, t in ipairs(q.list) do
-    if t.status == "queued" then q.paused = true break end
+end
+
+-- A task said to be running that nothing the engineer is at carries (a save from before 0.3.0 can have them) waits at the front again.
+function M.settle(id)
+  local q, rec = queue_of(id), storage.engineers[id]
+  for i, t in ipairs(q.list) do
+    if t.status == "running" and not (rec and jobs.carries(rec, t.id)) then
+      put_back(q, t, i)
+      q.paused = true
+    end
   end
-  M.changed(id)
-  return title
+end
+
+function M.migrate()
+  for _, id in ipairs(util.engineer_order()) do
+    -- (Until 0.2.81 the arming before a clear carried the clear's task.)
+    local rec = storage.engineers[id]
+    local first = rec.job and rec.job.aside or rec.job
+    if first and first.task and first.then_job and first.then_job.kind == "clear" then
+      first.then_job.task, first.task = first.then_job.task or first.task, nil
+    end
+    if (storage.tasks or {})[id] then M.settle(id) end
+  end
 end
 
 -- The task's job ended (jobs.lua's finish).
 jobs.on_task_finished = function(rec, job, ok, result)
   local q = queue_of(rec.id)
   local t = find(q, job.task)
-  if not t then return end
+  if not (t and open(t)) then return end
   if ok then
     t.status, t.result = "done", result
     util.emit(rec.id, "task_done", {id = t.id, title = t.title, result = result})
@@ -222,10 +233,8 @@ end
 jobs.on_task_interrupted = function(rec, job, stopped)
   local q = queue_of(rec.id)
   local t, i = find(q, job.task)
-  if not t then return end
-  t.status = "queued"
-  table.remove(q.list, i)
-  table.insert(q.list, 1, t)
+  if not (t and t.status == "running") then return end
+  put_back(q, t, i)
   if stopped then q.paused = true end
   M.changed(rec.id)
 end

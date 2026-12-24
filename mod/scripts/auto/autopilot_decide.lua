@@ -300,7 +300,7 @@ function P.fuel_order(rec, s)
   s.order_check = game.tick + 300
   local action = open(rec, maintenance(rec, survey(rec), true))
   if not action then return end
-  rec.job, rec.held_order = nil, job
+  jobs.hold_order(rec)
   if action.kind == "mine" and not action.args.home then action.args.home = util.pos(M.search_center(rec)) end
   local what = action.describe
   action.describe = what .. " for your " .. job.kind
@@ -309,7 +309,7 @@ function P.fuel_order(rec, s)
   local info = {held_order = true, origin = "PLAYER", since = game.tick, what = what}
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then util.unexpected("job " .. action.kind, err) end
-  if not ok then jobs.resume(rec, job) end
+  if not ok then jobs.take_back(rec) end
 end
 
 -- The order is picked up again after a trip (M.finished). The next look is counted from now, not from when the trip was decided (a

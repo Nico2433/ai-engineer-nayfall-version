@@ -56,7 +56,7 @@ pub const SUITES: &[Suite] = &[
         "defense",
         "CASE=arm,fortify,biters,upkeep,artillery,vehicle (later ones need fortify)",
     ),
-    s("tasks", ""),
+    s("tasks", "CASE=chain (a queued task and its order, however it ends)"),
     s("search", ""),
     s(
         "migration",

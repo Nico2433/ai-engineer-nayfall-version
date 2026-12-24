@@ -319,12 +319,8 @@ function M.finished(rec, job, ok, result)
   end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then
-    local held = rec.held_order
-    rec.held_order = nil
-    if held and not rec.job then
-      M.resumed(s, held, job, ok)
-      jobs.resume(rec, held)
-    end
+    local held = jobs.take_back(rec)
+    if held then M.resumed(s, held, job, ok) end
     return
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.
@@ -582,7 +578,7 @@ function M.start_order(rec, st)
   st.order.args.drills_ready = true -- (so it collects from them instead of asking for more)
   local ok, err = pcall(jobs.start, rec, st.order.kind, st.order.args)
   if not ok then util.unexpected("job " .. st.order.kind, err) end
-  if ok and st.task and rec.job then rec.job.task = st.task end
+  if ok and st.task and rec.job then jobs.give_task(rec, st.task) end
   if not ok then M.order_failed(rec, st, type(err) == "table" and err.message or tostring(err)) end
 end
 

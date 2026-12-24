@@ -164,11 +164,14 @@ function M.set_color(rec, color)
   M.decorate(rec)
 end
 
--- Gives record `rec` that body: a respawn keeps id, name, goals, queue and kit. A job that was running when the old body vanished without dying
--- (a script took it) is released first: what it had set on the world goes back (M.release_job: jobs.release, set by jobs.lua).
+-- Gives record `rec` that body: a respawn keeps id, name, goals, queue and kit. What it was still at when the old body vanished without dying
+-- (a script took it) ended with that body (M.lost_job: jobs.lost, set by jobs.lua), and is said.
 local function embody(rec, entity)
-  if rec.job then M.release_job(rec.job) end
-  rec.entity, rec.job = entity, nil
+  local dropped = M.lost_job(rec)
+  if dropped then
+    util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer's body was taken out of the world (not killed) and the job ended with it, unfinished."})
+  end
+  rec.entity = entity
   crafts.reset(rec)
   kit.give_kit(rec)
   M.arm(rec)

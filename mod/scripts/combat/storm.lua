@@ -151,10 +151,8 @@ function M.struck(character)
       if rec.job and rec.job.kind == "shelter" then
         rec.job.struck = game.tick
       elseif not (rec.job and rec.job.kind == "evade") then
-        local aside = jobs.set_aside(rec, "shelter")
-        rec.job = {kind = "shelter", defense = "evade", started = game.tick, struck = game.tick, aside = aside,
-          describe = "struck by lightning: taking shelter"}
-        engineer.halt(rec)
+        jobs.over(rec, "shelter", {kind = "shelter", defense = "evade", started = game.tick, struck = game.tick,
+          describe = "struck by lightning: taking shelter"})
       end
       if game.tick - (rec.storm.told or -3600) >= 3600 then
         rec.storm.told = game.tick

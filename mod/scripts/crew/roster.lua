@@ -220,7 +220,8 @@ function M.remove_engineer(id, forced)
   end
   -- (Whatever its body, dead or alive: the drills it paused for the nests start again, its job and orders go.)
   pollution.release(rec)
-  rec.remind, rec.starter, rec.held_order = nil, nil, nil
+  jobs.stop(rec) -- (a dead one's order for its drills)
+  rec.remind = nil
   -- Whoever films it is let go first (a viewer in spectator mode gets their character back).
   director.engineer_removed(id)
   marks.release(rec)
