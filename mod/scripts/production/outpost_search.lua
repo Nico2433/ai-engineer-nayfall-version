@@ -346,7 +346,7 @@ function P.init(M, shared)
       O.kit_ins = ins
       return "more"
     elseif mode == "electric" then
-      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.VANILLA_KIT.pole}
+      kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.cell_kit(force, true, ctx).pole}
       O.kit_ins = nil
     else
       if kitb.pole or not prototypes.entity[kitb.inserter].burner_prototype then
