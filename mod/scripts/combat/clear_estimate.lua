@@ -66,6 +66,13 @@ local function electric_note(rec, reach)
   if #out == 0 then return "" end
   return "; " .. table.concat(out, ", ") .. " would out-reach it, but electric turrets need a power supply on the spot and I carry none that far (a pole line or portable power to the nest first)"
 end
+-- ", 22 x (30 wanted, 8 held or makeable)" when `have` is under `need`, with x added to `short` ({item, total}); else "".
+local function lacking(e, short, item, need, have)
+  if have >= need then return "" end
+  short[#short + 1] = {item, need}
+  short.missing = (short.missing or 0) + need - have
+  return ", " .. (need - have) .. " " .. item .. " (" .. need .. " wanted, " .. have .. " held or makeable from the pack)"
+end
 local function turret_plan(rec, group)
   local e = rec.entity
   local held = function(n) return e.get_item_count(n) end
@@ -119,8 +126,9 @@ local function turret_plan(rec, group)
       "): better ammo, or artillery"
   end
   if turrets < n or rounds < magazines then
-    return nil, "need " .. n .. " " .. turret .. " (have or can make " .. turrets .. ") and " .. magazines .. " " .. ammo ..
-      " (have or can make " .. rounds .. ")"
+    local short = {}
+    local why = lacking(e, short, turret, n, turrets) .. lacking(e, short, ammo, magazines, rounds)
+    return nil, "short " .. why:sub(3), short
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
     seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
@@ -454,10 +462,10 @@ local function siege_plan(rec, group)
   if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
   seconds = seconds * 1.3
   local rounds = seconds * gun.rate * 1.5
-  local have = e.get_item_count(gun.ammo) -- (the loaded magazines are in this count)
-  if have * math.max(prototypes.item[gun.ammo].magazine_size or 1, 1) < rounds then
-    return nil, "siege: " .. gun.ammo .. " for about " .. math.floor(rounds) .. " shots (have " .. have .. " magazines)"
-  end
+  -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
+  local mags = math.ceil(rounds / math.max(prototypes.item[gun.ammo].magazine_size or 1, 1))
+  local short = {}
+  local own = lacking(e, short, gun.ammo, mags, e.get_item_count(gun.ammo) + craftable(e, gun.ammo))
   -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
   -- each by its damage and health), the same arithmetic as the assault's.
   local held = function(n) return e.get_item_count(n) end
@@ -478,16 +486,15 @@ local function siege_plan(rec, group)
       local n, magazines = need and need.n or turret_need.SIEGE_FRONT, need and need.magazines or turret_need.SIEGE_FRONT * 10
       if n > TURRET_CAP then return nil, "siege: the waves would take " .. n .. " " .. turret .. " (over " .. TURRET_CAP .. ")" end
       local have_t, have_a = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
-      if have_t < n or have_a < magazines then
-        return nil, "siege: " .. n .. " " .. turret .. " (have or can make " .. have_t .. ") and " .. magazines .. " " .. ammo .. " (" .. have_a .. ") for the waves"
-      end
+      own = own .. lacking(e, short, turret, n, have_t) .. lacking(e, short, ammo, magazines, have_a)
       front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, choice = turret_why, gap = M.gap_for(expect)}
     end
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
+  if own ~= "" then return nil, "siege with " .. gun.name .. ": short " .. own:sub(3), short end
   local support = support_plan(e, gun.range, front.turret)
   return {gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-    n = front.n, each = front.each, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+    n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
 end
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
 -- most spawners (worms next) and runs the tick it fires: the rocket takes a while to land, and what the engineer puts between itself and
@@ -600,10 +607,11 @@ local function choose(rec, job, group)
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   why[#why + 1] = job.artillery_why or "no loaded artillery in range"
-  local plan, no = turret_plan(rec, group)
+  local plan, no, lacks = turret_plan(rec, group)
+  local turret_no = no
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
-  local siege, siege_no = siege_plan(rec, group)
+  local siege, siege_no, siege_lacks = siege_plan(rec, group)
   if siege then
     local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
       ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or
@@ -640,7 +648,14 @@ local function choose(rec, job, group)
   else atomic, atomic_no = atomic_plan(rec, group) end
   if atomic and not blocked then atomic.method = "atomic"; atomic.others = table.concat(why, "; "); return atomic end
   why[#why + 1] = atomic and blocked or atomic_no
-  return nil, table.concat(why, "; ")
+  -- (The plan nearest to possible, one that only wants things, is said first: what `clear` then fetches and makes.)
+  local nearest, said = lacks, turret_no
+  if siege_lacks and (not nearest or siege_lacks.missing < nearest.missing) then nearest, said = siege_lacks, siege_no end
+  if nearest then
+    for i = #why, 1, -1 do if why[i] == said then table.remove(why, i) end end
+    table.insert(why, 1, said)
+  end
+  return nil, table.concat(why, "; "), nearest
 end
 
 ---------------------------------------------------------------------------

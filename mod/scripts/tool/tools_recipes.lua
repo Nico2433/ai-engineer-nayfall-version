@@ -7,6 +7,7 @@ local crafts = require("scripts.job.crafts")
 local gather = require("scripts.job.craft_gather")
 local jobs = require("scripts.job.jobs")
 jobs.plan_fetch = gather.plan
+jobs.plan_gather = gather.plan_list -- (clear's: what its plan is short of)
 local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
 local imports = require("scripts.knowledge.imports")
