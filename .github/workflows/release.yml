@@ -87,17 +87,10 @@ jobs:
         run: rust/tools/lua52.sh
 
       # `cargo xtask check` is the repository's gate and needs no Factorio, model or credentials: version sync, mod layout rules,
-      # fmt, cargo check (all targets) and the workspace tests (serial).
+      # fmt, cargo clippy (all targets, a warning fails) and the workspace tests (serial).
       - name: cargo xtask check
         working-directory: rust
         run: cargo xtask check
-
-      # Informational: the repository's own gate (`cargo xtask check`) doesn't run clippy, and clippy isn't clean today
-      # (a type_complexity error in ai-engineer-desktop), so it can't block a release yet. Make it blocking once it is clean.
-      - name: cargo clippy (not blocking)
-        continue-on-error: true
-        working-directory: rust
-        run: cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings
 
   linux:
     needs: check
@@ -129,7 +122,7 @@ jobs:
         working-directory: rust
         run: cargo xtask mod package
 
-      - name: Linux programs (the AppImage is made of them; the bundle folder isn't published)
+      - name: Linux programs (the AppImage is made of them)
         run: rust/tools/package.sh x86_64-unknown-linux-gnu
 
       - name: appimagetool and runtime (pinned, SHA-256 checked)
@@ -161,7 +154,7 @@ jobs:
           cp "rust/dist/AI-Engineer-$VERSION-x86_64.AppImage" "$out/files/"
           cp "dist/ai-engineer-nayfall_$VERSION.zip" "$out/files/"
           # What must embed the mod zip (checked in `release`, next to the Windows file).
-          for f in rust/dist/AppDir-x86_64/usr/bin/* rust/dist/bundle-x86_64-unknown-linux-gnu/ai-engineer*; do
+          for f in rust/dist/AppDir-x86_64/usr/bin/*; do
             cp "$f" "$out/embed/$(basename "$(dirname "$f")")-$(basename "$f")"
           done
           ls -l "$out/files" "$out/embed"
@@ -286,7 +279,7 @@ jobs:
           z = open(zipf, "rb").read()
           bins = [b for d in dirs for b in glob.glob(d + "/*")]
           bad = [b for b in bins if z not in open(b, "rb").read()]
-          if len(bins) < 4 or bad:
+          if len(bins) < 3 or bad:
               sys.exit("these don't embed " + zipf + ": " + ", ".join(bad or ["(too few binaries found: %d)" % len(bins)]))
           print(f"{len(bins)} binaries embed {zipf}")
           EOF

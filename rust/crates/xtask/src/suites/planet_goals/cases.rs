@@ -3,7 +3,7 @@ use super::after::After;
 use super::belt::{BELT_PROBE, BeltOpts};
 use super::{State, is_match, modlua, or, s, truthy};
 use crate::R;
-use crate::suites::util::{list, num, tpl};
+use crate::suites::util::{list, num, positive, tpl};
 use engineer_core::wire;
 use serde_json::{Value, json};
 
@@ -118,7 +118,7 @@ fn steam_blocked(g: &Got) -> Option<String> {
 }
 
 fn produces(g: &Got) -> Option<String> {
-    (!(g.chests > 0.0)).then(|| {
+    (g.chests.is_nan() || g.chests <= 0.0).then(|| {
         format!(
             "wanted some in the goal's chests, got none ({} {})",
             g.status, g.reason
@@ -542,7 +542,7 @@ pub fn runs() -> Vec<Run> {
                     if !truthy(&p["ba"]) {
                         return Some(format!("burner-automation not researched (current {} {}; goals {})", s(&p["current"]), s(&p["research_progress"]), s(&p["goals"])));
                     }
-                    if !(num(&p["made"]) > 0.0) {
+                    if !positive(&p["made"]) {
                         return Some(format!("no machine-made wood packs yet (goals {}; {}: {})", s(&p["goals"]), s(&p["state"]), s(&p["reason"])));
                     }
                     (!s(&p["goals"]).contains("wood-science-pack AUTONOMOUS COMPLETE")).then(|| {

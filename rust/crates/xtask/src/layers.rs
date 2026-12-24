@@ -321,9 +321,7 @@ fn job_starts(tree: &Mod) -> Vec<(String, usize, bool)> {
                 continue;
             }
             // `jobs.start(rec, kind, args, whose)` or `pcall(jobs.start, rec, kind, args, whose)`; else it is handed on by name.
-            let from = if is(t, i + 3, "(") {
-                i + 4
-            } else if is(t, i + 3, ",") {
+            let from = if is(t, i + 3, "(") || is(t, i + 3, ",") {
                 i + 4
             } else {
                 out.push((file.clone(), t[i].line, false));

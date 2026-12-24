@@ -16,7 +16,7 @@
 # Using it: `./AI-Engineer-<version>-x86_64.AppImage` opens the window; `./AI-Engineer-*.AppImage cli <args>` runs the console
 # program (e.g. `cli integrate`). On its first start the app writes ~/.local/share/applications/ai-engineer.desktop with
 # Exec=<the AppImage file> ($APPIMAGE, not the temporary mount) and the icons, so the KDE/GNOME taskbar shows the icon.
-# Updating: not built into an AppImage yet (the app says so); replace the file with the new release's.
+# Updating: the app saves the new release's signed file beside this one (updater_appimage.rs).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUST="$ROOT/rust"

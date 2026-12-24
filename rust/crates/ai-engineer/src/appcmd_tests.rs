@@ -239,7 +239,7 @@ fn release(tag: &str) -> Hooks<'static> {
 }
 
 #[test]
-fn update_check_reads_the_release_apply_says_it_isnt_built_and_the_policy_is_kept() {
+fn update_check_reads_the_release_and_the_policy_is_kept() {
     let fx = Fx::new("update", None);
     let newer = fx.run(&["update", "check"], &release("v99.0.0"));
     assert!(
@@ -265,13 +265,6 @@ fn update_check_reads_the_release_apply_says_it_isnt_built_and_the_policy_is_kep
         failed.code == 1 && failed.text.contains("403"),
         "{}",
         failed.text
-    );
-    // From a build that isn't an installed bundle, apply says why it can't.
-    let apply = fx.run(&["update", "apply"], &release("v99.0.0"));
-    assert!(
-        apply.code == 1 && apply.text.contains("Can't update from here"),
-        "{}",
-        apply.text
     );
     assert!(fx.go(&["update", "policy"]).text.contains("notify"));
     assert_eq!(fx.go(&["update", "policy", "auto"]).code, 0);

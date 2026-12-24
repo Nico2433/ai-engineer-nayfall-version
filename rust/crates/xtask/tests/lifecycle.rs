@@ -405,8 +405,10 @@ async fn interruption_during_map_creation_readiness_and_the_body_leaves_nothing(
     )
     .await;
     // Readiness (the server never answers; its deadline is far).
-    let mut o = StartOptions::default();
-    o.ready_timeout = Some(Duration::from_secs(300));
+    let o = StartOptions {
+        ready_timeout: Some(Duration::from_secs(300)),
+        ..StartOptions::default()
+    };
     let before = r#"case "$*" in *--start-server*) sleep 600;; esac"#;
     interrupted_after(
         stub("int-ready", "", before),

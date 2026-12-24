@@ -123,7 +123,9 @@ local kind_insert = {
         if not ok then util.fail("The " .. target.name .. " can't be set to " .. tostring(args.recipe) .. ": " .. util.words(err)) end
       end
     end
-    local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, swap = args.swap, describe = "putting " .. args.item .. " into " .. target.name}
+    -- (`gun_part`, a turret's load by the engineer's own doing (tag "ammo"): its own gun keeps its magazines.)
+    local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, swap = args.swap,
+      gun_part = args.tag == "ammo" and target.type == "ammo-turret" or nil, describe = "putting " .. args.item .. " into " .. target.name}
     local have = rec.entity.get_item_count(args.item)
     -- With base_supply's setting on: the engineer's own buildings, then the force's production (never the
     -- building it's putting them into), then the rest is planned (M.stock_stage).
@@ -260,7 +262,10 @@ function M.insert_tick(rec, job)
       if loaded[i].valid_for_read and loaded[i].name ~= job.item then util.move_stack(loaded[i], e.get_main_inventory()) end
     end
     -- (Each item as it is: its durability, spoilage and tags go with it.)
-    local inserted = count > 0 and util.move_from(e, into, job.item, nil, count) or 0
+    local inserted = 0
+    if count > 0 then
+      inserted = job.gun_part and util.feed_turret(e, into, job.item, count) or util.move_from(e, into, job.item, nil, count)
+    end
     if inserted > 0 and goals.farm_inserted then goals.farm_inserted(rec, job.target, job.item, inserted) end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).

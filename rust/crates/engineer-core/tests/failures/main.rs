@@ -2,8 +2,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod ended;
-#[path = "../common/http.rs"]
-mod http;
+use common::http;
 mod model;
 mod reach;
 use common::TempDir;

@@ -245,6 +245,31 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A finished goal is looked at less often: a machine of it gone without a word is seen within a few seconds, and one
+    // with something still to do as often as ever.
+    case(
+        server,
+        "done_pace",
+        r#"local made, was = {}, rec.built
+        rec.built = {}
+        local function add(x, y) local m = put("stone-furnace", x, y) made[#made + 1] = m rec.built[m.unit_number] = m return m end
+        local b = {cells = {{x = -10.5, y = 20.5}}, machines = {"stone-furnace"}, recipes = {"iron-plate"}, placed = true}
+        local at = G.machine_pos(b, 1)
+        local furnace = add(at.x, at.y)
+        local goal = {id = "g1", kind = "automate", item = "iron-plate", recipe = "iron-plate", rate = 30, surface = s.name, origin = "PLAYER",
+          status = "COMPLETE", made = 0, units = {}, samples = {}, block = b, tasks = {{id = "g1/build", kind = "BUILD", target = "iron-plate", count = 1, status = "AVAILABLE"}}}
+        storage.goals = {[0] = {next = 2, list = {goal}}}
+        -- `ago`: ticks since the last look. Whether it looked again.
+        local function looked(ago) goal.evaluated = game.tick - ago G.evaluate(rec, goal) return goal.evaluated == game.tick end
+        assert(looked(100000) and goal.tasks[1].status == "COMPLETE", "built: " .. goal.tasks[1].status)
+        furnace.destroy()
+        assert(not looked(150), "a whole, finished goal looked at again after 2.5 s")
+        assert(looked(360) and goal.tasks[1].status == "AVAILABLE", "the machine gone isn't seen in 6 s: " .. goal.tasks[1].status)
+        assert(looked(150), "with its machine to build it is looked at as often as ever")
+        storage.goals = {} for _, m in ipairs(made) do if m.valid then m.destroy() end end rec.built = was"#,
+    )
+    .await?;
+
     // Twenty goals looked at in one tick, with a hundred furnaces about. (5.6 ms here with a core to itself, 6.7 beside other
     // servers; the same work done twice over reads 12.9 and fails.)
     // Planning a late pack asks of every locked recipe whether its technology can be had: counted, not timed. The tree is walked once for the

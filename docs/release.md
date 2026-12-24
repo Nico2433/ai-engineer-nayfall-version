@@ -82,9 +82,9 @@ These six and nothing else: CI and `sign-release.sh` stop on any other file. (0.
 
 The app reads GitHub's latest release, never a draft or pre-release. It downloads the newer AppImage or Windows file and its `.minisig` from this repository's releases. It verifies the file with the key **built into the installed app** and checks the signed platform, version and minimum supported version. The new file goes beside the old one, which stays as the way back. *Restart now* starts the new one.
 
-Folder installs use a different updater: a signed manifest and each file's SHA-256. Releases no longer carry those files, so they can't update a local bundle folder.
+Only those one-file installs update themselves. A copy that runs from a folder of programs is told, in the window and by `update`, to download the single file from the releases page.
 
-Refused, with the reason said: folders of a package manager or that others can write to, folder installs without `bundle.json` (the one-file Windows exe has none and does update), an AppImage run with `--appimage-extract-and-run`. What is trusted on disk and why is in the comments of `updater.rs`, `updater_fs.rs` and `updater_appimage.rs`.
+Refused, with the reason said: a folder that others can write to, an AppImage run with `--appimage-extract-and-run` (it counts as not a one-file install). What is trusted on disk and why is in the comments of `updater.rs`, `updater_fs.rs` and `updater_appimage.rs`.
 
 ## Checking Windows without a Windows PC
 

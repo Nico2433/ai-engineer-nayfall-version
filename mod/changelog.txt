@@ -13,6 +13,7 @@ Version: 0.2.81
     - Fix: taking from a furnace with productivity no longer leaves the extra plates behind.
     - Fix: the engineer no longer says to research a technology that can't be researched.
     - Fix: a recipe with a chance product says how much it gives on average, not one.
+    - A copy of the app that runs from a folder no longer updates itself: download the single file (AppImage or .exe) from the releases page. The AppImage and the Windows file update as before.
     - Fix: on planets without wood, or with mods that take the wooden chest or small pole away, goals pick an inserter, chest and pole that can be had there, and say which part to bring when none can.
     - Fix: the engineer no longer waits for good for plates to smelt when nothing is making them any more.
     - Fix: a machine that waits for parts from one that has stopped making them gets them from the engineer after a few minutes.

@@ -39,13 +39,16 @@ fn what_is_typed_in_a_form_stays_until_the_settings_that_form_shows_change() {
     assert_eq!(st.server.model, "qwen3:8b");
 }
 
+/// A way a session ends: its name, and what the view is told.
+type End<'a> = (&'a str, &'a dyn Fn(&mut ViewState));
+
 #[test]
 fn nothing_of_a_session_is_shown_once_it_is_over() {
     let lost = Event::Disconnected {
         why: "broken pipe".into(),
         no_mod: false,
     };
-    let ends: [(&str, &dyn Fn(&mut ViewState)); 4] = [
+    let ends: [End; 4] = [
         ("Stop", &|v| v.stopped()),
         ("a lost connection", &|v| v.apply(&lost, "t")),
         // (The game's address was changed: the app connects there without having lost the other.)
