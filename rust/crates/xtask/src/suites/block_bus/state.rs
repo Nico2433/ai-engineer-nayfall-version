@@ -285,13 +285,19 @@ async fn awaited(server: &Server) -> R<()> {
         s["phase"] == json!("taps") && !s["waiting"].is_null()
     })
     .await?;
-    modj(server, "storage.plans = 0 rcon.print('{}')").await?;
+    modj(
+        server,
+        "storage.plans, storage.from = 0, game.tick rcon.print('{}')",
+    )
+    .await?;
     later(server, 1200).await?;
-    let got = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({plans = storage.plans, phase = b.phase, waiting = b.waiting}))").await?;
+    let got = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({plans = storage.plans, ticks = game.tick - storage.from, phase = b.phase, waiting = b.waiting}))").await?;
+    // (The wait runs over at this speed: the bound is by the ticks that passed, one look every 120.)
     let plans = got["plans"].as_i64().unwrap_or(-1);
+    let looks = got["ticks"].as_i64().unwrap_or(0) / 120 + 1;
     check!(
         T,
-        got["phase"] == json!("taps") && (1..=12).contains(&plans),
+        got["phase"] == json!("taps") && (1..=looks).contains(&plans),
         "planned as often as the parts are looked for: {got}"
     );
     Ok(())
