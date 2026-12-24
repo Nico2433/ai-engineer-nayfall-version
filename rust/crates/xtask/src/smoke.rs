@@ -208,20 +208,25 @@ fn need(ok: bool) -> R<()> {
     if ok { Ok(()) } else { Err("failed".into()) }
 }
 
+/// `smoke-app`'s exit code when nothing was tried: neither a pass (0) nor a failure (1).
+pub const SKIPPED: i32 = 3;
+
+fn skip(why: String) -> ! {
+    println!("SMOKE TEST SKIPPED: {why}");
+    // (No server or app has been started yet: there is nothing to clean up.)
+    std::process::exit(SKIPPED)
+}
+
 pub async fn run() -> R<()> {
     let bin = app_binary();
     if another_copy_running().await {
-        println!(
-            "SMOKE TEST SKIPPED: another copy of AI Engineer is running (port 47613 is taken); close it and run again."
-        );
-        return Ok(());
+        skip("another copy of AI Engineer is running (port 47613 is taken); close it, or run in a network of its own (docs/release.md).".into());
     }
     if !bin.exists() {
-        println!(
-            "SMOKE TEST SKIPPED: no Rust binary at {} (cargo build -p ai-engineer in rust/).",
+        skip(format!(
+            "no Rust binary at {} (cargo build -p ai-engineer in rust/).",
             bin.display()
-        );
-        return Ok(());
+        ));
     }
     let model = find_model().await?;
     let mut report = Report {
