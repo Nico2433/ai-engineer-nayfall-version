@@ -338,3 +338,29 @@ pub(super) async fn given_up(server: &Server) -> R<()> {
     println!("ok given_up");
     Ok(())
 }
+
+/// A goal's job that keeps failing is set aside though other jobs of the goal go through (a fetch of copper cable failed 38
+/// times in a row, each successful feeding in between starting the count over); its own success takes it up again.
+pub(super) async fn fails_apart(server: &Server) -> R<()> {
+    case(
+        server,
+        "fails_apart",
+        r#"local A, core = mod('autopilot'), mod('autopilot_core')
+        local was = rec.auto rec.auto = nil
+        local function done(describe, ok, why) A.finished(rec, {auto = {goal_id = 'g9', label = 'feeding', what = describe}, describe = describe}, ok, why) end
+        local cable, plates = 'taking 4 copper-cable from the chest at (1, 2)', 'taking 9 iron-plate to the mall'
+        for n = 1, 3 do
+          done(cable, false, 'no copper-cable in the chest')
+          done(plates, true)
+        end
+        local aside = not core.open(rec, {describe = cable})
+        local other = core.open(rec, {describe = plates}) ~= nil
+        done(cable, true)
+        local again = core.open(rec, {describe = cable}) ~= nil
+        rec.auto = was
+        assert(aside, 'the job that always fails is still tried')
+        assert(other, 'the job that goes through was set aside too')
+        assert(again, 'its own success did not take it up again')"#,
+    )
+    .await
+}

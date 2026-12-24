@@ -27,11 +27,11 @@ pub async fn run() -> R<()> {
 
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
-const CASES: [&str; 55] = [
+const CASES: [&str; 56] = [
     "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
     "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
-    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "part_taken", "part_died", "part_vital",
+    "claimed_drill", "hung_ground", "claimed_shore", "poles", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "part_taken", "part_died", "part_vital",
     "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
     "lab_spot_cost", "gun_slot", "kit_look", "goals_cost", "spare_power", "kinds",
 ];
@@ -246,6 +246,7 @@ async fn body(server: &Server) -> R<()> {
     cost::cases(server).await?;
     place::build_list(server).await?;
     place::given_up(server).await?;
+    place::fails_apart(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(

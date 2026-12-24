@@ -323,7 +323,8 @@ function M.finished(rec, job, ok, result)
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
-  if not (info.goal_id or info.goal) and (ok or not tostring(result):find("still growing", 1, true)) then
+  -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
+  if not info.goal and (ok or not tostring(result):find("still growing", 1, true)) then
     P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
   end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
