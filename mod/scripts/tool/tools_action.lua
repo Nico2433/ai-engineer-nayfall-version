@@ -69,12 +69,12 @@ end
 -- The owner's rule: more than jobs.HAND_MAX (10) ore, coal or stone isn't mined by hand; drills make it.
 -- Rocks and trees asked for by name are fine (no drill mines those), and so is anything this planet has no
 -- patch near home of, or no drill it can make and fuel for (jobs.from_patch: Obsidiax's stone off rock plants).
-local function hand_mining_check(rec, name, count)
+local function hand_mining_check(rec, name, count, where)
   if type(name) ~= "string" or (count or 10) <= jobs.HAND_MAX then return end
   local proto = prototypes.entity[name]
   local item = (proto and proto.type == "resource" and name) or (prototypes.item[name] and name)
   if item and jobs.from_patch(item, rec) then
-    util.fail("Not more than " .. jobs.HAND_MAX .. " " .. item .. " by hand: call give or insert with the item you " ..
+    util.fail((where or "") .. "Not more than " .. jobs.HAND_MAX .. " " .. item .. " by hand: call give or insert with the item you " ..
       "want and its count instead. They take it from the base's drills, furnaces and chests, and if there are none, " ..
       "you build drills for it first, by themselves")
   end
@@ -111,12 +111,6 @@ tools.place = function(rec, args)
   copy.snap = true
   return jobs.start(rec, "place", copy)
 end
--- (A copy marked `external`: kinds.pickup then refuses a chest that isn't the engineer's own empty one unless `force`.)
-tools.pick_up = function(rec, args)
-  local copy = copies.shallow(args)
-  copy.external = true
-  return jobs.start(rec, "pickup", copy)
-end
 -- Science packs put into a lab while a goal makes them: the insert goes ahead (an explicit request for N is honoured) and the result carries an
 -- advisory pointing to the goal, which feeds the labs by itself. Only here, at the tool boundary: the engineer's own feeding steps never get one.
 local function lab_advisory(rec, args)
@@ -148,52 +142,68 @@ local function loop_part_refusal(rec, args, taking)
 end
 
 -- Calls from outside name an item (and with a count what is missing is got), or say all=true for all that is carried.
-local function check_insert(args, where)
+local function external_insert(rec, args, where)
   if args.all then
     if args.item ~= nil or args.count ~= nil then util.fail((where or "") .. "all=true puts in everything you carry: leave out item and count") end
   elseif not args.item then
     util.fail((where or "") .. "insert needs item (and count to put that many), or all=true for everything you carry")
   end
-end
-tools.insert = function(rec, args)
-  check_insert(args)
   loop_part_refusal(rec, args, false)
   local copy = copies.shallow(args)
   copy.external, copy.hold = true, jobs.named_hold(rec, args)
-  local result = jobs.start(rec, "insert", copy)
-  local advisory = lab_advisory(rec, args)
-  if advisory and type(result) == "table" then result.advisory = advisory end
-  return result
+  return copy
 end
 -- Calls from outside (the AI's, and queued tasks when their turn comes) name an item, or say all=true for
 -- everything. The engineer's own jobs start kinds.take directly, where no item still means everything.
-local function check_take(args, where)
+-- (A copy marked `external`: kinds.take asks a count for a chest too, for one that wasn't there yet when the call was sent.)
+local function external_take(rec, args, where)
   local why
+  local d = rec.defense
   if args.all then
-    if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count" end
+    if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count"
+    -- Right after arm, what its plan uses is already on it: emptying a chest then takes armors, capsules and ammo it has no use for.
+    elseif d and d.arm_done and game.tick - d.arm_done < 5 * 3600 then
+      why = "defense arm just took what the plan uses; take with all=true would empty the chest of gear you don't need. Name the items with item and count, or ask your owner if they want everything."
+    end
   elseif not args.item then
     why = "take needs item (and count for a chest); observe shows what's there. all=true takes everything, " ..
       "only when the player explicitly asked for that"
   end
   if why then util.fail((where or "") .. why) end
+  loop_part_refusal(rec, args, true)
+  local copy = copies.shallow(args)
+  copy.external, copy.hold = true, jobs.named_hold(rec, args)
+  jobs.check_take_count(rec, copy, where)
+  return copy
 end
--- (A copy marked `external`: kinds.take asks a count for a chest once it knows the target.)
-local function external_take(args, where)
-  check_take(args, where)
+local function external_mine(rec, args, where)
+  hand_mining_check(rec, args.name, args.count, where)
+  return args
+end
+-- (A copy marked `external`: kinds.pickup then refuses a chest that isn't the engineer's own empty one unless `force`.)
+local function external_pick_up(_, args)
   local copy = copies.shallow(args)
   copy.external = true
   return copy
 end
+
+-- What a call from outside is refused for, by action, and how its arguments are marked: whatever holds only for the AI's calls goes here,
+-- so it holds for the call alone, as a step of `steps` and as what `queue` adds.
+local EXTERNAL = {insert = external_insert, take = external_take, mine = external_mine, pick_up = external_pick_up}
+local function external_step(rec, step, i)
+  local check = type(step) == "table" and EXTERNAL[step.action]
+  return check and check(rec, step, "Step " .. i .. ": ") or step
+end
+
+tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", external_pick_up(rec, args)) end
+tools.insert = function(rec, args)
+  local result = jobs.start(rec, "insert", external_insert(rec, args))
+  local advisory = lab_advisory(rec, args)
+  if advisory and type(result) == "table" then result.advisory = advisory end
+  return result
+end
 tools.take = function(rec, args)
-  loop_part_refusal(rec, args, true)
-  -- Right after arm, what its plan uses is already on it: emptying a chest then takes armors, capsules and ammo it has no use for.
-  local d = rec.defense
-  if args.all and d and d.arm_done and game.tick - d.arm_done < 5 * 3600 then
-    util.fail("defense arm just took what the plan uses; take with all=true would empty the chest of gear you don't need. Name the items with item and count, or ask your owner if they want everything.")
-  end
-  local copy = external_take(args)
-  copy.hold = jobs.named_hold(rec, args)
-  local result = jobs.start(rec, "take", copy)
+  local result = jobs.start(rec, "take", external_take(rec, args))
   -- (A take from a line says when a chest near by has it all.)
   if rec.job and rec.job.hint and not result.note then result.note = rec.job.hint end
   return result
@@ -207,13 +217,9 @@ tools.queue = function(rec, args)
     if not args.tool then util.fail("add needs tool: the job tool to queue") end
     -- (Refused now rather than pausing the queue when its turn comes.)
     local queued = args.args or {}
-    if args.tool == "take" then check_take(queued) end
-    if args.tool == "insert" then check_insert(queued) end
+    if EXTERNAL[args.tool] then EXTERNAL[args.tool](rec, queued) end
     if args.tool == "steps" then
-      for i, step in ipairs(queued.steps) do
-        if type(step) == "table" and step.action == "take" then check_take(step, "Step " .. i .. ": ") end
-        if type(step) == "table" and step.action == "insert" then check_insert(step, "Step " .. i .. ": ") end
-      end
+      for i, step in ipairs(queued.steps) do external_step(rec, step, i) end
     end
     local added = tasks.add(rec.id, args.tool, args.args, args.title, "ai")
     return {queued = added, queue = tasks.list(rec.id)}
@@ -261,13 +267,7 @@ tools.steps = function(rec, args)
     step = step.action == "walk_to" and at_place(rec, step) or step
     -- (The others that go somewhere require x and y.)
     if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
-    if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
-    if step.action == "take" then loop_part_refusal(rec, step, true) end
-    if step.action == "insert" then check_insert(step, "Step " .. i .. ": "); loop_part_refusal(rec, step, false) end
-    if step.action == "pick_up" or step.action == "insert" then step = copies.shallow(step); step.external = true end
-    if step.action == "take" then step = external_take(step, "Step " .. i .. ": ") end
-    if step.action == "take" or step.action == "insert" then step.hold = jobs.named_hold(rec, step) end
-    checked[i] = step
+    checked[i] = external_step(rec, step, i)
   end
   return jobs.start(rec, "steps", {steps = checked})
 end

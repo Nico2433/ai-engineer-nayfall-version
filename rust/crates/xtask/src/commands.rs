@@ -59,7 +59,7 @@ pub const SUITES: &[Suite] = &[
     ),
     s(
         "tasks",
-        "CASE=chain (a queued task and its order, however it ends)",
+        "CASE=chain (a queued task and its order, however it ends), CASE=inside (what is refused alone, inside steps and queue)",
     ),
     s("search", ""),
     s(
