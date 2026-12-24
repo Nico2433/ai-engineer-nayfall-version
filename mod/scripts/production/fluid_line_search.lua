@@ -3,8 +3,10 @@
 
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
+local geometry = require("scripts.core.geometry")
 local plan = require("scripts.knowledge.plan")
 local site = require("scripts.production.site")
+local poles = require("scripts.knowledge.poles")
 
 local P = {}
 
@@ -253,7 +255,7 @@ function P.init(M, shared)
     local hx, hy = math.floor(home.x), math.floor(home.y)
     while W > 0 and S.stage == "shore" do
       local r = SHORE_RADII[S.ri]
-      if not r then
+      if not r or (o.reach and r > o.reach) then
         fail(S, "NO_FLUID_SITE", "no shore of " .. o.fluid .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
         break
       end
@@ -717,7 +719,7 @@ function P.init(M, shared)
           local ip = center(m.x + v[1] * (half + 0.5) + (-v[2]) * k, m.y + v[2] * (half + 0.5) + v[1] * k)
           local cp = {x = ip.x + v[1], y = ip.y + v[2]}
           local ik, ck = key(ip.x, ip.y), key(cp.x, cp.y)
-          local powered = not o.pole or (parts.pole and math.abs(ip.x - parts.pole.x) <= (o.supply or 2) and math.abs(ip.y - parts.pole.y) <= (o.supply or 2))
+          local powered = not o.pole or (parts.pole and poles.supplies(parts.pole, o.supply or 2.5, geometry.footprint(prototypes.entity[o.inserter], ip, 0, 0)))
           -- (Its own tiles: the drop is toward the machine, the opposite way to the output's.)
           local idir = inserter_toward(o.inserter, -v[1], -v[2])
           if powered and B.free(ik) and B.free(ck) and not used[ik] and not used[ck] and can_build(S, ctx, o.inserter, ip, idir)
@@ -732,6 +734,26 @@ function P.init(M, shared)
       out[#out + 1] = got
     end
     return out
+  end
+
+  -- The pump spots alone, for what needs a pump and no line (steam power, a research trigger): the same shore search, a
+  -- slice a call, its state plain data in `holder[field]`. o: {pump, fluid, home, avoid = claimed boxes, reach = the widest
+  -- ring read}. Nil while it goes on; then the spots {position, direction 0-3, output, d}, nearest home first, empty when
+  -- there is none (placeable, out of `avoid`, warm).
+  function M.pump_step(holder, field, surface, force, o, work)
+    o.avoid = o.avoid or {}
+    local S = holder[field]
+    if not S then
+      S = {o = o, stage = "shore", ri = 1, bi = 1, cheap = {}, spots = {}, pi = 1}
+      holder[field] = S
+    end
+    local ctx, W = {surface = surface, force = force}, work or WORK
+    while W > 0 and (S.stage == "shore" or S.stage == "pumps") do
+      if S.stage == "shore" then W = shore_step(S, ctx, W) else W = pumps_step(S, ctx, W) end
+    end
+    if S.stage == "shore" or S.stage == "pumps" then return nil end
+    holder[field] = nil
+    return S.stage == "sites" and S.spots or {}
   end
 
   shared.COST = COST

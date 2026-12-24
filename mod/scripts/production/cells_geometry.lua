@@ -50,11 +50,9 @@ function P.init(M, shared)
   local overlaps = geometry.overlaps
 
   local function wire_reach() return poles.wire_of(POLE) end
-  shared.pole_before = poles.before
 
   -- The powered network's poles nearest `near` (knowledge/poles.lua), with what counts as its power here.
-  local function network_poles(e, near) return poles.network(e, near, goals.power_sources(e.surface, e.force, near)) end
-
+  local function network_poles(e, near) return poles.network(e, near) end
 
   -- The direction (0-3) whose inserter drops toward (vx, vy): east is (1, 0), south (0, 1).
   local function inserter_toward(vx, vy) return layout.inserter_toward(INSERTER, vx, vy) end
@@ -339,10 +337,6 @@ function P.init(M, shared)
     return true
   end
 
-  -- Areas a new column must stay out of: the power plant's room and other goals' columns (with their growth
-  -- room), and the bus's area unless `without_bus` (columns on the bus go there).
-  local TOWER_REACH = 256
-
   -- The steps that take `entities` down: inserters first, so they don't grab anything meanwhile, and a chest emptied before
   -- it's picked up.
   local function take_down(entities)
@@ -377,7 +371,6 @@ function P.init(M, shared)
   shared.PASSABLE = PASSABLE
   shared.POLE = POLE
   shared.STARVED = STARVED
-  shared.TOWER_REACH = TOWER_REACH
   shared.arrange = arrange
   shared.belt_makeable = belt_makeable
   shared.box = box

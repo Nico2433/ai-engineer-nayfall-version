@@ -1,0 +1,125 @@
+-- Whose ground is this: what is planned or reserved on a surface, built or not yet. The one list every search that looks for
+-- room keeps out of. `util.can_build` knows none of it.
+local geometry = require("scripts.core.geometry")
+local power = require("scripts.knowledge.power")
+local util = require("scripts.core.util")
+local goals = require("scripts.production.goals")
+local bus = require("scripts.production.bus")
+local site = require("scripts.production.site")
+
+local M = {}
+local overlaps = geometry.overlaps
+
+-- How far round home an agricultural tower's planting area is kept clear.
+local TOWER_REACH = 512
+
+-- The tiles a planned part ({item, {position, direction}}) takes, turned with it (a splitter is 2x1).
+function M.place_box(pl)
+  local proto = prototypes.entity[prototypes.item[pl[1]].place_result.name]
+  local hw, hh = (proto.tile_width or 1) / 2, (proto.tile_height or 1) / 2
+  if pl[2].direction == defines.direction.east or pl[2].direction == defines.direction.west then hw, hh = hh, hw end
+  local p = pl[2].position
+  return geometry.box(p.x - hw, p.y - hh, p.x + hw, p.y + hh)
+end
+
+-- The box around a list of planned parts.
+local function places_box(places)
+  local box
+  for _, pl in ipairs(places) do
+    local b = M.place_box(pl)
+    if not box then
+      box = b
+    else
+      box.left_top.x, box.left_top.y = math.min(box.left_top.x, b.left_top.x), math.min(box.left_top.y, b.left_top.y)
+      box.right_bottom.x, box.right_bottom.y = math.max(box.right_bottom.x, b.right_bottom.x), math.max(box.right_bottom.y, b.right_bottom.y)
+    end
+  end
+  return box
+end
+
+-- What the build order with state `s` has planned but maybe not built: the science unit, the smelting area, and the main bus
+-- with its sub-factories (unless `without_bus`: they're what's built there). Until the ore lines are built, also each of
+-- their parts outside the smelting area (field belts, drills, poles and the belts to the trunk), or a goal's column can go up
+-- across a planned belt. With `surface` (a name): only the plans made on it (one without, from an older save, is on `default`).
+function M.planned(s, without_bus, surface, default)
+  local out = {}
+  local function here(plan) return not (surface and plan) or (plan.surface or default or surface) == surface end
+  if s.science_spot and s.science_spot.places and here(s.science_spot) then out[#out + 1] = places_box(s.science_spot.places) end
+  if s.ore_plan and s.ore_plan.box and here(s.ore_plan) then out[#out + 1] = s.ore_plan.box end
+  local plan = here(s.ore_plan) and s.ore_plan
+  for _, pl in ipairs(plan and not plan.done and plan.box and plan.places or {}) do
+    local p, sb = pl[2].position, plan.box
+    if not (p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
+      out[#out + 1] = M.place_box(pl)
+    end
+  end
+  local g = not without_bus and here(s.ore_plan) and bus.geometry(s.ore_plan, true)
+  if g then out[#out + 1] = bus.area(g) end
+  return out
+end
+
+-- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room and what keep-busy
+-- planned, in engineer id order. A claim belongs to the surface it was made on and stays while the plan does: a dead
+-- engineer's plan (no body: the surface it died on) still reserves, and `without_bus` (this engineer's own column going on its
+-- own bus) never takes away another engineer's bus.
+function M.others(rec, without_bus)
+  local out, name = {}, rec.entity.surface.name
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    local os = other ~= rec and other.auto
+    -- (Each plan carries the surface it was made on; one from an older save has the body's, or the one it died on.)
+    local where = other.entity and other.entity.valid and other.entity.surface.name or other.died_on
+    if os then
+      local plant = os.plant
+      if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end
+      for _, box in ipairs(M.planned(os, false, name, where)) do out[#out + 1] = box end
+    end
+  end
+  return out
+end
+
+-- Every claim on `rec`'s surface, as boxes: every goal's ground (whoever asked for it), its own power plant's room with the
+-- strip it grows into, what the build order has planned, the other engineers' plans, and agricultural towers' planting areas
+-- (any force's: a building there stops the tower planting). `opts`: without_bus (its own bus: what is built there),
+-- without_plan (all of its own planned areas: the one being planned), without_plant (its own plant's strip: what belongs to
+-- the plant), near (a box: only the goals' and towers' claims that reach it, from the chunk index).
+function M.keep_out(rec, opts)
+  opts = opts or {}
+  local e, s, out = rec.entity, rec.auto or {}, {}
+  local surface, near = e.surface, opts.near
+  local function add(boxes)
+    for _, box in ipairs(boxes) do out[#out + 1] = box end
+  end
+  if not opts.without_plant and s.plant and s.plant.room then add({power.growth_area(s.plant)}) end
+  add(near and goals.areas_near(surface.name, near) or goals.areas_on(surface.name))
+  if not opts.without_plan then add(M.planned(s, opts.without_bus)) end
+  add(M.others(rec, opts.without_bus))
+  if near then
+    -- (Towers round the area only: a tower's planting area reaches a few tiles past it.)
+    local cx, cy = (near.left_top.x + near.right_bottom.x) / 2, (near.left_top.y + near.right_bottom.y) / 2
+    local reach = math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) / 2 * 1.5 + 24
+    add(site.tower_areas(surface, {x = cx, y = cy}, reach))
+  else
+    add(site.tower_areas(surface, s.home or e.position, TOWER_REACH))
+  end
+  return out
+end
+
+-- Of `boxes`, those that reach into `area`: a search round one spot tests only these.
+function M.round(boxes, area)
+  local out = {}
+  for _, box in ipairs(boxes) do
+    if overlaps(box, area) then out[#out + 1] = box end
+  end
+  return out
+end
+
+-- Whether `box` is on none of `boxes`.
+function M.free(boxes, box)
+  for _, claim in ipairs(boxes) do
+    if overlaps(claim, box) then return false end
+  end
+  return true
+end
+
+return M

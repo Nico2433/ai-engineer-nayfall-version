@@ -1,0 +1,182 @@
+//! The audit's cases of "one owner" for the ground and its power: a pole supplies what its square overlaps, what makes
+//! a network powered, whose ground is taken.
+use super::case;
+use crate::R;
+use crate::server::Server;
+
+/// An empty patch round the origin with the engineer in its corner; `coal(x0, y0, x1, y1)` lays coal on those tiles.
+const PATCH: &str = r#"e.teleport({-18, -18}) storage.goals = {}
+    for _, x in pairs(s.find_entities_filtered{area = {{-24, -24}, {24, 24}}}) do if x ~= e then x.destroy() end end
+    local function coal(x0, y0, x1, y1)
+      for x = x0, x1 do for y = y0, y1 do s.create_entity{name = "coal", position = {x + 0.5, y + 0.5}, amount = 5000} end end
+    end
+    "#;
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    // A drill beside the coal belt is powered by a pole only when the pole's square overlaps it, and only when that pole
+    // is on a network a source feeds.
+    case(
+        server,
+        "drill_supply",
+        &[
+            PATCH,
+            r#"coal(-2, 0, 2, 4)
+        local belts = {{position = {x = 0.5, y = 0.5}, direction = 1}}
+        local function spot() return mod('autopilot').belt_drill_spot(e, belts, "coal", nil, nil, nil, rec) end
+        local function powered(got, why)
+          assert(got and got.drill.x == 0.5 and got.drill.y == 2.5, why .. ": " .. serpent.line(got))
+          assert(got.pole and math.abs(got.pole.x - 0.5) <= 3 and math.abs(got.pole.y - 2.5) <= 3, why .. ": " .. serpent.line(got))
+        end
+        local far = put("small-electric-pole", 4.5, 2.5) put("electric-energy-interface", 6, 3)
+        powered(spot(), "a pole 4 tiles off was taken for supplying the drill")
+        far.destroy()
+        for _, x in pairs(s.find_entities_filtered{name = "electric-energy-interface"}) do x.destroy() end
+        local dead = put("small-electric-pole", 3.5, 2.5)
+        put("small-electric-pole", -8.5, 2.5) put("electric-energy-interface", -10, 2)
+        assert(dead.electric_network_id ~= s.find_entities_filtered{name = "electric-energy-interface"}[1].electric_network_id, "the pole is dead")
+        powered(spot(), "a pole no source feeds was taken for powering the drill")"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // The same for the inserter that puts a boiler on the coal belt.
+    case(
+        server,
+        "boiler_supply",
+        &[
+            PATCH,
+            r#"put("boiler", 5.5, 10) put("transport-belt", 5.5, 7.5)
+        put("small-electric-pole", 8.5, 8.5) put("electric-energy-interface", 11, 9)
+        local was = rec.auto
+        rec.auto = {fails = {}, skip = {}, skipped = {}, coal_line = {belts = {}}, plant = {offshore_pump = {direction = 3},
+          boiler = {position = {x = 0.5, y = 10}, direction = 0}, room = {left_top = {x = 0, y = 5}, right_bottom = {x = 12, y = 20}}, rows = {5}}}
+        e.clear_items_inside() e.insert{name = "inserter", count = 2} e.insert{name = "small-electric-pole", count = 2}
+        local ok, a, why = pcall(mod('autopilot_steam').feed_boilers, rec, {count = {coal_belt = 1}, poles = {}, belt_boilers = 1}, true)
+        rec.auto = was e.clear_items_inside()
+        assert(ok, a)
+        assert(a and a.kind == "steps", serpent.line({a, why}))
+        local inserter, pole
+        for _, st in ipairs(a.args.steps) do
+          if st.item == "inserter" then inserter = st end
+          if st.item == "small-electric-pole" then pole = st end
+        end
+        assert(inserter and inserter.x == 5.5 and inserter.y == 8.5, serpent.line(a.args.steps))
+        assert(pole and math.abs(pole.x - 5.5) <= 2 and math.abs(pole.y - 8.5) <= 2,
+          "a pole 3 tiles off was taken for supplying the inserter: " .. serpent.line(a.args.steps))"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // Solar panels are power as much as engines are: how much of it is spare is the network's own figure.
+    let solar = [
+        PATCH,
+        r#"for _, at in ipairs({{0.5, 0.5}, {0.5, -2.5}, {0.5, 3.5}, {4.5, -2.5}}) do put("solar-panel", at[1], at[2]) end
+        put("small-electric-pole", 2.5, 0.5) put("assembling-machine-1", 4.5, 0.5)
+        storage.t_day, s.always_day = s.always_day, true"#,
+    ]
+    .concat();
+    case(server, "solar_load", &solar).await?;
+    case(
+        server,
+        "solar_load",
+        r#"s.always_day, storage.t_day = storage.t_day, nil
+        assert(G.has_power(s, f, {x = 0, y = 0}), "no power found")
+        local load = mod('autopilot_electric').power_load(e, {x = 0, y = 0})
+        assert(load and load < 0.6, "a solar base has no spare power to report: " .. tostring(load))"#,
+    )
+    .await?;
+    // Every planner finds the same powered networks: a fusion generator feeds one as much as an engine does.
+    if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
+        case(
+            server,
+            "sources",
+            &[
+                PATCH,
+                r#"local made = put("fusion-generator", 0.5, 0.5) local pole = put("small-electric-pole", 3.5, 0.5)
+        assert(made.electric_network_id and made.electric_network_id == pole.electric_network_id, "the pole is wired to the generator")
+        assert(G.has_power(s, f, {x = 0, y = 0}), "no power found beside a fusion generator")
+        assert(#mod('poles').network(e, {x = 0, y = 0}, G.power_sources(s, f, {x = 0, y = 0})) == 1, "no powered pole found")"#,
+            ]
+            .concat(),
+        )
+        .await?;
+    }
+    // Ground a goal has reserved is taken for the build order's own drills too.
+    case(
+        server,
+        "claimed_drill",
+        &[
+            PATCH,
+            r#"coal(-2, 0, 2, 4)
+        put("small-electric-pole", 3.5, 2.5) put("electric-energy-interface", 5, 3)
+        local box = {left_top = {x = -1, y = 1}, right_bottom = {x = 2, y = 4}}
+        storage.goals = {[0] = {next = 101, list = {{id = "g100", item = "iron-gear-wheel", status = "ACTIVE", surface = s.name,
+          origin = "PLAYER", trace = {}, tasks = {}, block = {boxes = {box}}}}}}
+        G.touch(storage.goals[0].list[1], rec.id)
+        assert(G.reservation(rec, s.name, box), "the ground is reserved")
+        local spot = mod('autopilot').belt_drill_spot(e, {{position = {x = 0.5, y = 0.5}, direction = 1}}, "coal", nil, nil, nil, rec)
+        assert(not spot, "a drill on a goal's ground: " .. serpent.line(spot))
+        storage.goals = {}"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // A block hung from a bus reserves its ground like any other goal's part.
+    case(
+        server,
+        "hung_ground",
+        &[
+            PATCH,
+            r#"local box = {left_top = {x = 4, y = 4}, right_bottom = {x = 9, y = 8}}
+        storage.goals = {[0] = {next = 102, list = {{id = "g101", item = "iron-gear-wheel", status = "ACTIVE", surface = s.name,
+          origin = "PLAYER", trace = {}, tasks = {}, hung = {boxes = {box}}}}}}
+        G.touch(storage.goals[0].list[1], rec.id)
+        assert(#G.areas_on(s.name) == 1, "the block's ground is a goal's")
+        assert(G.reservation(rec, s.name, box), "nothing says the block's ground is reserved")
+        assert(#G.areas_near(s.name, box) == 1, "a search near it doesn't see it")
+        storage.goals = {}"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // A pump built for a research trigger keeps off a claimed shore like everything else.
+    case(
+        server,
+        "claimed_shore",
+        &[
+            PATCH,
+            r#"local water = {} for x = 6, 9 do for y = -3, 3 do water[#water + 1] = {name = "water", position = {x, y}} end end s.set_tiles(water)
+        local box = {left_top = {x = 3, y = -6}, right_bottom = {x = 8, y = 6}}
+        storage.goals = {[0] = {next = 103, list = {{id = "g102", item = "iron-gear-wheel", status = "ACTIVE", surface = s.name,
+          origin = "PLAYER", trace = {}, tasks = {}, block = {boxes = {box}}}}}}
+        G.touch(storage.goals[0].list[1], rec.id)
+        local was = rec.auto
+        rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}}
+        e.clear_items_inside() e.insert{name = "offshore-pump", count = 1}
+        local tech = {name = "t", prototype = {research_trigger = {type = "build-entity", entity = {name = "offshore-pump"}}}}
+        local ok, a, why
+        for _ = 1, 400 do
+          ok, a, why = pcall(mod('unlock').advance, rec, {}, tech, mod('autopilot').H)
+          if not ok or a or not tostring(why):find("looking") then break end
+        end
+        rec.auto, storage.goals = was, {}
+        e.clear_items_inside()
+        for _, t in pairs(water) do t.name = "grass-1" end s.set_tiles(water)
+        assert(ok, a)
+        assert(a and a.kind == "steps", serpent.line({a, why}))
+        local pump
+        for _, st in ipairs(a.args.steps) do if st.item == "offshore-pump" then pump = st end end
+        assert(pump, serpent.line(a.args.steps))
+        assert(not (pump.x > 3 and pump.x < 8 and pump.y > -6 and pump.y < 6), "a pump on a goal's shore at " .. pump.x .. "," .. pump.y)"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // (The ground as the cases after these expect it.)
+    super::super::util::modl(
+        server,
+        &[super::HEAD, PATCH, "e.teleport({0, 0}) rcon.print(1)"].concat(),
+    )
+    .await?;
+    Ok(())
+}

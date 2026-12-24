@@ -76,7 +76,6 @@ M.claims = P_claims.claims
 M.footprint_clash = P_claims.footprint_clash
 M.place_box = P_claims.place_box
 M.plan_changed = P_claims.plan_changed
-M.planned_all = P_claims.planned_all
 local P_science = require("scripts.auto.autopilot_science")
 P_science.init(M)
 local P_coal = require("scripts.auto.autopilot_coal")

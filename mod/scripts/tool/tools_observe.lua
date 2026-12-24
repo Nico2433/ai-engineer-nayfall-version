@@ -36,6 +36,7 @@ local FURTHER_RADIUS = common.FURTHER_RADIUS
 local FURTHER_TYPES = common.FURTHER_TYPES
 local off_world = common.off_world
 local advice = require("scripts.tool.tools_advice")
+local fluid_line = require("scripts.production.fluid_line")
 local plant_note = advice.plant_note
 local nearest_water, shore_next_to, power_spot = power.nearest_water, power.shore_next_to, power.spot
 
@@ -459,7 +460,13 @@ tools.find = function(rec, args)
     local water, d = nearest_water(e.surface, e.position, 512, args.name)
     if not water then util.fail("No " .. args.name .. " tiles found within 512 tiles") end
     local shore = shore_next_to(e.surface, water, e.position)
-    local result = args.name == "water" and power_spot(e.surface, e.force, water, e.position) or {}
+    local result = {}
+    if args.name == "water" then
+      -- (The shore round that water, to its end at once: one near ring.)
+      local holder, pumps = {}, nil
+      repeat pumps = fluid_line.pump_step(holder, "pumps", e.surface, e.force, {pump = "offshore-pump", fluid = "water", home = water, reach = 16}) until pumps
+      result = power_spot(e.surface, e.force, pumps, e.position) or result
+    end
     result.name, result.position, result.distance = args.name, util.pos(water), math.floor(d)
     result.shore = shore and util.pos(shore)
     return {found = {result}}

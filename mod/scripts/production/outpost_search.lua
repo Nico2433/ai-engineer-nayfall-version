@@ -541,7 +541,7 @@ function P.init(M, shared)
         end
       end
     end
-    local function covers(s, t) return s.x + supply > t[1] and s.x - supply < t[3] and s.y + supply > t[2] and s.y - supply < t[4] end
+    local function covers(s, t) return poles.supplies(s, supply, geometry.box(t[1], t[2], t[3], t[4])) end
     -- (What each site covers, once: the picks below only count.)
     local live = {}
     for _, s in ipairs(sites) do

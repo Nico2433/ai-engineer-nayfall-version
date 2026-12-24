@@ -32,6 +32,11 @@ Version: 0.2.81
     - Fix: turrets fortified after the biters have left get enough ammo for the wave.
     - Fix: laser and flame turrets now count as cover; an empty turret no longer does.
     - Fix: fortify still faces the side of an attack up to half an hour old.
+    - Fix: an offshore pump it builds to unlock a technology keeps off a shore another plan has reserved.
+    - Fix: it no longer puts drills, turrets or other parts on ground another goal or plan has reserved.
+    - Fix: on solar power it no longer waits for ever for spare power before building electric drills and ore lines.
+    - Fix: fusion and lightning power count as power for everything it builds, not only blocks.
+    - Fix: an electric drill or inserter it adds by a power pole gets its own pole when the standing one doesn't really reach it.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.80
 Date: 19. 12. 2026

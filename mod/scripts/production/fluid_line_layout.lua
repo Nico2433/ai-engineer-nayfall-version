@@ -98,9 +98,8 @@ function P.init(M, shared)
       inserter = entity_of(kit.inserter), chest = entity_of(kit.chest), pipe = entity_of(pipe), avoid = avoid}
     if kit.pole and prototypes.entity[F.machine].electric_energy_source_prototype then
       o.pole = entity_of(kit.pole)
-      -- (Tiles from the pole an inserter is still in its supply area.)
       local okp, sup = pcall(function() return prototypes.entity[o.pole].get_supply_area_distance() end)
-      o.supply = math.floor(okp and sup or 2.5)
+      o.supply = okp and sup or 2.5
     end
     o.inputs = F.items and #F.items or 0
     if F.field then
@@ -462,7 +461,7 @@ function P.init(M, shared)
     if kit.pole and prototypes.entity[st.machine].electric_energy_source_prototype then
       o.pole = entity_of(kit.pole)
       local okp, sup = pcall(function() return prototypes.entity[o.pole].get_supply_area_distance() end)
-      o.supply = math.floor(okp and sup or 2.5)
+      o.supply = okp and sup or 2.5
     end
     o.inputs = st.items and #st.items or 0
     o.link_out = st.link_out

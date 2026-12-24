@@ -1,6 +1,7 @@
 -- What keep-busy does with a free engineer: goal_work and autonomous (goals' next job, science kept going), decide (the order of everything), and the held order's refuelling trip (cut_for_fuel, fuel_order).
 
 local util = require("scripts.core.util")
+local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
@@ -138,8 +139,8 @@ local function choose(rec, w, keep_busy, held)
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.
   if nauvis then
-    local avoid = M.planned_all(rec, false)
-    if s.plant and s.plant.room then avoid[#avoid + 1] = power.growth_area(s.plant) end
+    local avoid = claims.keep_out(rec)
+    -- (And cancelled goals' ground: their buildings stay.)
     for _, box in ipairs(goals.areas_on(rec.entity.surface.name, true)) do avoid[#avoid + 1] = box end
     action = open(rec, stash.decide(rec, w, H, avoid))
     if action then return action end
