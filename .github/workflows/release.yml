@@ -380,5 +380,7 @@ jobs:
     uses: ./.github/workflows/portal.yml
     with:
       tag: ${{ github.ref_name }}
+    # Empty here once the key lives only in the `mod-portal` environment; the called job then gets the environment's. It must
+    # still be named: GitHub hands a called workflow no environment secret that its caller doesn't pass.
     secrets:
       FACTORIO_PORTAL_KEY: ${{ secrets.FACTORIO_PORTAL_KEY }}
