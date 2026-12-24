@@ -56,12 +56,11 @@ function P.init(M, shared)
   end
 
   -- A lab to build for `tech`: the vanilla lab on steam power when its recipe is enabled and it takes the
-  -- packs (as before), else the first burner lab by name that does, whose recipe is enabled, that works here
-  -- and that something obtainable fuels (near home, no poles). Nil, why and true when there's none.
+  -- packs (as before), else the first other lab by name that does (M.pick_lab). Nil, why and true when there's none.
   -- The first lab prototype (by name, not the vanilla one) that takes `tech`'s packs, whose recipe is enabled, that works here and whose
-  -- energy the engineer can supply without poles, read from its prototype: a burner one that something obtainable fuels (near home), a heat
-  -- one (it needs a spot a heat source reaches: hand_spot looks for one), a void one (nothing). Nil and why (the list of what ruled
-  -- each out) when there's none.
+  -- energy the engineer can supply, read from its prototype: an electric one (it goes by a powered pole), a burner one that something
+  -- obtainable fuels (near home), a heat one (it needs a spot a heat source reaches: hand_spot looks for one), a void one (nothing).
+  -- Nil and why (the list of what ruled each out) when there's none.
   function M.pick_lab(rec, tech, h)
     local e = rec.entity
     local force, surface = e.force, e.surface
@@ -76,8 +75,8 @@ function P.init(M, shared)
         local kind = util.energy_kind(proto)
         if not (r ~= nil and r.enabled) then why[#why + 1] = name .. "'s recipe is locked"
         elseif not reach.surface_ok(proto, surface) then why[#why + 1] = name .. " doesn't work here"
-        elseif kind ~= "burner" and kind ~= "heat" and kind ~= "void" then
-          if name ~= "lab" then why[#why + 1] = name .. " needs " .. (kind == "electric" and "power (only the lab gets poles: place one on power yourself and the engineer fills it)" or ("a " .. tostring(kind) .. " supply")) end
+        elseif kind ~= "electric" and kind ~= "burner" and kind ~= "heat" and kind ~= "void" then
+          why[#why + 1] = name .. " needs a " .. tostring(kind) .. " supply"
         -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
         elseif kind == "burner" and not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
         else return name end
@@ -101,6 +100,10 @@ function P.init(M, shared)
     end
     local name, why = M.pick_lab(rec, tech, h)
     if not name then return nil, why, true end
+    if util.energy_kind(prototypes.entity[name]) == "electric" then
+      if at then h.state(rec).lab_spot = {poles = pole and {pole} or {}, lab = at, name = name} end
+      return h.lab_on_power(rec, w, name)
+    end
     if at then h.state(rec).burner_lab = {x = at.x, y = at.y, name = name} end
     return h.burner_lab(rec, w, name)
   end

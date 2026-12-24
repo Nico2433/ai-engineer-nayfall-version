@@ -39,6 +39,7 @@ Version: 0.2.81
     - Fix: a farm with all its plants gone and no seed to be had now says it is empty and what would start it again, and goes on once there is a seed (it stayed as it was, saying nothing).
     - Fix: a goal no longer puts a machine bigger than 3x3 (electromagnetic plant and such) into its column, where the parts around it couldn't be built. It takes the next machine that fits, or says which machine to place by hand. Big labs one tile apart now pass packs on.
     - Fix: planet and mod science packs are on the research ladder: the plan tool, keep-busy and the research it queues go by the order the tech tree first asks for them, not by seven base-game names.
+    - Fix: when research needs a pack the plain lab doesn't take, an electric lab that does (a mod's) is now built beside a powered pole. Only burner, heat and void labs were.
     - Fix: the sorting cell's rate is worked out from the scrap recipe's own chance, so a mod that changes it is followed.
     - Fix: a goal whose research needs a material that can't be had here now is reported blocked once, not unblocked and blocked again at every new try.
     - Fix: a science pack a mod adds for the lab now goes to the labs on the bus's science belt, as red does (it piled up in a chest).
