@@ -129,7 +129,7 @@ end
 
 -- How far from home a power network is looked for, and how many of its poles are tried for a spot.
 local GRID_REACH, GRID_POLES = 128, 40
-local GRID_LOOK = 2 -- of them a decision: on built-up ground each one takes some 800 questions whether a thing fits
+local GRID_LOOK = 1 -- of them a decision: on built-up ground it takes some 600 questions whether a lab fits
 -- Whether the network of `pole` can take a lab: what draws from it got its power last tick and its engines, if any, aren't at
 -- full load. With nothing drawing, something has to be producing; nil for a bare line of poles. (Not by the machines' status:
 -- an idle lab on a dead network says it has no research, not that it has no power.)
@@ -159,20 +159,21 @@ local function grid_lab_spot(rec, taken)
     end
     return true
   end
-  -- (The same spot comes up for many a pole beside it: asked once.)
-  local fits = {}
-  local function lab_fits(lab, box)
-    local k = lab.x .. "," .. lab.y
-    if fits[k] == nil then fits[k] = clear(box) and can_place(e.surface, e.force, LAB, lab, NORTH) or false end
-    return fits[k]
-  end
   -- A spot for the lab under the pole at `at` supplying `supply` tiles round it (`new`: the pole about to be placed there).
+  -- (The same spots come up for every pole beside each other, 18,000 times a standing pole: whether a lab fits is asked once of each.)
+  local fits = {}
   local function lab_under(at, supply, new)
-    for lx = -4, 4 do
-      for ly = -4, 4 do
-        local lab = {x = math.floor(at.x) + lx + 0.5, y = math.floor(at.y) + ly + 0.5}
-        local box = box_at(lab, half)
-        if pole_rules.supplies(at, supply, box) and not (new and overlaps(box, box_at(new, 0.5))) and lab_fits(lab, box) then return lab end
+    local ax, ay = math.floor(at.x), math.floor(at.y)
+    for x = ax - 4, ax + 4 do
+      local column = fits[x]
+      if not column then column = {} fits[x] = column end
+      for y = ay - 4, ay + 4 do
+        if column[y] ~= false then
+          local lab = {x = x + 0.5, y = y + 0.5}
+          local box = box_at(lab, half)
+          if column[y] == nil then column[y] = clear(box) and can_place(e.surface, e.force, LAB, lab, NORTH) or false end
+          if column[y] and pole_rules.supplies(at, supply, box) and not (new and overlaps(box, box_at(new, 0.5))) then return lab end
+        end
       end
     end
   end
@@ -195,10 +196,10 @@ local function grid_lab_spot(rec, taken)
       if lab then return {}, lab end
       for _, o in ipairs(offsets()) do
         local q = {x = math.floor(pole.position.x) + o[1] + 0.5, y = math.floor(pole.position.y) + o[2] + 0.5}
-        if math.abs(o[1]) <= 7 and math.abs(o[2]) <= 7 and util.distance(q, pole.position) <= wire and clear(box_at(q, 0.5))
-            and can_place(e.surface, e.force, POLE, q, NORTH) then
+        if math.abs(o[1]) <= 7 and math.abs(o[2]) <= 7 and util.distance(q, pole.position) <= wire then
+          -- (The lab first: with no room for one, whether the pole fits needn't be asked.)
           local at = lab_under(q, reach, q)
-          if at then return {q}, at end
+          if at and clear(box_at(q, 0.5)) and can_place(e.surface, e.force, POLE, q, NORTH) then return {q}, at end
         end
       end
       if tried >= GRID_POLES then break end
