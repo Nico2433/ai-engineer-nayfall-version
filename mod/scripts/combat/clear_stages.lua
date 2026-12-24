@@ -54,9 +54,7 @@ local function gather(rec, job, lacks)
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
   job.gathered, job.kind = (job.gathered or 0) + 1, "clear"
-  if rec.job == job then rec.job = nil end -- (it waits for the making, its queued task with it: not replaced)
-  jobs.start(rec, "steps", {steps = steps, describe = "making " .. making .. " for the clear"})
-  rec.job.defense, rec.job.then_job = "arm", job
+  jobs.start(rec, "steps", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
   return making
 end
 

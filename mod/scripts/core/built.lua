@@ -128,12 +128,13 @@ function M.prune(rec)
   drop_gone(rec)
 end
 
--- A surface was deleted, and what stood on it with it: another one may get its index at once.
-function M.forget_surface(rec, surface)
-  drop_gone(rec)
-  local index = known(rec)
-  local on = index and index.on[surface]
-  if on and not next(on.all) then index.on[surface] = nil end
+-- A surface is deleted or cleared, and what stands on it with it (asked before it goes): another one may get its index at once.
+function M.forget_surface(surface)
+  for _, rec in pairs(storage.engineers) do
+    local index = index_of(rec)
+    for unit in pairs(index.on[surface] and index.on[surface].all or NONE) do M.remove(rec, unit) end
+    index.on[surface] = nil
+  end
 end
 
 return M

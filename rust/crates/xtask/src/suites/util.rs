@@ -263,6 +263,17 @@ pub async fn lua_num(server: &Server, code: &str) -> R<f64> {
 }
 
 /// The first `n` characters of `s`.
+/// Lua: `left(...)`, the places in the mod's `storage` that still name one of the values given (an engineer's or a player's number, a
+/// surface's or a team's name): as a key, as a value, or as a part of a text key ("12|34|coal", "12 34"; no sentence: what was said of it stays said). For after it is gone: whatever its owner
+/// forgot shows, on the list of core/kept.lua or not. Numbers have to be large ones that nothing else can be.
+pub const LUA_LEFT: &str = r#"local function left(...) local want, seen, out = {...}, {}, {}
+ local function names(v) for _, x in ipairs(want) do if v == x then return true end
+   if type(v) == "string" and not v:find(" .* ") and ("|" .. v:gsub("[:/# ]", "|") .. "|"):find("|" .. x .. "|", 1, true) then return true end end return false end
+ local function walk(t, path) if seen[t] then return end seen[t] = true for k, v in pairs(t) do
+   local at = path .. "." .. (type(k) == "userdata" and "?" or tostring(k))
+   if names(k) or type(v) ~= "table" and names(v) then out[#out + 1] = at elseif type(v) == "table" then walk(v, at) end end end
+ walk(storage, "") table.sort(out) return out end "#;
+
 pub fn cut(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }

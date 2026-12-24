@@ -5,6 +5,7 @@ local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local threat = require("scripts.combat.threat")
 local compat = require("scripts.compat.loader")
+local chain = require("scripts.core.job_chain")
 local M = {}
 
 M.ARRIVE = 4             -- a vehicle this close to the target has arrived
@@ -60,14 +61,14 @@ function M.who(x)
 end
 
 local function uses(job, v)
-  -- (A clear job's chosen vehicle is in its plan until it gives it up; an upkeep job keeps the one it cut into in aside_upkeep.)
+  -- (A clear job's chosen vehicle is in its plan until it gives it up.)
   if job and (job.members or job.fleet) then
     for _, m in ipairs(job.members or job.fleet) do
       if m.vehicle == v and not m.ended then return true end
     end
   end
   return job ~= nil and (job.vehicle == v or (type(job.plan) == "table" and job.plan.vehicle == v and not job.abandoned)
-    or uses(job.current, v) or uses(job.aside, v) or uses(job.aside_upkeep, v) or uses(job.then_job, v))
+    or uses(job.current, v))
 end
 local function taken_by(v, name)
   return "the " .. M.name(v) .. " at " .. serpent.line(util.pos(v.position)) .. " is taken: " .. name
@@ -83,7 +84,7 @@ function M.taken(rec, v)
   if why then return why end
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
-    if other ~= rec and uses(other.job, v) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
+    if other ~= rec and chain.find(other, function(job) return uses(job, v) end) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
   end
 end
 function M.free_for(rec, v) return M.taken(rec, v) == nil end

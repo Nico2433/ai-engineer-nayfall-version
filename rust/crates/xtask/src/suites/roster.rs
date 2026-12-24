@@ -4,6 +4,7 @@
 //! remove / assign / select controls and /ai's commands are the same handlers (roster.command, roster.gui_action), exercised here
 //! through test ops.
 use super::util::{PRELUDE, listy, modj, modl, num, tpl, und, undefined};
+use crate::case::filter;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
@@ -11,6 +12,7 @@ use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
 mod access;
+mod gone;
 mod ownership;
 mod window;
 
@@ -155,6 +157,9 @@ async fn body(server: &Server) -> R<()> {
             "local t={} for x=-60,59 do for y=-60,59 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) rcon.print('ok')",
         ))
         .await?;
+    if filter("CASE", &["gone"])?.names("gone") {
+        return gone::gone(server).await;
+    }
     // Anna (3) and Bob (7) own an app and an engineer each; Cy (9) and Dee (11) have no app.
     server.raw(APP, "test_pair", json!({"owner": 3})).await?;
     server
@@ -181,7 +186,7 @@ async fn body(server: &Server) -> R<()> {
     let (one, two, three) = access::access(server).await?;
     ownership::ownership(server, one, two, three).await?;
     window::window(server, two).await?;
-    Ok(())
+    gone::gone(server).await
 }
 
 /// The code `/ai-pair [code]` of a made-up player would take, or why not (`test_pair_code`: the selection rule and the wrong-code limit).

@@ -34,13 +34,13 @@ local function push(id, entry)
   while #list > LOG_LIMIT do table.remove(list, 1) end
   for _, v in ipairs(views) do
     local player, frame = v.player, v.frame
-    if not (entry.log and flag(player, "quiet")) then
+    if not (entry.log and flag(player, "chat_quiet")) then
       local log = frame.body.content.log
       add_line(log, entry, (fit(player)), player, id)
       while #log.children > LOG_LIMIT do log.children[1].destroy() end
       -- Log lines and progress notes arrive all the time: they scroll the log only while following, so the
       -- player can read back. Messages (anyone's, replies) always do.
-      if not (entry.log or entry.progress) or flag(player, "follow") then scroll_soon(player) end
+      if not (entry.log or entry.progress) or flag(player, "chat_follow") then scroll_soon(player) end
     end
   end
 end
@@ -160,16 +160,16 @@ end
 
 -- The follow switch: every line scrolls the log, or only messages.
 function M.toggle_follow(player)
-  local on = not flag(player, "follow")
-  set_flag(player, "follow", on)
+  local on = not flag(player, "chat_follow")
+  set_flag(player, "chat_follow", on)
   local frame = panel(player)
   if frame then frame.body.content.input.row.switches.aie_follow.toggled = on end
 end
 
 -- The log lines switch: shows or hides the app's log lines (they're still stored).
 function M.toggle_log_lines(player)
-  local quiet = not flag(player, "quiet")
-  set_flag(player, "quiet", quiet)
+  local quiet = not flag(player, "chat_quiet")
+  set_flag(player, "chat_quiet", quiet)
   local frame = panel(player)
   if frame then
     frame.body.content.input.row.switches.aie_log_lines.toggled = not quiet

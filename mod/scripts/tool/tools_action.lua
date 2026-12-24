@@ -18,15 +18,7 @@ local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
 local at_place = common.at_place
 tools.stop = function(rec, args)
-  local stopped = jobs.cancel(rec)
-  if rec.starter then
-    stopped = "building the drills for the " .. rec.starter.order.kind .. " of " .. tostring(rec.starter.order.args.item)
-    jobs.drop_starter(rec, true)
-  end
-  if rec.held_order then
-    stopped = rec.held_order.describe
-    rec.held_order = nil
-  end
+  local stopped = jobs.stop(rec)
   local cancelled = 0
   if args.crafting then
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
