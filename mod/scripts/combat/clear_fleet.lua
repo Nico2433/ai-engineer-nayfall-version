@@ -73,10 +73,21 @@ local function send_home(m, why)
   end
 end
 
+-- Nests and worms as plain tables, each read from the game once: {entity, position, type, reach (a worm's)}. (The estimate asks
+-- each of them many times over: 8 ms live at 60 of them for four spidertrons.)
+local function seen(list)
+  local out = {}
+  for i, t in ipairs(list) do
+    local kind = t.type
+    out[i] = {entity = t, position = t.position, type = kind, reach = kind == "turret" and worm_range(t) or 0}
+  end
+  return out
+end
+
 -- Where each of `n` spidertrons stands to shoot `target` of the nests and worms `standing`, coming `from`: on an arc of its standoff,
 -- APART from its neighbours, turned from the side they came from by as little as keeps every spot out of the other worms' reach.
 local function spots(from, plan, standing, n, target)
-  local reach = target.type == "turret" and worm_range(target) or 0
+  local reach = target.reach
   local r = clear_edge.standoff(plan.range, reach, plan.min)
   local base = math.atan2(from.y - target.position.y, from.x - target.position.x)
   local step = APART / r
@@ -89,7 +100,7 @@ local function spots(from, plan, standing, n, target)
       local p = {x = target.position.x + r * math.cos(a), y = target.position.y + r * math.sin(a)}
       out[i] = p
       for _, t in ipairs(standing) do
-        if t ~= target and t.type == "turret" and util.distance(p, t.position) <= worm_range(t) + 2 then covered = covered + 1 end
+        if t.entity ~= target.entity and t.type == "turret" and util.distance(p, t.position) <= t.reach + 2 then covered = covered + 1 end
       end
     end
     if not best_covered or covered < best_covered then best, best_covered = out, covered end
@@ -112,9 +123,11 @@ local function walking_in(a, b, p, reach)
   local length = util.distance(a, b)
   local steps = math.max(math.ceil(length / 2), 1)
   local inside = 0
+  local ax, ay, dx, dy, most = a.x - p.x, a.y - p.y, b.x - a.x, b.y - a.y, reach * reach
   for i = 0, steps - 1 do
     local f = (i + 0.5) / steps
-    if util.distance({x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f}, p) <= reach then inside = inside + 1 end
+    local x, y = ax + dx * f, ay + dy * f
+    if x * x + y * y <= most then inside = inside + 1 end
   end
   return inside * length / steps / WALK
 end
@@ -166,11 +179,12 @@ local function worst(rec, group, plan, from)
     end
     total = total + util.distance(here, to) / WALK + ticks_more
   end
-  while #standing > 0 do
-    local target = next_target(from, standing)
-    local places = spots(from, plan, standing, n, target)
+  local left = seen(standing)
+  while #left > 0 do
+    local target = next_target(from, left)
+    local places = spots(from, plan, left, n, target)
     local middle = places[math.ceil(n / 2)]
-    local fire = volleys(target) / plan.rate * 60
+    local fire = volleys(target.entity) / plan.rate * 60
     walk(middle, fire)
     here = middle
     for _, w in ipairs(worms) do
@@ -180,11 +194,11 @@ local function worst(rec, group, plan, from)
         end
       end
     end
-    for i = #standing, 1, -1 do
-      if standing[i] == target then table.remove(standing, i) end
+    for i = #left, 1, -1 do
+      if left[i] == target then table.remove(left, i) end
     end
     for _, w in ipairs(worms) do
-      if w.entity == target then w.dead = true end
+      if w.entity == target.entity then w.dead = true end
     end
   end
   -- (The last rockets on their way, and the way back past whatever stays.)
@@ -325,9 +339,10 @@ function stages.fleet(rec, job)
 
   local engaged = job.engaged
   if not (engaged and engaged.valid) or job.standing ~= #fighting then
-    if not (engaged and engaged.valid) then engaged = next_target(job.fleet_from, left) end
+    local views = seen(left)
+    if not (engaged and engaged.valid) then engaged = next_target(job.fleet_from, views).entity end
     job.engaged, job.standing = engaged, #fighting
-    local places = spots(job.fleet_from, job.plan, left, #fighting, engaged)
+    local places = spots(job.fleet_from, job.plan, views, #fighting, seen({engaged})[1])
     for i, m in ipairs(fighting) do m.spot = places[i] end
   end
   for _, m in ipairs(fighting) do
