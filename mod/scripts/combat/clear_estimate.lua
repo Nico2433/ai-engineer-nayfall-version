@@ -26,7 +26,7 @@ local healing = clear_scan.healing
 local hostile = clear_scan.hostile
 local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
-local foot_cost, shield_of = clear_scan.foot_cost, clear_scan.shield_of
+local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds
 local turret_need = require("scripts.combat.turret_need")
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
@@ -145,7 +145,6 @@ local function foot_plan(rec, group, explicit)
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
   local shield = shield_of(e)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local speed = math.max(e.character_running_speed, 0.05)
   local best, why = nil, "on foot: no loaded gun"
   local units = {}
   for _, f in ipairs(foes(e, list)) do if f.proto.type == "unit" then units[#units + 1] = f end end
@@ -215,7 +214,7 @@ local function foot_plan(rec, group, explicit)
             dps, dps_raw = dps + (mine or 0), dps_raw + (mine_raw or 0)
             depth = math.max(depth, worm_range(t) - stand_d)
           end
-          local exposed = secs + math.max(depth, 0) / (speed * 60)
+          local exposed = secs + walk_seconds(e, math.max(depth, 0))
           worms_cost, worms_raw = worms_cost + dps * exposed, worms_raw + dps_raw * exposed
           total = total + secs
           local so_far, taken = foot_cost(shield, worms_cost * TUNE.foot_fudge, worms_raw * TUNE.foot_fudge)

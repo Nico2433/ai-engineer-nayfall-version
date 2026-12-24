@@ -475,6 +475,30 @@ pub(super) async fn comes_through(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A clear job that gets its engineer out of a spidertron leaves it standing: it doesn't walk on to where it was last sent.
+pub(super) async fn spider_left(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} e.clear_items_inside() e.teleport({{0,0}}) s.create_entity{{name='spidertron',position={{3,3}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    let out = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local v=e.surface.find_entities_filtered{name='spidertron'}[1] r.job=nil \
+             v.set_driver(e) v.autopilot_destination={40,40} \
+             mod('clear_walk').stages.drive(r,{group={},all={},plan={vehicle=v,range=20},stage='drive',loaded=v.unit_number}) \
+             rcon.print(tostring(e.vehicle==nil)..' '..#v.autopilot_destinations) v.destroy()",
+        )
+        .await?;
+    check!(
+        "defense/spider-left",
+        out.trim() == "true 0",
+        "out of it, and it goes nowhere (out, destinations left): {out}"
+    );
+    Ok(())
+}
+
 /// `on_entity_damaged` leaves at once for a thing of a force no engineer belongs to (a tree a car runs over, a biter under fire): no
 /// `defense.vehicle_hit`, `real_attack` or `note_attack` call for it; hits on our own things still reach them: a vehicle the engineer
 /// drives hitting a wall remembers it for repair, and a biter biting a wall is noted (`CASE=damagescope`).

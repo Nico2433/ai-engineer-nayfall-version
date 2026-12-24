@@ -511,6 +511,9 @@ async fn body(server: &Server) -> R<()> {
     if wanted("comesthrough") {
         comes_through(server).await?;
     }
+    if wanted("spiderleft") {
+        spider_left(server).await?;
+    }
     if wanted("loadedonce") {
         loaded_once(server).await?;
     }

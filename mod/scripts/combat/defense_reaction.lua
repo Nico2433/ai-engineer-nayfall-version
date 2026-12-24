@@ -9,6 +9,8 @@ local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.combat.threat")
 local locate = require("scripts.core.where")
 local arms = require("scripts.combat.arms")
+local faster = require("scripts.combat.faster")
+local geometry = require("scripts.core.geometry")
 local route = require("scripts.combat.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
@@ -67,9 +69,7 @@ local function ranged(en)
 end
 -- A melee enemy that walks faster than the engineer does now (armor and exoskeletons count): it can't be kept away from.
 local function outruns(e, en)
-  if ranged(en) then return false end
-  local ok, speed = pcall(function() return en.prototype.speed end)
-  return ok and speed ~= nil and speed > e.character_running_speed + 0.005
+  return not ranged(en) and faster(e, en.prototype)
 end
 local function attackers(hostile)
   local out = {}
@@ -127,7 +127,8 @@ local function stance(rec, hostile)
   end
   return "fighting"
 end
-local STEP_DIRS = {{0, "east"}, {45, "southeast"}, {90, "south"}, {135, "southwest"}, {180, "west"}, {225, "northwest"}, {270, "north"}, {315, "northeast"}}
+local STEP_DIRS = {}
+for i, name in ipairs(geometry.DIRECTIONS) do STEP_DIRS[i] = {(i - 1) * 45, name} end
 -- Burning ground near the engineer (acid splashes, flames: the `fire` entities, any mod's): where not to walk.
 -- And the clouds that hurt (a dying toxic biter leaves one, a poison capsule makes one): each as {position, radius}, read from the
 -- cloud's own damaging action (data-final-fixes.lua).

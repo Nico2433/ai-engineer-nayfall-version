@@ -68,7 +68,7 @@ function stages.drive(rec, job)
   if e.vehicle == v then board_load(rec, job) end
   local _, target, td = aim(e, job, v.position, job.plan.range)
   if not target then
-    if e.vehicle == v then v.set_driver(nil) end
+    if e.vehicle == v then engineer.leave_vehicle(rec) end
     cease(e)
     next_stage(job, "pick")
     return
@@ -212,7 +212,7 @@ function stages.leave(rec, job)
   elseif v.health < (job.full or v.health) * 0.4 then
     job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "wrecked (" .. math.floor(v.health) .. " health left)"}
   end
-  if v.get_driver() == e then v.set_driver(nil) end
+  if v.get_driver() == e then engineer.leave_vehicle(rec) end
   if job.leave_why then return finish(job, job.leave_why, rec) end
   next_stage(job, "pick")
 end

@@ -3,6 +3,7 @@
 -- or the engineer: a poison cloud hits what breathes, a slowdown sticker only enemies, a grenade everything), how long it lasts.
 -- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
 local util = require("scripts.core.util")
+local faster = require("scripts.combat.faster")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.combat.threat")
 local defense = require("scripts.combat.defense")
@@ -231,8 +232,7 @@ function M.choose(rec, units, resist)
   -- engineer's heels and it has to break contact (the most health between them and it).
   local rctx, fast = threat.robot_context(e), 0
   for _, u in ipairs(units) do
-    local ok, speed = pcall(function() return u.prototype.speed end)
-    if ok and speed and speed > e.character_running_speed and util.distance(e.position, u.position) <= CHASED then fast = fast + 1 end
+    if faster(e, u.prototype) and util.distance(e.position, u.position) <= CHASED then fast = fast + 1 end
   end
   local pick_robot, pick_value
   for _, cap in ipairs(caps) do
@@ -256,8 +256,7 @@ function M.choose(rec, units, resist)
       -- (A slowdown: for a group faster than the engineer that is chasing it.)
       local fast = 0
       for _, u in ipairs(units) do
-        local ok, speed = pcall(function() return u.prototype.speed end)
-        if ok and speed and speed > e.character_running_speed and util.distance(e.position, u.position) <= CHASED then fast = fast + 1 end
+        if faster(e, u.prototype) and util.distance(e.position, u.position) <= CHASED then fast = fast + 1 end
       end
       local sent = rec.capsule_sent and rec.capsule_sent[cap.name]
       -- (One thrown a moment ago is still in the air: its sticker isn't on anyone yet, and a second would pile on.)

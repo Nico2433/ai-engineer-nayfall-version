@@ -142,6 +142,8 @@ local function foot_cost(shield, resisted, raw)
   local absorbed = math.min(shield, raw)
   return absorbed + resisted * (raw > 0 and (raw - absorbed) / raw or 0), absorbed
 end
+-- Seconds its legs take over `tiles` (slowed to a crawl: a tile a second at least).
+local function walk_seconds(e, tiles) return tiles / math.max(e.character_running_speed * 60, 1) end
 local function damage_per_second(proto, resist, moving)
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap) then return 0 end
@@ -189,7 +191,7 @@ local function dash(e, group, stand, depth)
   if depth <= 0 then return 0 end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
-  local seconds = 2 * depth / math.max(e.character_running_speed * 60, 1) + 1.5
+  local seconds = walk_seconds(e, 2 * depth) + 1.5
   local damage = 0
   for _, t in ipairs(group) do
     if worm_range(t) > util.distance(stand, t.position) then damage = damage + damage_per_second(t.prototype, resist, true) * seconds end
@@ -222,4 +224,4 @@ local function craftable(e, name)
   return handcraft.count(e, name)
 end
 
-return {BASE_RADIUS = BASE_RADIUS, CALM = CALM, CHEST_ROUNDS = CHEST_ROUNDS, GROUP_TICKS = GROUP_TICKS, LINK = LINK, MARGIN = MARGIN, NO_PROGRESS = NO_PROGRESS, POINT_RADIUS = POINT_RADIUS, SCAN = SCAN, SIGHT = SIGHT, TURRET_CAP = TURRET_CAP, alive = alive, counts = counts, craftable = craftable, dash = dash, fight = fight, foes = foes, foot_cost = foot_cost, shield_of = shield_of, groups = groups, healing = healing, home = home, hostile = hostile, keeping_up = keeping_up, positions = positions, reach_of = reach_of, targets = targets, worm_range = worm_range}
+return {BASE_RADIUS = BASE_RADIUS, CALM = CALM, CHEST_ROUNDS = CHEST_ROUNDS, GROUP_TICKS = GROUP_TICKS, LINK = LINK, MARGIN = MARGIN, NO_PROGRESS = NO_PROGRESS, POINT_RADIUS = POINT_RADIUS, SCAN = SCAN, SIGHT = SIGHT, TURRET_CAP = TURRET_CAP, alive = alive, counts = counts, craftable = craftable, dash = dash, fight = fight, foes = foes, foot_cost = foot_cost, shield_of = shield_of, walk_seconds = walk_seconds, groups = groups, healing = healing, home = home, hostile = hostile, keeping_up = keeping_up, positions = positions, reach_of = reach_of, targets = targets, worm_range = worm_range}

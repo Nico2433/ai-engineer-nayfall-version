@@ -49,7 +49,7 @@ function stages.pick(rec, job)
   if not plan then return finish(job, why) end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
-  if seat and seat.valid and plan.vehicle ~= seat then seat.set_driver(nil) end
+  if seat and seat.valid and plan.vehicle ~= seat then engineer.leave_vehicle(rec) end
   job.group, job.plan, job.since, job.loaded = group, plan, game.tick, nil
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
