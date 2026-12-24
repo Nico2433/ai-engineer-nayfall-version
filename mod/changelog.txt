@@ -9,7 +9,6 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
-    - Autopilot no longer stands still because pollution is near an enemy nest. Gun turrets go up on that side first, and while they stand loaded and nothing is being lost it builds on. New drills and machines wait only while that side has no loaded turret, or for five minutes after buildings were lost. The start of the base is never held back. (Setting "Keep pollution away from nests"; off, nothing changes.)
     - Fix: fuel of a higher quality in its pack now goes into an empty vehicle or a burner in its armor; it was chosen and then not loaded.
     - A gun with nothing in it: what it sees and a hunt it has to give up now both say which gun and why.
     - In keep-busy mode, what the engineer gave up on is tried again after half an hour (later each time, up to two hours), one thing at a time, without telling you the same failure again.
@@ -34,6 +33,7 @@ Version: 0.2.81
     - Fix: on autopilot, belts, drills, poles and power machines that biters destroy are now put back, power and fuel first. The ore lines, the coal belt and the power plant stayed broken for good. What you take out of them yourself stays out, and it says so once.
     - Fix: turrets no longer go up on the ground planned for the coal belt, which then was given up.
     - Fix: a lab, science or coal belt plan whose spot was taken meanwhile is planned again instead of tried three times and skipped.
+    - Autopilot no longer stands still because pollution is near an enemy nest. Gun turrets go up on that side first, and while they stand loaded and nothing is being lost it builds on. New drills and machines wait only while that side has no loaded turret, or for five minutes after buildings were lost. The start of the base is never held back. (Setting "Keep pollution away from nests"; off, nothing changes.)
     - Fix: in the window, a provider with a single model couldn't be chosen.
     - Fix: help and world showed nothing in a window on another player's engineer when you had one of your own.
     - Fix: hurt while lightning strikes, the engineer goes under cover and stays there until it is healed, instead of walking back out into the storm. Where lightning strikes it carries a rod or two as soon as it can make them.

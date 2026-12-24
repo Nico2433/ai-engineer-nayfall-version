@@ -367,8 +367,8 @@ function M.manage(rec, home, tell)
   end
   local why = M.hold(rec, home)
   if p.off or not why then
-    c.since = nil
-    if next(c.paused) then M.release(rec, tell, true) end
+    if next(c.paused) then M.release(rec, c.told and tell, true) end
+    c.since, c.told = nil, nil
   end
   if p.off then return end
   -- (Once a nest: the cloud's edge comes and goes.)
@@ -395,7 +395,10 @@ function M.manage(rec, home, tell)
     paused[#paused + 1] = cand.ore
   end
   c.changed = game.tick
-  if #paused > 0 then
+  -- (Said the first time for this nest, and the restart then too: it may come and go for hours. `summary` always says it.)
+  local pause_news = "paused " .. where(p.nest)
+  if #paused > 0 and not c.said[pause_news] then
+    c.said[pause_news], c.told = true, true
     tell("Pollution is at the enemy nest at " .. where(p.nest) .. " and " .. why .. ": paused " .. #paused .. " drill" .. (#paused == 1 and "" or "s")
       .. " (" .. table.concat(paused, ", ") .. "). They stay built and start again once that side is safe.")
   end
