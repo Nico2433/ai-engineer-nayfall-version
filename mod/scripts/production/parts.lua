@@ -110,8 +110,9 @@ function M.placed(rec, entity)
   if goal then M.bind(rec.id, goal, entity) end
 end
 
--- A part of `works` planned ({item, {position, direction 0-3, recipe, belt_type}}) and not standing: put back like one that died.
-function M.plan(owner, works, pl)
+-- A part of `works` planned ({item, {position, direction 0-3, recipe, belt_type}}) and not standing: put back like one that died, or
+-- with `out` (a save from before the works were kept, nothing left of the part) taken for taken out by a player.
+function M.plan(owner, works, pl, out)
   local at, proto = pl[2], prototypes.item[pl[1]].place_result
   local key = tile_key(at.position)
   if works.parts[key] then return end
@@ -119,6 +120,11 @@ function M.plan(owner, works, pl)
     recipe = at.recipe, belt_type = at.belt_type}
   works.parts[key], works.lost = part, true
   index(owner, works, key, part)
+  if not out then return end
+  part.removed = true
+  local news = works.parts_news or {counts = {}, before = true}
+  works.parts_news, news.tick = news, game.tick
+  news.counts[part.name] = (news.counts[part.name] or 0) + 1
 end
 
 -- The parts of `works` (or of a goal) that are down and to be put back: {key, part}, in the order of their keys. Now and then all of the
@@ -159,8 +165,9 @@ function M.works_news(works)
   works.parts_news = nil
   local n = 0
   for _, c in pairs(news.counts) do n = n + c end
-  return M.counts_text(news.counts) .. " of the base's own lines and power " .. (n == 1 and "was" or "were") .. " taken out" ..
-    (news.by and (" by " .. news.by) or " by hand") .. ": not put back, the rest goes on. To have it back, put it back or turn autopilot off and on"
+  return M.counts_text(news.counts) .. " of the base's own lines and power " .. (n == 1 and "was" or "were") ..
+    (news.before and " missing before this version kept count, so I take it for taken out by hand" or
+      " taken out" .. (news.by and (" by " .. news.by) or " by hand")) .. ": not put back, the rest goes on. To have it back, put it back or turn autopilot off and on"
 end
 
 -- What a build of `goal` may place of `places` ({item, {position, ...}}, autopilot_place.place_all): nothing a player
