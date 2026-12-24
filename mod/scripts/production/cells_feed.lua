@@ -135,6 +135,8 @@ function P.init(M, shared)
     end
     -- (Machines given an input from stock, and their other hand-fed inputs to top up on the same trip.)
     local stocked, topup = {}, {}
+    -- (Hand-fed items a machine has stood without for a while, though another cell makes them.)
+    local waited = {}
     -- What the goal's cells use of `item` for FEED_CRAFTS crafts each, and whether the engineer carries that much already: then a cell making it
     -- (a brick furnace) isn't refilled with its raw input (stone is not mined for bricks held), and the cells using it are given it by hand.
     local ample_cache = {}
@@ -179,6 +181,7 @@ function P.init(M, shared)
             need[i.name] = need[i.name] + want
             first[i.name] = (first[i.name] or 0) + math.min(want, i.amount * FIRST_CRAFTS)
             gatherable[i.name] = true
+            if have < i.amount and since <= game.tick - STARVED then waited[i.name] = true end
           end
         elseif linked[c.cell .. ":" .. i.name] and not m.is_crafting() and have < i.amount
           and (belted[c.cell .. ":" .. i.name] and m.products_finished == 0 or since <= game.tick - STARVED or ample(i.name)) then
@@ -275,15 +278,22 @@ function P.init(M, shared)
     for _, t in ipairs(takes) do t.step.optional = true end
     -- An input from stock that nothing holds (every one on the parts belt taken upstream) is crafted when
     -- what's carried is enough for it: waiting for the inserter could take as long as the cells upstream
-    -- take to fill their chests. Never gathered.
+    -- take to fill their chests. Never gathered. So is what a machine has stood waiting for while its maker here holds only a few at a time
+    -- (a gear machine stops at three): as much as what's carried gives.
     local crafting
     local held = {}
     for _, item in ipairs(order) do held[item] = crafts_queue.free(rec, item) end
     for _, item in ipairs(order) do
       -- (A stalled one is left to the gathering below, after the machines have had what is carried: crafted here it would
       -- take the plates its own maker waits for, over and over.)
-      if not gatherable[item] and not stalled[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
-        local raw, crafts = h.plan_crafts(e, {{item, need[item] - available[item] + e.get_item_count(item)}})
+      local by_hand = makes[item] and waited[item] and not saving
+      if (by_hand or not gatherable[item]) and not stalled[item] and available[item] < need[item] and not crafts_queue.busy(rec) then
+        local n = math.ceil(need[item] - available[item])
+        local raw, crafts = h.plan_crafts(e, {{item, n + e.get_item_count(item)}})
+        while by_hand and next(raw) and n > 1 do
+          n = math.floor(n / 2)
+          raw, crafts = h.plan_crafts(e, {{item, n + e.get_item_count(item)}})
+        end
         if not next(raw) then
           for _, c in ipairs(crafts) do h.craft(rec, c[1], c[2]); crafting = true end
         end

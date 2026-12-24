@@ -112,7 +112,7 @@ end
 
 local function survey(rec)
   local w = {count = {}, first = {}, burners = {}, loop_drills = {}, loop_pairs = {}, furnaces = {}, chests = {}, unfed = {}, orphans = {},
-    labs = {}, broken = {}, poles = {}, inserters = {}, burner_pairs = {}, turrets = {}, packs = {}, science = {},
+    labs = {}, broken = {}, poles = {}, inserters = {}, burner_pairs = {}, dry_pairs = {}, turrets = {}, packs = {}, science = {},
     electric_pairs = {}, plate_chests = {}, line_furnaces = {}}
   local fed, links = {}, {}
   -- The ore lines' own parts (ore_lines below): their drills, furnaces and plate chests.
@@ -188,6 +188,8 @@ local function survey(rec)
         else w.burner_pairs[#w.burner_pairs + 1] = {drill = entity, chest = target, ore = ore, kind = "chest"} end
       elseif ore then
         w.unfed[#w.unfed + 1] = {drill = entity, ore = ore}
+      elseif kind == "pair" then
+        w.dry_pairs[#w.dry_pairs + 1] = {drill = entity, furnace = target}
       end
       -- Loop drills fuel each other (below); a drill with its ore used up needs nothing.
       if ore and not links[entity.unit_number] then w.burners[#w.burners + 1] = entity end

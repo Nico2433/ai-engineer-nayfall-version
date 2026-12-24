@@ -5,7 +5,7 @@ use super::util::modl;
 use crate::harness::with_session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
-use crate::{R, check};
+use crate::{R, check, check_eq};
 use serde_json::json;
 
 pub async fn run() -> R<()> {
@@ -109,18 +109,90 @@ async fn cases(server: &Server) -> R<()> {
         "set aside at the third failure, longer each round, essential ones 5 minutes, forgotten once it works: {aside}"
     );
 
-    // 4. Pollution nearing a nest (stood in for): rounds for its own gun are gathered or crafted up to a reserve.
-    let gun = modl(server, "local rec = storage.engineers[0] local e = rec.entity e.clear_items_inside() \
-        e.insert{name = 'pistol', count = 1} e.insert{name = 'iron-plate', count = 200} local P = mod('pollution') local keep = P.threatened \
-        P.threatened = function() return true, {guards = {}} end local a = mod('autopilot_defend').turret_ammo(rec, mod('autopilot').survey(rec)) \
-        P.threatened = keep local q, rounds = {}, false for _, c in ipairs(rec.entity.crafting_queue or {}) do q[#q + 1] = c.recipe \
-        local p = prototypes.item[c.recipe] if p and p.type == 'ammo' and p.ammo_category.name == 'bullet' then rounds = true end end \
-        rcon.print(tostring(a and a.describe) .. ' | ' .. (rounds and 'rounds' or 'no rounds') .. ': ' .. table.concat(q, ' '))").await?;
-    println!("own gun: {}", gun.trim());
+    own_gun(server).await?;
+    labs_first(server).await?;
+    Ok(())
+}
+
+/// Pollution nearing a nest (stood in for): rounds for its own gun are gathered up to what the group to come takes, no more and no better.
+async fn own_gun(server: &Server) -> R<()> {
+    // `kinds`: the group to come. What it does, and what is being crafted.
+    let ask = async |pack: &str, foes: &str| {
+        modl(server, &format!("local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.clear_items_inside() rec.auto.gun_smelting_till, rec.auto.gun_crafting_till = nil, nil \
+            local P, X, T = mod('pollution'), mod('defense_expect'), mod('threat') local keep, wave = P.threatened, X.wave {pack} \
+            local mult = T.shot_stats(e.force, mod('gun_proto').attack(e.get_inventory(defines.inventory.character_guns)[1].prototype), 't110-rifle-magazine').mult \
+            P.threatened = function() return true, {{guards = {{}}}} end X.wave = function() return {{entries = {{{foes}}}}} end rec.auto.ammo_waits = nil \
+            local D, out = mod('autopilot_defend'), {{}} for i = 1, 2 do local a = D.gun_ammo(rec, mod('autopilot').survey(rec)) out[i] = tostring(a and a.describe) end \
+            P.threatened, X.wave = keep, wave local q = {{}} for _, c in ipairs(e.crafting_queue or {{}}) do if prototypes.item[c.recipe] and prototypes.item[c.recipe].type == 'ammo' then q[#q + 1] = c.recipe .. ' ' .. c.count end end \
+            while e.crafting_queue_size > 0 do e.cancel_crafting{{index = 1, count = 1000}} end rcon.print(table.concat(out, ' | ') .. ' | ' .. table.concat(q, ', '))"))
+        .await
+    };
+    const GUN: &str = "e.insert{name = 'submachine-gun', count = 1} e.insert{name = 'iron-plate', count = 600} e.insert{name = 'copper-plate', count = 200}";
+    const SMALL: &str = "{name = 'small-biter', health = 15, weight = 8, resist = {}}";
+    let none = ask(GUN, SMALL).await?;
+    println!("own gun, no rounds: {}", none.trim());
     check!(
-        "turret-ammo",
-        gun.contains("| rounds:"),
-        "ammo for its own gun while a nest is threatened: {gun}"
+        "turret-ammo/gun",
+        none.contains("t110-rifle-magazine 10") || none.contains("firearm-magazine 10"),
+        "a plain magazine is made, no steel asked for: {none}"
+    );
+    let plenty = ask(&format!("{GUN} e.insert{{name = 't110-rifle-magazine', count = 30}} e.insert{{name = 'steel-plate', count = 50}}"), SMALL).await?;
+    println!("own gun, thirty plain rounds: {}", plenty.trim());
+    check_eq!(
+        "turret-ammo/gun",
+        plenty.trim(),
+        "nil | nil |",
+        "plain rounds that do are enough: better ones aren't made before the labs' packs"
+    );
+    // The plates carried are set aside for a build, and something destroyed is to be put back first: made on the way all the same.
+    let aside = modl(
+        server,
+        "local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.clear_items_inside() e.insert{name = 'submachine-gun', count = 1} e.insert{name = 'iron-plate', count = 100} \
+        rec.crafts = {build = {best = 100, items = {['iron-plate'] = 100}, key = 'transport-belt', label = 'x', list = {{'transport-belt', 90}}, till = game.tick + 3600}} rec.auto.gun_crafting_till = nil \
+        local P, X = mod('pollution'), mod('defense_expect') local keep, wave = P.threatened, X.wave \
+        P.threatened = function() return true, {guards = {}} end X.wave = function() return {entries = {{name = 'small-biter', health = 15, weight = 8, resist = {}}}} end rec.auto.ammo_waits = 'something destroyed is to be put back' \
+        local ok, err = pcall(mod('autopilot_decide').decide, rec, mod('autopilot').survey(rec), true) P.threatened, X.wave, rec.auto.ammo_waits = keep, wave, nil \
+        local n = 0 for _, c in ipairs(e.crafting_queue or {}) do if prototypes.item[c.recipe] and prototypes.item[c.recipe].type == 'ammo' then n = n + c.count end end \
+        while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 1000} end rec.crafts = nil rcon.print(ok and tostring(n) or err)",
+    )
+    .await?;
+    println!("own gun, plates set aside: {}", aside.trim());
+    check_eq!(
+        "turret-ammo/gun",
+        aside.trim(),
+        "10",
+        "an empty gun is filled from the pack before anything else is done"
+    );
+    // Plain rounds can't hurt what comes: better ones are needed, their steel smelted while the engineer does something else.
+    let hard = ask(
+        &format!("{GUN} e.insert{{name = 't110-rifle-magazine', count = 30}} e.insert{{name = 'stone-furnace', count = 1}} e.insert{{name = 'coal', count = 50}}"),
+        "{name = 'hard', health = 75, weight = 8, resist = {physical = {decrease = 6.5 * mult, percent = 0}}}",
+    )
+    .await?;
+    println!("own gun, rounds that can't hurt: {}", hard.trim());
+    check_eq!(
+        "turret-ammo/gun",
+        hard.trim(),
+        "ammo for my gun: setting the plates smelting for piercing-rounds-magazine | nil |",
+        "set going once, not stood at"
+    );
+    Ok(())
+}
+
+/// The base is up, its machines always want something, and nothing is being researched: a technology is picked at once.
+async fn labs_first(server: &Server) -> R<()> {
+    let picked = modl(server, "local rec = storage.engineers[0] local e = rec.entity local s, f, C = e.surface, e.force, mod('autopilot_core') mod('jobs').cancel(rec) e.clear_items_inside() e.teleport({0, 0}) \
+        local function own(t) t.force = 'player' local x = s.create_entity(t) mod('built').add(rec, x) return x end \
+        s.create_entity{name = 'electric-energy-interface', position = {-20, -20}, force = 'player'} s.create_entity{name = 'medium-electric-pole', position = {-17, -20}, force = 'player'} \
+        own{name = 'lab', position = {-14.5, -20.5}} own{name = 'assembling-machine-1', position = {-14.5, -17.5}, recipe = 'automation-science-pack'} \
+        f.technologies['logistics'].researched = false f.cancel_current_research() local st = C.state(rec) st.complete, st.route, st.pick_at, st.aside = true, 'vanilla', nil, nil \
+        own{name = 'stone-furnace', position = {6, 6}}.insert{name = 'iron-ore', count = 50} e.insert{name = 'coal', count = 50} e.insert{name = 'automation-science-pack', count = 20} st.upkeep_after = nil \
+        local a = mod('autopilot_decide').decide(rec, mod('autopilot').survey(rec), true) rcon.print(tostring(a and a.describe) .. ' | ' .. tostring(f.current_research and f.current_research.name))").await?;
+    println!("labs: {}", picked.trim());
+    check!(
+        "turret-ammo/labs",
+        picked.trim().ends_with("| logistics") && !picked.starts_with("nil"),
+        "work for the engineer, and a technology for the labs: {picked}"
     );
     Ok(())
 }
