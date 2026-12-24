@@ -19,6 +19,8 @@ The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the fi
    - `JOIN_BUS=1 test join`: someone joins while a bus is being built;
    - `BUS_DIR=0`, `1` and `3`, and `BUS_MIRROR=1`, on `bus-turned` (a plain run is one way round);
    - `ENGINEERS=2` and `RESPECT_POLLUTION=0` on `long-run` (which needs `RUN_OUT=<folder>`).
+
+   Run the longest first: `planets`, `defense`, `soak` (a fixed half hour), `block-bus`, `planet-goals`, `fluid-lines`, `outposts`, `game`. With three at a time, a long one started late runs on alone: from the durations of the round of 2026-12-24, the order it ran in (`soak` near the end) gives 116 minutes, longest first 97.
 6. **A test build for the owner**, in `.local/test-build-<version>/`: `rust/tools/xtask.sh mod package`, `rust/tools/package.sh`, `rust/tools/appimage.sh`. They try it and say when to publish. Each new test build replaces the old one: delete older test builds, build leftovers (`runs/build*`, `rust/dist`) and the Rust `target/` of merged worktrees (owner, 2026-12-21).
 
 ## After every test build
