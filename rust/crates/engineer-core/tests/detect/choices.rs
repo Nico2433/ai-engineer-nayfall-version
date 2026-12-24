@@ -222,3 +222,28 @@ fn a_model_whose_key_isnt_available_says_to_set_it_with_setup_and_nothing_is_pro
         .unwrap_err();
     assert!(error.contains("Set its key with --setup"), "{error}");
 }
+
+#[test]
+fn a_server_written_two_ways_is_listed_as_one_and_its_key_is_not_sent_to_the_other_spelling() {
+    let fx = Fx::new();
+    let other = LOCAL.replace("127.0.0.1", "localhost");
+    assert_ne!(other, LOCAL);
+    let mut v = serde_json::to_value(settings()).unwrap();
+    v["local"]["apiKey"] = json!("SENTINEL-local");
+    v["profiles"] = json!([{"name": "there", "backend": "local", "url": format!("{other}/v1"), "model": "b", "context": 32768, "think": true}]);
+    v["cliProfiles"] = json!([{"name": "oc", "backend": "opencode", "model": "local/b", "opencodeLocal": {"url": format!("{other}/v1")}}]);
+    let config: Config = serde_json::from_value(v).unwrap();
+    let list = choices(&config, &no_env());
+    let servers: Vec<&str> = list
+        .iter()
+        .filter(|c| c.provider.starts_with("local"))
+        .map(|c| c.provider.as_str())
+        .collect();
+    assert_eq!(servers, ["local", "local"]);
+    let cli = &list
+        .iter()
+        .find(|c| c.profile.name() == "oc")
+        .unwrap()
+        .profile;
+    assert_eq!(profile_key(&config, cli, &fx.opts()).unwrap(), None);
+}

@@ -5,6 +5,7 @@
 //! queue at once. Hosted APIs aren't gated: they keep their own rate and spend limits.
 use crate::agent::AgentConfig;
 use crate::api::{ApiError, MessagesApi, Signal};
+use crate::config::{LOCAL_URL, server_identity};
 use crate::runner::Backend;
 use async_trait::async_trait;
 use serde_json::Value;
@@ -140,13 +141,13 @@ impl QueueSet {
     /// The local endpoint a backend's requests go to, when it is one: a local server's, or an OpenAI-compatible one on this
     /// machine or its network. None for hosted APIs and coding CLIs (they keep their own limits).
     pub fn endpoint_of(settings: &AgentConfig) -> Option<String> {
-        let local = |url: &Option<String>| url.as_deref().map(normalize);
+        let local = |url: &Option<String>| url.as_deref().map(server_identity);
         match settings.provider.as_deref() {
             Some("local") => settings
                 .local
                 .as_ref()
                 .and_then(|l| local(&l.url))
-                .or_else(|| Some("http://127.0.0.1:11434".into())),
+                .or_else(|| Some(server_identity(LOCAL_URL))),
             Some("openai") => settings
                 .openai
                 .as_ref()
@@ -165,10 +166,6 @@ impl QueueSet {
         gated.api = Rc::new(QueuedApi::new(backend.api.clone(), self.queue(&endpoint)));
         gated
     }
-}
-
-fn normalize(url: &str) -> String {
-    url.trim().trim_end_matches('/').to_lowercase()
 }
 
 /// Whether an endpoint is on this machine or a private network (where one model server serves everyone).
@@ -395,5 +392,40 @@ mod tests {
         );
         local.provider = Some("claude".into());
         assert_eq!(QueueSet::endpoint_of(&local), None);
+    }
+
+    #[test]
+    fn one_server_written_differently_has_one_queue() {
+        let queue = |url: &str| {
+            QueueSet::endpoint_of(&AgentConfig {
+                model: "m".into(),
+                provider: Some("local".into()),
+                effort: "high".into(),
+                local: Some(crate::config::LocalModel {
+                    url: Some(url.into()),
+                    ..Default::default()
+                }),
+                openai: None,
+                humor: None,
+                cheats: None,
+            })
+            .unwrap()
+        };
+        let one = queue("http://localhost:8080");
+        for spelled in [
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080/",
+            "HTTP://LocalHost:8080/v1",
+            "http://localhost:8080/v1/",
+        ] {
+            assert_eq!(queue(spelled), one, "{spelled}");
+        }
+        for other in [
+            "http://localhost:8081",
+            "http://pc:8080",
+            "https://localhost:8080",
+        ] {
+            assert_ne!(queue(other), one, "{other}");
+        }
     }
 }

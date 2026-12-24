@@ -25,6 +25,8 @@ use look::*;
 const APP2: &str = "app-1";
 const LOCAL: &str = "http://127.0.0.1:9999";
 const OPENAI: &str = "https://api.openai.com/v1";
+/// The same server as detection names it (`server_identity`).
+const OPENAI_SERVER: &str = "https://api.openai.com";
 const OTHER: &str = "http://127.0.0.1:9998";
 
 fn settings() -> Config {

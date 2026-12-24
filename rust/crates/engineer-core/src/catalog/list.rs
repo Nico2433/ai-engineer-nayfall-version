@@ -165,10 +165,6 @@ pub(super) fn shown_model(id: &str) -> String {
     }
 }
 
-pub(super) fn endpoint_key(backend: Backend, url: &str) -> String {
-    format!("{} {}", backend.as_str(), trim_url(url))
-}
-
 /// The saved models only (nothing detected).
 pub fn choices(config: &Config, env: &Env) -> Vec<Choice> {
     choices_found(config, env, &Detection::default())
@@ -229,7 +225,7 @@ pub fn choices_with_legacy(
         let url = key.strip_prefix("local ")?;
         LOCAL_ENGINES
             .iter()
-            .find(|(address, _, _)| *address == url)
+            .find(|(address, _, _)| server_identity(address) == url)
             .map(|(address, _, _)| *address)
     };
     let server_id = |key: &str| -> (String, String) {
@@ -359,17 +355,19 @@ pub fn choices_with_legacy(
         if kind == CliKind::OpenCode {
             // The configured local servers, through OpenCode's own `local` provider.
             for (key, models) in &found.endpoints {
-                let Some(address) = key.strip_prefix("local ") else {
-                    continue;
-                };
-                if !stored
-                    .iter()
-                    .any(|p| &endpoint_key(p.backend, &p.url) == key)
-                {
+                if !key.starts_with("local ") {
                     continue;
                 }
+                // (The address as the owner saved it, not the server's identity.)
+                let Some(address) = stored
+                    .iter()
+                    .find(|p| &endpoint_key(p.backend, &p.url) == key)
+                    .map(|p| trim_url(&p.url))
+                else {
+                    continue;
+                };
                 let base = if address.ends_with("/v1") {
-                    address.to_string()
+                    address.clone()
                 } else {
                     format!("{address}/v1")
                 };

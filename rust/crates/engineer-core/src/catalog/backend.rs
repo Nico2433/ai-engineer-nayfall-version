@@ -48,8 +48,14 @@ pub(super) fn as_active(config: &Config, p: &StoredProfile, api_key: Option<&str
     next
 }
 
-/// Whether `url` is the address of the local model the config describes (a trailing `/v1` doesn't matter).
+/// Whether `url` is the server of the local model the config describes.
 pub(super) fn same_server(config: &Config, url: &str) -> bool {
+    endpoint_of(config, Slot::Local).is_some_and(|e| server_identity(&e) == server_identity(url))
+}
+
+/// Whether the local model's key may go to `url`: its own address as written (a trailing `/v1` doesn't matter), never
+/// another name of the same machine.
+pub(super) fn key_address(config: &Config, url: &str) -> bool {
     let same = |a: &str| trim_url(a).trim_end_matches("/v1").to_string();
     endpoint_of(config, Slot::Local).is_some_and(|e| same(&e) == same(url))
 }
@@ -92,7 +98,7 @@ pub(super) fn key_slot(config: &Config, p: &Profile) -> Option<Slot> {
         Profile::Cli { profile, .. } => profile
             .opencode_local
             .as_ref()
-            .filter(|l| profile.backend == CliKind::OpenCode && same_server(config, &l.url))
+            .filter(|l| profile.backend == CliKind::OpenCode && key_address(config, &l.url))
             .map(|_| Slot::Local),
     }
 }
@@ -115,7 +121,7 @@ pub fn profile_key(
             else {
                 return Ok(None);
             };
-            if !same_server(config, &local.url) {
+            if !key_address(config, &local.url) {
                 return Ok(None);
             }
             if let Some(k) = secret_of(config, Slot::Local) {

@@ -16,6 +16,25 @@ pub fn trim_url(url: &str) -> String {
     url.trim_end_matches('/').to_string()
 }
 
+/// Which model server an address is: scheme and host in lower case, this machine under one name, no trailing slash or
+/// `/v1`. For comparing only: a request goes to the address as saved, and a key is bound to the address as saved.
+pub fn server_identity(url: &str) -> String {
+    let url = url.trim();
+    let Ok(mut parsed) = url::Url::parse(url) else {
+        return trim_url(url);
+    };
+    if matches!(parsed.host_str(), Some("localhost" | "[::1]")) {
+        let _ = parsed.set_host(Some("127.0.0.1"));
+    }
+    let text = parsed.as_str().trim_end_matches('/');
+    trim_url(text.strip_suffix("/v1").unwrap_or(text))
+}
+
+/// Which server of which backend: one entry in the list of choices and in what a look found.
+pub(crate) fn endpoint_key(backend: Backend, url: &str) -> String {
+    format!("{} {}", backend.as_str(), server_identity(url))
+}
+
 /// An address fit for messages: no user name, password, query or fragment.
 pub fn redact_url(url: &str) -> String {
     if !URL_SCHEME.is_match(url) {

@@ -239,7 +239,7 @@ async fn detect_version_gated_clis_their_model_lists_servers_with_keys_failures_
         Some(&ids(&["qwen3:4b", "llama3"]))
     );
     assert_eq!(
-        result.endpoints.get(&format!("openai {OPENAI}")),
+        result.endpoints.get(&format!("openai {OPENAI_SERVER}")),
         Some(&ids(&["gpt-9"]))
     );
     assert!(
@@ -280,8 +280,12 @@ async fn detect_an_old_cli_is_refused_with_why_a_missing_one_is_absent_a_server_
     assert!(result.unavailable["claude-code"].contains("older than the ones tested"));
     assert!(result.unavailable["codex"].contains("couldn't be read"));
     assert!(!result.unavailable.contains_key("opencode"));
-    assert_eq!(result.keyless, [format!("openai {OPENAI}")]);
-    assert!(!result.endpoints.contains_key(&format!("openai {OPENAI}")));
+    assert_eq!(result.keyless, [format!("openai {OPENAI_SERVER}")]);
+    assert!(
+        !result
+            .endpoints
+            .contains_key(&format!("openai {OPENAI_SERVER}"))
+    );
     assert!(!m.calls.borrow().iter().any(|c| c.contains(OPENAI)));
     // An openai server that needs a key and has none given (no error, no key) isn't asked either.
     let quiet = detect(
@@ -293,7 +297,7 @@ async fn detect_an_old_cli_is_refused_with_why_a_missing_one_is_absent_a_server_
     )
     .await
     .unwrap();
-    assert_eq!(quiet.keyless, [format!("openai {OPENAI}")]);
+    assert_eq!(quiet.keyless, [format!("openai {OPENAI_SERVER}")]);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -722,7 +726,7 @@ async fn detect_marks_what_failed_without_saying_anything_apart_from_what_is_abs
             "cli claude-code".to_string(),
             "cli codex".to_string(),
             format!("endpoint local {LOCAL}"),
-            format!("endpoint openai {OPENAI}"),
+            format!("endpoint openai {OPENAI_SERVER}"),
         ],
         "{result:?}"
     );

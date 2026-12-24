@@ -139,10 +139,6 @@ pub fn parse_codex_models(text: &str) -> Vec<String> {
     )
 }
 
-fn endpoint_key(backend: Backend, url: &str) -> String {
-    format!("{} {}", backend.as_str(), trim_url(url))
-}
-
 /// Dependencies of the background look, replaceable in tests.
 #[async_trait(?Send)]
 pub trait DetectDeps {
