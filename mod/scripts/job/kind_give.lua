@@ -65,7 +65,6 @@ function M.give_plan(rec, job, args)
   do
     local short = args.count and have < args.count
     -- A big order of plates or ore that too few drills make: planned (drills first), not collected now.
-    local e = rec.entity
     local big = short and not args.made and M.big_order(rec, args.item, args.count - have, args.drills_ready)
     -- (After the stock stage, the engineer's own buildings have been collected from already.)
     local collect = short and not big and not job.stocked and machines_with(rec, args.item) or {}

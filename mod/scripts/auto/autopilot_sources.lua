@@ -218,7 +218,7 @@ H.fuel_drill, H.fuel_source = M.fuel_drill, M.fuel_source
 -- acquired (building it asks for stone, which must not plan it again): `s.outlet_planning`. Nil when it isn't recurring yet, an outlet is up, or none
 -- can be built (then it is not planned again until another hand-mine finished); the caller mines then.
 P.RECURRING = 3
-function P.recurring_outlet(rec, w, item, count)
+function P.recurring_outlet(rec, w, item)
   local s, e = state(rec), rec.entity
   local due = (s.hand_mined or {})[item] and s.hand_mined[item] >= M.RECURRING and (w.count["chest:" .. item] or 0) == 0
     and #M.outlets(rec, item) == 0 and (s.outlet_fails or {})[item] ~= (s.hand_mined[item] or 0) and not s.skipped["chest:" .. item]

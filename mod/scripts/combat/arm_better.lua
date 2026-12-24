@@ -3,7 +3,6 @@
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local handcraft = require("scripts.core.handcraft")
-local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.combat.threat")
 local arms = require("scripts.combat.arms")
@@ -49,7 +48,7 @@ end
 function M.better(rec, args)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local guns = e.get_inventory(defines.inventory.character_guns)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   local base = stored(rec, e)
   local open
