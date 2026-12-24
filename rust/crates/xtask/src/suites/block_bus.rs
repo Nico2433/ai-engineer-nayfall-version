@@ -719,7 +719,7 @@ async fn keep_busy(server: &Server) -> R<()> {
     later(server, 3600).await?;
     // What keep-busy feeds by hand (red and green), and a goal of the owner's.
     modj(server, "local rec = storage.engineers[storage.who] storage.hand = {} for _, x in ipairs({{'automation-science-pack', 'AUTONOMOUS'}, {'logistic-science-pack', 'AUTONOMOUS'}, {'copper-cable', 'PLAYER'}}) do \
-        local g = mod('goals').add_custom(rec, {kind = 'automate', item = x[1], rate = 60, origin = x[2], surface = 'nauvis', force = 'player', key = 'test:' .. x[1], status = 'ACTIVE', trace = {}, created = game.tick, samples = {}, units = {}, made = 0, block = {placed = true}, tasks = {{kind = 'VERIFY', target = x[1], rate = 60}}}) \
+        local g = mod('goals').add(rec, x[1], 60, x[2]) \
         storage.hand[#storage.hand + 1] = g.id end rcon.print('{}')").await?;
     let ids = modj(server, "rcon.print(helpers.table_to_json(storage.hand))").await?;
     let hand = |n: usize| ids[n].as_str().unwrap_or("").to_string();
