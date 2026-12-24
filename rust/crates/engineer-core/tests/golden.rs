@@ -88,7 +88,7 @@ fn claude_agent(server: &Server, dir: &TempDir, model: &str) -> Agent {
     let api: Rc<dyn MessagesApi> = Rc::new(AnthropicApi {
         base_url: server.url.clone(),
         api_key: "TEST-sk-ant".into(),
-        max_retries: 3,
+        retry: Default::default(),
         timeout: std::time::Duration::from_secs(30),
     });
     Agent::new(
@@ -174,7 +174,7 @@ async fn a_stream_cut_off_anywhere_and_malformed_tool_json_fail_closed() {
             let api = AnthropicApi {
                 base_url: server.url.clone(),
                 api_key: "k".into(),
-                max_retries: 0,
+                retry: engineer_core::http::Retry::ONCE,
                 timeout: std::time::Duration::from_secs(5),
             };
             let r = api
@@ -199,7 +199,7 @@ async fn a_stream_cut_off_anywhere_and_malformed_tool_json_fail_closed() {
         let api = AnthropicApi {
             base_url: server.url.clone(),
             api_key: "k".into(),
-            max_retries: 0,
+            retry: engineer_core::http::Retry::ONCE,
             timeout: std::time::Duration::from_secs(5),
         };
         let e = api
@@ -350,7 +350,7 @@ async fn live_claude_answers_a_tiny_request_and_prices_it() {
     let api = AnthropicApi {
         base_url: ANTHROPIC_ENDPOINT.into(),
         api_key: key,
-        max_retries: 3,
+        retry: Default::default(),
         timeout: std::time::Duration::from_secs(60),
     };
     let reply = api

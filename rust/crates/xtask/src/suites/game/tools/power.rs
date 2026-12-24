@@ -66,10 +66,8 @@ pub(super) async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
             "not teleported"
         );
     } else {
-        println!(
-            "walk into the lake: no open water found near {}",
-            water["position"]
-        );
+        let why = format!("no open water found near {}", water["position"]);
+        crate::case::skip("game: walk into the lake", &why);
     }
     silo_keeps_out_of_trash(c).await?;
     stuck_teleport(c).await?;

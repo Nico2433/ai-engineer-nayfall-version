@@ -252,6 +252,7 @@ impl Server {
                 ..Default::default()
             })),
             stopped: Arc::new(AtomicBool::new(false)),
+            ended: AtomicBool::new(false),
             cleanup: cleanup.clone(),
             password: password.clone(),
         };
