@@ -182,3 +182,42 @@ fn a_reply_that_says_the_command_didnt_run_is_an_error() {
         Err("Lua error: half\nCannot execute command. Error: nil (sent: /sc t())".into())
     );
 }
+
+#[test]
+fn faults_are_counted_as_lines_arrive_and_an_expected_one_only_by_its_text() {
+    let log = Log::default();
+    log.set_secret("s3cret-pw");
+    log.push("Info: all well\n");
+    assert_eq!(log.take_faults(), None);
+    log.expect_fault("on purpose");
+    log.push("[ai-engineer] x raised an unexpected error: on purpose\n");
+    assert_eq!(log.take_faults(), None);
+    log.push("Error while running event s3cret-pw\n");
+    log.push("[ai-engineer] y raised an unexpected error: real\n");
+    // Far more than the tail keeps: the faults are still known.
+    log.push(&"ordinary line\n".repeat(10_000));
+    assert_eq!(
+        log.take_faults().unwrap(),
+        "the game's log has errors:\n  Error while running event <rcon-password>\n  [ai-engineer] y raised an unexpected error: real"
+    );
+    assert_eq!(log.take_faults(), None);
+    log.push(&"non-recoverable error\n".repeat(25));
+    assert!(log.take_faults().unwrap().ends_with("(5 more)"));
+}
+
+/// A phrase cut between two reads of the game's output is still seen.
+#[tokio::test(flavor = "current_thread")]
+async fn the_log_is_watched_in_whole_lines() {
+    use tokio::io::AsyncWriteExt;
+    let (mut to, from) = tokio::io::duplex(64);
+    let log = Arc::new(Log::default());
+    process::pump(from, log.clone());
+    for part in ["Error while run", "ning event\nstack trace", "back"] {
+        to.write_all(part.as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    drop(to);
+    log.drained(Duration::from_secs(2)).await;
+    let faults = log.take_faults().unwrap();
+    assert!(faults.contains("Error while running event") && faults.contains("stack traceback"));
+}

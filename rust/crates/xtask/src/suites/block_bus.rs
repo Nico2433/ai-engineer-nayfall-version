@@ -1040,11 +1040,6 @@ async fn keep_busy(server: &Server) -> R<()> {
         before - after >= 10,
         "the labs got them from the chest: {before} -> {after}"
     );
-    check!(
-        T,
-        !server.log().contains("raised an unexpected error"),
-        "an error was swallowed: see the log"
-    );
     // Cancelled with keep-busy on: what it stood in for is fed again.
     modj(server, "for _, g in ipairs(mod('goals').list(storage.who)) do if g.hung and g.status == 'COMPLETE' then mod('block_build').cancel(g) end end rcon.print('{}')").await?;
     check!(

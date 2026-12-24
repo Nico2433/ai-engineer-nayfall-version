@@ -161,10 +161,6 @@ async fn ask(server: &Server) -> R<()> {
             ticks.iter().filter(|x| **x > 10.0).count()
         );
     }
-    println!(
-        "unexpected errors in the log: {}",
-        server.log().matches("raised an unexpected error").count()
-    );
     Ok(())
 }
 

@@ -31,6 +31,12 @@ impl Session {
             Ok(r) => r,
             Err(p) => Err(format!("panicked: {}", panic_text(&p))),
         };
+        // An error in the game's log fails the run as a failed check does (its tail is shown and the world kept).
+        let result = match (result, server.faults().await) {
+            (r, Ok(())) => r,
+            (Ok(()), Err(f)) => Err(f),
+            (Err(e), Err(f)) => Err(format!("{e}\n{f}")),
+        };
         if let Err(e) = &result {
             eprintln!("{}", server.log_tail(3000));
             eprintln!("[{}] failed: {e}", self.suite);

@@ -172,6 +172,8 @@ pub struct Server {
     owned: Arc<Owned>,
     watch: Arc<StdMutex<WatchState>>,
     stopped: Arc<AtomicBool>,
+    /// The game's having ended by itself is already reported.
+    ended: AtomicBool,
     cleanup: Cleanup,
     password: String,
 }
@@ -201,6 +203,33 @@ impl Server {
     /// The server's output so far (the last 40000 characters, the RCON password redacted).
     pub fn log(&self) -> String {
         self.log.get()
+    }
+
+    /// A case provokes an error in the game on purpose: the log lines holding `text` don't fail the run, all others still do.
+    pub fn expect_fault(&self, text: &str) {
+        self.log.expect_fault(text);
+    }
+
+    /// The last look at the game: `Err` carries what its log has gone wrong with since the last look, and says when it had
+    /// ended by itself. An error of the ticks after a case's last call is a failure too.
+    pub async fn faults(&self) -> R<()> {
+        if !self.owned.has_exited() {
+            // (A round trip after a moment: the game has run past the last call when it answers.)
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let look = self.command_raw("/sc rcon.print(game.tick)");
+            let _ = tokio::time::timeout(Duration::from_secs(5), look).await;
+        }
+        let ended = self.owned.has_exited() && !self.ended.swap(true, Ordering::SeqCst);
+        let mut found: Vec<String> = ended
+            .then(|| "the game had ended by itself before the run did".to_string())
+            .into_iter()
+            .collect();
+        found.extend(self.log.take_faults());
+        if found.is_empty() {
+            Ok(())
+        } else {
+            Err(found.join("\n"))
+        }
     }
 
     /// What the game wrote with `helpers.write_file` to `name`, empty when it wrote nothing.
@@ -378,11 +407,15 @@ impl Server {
     pub async fn stop(self) -> R<()> {
         self.stopped.store(true, Ordering::SeqCst);
         self.cleanup.abort_tasks().await; // (the watcher: aborted and joined before the connection closes)
-        self.rcon.lock().await.close();
         let mut errors = vec![];
+        errors.extend(self.faults().await.err());
+        self.rcon.lock().await.close();
         if let Err(e) = self.owned.terminate(Duration::from_secs(15)).await {
             errors.push(e);
         }
+        // (The pipes close with the group: read to their end, for what the game said last.)
+        self.log.drained(Duration::from_secs(2)).await;
+        errors.extend(self.log.take_faults());
         if let Err(e) = self.cleanup.finish().await {
             errors.push(e);
         }
